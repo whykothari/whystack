@@ -1,88 +1,99 @@
 # whystack
 
-My dev setup in one repo: agent rules and skills for Claude Code and Codex, Claude Code mods, zsh, git, and Homebrew apps. [chezmoi](https://www.chezmoi.io) puts it on each Mac. `whystack sync` keeps each Mac and the repo the same, in both directions.
+My agentic setup, organised as a company. Each role holds the skills, standards, quality bar, and config of one job. It works in every agent that reads Agent Skills, and it has config for Claude Code and Codex.
 
 ```mermaid
 flowchart LR
-  subgraph repo["whystack repo"]
-    agents["agents/<br/>AGENTS.md, skills, styles,<br/>Claude + Codex prefs"]
-    home["home/<br/>zsh, git, merge rules"]
-    mods["mods/<br/>9 Claude Code mods"]
-    brew["Brewfile"]
+  subgraph ws["whystack · public"]
+    roles["roles/<br/>company, engineering, marketing"]
+    agents["agents/<br/>AGENTS.md, styles, MCP catalog,<br/>Claude + Codex prefs"]
+    mods["mods/<br/>Claude Code mods"]
   end
-  repo -- "chezmoi apply" --> mac["This Mac<br/>~/.agents  ~/.claude  ~/.codex<br/>~/.zshrc  ~/.gitconfig  apps"]
-  mac -- "whystack sync" --> repo
+  me["why-me · private<br/>my taste per role"]
+  setup["why-setup · private<br/>chezmoi, zsh, git, Brewfile"]
+  setup -- "chezmoi apply links" --> mac["This Mac<br/>~/.agents/skills  ~/.claude  ~/.codex"]
+  ws --> mac
+  me --> mac
+  mac -- "whystack use engineering" --> repo["Any project repo<br/>git-excluded local config"]
 ```
 
-## Start
+## Roles
 
-Pick the command for the machine. chezmoi asks for the profile once.
+| Role | Sub-roles | Task skills |
+| --- | --- | --- |
+| company | every role gets these | bro, eval, find-skills, grill-me, grilling, handoff, how, lingo, reflect, correct, automate-me, save-taste, show, show-me-your-work, unslop, why |
+| engineering | software-engineer | blast-radius |
+| marketing | cmo, copywriter, seo-analyst | logo |
 
-| Machine | Command |
+A role skill (`engineering`) holds the shared standards and quality bar and routes to its sub-roles. A sub-role skill (`software-engineer`) loads its role first. My own preferences live in why-me as `<role>-taste`, and they win over the role.
+
+## Use a role
+
+| Where | Do this |
 | --- | --- |
-| My Mac, new | `brew install chezmoi && chezmoi init --apply --source ~/workspace/whykothari/whystack whykothari/whystack` |
-| Someone else's computer | `sh -c "$(curl -fsLS get.chezmoi.io)" -- init --one-shot whykothari/whystack`, then pick `guest` |
-| Any day, on my Mac | `whystack sync` |
+| Any session, any agent | Type the role or sub-role skill: `/engineering` in Claude, `$engineering` in Codex. |
+| A project, with the role's config | In the repo: `whystack use software-engineer`. Then start a new session there, in the desktop app or the CLI. |
+| Stop | `whystack use none` |
 
-## Profiles
+`whystack use` merges `config/<role>.toml` and `config/<sub-role>.toml` and writes them as local files that git never sees: `.claude/settings.local.json` and `.codex/config.toml`, both listed in `.git/info/exclude`. The repo keeps only its own project context.
 
-| | personal | work | guest |
-| --- | --- | --- | --- |
-| AGENTS.md, CLAUDE.md, styles | link | link | copy |
-| Skill packs | all 4 | core, improve, research | core |
-| Claude + Codex prefs | yes | yes | no |
-| zsh + git | yes | yes, work email | no |
-| Mods | all | all | no |
-| Brewfile | all | no databases, media, hosting | no |
-
-The lists are in [home/.chezmoidata/profiles.toml](home/.chezmoidata/profiles.toml). Guest runs once, copies files, and removes chezmoi and the clone after.
-
-## Sync
-
-On my Macs, the files in `~` are links to the repo. An edit in `~/.claude/skills/why` is an edit in the repo. A new shell prints one line when this Mac has changes that are not synced.
-
-```mermaid
-flowchart TD
-  s["whystack sync"] --> a["1. App changed a pref?<br/>Claude settings.json, Codex config.toml"]
-  a --> b["2. New skill, style, or brew app on this Mac?"]
-  b --> c["3. Repo files edited here?"]
-  c --> d["You choose for each:<br/>keep in repo, undo, or ignore"]
-  d --> e["Commit, pull, push, chezmoi apply"]
-  e --> f["Each change gets one line in the changelog"]
+```toml
+# roles/marketing/config/cmo.toml
+skills = ["marketing", "cmo"]   # role skills the agent sees; company skills always show
+mcp = ["search-console"]        # servers from agents/mcp.toml
+[claude]                        # optional keys for Claude, such as model or permissions
+[codex]                         # optional keys for Codex, such as model or sandbox_mode
 ```
 
-`whystack log` shows the changelog of this Mac. `whystack log claude` shows one part. The changelog stays on the Mac, at `~/.local/state/whystack/changelog`.
+## Install
+
+| Who | Command |
+| --- | --- |
+| Me, on my Macs | why-setup runs `chezmoi apply`, which links the roles of the profile. |
+| Anyone, any agent | `npx skills add whykothari/whystack` |
+| Anyone, one role as a plugin | `/plugin marketplace add whykothari/whystack`, then `/plugin install whystack-marketing@whystack` |
+
+On my Macs I use links only, never the plugins, so no skill shows twice.
+
+## Commands
+
+| Command | What it does |
+| --- | --- |
+| `whystack use <role> [dir]` | Apply a role or sub-role config to a repo. `none` removes it. |
+| `whystack check` | Check every skill and config. The GitHub check runs it on each push. |
+| `whystack stats` | Count how often agents loaded each skill in the last 30 days. |
+| `whystack sync` | Sync this Mac with whystack, why-setup, and why-me. |
+| `whystack status`, `whystack log` | Count local changes, show the changelog of this Mac. |
 
 ## Layout
 
 ```
 whystack/
-  AGENTS.md         rules for agents that work in this repo
-  README.md
-  Brewfile          apps and CLIs, per profile
-  bin/whystack      sync, status, log, link
-  agents/           one source for Claude Code and Codex
-    AGENTS.md       my global agent rules
-    claude/         CLAUDE.md, statusline.sh, settings.json (only the keys I set)
-    codex/          config.toml (only the keys I set)
-    skills/         core/ improve/ research/ design/
-    styles/         output styles
-  home/             chezmoi source: zsh, git, prefs merge, scripts
-  mods/             Claude Code mods; .claude-plugin/ lists them
+  roles/<role>/
+    skills/<skill>/SKILL.md   Agent Skills format
+    config/<name>.toml        one per role and sub-role
+    plugin.json               Agent Plugins manifest
+  agents/
+    AGENTS.md                 my global agent rules
+    mcp.toml                  every MCP server, defined once
+    claude/  codex/           prefs with only the keys I set
+    styles/                   output styles
+  mods/                       Claude Code mods
+  bin/whystack
+  .claude-plugin/             marketplace: role plugins and mods
+  skills.sh.json              tells npx skills where the roles are
 ```
 
 ## How to
 
 | Task | Do this |
 | --- | --- |
-| Add a skill | Put the folder in `agents/skills/<pack>/`, then run `chezmoi apply`. |
-| Change a Claude or Codex pref | Change it in the app, then run `whystack sync` and keep it. Or edit `agents/claude/settings.json` or `agents/codex/config.toml`. |
-| Add an app | `brew install` it, then run `whystack sync` and add it. |
-| Use a secret | Put it in the Keychain: `security add-generic-password -a "$USER" -s <name> -w`. Read it in `home/dot_zshrc` with `security find-generic-password -s <name> -w`. Never put it in the repo. |
-| Add a mod | Put the folder in `mods/`, list it in `.claude-plugin/marketplace.json`, and enable it in `agents/claude/settings.json`. |
-| Change a profile | Edit `home/.chezmoidata/profiles.toml`. To move this Mac to another profile, run `chezmoi init` again. |
-
-The prefs files hold only the keys I manage. Claude and Codex keep all other keys, such as project paths and permissions, on each Mac.
+| Add a skill | Put the folder in `roles/<role>/skills/` and list it in the role config. Run `whystack check`. |
+| Add a sub-role | Add its skill and `config/<name>.toml`, and add a row to the role skill's team table. |
+| Add a role | Ask first. Copy the shape of `roles/marketing`, then add it to a profile in why-setup. |
+| Save a preference | Run `/save-taste`. It opens a pull request in why-me. |
+| Test a new model | Run `/eval`. Candidates stay blind, and a judge from another model family scores them. |
+| Add an MCP server | Define it in `agents/mcp.toml`, then list its name in each role config that may use it. |
 
 ## Licence
 

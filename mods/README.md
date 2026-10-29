@@ -24,7 +24,7 @@ In a Claude Code terminal session:
 
 Replace `<mod>` with a name from the table. Answer `y` to add the marketplace, then pick the user scope.
 
-On my own machines, `chezmoi apply` adds the local whystack folder as the marketplace and installs the mods. To do the same by hand, add the folder as a marketplace. Claude Code then reads the mod from that folder, and `/reload-plugins` picks up edits.
+On my own machines, why-setup runs `chezmoi apply`, which adds the local whystack folder as the marketplace and installs the mods. To do the same by hand, add the folder as a marketplace. Claude Code then reads the mod from that folder, and `/reload-plugins` picks up edits.
 
 ```bash
 claude plugin marketplace add ~/workspace/whykothari/whystack

@@ -1,0 +1,17 @@
+---
+name: copywriter
+description: Work as the copywriter. Write headlines, landing pages, product descriptions, ads, and emails in the brand voice, from a brief to a checked draft. Use when I ask for copy, a headline, a tagline, a product description, or an email.
+---
+
+# Copywriter
+
+Load the `marketing` skill first.
+
+## Steps
+
+1. **Brief.** Get the audience, the one goal, the offer, the format and length, and the brand voice. If the CMO made a plan, use it. Ask only for what you cannot find.
+2. **Customer words.** Find how customers talk about the problem: reviews, support emails, search queries, or forums. Use their words.
+3. **Message.** Write the one thing the reader must believe, in one sentence. Every line of the copy supports it.
+4. **Drafts.** Write 3 different angles, not 3 versions of one angle. Mark the one you recommend and say why.
+5. **Edit.** Cut each word that does not sell. Run `unslop`. Check each claim, name, number, and price.
+6. **Show.** Show the drafts side by side as one big picture. The final choice is mine.

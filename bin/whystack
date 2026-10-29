@@ -1,5 +1,5 @@
 #!/bin/bash
-# whystack: link agent files, sync this device with the repo, show the device changelog.
+# whystack: link role skills and agent files, apply a role to a project, sync this device, check skills.
 # Written for the bash 3.2 that macOS ships.
 set -euo pipefail
 
@@ -21,12 +21,12 @@ ask() { # ask <question> <answers, for example "a/i/s">
 
 part_of() {
 	case "$1" in
-		*agents/skills/* | */.agents/skills/* | */.claude/skills/*) echo skills ;;
+		*roles/* | */.agents/skills/* | */.claude/skills/*) echo skills ;;
 		*agents/styles/* | */output-styles/*) echo styles ;;
 		*agents/claude/* | */.claude/*) echo claude ;;
 		*agents/codex/* | */.codex/*) echo codex ;;
 		*agents/AGENTS.md) echo agents ;;
-		*home/dot_z* | */.z*) echo zsh ;;
+		*/home/dot_z* | */.z*) echo zsh ;;
 		*gitconfig*) echo git ;;
 		*Brewfile* | brew:*) echo brew ;;
 		*mods/* | *.claude-plugin/*) echo mods ;;
@@ -37,7 +37,8 @@ part_of() {
 short() { # short <path>: path inside the repo, or inside home
 	case "$1" in
 		"$REPO"/*) echo "${1#"$REPO"/}" ;;
-		*) echo "~/${1#"$HOME"/}" ;;
+		"$HOME"/*) echo "~/${1#"$HOME"/}" ;;
+		*) echo "$1" ;;
 	esac
 }
 
@@ -66,16 +67,17 @@ place() { # place <source> <target>: link or copy, and move a real file out of t
 
 cmd_link() {
 	MODE=link
-	local packs=""
+	local roles="" private=""
 	while [ $# -gt 0 ]; do
 		case "$1" in
 			--mode) MODE="$2"; shift 2 ;;
-			--packs) packs="$2"; shift 2 ;;
+			--roles) roles="$2"; shift 2 ;;
+			--private) private="$2"; shift 2 ;;
 			*) say "unknown option $1"; exit 2 ;;
 		esac
 	done
 
-	local want="" pack skill name style
+	local want="" skill name style
 	add() { place "$1" "$2"; want="$want|$2|"; }
 
 	add "$REPO/agents/AGENTS.md" "$HOME/.agents/AGENTS.md"
@@ -85,17 +87,14 @@ cmd_link() {
 	for style in "$REPO"/agents/styles/*.md; do
 		add "$style" "$HOME/.claude/output-styles/$(basename "$style")"
 	done
-	for pack in $packs; do
-		for skill in "$REPO/agents/skills/$pack"/*/; do
-			skill="${skill%/}"
-			name="$(basename "$skill")"
-			case "$want" in *"|$HOME/.agents/skills/$name|"*)
-				say "two packs have a skill named $name"; exit 1 ;;
-			esac
-			# Codex reads ~/.agents/skills. Claude reads ~/.claude/skills.
-			add "$skill" "$HOME/.agents/skills/$name"
-			add "$skill" "$HOME/.claude/skills/$name"
-		done
+	for skill in $(role_skills "$roles" "$private"); do
+		name="$(basename "$skill")"
+		case "$want" in *"|$HOME/.agents/skills/$name|"*)
+			say "two skills are named $name"; exit 1 ;;
+		esac
+		# Most agents read ~/.agents/skills. Claude reads ~/.claude/skills.
+		add "$skill" "$HOME/.agents/skills/$name"
+		add "$skill" "$HOME/.claude/skills/$name"
 	done
 	# Guest gets no Claude prefs, so nothing would run the status line there.
 	if [ "$MODE" = link ]; then
@@ -112,17 +111,35 @@ cmd_link() {
 			case "$want" in *"|$entry|"*) continue ;; esac
 			target="$(readlink "$entry")"
 			case "$target" in
-				"$REPO"/* | *.agents/skills/*) rm "$entry" ;;
+				"$REPO"/* | "${private:-$REPO}"/* | *.agents/skills/*) rm "$entry" ;;
 				*) [ -e "$entry" ] || rm "$entry" ;;
 			esac
 		done
 	done
 }
 
+role_skills() { # role_skills <roles> [private dir]: the skill folders of these roles, public first
+	local role root
+	for role in $1; do
+		for root in "$REPO" ${2:+"$2"}; do
+			for skill in "$root/roles/$role/skills"/*/; do
+				[ -f "$skill/SKILL.md" ] && echo "${skill%/}"
+			done
+		done
+	done
+}
+
 # --- sync ---------------------------------------------------------------
 
-profile_packs() {
-	chezmoi execute-template '{{ (index .profiles .profile).packs | join " " }}'
+profile_roles() {
+	chezmoi execute-template '{{ (index .profiles .profile).roles | join " " }}'
+}
+
+private_dir() { # the private clone that chezmoi init asked for, or nothing
+	local dir
+	dir="$(chezmoi execute-template '{{ .private | default "" }}' 2>/dev/null || true)"
+	case "$dir" in "~/"*) dir="$HOME/${dir#"~/"}" ;; esac
+	[ -n "$dir" ] && [ -d "$dir" ] && echo "$dir"
 }
 
 # Print the device's values for only the keys that the repo prefs set, as sorted JSON.
@@ -168,8 +185,7 @@ take() { # take <device path> <repo path>: move the content into the repo
 }
 
 check_new() {
-	local dir entry name answer packs pack
-	packs="$(profile_packs)"
+	local dir entry name answer role
 	for dir in $WATCHED; do
 		[ -d "$dir" ] || continue
 		for entry in "$dir"/*; do
@@ -187,9 +203,9 @@ check_new() {
 					case "$dir" in
 						*output-styles) take "$entry" "$REPO/agents/styles/$name" || continue ;;
 						*)
-							pack="$(ask "Which pack? ($(ls "$REPO/agents/skills" | tr '\n' ' '))" "pack")"
-							[ -d "$REPO/agents/skills/$pack" ] || { say "no pack named $pack, skipped"; continue; }
-							take "$entry" "$REPO/agents/skills/$pack/$name" || continue
+							role="$(ask "Which role? ($(ls "$REPO/roles" | tr '\n' ' '))" "role")"
+							[ -d "$REPO/roles/$role/skills" ] || { say "no role named $role, skipped"; continue; }
+							take "$entry" "$REPO/roles/$role/skills/$name" || continue
 							;;
 					esac
 					log_change "$entry" "device->repo" "added"
@@ -202,7 +218,7 @@ check_new() {
 			esac
 		done
 	done
-	cmd_link --mode link --packs "$packs"
+	cmd_link --mode link --roles "$(profile_roles)" --private "$(private_dir)"
 	check_brew
 }
 
@@ -211,7 +227,7 @@ check_brew() {
 	local extra top item answer section
 	# `brew bundle cleanup` without --force only lists what is installed but not in the Brewfile.
 	extra="$(HOMEBREW_WHYSTACK_PROFILE="$(chezmoi execute-template '{{ .profile }}')" \
-		brew bundle cleanup --file="$REPO/Brewfile" 2>/dev/null |
+		brew bundle cleanup --file="$(setup_dir)/Brewfile" 2>/dev/null |
 		awk '/^Would uninstall (formulae|casks):/ { on = 1; next } /^Would/ { on = 0 } on' | tr ' ' '\n' | grep . || true)"
 	# Ask only about packages installed on purpose, not their dependencies.
 	top="$( { brew leaves; brew list --cask; } 2>/dev/null)"
@@ -241,16 +257,16 @@ add_to_brewfile() { # add_to_brewfile <name> <shared|personal|work>
 		$0 == "if profile == \"" section "\"" { inside = 1 }
 		inside && /^end/ && !done { print "  " line; done = 1; inside = 0 }
 		{ print }
-	' "$REPO/Brewfile" >"$REPO/Brewfile.new"
-	mv "$REPO/Brewfile.new" "$REPO/Brewfile"
+	' "$(setup_dir)/Brewfile" >"$(setup_dir)/Brewfile.new"
+	mv "$(setup_dir)/Brewfile.new" "$(setup_dir)/Brewfile"
 }
 
-commit_local() {
-	local files file answer msg parts
+commit_local() { # commit_local <repo>
+	local REPO="$1" files file answer msg parts
 	files="$(git -C "$REPO" status --porcelain --no-renames --untracked-files=all | cut -c4-)"
 	[ -n "$files" ] || return 0
 	echo
-	say "files changed in the repo on this device:"
+	say "files changed in $(basename "$REPO") on this device:"
 	git -C "$REPO" status --short
 	answer="$(ask "Commit all, review each, or skip?" "c/r/s")"
 	case "$answer" in
@@ -278,31 +294,208 @@ commit_local() {
 	for file in $files; do log_change "$REPO/$file" "device->repo" "committed"; done
 }
 
-pull_and_apply() {
+pull_push() { # pull_push <repo>
 	local before file
-	before="$(git -C "$REPO" rev-parse HEAD)"
-	git -C "$REPO" pull -q --rebase --autostash
-	for file in $(git -C "$REPO" diff --name-only "$before" HEAD); do
-		log_change "$REPO/$file" "repo->device" "pulled"
+	git -C "$1" remote | grep -q . || return 0
+	before="$(git -C "$1" rev-parse HEAD)"
+	git -C "$1" pull -q --rebase --autostash
+	for file in $(git -C "$1" diff --name-only "$before" HEAD); do
+		log_change "$1/$file" "repo->device" "pulled"
 	done
-	git -C "$REPO" push -q
-	chezmoi apply
-	say "in sync"
+	git -C "$1" push -q
+}
+
+setup_dir() { # the why-setup clone that chezmoi applies
+	chezmoi execute-template '{{ .chezmoi.workingTree }}' 2>/dev/null
 }
 
 cmd_sync() {
 	check_prefs "$REPO/agents/claude/settings.json" "$HOME/.claude/settings.json"
 	check_prefs "$REPO/agents/codex/config.toml" "$HOME/.codex/config.toml"
 	check_new
-	commit_local
-	pull_and_apply
+	local setup private
+	setup="$(setup_dir)"
+	commit_local "$REPO"
+	[ -n "$setup" ] && commit_local "$setup"
+	pull_push "$REPO"
+	[ -n "$setup" ] && pull_push "$setup"
+	# why-me changes arrive by pull request, so only pull it.
+	private="$(private_dir)" && git -C "$private" remote | grep -q . && git -C "$private" pull -q --rebase --autostash
+	chezmoi apply
+	say "in sync"
+}
+
+# --- check --------------------------------------------------------------
+
+frontmatter() { # frontmatter <SKILL.md> <key>: the value of a one-line key in the YAML front matter
+	awk -v key="$2" 'NR == 1 && $0 != "---" { exit } NR > 1 && $0 == "---" { exit }
+		index($0, key ":") == 1 { sub("^" key ":[ ]*", ""); print; exit }' "$1"
+}
+
+cmd_check() {
+	local private bad=0 seen="" skill file name desc link
+	private="$(private_dir || true)"
+	for skill in $(role_skills "$(ls "$REPO/roles")" "$private"); do
+		file="$skill/SKILL.md"
+		name="$(frontmatter "$file" name)"
+		desc="$(frontmatter "$file" description)"
+		fail() { say "$(short "$file"): $1"; bad=1; }
+		[ "$name" = "$(basename "$skill")" ] || fail "name '$name' must match the folder name"
+		[ -n "$desc" ] || fail "description is missing"
+		[ "${#desc}" -le 1024 ] || fail "description is longer than 1024 characters"
+		[ "$(wc -l <"$file")" -le 500 ] || fail "SKILL.md is longer than 500 lines; move detail to references/"
+		case "$seen" in *"|$name|"*) fail "another skill is named $name" ;; esac
+		seen="$seen|$name|"
+		# A skill must stand alone, because npx skills add copies one folder.
+		for link in $(grep -o '](\([^)#]*\))' "$file" | sed 's/^](//; s/)$//'); do
+			case "$link" in http*://* | mailto:*) continue ;; esac
+			[ -e "$skill/$link" ] || fail "link $link does not exist in the skill folder"
+		done
+	done
+	local role config cfg_name
+	for role in $(ls "$REPO/roles" | grep -vx company); do
+		file="$REPO/roles/$role/config/$role.toml"
+		[ -f "$file" ] || fail "role $role has no config/$role.toml"
+		for config in "$REPO/roles/$role/config"/*.toml; do
+			file="$config"
+			cfg_name="$(basename "$config" .toml)"
+			[ -d "$REPO/roles/$role/skills/$cfg_name" ] || fail "no skill $cfg_name in role $role"
+			for name in $(grep -E '^(skills|mcp) *=' "$config" | grep -oE '"[^"]+"' | tr -d '"'); do
+				case "$seen" in *"|$name|"*) continue ;; esac
+				grep -qE "^\[servers\.$name\]" "$REPO/agents/mcp.toml" || fail "$name is not a skill or an MCP server in agents/mcp.toml"
+			done
+		done
+	done
+	[ "$bad" = 0 ] && say "all skills and configs pass"
+	return "$bad"
+}
+
+# --- use ----------------------------------------------------------------
+
+role_config() { # role_config <role or sub-role>: the merged config as JSON. Later files win; lists replace.
+	local file role
+	file="$(ls "$REPO"/roles/*/config/"$1".toml 2>/dev/null | head -n 1)"
+	[ -n "$file" ] || { say "no config named $1 in roles/*/config"; return 1; }
+	role="$(basename "$(dirname "$(dirname "$file")")")"
+	chezmoi execute-template "{{ \$c := dict }}
+{{- range list \"$REPO/roles/$role/config/$role.toml\" \"$file\" }}{{ \$c = mergeOverwrite \$c (include . | fromToml) }}{{ end }}
+{{- toJson (set \$c \"role\" \"$role\") }}"
+}
+
+mcp_servers() { # mcp_servers <names as JSON list>: those catalog entries as one JSON object
+	chezmoi execute-template "{{ include \"$REPO/agents/mcp.toml\" | fromToml | toJson }}" |
+		jq -c --argjson want "$1" '(.servers // {}) as $s | reduce $want[] as $n ({};
+			if $s | has($n) then .[$n] = $s[$n] else error("no MCP server named \($n) in agents/mcp.toml") end)'
+}
+
+hidden_skills() { # hidden_skills <visible as JSON list>: role skills on this Mac that the role does not see
+	local skill name
+	for skill in $(role_skills "$(ls "$REPO/roles" | grep -vx company)" "$(private_dir || true)"); do
+		name="$(basename "$skill")"
+		if printf '%s\n' "$1" | jq -e --arg n "$name" 'index($n) == null' >/dev/null; then echo "$name"; fi
+	done
+}
+
+cmd_use() {
+	local name="${1:-}" dir="${2:-.}" state cfg hide mcp tracked
+	dir="$(cd "$dir" && pwd -P)"
+	git -C "$dir" rev-parse --git-dir >/dev/null 2>&1 || { say "$dir is not a git repo"; exit 1; }
+	state="$STATE/use/$(printf '%s' "$dir" | tr '/' '_')"
+	if [ -z "$name" ]; then
+		[ -f "$state/name" ] && say "$(short "$dir") uses $(cat "$state/name")" || say "$(short "$dir") uses no role"
+		return 0
+	fi
+	unuse "$dir" "$state"
+	[ "$name" = none ] && { say "removed the role from $(short "$dir")"; return 0; }
+
+	cfg="$(role_config "$name")"
+	# A role always sees its own private taste skill.
+	hide="$(hidden_skills "$(printf '%s' "$cfg" | jq -c '(.skills // []) + [.role + "-taste"]')" | jq -R . | jq -sc .)"
+	mcp="$(mcp_servers "$(printf '%s' "$cfg" | jq -c '.mcp // []')")"
+	mkdir -p "$state" "$dir/.claude"
+
+	# Claude also writes settings.local.json, so set our keys in it and remember them for unuse.
+	local settings="$dir/.claude/settings.local.json" keys
+	keys="$(printf '%s' "$cfg" | jq -c --argjson hide "$hide" \
+		'(.claude // {}) + {skillOverrides: (reduce $hide[] as $n ({}; .[$n] = "user-invocable-only"))}')"
+	[ -f "$settings" ] || echo '{}' >"$settings"
+	jq --argjson k "$keys" '. * $k' "$settings" >"$settings.new" && mv "$settings.new" "$settings"
+	printf '%s' "$keys" | jq -c 'keys' >"$state/claude-keys"
+	printf '%s' "$mcp" | jq -r 'keys[]' >"$state/claude-mcp"
+	printf '%s' "$mcp" | jq -c 'to_entries[]' | while read -r entry; do
+		(cd "$dir" && claude mcp add-json --scope local "$(printf '%s' "$entry" | jq -r .key)" \
+			"$(printf '%s' "$entry" | jq -c '.value | if has("url") then {type: "http"} + . else {type: "stdio"} + . end')") >/dev/null
+	done
+
+	# Codex reads .codex/config.toml only in a trusted project, and ignores skills.config there.
+	# So the skill list goes in a profile, and a repo that tracks that file gets all of it in the profile.
+	local codex skills profile="$HOME/.codex/whystack-$name.config.toml"
+	codex="$(printf '%s' "$cfg" | jq -c --argjson mcp "$mcp" '(.codex // {}) + (if $mcp == {} then {} else {mcp_servers: $mcp} end)')"
+	skills="$(printf '%s' "$hide" | jq -c --arg home "$HOME" \
+		'if . == [] then {} else {skills: {config: [.[] | {path: "\($home)/.agents/skills/\(.)/SKILL.md", enabled: false}]}} end')"
+	tracked="$(git -C "$dir" ls-files .codex/config.toml)"
+	[ -n "$tracked" ] && skills="$(printf '%s' "$codex" | jq -c --argjson s "$skills" '. + $s')"
+	if [ "$skills" != "{}" ]; then
+		mkdir -p "$HOME/.codex"
+		chezmoi execute-template "{{ \`$skills\` | fromJson | toToml }}" >"$profile"
+	fi
+	if [ -z "$tracked" ] && [ "$codex" != "{}" ]; then
+		mkdir -p "$dir/.codex"
+		[ -f "$dir/.codex/config.toml" ] && cp "$dir/.codex/config.toml" "$state/codex-before.toml"
+		chezmoi execute-template "{{ \`$codex\` | fromJson | toToml }}" >"$dir/.codex/config.toml"
+		echo yes >"$state/codex-file"
+	fi
+
+	local exclude="$(git -C "$dir" rev-parse --git-path info/exclude)"
+	case "$exclude" in /*) ;; *) exclude="$dir/$exclude" ;; esac
+	mkdir -p "$(dirname "$exclude")"
+	for line in .claude/settings.local.json .codex/; do
+		grep -qxF "$line" "$exclude" 2>/dev/null || echo "$line" >>"$exclude"
+	done
+	echo "$name" >"$state/name"
+	say "$(short "$dir") now uses $name. Start a new agent session there. Load the role with /$name or \$$name."
+	[ -f "$profile" ] && say "Codex uses the role's skill list only with: codex -p whystack-$name"
+	return 0
+}
+
+unuse() { # unuse <dir> <state dir>: undo what the last whystack use wrote
+	local dir="$1" state="$2" settings="$1/.claude/settings.local.json" server
+	[ -f "$state/name" ] || return 0
+	if [ -f "$state/claude-keys" ] && [ -f "$settings" ]; then
+		jq --argjson k "$(cat "$state/claude-keys")" 'delpaths([$k[] | [.]])' "$settings" >"$settings.new" && mv "$settings.new" "$settings"
+	fi
+	if [ -f "$state/claude-mcp" ]; then
+		while read -r server; do
+			[ -n "$server" ] && (cd "$dir" && claude mcp remove --scope local "$server" >/dev/null 2>&1 || true)
+		done <"$state/claude-mcp"
+	fi
+	if [ -f "$state/codex-file" ]; then
+		if [ -f "$state/codex-before.toml" ]; then mv "$state/codex-before.toml" "$dir/.codex/config.toml"
+		else rm -f "$dir/.codex/config.toml"; rmdir "$dir/.codex" 2>/dev/null || true; fi
+	fi
+	rm -f "$HOME/.codex/whystack-$(cat "$state/name").config.toml"
+	rm -rf "$state"
+}
+
+# --- stats --------------------------------------------------------------
+
+cmd_stats() { # how often agents loaded each skill in the last 30 days
+	local skill name claude codex
+	for skill in $(role_skills "$(ls "$REPO/roles")" "$(private_dir || true)"); do
+		name="$(basename "$skill")"
+		claude="$(find "$HOME/.claude/projects" -name '*.jsonl' -mtime -30 -print0 2>/dev/null |
+			xargs -0 grep -ohE "\"skill\":\"$name\"|<command-name>/$name</command-name>" 2>/dev/null | wc -l | tr -d ' ')"
+		codex="$(find "$HOME/.codex/sessions" -name '*.jsonl' -mtime -30 -print0 2>/dev/null |
+			xargs -0 grep -ohE "skills/$name/SKILL.md" 2>/dev/null | wc -l | tr -d ' ')"
+		printf '%s\t%s\t%s\n' "$name" "$claude" "$codex"
+	done | sort -t "$(printf '\t')" -k2,2nr | { printf 'skill\tclaude\tcodex\n'; cat; } | column -t -s "$(printf '\t')"
 }
 
 # --- status and log -----------------------------------------------------
 
 cmd_status() {
 	local n
-	n="$(git -C "$REPO" status --porcelain | wc -l | tr -d ' ')"
+	n="$( { git -C "$REPO" status --porcelain; git -C "$(setup_dir)" status --porcelain 2>/dev/null; } | wc -l | tr -d ' ')"
 	[ "$n" = 0 ] && { [ "${1:-}" = --quiet ] || say "no local changes"; return 0; }
 	say "$n files changed on this device. Run: whystack sync"
 }
@@ -323,6 +516,9 @@ Usage: whystack <command>
   sync           Check this device for changes, commit them, pull, push, and apply.
   status         Count the files changed on this device. --quiet prints nothing when clean.
   log [part]     Show the changelog of this device. Parts: agents skills styles claude codex zsh git brew mods.
+  check          Check every skill: name, description, length, unique names, links.
+  use <role> [dir]  Apply a role or sub-role config to a git repo. "none" removes it. No role prints the current one.
+  stats          Count how often agents loaded each skill in the last 30 days.
   link           Link the agent files. chezmoi runs this for you.
 EOF
 }
@@ -331,6 +527,9 @@ case "${1:-}" in
 	sync) cmd_sync ;;
 	status) shift; cmd_status "$@" ;;
 	log) shift; cmd_log "$@" ;;
+	check) cmd_check ;;
+	use) shift; cmd_use "$@" ;;
+	stats) cmd_stats ;;
 	link) shift; cmd_link "$@" ;;
 	*) usage ;;
 esac

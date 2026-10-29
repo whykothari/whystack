@@ -19,6 +19,7 @@ Do authorized work without a second request for approval. Ask first only for the
 ## Hard rules
 
 - Never put my email address in a request. Use `abc@example.com` when a site or API needs a contact email.
+- Never send my personal information (name, email, phone, address, student ID, accounts) to a search, website, or third-party service. A hook enforces this: `~/.claude/hooks/privacy-guard.py`, with the terms in `~/.claude/hooks/private-terms.txt`.
 - Never read environment variables. Ask me if something is configured.
 - Never edit shell config files (`~/.zshrc` and similar). Show me the diff and ask for approval.
 - Commits and PR bodies carry my name only. Add no AI attribution.

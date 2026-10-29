@@ -1,0 +1,5 @@
+# The marketing role. A sub-role file overrides each key it sets. Lists replace.
+# skills: the role skills this role sees. Company skills and the role's private taste skill are always visible.
+skills = ["marketing", "cmo", "copywriter", "seo-analyst", "logo"]
+# mcp: server names from agents/mcp.toml.
+mcp = []

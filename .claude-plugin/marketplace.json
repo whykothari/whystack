@@ -1,11 +1,29 @@
 {
   "name": "whystack",
-  "description": "Yash Kothari's Claude Code mods",
+  "description": "whystack: role plugins and Claude Code mods",
   "owner": {
     "name": "Yash Kothari",
     "url": "https://github.com/whykothari"
   },
   "plugins": [
+    {
+      "name": "whystack-company",
+      "source": "./roles/company",
+      "description": "Shared skills for every whystack role.",
+      "strict": false
+    },
+    {
+      "name": "whystack-engineering",
+      "source": "./roles/engineering",
+      "description": "The engineering role and its sub-roles.",
+      "strict": false
+    },
+    {
+      "name": "whystack-marketing",
+      "source": "./roles/marketing",
+      "description": "The marketing role and its sub-roles.",
+      "strict": false
+    },
     {
       "name": "crabwatch",
       "source": "./mods/crabwatch",
