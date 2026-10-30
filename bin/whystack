@@ -328,7 +328,7 @@ frontmatter() { # frontmatter <SKILL.md> <key>: the value of a one-line key in t
 }
 
 cmd_check() {
-	local private bad=0 seen="" skill file name desc link
+	local private bad=0 seen="" skill file name desc link claude codex
 	private="$(private_dir || true)"
 	for skill in $(role_skills "$(ls "$REPO/roles")" "$private"); do
 		file="$skill/SKILL.md"
@@ -341,6 +341,10 @@ cmd_check() {
 		[ "$(wc -l <"$file")" -le 500 ] || fail "SKILL.md is longer than 500 lines; move detail to references/"
 		case "$seen" in *"|$name|"*) fail "another skill is named $name" ;; esac
 		seen="$seen|$name|"
+		claude=auto codex=auto
+		[ "$(frontmatter "$file" disable-model-invocation)" = true ] && claude=invoke-only
+		grep -qE '^ *allow_implicit_invocation: *false' "$skill/agents/openai.yaml" 2>/dev/null && codex=invoke-only
+		[ "$claude" = "$codex" ] || fail "Claude loads it $claude, Codex $codex; set both disable-model-invocation and agents/openai.yaml"
 		# A skill must stand alone, because npx skills add copies one folder.
 		for link in $(grep -o '](\([^)#]*\))' "$file" | sed 's/^](//; s/)$//'); do
 			case "$link" in http*://* | mailto:*) continue ;; esac
