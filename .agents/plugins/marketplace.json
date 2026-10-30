@@ -1,0 +1,44 @@
+{
+  "name": "whystack",
+  "interface": {
+    "displayName": "whystack"
+  },
+  "plugins": [
+    {
+      "name": "whystack-company",
+      "source": {
+        "source": "local",
+        "path": "./roles/company"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity"
+    },
+    {
+      "name": "whystack-engineering",
+      "source": {
+        "source": "local",
+        "path": "./roles/engineering"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Coding"
+    },
+    {
+      "name": "whystack-marketing",
+      "source": {
+        "source": "local",
+        "path": "./roles/marketing"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity"
+    }
+  ]
+}

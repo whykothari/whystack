@@ -50,7 +50,8 @@ mcp = ["search-console"]        # servers from agents/mcp.toml
 | --- | --- |
 | Me, on my Macs | why-setup runs `chezmoi apply`, which links the roles of the profile. |
 | Anyone, any agent | `npx skills add whykothari/whystack` |
-| Anyone, one role as a plugin | `/plugin marketplace add whykothari/whystack`, then `/plugin install whystack-marketing@whystack` |
+| Anyone, one role as a plugin in Claude | `/plugin marketplace add whykothari/whystack`, then `/plugin install whystack-marketing@whystack` |
+| Anyone, one role as a plugin in Codex | `codex plugin marketplace add whykothari/whystack`, then `codex plugin add whystack-marketing@whystack` |
 
 On my Macs I use links only, never the plugins, so no skill shows twice.
 
@@ -79,7 +80,8 @@ whystack/
     styles/                   output styles
   mods/                       Claude Code mods
   bin/whystack
-  .claude-plugin/             marketplace: role plugins and mods
+  .claude-plugin/             Claude marketplace: role plugins and mods
+  .agents/plugins/            Codex marketplace: role plugins only
   skills.sh.json              tells npx skills where the roles are
 ```
 

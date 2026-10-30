@@ -364,7 +364,14 @@ cmd_check() {
 			done
 		done
 	done
-	[ "$bad" = 0 ] && say "all skills and configs pass"
+	# Codex has its own marketplace so that it does not list the Claude-only mods.
+	local roles_in='.plugins[] | "\(.name) \(.source | if type == "object" then .path else . end)" | select(test(" ./roles/"))'
+	file="$REPO/.agents/plugins/marketplace.json"
+	[ "$(jq -r "$roles_in" "$REPO/.claude-plugin/marketplace.json" | sort)" = "$(jq -r "$roles_in" "$file" | sort)" ] ||
+		fail "its role plugins must match .claude-plugin/marketplace.json"
+	[ "$(jq '.plugins | length' "$file")" = "$(jq -r "$roles_in" "$file" | wc -l | tr -d ' ')" ] ||
+		fail "list only role plugins; Codex cannot run the mods"
+	[ "$bad" = 0 ] && say "all skills, configs, and marketplaces pass"
 	return "$bad"
 }
 
