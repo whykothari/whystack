@@ -1,5 +1,3 @@
 # The engineering role. A sub-role file overrides each key it sets. Lists replace.
-# skills: the role skills this role sees. Company skills and the role's private taste skill are always visible.
-skills = ["engineering", "software-engineer", "blast-radius"]
 # mcp: server names from agents/mcp.toml.
 mcp = []

@@ -25,13 +25,13 @@ flowchart LR
 | engineering | software-engineer | blast-radius |
 | marketing | cmo, copywriter, seo-analyst | logo |
 
-A role skill (`engineering`) holds the shared standards and quality bar and routes to its sub-roles. A sub-role skill (`software-engineer`) loads its role first. My own preferences live in why-me as `<role>-taste`, and they win over the role.
+A role skill (`marketing`) holds the shared standards and quality bar and routes to its sub-roles. It loads by itself when a request fits. A sub-role skill (`copywriter`) loads only when you call it or when its role reads it, so it costs no context until then. It loads its role first. A task file in a sub-role folder (`copywriter/headline.md`) loads only for that task. My own preferences live in why-me as `<role>-taste`, and they win over the role.
 
 ## Use a role
 
 | Where | Do this |
 | --- | --- |
-| Any session, any agent | Type the role or sub-role skill: `/engineering` in Claude, `$engineering` in Codex. |
+| Any session, any agent | Ask in plain words, or call a sub-role with a task: `/copywriter headline` in Claude, `$copywriter headline` in Codex. |
 | A project, with the role's config | In the repo: `whystack use software-engineer`. Then start a new session there, in the desktop app or the CLI. |
 | Stop | `whystack use none` |
 
@@ -39,7 +39,6 @@ A role skill (`engineering`) holds the shared standards and quality bar and rout
 
 ```toml
 # roles/marketing/config/cmo.toml
-skills = ["marketing", "cmo"]   # role skills the agent sees; company skills always show
 mcp = ["search-console"]        # servers from agents/mcp.toml
 [claude]                        # optional keys for Claude, such as model or permissions
 [codex]                         # optional keys for Codex, such as model or sandbox_mode
@@ -88,8 +87,9 @@ whystack/
 
 | Task | Do this |
 | --- | --- |
-| Add a skill | Put the folder in `roles/<role>/skills/` and list it in the role config. Run `whystack check`. |
-| Add a sub-role | Add its skill and `config/<name>.toml`, and add a row to the role skill's team table. |
+| Add a skill | Put the folder in `roles/<role>/skills/`. Run `whystack check`. |
+| Add a sub-role | Add its skill, invoke-only, and `config/<name>.toml`. Add a row to the role skill's team table. |
+| Add a task | Add `<task>.md` to the sub-role folder and list it in the sub-role's Task section. |
 | Add a role | Ask first. Copy the shape of `roles/marketing`, then add it to a profile in why-setup. |
 | Save a preference | Run `/save-taste`. It opens a pull request in why-me. |
 | Test a new model | Run `/eval`. Candidates stay blind, and a judge from another model family scores them. |

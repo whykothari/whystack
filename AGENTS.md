@@ -9,6 +9,7 @@ This repository is my agentic setup: roles, skills, agent config, and Claude Cod
 - A role is a folder in `roles/`: `skills/`, `config/`, and `plugin.json`. Put a new skill in the role that uses it, or in `company` when every role uses it. Ask me before you add a role.
 - Each role and sub-role has `config/<name>.toml`. A sub-role file overrides its role file. Lists replace.
 - Skills follow the Agent Skills format. Each skill folder stands alone, because `npx skills add` copies one folder.
+- Company skills and role skills load by themselves. Sub-role and task skills load only when I call them: set `disable-model-invocation: true` in `SKILL.md` and `allow_implicit_invocation: false` in `agents/openai.yaml`. A role skill reads its sub-role skills from the folders next to it.
 - Put only keys that I chose in `agents/claude/settings.json` and `agents/codex/config.toml`. Never add machine state such as permissions, project paths, or env.
 - Keep `bin/whystack` compatible with the bash 3.2 that macOS ships.
 - After a change, run `bin/whystack check`.

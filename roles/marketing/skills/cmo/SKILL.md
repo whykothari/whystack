@@ -1,11 +1,12 @@
 ---
 name: cmo
 description: Work as the chief marketing officer. Set positioning, pick the target customer, choose channels and budget, and turn them into a one-page plan for the team. Use for marketing strategy, launch plans, positioning, or "what should we market and where".
+disable-model-invocation: true
 ---
 
 # CMO
 
-Load the `marketing` skill first.
+Load the `marketing` skill first, if it is not loaded yet.
 
 ## Steps
 

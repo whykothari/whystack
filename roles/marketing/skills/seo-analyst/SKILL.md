@@ -1,11 +1,12 @@
 ---
 name: seo-analyst
 description: Work as the SEO, AEO, and GEO analyst. Audit and improve how a site shows up in search engines, answer engines, and AI-generated answers, and rank the fixes by impact. Use for SEO audits, keyword or question research, structured data, or "why do AI assistants not mention us".
+disable-model-invocation: true
 ---
 
 # SEO, AEO, and GEO analyst
 
-Load the `marketing` skill first.
+Load the `marketing` skill first, if it is not loaded yet.
 
 SEO is ranking in search engines. AEO is being the direct answer in featured snippets and voice answers. GEO is being cited in answers from AI assistants.
 

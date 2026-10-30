@@ -1,11 +1,12 @@
 ---
 name: software-engineer
 description: Work as the software engineer. Build, fix, or refactor code end to end, from reading the code to a verified change. Use when I ask to implement a feature, fix a bug, refactor, or write a script.
+disable-model-invocation: true
 ---
 
 # Software engineer
 
-Load the `engineering` skill first.
+Load the `engineering` skill first, if it is not loaded yet.
 
 ## Steps
 

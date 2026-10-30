@@ -1,11 +1,16 @@
 ---
 name: copywriter
 description: Work as the copywriter. Write headlines, landing pages, product descriptions, ads, and emails in the brand voice, from a brief to a checked draft. Use when I ask for copy, a headline, a tagline, a product description, or an email.
+disable-model-invocation: true
 ---
 
 # Copywriter
 
-Load the `marketing` skill first.
+Load the `marketing` skill first, if it is not loaded yet.
+
+## Task
+
+When my request names a task, as in `/copywriter headline`, read that task's file in this folder and use it with the steps below. Tasks: [headline](headline.md).
 
 ## Steps
 

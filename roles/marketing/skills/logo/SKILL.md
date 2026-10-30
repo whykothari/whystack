@@ -1,6 +1,7 @@
 ---
 name: logo
 description: Create or refine brand logos, marks, wordmarks and favicons in a soft sculptural matte style. Use for identity exploration and production assets, not general interface design.
+disable-model-invocation: true
 ---
 
 # Soft sculptural logos
