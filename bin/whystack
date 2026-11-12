@@ -359,10 +359,49 @@ cmd_check() {
 			file="$config"
 			cfg_name="$(basename "$config" .toml)"
 			[ -d "$REPO/roles/$role/skills/$cfg_name" ] || fail "no skill $cfg_name in role $role"
-			for name in $(grep -E '^mcp *=' "$config" | grep -oE '"[^"]+"' | tr -d '"'); do
-				grep -qE "^\[servers\.$name\]" "$REPO/agents/mcp.toml" || fail "$name is not an MCP server in agents/mcp.toml"
-			done
 		done
+	done
+	# The portable Agent Plugins mcp.json is the one MCP file that Claude, Codex, and other hosts can all read.
+	local root_servers bad_servers
+	root_servers="$(jq -c '.mcpServers | keys' "$REPO/roles/company/mcp.json" 2>/dev/null || echo '[]')"
+	for role in $(ls "$REPO/roles"); do
+		file="$REPO/roles/$role/mcp.json"
+		[ -f "$file" ] || { fail "role $role has no mcp.json"; continue; }
+		jq -e '."$schema" == "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json" and (.mcpServers | type == "object")
+			and (keys - ["$schema", "mcpServers"]) == []' "$file" >/dev/null 2>&1 ||
+			{ fail "needs only the Agent Plugins MCP \$schema and an mcpServers object"; continue; }
+		# These rules copy the Agent Plugins MCP schema. SSE is left out because Codex has no SSE transport.
+		# Names print as JSON strings, one per line, so an empty name or a name with spaces still fails.
+		bad_servers="$(jq -r '
+			def strings_only: type == "object" and all(.[]; type == "string");
+			def optional(key; rule): (has(key) | not) or (.[key] | rule);
+			def stdio: .type == "stdio" and (keys - ["type", "command", "args", "env", "cwd"]) == []
+				and (.command | type == "string" and length > 0)
+				and optional("args"; type == "array" and all(.[]; type == "string"))
+				and optional("env"; strings_only and ((keys - ["PLUGIN_ROOT", "PLUGIN_DATA"]) | length) == length)
+				and optional("cwd"; type == "string" and test("^(\\./|\\$\\{PLUGIN_(ROOT|DATA)\\}(/|$))"));
+			def http: .type == "streamable-http" and (keys - ["type", "url", "headers"]) == []
+				and (.url | type == "string" and length > 0)
+				and optional("headers"; strings_only);
+			.mcpServers | to_entries[] | select(.value | type == "object" and (stdio or http) | not) | .key | @json' "$file")" ||
+			{ fail "jq cannot read its servers"; continue; }
+		while IFS= read -r name; do
+			if [ -n "$name" ]; then fail "server $name does not match the Agent Plugins schema for type stdio or streamable-http"; fi
+		done <<<"$bad_servers"
+		[ "$role" = company ] && continue
+		while IFS= read -r name; do
+			if [ -n "$name" ]; then fail "server $name is already in roles/company/mcp.json, which every role gets"; fi
+		done <<<"$(jq -r --argjson root "$root_servers" '.mcpServers | keys[] | select(IN($root[])) | @json' "$file")"
+	done
+	# Claude reads the role plugins from its marketplace entries, because they have no .claude-plugin/plugin.json.
+	file="$REPO/.claude-plugin/marketplace.json"
+	for name in $(jq -r '.plugins[] | select((.source | type) == "string" and (.source | startswith("./roles/")))
+		| select(.mcpServers != "./mcp.json" or (.name != "whystack" and ((.dependencies // []) | index("whystack") | not)))
+		| .name' "$file"); do
+		fail "role plugin $name needs mcpServers ./mcp.json and, unless it is whystack, a dependency on whystack"
+	done
+	for name in $(jq -r '.plugins[] | select((.source | type) == "string" and (.source | startswith("./roles/"))) | "\(.name)=\(.source)"' "$file"); do
+		[ "$(jq -r .name "$REPO/${name#*=}/plugin.json")" = "${name%%=*}" ] || fail "${name%%=*} must match the name in ${name#*=}/plugin.json"
 	done
 	# Codex has its own marketplace so that it does not list the Claude-only mods.
 	local roles_in='.plugins[] | "\(.name) \(.source | if type == "object" then .path else . end)" | select(test(" ./roles/"))'
@@ -371,6 +410,9 @@ cmd_check() {
 		fail "its role plugins must match .claude-plugin/marketplace.json"
 	[ "$(jq '.plugins | length' "$file")" = "$(jq -r "$roles_in" "$file" | wc -l | tr -d ' ')" ] ||
 		fail "list only role plugins; Codex cannot run the mods"
+	# Codex has no plugin dependencies, so it installs whystack by default in their place.
+	[ "$(jq -r '.plugins[] | select(.name == "whystack") | .policy.installation' "$file")" = INSTALLED_BY_DEFAULT ] ||
+		fail "whystack needs policy.installation INSTALLED_BY_DEFAULT"
 	[ "$bad" = 0 ] && say "all skills, configs, and marketplaces pass"
 	return "$bad"
 }
@@ -387,10 +429,8 @@ role_config() { # role_config <role or sub-role>: the merged config as JSON. Lat
 {{- toJson (set \$c \"role\" \"$role\") }}"
 }
 
-mcp_servers() { # mcp_servers <names as JSON list>: those catalog entries as one JSON object
-	chezmoi execute-template "{{ include \"$REPO/agents/mcp.toml\" | fromToml | toJson }}" |
-		jq -c --argjson want "$1" '(.servers // {}) as $s | reduce $want[] as $n ({};
-			if $s | has($n) then .[$n] = $s[$n] else error("no MCP server named \($n) in agents/mcp.toml") end)'
+role_mcp() { # role_mcp <role>: the servers of the whystack plugin and the role, from their mcp.json files
+	jq -cs '.[0].mcpServers + .[1].mcpServers' "$REPO/roles/company/mcp.json" "$REPO/roles/$1/mcp.json"
 }
 
 cmd_use() {
@@ -406,7 +446,7 @@ cmd_use() {
 	[ "$name" = none ] && { say "removed the role from $(short "$dir")"; return 0; }
 
 	cfg="$(role_config "$name")"
-	mcp="$(mcp_servers "$(printf '%s' "$cfg" | jq -c '.mcp // []')")"
+	mcp="$(role_mcp "$(printf '%s' "$cfg" | jq -r .role)")"
 	mkdir -p "$state" "$dir/.claude"
 
 	# Claude also writes settings.local.json, so set our keys in it and keep their old values for unuse.
@@ -419,12 +459,14 @@ cmd_use() {
 	printf '%s' "$mcp" | jq -r 'keys[]' >"$state/claude-mcp"
 	printf '%s' "$mcp" | jq -c 'to_entries[]' | while read -r entry; do
 		(cd "$dir" && claude mcp add-json --scope local "$(printf '%s' "$entry" | jq -r .key)" \
-			"$(printf '%s' "$entry" | jq -c '.value | if has("url") then {type: "http"} + . else {type: "stdio"} + . end')") >/dev/null
+			"$(printf '%s' "$entry" | jq -c '.value | if .type == "streamable-http" then .type = "http" else . end')") >/dev/null
 	done
 
 	# Codex reads .codex/config.toml only in a trusted project.
 	local codex
-	codex="$(printf '%s' "$cfg" | jq -c --argjson mcp "$mcp" '(.codex // {}) + (if $mcp == {} then {} else {mcp_servers: $mcp} end)')"
+	# Codex infers the transport and names the header field http_headers.
+	codex="$(printf '%s' "$cfg" | jq -c --argjson mcp "$mcp" '(.codex // {}) + (if $mcp == {} then {} else
+		{mcp_servers: ($mcp | map_values(del(.type) | if has("headers") then .http_headers = .headers | del(.headers) else . end))} end)')"
 	tracked="$(git -C "$dir" ls-files .codex/config.toml)"
 	[ -n "$tracked" ] && [ "$codex" != "{}" ] && say "the repo tracks .codex/config.toml, so Codex does not get the role's config"
 	if [ -z "$tracked" ] && [ "$codex" != "{}" ]; then

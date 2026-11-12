@@ -7,22 +7,31 @@
   },
   "plugins": [
     {
-      "name": "whystack-company",
+      "name": "whystack",
       "source": "./roles/company",
       "description": "Shared skills for every whystack role.",
-      "strict": false
+      "strict": false,
+      "mcpServers": "./mcp.json"
     },
     {
-      "name": "whystack-engineering",
+      "name": "engineering",
       "source": "./roles/engineering",
       "description": "The engineering role and its sub-roles.",
-      "strict": false
+      "strict": false,
+      "mcpServers": "./mcp.json",
+      "dependencies": [
+        "whystack"
+      ]
     },
     {
-      "name": "whystack-marketing",
+      "name": "marketing",
       "source": "./roles/marketing",
       "description": "The marketing role and its sub-roles.",
-      "strict": false
+      "strict": false,
+      "mcpServers": "./mcp.json",
+      "dependencies": [
+        "whystack"
+      ]
     },
     {
       "name": "crabwatch",
@@ -69,5 +78,10 @@
       "source": "./mods/diagram-pane",
       "description": "A side pane that keeps every diagram Claude draws, a live map of the work, and lets you go into boxes and change them."
     }
-  ]
+  ],
+  "renames": {
+    "whystack-company": "whystack",
+    "whystack-engineering": "engineering",
+    "whystack-marketing": "marketing"
+  }
 }

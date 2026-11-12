@@ -5,19 +5,19 @@
   },
   "plugins": [
     {
-      "name": "whystack-company",
+      "name": "whystack",
       "source": {
         "source": "local",
         "path": "./roles/company"
       },
       "policy": {
-        "installation": "AVAILABLE",
+        "installation": "INSTALLED_BY_DEFAULT",
         "authentication": "ON_INSTALL"
       },
       "category": "Productivity"
     },
     {
-      "name": "whystack-engineering",
+      "name": "engineering",
       "source": {
         "source": "local",
         "path": "./roles/engineering"
@@ -29,7 +29,7 @@
       "category": "Coding"
     },
     {
-      "name": "whystack-marketing",
+      "name": "marketing",
       "source": {
         "source": "local",
         "path": "./roles/marketing"

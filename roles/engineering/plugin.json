@@ -1,6 +1,6 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
-  "name": "whystack-engineering",
+  "name": "engineering",
   "version": "0.1.0",
   "description": "The engineering role: router, software engineer, and blast-radius, with shared standards and a quality bar.",
   "author": {

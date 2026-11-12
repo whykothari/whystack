@@ -1,6 +1,6 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
-  "name": "whystack-company",
+  "name": "whystack",
   "version": "0.1.0",
   "description": "Shared skills for every whystack role: research, grilling, writing, evals, and saving taste.",
   "author": {
