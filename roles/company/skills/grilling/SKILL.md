@@ -17,7 +17,7 @@ Each decision leads to the decisions that depend on it. The open set is every de
 
 Ask the whole open set in one round. Then wait for my answers.
 
-- In Claude Code, use the AskUserQuestion tool. It takes up to 4 questions per call. Put your recommended answer first, with "(Recommended)" after its label. If the open set has more than 4 questions, ask the most important 4 first.
+- In Claude Code, use the AskUserQuestion tool. It takes up to 4 questions per call. Put your recommended answer first, with "(Recommended)" after its label. If the open set has more than 4 questions, ask the most important 4 first. Collect answers only with this tool, never through a widget, because widget clicks do not reach you. Each question takes up to 4 options. Use multiSelect only when several answers can apply, and split a long pick list into grouped questions.
 - In Codex or without that tool, write each question in plain text, numbered, with your recommended answer on the next line.
 
 Write each question so that "yes" accepts your recommendation. Give one short reason for each recommendation, and a price if it costs money.

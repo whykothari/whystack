@@ -9,14 +9,14 @@
     {
       "name": "whystack",
       "source": "./roles/company",
-      "description": "Shared skills for every whystack role.",
+      "description": "Shared skills for every whystack role: research, grilling, writing, and evals.",
       "strict": false,
       "mcpServers": "./mcp.json"
     },
     {
       "name": "engineering",
       "source": "./roles/engineering",
-      "description": "The engineering role and its sub-roles.",
+      "description": "The engineering role: router, software engineer, and blast-radius, with shared standards and a quality bar.",
       "strict": false,
       "mcpServers": "./mcp.json",
       "dependencies": [
@@ -26,7 +26,7 @@
     {
       "name": "marketing",
       "source": "./roles/marketing",
-      "description": "The marketing role and its sub-roles.",
+      "description": "The marketing role: router, CMO, copywriter, and SEO/AEO/GEO analyst, with shared standards and a quality bar.",
       "strict": false,
       "mcpServers": "./mcp.json",
       "dependencies": [
@@ -36,17 +36,17 @@
     {
       "name": "crabwatch",
       "source": "./mods/crabwatch",
-      "description": "Progress bar above the prompt and a live panel of subagents with model, context, cost and time."
+      "description": "Progress bar above the prompt for /savvy-flow, plus an agents panel (/agents-info): running, finished and planned subagents with model, task progress, context, cost and time."
     },
     {
       "name": "filetree",
       "source": "./mods/filetree",
-      "description": "File tree of the working folder with git status, lines changed, and a shimmer on files Claude reads or writes."
+      "description": "An IDE-style file tree for Claude Code that shows what Claude is doing and where in files"
     },
     {
       "name": "cache-tax",
       "source": "./mods/cache-tax",
-      "description": "Keeps the one-hour prompt cache warm during breaks and stops a cold send once with its estimated rewrite cost. Warming pings cost tokens."
+      "description": "A Claude Code mod that keeps the one-hour prompt cache warm during breaks and stops a cold send once with its estimated rewrite cost. Warming uses model requests and costs tokens. Requires Claude Code 2.1.287+."
     },
     {
       "name": "blast-radius",
@@ -56,7 +56,7 @@
     {
       "name": "replay-theater",
       "source": "./mods/replay-theater",
-      "description": "Step through the file edits Claude made in the last turn, one diff at a time, with /replay."
+      "description": "Replay Theater: step through the file edits Claude made in the last turn, one diff at a time."
     },
     {
       "name": "brain-dump",
@@ -71,12 +71,12 @@
     {
       "name": "decision-tree",
       "source": "./mods/decision-tree",
-      "description": "When Claude ends a reply with a question, a side pane explains the choice, recommendation first, and lets you try any option, or your own, in a forked session."
+      "description": "When Claude ends a reply with a question, explains the choice in a side pane and lets you explore any option, or your own, in a real forked session"
     },
     {
       "name": "diagram-pane",
       "source": "./mods/diagram-pane",
-      "description": "A side pane that keeps every diagram Claude draws, a live map of the work, and lets you go into boxes and change them."
+      "description": "A side pane that pins every diagram Claude draws, keeps a live map of the work, and lets you go into boxes and change them"
     }
   ],
   "renames": {

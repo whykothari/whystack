@@ -19,14 +19,15 @@ My mods for Claude Code. Each folder is one plugin. The file `.claude-plugin/mar
 In a Claude Code terminal session:
 
 ```
-/plugin install <mod> --marketplace whykothari/whystack
+/plugin marketplace add whykothari/whystack
+/plugin install <mod>@whystack
 ```
 
-Replace `<mod>` with a name from the table. Answer `y` to add the marketplace, then pick the user scope.
+Replace `<mod>` with a name from the table, then pick the user scope.
 
-On my own machines, why-setup runs `chezmoi apply`, which adds the local whystack folder as the marketplace and installs the mods. To do the same by hand, add the folder as a marketplace. Claude Code then reads the mod from that folder, and `/reload-plugins` picks up edits.
+To use a local clone, add its folder as a marketplace. Claude Code then reads the mod from that folder, and `/reload-plugins` picks up edits.
 
 ```bash
-claude plugin marketplace add ~/workspace/whykothari/whystack
+claude plugin marketplace add <path to your whystack clone>
 claude plugin install <mod>@whystack --scope user
 ```

@@ -3,7 +3,6 @@
 
 input=$(cat)
 
-# Directory (basename of cwd)
 cwd=$(echo "$input" | jq -r '.workspace.current_dir // .cwd // ""')
 dir=$(basename "$cwd")
 
@@ -14,7 +13,6 @@ if git -C "$cwd" rev-parse --git-dir > /dev/null 2>&1; then
     || git -C "$cwd" rev-parse --short HEAD 2>/dev/null)
 fi
 
-# Git dirty state
 git_dirty=""
 if [ -n "$git_branch" ]; then
   if ! git -C "$cwd" diff --quiet 2>/dev/null || ! git -C "$cwd" diff --cached --quiet 2>/dev/null; then
@@ -22,7 +20,6 @@ if [ -n "$git_branch" ]; then
   fi
 fi
 
-# Session data
 model=$(echo "$input" | jq -r '.model.display_name // ""')
 output_style=$(echo "$input" | jq -r '.output_style.name // empty')
 remaining=$(echo "$input" | jq -r '.context_window.remaining_percentage // empty')
@@ -32,7 +29,6 @@ rate_5h=$(echo "$input" | jq -r '.rate_limits.five_hour.used_percentage // empty
 rate_7d=$(echo "$input" | jq -r '.rate_limits.seven_day.used_percentage // empty')
 cost=$(echo "$input" | jq -r '.cost.total_cost_usd // 0')
 
-# ANSI colors
 GREEN='\033[1;32m'
 CYAN='\033[0;36m'
 BLUE='\033[1;34m'
@@ -92,11 +88,9 @@ humanize() {
 
 SEP="${DIM}│${RESET}"
 
-# Prompt: green arrow + cyan dir
 arrow="${GREEN}➜${RESET}"
 dir_part="${CYAN}${dir}${RESET}"
 
-# Git info
 git_part=""
 if [ -n "$git_branch" ]; then
   if [ -n "$git_dirty" ]; then
@@ -106,7 +100,6 @@ if [ -n "$git_branch" ]; then
   fi
 fi
 
-# Meta segments, joined by separators
 segments=()
 [ -n "$model" ] && segments+=("${MAGENTA}✦ ${model}${RESET}")
 [ -n "$output_style" ] && segments+=("${DIM}❖ ${output_style}${RESET}")

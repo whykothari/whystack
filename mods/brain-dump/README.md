@@ -17,13 +17,7 @@ Each brief uses two Sonnet calls on your account: one for the questions and one 
 
 ## Install
 
-In a Claude Code terminal session:
-
-```text
-/plugin install brain-dump --marketplace whykothari/whystack
-```
-
-To run a local copy instead, see the [mods README](../README.md#install).
+See the [mods README](../README.md#install).
 
 ## Credits
 

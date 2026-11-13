@@ -22,13 +22,7 @@ Cost is a rough estimate from token counts and a built-in per-model price table 
 
 ## Install
 
-In a Claude Code terminal session:
-
-```text
-/plugin install crabwatch --marketplace whykothari/whystack
-```
-
-To run a local copy instead, see the [mods README](../README.md#install).
+See the [mods README](../README.md#install).
 
 ## Credits
 

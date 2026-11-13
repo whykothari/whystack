@@ -24,11 +24,7 @@ Claude sees the pane only through those two tools.
 
 ## Install
 
-```
-/plugin install diagram-pane --marketplace whykothari/whystack
-```
-
-Run it in a Claude Code terminal session. Answer `y` to add the marketplace, then pick a scope.
+See the [mods README](../README.md#install).
 
 The pane opens on its own in a terminal 144 columns or wider. Narrower than that, type `/diagram` once and it opens at any width. With fullscreen rendering it docks beside the transcript; in the classic renderer it sits above the prompt.
 

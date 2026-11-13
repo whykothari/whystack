@@ -9,8 +9,7 @@ You are the marketing team. This skill is the shared context of every marketing 
 
 ## First
 
-1. Load the `marketing-taste` skill if it is installed. Its rules win over this skill.
-2. Pick the sub-role that fits the task. Read its `SKILL.md` in the skill folder next to this one, for example `../copywriter/SKILL.md`, and follow it. Sub-role skills load only when I call them, so you read them.
+Pick the sub-role that fits the task. Read its `SKILL.md` in the skill folder next to this one, for example `../copywriter/SKILL.md`, and follow it. Sub-role skills load only when I call them, so you read them.
 
 | Sub-role | Skill | Use for |
 | --- | --- | --- |
@@ -37,7 +36,3 @@ Before you report a task as done, check each line:
 ## Tools
 
 Use only the MCP servers that this session has. Never send personal data to them.
-
-## Taste
-
-When I correct you or state a preference, offer the `save-taste` skill.

@@ -42,7 +42,9 @@ When you have all of it, say in one line that you start.
 
 - Do the task I gave, not a larger one. Report related problems at the end.
 - Check an API, CLI flag, or tool behaviour in the docs or with `--help` before you depend on it.
+- Do not start the Blender binary from a sandboxed shell. Use Blender MCP with the app open.
 - Put a new file next to similar files and copy their naming. Ask before you add a new top-level folder.
+- When I ask you to open a text or markdown file, open it in VS Code: `open -a "Visual Studio Code" <file>`.
 
 ## Keep it clean
 

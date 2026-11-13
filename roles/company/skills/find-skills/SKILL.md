@@ -6,6 +6,8 @@ disable-model-invocation: true
 
 # Find Skills
 
+Adapted from vercel-labs/skills (MIT, Vercel). See LICENSE.
+
 This skill helps you discover and install skills from the open agent skills ecosystem.
 
 ## When to Use This Skill

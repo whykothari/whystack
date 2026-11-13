@@ -46,11 +46,7 @@ Every branch is its own session file, so the main conversation never sees any of
 
 ## Install
 
-```
-/plugin install decision-tree --marketplace whykothari/whystack
-```
-
-Answer `y` to add the marketplace, then pick a scope.
+See the [mods README](../README.md#install).
 
 ## Settings
 

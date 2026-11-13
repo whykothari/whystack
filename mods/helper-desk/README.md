@@ -15,13 +15,7 @@ The **Helpers** button on the task bar opens the pane while subagents run.
 
 ## Install
 
-In a Claude Code terminal session:
-
-```text
-/plugin install helper-desk --marketplace whykothari/whystack
-```
-
-To run a local copy instead, see the [mods README](../README.md#install).
+See the [mods README](../README.md#install).
 
 ## Credits
 

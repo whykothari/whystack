@@ -20,15 +20,9 @@
 
 ---
 
-## Installation
+## Install
 
-In a Claude Code terminal session:
-
-```text
-/plugin install filetree --marketplace whykothari/whystack
-```
-
-See the [mods README](../README.md#install) to run it from a local copy.
+See the [mods README](../README.md#install).
 
 ## Features
 

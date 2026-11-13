@@ -73,13 +73,7 @@ No environment variables or configuration.
 
 **Steps:**
 
-1. Install it in a Claude Code terminal session:
-
-   ```text
-   /plugin install blast-radius --marketplace whykothari/whystack
-   ```
-
-   Remove it with `claude plugin uninstall blast-radius@whystack --scope user`.
+1. Install it as the [mods README](../README.md#install) says. Remove it with `claude plugin uninstall blast-radius@whystack --scope user`.
 
 2. To try a local copy for one session instead, run this from the `mods` folder:
 
