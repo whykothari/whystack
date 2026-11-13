@@ -1,0 +1,5 @@
+interface:
+  display_name: "TDD"
+  short_description: "Fix a bug with a failing test first"
+policy:
+  allow_implicit_invocation: false

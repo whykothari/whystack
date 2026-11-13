@@ -75,7 +75,7 @@ If the anchor already answers the question in one commit, PR, or email thread, a
 
 ### How to spawn
 
-Each investigator owns one category. Do not give one investigator two categories.
+Each investigator owns one category. Do not give one investigator two categories. Choose the effort of each investigator for its category, per the Subagents section of the `why-mode` skill.
 
 - **Claude Code.** Spawn one `general-purpose` subagent per category with the Agent tool, all in one message so they run in parallel. Do not set a model. Investigators inherit the session model.
 - **Codex.** If your session can spawn subagents, spawn one per category in parallel. If not, run the categories one after another yourself. Finish each one and write down its findings in the investigator output format before you start the next, so one source does not color how you read another.

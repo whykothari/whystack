@@ -30,7 +30,7 @@ Split the question into 2 to 4 angles. Each angle is a separate slice, for examp
 - In Claude Code, use the Agent tool with the `Explore` subagent type. It is read-only.
 - In Codex, use subagents if they are available. If not, do the angles one after another yourself.
 
-Explorers use the session model. Do not set other model ids.
+Explorers use the session model. Do not set other model ids. Choose the effort of each explorer for its angle, per the Subagents section of the `why-mode` skill.
 
 ## 3. Combine (large only)
 

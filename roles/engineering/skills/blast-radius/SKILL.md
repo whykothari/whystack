@@ -36,6 +36,7 @@ Never prove a fact with a write to the live store, a live workflow, or real cust
 2. **Find the one fact that makes it safe.** Most changes that look risky are safe because of one fact, such as "this metafield is only read by the product template". If that fact holds, most risks are cleared at once. Spend your time here, not on a long list of maybes.
 3. **Look where grep stops.** Check these places:
    - The library or app source, its pinned version, and any local patch.
+   - When things run: the order of async callbacks, and what runs at teardown or unmount.
    - The Shopify API version, and every reader of a metafield, tag, or setting: the theme, apps, n8n flows, and scripts.
    - Theme sections and snippets that other templates also use.
    - Webhooks and their retries, n8n node order and error branches, and scheduled runs.

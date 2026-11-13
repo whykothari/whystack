@@ -38,6 +38,8 @@ For the tooling lens, a different model finds different facts. When you invoke t
 
 In Codex without subagents, run the judgment and divergent lenses yourself, one after another.
 
+Choose the effort of each subagent for its lens, per the Subagents section of the `why-mode` skill.
+
 ## 3. Combine
 
 Give `references/synthesizer.md` to one general-purpose subagent, with each reviewer's full output in its place. In Claude Code, use Opus. It returns an Accepted / Rejected / Backlog list.
@@ -50,6 +52,8 @@ Move each Accepted item to Backlog when a lint rule, script, hook, or runtime ch
 
 Show me the full Accepted / Rejected / Backlog output. Wait for my approval before you apply an Accepted edit. I pick the rows and can change where they go. A skill change affects every future session, so do not apply edits without approval.
 
+An unanswered decision is not approval. Ask it once more at the next batch boundary, as one short choice. Mark each row proposed, approved, applied, or tested.
+
 For the Backlog, list each item and suggest the `correct` skill to build the mechanism. Do not build it in this run.
 
 Follow the routing of each approved row:
@@ -61,6 +65,8 @@ Follow the routing of each approved row:
 - **A rule about how I work in general.** Route it to `~/.agents/AGENTS.md` through the `automate-me` skill.
 
 Edit skill sources in `~/.agents/skills/` only. The folders in `~/.claude/skills/` and `~/.codex/skills/` are links to them. Ask me before you commit.
+
+Never edit a skill in a plugin cache, such as `~/.claude/plugins/cache/`. An update replaces those files. For a skill from another plugin, show me where the edit will go before I approve it. After I approve, copy the skill into the right whystack role as an adapted skill, with its licence, and edit the copy.
 
 ## 6. Summary
 

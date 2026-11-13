@@ -71,6 +71,8 @@ Compare this run's rows with what happened. A run's rows start at its `start` ro
 
 Fix the log, not the story. Never edit or remove a row, even a wrong one. Add a row that replaces it, with what happened and a pointer that resolves.
 
+This check covers only the rows of this run. If the work of this run shows that a row of another run is wrong, add a row that replaces it, as for any wrong call.
+
 ## Review by the other model
 
 When you invoke this skill, you approve this one review step by the other agent. Before you hand back, have a model from the other company read the log and the transcript. A self-review does not count.
