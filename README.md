@@ -21,7 +21,7 @@ flowchart LR
 
 | Role | Sub-roles | Task skills |
 | --- | --- | --- |
-| company | every role gets these | bro, eval, find-skills, grill-me, grilling, handoff, how, lingo, reflect, correct, automate-me, save-taste, show, show-me-your-work, unslop, why |
+| company | every role gets these | bro, eval, find-skills, grill-me, grilling, handoff, how, humanizer, lingo, reflect, correct, automate-me, save-taste, show, show-me-your-work, unslop, why |
 | engineering | software-engineer | blast-radius |
 | marketing | cmo, copywriter, seo-analyst | logo |
 
