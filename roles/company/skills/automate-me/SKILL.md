@@ -1,6 +1,6 @@
 ---
 name: automate-me
-description: "Use for \"automate me\", \"update my profile\", \"capture how I work\", or when I want agents to follow my working style. Mines my recent Claude Code and Codex sessions, asks me a few questions, then proposes edits to ~/.agents/AGENTS.md and, for longer rules, to the yash-mode skill."
+description: "Use for \"automate me\", \"update my profile\", \"capture how I work\", or when I want agents to follow my working style. Mines my recent Claude Code and Codex sessions, asks me a few questions, then proposes edits to ~/.agents/AGENTS.md and, for longer rules, to the why-mode skill."
 disable-model-invocation: true
 ---
 
@@ -13,7 +13,7 @@ Turn my working habits into instructions that agents follow. This skill runs the
 ## Where rules go
 
 - **`~/.agents/AGENTS.md`.** My profile. Claude Code and Codex load it in every session. Put a rule here only if it applies to almost every task and fits in one or two lines. Keep the file short.
-- **`~/.agents/skills/yash-mode/SKILL.md`.** Longer rules that apply only to some work, such as subagent habits or review steps. Agents load it on demand. Create it only when there are rules for it.
+- **The `why-mode` skill** (`roles/engineering/skills/why-mode/` in whystack). Longer rules that apply only to some work, such as subagent habits, principles, or playbooks. Agents load it when I call it.
 
 Both files are in the public repo `whykothari/whystack`. Put no customer data, private business numbers, or secrets in them.
 
@@ -21,7 +21,7 @@ Both files are in the public repo `whykothari/whystack`. Put no customer data, p
 
 ### 0. Read what exists
 
-Read `~/.agents/AGENTS.md` and `~/.agents/skills/yash-mode/SKILL.md` if it exists. Find the date of the last edit with `git -C ~/.agents log -1 --format=%cI -- <path>`. Mine only sessions after that date, unless I ask for a full pass.
+Read `~/.agents/AGENTS.md` and the `why-mode` skill. `~/.agents/AGENTS.md` links to `agents/AGENTS.md` in the whystack clone, so `readlink ~/.agents/AGENTS.md` gives the clone path. In the clone, find the date of the last edit with `git log -1 --format=%cI -- agents/AGENTS.md roles/engineering/skills/why-mode`. Mine only sessions after that date, unless I ask for a full pass.
 
 ### 1. Mine my sessions
 
@@ -30,7 +30,7 @@ The sessions are in these places:
 - Claude Code: `~/.claude/projects/*/*.jsonl`.
 - Codex: `~/.codex/sessions/<year>/<month>/<day>/*.jsonl`.
 
-Split the period into 2 or 3 slices, with enough sessions in each. Give each slice to one subagent (in Claude Code, the `Explore` subagent type). In Codex without subagents, do the slices one after another. Each subagent reads only my messages and the agent replies that I corrected. It returns a short list of patterns, each with a pointer (file and line), not quotes of business content.
+Split the period into 2 or 3 slices, with enough sessions in each. Give each slice to one subagent (in Claude Code, the `Explore` subagent type). In Codex without subagents, do the slices one after another. Choose the model and effort of each subagent for the job, per the Subagents section of the `why-mode` skill. Each subagent reads only my messages and the agent replies that I corrected. It returns a short list of patterns, each with a pointer (file and line), not quotes of business content.
 
 Look for these signals:
 
@@ -56,16 +56,6 @@ Then put each rule in its file, as described in "Where rules go". If a rule alre
 ### 4. Draft
 
 Edit the existing files in place. Keep the sections that I have not contradicted. Change a section only when there is new evidence. Add a section only for a new rule.
-
-For a new `yash-mode` skill, use this frontmatter. The description triggers on "yash-mode" and "work in my style", not on general words such as "write code".
-
-```
----
-name: yash-mode
-description: "Use for /yash-mode or when asked to work in Yash's style. <one line on what it covers>."
-disable-model-invocation: true
----
-```
 
 ### 5. Edit the prose
 

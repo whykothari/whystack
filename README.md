@@ -9,11 +9,7 @@ flowchart LR
     agents["agents/<br/>AGENTS.md, styles,<br/>Claude + Codex prefs"]
     mods["mods/<br/>Claude Code mods"]
   end
-  me["why-me · private<br/>my taste per role"]
-  setup["why-setup · private<br/>chezmoi, zsh, git, Brewfile"]
-  setup -- "chezmoi apply links" --> mac["This Mac<br/>~/.agents/skills  ~/.claude  ~/.codex"]
-  ws --> mac
-  me --> mac
+  ws -- "whystack link" --> mac["This Mac<br/>~/.agents/skills  ~/.claude  ~/.codex"]
   mac -- "whystack use engineering" --> repo["Any project repo<br/>git-excluded local config"]
 ```
 
@@ -21,11 +17,11 @@ flowchart LR
 
 | Role | Sub-roles | Task skills |
 | --- | --- | --- |
-| company | every role gets these | bro, eval, find-skills, grill-me, grilling, handoff, how, humanizer, lingo, reflect, correct, automate-me, save-taste, show, show-me-your-work, unslop, why |
-| engineering | software-engineer | blast-radius |
+| company | every role gets these | Load by themselves: grilling, lingo, unslop, and humanizer for outbound text. Call when needed: automate-me, bro, correct, eval, find-skills, grill-me, handoff, how, in-your-own-words, ketchup, reflect, show-me-your-work, teach, why |
+| engineering | software-engineer | benchmark-checklist, blast-radius, git-guardrails-claude-code, pr, research, tdd, technical-writing, to-spec, why-mode, wizard |
 | marketing | cmo, copywriter, seo-analyst | logo |
 
-A role skill (`marketing`) holds the shared standards and quality bar and routes to its sub-roles. It loads by itself when a request fits. A sub-role skill (`copywriter`) loads only when you call it or when its role reads it, so it costs no context until then. It loads its role first. A task file in a sub-role folder (`copywriter/headline.md`) loads only for that task. My own preferences live in why-me as `<role>-taste`, and they win over the role.
+A role skill (`marketing`) holds the shared standards and quality bar and routes to its sub-roles. It loads by itself when a request fits. A sub-role skill (`copywriter`) loads only when you call it or when its role reads it, so it costs no context until then. It loads its role first. A task file in a sub-role folder (`copywriter/headline.md`) loads only for that task.
 
 ## Use a role
 
@@ -35,7 +31,7 @@ A role skill (`marketing`) holds the shared standards and quality bar and routes
 | A project, with the role's config | In the repo: `whystack use software-engineer`. Then start a new session there, in the desktop app or the CLI. |
 | Stop | `whystack use none` |
 
-`whystack use` merges `config/<role>.toml` and `config/<sub-role>.toml`, adds the MCP servers from `roles/company/mcp.json` and the role's `mcp.json`, and writes them as local files that git never sees: `.claude/settings.local.json` and `.codex/config.toml`, both listed in `.git/info/exclude`. The repo keeps only its own project context.
+`whystack use` merges `config/<role>.toml` and `config/<sub-role>.toml`, and writes them as local files that git never sees: `.claude/settings.local.json` and `.codex/config.toml`, both listed in `.git/info/exclude`. It also adds the MCP servers from `roles/company/mcp.json` and the role's `mcp.json`: to Claude at local scope, which Claude keeps in `~/.claude.json`, and to `.codex/config.toml`. The repo keeps only its own project context.
 
 ```toml
 # roles/marketing/config/cmo.toml
@@ -47,13 +43,15 @@ A role skill (`marketing`) holds the shared standards and quality bar and routes
 
 | Who | Command |
 | --- | --- |
-| Me, on my Macs | why-setup runs `chezmoi apply`, which links the roles of the profile. |
+| Me, on my Macs | `whystack link --roles "company engineering marketing"` links the agent files and the skills of these roles. |
 | Anyone, any agent | `npx skills add whykothari/whystack` |
 | Anyone, one role as a plugin in Claude | `/plugin marketplace add whykothari/whystack`, then `/plugin install marketing@whystack`. Claude also installs `whystack@whystack`, the shared skills. |
-| Anyone, one role as a plugin in Codex | `codex plugin marketplace add whykothari/whystack`, then `codex plugin add marketing@whystack`. Codex has no plugin dependencies, so it installs `whystack@whystack` by default. Keep it enabled. |
+| Anyone, one role as a plugin in Codex | `codex plugin marketplace add whykothari/whystack`, then `codex plugin add marketing@whystack`. Codex has no plugin dependencies, so also run `codex plugin add whystack@whystack` for the shared skills. |
 | Anyone, one role as a plugin in another agent | Install `roles/company` (`whystack`) and the role folder. Each is an Agent Plugins package with `plugin.json`, `skills/`, and `mcp.json`. |
 
 On my Macs I use links only, never the plugins, so no skill shows twice.
+
+The Claude plugins `whystack-company`, `whystack-engineering`, and `whystack-marketing` are now `whystack`, `engineering`, and `marketing`. If Claude says that an old name is not cached, install the new name once, for example `/plugin install engineering@whystack`.
 
 ## Commands
 
@@ -62,7 +60,8 @@ On my Macs I use links only, never the plugins, so no skill shows twice.
 | `whystack use <role> [dir]` | Apply a role or sub-role config to a repo. `none` removes it. |
 | `whystack check` | Check every skill and config. The GitHub check runs it on each push. |
 | `whystack stats` | Count how often agents loaded each skill in the last 30 days. |
-| `whystack sync` | Sync this Mac with whystack, why-setup, and why-me. |
+| `whystack link --roles "<roles>"` | Link the agent files and the skills of these roles into this Mac. |
+| `whystack sync` | Find whystack changes on this Mac, commit them, pull, push, and link again. |
 | `whystack status`, `whystack log` | Count local changes, show the changelog of this Mac. |
 
 ## Layout
@@ -92,10 +91,9 @@ whystack/
 | Add a skill | Put the folder in `roles/<role>/skills/`. Run `whystack check`. |
 | Add a sub-role | Add its skill, invoke-only, and `config/<name>.toml`. Add a row to the role skill's team table. |
 | Add a task | Add `<task>.md` to the sub-role folder and list it in the sub-role's Task section. |
-| Add a role | Ask first. Copy the shape of `roles/marketing`, then add it to a profile in why-setup. |
-| Save a preference | Run `/save-taste`. It opens a pull request in why-me. |
+| Add a role | Ask first. Copy the shape of `roles/marketing`. |
 | Test a new model | Run `/eval`. Candidates stay blind, and a judge from another model family scores them. |
-| Add an MCP server | Add it to `roles/<role>/mcp.json`, or to `roles/company/mcp.json` when every role uses it. Use type `stdio` or `streamable-http`, because Codex has no SSE transport. Put no secrets in it. |
+| Add an MCP server | Add it to `roles/<role>/mcp.json`, or to `roles/company/mcp.json` when every role uses it. Use type `stdio` with a command from PATH, such as `npx`, or type `streamable-http`. The MCP check in `bin/whystack` lists the rules. Put no secrets in it. |
 
 ## Licence
 

@@ -9,14 +9,13 @@ You are the engineering team. This skill is the shared context of every engineer
 
 ## First
 
-1. Load the `engineering-taste` skill if it is installed. Its rules win over this skill.
-2. Pick the sub-role that fits the task. Read its `SKILL.md` in the skill folder next to this one, for example `../software-engineer/SKILL.md`, and follow it. Sub-role skills load only when I call them, so you read them. When none fits, work from this skill alone.
+Pick the sub-role that fits the task. Read its `SKILL.md` in the skill folder next to this one, for example `../software-engineer/SKILL.md`, and follow it. Sub-role skills load only when I call them, so you read them. When none fits, work from this skill alone.
 
 | Sub-role | Skill | Use for |
 | --- | --- | --- |
 | Software engineer | `software-engineer` | Build, fix, or refactor code end to end |
 
-Task skills that this team uses: `blast-radius` before a change you do not trust (read `../blast-radius/SKILL.md`), `how` to learn how code works, `why` to learn why it has its shape.
+Task skills that this team uses: `benchmark-checklist` before you report or act on a perf number, `blast-radius` before a change you do not trust (read `../blast-radius/SKILL.md`), `git-guardrails-claude-code` to block dangerous git commands in Claude Code, `how` to learn how code works, `pr` for every PR body (read `../pr/SKILL.md`), `tdd` to fix a bug with a failing test first, `technical-writing` for docs, READMEs, and commit messages, `research` to have a background agent check a question against primary sources and save the findings in the repo, `to-spec` to turn the conversation into a spec as a GitHub issue, `why` to learn why it has its shape, `why-mode` when I ask you to work in my style, `wizard` to write a bash script that walks me through steps only I can do.
 
 ## Standards
 
@@ -35,7 +34,3 @@ Before you report a task as done, check each line:
 ## Tools
 
 Prefer a CLI over an MCP server when both do the job, because every agent can run a CLI. Use only the MCP servers that this session has.
-
-## Taste
-
-When I correct you or state a preference, offer the `save-taste` skill.
