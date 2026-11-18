@@ -16,6 +16,7 @@ const ICONS = {
   sync: "M16 7a6.5 6.5 0 0 0-11.5-1.5M4 13a6.5 6.5 0 0 0 11.5 1.5M4.5 2.5v3h3M15.5 17.5v-3h-3",
   branch: "M6 3v14M6 13a4 4 0 0 1 4-4h2a3 3 0 0 0 3-3V3",
   close: "M5 5l10 10M15 5 5 15",
+  warn: "M10 3 2 17h16L10 3zM10 8.5v4M10 14.8v.2",
 };
 
 export function icon(name) {

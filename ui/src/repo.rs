@@ -4,10 +4,14 @@ use std::fs;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::Mutex;
 use std::thread;
 
 pub const WORKTREE: &str = "worktree";
 const MAX_TEXT: usize = 256 * 1024;
+
+// Two pages can ask at once. One run at a time keeps the machine calm, and each page still gets a full result.
+static CHECK: Mutex<()> = Mutex::new(());
 
 fn root() -> PathBuf {
     // The crate lives in ui/, so the repo root is one level up from it.
@@ -226,6 +230,26 @@ fn cat_files(reference: &str, paths: &[&String]) -> Result<Vec<Option<String>>, 
         texts.push(to_text(blob));
     }
     Ok(texts)
+}
+
+/// Runs `bin/whystack check` on the working tree. It reads files and makes no change.
+pub fn check_json() -> Result<String, String> {
+    let _one_at_a_time = CHECK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let out = Command::new(root().join("bin/whystack"))
+        .arg("check")
+        .current_dir(root())
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|e| format!("cannot run bin/whystack check: {e}"))?;
+    let mut output = String::from_utf8_lossy(&out.stdout).into_owned();
+    output.push_str(&String::from_utf8_lossy(&out.stderr));
+    Ok(format!(
+        "{{\"ok\":{},\"output\":{}}}",
+        out.status.success(),
+        json_str(output.trim_end())
+    ))
 }
 
 pub fn json_str(s: &str) -> String {

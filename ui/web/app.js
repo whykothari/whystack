@@ -1,6 +1,7 @@
 import { el, icon, openInspector, closeInspector, inspectorOpen } from "./dom.js";
 import { buildModel } from "./model.js";
 import { setupResize } from "./resize.js";
+import { setupCheck } from "./check.js";
 import { stackRoute } from "./stack.js";
 import { welcome } from "./welcome.js";
 
@@ -113,5 +114,6 @@ document.addEventListener("keydown", (event) => {
 });
 window.addEventListener("hashchange", render);
 setupResize();
+setupCheck();
 start();
 watchDev();

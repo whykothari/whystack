@@ -24,10 +24,11 @@ macro_rules! page {
 }
 
 /// Each page: its URL path, its file in ui/web/, and the copy built into the binary.
-const PAGES: [(&str, &str, &str); 8] = [
+const PAGES: [(&str, &str, &str); 9] = [
     page!("/", "index.html"),
     page!("/app.css", "app.css"),
     page!("/app.js", "app.js"),
+    page!("/check.js", "check.js"),
     page!("/dom.js", "dom.js"),
     page!("/model.js", "model.js"),
     page!("/resize.js", "resize.js"),
@@ -103,15 +104,18 @@ fn handle(stream: TcpStream) -> std::io::Result<()> {
         return Ok(());
     }
     let mut host = String::new();
+    let mut origin = String::new();
     loop {
         let mut line = String::new();
         if reader.read_line(&mut line)? == 0 || line.trim().is_empty() {
             break;
         }
-        if let Some((name, value)) = line.split_once(':')
-            && name.eq_ignore_ascii_case("host")
-        {
-            host = value.trim().to_string();
+        if let Some((name, value)) = line.split_once(':') {
+            if name.eq_ignore_ascii_case("host") {
+                host = value.trim().to_string();
+            } else if name.eq_ignore_ascii_case("origin") {
+                origin = value.trim().to_string();
+            }
         }
     }
 
@@ -120,7 +124,7 @@ fn handle(stream: TcpStream) -> std::io::Result<()> {
     let target = parts.next().unwrap_or("");
     let (path, query) = target.split_once('?').unwrap_or((target, ""));
 
-    // Another site can point its own name at 127.0.0.1. Later screens run whystack commands, so only our own host names get an answer.
+    // Another site can point its own name at 127.0.0.1. Some requests run whystack commands, so only our own host names get an answer.
     let port = PORT.get().copied().unwrap_or(DEFAULT_PORT);
     let own_host = ["localhost", "127.0.0.1", "[::1]"]
         .iter()
@@ -131,6 +135,17 @@ fn handle(stream: TcpStream) -> std::io::Result<()> {
             TEXT,
             "This page answers only on localhost.\n".to_string(),
         )
+    } else if method == "POST" && path == "/api/check" {
+        // A form on another site can still post here with our host name, but the browser then sends that site's origin.
+        if origin == format!("http://{host}") {
+            json_result(repo::check_json())
+        } else {
+            (
+                "403 Forbidden",
+                TEXT,
+                "Only this page can run commands.\n".to_string(),
+            )
+        }
     } else if method != "GET" {
         (
             "405 Method Not Allowed",
@@ -186,6 +201,10 @@ fn route(path: &str, query: &str) -> (&'static str, &'static str, String) {
         }
         _ => return ("404 Not Found", TEXT, "Not found.\n".to_string()),
     };
+    json_result(result)
+}
+
+fn json_result(result: Result<String, String>) -> (&'static str, &'static str, String) {
     match result {
         Ok(json) => ("200 OK", JSON, json),
         Err(e) => ("500 Internal Server Error", JSON, error_json(&e)),

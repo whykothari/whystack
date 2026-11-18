@@ -1,10 +1,11 @@
 import { el, icon, pre, openInspector } from "./dom.js";
+import { openCheck } from "./check.js";
 
 // The descriptions follow the usage text in bin/whystack.
 function actions(model) {
   const roles = model ? model.roles.map((r) => r.name).join(" ") : "<roles>";
   return [
-    { icon: "check", title: "Run check", line: "Check skills, links, role configs, MCP files, and both marketplaces.", command: "whystack check" },
+    { icon: "check", title: "Run check", run: () => openCheck(true) },
     { icon: "link", title: "Link roles to this Mac", line: "Link the agent files and the skills of these roles.", command: `whystack link --roles "${roles}"` },
     { icon: "use", title: "Use a role in a project", line: "Apply a role or sub-role config to a git repo. \"none\" removes it.", command: "whystack use <role> <dir>" },
     { icon: "sync", title: "Sync this Mac", line: "Find whystack changes on this Mac, commit them, pull, push, and link again.", command: "whystack sync", warning: "This commits and pushes." },
@@ -60,7 +61,7 @@ export function welcome(model) {
         el("section", {},
           el("h2", {}, "Start"),
           el("div", { className: "actions" }, ...actions(model).map((action) =>
-            el("button", { type: "button", className: "action", onclick: () => showAction(action) }, icon(action.icon), action.title))),
+            el("button", { type: "button", className: "action", onclick: action.run ?? (() => showAction(action)) }, icon(action.icon), action.title))),
           el("h2", {}, "Explore"),
           el("div", { className: "actions" }, ...EXPLORE.map((item) =>
             el("a", { className: "action", href: item.href }, icon(item.icon), item.title)))),
