@@ -27,6 +27,7 @@ desktop.ini
 
 # Plugin and script build output
 node_modules/
+ui/target/
 dist/
 build/
 __pycache__/

@@ -1,0 +1,296 @@
+/* Monochrome, with one amber tone for warnings only. Gray steps and weight show what matters, not color. */
+:root {
+  --bg: #ffffff;
+  --side: #f7f7f7;
+  --surface: #f4f4f4;
+  --hover: #ececec;
+  --active: #e4e4e4;
+  --text: #0d0d0d;
+  --muted: #6e6e6e;
+  --faint: #a3a3a3;
+  --border: #e6e6e6;
+  --strong-border: #cfcfcf;
+  --invert-bg: #0d0d0d;
+  --invert-text: #ffffff;
+  --warn: #8a5a00;
+  --warn-bg: #fbf3e0;
+  --radius: 12px;
+  --status-height: 26px;
+  --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, monospace;
+  color-scheme: light dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0a0a0a;
+    --side: #111111;
+    --surface: #161616;
+    --hover: #1d1d1d;
+    --active: #262626;
+    --text: #f2f2f2;
+    --muted: #8f8f8f;
+    --faint: #5c5c5c;
+    --border: #222222;
+    --strong-border: #3a3a3a;
+    --invert-bg: #f2f2f2;
+    --invert-text: #0a0a0a;
+    --warn: #e8b85c;
+    --warn-bg: #2a2214;
+  }
+}
+
+* { box-sizing: border-box; }
+
+/* The page itself never scrolls. Only main scrolls, as in VS Code. */
+html, body { height: 100%; overflow: hidden; }
+
+body {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  color: var(--text);
+  font: 14px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+a { color: inherit; }
+
+button, select {
+  font: inherit;
+  color: inherit;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 4px 10px;
+  cursor: pointer;
+}
+button:hover, select:hover { border-color: var(--strong-border); }
+
+:focus-visible { outline: 1px solid var(--text); outline-offset: 2px; }
+
+.muted { color: var(--muted); }
+
+.icon { width: 16px; height: 16px; flex-shrink: 0; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+
+/* Shell: sidebar, main, inspector, and a status bar under them. */
+
+.app { flex: 1; min-height: 0; display: flex; }
+
+.sidebar {
+  width: 220px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 14px 10px;
+  background: var(--side);
+  border-right: 1px solid var(--border);
+  overflow-y: auto;
+}
+
+/* The sidebar and the inspector scroll, but they show no scrollbar. */
+.sidebar, .inspector { scrollbar-width: none; }
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 10px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  text-decoration: none;
+}
+.brand::before {
+  content: "";
+  width: 14px;
+  height: 14px;
+  border-radius: 4px;
+  background: var(--invert-bg);
+}
+
+.nav { display: grid; gap: 1px; }
+.nav-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  text-decoration: none;
+  color: var(--muted);
+}
+.nav-item:hover { color: var(--text); background: var(--hover); }
+.nav-item.active { color: var(--text); background: var(--active); font-weight: 500; }
+
+main { flex: 1; min-width: 0; overflow: auto; padding: 32px 40px 48px; scrollbar-width: thin; scrollbar-color: var(--strong-border) transparent; }
+
+/* A narrow window keeps the sidebar and scrolls main sideways, so the content never gets too narrow to read. */
+.crumbs, #view { max-width: 1040px; min-width: 480px; margin-inline: auto; }
+
+.crumbs { color: var(--muted); margin-bottom: 16px; font-size: 13px; }
+.crumbs a { text-decoration: none; }
+.crumbs a:hover { color: var(--text); }
+.crumbs > * + *::before { content: "/"; margin: 0 8px; color: var(--faint); }
+
+.statusbar {
+  height: var(--status-height);
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 8px;
+  background: var(--side);
+  border-top: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 12px;
+}
+.status-item { display: inline-flex; align-items: center; gap: 6px; padding: 0 6px; height: 100%; }
+.status-item .icon { width: 13px; height: 13px; }
+.status-item select { border: 0; background: none; padding: 0; font-size: 12px; color: inherit; }
+.status-item:hover { color: var(--text); background: var(--hover); }
+.status-item.end { margin-left: auto; }
+
+/* Type */
+
+h1 { font-size: 24px; font-weight: 600; letter-spacing: -0.02em; margin: 0 0 6px; }
+h2 { font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); margin: 36px 0 12px; }
+h3 { font-size: 14px; font-weight: 600; margin: 0 0 4px; }
+h4 { font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); margin: 22px 0 8px; }
+
+.meta { font-size: 12px; color: var(--muted); margin: 8px 0 0; }
+.small-text { font-size: 13px; margin: -6px 0 12px; }
+.small-text.gap { margin-top: 14px; }
+.warn { color: var(--warn); background: var(--warn-bg); padding: 8px 12px; border-radius: 8px; }
+
+/* Welcome */
+
+.welcome { max-width: 880px; margin: 8vh auto 0; }
+.hero { font-size: 40px; font-weight: 600; letter-spacing: -0.03em; margin: 0; }
+.lead { font-size: 16px; margin: 6px 0 40px; max-width: 560px; }
+.welcome-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 24px 56px; }
+.welcome h2 { margin: 0 0 10px; }
+.welcome section > h2 ~ h2 { margin-top: 32px; }
+
+.actions { display: grid; gap: 1px; }
+.action {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 10px;
+  margin-left: -10px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--text);
+  text-decoration: none;
+  text-align: left;
+}
+.action .icon { color: var(--muted); }
+.action:hover { background: var(--hover); }
+
+.fit { list-style: none; margin: 0; padding: 0; display: grid; }
+.fit li { display: grid; padding: 10px 14px; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; }
+.fit li b { font-weight: 600; }
+.fit li span { font-size: 13px; }
+.fit .step { display: block; background: none; border: 0; padding: 4px 14px; font: 12px var(--mono); color: var(--muted); }
+.fit .step::before { content: "↓  "; color: var(--faint); }
+
+.stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.stat { display: grid; padding: 12px 14px; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; }
+.stat b { font-size: 26px; font-weight: 600; letter-spacing: -0.02em; line-height: 1.2; }
+.stat span { font-size: 12px; }
+
+/* Cards, chips, rows */
+
+.card {
+  display: block;
+  width: 100%;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 16px 18px;
+  text-decoration: none;
+  text-align: left;
+  transition: border-color 120ms, background-color 120ms;
+}
+.card p { margin: 0; }
+a.card:hover, button.card:hover { border-color: var(--strong-border); background: var(--hover); }
+.clamp { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; margin-top: 16px; }
+.grid.small { grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); margin-bottom: 12px; }
+
+.badge {
+  display: inline-block;
+  font-size: 11px;
+  line-height: 18px;
+  padding: 0 7px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  color: var(--muted);
+  white-space: nowrap;
+}
+.badge.accent { color: var(--invert-text); background: var(--invert-bg); border-color: transparent; }
+.badge.warning { color: var(--warn); background: var(--warn-bg); border-color: transparent; }
+.badges { display: flex; gap: 6px; margin: 8px 0; }
+
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { display: inline-flex; align-items: center; gap: 8px; width: auto; padding: 6px 8px 6px 12px; border-radius: 10px; font: 13px var(--mono); }
+.chip .badge { font-family: system-ui, -apple-system, sans-serif; }
+
+.rows { display: grid; margin-top: 16px; border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
+.rows .row { border: 0; border-radius: 0; background: none; }
+.rows .row + .row { border-top: 1px solid var(--border); }
+.row { display: flex; justify-content: space-between; gap: 16px; padding: 10px 16px; text-align: left; }
+.row span:first-child { font-family: var(--mono); font-size: 13px; }
+.row span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 60%; color: var(--muted); }
+
+.field { display: flex; justify-content: space-between; gap: 12px; font-size: 13px; padding: 6px 0; border-bottom: 1px solid var(--border); }
+.field span:last-child { text-align: right; overflow-wrap: anywhere; }
+
+pre {
+  font: 12px/1.6 var(--mono);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 10px 12px;
+  overflow-x: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.files, .outline { margin: 0; padding-left: 18px; font-size: 13px; }
+.files { font-family: var(--mono); font-size: 12px; }
+.outline .h2 { margin-left: 12px; }
+.outline .h3 { margin-left: 24px; color: var(--muted); }
+
+.panel .items { display: grid; gap: 6px; margin-top: 10px; }
+.panel .card { padding: 8px 12px; background: var(--bg); }
+
+/* Inspector: a second side bar, as in VS Code. */
+
+.inspector {
+  width: 360px;
+  flex-shrink: 0;
+  background: var(--side);
+  border-left: 1px solid var(--border);
+  padding: 14px 20px 24px;
+  overflow-y: auto;
+}
+
+.inspector-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin: 0 -8px 12px 0;
+}
+.inspector-head h2 { margin: 0; font: 600 16px/1.3 system-ui, -apple-system, sans-serif; letter-spacing: -0.01em; text-transform: none; color: var(--text); }
+
+.icon-button { display: inline-grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 8px; background: none; color: var(--muted); }
+.icon-button:hover { color: var(--text); background: var(--hover); }
+
+/* A narrow window has no room for a third column, so the inspector floats over the main area. */
+@media (max-width: 1100px) {
+  .inspector { position: fixed; top: 0; right: 0; bottom: var(--status-height); z-index: 10; box-shadow: -12px 0 32px rgb(0 0 0 / 0.18); }
+}

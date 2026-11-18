@@ -1,0 +1,10 @@
+# Dev server for whystack-ui. bacon rebuilds and restarts it on each Rust change.
+# The page itself reloads when a file in web/ changes, so web/ needs no restart.
+default_job = "dev"
+
+[jobs.dev]
+command = ["cargo", "run", "--", "--dev", "--no-open"]
+need_stdout = true
+allow_warnings = true
+background = false
+on_change_strategy = "kill_then_restart"

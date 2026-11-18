@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'">
+<title>whystack</title>
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<div class="app">
+  <nav class="sidebar" aria-label="Areas">
+    <a class="brand" href="#/">whystack</a>
+    <div class="nav" id="nav"></div>
+  </nav>
+  <main>
+    <nav class="crumbs" id="crumbs" aria-label="Where you are"></nav>
+    <div id="view"></div>
+  </main>
+  <aside class="inspector" id="inspector" hidden>
+    <div class="inspector-head">
+      <h2 id="inspector-title"></h2>
+      <button type="button" class="icon-button" id="inspector-close" aria-label="Close the inspector" title="Close (Esc)"><span data-icon="close"></span></button>
+    </div>
+    <div id="inspector-body"></div>
+  </aside>
+</div>
+<footer class="statusbar">
+  <label class="status-item" title="The branch to show">
+    <span data-icon="branch"></span>
+    <select id="ref" aria-label="Branch">
+      <option value="worktree">Working tree</option>
+    </select>
+  </label>
+  <span class="status-item end" id="check"><span data-icon="check"></span>check not run</span>
+</footer>
+<script type="module" src="/app.js"></script>
+</body>
+</html>
