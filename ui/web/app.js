@@ -1,5 +1,6 @@
 import { el, icon, openInspector, closeInspector, inspectorOpen } from "./dom.js";
 import { buildModel } from "./model.js";
+import { setupResize } from "./resize.js";
 import { stackRoute } from "./stack.js";
 import { welcome } from "./welcome.js";
 
@@ -111,5 +112,6 @@ document.addEventListener("keydown", (event) => {
   else if (state.crumbs.length > 1) location.hash = state.crumbs[state.crumbs.length - 2].href;
 });
 window.addEventListener("hashchange", render);
+setupResize();
 start();
 watchDev();

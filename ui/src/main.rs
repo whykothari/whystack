@@ -24,12 +24,13 @@ macro_rules! page {
 }
 
 /// Each page: its URL path, its file in ui/web/, and the copy built into the binary.
-const PAGES: [(&str, &str, &str); 7] = [
+const PAGES: [(&str, &str, &str); 8] = [
     page!("/", "index.html"),
     page!("/app.css", "app.css"),
     page!("/app.js", "app.js"),
     page!("/dom.js", "dom.js"),
     page!("/model.js", "model.js"),
+    page!("/resize.js", "resize.js"),
     page!("/stack.js", "stack.js"),
     page!("/welcome.js", "welcome.js"),
 ];

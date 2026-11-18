@@ -16,6 +16,8 @@
   --warn-bg: #fbf3e0;
   --radius: 12px;
   --status-height: 26px;
+  --sidebar-width: 220px;
+  --inspector-width: 360px;
   --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, monospace;
   color-scheme: light dark;
 }
@@ -78,7 +80,7 @@ button:hover, select:hover { border-color: var(--strong-border); }
 .app { flex: 1; min-height: 0; display: flex; }
 
 .sidebar {
-  width: 220px;
+  width: var(--sidebar-width);
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
@@ -270,7 +272,7 @@ pre {
 /* Inspector: a second side bar, as in VS Code. */
 
 .inspector {
-  width: 360px;
+  width: var(--inspector-width);
   flex-shrink: 0;
   background: var(--side);
   border-left: 1px solid var(--border);
@@ -290,7 +292,16 @@ pre {
 .icon-button { display: inline-grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 8px; background: none; color: var(--muted); }
 .icon-button:hover { color: var(--text); background: var(--hover); }
 
+/* A drag handle on a panel edge. It takes no room, and a wider hit area sits over the border. */
+.resizer { position: relative; flex: 0 0 0; z-index: 11; }
+.resizer::after { content: ""; position: absolute; top: 0; bottom: 0; left: -3px; width: 6px; cursor: col-resize; transition: background-color 120ms 200ms; }
+.resizer:hover::after, .resizer:focus-visible::after, .resizer.dragging::after { background: var(--strong-border); }
+.resizer:focus-visible { outline: none; }
+.resizer:has(+ .inspector[hidden]) { display: none; }
+body.resizing { cursor: col-resize; user-select: none; }
+
 /* A narrow window has no room for a third column, so the inspector floats over the main area. */
 @media (max-width: 1100px) {
   .inspector { position: fixed; top: 0; right: 0; bottom: var(--status-height); z-index: 10; box-shadow: -12px 0 32px rgb(0 0 0 / 0.18); }
+  .resizer[data-resize="inspector"] { position: fixed; top: 0; bottom: var(--status-height); right: var(--inspector-width); }
 }
