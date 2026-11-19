@@ -1,0 +1,21 @@
+# cargo-deny policy for whystack-ui. CI runs it on each pull request to main.
+
+[graph]
+all-features = true
+
+[advisories]
+# Unmaintained crates fail too, so that a dead dependency shows before it gets a flaw.
+unmaintained = "all"
+yanked = "deny"
+
+[licenses]
+allow = ["Apache-2.0", "MIT", "Zlib"]
+confidence-threshold = 0.9
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

@@ -62,23 +62,28 @@ fn on_path(tool: &str) -> bool {
 
 /// The roles with a skill linked in ~/.agents/skills, as `bin/whystack` finds them.
 pub fn linked_roles() -> Result<Vec<String>, String> {
-    let roles_dir = root()?.join("roles");
-    let mut roles = BTreeSet::new();
+    linked_in("roles")
+}
+
+/// The folders under `<repo>/<kind>/` that have a skill linked in ~/.agents/skills.
+fn linked_in(kind: &str) -> Result<Vec<String>, String> {
+    let base = root()?.join(kind);
+    let mut found = BTreeSet::new();
     if let Ok(entries) = fs::read_dir(home_dir()?.join(".agents/skills")) {
         for entry in entries.flatten() {
             let Ok(target) = fs::read_link(entry.path()) else {
                 continue;
             };
-            if let Some(role) = target
-                .strip_prefix(&roles_dir)
+            if let Some(folder) = target
+                .strip_prefix(&base)
                 .ok()
                 .and_then(|rest| rest.iter().next())
             {
-                roles.insert(role.to_string_lossy().into_owned());
+                found.insert(folder.to_string_lossy().into_owned());
             }
         }
     }
-    Ok(roles.into_iter().collect())
+    Ok(found.into_iter().collect())
 }
 
 fn skill_folders(role: &Path) -> Vec<PathBuf> {
@@ -120,13 +125,17 @@ pub fn mac_json() -> Result<String, String> {
     }
 
     let roles = linked_roles()?;
+    let owners = roles
+        .iter()
+        .map(|role| ("roles", role.clone()))
+        .chain(linked_in("tools")?.into_iter().map(|tool| ("tools", tool)));
     let mut skills = Vec::new();
-    for role in &roles {
-        for folder in skill_folders(&root.join("roles").join(role)) {
+    for (kind, owner) in owners {
+        for folder in skill_folders(&root.join(kind).join(&owner)) {
             let name = folder.file_name().unwrap_or_default();
             for dir in SKILL_DIRS {
                 let mut row = link_row(&home.join(dir).join(name), &folder);
-                row["role"] = json!(role);
+                row["role"] = json!(owner);
                 skills.push(row);
             }
         }

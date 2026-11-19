@@ -133,9 +133,15 @@ pub fn usage_json() -> Result<String, String> {
     let root = root()?;
     let home = home().ok_or("cannot find your home folder")?;
     let mut skills: Vec<(String, String)> = Vec::new();
+    // A tool folder is optional, because branches from before tools/ have none.
+    let tools = fs::read_dir(root.join("tools"))
+        .into_iter()
+        .flatten()
+        .flatten();
     for role in fs::read_dir(root.join("roles"))
         .map_err(|e| format!("cannot read roles: {e}"))?
         .flatten()
+        .chain(tools)
     {
         let Ok(folders) = fs::read_dir(role.path().join("skills")) else {
             continue;

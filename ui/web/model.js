@@ -125,8 +125,22 @@ export function skillLoad(skill) {
   return skill.claude === skill.codex ? skill.claude : "mixed";
 }
 
-function buildRole(name, paths, text) {
-  const prefix = `roles/${name}/`;
+// A role uses a tool when its Claude marketplace entry lists the tool plugin in dependencies.
+function toolUsers(marketplace) {
+  const users = new Map();
+  for (const plugin of marketplace?.value?.plugins ?? []) {
+    const role = /^\.\/roles\/([^/]+)$/.exec(plugin.source ?? "")?.[1];
+    if (!role) continue;
+    for (const dep of plugin.dependencies ?? []) {
+      const name = typeof dep === "string" ? dep : dep.name;
+      users.set(name, [...(users.get(name) ?? []), role]);
+    }
+  }
+  return users;
+}
+
+function buildPlugin(base, name, paths, text) {
+  const prefix = `${base}/${name}/`;
   const configs = paths
     .map((path) => new RegExp(`^${prefix}config/([^/]+)\\.toml$`).exec(path))
     .filter(Boolean)
@@ -147,7 +161,7 @@ function buildRole(name, paths, text) {
       description: meta.description ?? "",
       claude: meta["disable-model-invocation"] === "true" ? "call" : "auto",
       codex: /^\s*allow_implicit_invocation:\s*false\s*$/m.test(yaml) ? "call" : "auto",
-      kind: skill === name ? "role" : config ? "sub-role" : "task",
+      kind: base === "tools" ? "tool" : skill === name ? "role" : config ? "sub-role" : "task",
       config,
       lines: lineCount(body),
       files: paths.filter((path) => path.startsWith(folder)).map((path) => path.slice(folder.length)),
@@ -169,8 +183,17 @@ function buildRole(name, paths, text) {
 export function buildModel(files) {
   const text = new Map(files.map((file) => [file.path, file.text]));
   const paths = files.map((file) => file.path);
-  const roles = [...new Set(paths.filter((p) => p.startsWith("roles/")).map((p) => p.split("/")[1]))]
-    .map((name) => buildRole(name, paths, text))
+  const folders = (base) => [...new Set(paths.filter((p) => p.startsWith(`${base}/`)).map((p) => p.split("/")[1]))];
+  const marketplacePath = ".claude-plugin/marketplace.json";
+  const users = toolUsers(text.has(marketplacePath) ? parseJson(text.get(marketplacePath)) : null);
+  const tools = folders("tools")
+    .map((name) => ({ ...buildPlugin("tools", name, paths, text), usedBy: users.get(name) ?? [] }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+  const roles = folders("roles")
+    .map((name) => {
+      const role = buildPlugin("roles", name, paths, text);
+      return { ...role, tools: tools.filter((tool) => tool.usedBy.includes(name)).map((tool) => tool.name) };
+    })
     // The shared role has no config of its own, so it goes first as the base of every other role.
     .sort((a, b) => (a.configs.length > 0) - (b.configs.length > 0) || a.name.localeCompare(b.name));
 
@@ -190,11 +213,12 @@ export function buildModel(files) {
 
   return {
     roles,
+    tools,
     claude: text.has(claudePath) ? { path: claudePath, ...parseJson(text.get(claudePath)) } : null,
     codex: text.has(codexPath) ? { path: codexPath, sections: tomlSections(text.get(codexPath)) } : null,
     stack: text.has(stackPath) ? buildStack(stackPath, text.get(stackPath) ?? "") : null,
     docs,
     styles,
-    skillCount: roles.reduce((sum, role) => sum + role.skills.length, 0),
+    skillCount: [...roles, ...tools].reduce((sum, owner) => sum + owner.skills.length, 0),
   };
 }

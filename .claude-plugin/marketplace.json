@@ -8,10 +8,21 @@
   "plugins": [
     {
       "name": "whystack",
-      "source": "./roles/company",
+      "source": "./roles/core",
       "description": "Shared skills for every whystack role: research, grilling, writing, and evals.",
       "strict": false,
       "mcpServers": "./mcp.json"
+    },
+    {
+      "name": "design",
+      "source": "./roles/design",
+      "description": "The design role: router and UI-UX designer, with shared standards and a quality bar.",
+      "strict": false,
+      "mcpServers": "./mcp.json",
+      "dependencies": [
+        "whystack",
+        "pen-design"
+      ]
     },
     {
       "name": "engineering",
@@ -32,6 +43,13 @@
       "dependencies": [
         "whystack"
       ]
+    },
+    {
+      "name": "pen-design",
+      "source": "./tools/pen-design",
+      "description": "The pen.dev tool: the pen-design skill to make .pen designs with the pen.dev CLI.",
+      "strict": false,
+      "mcpServers": "./mcp.json"
     },
     {
       "name": "crabwatch",

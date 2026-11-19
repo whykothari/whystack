@@ -46,9 +46,10 @@ function showAction(action) {
 
 function glance(model) {
   if (!model) return [el("p", { className: "muted" }, "Reading the repo.")];
-  const auto = model.roles.flatMap((r) => r.skills).filter((s) => s.claude === "auto" && s.codex === "auto").length;
+  const auto = [...model.roles, ...model.tools].flatMap((r) => r.skills).filter((s) => s.claude === "auto" && s.codex === "auto").length;
   const stats = [
     [model.roles.length, "roles"],
+    [model.tools.length, model.tools.length === 1 ? "tool" : "tools"],
     [model.skillCount, "skills"],
     [auto, "load by themselves"],
     [model.styles.length, model.styles.length === 1 ? "style" : "styles"],

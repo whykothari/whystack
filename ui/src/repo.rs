@@ -151,22 +151,29 @@ pub fn read_files(
     Ok(picked.into_iter().cloned().zip(read).collect())
 }
 
-/// The Stack screens read these files. Of all other files under roles/ and agents/, they need only the name.
+/// The Stack screens read these files. Of all other files under roles/, tools/, and agents/, they need only the name.
 fn wanted(path: &str) -> bool {
     let parts: Vec<&str> = path.split('/').collect();
     match parts.as_slice() {
-        ["roles", _, "plugin.json" | "mcp.json"] => true,
+        ["roles" | "tools", _, "plugin.json" | "mcp.json"] => true,
         ["roles", _, "config", name] => name.ends_with(".toml"),
-        ["roles", _, "skills", _, "SKILL.md"] => true,
-        ["roles", _, "skills", _, "agents", "openai.yaml"] => true,
+        ["roles" | "tools", _, "skills", _, "SKILL.md"] => true,
+        ["roles" | "tools", _, "skills", _, "agents", "openai.yaml"] => true,
+        // The marketplace says which tools each role uses.
+        [".claude-plugin", "marketplace.json"] => true,
         ["agents", ..] => true,
         _ => false,
     }
 }
 
-/// The paths under roles/ and agents/, each with its text when the screens read it.
+/// The paths under roles/, tools/, and agents/, and the Claude marketplace, each with its text when the screens read it.
 pub fn files_json(reference: &str) -> Result<String, String> {
-    let scope = ["roles", "agents"];
+    let scope = [
+        "roles",
+        "tools",
+        "agents",
+        ".claude-plugin/marketplace.json",
+    ];
     let all = paths(reference, &scope)?;
     let read: Vec<&String> = all
         .iter()

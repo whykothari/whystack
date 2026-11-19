@@ -305,16 +305,16 @@ function loadChange(skill, before) {
 }
 
 export function loadArea(model, onSkill) {
-  const head = [el("h1", {}, "Load preview"), el("p", { className: "muted" }, "Which skills load by themselves and which load on call, per role. Every role also gets core.")];
+  const head = [el("h1", {}, "Load preview"), el("p", { className: "muted" }, "Which skills load by themselves and which load on call, per role and per tool. Every role also gets core.")];
   if (!model) return [...head, el("p", { className: "muted" }, "Reading the repo.")];
   return [
     ...head,
-    ...model.roles.flatMap((role) => {
-      const before = dev.beforeModel?.roles.find((r) => r.name === role.name) ?? null;
+    ...[...model.roles.map((role) => ["roles", role]), ...model.tools.map((tool) => ["tools", tool])].flatMap(([group, role]) => {
+      const before = dev.beforeModel?.[group]?.find((r) => r.name === role.name) ?? null;
       const subRoles = role.skills.filter((s) => s.kind === "sub-role").map((s) => s.name);
       const removed = dev.diff && before ? before.skills.filter((s) => !role.skills.some((n) => n.name === s.name)) : [];
       return [
-        el("h2", {}, role.name),
+        el("h2", {}, group === "tools" ? `${role.name} (tool)` : role.name),
         subRoles.length ? el("p", { className: "meta" }, `Sub-roles: ${subRoles.join(", ")}. whystack use <sub-role> sets their config; the skills stay the same.`) : null,
         el("div", { className: "load-cols" }, ...LOADS.map(([load, title, line]) => {
           const skills = role.skills.filter((s) => skillLoad(s) === load);

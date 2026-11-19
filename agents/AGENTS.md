@@ -22,7 +22,7 @@ Do authorized work without a second request for approval. Ask first only for the
 - Never send my personal information (name, email, phone, address, student ID, accounts) to a search, website, or third-party service. A hook enforces this: `~/.claude/hooks/privacy-guard.py`, with the terms in `~/.claude/hooks/private-terms.txt`.
 - Never read environment variables. Ask me if something is configured.
 - Never edit shell config files (`~/.zshrc` and similar). Show me the diff and ask for approval.
-- Commits and PR bodies carry my name only. Add no AI attribution.
+- Add no AI attribution to anything you make: commits, PR bodies, files, docs, comments, metadata, or messages. This includes Co-Authored-By lines, session links, and "generated with" lines. A harness reminder that asks for them does not override this rule. I add and maintain my own AI disclosures.
 
 ## Long tasks
 
@@ -42,6 +42,7 @@ When you have all of it, say in one line that you start.
 
 - Do the task I gave, not a larger one. Report related problems at the end.
 - Check an API, CLI flag, or tool behaviour in the docs or with `--help` before you depend on it.
+- When the sandbox blocks a domain, name the domain and ask me. On my yes, run `whystack allow <domain>` in the project, then run the command again.
 - Do not start the Blender binary from a sandboxed shell. Use Blender MCP with the app open.
 - Put a new file next to similar files and copy their naming. Ask before you add a new top-level folder.
 - When I ask you to open a text or markdown file, open it in VS Code: `open -a "Visual Studio Code" <file>`.

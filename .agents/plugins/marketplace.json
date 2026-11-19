@@ -8,13 +8,25 @@
       "name": "whystack",
       "source": {
         "source": "local",
-        "path": "./roles/company"
+        "path": "./roles/core"
       },
       "policy": {
         "installation": "AVAILABLE",
         "authentication": "ON_INSTALL"
       },
       "category": "Productivity"
+    },
+    {
+      "name": "design",
+      "source": {
+        "source": "local",
+        "path": "./roles/design"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Design"
     },
     {
       "name": "engineering",
@@ -39,6 +51,18 @@
         "authentication": "ON_INSTALL"
       },
       "category": "Productivity"
+    },
+    {
+      "name": "pen-design",
+      "source": {
+        "source": "local",
+        "path": "./tools/pen-design"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Design"
     }
   ]
 }

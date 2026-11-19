@@ -1,0 +1,12 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "pen-design",
+  "version": "0.1.0",
+  "description": "The pen.dev tool: the pen-design skill to make .pen designs with the pen.dev CLI.",
+  "author": {
+    "name": "whykothari",
+    "url": "https://github.com/whykothari"
+  },
+  "repository": "https://github.com/whykothari/whystack",
+  "license": "MIT"
+}

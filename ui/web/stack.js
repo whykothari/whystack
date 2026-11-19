@@ -15,6 +15,7 @@ const KINDS = [
   ["role", "Role skill", "Loads by itself and routes to its sub-roles."],
   ["sub-role", "Sub-roles", "Load when you call them or when the role reads them."],
   ["task", "Task skills", "One job each."],
+  ["tool", "Tool skills", "How to use one outside program or service."],
 ];
 
 function plural(n, word) {
@@ -98,10 +99,10 @@ function showJsonFile(title, file, extra) {
 }
 
 function overview(model) {
-  const { roles, claude, codex, stack, docs, styles } = model;
+  const { roles, tools, claude, codex, stack, docs, styles } = model;
   return [
     el("h1", {}, "Stack"),
-    el("p", { className: "muted" }, "Roles, skills, and agent config. Click one for detail."),
+    el("p", { className: "muted" }, "Roles, tools, skills, and agent config. Click one for detail."),
     el("h2", {}, "Roles"),
     el("div", { className: "grid" }, ...roles.map((role) => {
       const subRoles = role.skills.filter((s) => s.kind === "sub-role").length;
@@ -113,6 +114,17 @@ function overview(model) {
         subRoles ? meta(plural(subRoles, "sub-role")) : meta("Shared by every role"),
       );
     }), ...removedRoles(model).map((role) => el("div", { className: "card removed" }, el("h3", {}, el("span", { className: "title-row" }, role.name, changeBadge("D")))))),
+    el("h2", {}, "Tools"),
+    el("p", { className: "muted small-text" }, "Skills and MCP servers for one outside program each. A role uses a tool when it lists it as a dependency."),
+    tools.length
+      ? el("div", { className: "grid" }, ...tools.map((tool) => card(
+        { href: `#/stack/tool/${encodeURIComponent(tool.name)}` },
+        el("span", { className: "title-row" }, tool.name, changeBadge(changes.folder(`tools/${tool.name}/`))),
+        el("p", { className: "clamp" }, tool.description || "No description."),
+        meta(loadSummary(tool.skills)),
+        meta(tool.usedBy.length ? `Used by ${tool.usedBy.join(", ")}` : "No role uses it"),
+      )))
+      : el("p", { className: "muted" }, "This branch has no tools."),
     el("h2", {}, "Agent config"),
     el("div", { className: "grid" },
       stack ? card({ href: "#/stack/agents" }, el("span", { className: "title-row" }, "Agent stack", changeBadge(changes.file(stack.path))), el("p", { className: "clamp" }, "One config for Claude and Codex. whystack link unpacks it."), meta(`${stack.generic.length} shared sections, ${stack.harness.length} harness sections`)) : null,
@@ -125,26 +137,56 @@ function overview(model) {
   ];
 }
 
+function pluginCards(owner) {
+  const servers = owner.mcpServers.length;
+  return [
+    owner.plugin ? card({ onclick: () => showJsonFile("plugin.json", owner.plugin) }, "plugin.json", meta(owner.plugin.value ? `${owner.plugin.value.name} ${owner.plugin.value.version ?? ""}` : "Not valid JSON")) : null,
+    owner.mcp ? card({ onclick: () => showJsonFile("mcp.json", owner.mcp, [el("p", {}, servers ? `MCP servers: ${owner.mcpServers.join(", ")}` : "No MCP servers.")]) }, "MCP servers", meta(String(servers))) : null,
+  ];
+}
+
+function skillSections(owner) {
+  return KINDS.flatMap(([kind, title, line]) => {
+    const skills = owner.skills.filter((s) => s.kind === kind);
+    if (!skills.length) return [];
+    return [
+      el("h2", {}, title),
+      el("p", { className: "muted small-text" }, line),
+      el("div", { className: "chips" }, ...skills.map((skill) =>
+        el("button", { type: "button", className: "chip", onclick: () => showSkill(skill) }, skill.name, loadBadge(skillLoad(skill)), changeBadge(changes.folder(skill.folder))))),
+    ];
+  });
+}
+
+function toolLinks(names) {
+  return el("div", { className: "chips" }, ...names.map((name) =>
+    el("a", { className: "chip", href: `#/stack/tool/${encodeURIComponent(name)}` }, name)));
+}
+
+function toolPage(tool) {
+  return [
+    el("h1", {}, tool.name),
+    el("p", { className: "muted" }, tool.description || "No description."),
+    el("div", { className: "grid small" }, ...pluginCards(tool)),
+    meta(loadSummary(tool.skills)),
+    ...skillSections(tool),
+    el("h2", {}, "Used by"),
+    tool.usedBy.length
+      ? el("div", { className: "chips" }, ...tool.usedBy.map((name) => el("a", { className: "chip", href: `#/stack/role/${encodeURIComponent(name)}` }, name)))
+      : el("p", { className: "muted" }, "No role lists this tool in its dependencies."),
+  ];
+}
+
 function rolePage(role) {
-  const servers = role.mcpServers.length;
   return [
     el("h1", {}, role.name),
     el("p", { className: "muted" }, role.description || "No description."),
     el("div", { className: "grid small" },
       role.configs.length ? card({ onclick: () => showConfigs(role) }, "Config", meta(plural(role.configs.length, "file"))) : null,
-      role.plugin ? card({ onclick: () => showJsonFile("plugin.json", role.plugin) }, "plugin.json", meta(role.plugin.value ? `${role.plugin.value.name} ${role.plugin.value.version ?? ""}` : "Not valid JSON")) : null,
-      role.mcp ? card({ onclick: () => showJsonFile("mcp.json", role.mcp, [el("p", {}, servers ? `MCP servers: ${role.mcpServers.join(", ")}` : "No MCP servers.")]) }, "MCP servers", meta(String(servers))) : null),
+      ...pluginCards(role)),
     meta(loadSummary(role.skills)),
-    ...KINDS.flatMap(([kind, title, line]) => {
-      const skills = role.skills.filter((s) => s.kind === kind);
-      if (!skills.length) return [];
-      return [
-        el("h2", {}, title),
-        el("p", { className: "muted small-text" }, line),
-        el("div", { className: "chips" }, ...skills.map((skill) =>
-          el("button", { type: "button", className: "chip", onclick: () => showSkill(skill) }, skill.name, loadBadge(skillLoad(skill)), changeBadge(changes.folder(skill.folder))))),
-      ];
-    }),
+    ...skillSections(role),
+    ...(role.tools.length ? [el("h2", {}, "Tools"), el("p", { className: "muted small-text" }, "Installed with this role. Click one for its skills."), toolLinks(role.tools)] : []),
     ...removedSection(role),
   ];
 }
@@ -228,6 +270,10 @@ export function stackRoute(parts, model) {
   if (page === "role") {
     const role = model.roles.find((r) => r.name === decodeURIComponent(name ?? ""));
     if (role) return { crumbs: [...base, { label: role.name, href: `#/stack/role/${name}` }], nodes: rolePage(role) };
+  }
+  if (page === "tool") {
+    const tool = model.tools.find((t) => t.name === decodeURIComponent(name ?? ""));
+    if (tool) return { crumbs: [...base, { label: tool.name, href: `#/stack/tool/${name}` }], nodes: toolPage(tool) };
   }
   if (page === "agents" && model.stack) return { crumbs: [...base, { label: "Agent stack", href: "#/stack/agents" }], nodes: agentStackPage(model.stack) };
   if (page === "claude" && model.claude) return { crumbs: [...base, { label: "Claude settings", href: "#/stack/claude" }], nodes: claudePage(model.claude) };

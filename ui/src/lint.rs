@@ -186,7 +186,8 @@ pub fn lint_json(reference: &str) -> Result<String, String> {
                 source: "lint",
             });
         }
-        let in_skill = path.starts_with("roles/") && path.ends_with("/SKILL.md");
+        let in_skill = (path.starts_with("roles/") || path.starts_with("tools/"))
+            && path.ends_with("/SKILL.md");
         if in_skill && reference != WORKTREE {
             skill_problems(path, text, &texts, &mut problems);
         }
