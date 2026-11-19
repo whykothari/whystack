@@ -8,7 +8,7 @@
       "name": "whystack",
       "source": {
         "source": "local",
-        "path": "./roles/core"
+        "path": "./stack/roles/core"
       },
       "policy": {
         "installation": "AVAILABLE",
@@ -20,7 +20,7 @@
       "name": "design",
       "source": {
         "source": "local",
-        "path": "./roles/design"
+        "path": "./stack/roles/design"
       },
       "policy": {
         "installation": "AVAILABLE",
@@ -32,7 +32,7 @@
       "name": "engineering",
       "source": {
         "source": "local",
-        "path": "./roles/engineering"
+        "path": "./stack/roles/engineering"
       },
       "policy": {
         "installation": "AVAILABLE",
@@ -44,7 +44,7 @@
       "name": "marketing",
       "source": {
         "source": "local",
-        "path": "./roles/marketing"
+        "path": "./stack/roles/marketing"
       },
       "policy": {
         "installation": "AVAILABLE",
@@ -56,7 +56,7 @@
       "name": "pen-design",
       "source": {
         "source": "local",
-        "path": "./tools/pen-design"
+        "path": "./stack/tools/pen-design"
       },
       "policy": {
         "installation": "AVAILABLE",

@@ -22,9 +22,9 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y musl-tools
       - run: rustup target add ${{ matrix.target }}
       - if: matrix.test
-        run: cargo test --locked --manifest-path ui/Cargo.toml --target ${{ matrix.target }}
-      - run: cargo build --release --locked --manifest-path ui/Cargo.toml --target ${{ matrix.target }}
-      - run: tar -czf "whystack-ui-${{ matrix.target }}.tar.gz" -C "ui/target/${{ matrix.target }}/release" whystack-ui
+        run: cargo test --locked --manifest-path app/ui/Cargo.toml --target ${{ matrix.target }}
+      - run: cargo build --release --locked --manifest-path app/ui/Cargo.toml --target ${{ matrix.target }}
+      - run: tar -czf "whystack-ui-${{ matrix.target }}.tar.gz" -C "app/ui/target/${{ matrix.target }}/release" whystack-ui
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.target }}

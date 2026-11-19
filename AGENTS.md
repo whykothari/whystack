@@ -1,18 +1,19 @@
 # whystack
 
-This repository is my agentic setup: roles, tools, skills, agent config, and Claude Code mods. The README shows how the parts fit.
+This repository is my agentic setup. `stack/` holds the stack: roles, tools, skills, agent config, and Claude Code mods. `app/` holds the programs that manage a stack: the `whystack` CLI and whystack-ui. The README shows how the parts fit.
 
 ## Rules
 
 - The repository is private, but keep it safe to make public. Put no secrets, tokens, private emails, device paths, or private business data in it. Secrets go in the macOS Keychain.
 - Keep whystack standalone. It must not read, call, or name my other repos. A setup repo may call whystack, never the reverse.
 - Edit agent files here. Each Mac links to them, so an edit is live at once.
-- A role is a folder in `roles/`: `skills/`, `config/`, `plugin.json`, and `mcp.json`. Put a new skill in the role that uses it, or in `core` when every role uses it. Ask me before you add a role.
-- A tool is a folder in `tools/` for one outside program or service, such as a CLI, an app, or an MCP server: `skills/`, `plugin.json`, and `mcp.json`. A role uses a tool when its Claude marketplace entry lists the tool plugin in `dependencies`. Role skills name a tool skill. They never link into `tools/`, because a plugin cannot read files outside its folder.
+- Keep `app/` and `stack/` apart. `app/` must work with any stack repo of the same shape. A stack repo of its own keeps `roles/`, `tools/`, and `agents/` at its top.
+- A role is a folder in `stack/roles/`: `skills/`, `config/`, `plugin.json`, and `mcp.json`. Put a new skill in the role that uses it, or in `core` when every role uses it. Ask me before you add a role.
+- A tool is a folder in `stack/tools/` for one outside program or service, such as a CLI, an app, or an MCP server: `skills/`, `plugin.json`, and `mcp.json`. A role uses a tool when its Claude marketplace entry lists the tool plugin in `dependencies`. Role skills name a tool skill. They never link into `stack/tools/`, because a plugin cannot read files outside its folder.
 - Each role and sub-role has `config/<name>.toml`. A sub-role file overrides its role file. Lists replace.
 - Skills follow the Agent Skills format. Each skill folder stands alone, because `npx skills add` copies one folder.
 - Role skills load by themselves. A core skill loads by itself only when most tasks need it, such as unslop. humanizer also loads by itself, but only for outbound text. Other core skills, sub-role skills, and task skills load only when I call them: set `disable-model-invocation: true` in `SKILL.md` and `allow_implicit_invocation: false` in `agents/openai.yaml`. A role skill reads its sub-role skills from the folders next to it.
-- Put only keys that I chose in `agents/stack.toml`. A key that more than one harness has goes in a generic section. A key that only one harness has goes in `[claude]` or `[codex]`. Never add machine state such as permissions, project paths, or env. The `[privacy]` flags are the one env exception.
-- Keep `bin/whystack` compatible with the bash 3.2 that macOS ships.
-- `ui/` is whystack-ui. Its dev server can use any dev tool. The local app and the hosted page stay lean: Rust std, plus only the crates that I approve.
-- After a change, run `bin/whystack check`.
+- Put only keys that I chose in `stack/agents/stack.toml`. A key that more than one harness has goes in a generic section. A key that only one harness has goes in `[claude]` or `[codex]`. Never add machine state such as permissions, project paths, or env. The `[privacy]` flags are the one env exception.
+- Keep `app/bin/whystack` compatible with the bash 3.2 that macOS ships.
+- `app/ui/` is whystack-ui. Its dev server can use any dev tool. The local app and the hosted page stay lean: Rust std, plus only the crates that I approve.
+- After a change, run `app/bin/whystack check`.

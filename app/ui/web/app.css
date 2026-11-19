@@ -283,6 +283,15 @@ a.card:hover, button.card:hover { border-color: var(--strong-border); background
 .rows .row { border: 0; border-radius: 0; background: none; }
 .rows .row + .row { border-top: 1px solid var(--border); }
 a.row { text-decoration: none; }
+.row.mcp-row { display: grid; grid-template-columns: minmax(0, 1.4fr) repeat(2, minmax(0, 1fr)); align-items: center; }
+.mcp-one .row.mcp-row { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); }
+.row.mcp-row.head span { color: var(--muted); font: inherit; font-size: 12px; }
+.row.mcp-row > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: none; color: inherit; }
+.mcp-cell { display: flex; align-items: center; gap: 6px; min-width: 0; }
+/* The .row span rules are for plain rows. A badge in a cell keeps its own look. */
+.row .mcp-cell > .badge { font-family: inherit; max-width: none; }
+.row .mcp-cell > .badge.warning { color: var(--warn); }
+button.small { padding: 2px 8px; font-size: 12px; }
 .row.stack-row { display: grid; grid-template-columns: 180px minmax(0, 1fr) 130px; align-items: center; }
 .row.stack-row > span:nth-child(2) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 12px var(--mono); }
 .row.stack-row > span.inline-badges { margin: 0; justify-content: flex-end; max-width: none; overflow: visible; }
@@ -367,8 +376,16 @@ button.primary:hover { opacity: 0.88; }
 .usage-row { display: grid; grid-template-columns: minmax(120px, 1fr) 100px 2fr 48px; align-items: center; }
 .usage-row span:last-child { text-align: right; max-width: none; }
 .bar { display: flex; height: 8px; border-radius: 4px; overflow: hidden; background: var(--surface); }
-.bar-claude, .key-claude { background: var(--text); }
-.bar-codex, .key-codex { background: var(--faint); }
+.usage-name { overflow-wrap: anywhere; }
+.key { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin: 0 6px 0 2px; vertical-align: -1px; }
+.tabs { display: flex; gap: 4px; margin: 16px 0 4px; border-bottom: 1px solid var(--border); }
+.tab { padding: 6px 12px; margin-bottom: -1px; border-bottom: 2px solid transparent; color: var(--muted); text-decoration: none; }
+.tab:hover { color: var(--text); }
+.tab.active { color: var(--text); border-bottom-color: var(--text); font-weight: 500; }
+.chips.filter { margin: 16px 0 4px; }
+a.chip { padding: 4px 10px; background: var(--surface); border: 1px solid var(--border); text-decoration: none; font-family: inherit; }
+a.chip:hover { border-color: var(--strong-border); }
+a.chip.active { background: var(--invert-bg); color: var(--invert-text); border-color: var(--invert-bg); }
 .key { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin: 0 4px 0 10px; vertical-align: -1px; }
 .key:first-child { margin-left: 0; }
 .form.setup { max-width: 480px; }
@@ -429,3 +446,18 @@ body.resizing { cursor: col-resize; user-select: none; }
   .inspector { position: fixed; top: 0; right: 0; bottom: var(--status-height); z-index: 10; box-shadow: -12px 0 32px rgb(0 0 0 / 0.18); }
   .resizer[data-resize="inspector"] { position: fixed; top: 0; bottom: var(--status-height); right: var(--inspector-width); }
 }
+
+/* Providers: companies on the left, the chosen company on the right. */
+.split { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 20px; align-items: start; }
+.split.gap { margin-top: 16px; }
+.split-list { margin-top: 0; }
+.split-list .row { align-items: center; text-decoration: none; color: inherit; }
+.split-list .row span:first-child { font-family: inherit; font-size: 14px; }
+.split-list .row .badge { max-width: none; }
+.split-list .row.active { background: var(--hover); font-weight: 600; }
+.split-detail h2 { margin: 0; }
+.product-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.product { border: 1px solid var(--border); border-radius: var(--radius); padding: 12px 16px; margin-top: 12px; }
+.product h3 { margin: 0; }
+.product.missing { opacity: 0.6; }
+@media (max-width: 760px) { .split { grid-template-columns: minmax(0, 1fr); } }

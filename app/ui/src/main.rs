@@ -3,7 +3,9 @@
 mod devcode;
 mod lint;
 mod mac;
+mod mcp;
 mod pbkdf2;
+mod providers;
 mod repo;
 mod setup;
 mod usage;
@@ -287,6 +289,9 @@ fn route(path: &str, query: &str) -> (&'static str, &'static str, String) {
         "/api/mac" => mac::mac_json(),
         "/api/projects" => mac::projects_json(),
         "/api/usage" => usage::usage_json(),
+        "/api/providers" => providers::providers_json(),
+        "/api/mcp" => mcp::status_json(&get("dir").unwrap_or_default()),
+        "/api/mcp/jobs" => mcp::jobs_json(&get("dir").unwrap_or_default()),
         _ => return ("404 Not Found", TEXT, "Not found.\n".to_string()),
     };
     match result {
@@ -324,6 +329,8 @@ fn post(path: &str, body: &str) -> (&'static str, &'static str, String) {
         "/api/dev-code/forget" => devcode::forget_json(),
         "/api/use" => mac::use_json(body),
         "/api/run" => mac::run_json(body),
+        "/api/mcp/login" => mcp::login_json(body),
+        "/api/mcp/logout" => mcp::logout_json(body),
         "/api/setup" => setup::setup_json(body),
         _ => return ("404 Not Found", TEXT, "Not found.\n".to_string()),
     })

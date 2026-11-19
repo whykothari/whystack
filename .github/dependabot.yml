@@ -1,7 +1,7 @@
 version: 2
 updates:
   - package-ecosystem: cargo
-    directory: /ui
+    directory: /app/ui
     schedule:
       interval: weekly
     # A new version waits two weeks, so that others find a bad release first. Security updates do not wait.

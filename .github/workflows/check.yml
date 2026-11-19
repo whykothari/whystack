@@ -1,17 +1,25 @@
 name: check
-# CI minutes are limited, so the checks run only on pull requests to main.
-# Branch protection makes them required, so a failed check blocks the merge.
+# CI minutes are limited, so the checks run only on a pull request to main that is ready for review.
+# Work in a draft pull request, and mark it ready when you are about to merge.
+# GitHub cannot merge a draft, and branch protection blocks a merge until these checks pass.
 on:
   pull_request:
     branches: [main]
+    types: [opened, reopened, synchronize, ready_for_review]
+# A new push stops the run for the older commit.
+concurrency:
+  group: check-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
 jobs:
   check:
-    # bin/whystack must run on the bash 3.2 that macOS ships.
+    if: ${{ !github.event.pull_request.draft }}
+    # app/bin/whystack must run on the bash 3.2 that macOS ships.
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
-      - run: /bin/bash -n bin/whystack && /bin/bash bin/whystack check
+      - run: /bin/bash -n app/bin/whystack && /bin/bash app/bin/whystack check
   deps:
+    if: ${{ !github.event.pull_request.draft }}
     # The cargo-deny action runs in a Linux container, and Linux minutes cost a tenth of macOS minutes.
     runs-on: ubuntu-latest
     steps:
@@ -19,4 +27,4 @@ jobs:
       # Pinned to a commit, because someone can move a tag. v2.1.1 bundles cargo-deny 0.20.2.
       - uses: EmbarkStudios/cargo-deny-action@3c6349835b2b7b196a839186cb8b78e02f7b5f25 # v2.1.1
         with:
-          manifest-path: ui/Cargo.toml
+          manifest-path: app/ui/Cargo.toml

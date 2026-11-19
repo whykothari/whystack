@@ -27,7 +27,7 @@ desktop.ini
 
 # Plugin and script build output
 node_modules/
-ui/target/
+app/ui/target/
 dist/
 build/
 __pycache__/
@@ -40,4 +40,4 @@ tmp/
 scratch/
 
 # Claude Code writes editor types here when it loads a mod.
-mods/*/.claude-plugin/types/
+stack/mods/*/.claude-plugin/types/

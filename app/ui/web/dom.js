@@ -25,6 +25,7 @@ const ICONS = {
   file: "M5 2.5h6.5L15 6v11.5H5zM11.5 2.5V6H15",
   terminal: "M3 4h14v12H3zM6 8l2.5 2L6 12M10 12h4",
   play: "M6 4l10 6-10 6z",
+  plug: "M7.5 2.5v4M12.5 2.5v4M5 6.5h10v3a5 5 0 0 1-10 0zM10 14.5v3",
 };
 
 // The page runs at the root of the local server and under a folder on the hosted site, so every URL is relative.

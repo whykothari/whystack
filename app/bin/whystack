@@ -5,7 +5,15 @@ set -euo pipefail
 
 self="${BASH_SOURCE[0]}"
 [ -L "$self" ] && self="$(readlink "$self")"
-REPO="$(cd "$(dirname "$self")/.." && pwd -P)"
+BIN="$(cd "$(dirname "$self")" && pwd -P)/$(basename "$self")"
+# The stack repo is the one that whystack-ui saved in ~/.config/whystack/repo, else the git repo that holds this script.
+REPO=""
+[ -f "$HOME/.config/whystack/repo" ] && REPO="$(head -n 1 "$HOME/.config/whystack/repo")" && REPO="${REPO/#\~/$HOME}"
+[ -n "$REPO" ] || REPO="$(git -C "$(dirname "$BIN")" rev-parse --show-toplevel 2>/dev/null)" ||
+	{ printf 'whystack: no stack repo found; run whystack-ui to pick one\n' >&2; exit 1; }
+REPO="$(cd "$REPO" && pwd -P)"
+# The whystack repo keeps its stack in stack/, next to app/. A stack repo of its own keeps it at the top.
+if [ -d "$REPO/stack/roles" ]; then ROOT="$REPO/stack" PREFIX="stack/"; else ROOT="$REPO" PREFIX=""; fi
 STATE="${XDG_STATE_HOME:-$HOME/.local/state}/whystack"
 CHANGELOG="$STATE/changelog"
 IGNORE="$STATE/ignore"
@@ -82,11 +90,11 @@ cmd_link() {
 	local want="" skill name style
 	add() { place "$1" "$2"; want="$want|$2|"; }
 
-	add "$REPO/agents/AGENTS.md" "$HOME/.agents/AGENTS.md"
-	add "$REPO/agents/AGENTS.md" "$HOME/.codex/AGENTS.md"
-	add "$REPO/agents/claude/CLAUDE.md" "$HOME/.claude/CLAUDE.md"
-	add "$REPO/agents/styles" "$HOME/.agents/styles"
-	for style in "$REPO"/agents/styles/*.md; do
+	add "$ROOT/agents/AGENTS.md" "$HOME/.agents/AGENTS.md"
+	add "$ROOT/agents/AGENTS.md" "$HOME/.codex/AGENTS.md"
+	add "$ROOT/agents/claude/CLAUDE.md" "$HOME/.claude/CLAUDE.md"
+	add "$ROOT/agents/styles" "$HOME/.agents/styles"
+	for style in "$ROOT"/agents/styles/*.md; do
 		add "$style" "$HOME/.claude/output-styles/$(basename "$style")"
 	done
 	for skill in $(role_skills "$roles"); do
@@ -98,10 +106,10 @@ cmd_link() {
 		add "$skill" "$HOME/.agents/skills/$name"
 		add "$skill" "$HOME/.claude/skills/$name"
 	done
-	add "$REPO/agents/claude/statusline.sh" "$HOME/.claude/statusline.sh"
-	add "$REPO/agents/claude/keybindings.json" "$HOME/.claude/keybindings.json"
-	add "$REPO/agents/claude/hooks/privacy-guard.py" "$HOME/.claude/hooks/privacy-guard.py"
-	add "$REPO/bin/whystack" "$HOME/.local/bin/whystack"
+	add "$ROOT/agents/claude/statusline.sh" "$HOME/.claude/statusline.sh"
+	add "$ROOT/agents/claude/keybindings.json" "$HOME/.claude/keybindings.json"
+	add "$ROOT/agents/claude/hooks/privacy-guard.py" "$HOME/.claude/hooks/privacy-guard.py"
+	add "$BIN" "$HOME/.local/bin/whystack"
 	unpack claude "$HOME/.claude/settings.json" write
 	unpack codex "$HOME/.codex/config.toml" write
 	[ -f "$HOME/.claude/hooks/private-terms.txt" ] ||
@@ -130,7 +138,7 @@ md_links() { # md_links <file>: the local link targets in a markdown file, one p
 role_skills() { # role_skills <roles>: the skill folders of these roles and of the tools that they use
 	local role skill
 	for role in $1; do
-		for skill in "$REPO/roles/$role/skills"/*/; do
+		for skill in "$ROOT/roles/$role/skills"/*/; do
 			[ -f "$skill/SKILL.md" ] && echo "${skill%/}"
 		done
 	done
@@ -140,21 +148,21 @@ role_skills() { # role_skills <roles>: the skill folders of these roles and of t
 tool_skills() { # tool_skills <tools>: the skill folders of these tools
 	local tool skill
 	for tool in $1; do
-		for skill in "$REPO/tools/$tool/skills"/*/; do
+		for skill in "$ROOT/tools/$tool/skills"/*/; do
 			[ -f "$skill/SKILL.md" ] && echo "${skill%/}"
 		done
 	done
 }
 
 all_skills() { # every skill folder of every role and every tool
-	{ role_skills "$(ls "$REPO/roles")"; tool_skills "$(ls "$REPO/tools")"; } | sort -u
+	{ role_skills "$(ls "$ROOT/roles")"; tool_skills "$(ls "$ROOT/tools")"; } | sort -u
 }
 
 # A role uses a tool when its Claude marketplace entry lists the tool plugin as a dependency.
 role_tools() { # role_tools <role folders>: the tools that these roles use
-	jq -r --arg roles "$1" '[$roles | splits("\\s+")] as $r
-		| [.plugins[] | select(.source | startswith("./tools/")) | .name] as $t
-		| .plugins[] | select(.source | startswith("./roles/") and (ltrimstr("./roles/") | IN($r[])))
+	jq -r --arg roles "$1" --arg p "./$PREFIX" '[$roles | splits("\\s+")] as $r
+		| [.plugins[] | select(.source | startswith($p + "tools/")) | .name] as $t
+		| .plugins[] | select(.source | startswith($p + "roles/") and (ltrimstr($p + "roles/") | IN($r[])))
 		| (.dependencies // [])[] | select(IN($t[]))' "$REPO/.claude-plugin/marketplace.json" | sort -u | paste -sd ' ' -
 }
 
@@ -163,8 +171,8 @@ linked_roles() { # the roles that have a skill linked in ~/.agents/skills
 	for entry in "$HOME/.agents/skills"/*; do
 		[ -L "$entry" ] || continue
 		target="$(readlink "$entry")"
-		case "$target" in "$REPO"/roles/*/skills/*)
-			target="${target#"$REPO"/roles/}"
+		case "$target" in "$ROOT"/roles/*/skills/*)
+			target="${target#"$ROOT"/roles/}"
 			echo "${target%%/*}" ;;
 		esac
 	done | sort -u | paste -sd ' ' -
@@ -172,7 +180,7 @@ linked_roles() { # the roles that have a skill linked in ~/.agents/skills
 
 # --- stack --------------------------------------------------------------
 
-STACK="$REPO/agents/stack.toml"
+STACK="$ROOT/agents/stack.toml"
 
 # The native keys of each harness, made from the generic stack. A key with no value in the stack is left out.
 stack_jq='def strip: if type == "object" then with_entries(select(.value != null) | .value |= strip) else . end;
@@ -305,11 +313,11 @@ check_new() {
 			case "$answer" in
 				a)
 					case "$dir" in
-						*output-styles) take "$entry" "$REPO/agents/styles/$name" || continue ;;
+						*output-styles) take "$entry" "$ROOT/agents/styles/$name" || continue ;;
 						*)
-							role="$(ask "Which role? ($(ls "$REPO/roles" | tr '\n' ' '))" "role")"
-							[ -d "$REPO/roles/$role/skills" ] || { say "no role named $role, skipped"; continue; }
-							take "$entry" "$REPO/roles/$role/skills/$name" || continue
+							role="$(ask "Which role? ($(ls "$ROOT/roles" | tr '\n' ' '))" "role")"
+							[ -d "$ROOT/roles/$role/skills" ] || { say "no role named $role, skipped"; continue; }
+							take "$entry" "$ROOT/roles/$role/skills/$name" || continue
 							;;
 					esac
 					log_change "$entry" "device->repo" "added"
@@ -422,15 +430,15 @@ cmd_check() {
 		while IFS= read -r link; do
 			[ -e "$(dirname "$file")/$link" ] || fail "link $link does not exist"
 		done < <(md_links "$file")
-	done < <(git -C "$REPO" ls-files '*.md' | grep -v -e '^roles/' -e '^tools/')
+	done < <(git -C "$REPO" ls-files '*.md' | grep -v -e "^${PREFIX}roles/" -e "^${PREFIX}tools/")
 	local role config cfg_name
-	for role in $(ls "$REPO/roles" | grep -vx core); do
-		file="$REPO/roles/$role/config/$role.toml"
+	for role in $(ls "$ROOT/roles" | grep -vx core); do
+		file="$ROOT/roles/$role/config/$role.toml"
 		[ -f "$file" ] || fail "role $role has no config/$role.toml"
-		for config in "$REPO/roles/$role/config"/*.toml; do
+		for config in "$ROOT/roles/$role/config"/*.toml; do
 			file="$config"
 			cfg_name="$(basename "$config" .toml)"
-			[ -d "$REPO/roles/$role/skills/$cfg_name" ] || fail "no skill $cfg_name in role $role"
+			[ -d "$ROOT/roles/$role/skills/$cfg_name" ] || fail "no skill $cfg_name in role $role"
 		done
 	done
 	# CI has no chezmoi, so the check reads TOML with Python.
@@ -438,7 +446,7 @@ cmd_check() {
 	file="$STACK"
 	python3 -c "$toml_json" "$file" >/dev/null 2>&1 || fail "is not valid TOML"
 	! grep -qE '/(Users|home)/' "$file" || fail "holds a device path; use ~/ instead"
-	for file in "$STACK" "$REPO"/roles/*/config/*.toml; do
+	for file in "$STACK" "$ROOT"/roles/*/config/*.toml; do
 		bad_names="$(python3 -c "$toml_json" "$file" 2>/dev/null | jq -r '.network.allow // [] | .[]
 			| select(test("^(\\*\\.)?[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*(:[0-9]{1,5})?$") | not)
 			| @json' | paste -sd ' ' -)"
@@ -453,9 +461,9 @@ cmd_check() {
 	# header rules follow what the Node URL and Headers parsers accept. A last host label that starts with
 	# a digit is parsed as a number, so it must start with a letter. Punycode (xn--) hosts are left out.
 	local core_servers
-	core_servers="$(jq -c '.mcpServers | keys' "$REPO/roles/core/mcp.json" 2>/dev/null || echo '[]')"
+	core_servers="$(jq -c '.mcpServers | keys' "$ROOT/roles/core/mcp.json" 2>/dev/null || echo '[]')"
 	local plugin
-	for plugin in "$REPO"/roles/*/ "$REPO"/tools/*/; do
+	for plugin in "$ROOT"/roles/*/ "$ROOT"/tools/*/; do
 		file="${plugin}mcp.json"
 		[ -f "$file" ] || { fail "the plugin has no mcp.json"; continue; }
 		[ "$(jq -s 'length' "$file" 2>/dev/null)" = 1 ] &&
@@ -483,7 +491,7 @@ cmd_check() {
 			| select((.key | test("\\A[A-Za-z0-9_-]+\\z") and . != "__proto__") and (.value | type == "object" and (tojson | test("\\\\u0000") | not) and (stdio or http)) | not)
 			| .key | @json' "$file" | paste -sd ' ' -)" || { fail "jq cannot read its servers"; continue; }
 		[ -z "$bad_names" ] || fail "these servers break the MCP rules in bin/whystack check: $bad_names"
-		[ "$plugin" = "$REPO/roles/core/" ] && continue
+		[ "$plugin" = "$ROOT/roles/core/" ] && continue
 		bad_names="$(jq -r --argjson core "$core_servers" '.mcpServers | keys[] | select(IN($core[])) | @json' "$file" | paste -sd ' ' -)"
 		[ -z "$bad_names" ] || fail "these servers are already in roles/core/mcp.json, which every role gets: $bad_names"
 	done
@@ -491,34 +499,35 @@ cmd_check() {
 	file="$REPO/.claude-plugin/marketplace.json"
 	local listed source
 	listed="$(jq -r '.plugins[] | .source' "$file")"
-	for source in $(ls -d "$REPO"/roles/*/ "$REPO"/tools/*/ "$REPO"/mods/*/ | sed "s|^$REPO/|./|; s|/\$||"); do
+	for source in $(ls -d "$ROOT"/roles/*/ "$ROOT"/tools/*/ "$ROOT"/mods/*/ | sed "s|^$REPO/|./|; s|/\$||"); do
 		printf '%s\n' "$listed" | grep -qxF "$source" || fail "no plugin entry for $source"
 	done
 	for name in $(jq -r '.plugins[] | "\(.name)=\(.source)"' "$file"); do
 		source="${name#*=}"
-		case "$source" in ./roles/* | ./tools/*) config="$REPO/${source#./}/plugin.json" ;; *) config="$REPO/${source#./}/.claude-plugin/plugin.json" ;; esac
+		case "$source" in "./${PREFIX}roles/"* | "./${PREFIX}tools/"*) config="$REPO/${source#./}/plugin.json" ;; *) config="$REPO/${source#./}/.claude-plugin/plugin.json" ;; esac
 		[ "$(jq -r .name "$config" 2>/dev/null)" = "${name%%=*}" ] || fail "${name%%=*} must match the name in $(short "$config")"
 		[ "$(jq -r .description "$config" 2>/dev/null)" = "$(jq -r --arg n "${name%%=*}" '.plugins[] | select(.name == $n) | .description' "$file")" ] ||
 			fail "the description of ${name%%=*} must match the one in $(short "$config")"
 	done
-	for name in $(jq -r '.plugins[] | select(.source | startswith("./roles/"))
+	for name in $(jq -r --arg p "./$PREFIX" '.plugins[] | select(.source | startswith($p + "roles/"))
 		| select(.mcpServers != "./mcp.json" or (.name != "whystack" and ((.dependencies // []) | index("whystack") | not)))
 		| .name' "$file"); do
 		fail "role plugin $name needs mcpServers ./mcp.json and, unless it is whystack, a dependency on whystack"
 	done
-	for name in $(jq -r '.plugins[] | select(.source | startswith("./tools/"))
-		| select(.mcpServers != "./mcp.json" or .name != (.source | ltrimstr("./tools/")) or has("dependencies"))
+	for name in $(jq -r --arg p "./$PREFIX" '.plugins[] | select(.source | startswith($p + "tools/"))
+		| select(.mcpServers != "./mcp.json" or .name != (.source | ltrimstr($p + "tools/")) or has("dependencies"))
 		| .name' "$file"); do
 		fail "tool plugin $name needs mcpServers ./mcp.json, the name of its folder, and no dependencies"
 	done
 	name="$(jq -r '[.plugins[].name] as $n | .plugins[] | (.dependencies // [])[] | select(IN($n[]) | not)' "$file" | sort -u | paste -sd ' ' -)"
 	[ -z "$name" ] || fail "these dependencies are not plugins in it: $name"
 	# Codex has its own marketplace so that it does not list the Claude-only mods.
-	local roles_in='.plugins[] | "\(.name) \(.source | if type == "object" then .path else . end)" | select(test(" ./(roles|tools)/"))'
+	local roles_in='.plugins[] | [.name, (.source | if type == "object" then .path else . end)]
+		| select(.[1] | startswith($p + "roles/") or startswith($p + "tools/")) | join(" ")'
 	file="$REPO/.agents/plugins/marketplace.json"
-	[ "$(jq -r "$roles_in" "$REPO/.claude-plugin/marketplace.json" | sort)" = "$(jq -r "$roles_in" "$file" | sort)" ] ||
+	[ "$(jq -r --arg p "./$PREFIX" "$roles_in" "$REPO/.claude-plugin/marketplace.json" | sort)" = "$(jq -r --arg p "./$PREFIX" "$roles_in" "$file" | sort)" ] ||
 		fail "its role and tool plugins must match .claude-plugin/marketplace.json"
-	[ "$(jq '.plugins | length' "$file")" = "$(jq -r "$roles_in" "$file" | wc -l | tr -d ' ')" ] ||
+	[ "$(jq '.plugins | length' "$file")" = "$(jq -r --arg p "./$PREFIX" "$roles_in" "$file" | wc -l | tr -d ' ')" ] ||
 		fail "list only role and tool plugins; Codex cannot run the mods"
 	[ "$bad" = 0 ] && say "all skills, links, configs, the stack, MCP files, and marketplaces pass"
 	return "$bad"
@@ -528,17 +537,17 @@ cmd_check() {
 
 role_config() { # role_config <role or sub-role>: the merged config as JSON. Later files win; lists replace.
 	local file role
-	file="$(ls "$REPO"/roles/*/config/"$1".toml 2>/dev/null | head -n 1)"
+	file="$(ls "$ROOT"/roles/*/config/"$1".toml 2>/dev/null | head -n 1)"
 	[ -n "$file" ] || { say "no config named $1 in roles/*/config"; return 1; }
 	role="$(basename "$(dirname "$(dirname "$file")")")"
 	chezmoi execute-template "{{ \$c := dict }}
-{{- range list \"$REPO/roles/$role/config/$role.toml\" \"$file\" }}{{ \$c = mergeOverwrite \$c (include . | fromToml) }}{{ end }}
+{{- range list \"$ROOT/roles/$role/config/$role.toml\" \"$file\" }}{{ \$c = mergeOverwrite \$c (include . | fromToml) }}{{ end }}
 {{- toJson (set \$c \"role\" \"$role\") }}"
 }
 
 role_mcp() { # role_mcp <role>: the servers of the whystack plugin, the role, and its tools, from their mcp.json files
-	local tool files=("$REPO/roles/core/mcp.json" "$REPO/roles/$1/mcp.json")
-	for tool in $(role_tools "$1"); do files+=("$REPO/tools/$tool/mcp.json"); done
+	local tool files=("$ROOT/roles/core/mcp.json" "$ROOT/roles/$1/mcp.json")
+	for tool in $(role_tools "$1"); do files+=("$ROOT/tools/$tool/mcp.json"); done
 	jq -cs 'map(.mcpServers) | add' "${files[@]}"
 }
 

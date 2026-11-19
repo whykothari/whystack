@@ -22,7 +22,7 @@ jobs:
         with:
           # What changed reads the history of main.
           fetch-depth: 0
-      - run: cargo run --release --locked --manifest-path ui/Cargo.toml -- --export site
+      - run: cargo run --release --locked --manifest-path app/ui/Cargo.toml -- --export site
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site

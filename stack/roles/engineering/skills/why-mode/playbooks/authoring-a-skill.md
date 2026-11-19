@@ -3,7 +3,7 @@
 You own the voice of the skill.
 
 1. Follow the Agent Skills format and the rules in the repo `AGENTS.md`. Each skill folder stands alone.
-2. Check the skill: the frontmatter has `name` and `description`, each file that it names exists, and each link resolves. In whystack, run `bin/whystack check`.
+2. Check the skill: the frontmatter has `name` and `description`, each file that it names exists, and each link resolves. In whystack, run `whystack check`.
 3. When the change is structural, test it with the `eval` skill. Skip this for a change of tone.
 4. Open the PR with the `pr` skill.
 

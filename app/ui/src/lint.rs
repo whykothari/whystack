@@ -156,7 +156,9 @@ fn check_problems(out: &mut Vec<Problem>) -> Result<(), String> {
     for line in result["output"].as_str().unwrap_or("").lines() {
         let line = line.trim_start_matches("whystack: ");
         let (path, message) = match line.split_once(": ") {
-            Some((path, message)) if !path.contains(' ') => (path.to_string(), message.to_string()),
+            Some((path, message)) if !path.contains(' ') => {
+                (repo::page_path(path), message.to_string())
+            }
             _ => (String::new(), line.to_string()),
         };
         out.push(Problem {

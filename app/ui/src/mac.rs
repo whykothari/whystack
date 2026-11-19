@@ -1,7 +1,7 @@
 //! This computer: the links that `whystack link` made, the tools it needs, and the projects that `whystack use` set up.
 
 use crate::repo;
-use crate::setup::{home, root, short};
+use crate::setup::{home, root, short, stack};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 use std::fs;
@@ -9,8 +9,8 @@ use std::path::{Path, PathBuf};
 
 const TOOLS: [&str; 6] = ["git", "jq", "python3", "chezmoi", "claude", "codex"];
 
-/// The fixed links of `whystack link`: the place on this computer, and the repo file that it points to.
-const LINKS: [(&str, &str); 8] = [
+/// The fixed links of `whystack link`: the place on this computer, and the stack file that it points to.
+const LINKS: [(&str, &str); 7] = [
     (".agents/AGENTS.md", "agents/AGENTS.md"),
     (".codex/AGENTS.md", "agents/AGENTS.md"),
     (".claude/CLAUDE.md", "agents/claude/CLAUDE.md"),
@@ -21,7 +21,6 @@ const LINKS: [(&str, &str); 8] = [
         ".claude/hooks/privacy-guard.py",
         "agents/claude/hooks/privacy-guard.py",
     ),
-    (".local/bin/whystack", "bin/whystack"),
 ];
 
 const SKILL_DIRS: [&str; 2] = [".agents/skills", ".claude/skills"];
@@ -67,7 +66,7 @@ pub fn linked_roles() -> Result<Vec<String>, String> {
 
 /// The folders under `<repo>/<kind>/` that have a skill linked in ~/.agents/skills.
 fn linked_in(kind: &str) -> Result<Vec<String>, String> {
-    let base = root()?.join(kind);
+    let base = stack()?.join(kind);
     let mut found = BTreeSet::new();
     if let Ok(entries) = fs::read_dir(home_dir()?.join(".agents/skills")) {
         for entry in entries.flatten() {
@@ -101,13 +100,18 @@ fn skill_folders(role: &Path) -> Vec<PathBuf> {
 }
 
 pub fn mac_json() -> Result<String, String> {
-    let root = root()?;
+    let (root, stack) = (root()?, stack()?);
     let home = home_dir()?;
     let mut links: Vec<Value> = LINKS
         .iter()
-        .map(|(place, target)| link_row(&home.join(place), &root.join(target)))
+        .map(|(place, target)| link_row(&home.join(place), &stack.join(target)))
         .collect();
-    let mut styles: Vec<PathBuf> = fs::read_dir(root.join("agents/styles"))
+    // The whystack repo links its own command. A stack repo of its own uses the installed one.
+    let bin = root.join("app/bin/whystack");
+    if bin.is_file() {
+        links.push(link_row(&home.join(".local/bin/whystack"), &bin));
+    }
+    let mut styles: Vec<PathBuf> = fs::read_dir(stack.join("agents/styles"))
         .map(|e| {
             e.flatten()
                 .map(|e| e.path())
@@ -131,7 +135,7 @@ pub fn mac_json() -> Result<String, String> {
         .chain(linked_in("tools")?.into_iter().map(|tool| ("tools", tool)));
     let mut skills = Vec::new();
     for (kind, owner) in owners {
-        for folder in skill_folders(&root.join(kind).join(&owner)) {
+        for folder in skill_folders(&stack.join(kind).join(&owner)) {
             let name = folder.file_name().unwrap_or_default();
             for dir in SKILL_DIRS {
                 let mut row = link_row(&home.join(dir).join(name), &folder);
@@ -228,7 +232,7 @@ fn projects() -> Result<Vec<Project>, String> {
 /// Each role and sub-role that `whystack use` takes: the name of each config file.
 pub fn use_names() -> Result<Vec<String>, String> {
     let mut names = BTreeSet::new();
-    for role in fs::read_dir(root()?.join("roles"))
+    for role in fs::read_dir(stack()?.join("roles"))
         .map_err(|e| format!("cannot read roles: {e}"))?
         .flatten()
     {
@@ -278,6 +282,16 @@ pub fn use_json(body: &str) -> Result<String, String> {
     let value: Value = serde_json::from_str(body).map_err(|e| format!("not valid JSON: {e}"))?;
     let dir = value["dir"].as_str().ok_or("dir is missing")?;
     let role = value["role"].as_str().ok_or("role is missing")?;
+    let project = project_dir(dir)?;
+    if role != "none" && !use_names()?.iter().any(|n| n == role) {
+        return Err(format!("no role or sub-role named {role}"));
+    }
+    let full = project.display().to_string();
+    repo::whystack(&["use", role, &full])
+}
+
+/// The full path of a project that whystack already knows, from the short path that the page shows.
+pub fn project_dir(dir: &str) -> Result<PathBuf, String> {
     let project = projects()?
         .into_iter()
         .find(|p| short(&p.dir) == dir)
@@ -285,11 +299,7 @@ pub fn use_json(body: &str) -> Result<String, String> {
     if !project.dir.is_dir() {
         return Err(format!("{dir} is not on this computer any more"));
     }
-    if role != "none" && !use_names()?.iter().any(|n| n == role) {
-        return Err(format!("no role or sub-role named {role}"));
-    }
-    let full = project.dir.display().to_string();
-    repo::whystack(&["use", role, &full])
+    Ok(project.dir)
 }
 
 /// The commands that the page can run. Only link changes files, and the page asks before it runs it.

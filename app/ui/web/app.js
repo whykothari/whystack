@@ -7,13 +7,14 @@ import { CODE_LENGTH, CODE_PATTERN, savedDev, enterCode, forgetCode } from "./de
 import { stackRoute, setChanges, showSkill } from "./stack.js";
 import { welcome } from "./welcome.js";
 import { dev, folderChange, fileChange, loadProblems, showProblems, fileArea, forgetFiles, loadDiff, changesArea, diffPage, forgetDiffs, loadArea } from "./dev.js";
-import { macArea, projectsArea, projectPage, usageArea, setupPage } from "./manage.js";
+import { macArea, providersArea, projectsArea, projectPage, usageArea, setupPage } from "./manage.js";
 import { installArea, changesArea as historyArea, feedbackArea } from "./hosted.js";
 
 const AREAS = {
   welcome: { name: "Welcome", icon: "home" },
   stack: { name: "Stack", icon: "stack" },
   mac: { name: "This computer", icon: "mac" },
+  providers: { name: "Providers", icon: "plug" },
   projects: { name: "Projects", icon: "folder" },
   usage: { name: "Usage", icon: "chart" },
   diff: { name: "Changes", icon: "diff" },
@@ -28,7 +29,7 @@ const AREAS = {
 // Setup: the local app before the owner picks a folder for the repo.
 const VIEWS = {
   hosted: { name: "Hosted", areas: () => ["welcome", "stack", "install", "changes", "feedback"], ref: "main" },
-  manage: { name: "Manage", areas: () => ["welcome", "stack", "mac", "projects", "usage"], ref: "worktree" },
+  manage: { name: "Manage", areas: () => ["welcome", "stack", "mac", "providers", "projects", "usage"], ref: "worktree" },
   dev: { name: "Dev", areas: () => (dev.diff ? ["stack", "diff", "load"] : ["stack", "load"]) },
   setup: { name: "Setup", areas: () => ["setup"] },
 };
@@ -84,10 +85,13 @@ function route(parts, area) {
       return page(welcome(state.model, state.view));
     case "mac":
       return page(macArea(render));
+    case "providers":
+      return page(providersArea(render, parts[1] ? decodeURIComponent(parts[1]) : null));
     case "projects":
       if (parts[1]) return page(projectPage(parts[1], state.model, render), [...areaCrumbs, { label: "Project", href: `#/projects/${parts[1]}` }]);
       return page(projectsArea(render));
     case "usage":
+      if (parts[1] === "analytics") return page(usageArea(render, "analytics", parts[2]), [...areaCrumbs, { label: "Skills and tools", href: "#/usage/analytics" }]);
       return page(usageArea(render));
     case "load":
       return page(loadArea(state.model, showSkill));

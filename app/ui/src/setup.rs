@@ -1,4 +1,5 @@
-//! Where the whystack repo is. Both whystack commands read its path from ~/.config/whystack/repo.
+//! Where the stack repo is. Both whystack commands read its path from ~/.config/whystack/repo.
+//! The whystack repo keeps its stack in stack/, next to app/. A stack repo of its own keeps it at the top.
 
 use serde_json::json;
 use std::fs;
@@ -19,8 +20,17 @@ fn config_file() -> Option<PathBuf> {
     home().map(|h| h.join(".config/whystack/repo"))
 }
 
+/// "stack/" for the whystack repo, or "" for a stack repo of its own.
+pub fn stack_prefix(repo: &Path) -> &'static str {
+    if repo.join("stack/roles").is_dir() {
+        "stack/"
+    } else {
+        ""
+    }
+}
+
 fn is_repo(dir: &Path) -> bool {
-    dir.join("bin/whystack").is_file() && dir.join("roles").is_dir()
+    dir.join(stack_prefix(dir)).join("roles").is_dir()
 }
 
 fn expand(text: &str) -> Option<PathBuf> {
@@ -51,8 +61,10 @@ pub fn load() {
         .and_then(|text| expand(&text))
         .and_then(|dir| fs::canonicalize(dir).ok())
         .filter(|dir| is_repo(dir));
+    // A build from a clone runs in app/ui, two folders down from the repo.
     let own = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .parent()
+        .ancestors()
+        .nth(2)
         .and_then(|dir| fs::canonicalize(dir).ok())
         .filter(|dir| is_repo(dir));
     *ROOT.write().unwrap_or_else(|p| p.into_inner()) = from_config.or(own);
@@ -63,6 +75,15 @@ pub fn root() -> Result<PathBuf, String> {
         .unwrap_or_else(|p| p.into_inner())
         .clone()
         .ok_or_else(|| "no whystack repo is set up yet".to_string())
+}
+
+/// The folder with roles/, tools/, and agents/.
+pub fn stack() -> Result<PathBuf, String> {
+    let repo = root()?;
+    Ok(match stack_prefix(&repo) {
+        "" => repo,
+        prefix => repo.join(prefix.trim_end_matches('/')),
+    })
 }
 
 /// First run: use a whystack clone that is already there, or clone one into a new folder.
@@ -82,7 +103,7 @@ pub fn setup_json(body: &str) -> Result<String, String> {
     if dir.exists() {
         if !is_repo(&dir) {
             return Err(format!(
-                "{text} is not a whystack repo. Enter a new folder, or a folder with a whystack clone."
+                "{text} is not a stack repo. Enter a new folder, or a folder with a roles/ or stack/roles/ folder."
             ));
         }
     } else {

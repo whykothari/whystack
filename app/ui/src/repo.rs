@@ -1,10 +1,10 @@
 //! Read the whystack repo through git, at the working tree or at a branch.
 
-use crate::setup::root;
+use crate::setup::{root, stack_prefix};
 use serde_json::{Value, json};
 use std::fs;
 use std::io::{Read, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{Mutex, MutexGuard};
 use std::thread;
@@ -85,6 +85,54 @@ pub fn refs_json() -> Result<String, String> {
     Ok(json!({ "current": current_branch()?, "branches": branches()? }).to_string())
 }
 
+/// The page names files from the stack folder. The marketplace files stay at the top of the repo.
+fn is_top(path: &str) -> bool {
+    path.starts_with(".claude-plugin/") || path.starts_with(".agents/plugins/")
+}
+
+const STACK_FOLDERS: [&str; 4] = ["roles", "tools", "agents", "mods"];
+
+/// "stack/" when the stack is in stack/ at this reference. Branches from before the split keep it at the top.
+fn prefix_at(reference: &str) -> Result<&'static str, String> {
+    if reference == WORKTREE {
+        return Ok(stack_prefix(&root()?));
+    }
+    let found = git(&["ls-tree", "--name-only", reference, "--", "stack/roles"])?;
+    Ok(if found.is_empty() { "" } else { "stack/" })
+}
+
+/// The repo paths of a page path in both layouts, so a diff or a log spans the split.
+fn both_layouts(path: &str) -> Vec<String> {
+    if is_top(path) {
+        vec![path.to_string()]
+    } else {
+        vec![path.to_string(), format!("stack/{path}")]
+    }
+}
+
+fn to_repo(path: &str, prefix: &str) -> String {
+    match path.strip_prefix(":(literal)") {
+        Some(rest) => format!(":(literal){}", to_repo(rest, prefix)),
+        None if is_top(path) => path.to_string(),
+        None => format!("{prefix}{path}"),
+    }
+}
+
+/// The page name of a repo path in either layout, or None for a path outside the stack, such as app/.
+fn to_page(path: &str) -> Option<String> {
+    if is_top(path) {
+        return Some(path.to_string());
+    }
+    let rest = path.strip_prefix("stack/").unwrap_or(path);
+    let first = rest.split('/').next().unwrap_or("");
+    STACK_FOLDERS.contains(&first).then(|| rest.to_string())
+}
+
+/// A path from `bin/whystack`, which names paths from the top of the repo, as the page names it.
+pub fn page_path(path: &str) -> String {
+    to_page(path).unwrap_or_else(|| path.to_string())
+}
+
 /// A symlink in the repo can point out of it, so the page reads plain files only.
 fn is_plain_file(path: &Path) -> bool {
     fs::symlink_metadata(path).is_ok_and(|m| m.is_file())
@@ -92,7 +140,10 @@ fn is_plain_file(path: &Path) -> bool {
 
 /// Every file at a reference under these paths. The working tree adds new files that git does not ignore.
 fn paths(reference: &str, scope: &[&str]) -> Result<Vec<String>, String> {
-    let mut list = if reference == WORKTREE {
+    let prefix = prefix_at(reference)?;
+    let scope: Vec<String> = scope.iter().map(|s| to_repo(s, prefix)).collect();
+    let scope: Vec<&str> = scope.iter().map(String::as_str).collect();
+    let list = if reference == WORKTREE {
         let mut args = vec![
             "ls-files",
             "-z",
@@ -112,6 +163,7 @@ fn paths(reference: &str, scope: &[&str]) -> Result<Vec<String>, String> {
         args.extend(scope);
         split_z(&git(&args)?)
     };
+    let mut list: Vec<String> = list.iter().filter_map(|p| to_page(p)).collect();
     list.sort();
     list.dedup();
     Ok(list)
@@ -127,10 +179,14 @@ fn to_text(bytes: Vec<u8>) -> Option<String> {
 /// The text of each path, or None for a binary or a large file.
 fn texts(reference: &str, paths: &[&String]) -> Result<Vec<Option<String>>, String> {
     if reference == WORKTREE {
-        let root = root()?;
+        let (root, prefix) = (root()?, prefix_at(WORKTREE)?);
         return Ok(paths
             .iter()
-            .map(|path| fs::read(root.join(path)).ok().and_then(to_text))
+            .map(|path| {
+                fs::read(root.join(to_repo(path, prefix)))
+                    .ok()
+                    .and_then(to_text)
+            })
             .collect());
     }
     cat_files(reference, paths)
@@ -220,7 +276,11 @@ fn cat_files(reference: &str, paths: &[&String]) -> Result<Vec<Option<String>>, 
         .stdout(Stdio::piped())
         .spawn()
         .map_err(|e| format!("cannot run git: {e}"))?;
-    let input: String = paths.iter().map(|p| format!("{reference}:{p}\n")).collect();
+    let prefix = prefix_at(reference)?;
+    let input: String = paths
+        .iter()
+        .map(|p| format!("{reference}:{}\n", to_repo(p, prefix)))
+        .collect();
     let mut stdin = child.stdin.take().expect("stdin is piped");
     // git writes while it reads, so a second thread feeds stdin to keep both pipes moving.
     let writer = thread::spawn(move || stdin.write_all(input.as_bytes()));
@@ -293,7 +353,7 @@ fn name_status(bytes: &[u8]) -> Vec<(char, String)> {
 
 /// Each changed path from `from` to `to`, as A (added), D (deleted), or M (changed).
 fn changes(from: &str, to: &str) -> Result<Vec<(char, String)>, String> {
-    let mut list = if from == to {
+    let list = if from == to {
         Vec::new()
     } else if to == WORKTREE {
         worktree_changes(from)?
@@ -319,6 +379,10 @@ fn changes(from: &str, to: &str) -> Result<Vec<(char, String)>, String> {
             to,
         ])?)
     };
+    let mut list: Vec<(char, String)> = list
+        .into_iter()
+        .filter_map(|(status, path)| Some((status, to_page(&path)?)))
+        .collect();
     list.sort_by(|a, b| a.1.cmp(&b.1));
     list.dedup_by(|a, b| a.1 == b.1);
     Ok(list)
@@ -338,31 +402,40 @@ pub fn diff_file_json(from: &str, to: &str, path: &str) -> Result<String, String
         .into_iter()
         .find(|(_, p)| p == path)
         .ok_or_else(|| format!("{path} did not change"))?;
-    let literal = format!(":(literal){path}");
+    let in_repo = to_repo(path, prefix_at(WORKTREE)?);
+    let literal = format!(":(literal){in_repo}");
+    let specs: Vec<String> = both_layouts(path)
+        .iter()
+        .map(|p| format!(":(literal){p}"))
+        .collect();
     let untracked = from != to
         && (from == WORKTREE || to == WORKTREE)
         && git(&["ls-files", "-z", "--", &literal])?.is_empty()
-        && root()?.join(path).is_file();
+        && root()?.join(&in_repo).is_file();
     let diff = if untracked {
         // git diff --no-index exits 1 when the files differ, which is always the case here.
-        let full = root()?.join(path).display().to_string();
+        let full = root()?.join(&in_repo).display().to_string();
         let (old, new) = if to == WORKTREE {
             ("/dev/null", full.as_str())
         } else {
             (full.as_str(), "/dev/null")
         };
         run_git(&["diff", "--no-index", "--", old, new], &[0, 1])?
-    } else if to == WORKTREE {
-        git(&["diff", "--no-renames", from, "--", &literal])?
-    } else if from == WORKTREE {
-        git(&["diff", "--no-renames", "-R", to, "--", &literal])?
     } else {
-        git(&["diff", "--no-renames", from, to, "--", &literal])?
+        let mut args = vec!["diff", "--no-renames"];
+        match (from == WORKTREE, to == WORKTREE) {
+            (false, true) => args.push(from),
+            (true, false) => args.extend(["-R", to]),
+            _ => args.extend([from, to]),
+        }
+        args.push("--");
+        args.extend(specs.iter().map(String::as_str));
+        git(&args)?
     };
     let mut text = String::from_utf8_lossy(&diff).into_owned();
     if untracked {
         // --no-index names the full path on this computer. The page shows the repo path instead.
-        text = text.replace(&root()?.join(path).display().to_string(), path);
+        text = text.replace(&root()?.join(&in_repo).display().to_string(), path);
     }
     Ok(json!({ "path": path, "status": status.to_string(), "diff": text }).to_string())
 }
@@ -382,6 +455,8 @@ pub fn changes_json(reference: &str) -> Result<String, String> {
         "--",
         "roles",
         "agents",
+        "stack/roles",
+        "stack/agents",
     ])?;
     let text = String::from_utf8_lossy(&out);
     let commits: Vec<Value> = text
@@ -391,7 +466,11 @@ pub fn changes_json(reference: &str) -> Result<String, String> {
             let mut rows = chunk.lines();
             let mut head = rows.next()?.split('\x1f');
             let (hash, date, subject) = (head.next()?, head.next()?, head.next()?);
-            let mut parts: Vec<String> = rows.filter(|r| !r.is_empty()).map(part_of).collect();
+            let mut parts: Vec<String> = rows
+                .filter_map(to_page)
+                .filter(|r| !r.is_empty())
+                .map(|r| part_of(&r))
+                .collect();
             parts.sort();
             parts.dedup();
             Some(json!({ "hash": hash, "date": date, "subject": subject, "parts": parts }))
@@ -413,16 +492,26 @@ fn part_of(path: &str) -> String {
 
 // --- bin/whystack ---------------------------------------------------------
 
-/// Runs bin/whystack with these arguments and no terminal. It returns {"ok","output"}.
+/// The whystack command: app/bin/whystack in the whystack repo, else the one on PATH.
+pub fn whystack_bin() -> Result<PathBuf, String> {
+    let own = root()?.join("app/bin/whystack");
+    Ok(if own.is_file() {
+        own
+    } else {
+        PathBuf::from("whystack")
+    })
+}
+
+/// Runs the whystack command with these arguments and no terminal. It returns {"ok","output"}.
 pub fn whystack(args: &[&str]) -> Result<String, String> {
     let _one = one_at_a_time();
     let root = root()?;
-    let out = Command::new(root.join("bin/whystack"))
+    let out = Command::new(whystack_bin()?)
         .args(args)
         .current_dir(&root)
         .stdin(Stdio::null())
         .output()
-        .map_err(|e| format!("cannot run bin/whystack: {e}"))?;
+        .map_err(|e| format!("cannot run whystack: {e}"))?;
     let mut output = String::from_utf8_lossy(&out.stdout).into_owned();
     output.push_str(&String::from_utf8_lossy(&out.stderr));
     Ok(json!({ "ok": out.status.success(), "output": output.trim_end() }).to_string())
@@ -431,4 +520,43 @@ pub fn whystack(args: &[&str]) -> Result<String, String> {
 /// `bin/whystack check` reads files and makes no change.
 pub fn check_json() -> Result<String, String> {
     whystack(&["check"])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn maps_paths_in_both_layouts() {
+        assert_eq!(
+            to_repo("roles/core/plugin.json", "stack/"),
+            "stack/roles/core/plugin.json"
+        );
+        assert_eq!(
+            to_repo("roles/core/plugin.json", ""),
+            "roles/core/plugin.json"
+        );
+        assert_eq!(
+            to_repo(".claude-plugin/marketplace.json", "stack/"),
+            ".claude-plugin/marketplace.json"
+        );
+        assert_eq!(
+            to_repo(":(literal)agents/AGENTS.md", "stack/"),
+            ":(literal)stack/agents/AGENTS.md"
+        );
+        assert_eq!(
+            to_page("stack/roles/core/plugin.json").as_deref(),
+            Some("roles/core/plugin.json")
+        );
+        assert_eq!(
+            to_page("roles/core/plugin.json").as_deref(),
+            Some("roles/core/plugin.json")
+        );
+        assert_eq!(
+            to_page(".claude-plugin/marketplace.json").as_deref(),
+            Some(".claude-plugin/marketplace.json")
+        );
+        assert_eq!(to_page("app/ui/src/main.rs"), None);
+        assert_eq!(page_path("README.md"), "README.md");
+    }
 }
