@@ -2,6 +2,7 @@ import { el, icon, pre, openInspector } from "./dom.js";
 import { openCheck } from "./check.js";
 
 // The descriptions follow the usage text in bin/whystack.
+// Each action works on this Mac, so only the manage view has them.
 function actions(model) {
   const roles = model ? model.roles.map((r) => r.name).join(" ") : "<roles>";
   return [
@@ -13,10 +14,13 @@ function actions(model) {
 }
 
 const EXPLORE = [
-  { icon: "stack", title: "Browse the stack", href: "#/stack" },
-  { icon: "mac", title: "See this Mac", href: "#/mac" },
-  { icon: "folder", title: "See projects", href: "#/projects" },
-  { icon: "chart", title: "See usage", href: "#/usage" },
+  { icon: "stack", title: "Browse the stack", href: "#/stack", views: ["manage", "hosted"] },
+  { icon: "mac", title: "See this Mac", href: "#/mac", views: ["manage"] },
+  { icon: "folder", title: "See projects", href: "#/projects", views: ["manage"] },
+  { icon: "chart", title: "See usage", href: "#/usage", views: ["manage"] },
+  { icon: "download", title: "Install whystack", href: "#/install", views: ["hosted"] },
+  { icon: "history", title: "See what changed", href: "#/changes", views: ["hosted"] },
+  { icon: "message", title: "Send feedback", href: "#/feedback", views: ["hosted"] },
 ];
 
 const FLOW = [
@@ -52,18 +56,22 @@ function glance(model) {
   return [el("div", { className: "stats" }, ...stats.map(([n, label]) => el("div", { className: "stat" }, el("b", {}, String(n)), el("span", { className: "muted" }, label))))];
 }
 
-export function welcome(model) {
+export function welcome(model, view) {
+  const start = view === "manage" ? actions(model) : [];
+  const explore = EXPLORE.filter((item) => item.views.includes(view));
   return [
     el("div", { className: "welcome" },
       el("h1", { className: "hero" }, "whystack"),
       el("p", { className: "muted lead" }, "Your agent setup: roles, skills, and config, linked to this Mac and used in your projects."),
       el("div", { className: "welcome-cols" },
         el("section", {},
-          el("h2", {}, "Start"),
-          el("div", { className: "actions" }, ...actions(model).map((action) =>
-            el("button", { type: "button", className: "action", onclick: action.run ?? (() => showAction(action)) }, icon(action.icon), action.title))),
+          ...(start.length ? [
+            el("h2", {}, "Start"),
+            el("div", { className: "actions" }, ...start.map((action) =>
+              el("button", { type: "button", className: "action", onclick: action.run ?? (() => showAction(action)) }, icon(action.icon), action.title))),
+          ] : []),
           el("h2", {}, "Explore"),
-          el("div", { className: "actions" }, ...EXPLORE.map((item) =>
+          el("div", { className: "actions" }, ...explore.map((item) =>
             el("a", { className: "action", href: item.href }, icon(item.icon), item.title)))),
         el("section", {},
           el("h2", {}, "How it fits"),

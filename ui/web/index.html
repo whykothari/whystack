@@ -10,14 +10,17 @@
 <body>
 <div class="app">
   <nav class="sidebar" aria-label="Areas">
-    <a class="brand" href="#/">whystack</a>
+    <button type="button" class="brand" id="brand" title="About whystack">whystack</button>
     <div class="nav" id="nav"></div>
   </nav>
   <div class="resizer" data-resize="sidebar" role="separator" aria-orientation="vertical" aria-label="Resize the sidebar" tabindex="0"></div>
-  <main>
-    <nav class="crumbs" id="crumbs" aria-label="Where you are"></nav>
-    <div id="view"></div>
-  </main>
+  <div class="workspace">
+    <div class="view-switch" id="view-switch" role="group" aria-label="View" hidden></div>
+    <main>
+      <nav class="crumbs" id="crumbs" aria-label="Where you are"></nav>
+      <div id="view"></div>
+    </main>
+  </div>
   <div class="resizer" data-resize="inspector" role="separator" aria-orientation="vertical" aria-label="Resize the inspector" tabindex="0"></div>
   <aside class="inspector" id="inspector" hidden>
     <div class="inspector-head">
@@ -28,13 +31,13 @@
   </aside>
 </div>
 <footer class="statusbar">
-  <label class="status-item" title="The branch to show">
+  <label class="status-item" title="The branch to show" hidden>
     <span data-icon="branch"></span>
     <select id="ref" aria-label="Branch">
       <option value="worktree">Working tree</option>
     </select>
   </label>
-  <button type="button" class="status-item end" id="check" title="Run whystack check"><span data-icon="check"></span>Check</button>
+  <button type="button" class="status-item end" id="check" title="Run whystack check" hidden><span data-icon="check"></span>Check</button>
 </footer>
 <script type="module" src="/app.js"></script>
 </body>

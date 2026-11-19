@@ -3,7 +3,7 @@
 default_job = "dev"
 
 [jobs.dev]
-command = ["cargo", "run", "--", "--dev", "--no-open"]
+command = ["cargo", "run", "--", "--watch", "--no-open"]
 need_stdout = true
 allow_warnings = true
 background = false

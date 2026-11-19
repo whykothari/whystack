@@ -17,6 +17,10 @@ const ICONS = {
   branch: "M6 3v14M6 13a4 4 0 0 1 4-4h2a3 3 0 0 0 3-3V3",
   close: "M5 5l10 10M15 5 5 15",
   warn: "M10 3 2 17h16L10 3zM10 8.5v4M10 14.8v.2",
+  download: "M10 3v10M6 9l4 4 4-4M4 16h12",
+  history: "M3.5 10a6.5 6.5 0 1 0 2-4.7M3 3v3.5h3.5M10 6.5V10l2.5 1.5",
+  message: "M3 4h14v9H8l-4 3v-3H3z",
+  bolt: "M11 2 4 11h5l-1 7 7-9h-5l1-7z",
 };
 
 export function icon(name) {

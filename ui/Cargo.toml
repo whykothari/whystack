@@ -7,6 +7,8 @@ license = "MIT"
 publish = false
 
 [dependencies]
+security-framework = { version = "3.7.0", default-features = false }
+serde_json = "1.0.154"
 
 [profile.release]
 opt-level = "s"

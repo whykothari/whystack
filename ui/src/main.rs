@@ -1,5 +1,6 @@
 //! whystack-ui: a local page to review and manage the whystack setup.
 
+mod keychain;
 mod repo;
 
 use std::io::{BufRead, BufReader, Read, Write};
@@ -12,10 +13,11 @@ use std::time::{Duration, UNIX_EPOCH};
 
 const DEFAULT_PORT: u16 = 4747;
 static PORT: OnceLock<u16> = OnceLock::new();
-static DEV: OnceLock<bool> = OnceLock::new();
+static WATCH: OnceLock<bool> = OnceLock::new();
 
 const TEXT: &str = "text/plain; charset=utf-8";
 const JSON: &str = "application/json; charset=utf-8";
+const MAX_BODY: usize = 4 * 1024;
 
 macro_rules! page {
     ($path:literal, $file:literal) => {
@@ -24,12 +26,14 @@ macro_rules! page {
 }
 
 /// Each page: its URL path, its file in ui/web/, and the copy built into the binary.
-const PAGES: [(&str, &str, &str); 9] = [
+const PAGES: [(&str, &str, &str); 11] = [
     page!("/", "index.html"),
     page!("/app.css", "app.css"),
     page!("/app.js", "app.js"),
     page!("/check.js", "check.js"),
+    page!("/devaccess.js", "devaccess.js"),
     page!("/dom.js", "dom.js"),
+    page!("/mode.js", "mode.js"),
     page!("/model.js", "model.js"),
     page!("/resize.js", "resize.js"),
     page!("/stack.js", "stack.js"),
@@ -38,19 +42,19 @@ const PAGES: [(&str, &str, &str); 9] = [
 
 fn fail(message: &str) -> ! {
     eprintln!("whystack-ui: {message}");
-    eprintln!("Usage: whystack-ui [--port <number>] [--no-open] [--dev]");
+    eprintln!("Usage: whystack-ui [--port <number>] [--no-open] [--watch]");
     std::process::exit(2);
 }
 
 fn main() {
     let mut port = DEFAULT_PORT;
     let mut open = true;
-    let mut dev = false;
+    let mut watch = false;
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--no-open" => open = false,
-            "--dev" => dev = true,
+            "--watch" => watch = true,
             "--port" => {
                 port = args
                     .next()
@@ -61,7 +65,7 @@ fn main() {
         }
     }
     PORT.set(port).expect("the port is set once");
-    DEV.set(dev).expect("dev mode is set once");
+    WATCH.set(watch).expect("watch is set once");
     let ipv4 = TcpListener::bind(("127.0.0.1", port)).unwrap_or_else(|e| {
         eprintln!(
             "whystack-ui: cannot listen on localhost:{port}: {e}. Stop the other copy, or use --port."
@@ -73,12 +77,12 @@ fn main() {
         thread::spawn(move || serve(ipv6));
     }
     let url = format!("http://localhost:{port}/");
-    let mode = if dev {
-        ", dev mode: pages reload when ui/web changes"
+    let watching = if watch {
+        ", watching ui/web: pages reload when it changes"
     } else {
         ""
     };
-    println!("whystack-ui: {url}{mode} (Ctrl-C stops it)");
+    println!("whystack-ui: {url}{watching} (Ctrl-C stops it)");
     if open {
         let _ = Command::new("open").arg(&url).status();
     }
@@ -105,6 +109,7 @@ fn handle(stream: TcpStream) -> std::io::Result<()> {
     }
     let mut host = String::new();
     let mut origin = String::new();
+    let mut length = 0;
     loop {
         let mut line = String::new();
         if reader.read_line(&mut line)? == 0 || line.trim().is_empty() {
@@ -115,6 +120,8 @@ fn handle(stream: TcpStream) -> std::io::Result<()> {
                 host = value.trim().to_string();
             } else if name.eq_ignore_ascii_case("origin") {
                 origin = value.trim().to_string();
+            } else if name.eq_ignore_ascii_case("content-length") {
+                length = value.trim().parse().unwrap_or(usize::MAX);
             }
         }
     }
@@ -135,22 +142,30 @@ fn handle(stream: TcpStream) -> std::io::Result<()> {
             TEXT,
             "This page answers only on localhost.\n".to_string(),
         )
-    } else if method == "POST" && path == "/api/check" {
+    } else if method == "POST" {
         // A form on another site can still post here with our host name, but the browser then sends that site's origin.
-        if origin == format!("http://{host}") {
-            json_result(repo::check_json())
-        } else {
+        if origin != format!("http://{host}") {
             (
                 "403 Forbidden",
                 TEXT,
-                "Only this page can run commands.\n".to_string(),
+                "Only this page can change things.\n".to_string(),
             )
+        } else if length > MAX_BODY {
+            (
+                "413 Content Too Large",
+                TEXT,
+                "The request body is too large.\n".to_string(),
+            )
+        } else {
+            let mut body = vec![0; length];
+            reader.read_exact(&mut body)?;
+            post(path, &String::from_utf8_lossy(&body))
         }
     } else if method != "GET" {
         (
             "405 Method Not Allowed",
             TEXT,
-            "Only GET works here.\n".to_string(),
+            "Only GET and POST work here.\n".to_string(),
         )
     } else {
         route(path, query)
@@ -168,7 +183,7 @@ fn handle(stream: TcpStream) -> std::io::Result<()> {
 
 fn route(path: &str, query: &str) -> (&'static str, &'static str, String) {
     if let Some((_, file, built_in)) = PAGES.iter().find(|(p, _, _)| *p == path) {
-        let body = if dev() {
+        let body = if watch() {
             std::fs::read_to_string(web_dir().join(file))
         } else {
             Ok(built_in.to_string())
@@ -183,7 +198,11 @@ fn route(path: &str, query: &str) -> (&'static str, &'static str, String) {
         };
     }
     let result = match path {
-        "/api/dev" => Ok(dev_json()),
+        "/api/mode" => Ok(mode_json()),
+        "/api/dev-code" => keychain::get_json(),
+        // Read at each request, so a dev that the owner adds works after a git pull, with no new build.
+        "/devs.json" => std::fs::read_to_string(web_dir().join("devs.json"))
+            .map_err(|e| format!("cannot read devs.json: {e}")),
         "/api/refs" => repo::refs_json(),
         "/api/files" => {
             let reference = param(query, "ref").unwrap_or_else(|| repo::WORKTREE.to_string());
@@ -204,6 +223,15 @@ fn route(path: &str, query: &str) -> (&'static str, &'static str, String) {
     json_result(result)
 }
 
+fn post(path: &str, body: &str) -> (&'static str, &'static str, String) {
+    json_result(match path {
+        "/api/check" => repo::check_json(),
+        "/api/dev-code" => keychain::set_json(body),
+        "/api/dev-code/forget" => keychain::delete_json(),
+        _ => return ("404 Not Found", TEXT, "Not found.\n".to_string()),
+    })
+}
+
 fn json_result(result: Result<String, String>) -> (&'static str, &'static str, String) {
     match result {
         Ok(json) => ("200 OK", JSON, json),
@@ -211,8 +239,8 @@ fn json_result(result: Result<String, String>) -> (&'static str, &'static str, S
     }
 }
 
-fn dev() -> bool {
-    DEV.get().copied().unwrap_or(false)
+fn watch() -> bool {
+    WATCH.get().copied().unwrap_or(false)
 }
 
 fn web_dir() -> PathBuf {
@@ -227,10 +255,10 @@ fn content_type(file: &str) -> &'static str {
     }
 }
 
-/// In dev mode the page asks for this stamp each second and reloads when it changes.
-fn dev_json() -> String {
-    if !dev() {
-        return "{\"dev\":false}".to_string();
+/// The page shows local-only parts when this answers. With --watch it also asks for the stamp each second and reloads when it changes.
+fn mode_json() -> String {
+    if !watch() {
+        return "{\"mode\":\"local\"}".to_string();
     }
     let stamp = PAGES
         .iter()
@@ -244,7 +272,7 @@ fn dev_json() -> String {
         .map(|age| age.as_nanos())
         .max()
         .unwrap_or(0);
-    format!("{{\"dev\":true,\"stamp\":\"{stamp}\"}}")
+    format!("{{\"mode\":\"local\",\"watch\":\"{stamp}\"}}")
 }
 
 fn error_json(message: &str) -> String {

@@ -68,6 +68,7 @@ export async function openCheck(fresh = false) {
 }
 
 export function setupCheck() {
+  status().hidden = false;
   status().addEventListener("click", () => openCheck());
   runCheck();
 }
