@@ -1,34 +1,38 @@
 //! Read the whystack repo through git, at the working tree or at a branch.
 
+use crate::setup::root;
+use serde_json::{Value, json};
 use std::fs;
 use std::io::{Read, Write};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Command, Stdio};
-use std::sync::Mutex;
+use std::sync::{Mutex, MutexGuard};
 use std::thread;
 
 pub const WORKTREE: &str = "worktree";
 const MAX_TEXT: usize = 256 * 1024;
+const MAX_COMMITS: &str = "60";
 
-// Two pages can ask at once. One run at a time keeps the machine calm, and each page still gets a full result.
-static CHECK: Mutex<()> = Mutex::new(());
+// Commands that change files, or that take seconds, run one at a time. Each page still gets a full result.
+static RUN: Mutex<()> = Mutex::new(());
 
-fn root() -> PathBuf {
-    // The crate lives in ui/, so the repo root is one level up from it.
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .expect("ui/ has a parent folder")
-        .to_path_buf()
+pub fn one_at_a_time() -> MutexGuard<'static, ()> {
+    RUN.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
-fn git(args: &[&str]) -> Result<Vec<u8>, String> {
+fn run_git(args: &[&str], ok_codes: &[i32]) -> Result<Vec<u8>, String> {
     let out = Command::new("git")
         .arg("-C")
-        .arg(root())
+        .arg(root()?)
         .args(args)
+        .stdin(Stdio::null())
         .output()
         .map_err(|e| format!("cannot run git: {e}"))?;
-    if !out.status.success() {
+    if !out
+        .status
+        .code()
+        .is_some_and(|code| ok_codes.contains(&code))
+    {
         return Err(format!(
             "git {} failed: {}",
             args.join(" "),
@@ -38,7 +42,11 @@ fn git(args: &[&str]) -> Result<Vec<u8>, String> {
     Ok(out.stdout)
 }
 
-fn lines(bytes: &[u8]) -> Vec<String> {
+pub fn git(args: &[&str]) -> Result<Vec<u8>, String> {
+    run_git(args, &[0])
+}
+
+pub fn lines(bytes: &[u8]) -> Vec<String> {
     String::from_utf8_lossy(bytes)
         .lines()
         .filter(|line| !line.is_empty())
@@ -62,21 +70,85 @@ fn branches() -> Result<Vec<String>, String> {
     ])?))
 }
 
+pub fn current_branch() -> Result<String, String> {
+    Ok(lines(&git(&["branch", "--show-current"])?)
+        .pop()
+        .unwrap_or_default())
+}
+
 /// True for the working tree and for each local branch. Only these names reach git.
 pub fn is_known(reference: &str) -> Result<bool, String> {
     Ok(reference == WORKTREE || branches()?.iter().any(|b| b == reference))
 }
 
 pub fn refs_json() -> Result<String, String> {
-    let current = lines(&git(&["branch", "--show-current"])?)
-        .pop()
-        .unwrap_or_default();
-    let list: Vec<String> = branches()?.iter().map(|b| json_str(b)).collect();
-    Ok(format!(
-        "{{\"current\":{},\"branches\":[{}]}}",
-        json_str(&current),
-        list.join(",")
-    ))
+    Ok(json!({ "current": current_branch()?, "branches": branches()? }).to_string())
+}
+
+/// A symlink in the repo can point out of it, so the page reads plain files only.
+fn is_plain_file(path: &Path) -> bool {
+    fs::symlink_metadata(path).is_ok_and(|m| m.is_file())
+}
+
+/// Every file at a reference under these paths. The working tree adds new files that git does not ignore.
+fn paths(reference: &str, scope: &[&str]) -> Result<Vec<String>, String> {
+    let mut list = if reference == WORKTREE {
+        let mut args = vec![
+            "ls-files",
+            "-z",
+            "--cached",
+            "--others",
+            "--exclude-standard",
+            "--",
+        ];
+        args.extend(scope);
+        let root = root()?;
+        split_z(&git(&args)?)
+            .into_iter()
+            .filter(|path| is_plain_file(&root.join(path)))
+            .collect()
+    } else {
+        let mut args = vec!["ls-tree", "-r", "-z", "--name-only", reference, "--"];
+        args.extend(scope);
+        split_z(&git(&args)?)
+    };
+    list.sort();
+    list.dedup();
+    Ok(list)
+}
+
+fn to_text(bytes: Vec<u8>) -> Option<String> {
+    if bytes.len() > MAX_TEXT {
+        return None;
+    }
+    String::from_utf8(bytes).ok()
+}
+
+/// The text of each path, or None for a binary or a large file.
+fn texts(reference: &str, paths: &[&String]) -> Result<Vec<Option<String>>, String> {
+    if reference == WORKTREE {
+        let root = root()?;
+        return Ok(paths
+            .iter()
+            .map(|path| fs::read(root.join(path)).ok().and_then(to_text))
+            .collect());
+    }
+    cat_files(reference, paths)
+}
+
+/// The files at a reference that `keep` picks, each with its text.
+pub fn read_files(
+    reference: &str,
+    scope: &[&str],
+    keep: impl Fn(&str) -> bool,
+) -> Result<Vec<(String, Option<String>)>, String> {
+    let all = paths(reference, scope)?;
+    let picked: Vec<&String> = all
+        .iter()
+        .filter(|path| keep(path) && !path.contains('\n'))
+        .collect();
+    let read = texts(reference, &picked)?;
+    Ok(picked.into_iter().cloned().zip(read).collect())
 }
 
 /// The Stack screens read these files. Of all other files under roles/ and agents/, they need only the name.
@@ -92,97 +164,50 @@ fn wanted(path: &str) -> bool {
     }
 }
 
-fn to_text(bytes: Vec<u8>) -> Option<String> {
-    if bytes.len() > MAX_TEXT {
-        return None;
-    }
-    String::from_utf8(bytes).ok()
-}
-
 /// The paths under roles/ and agents/, each with its text when the screens read it.
 pub fn files_json(reference: &str) -> Result<String, String> {
-    let files = if reference == WORKTREE {
-        worktree_files()?
-    } else {
-        branch_files(reference)?
-    };
-    let items: Vec<String> = files
-        .iter()
-        .map(|(path, text)| {
-            let text = text.as_deref().map_or("null".to_string(), json_str);
-            format!("{{\"path\":{},\"text\":{text}}}", json_str(path))
-        })
-        .collect();
-    Ok(format!(
-        "{{\"ref\":{},\"files\":[{}]}}",
-        json_str(reference),
-        items.join(",")
-    ))
-}
-
-fn worktree_files() -> Result<Vec<(String, Option<String>)>, String> {
-    // --others adds new files that are not ignored yet, so the working tree shows uncommitted work too.
-    let mut paths = split_z(&git(&[
-        "ls-files",
-        "-z",
-        "--cached",
-        "--others",
-        "--exclude-standard",
-        "--",
-        "roles",
-        "agents",
-    ])?);
-    paths.sort();
-    paths.dedup();
-    let root = root();
-    Ok(paths
-        .into_iter()
-        .filter(|path| root.join(path).is_file())
-        .map(|path| {
-            let text = if wanted(&path) {
-                fs::read(root.join(&path)).ok().and_then(to_text)
-            } else {
-                None
-            };
-            (path, text)
-        })
-        .collect())
-}
-
-fn branch_files(reference: &str) -> Result<Vec<(String, Option<String>)>, String> {
-    let paths = split_z(&git(&[
-        "ls-tree",
-        "-r",
-        "-z",
-        "--name-only",
-        reference,
-        "--",
-        "roles",
-        "agents",
-    ])?);
-    let read: Vec<&String> = paths
+    let scope = ["roles", "agents"];
+    let all = paths(reference, &scope)?;
+    let read: Vec<&String> = all
         .iter()
         .filter(|path| wanted(path) && !path.contains('\n'))
         .collect();
-    let mut texts = cat_files(reference, &read)?.into_iter();
-    Ok(paths
+    let mut found = texts(reference, &read)?.into_iter();
+    let files: Vec<Value> = all
         .iter()
         .map(|path| {
             let text = if read.contains(&path) {
-                texts.next().flatten()
+                found.next().flatten()
             } else {
                 None
             };
-            (path.clone(), text)
+            json!({ "path": path, "text": text })
         })
-        .collect())
+        .collect();
+    Ok(json!({ "ref": reference, "files": files }).to_string())
+}
+
+/// One file of the repo, by its path at a reference. Only paths that git lists for that reference are read.
+pub fn file_json(reference: &str, path: &str) -> Result<String, String> {
+    let outside =
+        path.is_empty() || path.starts_with('/') || path.split('/').any(|part| part == "..");
+    if outside {
+        return Err(format!("no file {path} in {reference}"));
+    }
+    let literal = format!(":(literal){path}");
+    if !paths(reference, &[&literal])?.iter().any(|p| p == path) {
+        return Err(format!("no file {path} in {reference}"));
+    }
+    let owned = path.to_string();
+    let text = texts(reference, &[&owned])?.pop().flatten();
+    Ok(json!({ "ref": reference, "path": path, "text": text }).to_string())
 }
 
 /// Read many blobs with one git process. The texts come back in the order of the paths.
 fn cat_files(reference: &str, paths: &[&String]) -> Result<Vec<Option<String>>, String> {
     let mut child = Command::new("git")
         .arg("-C")
-        .arg(root())
+        .arg(root()?)
         .args(["cat-file", "--batch"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -232,40 +257,171 @@ fn cat_files(reference: &str, paths: &[&String]) -> Result<Vec<Option<String>>, 
     Ok(texts)
 }
 
-/// Runs `bin/whystack check` on the working tree. It reads files and makes no change.
-pub fn check_json() -> Result<String, String> {
-    let _one_at_a_time = CHECK
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    let out = Command::new(root().join("bin/whystack"))
-        .arg("check")
-        .current_dir(root())
-        .stdin(Stdio::null())
-        .output()
-        .map_err(|e| format!("cannot run bin/whystack check: {e}"))?;
-    let mut output = String::from_utf8_lossy(&out.stdout).into_owned();
-    output.push_str(&String::from_utf8_lossy(&out.stderr));
-    Ok(format!(
-        "{{\"ok\":{},\"output\":{}}}",
-        out.status.success(),
-        json_str(output.trim_end())
-    ))
+// --- Diff of two references ---------------------------------------------
+
+/// The changes from `base` to the working tree, with new files that git does not track yet.
+fn worktree_changes(base: &str) -> Result<Vec<(char, String)>, String> {
+    let mut changes = name_status(&git(&[
+        "diff",
+        "--name-status",
+        "-z",
+        "--no-renames",
+        base,
+    ])?);
+    for path in split_z(&git(&["ls-files", "-z", "--others", "--exclude-standard"])?) {
+        changes.push(('A', path));
+    }
+    Ok(changes)
 }
 
-pub fn json_str(s: &str) -> String {
-    let mut out = String::with_capacity(s.len() + 2);
-    out.push('"');
-    for c in s.chars() {
-        match c {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
-            c => out.push(c),
-        }
+fn name_status(bytes: &[u8]) -> Vec<(char, String)> {
+    split_z(bytes)
+        .chunks(2)
+        .filter_map(|pair| match pair {
+            [status, path] => Some((status.chars().next().unwrap_or('M'), path.clone())),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Each changed path from `from` to `to`, as A (added), D (deleted), or M (changed).
+fn changes(from: &str, to: &str) -> Result<Vec<(char, String)>, String> {
+    let mut list = if from == to {
+        Vec::new()
+    } else if to == WORKTREE {
+        worktree_changes(from)?
+    } else if from == WORKTREE {
+        worktree_changes(to)?
+            .into_iter()
+            .map(|(status, path)| {
+                let flipped = match status {
+                    'A' => 'D',
+                    'D' => 'A',
+                    other => other,
+                };
+                (flipped, path)
+            })
+            .collect()
+    } else {
+        name_status(&git(&[
+            "diff",
+            "--name-status",
+            "-z",
+            "--no-renames",
+            from,
+            to,
+        ])?)
+    };
+    list.sort_by(|a, b| a.1.cmp(&b.1));
+    list.dedup_by(|a, b| a.1 == b.1);
+    Ok(list)
+}
+
+pub fn diff_json(from: &str, to: &str) -> Result<String, String> {
+    let files: Vec<Value> = changes(from, to)?
+        .into_iter()
+        .map(|(status, path)| json!({ "path": path, "status": status.to_string() }))
+        .collect();
+    Ok(json!({ "from": from, "to": to, "files": files }).to_string())
+}
+
+/// The unified diff of one changed path. Only paths in the list of changes reach git.
+pub fn diff_file_json(from: &str, to: &str, path: &str) -> Result<String, String> {
+    let (status, _) = changes(from, to)?
+        .into_iter()
+        .find(|(_, p)| p == path)
+        .ok_or_else(|| format!("{path} did not change"))?;
+    let literal = format!(":(literal){path}");
+    let untracked = from != to
+        && (from == WORKTREE || to == WORKTREE)
+        && git(&["ls-files", "-z", "--", &literal])?.is_empty()
+        && root()?.join(path).is_file();
+    let diff = if untracked {
+        // git diff --no-index exits 1 when the files differ, which is always the case here.
+        let full = root()?.join(path).display().to_string();
+        let (old, new) = if to == WORKTREE {
+            ("/dev/null", full.as_str())
+        } else {
+            (full.as_str(), "/dev/null")
+        };
+        run_git(&["diff", "--no-index", "--", old, new], &[0, 1])?
+    } else if to == WORKTREE {
+        git(&["diff", "--no-renames", from, "--", &literal])?
+    } else if from == WORKTREE {
+        git(&["diff", "--no-renames", "-R", to, "--", &literal])?
+    } else {
+        git(&["diff", "--no-renames", from, to, "--", &literal])?
+    };
+    let mut text = String::from_utf8_lossy(&diff).into_owned();
+    if untracked {
+        // --no-index names the full path on this computer. The page shows the repo path instead.
+        text = text.replace(&root()?.join(path).display().to_string(), path);
     }
-    out.push('"');
-    out
+    Ok(json!({ "path": path, "status": status.to_string(), "diff": text }).to_string())
+}
+
+// --- History --------------------------------------------------------------
+
+/// The latest commits on a branch that change roles/ or agents/, with the roles and skills that each touches.
+pub fn changes_json(reference: &str) -> Result<String, String> {
+    let out = git(&[
+        "log",
+        reference,
+        "-n",
+        MAX_COMMITS,
+        "--no-merges",
+        "--format=%x1e%h%x1f%as%x1f%s",
+        "--name-only",
+        "--",
+        "roles",
+        "agents",
+    ])?;
+    let text = String::from_utf8_lossy(&out);
+    let commits: Vec<Value> = text
+        .split('\x1e')
+        .filter(|chunk| !chunk.trim().is_empty())
+        .filter_map(|chunk| {
+            let mut rows = chunk.lines();
+            let mut head = rows.next()?.split('\x1f');
+            let (hash, date, subject) = (head.next()?, head.next()?, head.next()?);
+            let mut parts: Vec<String> = rows.filter(|r| !r.is_empty()).map(part_of).collect();
+            parts.sort();
+            parts.dedup();
+            Some(json!({ "hash": hash, "date": date, "subject": subject, "parts": parts }))
+        })
+        .collect();
+    Ok(json!({ "ref": reference, "commits": commits }).to_string())
+}
+
+/// A short name for the part of the stack that a path is in, such as "engineering/grilling" or "agents".
+fn part_of(path: &str) -> String {
+    let parts: Vec<&str> = path.split('/').collect();
+    match parts.as_slice() {
+        ["roles", role, "skills", skill, ..] => format!("{role}/{skill}"),
+        ["roles", role, ..] => (*role).to_string(),
+        [first, ..] => (*first).to_string(),
+        [] => String::new(),
+    }
+}
+
+// --- bin/whystack ---------------------------------------------------------
+
+/// Runs bin/whystack with these arguments and no terminal. It returns {"ok","output"}.
+pub fn whystack(args: &[&str]) -> Result<String, String> {
+    let _one = one_at_a_time();
+    let root = root()?;
+    let out = Command::new(root.join("bin/whystack"))
+        .args(args)
+        .current_dir(&root)
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|e| format!("cannot run bin/whystack: {e}"))?;
+    let mut output = String::from_utf8_lossy(&out.stdout).into_owned();
+    output.push_str(&String::from_utf8_lossy(&out.stderr));
+    Ok(json!({ "ok": out.status.success(), "output": output.trim_end() }).to_string())
+}
+
+/// `bin/whystack check` reads files and makes no change.
+pub fn check_json() -> Result<String, String> {
+    whystack(&["check"])
 }

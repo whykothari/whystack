@@ -21,7 +21,23 @@ const ICONS = {
   history: "M3.5 10a6.5 6.5 0 1 0 2-4.7M3 3v3.5h3.5M10 6.5V10l2.5 1.5",
   message: "M3 4h14v9H8l-4 3v-3H3z",
   bolt: "M11 2 4 11h5l-1 7 7-9h-5l1-7z",
+  diff: "M6 3v8M2 7h8M3 16h7M14 3v14",
+  file: "M5 2.5h6.5L15 6v11.5H5zM11.5 2.5V6H15",
+  terminal: "M3 4h14v12H3zM6 8l2.5 2L6 12M10 12h4",
+  play: "M6 4l10 6-10 6z",
 };
+
+// The page runs at the root of the local server and under a folder on the hosted site, so every URL is relative.
+export async function getJson(url, options) {
+  const response = await fetch(url, options);
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(body.error ?? response.statusText);
+  return body;
+}
+
+export function postJson(url, data) {
+  return getJson(url, { method: "POST", body: JSON.stringify(data ?? {}) });
+}
 
 export function icon(name) {
   const ns = "http://www.w3.org/2000/svg";

@@ -118,6 +118,14 @@ button:hover, select:hover { border-color: var(--strong-border); }
   background: var(--invert-bg);
 }
 
+.side-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+
+/* Normal and Diff, at the top right of the sidebar. Only the dev view has it. */
+.mini-switch { display: flex; padding: 2px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; }
+.mini-switch button { border: 0; background: none; padding: 1px 8px; border-radius: 6px; font-size: 12px; color: var(--muted); }
+.mini-switch button:hover { color: var(--text); }
+.mini-switch button.active { background: var(--bg); color: var(--text); box-shadow: 0 0 0 1px var(--border); }
+
 .nav { display: grid; gap: 1px; }
 .nav-item {
   display: flex;
@@ -180,6 +188,7 @@ main { flex: 1; min-width: 0; overflow: auto; padding: 32px 40px 48px; scrollbar
 .status-item .icon { width: 13px; height: 13px; }
 .status-item select { border: 0; background: none; padding: 0; font-size: 12px; color: inherit; }
 .status-item:hover { color: var(--text); background: var(--hover); }
+/* The first visible item at the right end takes the free room. Problems and Check never show together. */
 .status-item.end { margin-left: auto; }
 
 /* Type */
@@ -273,6 +282,13 @@ a.card:hover, button.card:hover { border-color: var(--strong-border); background
 .rows { display: grid; margin-top: 16px; border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
 .rows .row { border: 0; border-radius: 0; background: none; }
 .rows .row + .row { border-top: 1px solid var(--border); }
+a.row { text-decoration: none; }
+.row.stack-row { display: grid; grid-template-columns: 180px minmax(0, 1fr) 130px; align-items: center; }
+.row.stack-row > span:nth-child(2) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 12px var(--mono); }
+.row.stack-row > span.inline-badges { margin: 0; justify-content: flex-end; max-width: none; overflow: visible; }
+.stack-row .inline-badges .badge { font-family: system-ui, -apple-system, sans-serif; font-size: 11px; max-width: none; }
+.stack-row .inline-badges .badge.warning { color: var(--warn); }
+h2.path-head { text-transform: none; letter-spacing: 0; font: 600 12px var(--mono); }
 .row { display: flex; justify-content: space-between; gap: 16px; padding: 10px 16px; text-align: left; }
 .row span:first-child { font-family: var(--mono); font-size: 13px; }
 .row span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 60%; color: var(--muted); }
@@ -302,6 +318,74 @@ pre {
 
 .panel .items { display: grid; gap: 6px; margin-top: 10px; }
 .panel .card { padding: 8px 12px; background: var(--bg); }
+
+/* Buttons and links that look like buttons */
+
+a.button { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); text-decoration: none; }
+a.button:hover { border-color: var(--strong-border); }
+button .icon, a.button .icon { width: 14px; height: 14px; vertical-align: -2px; }
+button:has(.icon) { display: inline-flex; align-items: center; gap: 6px; }
+button.primary { background: var(--invert-bg); color: var(--invert-text); border-color: transparent; }
+button.primary:hover { opacity: 0.88; }
+.button-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.button-row.gap { margin-top: 16px; }
+
+.title-row { display: inline-flex; align-items: center; gap: 8px; }
+.card.removed, .chip.removed { opacity: 0.6; }
+.chip.static { cursor: default; padding: 4px 10px; background: var(--surface); border: 1px solid var(--border); }
+.chips.inline { display: inline-flex; margin-left: 8px; vertical-align: middle; }
+.inline { display: block; margin: 0; }
+
+/* Code: the file view, with marks for problems, and the diff view. */
+
+.code { margin-top: 16px; border: 1px solid var(--border); border-radius: 8px; overflow-x: auto; font: 12px/1.65 var(--mono); background: var(--bg); }
+.code-line { display: grid; grid-template-columns: 52px 1fr; white-space: pre; }
+.code-line .ln { color: var(--faint); text-align: right; padding-right: 14px; user-select: none; }
+.code-line.marked { background: var(--warn-bg); }
+.code-line.add { background: color-mix(in srgb, #2da44e 14%, transparent); }
+.code-line.del { background: color-mix(in srgb, #cf222e 12%, transparent); }
+.code-line.hunk { color: var(--muted); background: var(--surface); }
+.code-note { display: flex; align-items: center; gap: 8px; padding: 2px 12px 2px 66px; color: var(--warn); background: var(--warn-bg); font-family: system-ui, -apple-system, sans-serif; }
+.code-note .icon { width: 13px; height: 13px; }
+.marks-off .code-line.marked { background: none; }
+.marks-off .code-note { display: none; }
+
+.problem-file { margin-top: 14px; }
+.file-link { display: flex; align-items: center; gap: 6px; width: 100%; padding: 4px 0; border: 0; background: none; font: 12px var(--mono); text-align: left; overflow-wrap: anywhere; }
+.file-link:hover { text-decoration: underline; }
+.problems li.clickable { cursor: pointer; }
+.problems li.clickable:hover { outline: 1px solid var(--warn); }
+
+.load-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 10px; }
+.load-cols .chip { cursor: pointer; }
+
+/* Manage */
+
+.stats.wide { grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); margin-top: 20px; }
+.actions .action { flex-wrap: wrap; }
+.actions .action .inline { flex-basis: 100%; padding-left: 26px; margin-top: -2px; }
+.usage-row { display: grid; grid-template-columns: minmax(120px, 1fr) 100px 2fr 48px; align-items: center; }
+.usage-row span:last-child { text-align: right; max-width: none; }
+.bar { display: flex; height: 8px; border-radius: 4px; overflow: hidden; background: var(--surface); }
+.bar-claude, .key-claude { background: var(--text); }
+.bar-codex, .key-codex { background: var(--faint); }
+.key { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin: 0 4px 0 10px; vertical-align: -1px; }
+.key:first-child { margin-left: 0; }
+.form.setup { max-width: 480px; }
+
+/* Hosted */
+
+.steps { list-style: none; counter-reset: step; margin: 24px 0 0; padding: 0; display: grid; gap: 22px; }
+.steps > li { counter-increment: step; position: relative; padding-left: 40px; }
+.steps > li::before { content: counter(step); position: absolute; left: 0; top: 0; width: 26px; height: 26px; display: grid; place-items: center; border-radius: 50%; background: var(--invert-bg); color: var(--invert-text); font-size: 13px; font-weight: 600; }
+.steps h3 { margin-top: 2px; }
+.steps p { margin: 0 0 10px; }
+.installers { display: grid; gap: 10px; }
+.installers h4 { margin: 4px 0 4px; }
+.command { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 6px 6px 12px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; }
+.command code { font: 12px var(--mono); overflow-wrap: anywhere; }
+.change-row { display: grid; grid-template-columns: 100px 1fr; text-decoration: none; }
+.change-row span:last-child { white-space: normal; max-width: none; color: var(--text); }
 
 /* Inspector: a second side bar, as in VS Code. */
 

@@ -1,11 +1,16 @@
 //! whystack-ui: a local page to review and manage the whystack setup.
 
-mod keychain;
+mod devcode;
+mod lint;
+mod mac;
+mod pbkdf2;
 mod repo;
+mod setup;
+mod usage;
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::OnceLock;
 use std::thread;
@@ -19,6 +24,10 @@ const TEXT: &str = "text/plain; charset=utf-8";
 const JSON: &str = "application/json; charset=utf-8";
 const MAX_BODY: usize = 4 * 1024;
 
+/// The hosted page shows this branch. A static host runs no server, so the export writes its data to files.
+const HOSTED_BRANCH: &str = "main";
+const BAD_REF: &str = "no branch named";
+
 macro_rules! page {
     ($path:literal, $file:literal) => {
         ($path, $file, include_str!(concat!("../web/", $file)))
@@ -26,13 +35,16 @@ macro_rules! page {
 }
 
 /// Each page: its URL path, its file in ui/web/, and the copy built into the binary.
-const PAGES: [(&str, &str, &str); 11] = [
+const PAGES: [(&str, &str, &str); 14] = [
     page!("/", "index.html"),
     page!("/app.css", "app.css"),
     page!("/app.js", "app.js"),
     page!("/check.js", "check.js"),
+    page!("/dev.js", "dev.js"),
     page!("/devaccess.js", "devaccess.js"),
     page!("/dom.js", "dom.js"),
+    page!("/hosted.js", "hosted.js"),
+    page!("/manage.js", "manage.js"),
     page!("/mode.js", "mode.js"),
     page!("/model.js", "model.js"),
     page!("/resize.js", "resize.js"),
@@ -43,6 +55,8 @@ const PAGES: [(&str, &str, &str); 11] = [
 fn fail(message: &str) -> ! {
     eprintln!("whystack-ui: {message}");
     eprintln!("Usage: whystack-ui [--port <number>] [--no-open] [--watch]");
+    eprintln!("       whystack-ui --export <folder>");
+    eprintln!("       whystack-ui --new-dev <username>");
     std::process::exit(2);
 }
 
@@ -51,6 +65,7 @@ fn main() {
     let mut open = true;
     let mut watch = false;
     let mut args = std::env::args().skip(1);
+    setup::load();
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--no-open" => open = false,
@@ -60,6 +75,26 @@ fn main() {
                     .next()
                     .and_then(|p| p.parse().ok())
                     .unwrap_or_else(|| fail("--port needs a number"));
+            }
+            "--export" => {
+                let dir = args
+                    .next()
+                    .unwrap_or_else(|| fail("--export needs a folder"));
+                if let Err(e) = export(Path::new(&dir)) {
+                    eprintln!("whystack-ui: {e}");
+                    std::process::exit(1);
+                }
+                return;
+            }
+            "--new-dev" => {
+                let username = args
+                    .next()
+                    .unwrap_or_else(|| fail("--new-dev needs a username"));
+                let (code, entry) = devcode::new_dev(&username);
+                println!("Code for {username}: {code}");
+                println!("Add this entry to ui/src/devs.json, then make a new release:");
+                println!("{entry}");
+                return;
             }
             other => fail(&format!("unknown option {other}")),
         }
@@ -72,7 +107,7 @@ fn main() {
         );
         std::process::exit(1);
     });
-    // macOS can send localhost to ::1 first. A Mac with IPv6 off has no ::1, and IPv4 alone still works there.
+    // The OS can send localhost to ::1 first. A computer with IPv6 off has no ::1, and IPv4 alone still works there.
     if let Ok(ipv6) = TcpListener::bind(("::1", port)) {
         thread::spawn(move || serve(ipv6));
     }
@@ -84,9 +119,34 @@ fn main() {
     };
     println!("whystack-ui: {url}{watching} (Ctrl-C stops it)");
     if open {
-        let _ = Command::new("open").arg(&url).status();
+        // macOS opens a URL with `open`, and Linux desktops with `xdg-open`.
+        let opener = if cfg!(target_os = "macos") {
+            "open"
+        } else {
+            "xdg-open"
+        };
+        let _ = Command::new(opener).arg(&url).status();
     }
     serve(ipv4);
+}
+
+/// Writes the hosted page: each page file, and the data of main that the local page asks the server for.
+fn export(dir: &Path) -> Result<(), String> {
+    std::fs::create_dir_all(dir).map_err(|e| format!("cannot make {}: {e}", dir.display()))?;
+    let write = |name: &str, text: &str| {
+        std::fs::write(dir.join(name), text).map_err(|e| format!("cannot write {name}: {e}"))
+    };
+    for (_, file, built_in) in PAGES {
+        write(file, built_in)?;
+    }
+    write("install.sh", include_str!("../web/install.sh"))?;
+    write("files.json", &repo::files_json(HOSTED_BRANCH)?)?;
+    write("changes.json", &repo::changes_json(HOSTED_BRANCH)?)?;
+    println!(
+        "whystack-ui: wrote the hosted page of {HOSTED_BRANCH} to {}",
+        dir.display()
+    );
+    Ok(())
 }
 
 fn serve(listener: TcpListener) {
@@ -197,37 +257,74 @@ fn route(path: &str, query: &str) -> (&'static str, &'static str, String) {
             ),
         };
     }
+    let get = |key: &str| param(query, key);
+    if needs_dev(path, get("ref").as_deref()) && devcode::dev().is_none() {
+        return ("403 Forbidden", JSON, error_json("this needs a dev code"));
+    }
     let result = match path {
         "/api/mode" => Ok(mode_json()),
-        "/api/dev-code" => keychain::get_json(),
-        // Read at each request, so a dev that the owner adds works after a git pull, with no new build.
-        "/devs.json" => std::fs::read_to_string(web_dir().join("devs.json"))
-            .map_err(|e| format!("cannot read devs.json: {e}")),
+        "/api/dev-code" => devcode::get_json(),
         "/api/refs" => repo::refs_json(),
-        "/api/files" => {
-            let reference = param(query, "ref").unwrap_or_else(|| repo::WORKTREE.to_string());
-            match repo::is_known(&reference) {
-                Ok(true) => repo::files_json(&reference),
-                Ok(false) => {
-                    return (
-                        "400 Bad Request",
-                        JSON,
-                        error_json(&format!("no branch named {reference}")),
-                    );
-                }
-                Err(e) => Err(e),
+        "/api/files" => with_ref(get("ref"), repo::files_json),
+        "/api/file" => with_ref(get("ref"), |r| {
+            repo::file_json(r, &get("path").unwrap_or_default())
+        }),
+        "/api/lint" => with_ref(get("ref"), lint::lint_json),
+        "/api/diff" => with_ref(get("from"), |from| {
+            with_ref(get("to"), |to| match get("path") {
+                Some(file) => repo::diff_file_json(from, to, &file),
+                None => repo::diff_json(from, to),
+            })
+        }),
+        "/api/changes" => {
+            let branch = get("ref").unwrap_or_else(|| HOSTED_BRANCH.to_string());
+            if branch == repo::WORKTREE {
+                Err(format!("{BAD_REF} {branch}"))
+            } else {
+                with_ref(Some(branch), repo::changes_json)
             }
         }
+        "/api/mac" => mac::mac_json(),
+        "/api/projects" => mac::projects_json(),
+        "/api/usage" => usage::usage_json(),
         _ => return ("404 Not Found", TEXT, "Not found.\n".to_string()),
     };
-    json_result(result)
+    match result {
+        Err(e) if e.starts_with(BAD_REF) => ("400 Bad Request", JSON, error_json(&e)),
+        other => json_result(other),
+    }
+}
+
+/// The routes of the dev view. Manage mode reads only the working tree.
+fn needs_dev(path: &str, reference: Option<&str>) -> bool {
+    match path {
+        "/api/refs" | "/api/file" | "/api/lint" | "/api/diff" => true,
+        "/api/files" => reference.is_some_and(|r| r != repo::WORKTREE),
+        _ => false,
+    }
+}
+
+/// Runs `f` only for the working tree or a local branch, so no other text reaches git as a reference.
+fn with_ref(
+    reference: Option<String>,
+    f: impl FnOnce(&str) -> Result<String, String>,
+) -> Result<String, String> {
+    let reference = reference.unwrap_or_else(|| repo::WORKTREE.to_string());
+    if repo::is_known(&reference)? {
+        f(&reference)
+    } else {
+        Err(format!("{BAD_REF} {reference}"))
+    }
 }
 
 fn post(path: &str, body: &str) -> (&'static str, &'static str, String) {
     json_result(match path {
         "/api/check" => repo::check_json(),
-        "/api/dev-code" => keychain::set_json(body),
-        "/api/dev-code/forget" => keychain::delete_json(),
+        "/api/dev-code" => devcode::set_json(body),
+        "/api/dev-code/forget" => devcode::forget_json(),
+        "/api/use" => mac::use_json(body),
+        "/api/run" => mac::run_json(body),
+        "/api/setup" => setup::setup_json(body),
         _ => return ("404 Not Found", TEXT, "Not found.\n".to_string()),
     })
 }
@@ -255,28 +352,30 @@ fn content_type(file: &str) -> &'static str {
     }
 }
 
-/// The page shows local-only parts when this answers. With --watch it also asks for the stamp each second and reloads when it changes.
+/// The page shows local-only parts when this answers, and the first-run setup when no repo is set.
+/// With --watch it also gives a stamp that the page asks for each second, and it reloads when the stamp changes.
 fn mode_json() -> String {
-    if !watch() {
-        return "{\"mode\":\"local\"}".to_string();
+    let mut answer = serde_json::json!({ "mode": "local", "repo": setup::root().is_ok() });
+    if watch() {
+        let stamp = PAGES
+            .iter()
+            .filter_map(|(_, file, _)| {
+                std::fs::metadata(web_dir().join(file))
+                    .ok()?
+                    .modified()
+                    .ok()
+            })
+            .filter_map(|time| time.duration_since(UNIX_EPOCH).ok())
+            .map(|age| age.as_nanos())
+            .max()
+            .unwrap_or(0);
+        answer["watch"] = stamp.to_string().into();
     }
-    let stamp = PAGES
-        .iter()
-        .filter_map(|(_, file, _)| {
-            std::fs::metadata(web_dir().join(file))
-                .ok()?
-                .modified()
-                .ok()
-        })
-        .filter_map(|time| time.duration_since(UNIX_EPOCH).ok())
-        .map(|age| age.as_nanos())
-        .max()
-        .unwrap_or(0);
-    format!("{{\"mode\":\"local\",\"watch\":\"{stamp}\"}}")
+    answer.to_string()
 }
 
 fn error_json(message: &str) -> String {
-    format!("{{\"error\":{}}}", repo::json_str(message))
+    serde_json::json!({ "error": message }).to_string()
 }
 
 fn param(query: &str, key: &str) -> Option<String> {

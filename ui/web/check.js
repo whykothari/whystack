@@ -1,6 +1,6 @@
 import { el, icon, openInspector, inspectorOpen } from "./dom.js";
 
-// The check reads the working tree and the links on this Mac. It runs in about two seconds, so the page runs it on load.
+// The check reads the working tree and the links on this computer. It runs in about two seconds, so the page runs it on load.
 
 let pending = null;
 let last = null;
@@ -26,7 +26,7 @@ function showStatus(result) {
 export function runCheck() {
   if (pending) return pending;
   setStatus("sync", "Checking", "busy");
-  pending = fetch("/api/check", { method: "POST" })
+  pending = fetch("api/check", { method: "POST" })
     .then(async (response) => {
       const body = await response.json().catch(() => ({ error: response.statusText }));
       return response.ok ? body : { error: body.error ?? response.statusText };
@@ -55,7 +55,7 @@ function showResult(result) {
     "whystack check",
     ...body,
     again,
-    el("p", { className: "muted small-text gap" }, "It checks the working tree and the links on this Mac, whatever branch the page shows."),
+    el("p", { className: "muted small-text gap" }, "It checks the working tree and the links on this computer, whatever branch the page shows."),
   );
 }
 

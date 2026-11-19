@@ -5,12 +5,15 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'">
 <title>whystack</title>
-<link rel="stylesheet" href="/app.css">
+<link rel="stylesheet" href="app.css">
 </head>
 <body>
 <div class="app">
   <nav class="sidebar" aria-label="Areas">
-    <button type="button" class="brand" id="brand" title="About whystack">whystack</button>
+    <div class="side-head">
+      <button type="button" class="brand" id="brand" title="About whystack">whystack</button>
+      <div class="mini-switch" id="diff-switch" role="group" aria-label="Diff mode" hidden></div>
+    </div>
     <div class="nav" id="nav"></div>
   </nav>
   <div class="resizer" data-resize="sidebar" role="separator" aria-orientation="vertical" aria-label="Resize the sidebar" tabindex="0"></div>
@@ -31,14 +34,21 @@
   </aside>
 </div>
 <footer class="statusbar">
-  <label class="status-item" title="The branch to show" hidden>
+  <label class="status-item" id="before-item" title="The branch that the diff starts from" hidden>
+    <span data-icon="diff"></span>
+    <span>Before</span>
+    <select id="before" aria-label="Before branch"></select>
+  </label>
+  <label class="status-item" id="ref-item" title="The branch to show" hidden>
     <span data-icon="branch"></span>
+    <span id="ref-label" hidden>After</span>
     <select id="ref" aria-label="Branch">
       <option value="worktree">Working tree</option>
     </select>
   </label>
+  <button type="button" class="status-item end" id="problems" title="Show the problems in this branch" hidden><span data-icon="check"></span>Problems</button>
   <button type="button" class="status-item end" id="check" title="Run whystack check" hidden><span data-icon="check"></span>Check</button>
 </footer>
-<script type="module" src="/app.js"></script>
+<script type="module" src="app.js"></script>
 </body>
 </html>

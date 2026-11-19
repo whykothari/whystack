@@ -2,20 +2,20 @@ import { el, icon, pre, openInspector } from "./dom.js";
 import { openCheck } from "./check.js";
 
 // The descriptions follow the usage text in bin/whystack.
-// Each action works on this Mac, so only the manage view has them.
+// Each action works on this computer, so only the manage view has them.
 function actions(model) {
   const roles = model ? model.roles.map((r) => r.name).join(" ") : "<roles>";
   return [
     { icon: "check", title: "Run check", run: () => openCheck(true) },
-    { icon: "link", title: "Link roles to this Mac", line: "Link the agent files and the skills of these roles.", command: `whystack link --roles "${roles}"` },
+    { icon: "link", title: "Link roles to this computer", line: "Link the agent files and the skills of these roles.", command: `whystack link --roles "${roles}"` },
     { icon: "use", title: "Use a role in a project", line: "Apply a role or sub-role config to a git repo. \"none\" removes it.", command: "whystack use <role> <dir>" },
-    { icon: "sync", title: "Sync this Mac", line: "Find whystack changes on this Mac, commit them, pull, push, and link again.", command: "whystack sync", warning: "This commits and pushes." },
+    { icon: "sync", title: "Sync this computer", line: "Find whystack changes on this computer, commit them, pull, push, and link again.", command: "whystack sync", warning: "This commits and pushes." },
   ];
 }
 
 const EXPLORE = [
   { icon: "stack", title: "Browse the stack", href: "#/stack", views: ["manage", "hosted"] },
-  { icon: "mac", title: "See this Mac", href: "#/mac", views: ["manage"] },
+  { icon: "mac", title: "See this computer", href: "#/mac", views: ["manage"] },
   { icon: "folder", title: "See projects", href: "#/projects", views: ["manage"] },
   { icon: "chart", title: "See usage", href: "#/usage", views: ["manage"] },
   { icon: "download", title: "Install whystack", href: "#/install", views: ["hosted"] },
@@ -26,7 +26,7 @@ const EXPLORE = [
 const FLOW = [
   ["Repo", "Roles, skills, and agent config"],
   ["whystack link", null],
-  ["This Mac", "~/.agents, ~/.claude, ~/.codex"],
+  ["This computer", "~/.agents, ~/.claude, ~/.codex"],
   ["whystack use", null],
   ["Projects", "Local config that git never sees"],
 ];
@@ -40,7 +40,7 @@ function showAction(action) {
     action.warning ? el("p", { className: "warn" }, action.warning) : null,
     pre(action.command),
     copy,
-    el("p", { className: "muted small-text gap" }, "Run it in a terminal. A run button comes with the This Mac screen."),
+    el("p", { className: "muted small-text gap" }, "Run it in a terminal. A run button comes with the This computer screen."),
   );
 }
 
@@ -62,7 +62,7 @@ export function welcome(model, view) {
   return [
     el("div", { className: "welcome" },
       el("h1", { className: "hero" }, "whystack"),
-      el("p", { className: "muted lead" }, "Your agent setup: roles, skills, and config, linked to this Mac and used in your projects."),
+      el("p", { className: "muted lead" }, "Your agent setup: roles, skills, and config, linked to this computer and used in your projects."),
       el("div", { className: "welcome-cols" },
         el("section", {},
           ...(start.length ? [

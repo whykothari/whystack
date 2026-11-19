@@ -72,6 +72,55 @@ export function tomlSections(text) {
   return sections.map(({ name, kind, lines }) => ({ name, kind, text: lines.join("\n").trimEnd() }));
 }
 
+// Where `whystack link` puts each generic key of agents/stack.toml. It follows stack_jq in bin/whystack.
+const STACK_TARGETS = {
+  "ui.theme": { claude: "theme", codex: "desktop.appearanceTheme" },
+  "ui.reduced_motion": { claude: "prefersReducedMotion", codex: "desktop.reduced-motion-preference" },
+  "ui.turn_duration": { claude: "showTurnDuration" },
+  "worktree.base": { claude: "worktree.baseRef" },
+  "worktree.keep": { codex: "desktop.worktree-keep-count" },
+  "memory.auto": { claude: "autoMemoryEnabled", codex: "features.memories" },
+  "usage.auto_continue": { claude: "autoContinueAtUsageLimit" },
+  "remote_control.at_startup": { claude: "remoteControlAtStartup" },
+  "remote_control.awake_on_power": { codex: "desktop.keepRemoteControlAwakeWhilePluggedIn" },
+  "privacy.share": { claude: "env telemetry keys, feedbackDrafts, feedbackSurveyRate", codex: "analytics.enabled, feedback.enabled" },
+  "network.allow": { claude: "sandbox.network.allowedDomains", codex: "features.network_proxy.domains" },
+  "network.local": { claude: "sandbox.network.allowLocalBinding", codex: "features.network_proxy.allow_local_binding" },
+  "network.deny_read": { claude: "sandbox.filesystem.denyRead" },
+  "network.require_sandbox": { claude: "sandbox.failIfUnavailable" },
+  "network.unsandboxed_retry": { claude: "sandbox.allowUnsandboxedCommands" },
+  "network.web_search": { codex: "web_search" },
+  "skills.off": { claude: "skillOverrides", codex: "skills.config" },
+};
+
+export const HARNESSES = ["claude", "codex"];
+
+// The keys of one TOML table, each with its value text. A value can run over several lines, as an array does.
+function tomlKeys(text) {
+  const keys = [];
+  for (const line of text.split("\n").slice(1)) {
+    const match = /^([A-Za-z0-9_-]+)\s*=\s*(.*)$/.exec(line);
+    if (match) keys.push({ name: match[1], lines: [match[2]] });
+    else if (keys.length && line.trim() && !line.trim().startsWith("#")) keys.at(-1).lines.push(line.trim());
+  }
+  return keys.map(({ name, lines }) => ({ name, value: lines.join(" ").replace(/\s+#.*$/, "") }));
+}
+
+function buildStack(path, text) {
+  const sections = tomlSections(text).filter((s) => s.kind === "table");
+  return {
+    path,
+    text,
+    generic: sections
+      .filter((s) => !HARNESSES.includes(s.name))
+      .map((s) => ({
+        name: s.name,
+        keys: tomlKeys(s.text).map((key) => ({ ...key, targets: STACK_TARGETS[`${s.name}.${key.name}`] ?? {} })),
+      })),
+    harness: sections.filter((s) => HARNESSES.includes(s.name)),
+  };
+}
+
 export function skillLoad(skill) {
   return skill.claude === skill.codex ? skill.claude : "mixed";
 }
@@ -125,8 +174,10 @@ export function buildModel(files) {
     // The shared role has no config of its own, so it goes first as the base of every other role.
     .sort((a, b) => (a.configs.length > 0) - (b.configs.length > 0) || a.name.localeCompare(b.name));
 
+  // Branches from before agents/stack.toml keep one config file per harness.
   const claudePath = "agents/claude/settings.json";
   const codexPath = "agents/codex/config.toml";
+  const stackPath = "agents/stack.toml";
   const styles = paths
     .filter((path) => /^agents\/styles\/[^/]+\.md$/.test(path))
     .map((path) => {
@@ -134,13 +185,14 @@ export function buildModel(files) {
       return { path, name: meta.name ?? path, description: meta.description ?? "", text: text.get(path) ?? "" };
     });
   const docs = paths
-    .filter((path) => path.startsWith("agents/") && path !== claudePath && path !== codexPath && !path.startsWith("agents/styles/"))
+    .filter((path) => path.startsWith("agents/") && ![claudePath, codexPath, stackPath].includes(path) && !path.startsWith("agents/styles/"))
     .map((path) => ({ path, text: text.get(path) ?? "" }));
 
   return {
     roles,
     claude: text.has(claudePath) ? { path: claudePath, ...parseJson(text.get(claudePath)) } : null,
     codex: text.has(codexPath) ? { path: codexPath, sections: tomlSections(text.get(codexPath)) } : null,
+    stack: text.has(stackPath) ? buildStack(stackPath, text.get(stackPath) ?? "") : null,
     docs,
     styles,
     skillCount: roles.reduce((sum, role) => sum + role.skills.length, 0),
