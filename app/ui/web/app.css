@@ -14,8 +14,9 @@
   --bg: #ffffff;
   --side: #f7f7f7;
   --surface: #f4f4f4;
-  --hover: #ececec;
-  --active: #e4e4e4;
+  /* Hover and pressed fills are see-through, so they show the same on the page, the sidebar, and a card. */
+  --hover: rgb(0 0 0 / 0.07);
+  --active: rgb(0 0 0 / 0.11);
   /* A keyboard selection fill with 3:1 against the page, the side bar, and the rows next to it (WCAG 1.4.11). */
   --selected: #8c8c8c;
   --text: #0d0d0d;
@@ -46,8 +47,8 @@
     --bg: #0a0a0a;
     --side: #111111;
     --surface: #161616;
-    --hover: #1d1d1d;
-    --active: #262626;
+    --hover: rgb(255 255 255 / 0.09);
+    --active: rgb(255 255 255 / 0.14);
     --selected: #626262;
     --text: #f2f2f2;
     --muted: #a3a3a3;
@@ -94,7 +95,8 @@ button, select {
   padding: 4px 10px;
   cursor: pointer;
 }
-button:hover, select:hover { border-color: var(--control-border); }
+/* Every button fills on hover. :where keeps this rule weaker than any class, so a button with its own look keeps it. */
+:where(button, select):where(:not(:disabled, [aria-disabled="true"])):hover { border-color: var(--control-border); background: var(--hover); }
 
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 
@@ -345,13 +347,14 @@ a.row:hover, button.row:not([aria-disabled="true"]):hover { background: var(--ho
 button.small { min-height: 24px; padding: 2px 8px; font-size: 12px; }
 /* A rare or risky action on a long list: no edge until hover or focus, so the rows that need action stand out. */
 button.quiet { border-color: transparent; background: none; color: var(--muted); }
-button.quiet:hover, button.quiet:focus-visible { border-color: var(--control-border); color: var(--text); }
+button.quiet:hover, button.quiet:focus-visible { border-color: var(--control-border); color: var(--text); background: var(--hover); }
 .row .mcp-cell > .badge.on, .row .mcp-cell > .badge.muted { border-color: transparent; padding-inline: 0; }
 .mcp-row .prefix { color: var(--muted); }
 /* A switch per agent: on fills the track, and the knob moves, so the state does not rest on colour (WCAG 1.4.1). */
 button.switch { position: relative; flex: none; width: 30px; min-width: 30px; height: 18px; min-height: 18px; padding: 0; border-radius: 9px; border: 1px solid var(--strong-border); background: var(--surface); }
 button.switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%; background: var(--muted); }
 button.switch[aria-checked="true"] { background: var(--text); border-color: var(--text); }
+button.switch:hover:not([aria-checked="true"]) { border-color: var(--control-border); }
 button.switch[aria-checked="true"]::after { transform: translateX(12px); background: var(--bg); }
 button.switch[aria-disabled="true"] { opacity: 0.5; cursor: progress; }
 @media (prefers-reduced-motion: no-preference) { button.switch::after { transition: transform 0.15s; } }
@@ -396,12 +399,14 @@ pre {
 /* Buttons and links that look like buttons */
 
 a.button { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border: 1px solid var(--strong-border); border-radius: 8px; background: var(--surface); text-decoration: none; }
-a.button:hover { border-color: var(--control-border); }
+a.button:hover { border-color: var(--control-border); background: var(--hover); }
 button .icon, a.button .icon { width: 14px; height: 14px; vertical-align: -2px; }
-button:has(.icon):not(.card) { display: inline-flex; align-items: center; gap: 6px; }
+/* :where keeps this weaker than any class, so an icon-only button keeps its own centered grid. */
+:where(button:has(.icon):not(.card)) { display: inline-flex; align-items: center; gap: 6px; }
 button.primary, a.button.primary { background: var(--invert-bg); color: var(--invert-text); border-color: transparent; }
 button.primary:hover, a.button.primary:hover { background: color-mix(in srgb, var(--invert-bg) 82%, var(--bg)); }
 button:disabled, button[aria-disabled="true"] { cursor: not-allowed; opacity: 0.55; }
+select:disabled { cursor: not-allowed; }
 /* A press shows at once, as in T3 Code. One short step, not a loop. */
 @media (prefers-reduced-motion: no-preference) {
   button, a.button, a.chip, a.card { transition: transform 80ms, border-color 120ms, background-color 120ms; }
@@ -435,7 +440,7 @@ button:disabled, button[aria-disabled="true"] { cursor: not-allowed; opacity: 0.
 .tab.active { color: var(--text); background: var(--active); font-weight: 600; }
 .chips.filter { margin: 16px 0 4px; }
 a.chip { padding: 4px 10px; background: var(--surface); border: 1px solid var(--border); text-decoration: none; font-family: inherit; }
-a.chip:hover { border-color: var(--strong-border); }
+a.chip:hover { border-color: var(--strong-border); background: var(--hover); }
 a.chip.active { background: var(--active); color: var(--text); border-color: var(--strong-border); font-weight: 600; }
 .key { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin: 0 4px 0 10px; vertical-align: -1px; }
 .key:first-child { margin-left: 0; }
@@ -623,7 +628,7 @@ button.danger { color: var(--warn); border-color: var(--warn); }
 
 /* Go to: the button in the sidebar, and the list that Cmd+K opens. */
 .goto { display: flex; align-items: center; gap: 8px; width: 100%; padding: 4px 8px 4px 10px; color: var(--muted); background: var(--bg); border-color: var(--control-border); text-align: left; }
-.goto:hover { color: var(--text); }
+.goto:hover { color: var(--text); background: var(--hover); }
 .goto-label { flex: 1; }
 kbd { font: 11px var(--mono); padding: 1px 5px; border: 1px solid var(--border); border-radius: 4px; background: var(--surface); color: var(--muted); }
 .palette { width: min(560px, calc(100vw - 32px)); max-height: min(480px, calc(100vh - 96px)); margin: 12vh auto auto; padding: 0; color: inherit; background: var(--bg); border: 1px solid var(--strong-border); border-radius: var(--radius); box-shadow: 0 24px 64px rgb(0 0 0 / 0.28); }
@@ -782,7 +787,9 @@ dialog > .toast:empty { height: 0; margin: 0; padding: 0; overflow: hidden; }
 .pill-main { flex: 1; min-width: 0; min-height: 0; display: flex; align-items: center; gap: 6px; padding: 6px 8px; border: 0; background: none; color: inherit; font-size: 12px; font-weight: 500; text-align: left; }
 .pill-main .icon { width: 14px; height: 14px; flex-shrink: 0; }
 .pill-close { width: 24px; height: 24px; min-height: 0; margin-right: 3px; padding: 0; display: grid; place-items: center; border: 0; border-radius: 6px; background: none; color: var(--muted); }
-.pill-close:hover, .pill-main:hover { color: var(--text); }
+.pill-close:hover, .pill-main:hover { color: var(--text); background: var(--hover); }
+/* The main part fills to the pill edge on the left, so its corners follow the pill. */
+.pill-main { border-radius: 7px 0 0 7px; }
 .pill-close .icon { width: 13px; height: 13px; }
 
 /* A large modal over the page, for Usage, as in T3 Code. Esc, the close button, or a press on the backdrop closes it. */
@@ -872,7 +879,7 @@ dialog > .toast:empty { height: 0; margin: 0; padding: 0; overflow: hidden; }
 .model-modal .modal-body { padding: 20px; }
 .seg { display: inline-flex; gap: 2px; padding: 2px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; }
 .seg button { min-height: 26px; padding: 2px 10px; border: 0; border-radius: 6px; background: none; color: var(--muted); font-size: 12px; }
-.seg button:hover { color: var(--text); }
+.seg button:hover:not([aria-pressed="true"]) { color: var(--text); background: var(--hover); }
 .seg button[aria-pressed="true"] { color: var(--text); background: var(--bg); box-shadow: 0 0 0 1px var(--strong-border); font-weight: 600; }
 @media (forced-colors: active) { .seg button[aria-pressed="true"] { outline: 2px solid Highlight; } }
 .fine { font-size: 12px; margin: 2px 0; }
