@@ -1,0 +1,842 @@
+//! Edits to the stack from the manage view: skill files, role configs, tool MCP servers, hooks, and skills that are off.
+//! Each edit writes a stack file only. `whystack link` applies it to this computer.
+
+use crate::setup::{root, stack};
+use serde_json::{Value, json};
+use std::fs;
+use std::path::{Path, PathBuf};
+
+/// The largest file that the page can save.
+pub const MAX_FILE: usize = 512 * 1024;
+
+const STACK_FILE: &str = "agents/stack.toml";
+const CLAUDE_MARKETPLACE: &str = ".claude-plugin/marketplace.json";
+const CODEX_MARKETPLACE: &str = ".agents/plugins/marketplace.json";
+pub const TEXT_TYPES: [&str; 8] = ["md", "toml", "json", "yaml", "yml", "py", "sh", "txt"];
+
+fn parse(body: &str) -> Result<Value, String> {
+    serde_json::from_str(body).map_err(|e| format!("not valid JSON: {e}"))
+}
+
+fn text_of<'a>(value: &'a Value, key: &str) -> Result<&'a str, String> {
+    value[key]
+        .as_str()
+        .ok_or_else(|| format!("{key} is missing"))
+}
+
+/// A name for a new skill, tool, or folder: lowercase letters, digits, and dashes.
+fn check_name(name: &str) -> Result<(), String> {
+    let ok = !name.is_empty()
+        && name.len() <= 64
+        && !name.starts_with('-')
+        && name
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
+    if ok {
+        Ok(())
+    } else {
+        Err(format!(
+            "{name:?} is not a valid name; use lowercase letters, digits, and dashes"
+        ))
+    }
+}
+
+/// A stack path from the page, such as "roles/core/skills/unslop/SKILL.md", as a path on this computer.
+/// It must stay in roles/, tools/, or agents/, and no part may be empty, "." or "..".
+fn stack_path(path: &str) -> Result<PathBuf, String> {
+    let parts: Vec<&str> = path.split('/').collect();
+    let safe = |part: &&str| {
+        !part.is_empty()
+            && *part != "."
+            && *part != ".."
+            && part
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || "._-".contains(c))
+    };
+    if parts.len() < 2
+        || !parts.iter().all(safe)
+        || !["roles", "tools", "agents"].contains(&parts[0])
+    {
+        return Err(format!("{path} is not a stack path"));
+    }
+    Ok(stack()?.join(path))
+}
+
+/// Refuses a link, so a save never writes through it to a file outside the stack.
+fn not_a_link(full: &Path) -> Result<(), String> {
+    match fs::symlink_metadata(full) {
+        Ok(meta) if meta.file_type().is_symlink() => {
+            Err("this file is a link, so the page does not change it".to_string())
+        }
+        _ => Ok(()),
+    }
+}
+
+/// A TOML or JSON file must still parse after the edit.
+pub fn check_syntax(path: &str, text: &str) -> Result<(), String> {
+    if path.ends_with(".toml") {
+        toml::from_str::<toml::Table>(text)
+            .map_err(|e| format!("{path} is not valid TOML: {e}"))?;
+    } else if path.ends_with(".json") {
+        serde_json::from_str::<Value>(text)
+            .map_err(|e| format!("{path} is not valid JSON: {e}"))?;
+    }
+    Ok(())
+}
+
+fn save(full: &Path, path: &str, text: &str) -> Result<(), String> {
+    check_syntax(path, text)?;
+    not_a_link(full)?;
+    fs::write(full, text).map_err(|e| format!("cannot write {path}: {e}"))
+}
+
+/// Saves the text of one stack file. A new file goes only into a folder that exists.
+pub fn write_json(body: &str) -> Result<String, String> {
+    let value = parse(body)?;
+    let path = text_of(&value, "path")?;
+    let text = text_of(&value, "text")?;
+    let full = stack_path(path)?;
+    let kind = path.rsplit('.').next().unwrap_or("");
+    if !path.contains('.') || !TEXT_TYPES.contains(&kind) {
+        return Err(format!(
+            "the page edits only text files: {}",
+            TEXT_TYPES.join(", ")
+        ));
+    }
+    if !full.parent().is_some_and(Path::is_dir) {
+        return Err(format!("the folder of {path} does not exist"));
+    }
+    save(&full, path, text)?;
+    Ok(json!({ "ok": true, "path": path }).to_string())
+}
+
+/// "roles/<role>" or "tools/<tool>", as the owner of a skill.
+fn owner_dir(owner: &str) -> Result<PathBuf, String> {
+    let (kind, name) = owner
+        .split_once('/')
+        .ok_or("owner is not roles/<role> or tools/<tool>")?;
+    if !["roles", "tools"].contains(&kind) {
+        return Err("owner is not roles/<role> or tools/<tool>".to_string());
+    }
+    check_name(name)?;
+    let dir = stack()?.join(kind).join(name);
+    if dir.is_dir() {
+        Ok(dir)
+    } else {
+        Err(format!("{owner} does not exist"))
+    }
+}
+
+fn yaml_quote(text: &str) -> String {
+    format!("\"{}\"", text.replace('\\', "\\\\").replace('"', "\\\""))
+}
+
+/// Makes a skill folder with a SKILL.md. A call-only skill also gets the Codex file that says so.
+pub fn new_skill_json(body: &str) -> Result<String, String> {
+    let value = parse(body)?;
+    let owner = text_of(&value, "owner")?;
+    let name = text_of(&value, "name")?;
+    let description = text_of(&value, "description")?.trim();
+    let call_only = value["call_only"].as_bool().unwrap_or(true);
+    check_name(name)?;
+    if description.is_empty() || description.contains('\n') {
+        return Err("give a description of one line".to_string());
+    }
+    let skills = owner_dir(owner)?.join("skills");
+    let folder = skills.join(name);
+    if folder.exists() {
+        return Err(format!("{owner} already has a skill named {name}"));
+    }
+    let invoke = if call_only {
+        "disable-model-invocation: true\n"
+    } else {
+        ""
+    };
+    let text = format!(
+        "---\nname: {name}\ndescription: {}\n{invoke}---\n\n# {name}\n\nWrite the steps of the skill here.\n",
+        yaml_quote(description)
+    );
+    fs::create_dir_all(&folder).map_err(|e| format!("cannot make {name}: {e}"))?;
+    fs::write(folder.join("SKILL.md"), text).map_err(|e| format!("cannot write SKILL.md: {e}"))?;
+    if call_only {
+        fs::create_dir_all(folder.join("agents")).map_err(|e| e.to_string())?;
+        fs::write(
+            folder.join("agents/openai.yaml"),
+            "policy:\n  allow_implicit_invocation: false\n",
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    Ok(json!({ "ok": true, "path": format!("{owner}/skills/{name}/SKILL.md") }).to_string())
+}
+
+/// Deletes one skill folder. git keeps the last committed copy.
+pub fn delete_skill_json(body: &str) -> Result<String, String> {
+    let value = parse(body)?;
+    let owner = text_of(&value, "owner")?;
+    let name = text_of(&value, "name")?;
+    check_name(name)?;
+    let folder = owner_dir(owner)?.join("skills").join(name);
+    not_a_link(&folder)?;
+    if !folder.join("SKILL.md").is_file() {
+        return Err(format!("{owner} has no skill named {name}"));
+    }
+    fs::remove_dir_all(&folder).map_err(|e| format!("cannot delete {name}: {e}"))?;
+    Ok(json!({ "ok": true }).to_string())
+}
+
+// --- stack.toml -------------------------------------------------------------
+
+/// The name of a table header line, such as "claude.skills" for "[claude.skills]" or "[[claude.skills]]".
+fn header(line: &str) -> Option<&str> {
+    let line = line.trim();
+    let inner = line
+        .strip_prefix("[[")
+        .and_then(|l| l.split("]]").next())
+        .or_else(|| line.strip_prefix('[').and_then(|l| l.split(']').next()))?;
+    Some(inner.trim())
+}
+
+/// The byte range of a table's lines after its header, up to the next header.
+fn table_body(text: &str, table: &str) -> Option<(usize, usize)> {
+    let mut at = 0;
+    let mut start = None;
+    for line in text.split_inclusive('\n') {
+        let end = at + line.len();
+        if let Some(name) = header(line) {
+            if start.is_some() {
+                return start.map(|s| (s, at));
+            }
+            if name == table && !line.trim_start().starts_with("[[") {
+                start = Some(end);
+            }
+        }
+        at = end;
+    }
+    start.map(|s| (s, text.len()))
+}
+
+/// A TOML list. A list that was on one line stays on one line, so an edit back and forth leaves the file as it was.
+fn toml_array(items: &[String], one_line: bool) -> String {
+    if items.is_empty() {
+        return "[]".to_string();
+    }
+    if one_line {
+        let quoted: Vec<String> = items
+            .iter()
+            .map(|item| Value::String(item.clone()).to_string())
+            .collect();
+        return format!("[{}]", quoted.join(", "));
+    }
+    let lines: String = items
+        .iter()
+        .map(|item| format!("  {},\n", Value::String(item.clone())))
+        .collect();
+    format!("[\n{lines}]")
+}
+
+/// Sets `off` in one skills table of stack.toml, and keeps every other line and comment as it is.
+fn set_off(text: &str, table: &str, off: &[String]) -> Result<String, String> {
+    let new_line = |one_line| format!("off = {}", toml_array(off, one_line));
+    let Some((start, end)) = table_body(text, table) else {
+        // A table that does not exist goes at the end.
+        let sep = if text.ends_with('\n') { "" } else { "\n" };
+        return Ok(format!("{text}{sep}\n[{table}]\n{}\n", new_line(false)));
+    };
+    let body = &text[start..end];
+    let key = body
+        .match_indices("off")
+        .find(|(i, _)| {
+            let line_start = body[..*i].rfind('\n').map_or(0, |n| n + 1);
+            body[line_start..*i].trim().is_empty() && body[i + 3..].trim_start().starts_with('=')
+        })
+        .map(|(i, _)| i);
+    let new_body = match key {
+        Some(i) => {
+            let rest = &body[i..];
+            let open = rest.find('[').ok_or("off is not a list")?;
+            let close = matching(rest, open).ok_or("the off list has no end")?;
+            let one_line = !rest[open..close].contains('\n');
+            format!("{}{}{}", &body[..i], new_line(one_line), &rest[close + 1..])
+        }
+        None => format!("{}\n{body}", new_line(false)),
+    };
+    Ok(format!("{}{new_body}{}", &text[..start], &text[end..]))
+}
+
+/// The index of the bracket that closes the one at `open`, outside strings and comments.
+fn matching(text: &str, open: usize) -> Option<usize> {
+    let bytes = text.as_bytes();
+    let (opener, closer) = match bytes[open] {
+        b'[' => (b'[', b']'),
+        b'{' => (b'{', b'}'),
+        _ => return None,
+    };
+    let mut depth = 0;
+    let mut quote: Option<u8> = None;
+    let mut comment = false;
+    let mut i = open;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if comment {
+            comment = b != b'\n';
+        } else if let Some(q) = quote {
+            if b == b'\\' && q == b'"' {
+                i += 1;
+            } else if b == q {
+                quote = None;
+            }
+        } else if b == b'"' || b == b'\'' {
+            quote = Some(b);
+        } else if b == b'#' && opener == b'[' {
+            comment = true;
+        } else if b == opener {
+            depth += 1;
+        } else if b == closer {
+            depth -= 1;
+            if depth == 0 {
+                return Some(i);
+            }
+        }
+        i += 1;
+    }
+    None
+}
+
+fn stack_file() -> Result<(PathBuf, String), String> {
+    let full = stack()?.join(STACK_FILE);
+    let text = fs::read_to_string(&full).map_err(|e| format!("cannot read {STACK_FILE}: {e}"))?;
+    Ok((full, text))
+}
+
+/// Turns one skill off or on in [skills], [claude.skills], or [codex.skills].
+pub fn skill_off_json(body: &str) -> Result<String, String> {
+    let value = parse(body)?;
+    let name = text_of(&value, "name")?;
+    let table = text_of(&value, "table")?;
+    let off = value["off"].as_bool().ok_or("off is missing")?;
+    if !["skills", "claude.skills", "codex.skills"].contains(&table) {
+        return Err(format!("{table} is not a skills table"));
+    }
+    if name.is_empty() || name.contains(['"', '\n', '\\']) {
+        return Err("not a skill name".to_string());
+    }
+    let (full, text) = stack_file()?;
+    let parsed: toml::Table = toml::from_str(&text).map_err(|e| e.to_string())?;
+    let mut node = Some(&parsed);
+    for part in table.split('.') {
+        node = node.and_then(|t| t.get(part)).and_then(|v| v.as_table());
+    }
+    let mut list: Vec<String> = node
+        .and_then(|t| t.get("off"))
+        .and_then(|v| v.as_array())
+        .map(|a| {
+            a.iter()
+                .filter_map(|v| v.as_str().map(str::to_string))
+                .collect()
+        })
+        .unwrap_or_default();
+    list.retain(|item| item != name);
+    if off {
+        list.push(name.to_string());
+        list.sort();
+    }
+    let new_text = set_off(&text, table, &list)?;
+    save(&full, STACK_FILE, &new_text)?;
+    Ok(json!({ "ok": true, "off": list }).to_string())
+}
+
+/// The byte range of every table whose name starts with `prefix`, when they stand together.
+fn block(text: &str, prefix: &str) -> Result<Option<(usize, usize)>, String> {
+    let in_block = |name: &str| name == prefix || name.starts_with(&format!("{prefix}."));
+    let mut at = 0;
+    let (mut start, mut end) = (None, None);
+    for line in text.split_inclusive('\n') {
+        if let Some(name) = header(line) {
+            match (in_block(name), start, end) {
+                (true, None, _) => start = Some(at),
+                (true, Some(_), Some(_)) => {
+                    return Err(format!(
+                        "the [{prefix}] tables are in more than one place in {STACK_FILE}"
+                    ));
+                }
+                (false, Some(_), None) => end = Some(at),
+                _ => {}
+            }
+        }
+        at += line.len();
+    }
+    Ok(start.map(|s| (s, end.unwrap_or(text.len()))))
+}
+
+const BLOCKS: [&str; 2] = ["claude.hooks", "codex.hooks"];
+
+/// The TOML text of the hook tables of each harness.
+pub fn hooks_json() -> Result<String, String> {
+    let (_, text) = stack_file()?;
+    let mut out = serde_json::Map::new();
+    for prefix in BLOCKS {
+        let part = block(&text, prefix)?.map_or("", |(s, e)| &text[s..e]);
+        out.insert(prefix.to_string(), json!(part.trim_end()));
+    }
+    Ok(Value::Object(out).to_string())
+}
+
+/// Replaces the hook tables of one harness. Each table in the new text must belong to that harness.
+pub fn set_hooks_json(body: &str) -> Result<String, String> {
+    let value = parse(body)?;
+    let prefix = text_of(&value, "block")?;
+    let new_part = text_of(&value, "text")?.trim_end();
+    if !BLOCKS.contains(&prefix) {
+        return Err(format!("{prefix} is not a hooks block"));
+    }
+    let mut seen_header = false;
+    for line in new_part.lines() {
+        let trimmed = line.trim();
+        if let Some(name) = header(line) {
+            if name != prefix && !name.starts_with(&format!("{prefix}.")) {
+                return Err(format!("[{name}] does not belong to [{prefix}]"));
+            }
+            seen_header = true;
+        } else if !seen_header && !trimmed.is_empty() && !trimmed.starts_with('#') {
+            return Err(format!("start with a [[{prefix}.<Event>]] table"));
+        }
+    }
+    let (full, text) = stack_file()?;
+    let insert = if new_part.is_empty() {
+        String::new()
+    } else {
+        format!("{new_part}\n\n")
+    };
+    let new_text = match block(&text, prefix)? {
+        Some((s, e)) => format!("{}{insert}{}", &text[..s], &text[e..]),
+        None => {
+            // New hook tables go before the next harness, or at the end.
+            let harness = prefix.split('.').next().unwrap_or("");
+            let at = text
+                .match_indices('\n')
+                .map(|(i, _)| i + 1)
+                .find(|&i| {
+                    header(text[i..].lines().next().unwrap_or(""))
+                        .is_some_and(|n| n != harness && !n.starts_with(&format!("{harness}.")))
+                        && text[..i].contains(&format!("[{harness}"))
+                })
+                .unwrap_or(text.len());
+            let sep = if text[..at].ends_with("\n\n") || at == 0 {
+                ""
+            } else {
+                "\n"
+            };
+            format!("{}{sep}{insert}{}", &text[..at], &text[at..])
+        }
+    };
+    // The new tables come with LF line ends. A CRLF file keeps CRLF on every line, so its line ends do not mix.
+    let new_text = if text.contains("\r\n") {
+        new_text.replace("\r\n", "\n").replace('\n', "\r\n")
+    } else {
+        new_text
+    };
+    save(&full, STACK_FILE, &new_text)?;
+    Ok(json!({ "ok": true }).to_string())
+}
+
+// --- Marketplaces -----------------------------------------------------------
+
+fn top_file(path: &str) -> Result<(PathBuf, String), String> {
+    let full = root()?.join(path);
+    let text = fs::read_to_string(&full).map_err(|e| format!("cannot read {path}: {e}"))?;
+    Ok((full, text))
+}
+
+/// The byte range of each object in the "plugins" list of a marketplace.
+fn plugin_spans(text: &str) -> Result<(Vec<(usize, usize)>, usize), String> {
+    let key = text
+        .find("\"plugins\"")
+        .ok_or("the marketplace has no plugins")?;
+    let open = key + text[key..].find('[').ok_or("plugins is not a list")?;
+    let close = json_match(text, open).ok_or("the plugins list has no end")?;
+    let mut spans = Vec::new();
+    let mut i = open + 1;
+    while i < close {
+        if text.as_bytes()[i] == b'{' {
+            let end = json_match(text, i).ok_or("a plugin has no end")?;
+            spans.push((i, end + 1));
+            i = end;
+        }
+        i += 1;
+    }
+    Ok((spans, close))
+}
+
+/// Like `matching`, for JSON: no comments, and only double quotes.
+fn json_match(text: &str, open: usize) -> Option<usize> {
+    let bytes = text.as_bytes();
+    let (opener, closer) = if bytes[open] == b'[' {
+        (b'[', b']')
+    } else {
+        (b'{', b'}')
+    };
+    let (mut depth, mut in_string, mut i) = (0, false, open);
+    while i < bytes.len() {
+        let b = bytes[i];
+        if in_string {
+            if b == b'\\' {
+                i += 1;
+            } else if b == b'"' {
+                in_string = false;
+            }
+        } else if b == b'"' {
+            in_string = true;
+        } else if b == opener {
+            depth += 1;
+        } else if b == closer {
+            depth -= 1;
+            if depth == 0 {
+                return Some(i);
+            }
+        }
+        i += 1;
+    }
+    None
+}
+
+fn plugin_source(plugin: &Value) -> &str {
+    plugin["source"]
+        .as_str()
+        .or_else(|| plugin["source"]["path"].as_str())
+        .unwrap_or("")
+}
+
+fn source_of(kind: &str, name: &str) -> Result<String, String> {
+    let prefix = crate::setup::stack_prefix(&root()?);
+    Ok(format!("./{prefix}{kind}/{name}"))
+}
+
+fn json_list(items: &[String], indent: &str) -> String {
+    if items.is_empty() {
+        return "[]".to_string();
+    }
+    let rows: Vec<String> = items
+        .iter()
+        .map(|item| format!("{indent}  {}", Value::String(item.clone())))
+        .collect();
+    format!("[\n{}\n{indent}]", rows.join(",\n"))
+}
+
+/// Sets the tool plugins that a role lists in `dependencies` in the Claude marketplace.
+/// The role keeps its other dependencies, such as the core plugin.
+pub fn role_tools_json(body: &str) -> Result<String, String> {
+    let value = parse(body)?;
+    let role = text_of(&value, "role")?;
+    check_name(role)?;
+    let wanted: Vec<String> = value["tools"]
+        .as_array()
+        .ok_or("tools is missing")?
+        .iter()
+        .filter_map(|t| t.as_str().map(str::to_string))
+        .collect();
+    let (full, text) = top_file(CLAUDE_MARKETPLACE)?;
+    let market: Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+    let plugins = market["plugins"].as_array().cloned().unwrap_or_default();
+    let tool_names: Vec<String> = plugins
+        .iter()
+        .filter(|p| plugin_source(p).contains("tools/"))
+        .filter_map(|p| p["name"].as_str().map(str::to_string))
+        .collect();
+    if let Some(bad) = wanted.iter().find(|t| !tool_names.contains(t)) {
+        return Err(format!("{bad} is not a tool plugin in the marketplace"));
+    }
+    let source = source_of("roles", role)?;
+    let (spans, _) = plugin_spans(&text)?;
+    let (start, end) = spans
+        .into_iter()
+        .find(|(s, e)| {
+            serde_json::from_str::<Value>(&text[*s..*e]).is_ok_and(|p| plugin_source(&p) == source)
+        })
+        .ok_or_else(|| format!("{role} is not in {CLAUDE_MARKETPLACE}"))?;
+    let object = &text[start..end];
+    let plugin: Value = serde_json::from_str(object).map_err(|e| e.to_string())?;
+    let mut deps: Vec<String> = plugin["dependencies"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .filter_map(|d| d.as_str().map(str::to_string))
+                .collect()
+        })
+        .unwrap_or_default();
+    deps.retain(|d| !tool_names.contains(d));
+    deps.extend(wanted);
+    let indent = "      ";
+    let new_object = match object.find("\"dependencies\"") {
+        Some(key) => {
+            let open = key
+                + object[key..]
+                    .find('[')
+                    .ok_or("dependencies is not a list")?;
+            let close = json_match(object, open).ok_or("dependencies has no end")?;
+            format!(
+                "{}{}{}",
+                &object[..open],
+                json_list(&deps, indent),
+                &object[close + 1..]
+            )
+        }
+        None => {
+            let body_end = object.trim_end_matches('}').trim_end().len();
+            format!(
+                "{},\n{indent}\"dependencies\": {}\n    }}",
+                &object[..body_end],
+                json_list(&deps, indent)
+            )
+        }
+    };
+    let new_text = format!("{}{new_object}{}", &text[..start], &text[end..]);
+    save(&full, CLAUDE_MARKETPLACE, &new_text)?;
+    Ok(json!({ "ok": true, "dependencies": deps }).to_string())
+}
+
+fn append_plugin(path: &str, entry: &str) -> Result<(), String> {
+    let (full, text) = top_file(path)?;
+    let (spans, close) = plugin_spans(&text)?;
+    let new_text = match spans.last() {
+        Some(&(_, end)) => format!("{},\n{entry}{}", &text[..end], &text[end..]),
+        None => format!(
+            "{}\n{entry}\n  {}",
+            text[..close].trim_end(),
+            &text[close..]
+        ),
+    };
+    save(&full, path, &new_text)
+}
+
+/// Makes a tool folder with a plugin manifest, an empty MCP file, and one skill, and adds it to both marketplaces.
+pub fn new_tool_json(body: &str) -> Result<String, String> {
+    let value = parse(body)?;
+    let name = text_of(&value, "name")?;
+    let description = text_of(&value, "description")?.trim();
+    check_name(name)?;
+    if description.is_empty() || description.contains('\n') {
+        return Err("give a description of one line".to_string());
+    }
+    let dir = stack()?.join("tools").join(name);
+    if dir.exists() {
+        return Err(format!("a tool named {name} already exists"));
+    }
+    let source = source_of("tools", name)?;
+    let desc = Value::String(description.to_string());
+    let plugin = json!({ "name": name, "description": description, "version": "0.1.0" });
+    let mcp = json!({ "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json", "mcpServers": {} });
+    fs::create_dir_all(dir.join("skills").join(name)).map_err(|e| e.to_string())?;
+    let pretty = |v: &Value| serde_json::to_string_pretty(v).unwrap_or_default() + "\n";
+    fs::write(dir.join("plugin.json"), pretty(&plugin)).map_err(|e| e.to_string())?;
+    fs::write(dir.join("mcp.json"), pretty(&mcp)).map_err(|e| e.to_string())?;
+    fs::write(
+        dir.join("skills").join(name).join("SKILL.md"),
+        format!(
+            "---\nname: {name}\ndescription: {}\n---\n\n# {name}\n\nSay how agents use {name}.\n",
+            yaml_quote(description)
+        ),
+    )
+    .map_err(|e| e.to_string())?;
+    let claude = format!(
+        "    {{\n      \"name\": {},\n      \"source\": {},\n      \"description\": {desc},\n      \"strict\": false,\n      \"mcpServers\": \"./mcp.json\"\n    }}",
+        Value::String(name.to_string()),
+        Value::String(source.clone())
+    );
+    let codex = format!(
+        "    {{\n      \"name\": {},\n      \"source\": {{\n        \"source\": \"local\",\n        \"path\": {}\n      }},\n      \"policy\": {{\n        \"installation\": \"AVAILABLE\",\n        \"authentication\": \"ON_INSTALL\"\n      }},\n      \"category\": \"Productivity\"\n    }}",
+        Value::String(name.to_string()),
+        Value::String(source)
+    );
+    append_plugin(CLAUDE_MARKETPLACE, &claude)?;
+    append_plugin(CODEX_MARKETPLACE, &codex)?;
+    Ok(json!({ "ok": true, "path": format!("tools/{name}") }).to_string())
+}
+
+/// The name of the core plugin: the marketplace entry for roles/core. Every other role depends on it.
+fn core_plugin() -> Result<String, String> {
+    let (_, text) = top_file(CLAUDE_MARKETPLACE)?;
+    let market: Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+    let source = source_of("roles", "core")?;
+    Ok(market["plugins"]
+        .as_array()
+        .and_then(|plugins| plugins.iter().find(|p| plugin_source(p) == source))
+        .and_then(|p| p["name"].as_str())
+        .unwrap_or("core")
+        .to_string())
+}
+
+fn write_new(file: &Path, text: &str) -> Result<(), String> {
+    if let Some(parent) = file.parent() {
+        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    fs::write(file, text).map_err(|e| e.to_string())
+}
+
+fn mode_config(name: &str) -> String {
+    format!(
+        "# The {name} mode. whystack use {name} applies it to a project.\n\
+         # A profile in config/<profile>.toml overrides this file, and lists replace.\n\
+         \n\
+         # mcp = []     # the MCP servers of this mode, by name. No list: every server of core, the role, and its tools.\n\
+         # tools = []   # the tools of this mode, by name. No list: every tool that the role uses.\n\
+         # plugins = [] # outside plugins that this mode turns on, such as \"name@marketplace\".\n\
+         \n\
+         # [network]\n\
+         # allow = []   # domains that agent shell commands can reach\n"
+    )
+}
+
+fn profile_config(role: &str, name: &str) -> String {
+    format!(
+        "# The {name} profile of the {role} mode. whystack use {name} applies it to a project.\n\
+         # It overrides config/{role}.toml, and lists replace.\n\
+         \n\
+         # mcp = []     # a part of the MCP servers that the {role} mode has, by name\n\
+         # tools = []   # a part of the tools that the {role} role uses, by name\n\
+         # plugins = [] # a part of the plugins in config/{role}.toml\n"
+    )
+}
+
+/// Makes a role: a mode with its own skill, config, plugin manifest, and MCP file, in both marketplaces.
+pub fn new_role_json(body: &str) -> Result<String, String> {
+    let value = parse(body)?;
+    let name = text_of(&value, "name")?;
+    let description = text_of(&value, "description")?.trim();
+    check_name(name)?;
+    if description.is_empty() || description.contains('\n') {
+        return Err("give a description of one line".to_string());
+    }
+    let dir = stack()?.join("roles").join(name);
+    if dir.exists() {
+        return Err(format!("a role named {name} already exists"));
+    }
+    let core = core_plugin()?;
+    let source = source_of("roles", name)?;
+    let pretty = |v: &Value| serde_json::to_string_pretty(v).unwrap_or_default() + "\n";
+    let plugin = json!({
+        "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+        "name": name, "version": "0.1.0", "description": description,
+    });
+    let mcp = json!({ "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json", "mcpServers": {} });
+    write_new(&dir.join("plugin.json"), &pretty(&plugin))?;
+    write_new(&dir.join("mcp.json"), &pretty(&mcp))?;
+    write_new(
+        &dir.join("config").join(format!("{name}.toml")),
+        &mode_config(name),
+    )?;
+    write_new(
+        &dir.join("skills").join(name).join("SKILL.md"),
+        &format!(
+            "---\nname: {name}\ndescription: {}\n---\n\n# {name}\n\nWrite the shared rules of this mode here. Name its profiles, and when to use each one.\n",
+            yaml_quote(description)
+        ),
+    )?;
+    let quote = |t: &str| Value::String(t.to_string());
+    let claude = format!(
+        "    {{\n      \"name\": {},\n      \"source\": {},\n      \"description\": {},\n      \"strict\": false,\n      \"mcpServers\": \"./mcp.json\",\n      \"dependencies\": [\n        {}\n      ]\n    }}",
+        quote(name),
+        quote(&source),
+        quote(description),
+        quote(&core)
+    );
+    let codex = format!(
+        "    {{\n      \"name\": {},\n      \"source\": {{\n        \"source\": \"local\",\n        \"path\": {}\n      }},\n      \"policy\": {{\n        \"installation\": \"AVAILABLE\",\n        \"authentication\": \"ON_INSTALL\"\n      }},\n      \"category\": \"Productivity\"\n    }}",
+        quote(name),
+        quote(&source)
+    );
+    append_plugin(CLAUDE_MARKETPLACE, &claude)?;
+    append_plugin(CODEX_MARKETPLACE, &codex)?;
+    Ok(json!({ "ok": true, "path": format!("roles/{name}") }).to_string())
+}
+
+/// Makes a profile in a role: config/<name>.toml and a skill of the same name that loads only when called.
+pub fn new_profile_json(body: &str) -> Result<String, String> {
+    let value = parse(body)?;
+    let role = text_of(&value, "role")?;
+    let name = text_of(&value, "name")?;
+    let description = text_of(&value, "description")?.trim();
+    check_name(role)?;
+    check_name(name)?;
+    if role == "core" {
+        return Err("core is the base of every mode, so it has no profiles".to_string());
+    }
+    if description.is_empty() || description.contains('\n') {
+        return Err("give a description of one line".to_string());
+    }
+    let dir = owner_dir(&format!("roles/{role}"))?;
+    let config = dir.join("config").join(format!("{name}.toml"));
+    if config.exists() {
+        return Err(format!("{role} already has a profile named {name}"));
+    }
+    let skill = dir.join("skills").join(name);
+    if !skill.join("SKILL.md").is_file() {
+        write_new(
+            &skill.join("SKILL.md"),
+            &format!(
+                "---\nname: {name}\ndescription: {}\ndisable-model-invocation: true\n---\n\n# {name}\n\nWrite what this profile does that the {role} mode does not.\n",
+                yaml_quote(description)
+            ),
+        )?;
+        write_new(
+            &skill.join("agents/openai.yaml"),
+            "policy:\n  allow_implicit_invocation: false\n",
+        )?;
+    }
+    write_new(&config, &profile_config(role, name))?;
+    Ok(json!({ "ok": true, "path": format!("roles/{role}/config/{name}.toml") }).to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn checks_paths_and_names() {
+        assert!(check_name("pen-design").is_ok());
+        assert!(check_name("Pen").is_err());
+        assert!(check_name("../x").is_err());
+        for bad in [
+            "../x/SKILL.md",
+            "roles/../../x",
+            "app/bin/whystack",
+            "roles",
+            "roles//x",
+            "/roles/x",
+        ] {
+            assert!(stack_path(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn sets_off_and_keeps_comments() {
+        let text = "[skills]\n# keep me\noff = [\n  \"a\", # why\n  \"b\",\n]\n\n[claude]\nx = 1\n";
+        let out = set_off(text, "skills", &["a".into(), "c".into()]).unwrap();
+        assert_eq!(
+            out,
+            "[skills]\n# keep me\noff = [\n  \"a\",\n  \"c\",\n]\n\n[claude]\nx = 1\n"
+        );
+        let out = set_off(
+            "[claude.skills]\noff = []\n",
+            "claude.skills",
+            &["z".into()],
+        )
+        .unwrap();
+        assert_eq!(out, "[claude.skills]\noff = [\"z\"]\n");
+        let out = set_off("[ui]\n", "codex.skills", &[]).unwrap();
+        assert_eq!(out, "[ui]\n\n[codex.skills]\noff = []\n");
+        // A one-line list stays on one line, so off and on again gives the same file.
+        let text = "[codex.skills]\noff = [\"g\"]\n";
+        let on = set_off(text, "codex.skills", &["g".into(), "h".into()]).unwrap();
+        assert_eq!(on, "[codex.skills]\noff = [\"g\", \"h\"]\n");
+        assert_eq!(set_off(&on, "codex.skills", &["g".into()]).unwrap(), text);
+    }
+
+    #[test]
+    fn finds_the_hook_block() {
+        let text = "[claude]\na = 1\n\n[[claude.hooks.PreToolUse]]\nm = \"x\"\n\n[[claude.hooks.PreToolUse.hooks]]\nc = \"y\"\n\n[codex]\n";
+        let (s, e) = block(text, "claude.hooks").unwrap().unwrap();
+        assert!(text[s..e].starts_with("[[claude.hooks.PreToolUse]]"));
+        assert!(text[e..].starts_with("[codex]"));
+        assert!(block(text, "codex.hooks").unwrap().is_none());
+    }
+}

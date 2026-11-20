@@ -1,0 +1,12 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "canva",
+  "version": "0.1.0",
+  "description": "The Canva tool: designs, brand kits, and exports.",
+  "author": {
+    "name": "whykothari",
+    "url": "https://github.com/whykothari"
+  },
+  "repository": "https://github.com/whykothari/whystack",
+  "license": "MIT"
+}

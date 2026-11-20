@@ -21,7 +21,22 @@
       "mcpServers": "./mcp.json",
       "dependencies": [
         "whystack",
-        "pen-design"
+        "pen-design",
+        "blender",
+        "canva",
+        "excalidraw",
+        "figma",
+        "gmail",
+        "google-calendar",
+        "google-docs",
+        "google-drive",
+        "google-slides",
+        "granola",
+        "higgsfield",
+        "lucid",
+        "sketchup",
+        "slack",
+        "tldraw"
       ]
     },
     {
@@ -31,7 +46,23 @@
       "strict": false,
       "mcpServers": "./mcp.json",
       "dependencies": [
-        "whystack"
+        "whystack",
+        "apify",
+        "context7",
+        "excalidraw",
+        "figma",
+        "gmail",
+        "google-calendar",
+        "google-docs",
+        "google-drive",
+        "google-sheets",
+        "granola",
+        "infisical-docs",
+        "lucid",
+        "openai-docs",
+        "shopify",
+        "slack",
+        "tldraw"
       ]
     },
     {
@@ -41,13 +72,188 @@
       "strict": false,
       "mcpServers": "./mcp.json",
       "dependencies": [
-        "whystack"
+        "whystack",
+        "apify",
+        "canva",
+        "dataforseo",
+        "gmail",
+        "google-calendar",
+        "google-docs",
+        "google-drive",
+        "google-sheets",
+        "google-slides",
+        "granola",
+        "higgsfield",
+        "moodys",
+        "shopify",
+        "slack"
       ]
     },
     {
       "name": "pen-design",
       "source": "./stack/tools/pen-design",
       "description": "The pen.dev tool: the pen-design skill to make .pen designs with the pen.dev CLI.",
+      "strict": false,
+      "mcpServers": "./mcp.json"
+    },
+    {
+      "name": "apify",
+      "source": "./stack/tools/apify",
+      "description": "The Apify tool: web scraping and automation actors.",
+      "strict": false,
+      "mcpServers": "./mcp.json"
+    },
+    {
+      "name": "blender",
+      "source": "./stack/tools/blender",
+      "description": "The Blender tool: the Blender Lab MCP server. It needs the MCP add-on in Blender.",
+      "strict": false,
+      "mcpServers": "./mcp.json"
+    },
+    {
+      "name": "canva",
+      "source": "./stack/tools/canva",
+      "description": "The Canva tool: designs, brand kits, and exports.",
+      "strict": false,
+      "mcpServers": "./mcp.json"
+    },
+    {
+      "name": "context7",
+      "source": "./stack/tools/context7",
+      "description": "The Context7 tool: current docs for code libraries.",
+      "strict": false,
+      "mcpServers": "./mcp.json"
+    },
+    {
+      "name": "dataforseo",
+      "source": "./stack/tools/dataforseo",
+      "description": "The DataForSEO tool: search, keyword, and backlink data.",
+      "strict": false,
+      "mcpServers": "./mcp.json"
+    },
+    {
+      "name": "excalidraw",
+      "source": "./stack/tools/excalidraw",
+      "description": "The Excalidraw tool: hand-drawn diagrams.",
+      "strict": false,
+      "mcpServers": "./mcp.json"
+    },
+    {
+      "name": "figma",
+      "source": "./stack/tools/figma",
+      "description": "The Figma tool: design files, components, and code from designs.",
+      "strict": false,
+      "mcpServers": "./mcp.json"
+    },
+    {
+      "name": "gmail",
+      "source": "./stack/tools/gmail",
+      "description": "The Gmail tool: read, search, and draft email.",
+      "strict": false,
+      "mcpServers": "./mcp.json"
+    },
+    {
+      "name": "google-calendar",
+      "source": "./stack/tools/google-calendar",
+      "description": "The Google Calendar tool: events and free time.",
+      "strict": false,
+      "mcpServers": "./mcp.json"
+    },
+    {
+      "name": "google-docs",
+      "source": "./stack/tools/google-docs",
+      "description": "The Google Docs tool: read and edit documents.",
+      "strict": false,
+      "mcpServers": "./mcp.json"
+    },
+    {
+      "name": "google-drive",
+      "source": "./stack/tools/google-drive",
+      "description": "The Google Drive tool: find and read files.",
+      "strict": false,
+      "mcpServers": "./mcp.json"
+    },
+    {
+      "name": "google-sheets",
+      "source": "./stack/tools/google-sheets",
+      "description": "The Google Sheets tool: read and edit spreadsheets.",
+      "strict": false,
+      "mcpServers": "./mcp.json"
+    },
+    {
+      "name": "google-slides",
+      "source": "./stack/tools/google-slides",
+      "description": "The Google Slides tool: read and edit decks.",
+      "strict": false,
+      "mcpServers": "./mcp.json"
+    },
+    {
+      "name": "granola",
+      "source": "./stack/tools/granola",
+      "description": "The Granola tool: meeting notes and transcripts.",
+      "strict": false,
+      "mcpServers": "./mcp.json"
+    },
+    {
+      "name": "higgsfield",
+      "source": "./stack/tools/higgsfield",
+      "description": "The Higgsfield tool: AI images and video.",
+      "strict": false,
+      "mcpServers": "./mcp.json"
+    },
+    {
+      "name": "infisical-docs",
+      "source": "./stack/tools/infisical-docs",
+      "description": "The Infisical docs tool.",
+      "strict": false,
+      "mcpServers": "./mcp.json"
+    },
+    {
+      "name": "lucid",
+      "source": "./stack/tools/lucid",
+      "description": "The Lucid tool: Lucidchart and Lucidspark diagrams.",
+      "strict": false,
+      "mcpServers": "./mcp.json"
+    },
+    {
+      "name": "moodys",
+      "source": "./stack/tools/moodys",
+      "description": "The Moody's tool: company and market data.",
+      "strict": false,
+      "mcpServers": "./mcp.json"
+    },
+    {
+      "name": "openai-docs",
+      "source": "./stack/tools/openai-docs",
+      "description": "The OpenAI developer docs tool.",
+      "strict": false,
+      "mcpServers": "./mcp.json"
+    },
+    {
+      "name": "shopify",
+      "source": "./stack/tools/shopify",
+      "description": "The Shopify tool: store setup.",
+      "strict": false,
+      "mcpServers": "./mcp.json"
+    },
+    {
+      "name": "sketchup",
+      "source": "./stack/tools/sketchup",
+      "description": "The Trimble SketchUp tool: 3D models.",
+      "strict": false,
+      "mcpServers": "./mcp.json"
+    },
+    {
+      "name": "slack",
+      "source": "./stack/tools/slack",
+      "description": "The Slack tool: channels, threads, and messages.",
+      "strict": false,
+      "mcpServers": "./mcp.json"
+    },
+    {
+      "name": "tldraw",
+      "source": "./stack/tools/tldraw",
+      "description": "The tldraw tool: whiteboard drawings.",
       "strict": false,
       "mcpServers": "./mcp.json"
     },

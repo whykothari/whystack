@@ -1,14 +1,21 @@
 //! whystack-ui: a local page to review and manage the whystack setup.
 
-mod devcode;
-mod lint;
+mod acp;
+mod edit;
+mod limits;
 mod mac;
 mod mcp;
-mod pbkdf2;
+mod mcpsync;
+mod prices;
 mod providers;
 mod repo;
+mod resets;
 mod setup;
+mod tokens;
+mod toolplugins;
+mod updates;
 mod usage;
+mod workspace;
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -28,7 +35,6 @@ const MAX_BODY: usize = 4 * 1024;
 
 /// The hosted page shows this branch. A static host runs no server, so the export writes its data to files.
 const HOSTED_BRANCH: &str = "main";
-const BAD_REF: &str = "no branch named";
 
 macro_rules! page {
     ($path:literal, $file:literal) => {
@@ -37,28 +43,43 @@ macro_rules! page {
 }
 
 /// Each page: its URL path, its file in ui/web/, and the copy built into the binary.
-const PAGES: [(&str, &str, &str); 14] = [
+const PAGES: [(&str, &str, &str); 21] = [
     page!("/", "index.html"),
     page!("/app.css", "app.css"),
     page!("/app.js", "app.js"),
     page!("/check.js", "check.js"),
-    page!("/dev.js", "dev.js"),
-    page!("/devaccess.js", "devaccess.js"),
     page!("/dom.js", "dom.js"),
+    page!("/edit.js", "edit.js"),
     page!("/hosted.js", "hosted.js"),
     page!("/manage.js", "manage.js"),
     page!("/mode.js", "mode.js"),
     page!("/model.js", "model.js"),
+    page!("/navorder.js", "navorder.js"),
+    page!("/palette.js", "palette.js"),
+    page!("/sidefoot.js", "sidefoot.js"),
+    page!("/usagemodal.js", "usagemodal.js"),
+    page!("/plugins.js", "plugins.js"),
+    page!("/toolswitch.js", "toolswitch.js"),
+    page!("/updaterun.js", "updaterun.js"),
+    page!("/projects.js", "projects.js"),
     page!("/resize.js", "resize.js"),
     page!("/stack.js", "stack.js"),
     page!("/welcome.js", "welcome.js"),
 ];
 
+/// Inter, for Windows and Linux: their system fonts have no 500 or 600 weight, so the type levels look flat.
+/// macOS keeps SF Pro. The font is Inter Variable 5.3.0, Latin only, under the SIL OFL 1.1 in web/fonts/Inter-LICENSE.txt.
+const FONTS: [(&str, &str, &[u8]); 1] = [(
+    "/fonts/inter-latin-wght.woff2",
+    "fonts/inter-latin-wght.woff2",
+    include_bytes!("../web/fonts/inter-latin-wght.woff2"),
+)];
+const FONT_LICENSE: &str = include_str!("../web/fonts/Inter-LICENSE.txt");
+
 fn fail(message: &str) -> ! {
     eprintln!("whystack-ui: {message}");
-    eprintln!("Usage: whystack-ui [--port <number>] [--no-open] [--watch]");
+    eprintln!("Usage: whystack-ui [--port <number>] [--no-open] [--watch] [--first-run]");
     eprintln!("       whystack-ui --export <folder>");
-    eprintln!("       whystack-ui --new-dev <username>");
     std::process::exit(2);
 }
 
@@ -72,6 +93,7 @@ fn main() {
         match arg.as_str() {
             "--no-open" => open = false,
             "--watch" => watch = true,
+            "--first-run" => setup::forget_own(),
             "--port" => {
                 port = args
                     .next()
@@ -86,16 +108,6 @@ fn main() {
                     eprintln!("whystack-ui: {e}");
                     std::process::exit(1);
                 }
-                return;
-            }
-            "--new-dev" => {
-                let username = args
-                    .next()
-                    .unwrap_or_else(|| fail("--new-dev needs a username"));
-                let (code, entry) = devcode::new_dev(&username);
-                println!("Code for {username}: {code}");
-                println!("Add this entry to ui/src/devs.json, then make a new release:");
-                println!("{entry}");
                 return;
             }
             other => fail(&format!("unknown option {other}")),
@@ -141,6 +153,13 @@ fn export(dir: &Path) -> Result<(), String> {
     for (_, file, built_in) in PAGES {
         write(file, built_in)?;
     }
+    // The hosted page ships the font, so the licence goes with it.
+    std::fs::create_dir_all(dir.join("fonts")).map_err(|e| format!("cannot make fonts: {e}"))?;
+    for (_, file, built_in) in FONTS {
+        std::fs::write(dir.join(file), built_in)
+            .map_err(|e| format!("cannot write {file}: {e}"))?;
+    }
+    write("fonts/Inter-LICENSE.txt", FONT_LICENSE)?;
     write("install.sh", include_str!("../web/install.sh"))?;
     write("files.json", &repo::files_json(HOSTED_BRANCH)?)?;
     write("changes.json", &repo::changes_json(HOSTED_BRANCH)?)?;
@@ -212,7 +231,7 @@ fn handle(stream: TcpStream) -> std::io::Result<()> {
                 TEXT,
                 "Only this page can change things.\n".to_string(),
             )
-        } else if length > MAX_BODY {
+        } else if length > body_limit(path) {
             (
                 "413 Content Too Large",
                 TEXT,
@@ -223,6 +242,13 @@ fn handle(stream: TcpStream) -> std::io::Result<()> {
             reader.read_exact(&mut body)?;
             post(path, &String::from_utf8_lossy(&body))
         }
+    } else if let Some((_, file, built_in)) =
+        FONTS.iter().find(|(p, _, _)| method == "GET" && *p == path)
+    {
+        return match font_bytes(file, built_in) {
+            Ok(bytes) => send(&stream, "200 OK", "font/woff2", &bytes),
+            Err(e) => send(&stream, "500 Internal Server Error", TEXT, e.as_bytes()),
+        };
     } else if method != "GET" {
         (
             "405 Method Not Allowed",
@@ -233,14 +259,32 @@ fn handle(stream: TcpStream) -> std::io::Result<()> {
         route(path, query)
     };
 
-    let mut out = &stream;
+    send(&stream, status, content_type, body.as_bytes())
+}
+
+fn send(stream: &TcpStream, status: &str, content_type: &str, body: &[u8]) -> std::io::Result<()> {
+    let mut out = stream;
     write!(
         out,
         "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\n\
          Cache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n",
         body.len()
     )?;
-    out.write_all(body.as_bytes())
+    out.write_all(body)
+}
+
+/// The font from disk with --watch, else the copy built into the binary.
+fn font_bytes(
+    file: &str,
+    built_in: &'static [u8],
+) -> Result<std::borrow::Cow<'static, [u8]>, String> {
+    if watch() {
+        std::fs::read(web_dir().join(file))
+            .map(std::borrow::Cow::Owned)
+            .map_err(|e| format!("cannot read {file}: {e}\n"))
+    } else {
+        Ok(std::borrow::Cow::Borrowed(built_in))
+    }
 }
 
 fn route(path: &str, query: &str) -> (&'static str, &'static str, String) {
@@ -260,80 +304,73 @@ fn route(path: &str, query: &str) -> (&'static str, &'static str, String) {
         };
     }
     let get = |key: &str| param(query, key);
-    if needs_dev(path, get("ref").as_deref()) && devcode::dev().is_none() {
-        return ("403 Forbidden", JSON, error_json("this needs a dev code"));
-    }
     let result = match path {
         "/api/mode" => Ok(mode_json()),
-        "/api/dev-code" => devcode::get_json(),
-        "/api/refs" => repo::refs_json(),
-        "/api/files" => with_ref(get("ref"), repo::files_json),
-        "/api/file" => with_ref(get("ref"), |r| {
-            repo::file_json(r, &get("path").unwrap_or_default())
-        }),
-        "/api/lint" => with_ref(get("ref"), lint::lint_json),
-        "/api/diff" => with_ref(get("from"), |from| {
-            with_ref(get("to"), |to| match get("path") {
-                Some(file) => repo::diff_file_json(from, to, &file),
-                None => repo::diff_json(from, to),
-            })
-        }),
-        "/api/changes" => {
-            let branch = get("ref").unwrap_or_else(|| HOSTED_BRANCH.to_string());
-            if branch == repo::WORKTREE {
-                Err(format!("{BAD_REF} {branch}"))
-            } else {
-                with_ref(Some(branch), repo::changes_json)
-            }
-        }
+        "/api/files" => repo::files_json(repo::WORKTREE),
         "/api/mac" => mac::mac_json(),
         "/api/projects" => mac::projects_json(),
-        "/api/usage" => usage::usage_json(),
-        "/api/providers" => providers::providers_json(),
+        "/api/usage" => usage::usage_json(get("fresh").is_some()),
+        "/api/tokens" => tokens::tokens_json(get("fresh").is_some()),
+        "/api/providers" => providers::providers_json(get("fresh").is_some()),
+        "/api/stack/hooks" => edit::hooks_json(),
+        "/api/workspaces" => workspace::workspaces_json(),
+        "/api/project/tree" => workspace::tree_json(&get("dir").unwrap_or_default()),
+        "/api/project/file" => workspace::file_json(
+            &get("dir").unwrap_or_default(),
+            &get("path").unwrap_or_default(),
+        ),
         "/api/mcp" => mcp::status_json(&get("dir").unwrap_or_default()),
         "/api/mcp/jobs" => mcp::jobs_json(&get("dir").unwrap_or_default()),
+        "/api/plugins" => toolplugins::status_json(&get("dir").unwrap_or_default()),
+        "/api/providers/jobs" => providers::login_jobs_json(),
+        "/api/acp" => acp::registry_json(get("fresh").is_some()),
+        "/api/updates" => updates::updates_json(),
+        "/api/limits" => limits::limits_json(get("id").as_deref(), get("fresh").is_some()),
+        "/api/updates/jobs" => updates::jobs_json(),
         _ => return ("404 Not Found", TEXT, "Not found.\n".to_string()),
     };
-    match result {
-        Err(e) if e.starts_with(BAD_REF) => ("400 Bad Request", JSON, error_json(&e)),
-        other => json_result(other),
-    }
-}
-
-/// The routes of the dev view. Manage mode reads only the working tree.
-fn needs_dev(path: &str, reference: Option<&str>) -> bool {
-    match path {
-        "/api/refs" | "/api/file" | "/api/lint" | "/api/diff" => true,
-        "/api/files" => reference.is_some_and(|r| r != repo::WORKTREE),
-        _ => false,
-    }
-}
-
-/// Runs `f` only for the working tree or a local branch, so no other text reaches git as a reference.
-fn with_ref(
-    reference: Option<String>,
-    f: impl FnOnce(&str) -> Result<String, String>,
-) -> Result<String, String> {
-    let reference = reference.unwrap_or_else(|| repo::WORKTREE.to_string());
-    if repo::is_known(&reference)? {
-        f(&reference)
-    } else {
-        Err(format!("{BAD_REF} {reference}"))
-    }
+    json_result(result)
 }
 
 fn post(path: &str, body: &str) -> (&'static str, &'static str, String) {
     json_result(match path {
         "/api/check" => repo::check_json(),
-        "/api/dev-code" => devcode::set_json(body),
-        "/api/dev-code/forget" => devcode::forget_json(),
         "/api/use" => mac::use_json(body),
         "/api/run" => mac::run_json(body),
         "/api/mcp/login" => mcp::login_json(body),
         "/api/mcp/logout" => mcp::logout_json(body),
+        "/api/mcp/toggle" => mcpsync::toggle_json(body),
+        "/api/plugins/set" => toolplugins::set_json(body),
+        "/api/providers/login" => providers::login_json(body),
+        "/api/providers/logout" => providers::logout_json(body),
+        "/api/providers/install" => updates::install_json(body),
+        "/api/updates/run" => updates::run_json(body),
+        "/api/limits/reset" => resets::reset_json(body),
         "/api/setup" => setup::setup_json(body),
+        "/api/workspaces/add" => workspace::add_json(body),
+        "/api/workspaces/remove" => workspace::remove_json(body),
+        "/api/project/write" => workspace::write_json(body),
+        "/api/project/delete" => workspace::delete_json(body),
+        "/api/stack/write" => edit::write_json(body),
+        "/api/stack/skill" => edit::new_skill_json(body),
+        "/api/stack/skill/delete" => edit::delete_skill_json(body),
+        "/api/stack/skill/off" => edit::skill_off_json(body),
+        "/api/stack/hooks" => edit::set_hooks_json(body),
+        "/api/stack/tool" => edit::new_tool_json(body),
+        "/api/stack/role" => edit::new_role_json(body),
+        "/api/stack/profile" => edit::new_profile_json(body),
+        "/api/stack/role/tools" => edit::role_tools_json(body),
         _ => return ("404 Not Found", TEXT, "Not found.\n".to_string()),
     })
+}
+
+/// A stack edit can send a whole file. Every other request stays small.
+fn body_limit(path: &str) -> usize {
+    if path.starts_with("/api/stack/") {
+        edit::MAX_FILE
+    } else {
+        MAX_BODY
+    }
 }
 
 fn json_result(result: Result<String, String>) -> (&'static str, &'static str, String) {

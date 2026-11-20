@@ -1,5 +1,5 @@
 import { el, icon, pre, openInspector } from "./dom.js";
-import { openCheck } from "./check.js";
+import { openCheck, checkResult, checkRunning } from "./check.js";
 
 // The descriptions follow the usage text in bin/whystack.
 // Each action works on this computer, so only the manage view has them.
@@ -14,7 +14,11 @@ function actions(model) {
 }
 
 const EXPLORE = [
-  { icon: "stack", title: "Browse the stack", href: "#/stack", views: ["manage", "hosted"] },
+  { icon: "stack", title: "Browse the stack", href: "#/stack", views: ["hosted"] },
+  { icon: "stack", title: "Manage roles", href: "#/roles", views: ["manage"] },
+  { icon: "bolt", title: "Manage skills", href: "#/skills", views: ["manage"] },
+  { icon: "terminal", title: "Manage tools", href: "#/tools", views: ["manage"] },
+  { icon: "branch", title: "Manage hooks", href: "#/hooks", views: ["manage"] },
   { icon: "mac", title: "See this computer", href: "#/mac", views: ["manage"] },
   { icon: "folder", title: "See projects", href: "#/projects", views: ["manage"] },
   { icon: "chart", title: "See usage", href: "#/usage", views: ["manage"] },
@@ -40,7 +44,7 @@ function showAction(action) {
     action.warning ? el("p", { className: "warn" }, action.warning) : null,
     pre(action.command),
     copy,
-    el("p", { className: "muted small-text gap" }, "Run it in a terminal. A run button comes with the This computer screen."),
+    el("p", { className: "muted small-text gap" }, "Copy this command and run it in a terminal."),
   );
 }
 
@@ -50,35 +54,59 @@ function glance(model) {
   const stats = [
     [model.roles.length, "roles"],
     [model.tools.length, model.tools.length === 1 ? "tool" : "tools"],
-    [model.skillCount, "skills"],
-    [auto, "load by themselves"],
+    [model.skillCount, `skills, ${auto} load by themselves`],
     [model.styles.length, model.styles.length === 1 ? "style" : "styles"],
   ];
   return [el("div", { className: "stats" }, ...stats.map(([n, label]) => el("div", { className: "stat" }, el("b", {}, String(n)), el("span", { className: "muted" }, label))))];
 }
 
+// "Run check" is the primary button only when the check failed or did not run. A passed check needs no action.
+function runCheckButton(action) {
+  const button = el("button", { type: "button", className: "action" }, icon(action.icon), action.title);
+  const result = el("span", { className: "muted small-text" });
+  const update = () => {
+    if (checkRunning()) result.textContent = "Checking.";
+    return checkResult().then((last) => {
+    button.className = last?.ok ? "action" : "primary";
+      result.textContent = !last ? "" : last.ok ? "Last check passed." : last.error ? "The last check did not run." : "The last check found problems.";
+    });
+  };
+  button.onclick = action.run;
+  // A check can start here, in the status bar, or in the inspector. Each start and end draws the line again.
+  const onCheck = () => {
+    if (!button.isConnected) return document.removeEventListener("whystack-check", onCheck);
+    update();
+  };
+  document.addEventListener("whystack-check", onCheck);
+  update();
+  return [button, result];
+}
+
 export function welcome(model, view) {
   const start = view === "manage" ? actions(model) : [];
-  const explore = EXPLORE.filter((item) => item.views.includes(view));
+  // The manage sidebar already lists each area, so Explore shows only in the hosted view.
+  const explore = view === "manage" ? [] : EXPLORE.filter((item) => item.views.includes(view));
   return [
     el("div", { className: "welcome" },
       el("h1", { className: "hero" }, "whystack"),
       el("p", { className: "muted lead" }, "Your agent setup: roles, skills, and config, linked to this computer and used in your projects."),
+      ...glance(model),
       el("div", { className: "welcome-cols" },
         el("section", {},
           ...(start.length ? [
             el("h2", {}, "Start"),
-            el("div", { className: "actions" }, ...start.map((action) =>
+            el("div", { className: "button-row check-row" }, ...runCheckButton(start[0])),
+            el("div", { className: "actions" }, ...start.slice(1).map((action) =>
               el("button", { type: "button", className: "action", onclick: action.run ?? (() => showAction(action)) }, icon(action.icon), action.title))),
           ] : []),
-          el("h2", {}, "Explore"),
-          el("div", { className: "actions" }, ...explore.map((item) =>
-            el("a", { className: "action", href: item.href }, icon(item.icon), item.title)))),
+          ...(explore.length ? [
+            el("h2", {}, "Explore"),
+            el("div", { className: "actions" }, ...explore.map((item) =>
+              el("a", { className: "action", href: item.href }, icon(item.icon), item.title))),
+          ] : [])),
         el("section", {},
           el("h2", {}, "How it fits"),
           el("ol", { className: "fit" }, ...FLOW.map(([title, line]) =>
-            line ? el("li", {}, el("b", {}, title), el("span", { className: "muted" }, line)) : el("li", { className: "step" }, title))),
-          el("h2", {}, "At a glance"),
-          ...glance(model)))),
+            line ? el("li", {}, el("b", {}, title), el("span", { className: "muted" }, line)) : el("li", { className: "step" }, title)))))),
   ];
 }

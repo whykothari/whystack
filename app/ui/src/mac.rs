@@ -1,4 +1,4 @@
-//! This computer: the links that `whystack link` made, the tools it needs, and the projects that `whystack use` set up.
+//! This computer: the links that `whystack link` made, the agent CLIs it needs, and the projects that `whystack use` set up.
 
 use crate::repo;
 use crate::setup::{home, root, short, stack};
@@ -7,7 +7,8 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-const TOOLS: [&str; 6] = ["git", "jq", "python3", "chezmoi", "claude", "codex"];
+/// Only agent CLIs: the page reads PATH for installed agents and nothing else.
+pub const TOOLS: [&str; 2] = ["claude", "codex"];
 
 /// The fixed links of `whystack link`: the place on this computer, and the stack file that it points to.
 const LINKS: [(&str, &str); 7] = [
@@ -178,7 +179,7 @@ pub fn mac_json() -> Result<String, String> {
 
 // --- Projects -------------------------------------------------------------
 
-fn state_dir() -> Result<PathBuf, String> {
+pub fn state_dir() -> Result<PathBuf, String> {
     match std::env::var_os("XDG_STATE_HOME") {
         Some(dir) if !dir.is_empty() => Ok(PathBuf::from(dir).join("whystack")),
         _ => Ok(home_dir()?.join(".local/state/whystack")),

@@ -1,17 +1,24 @@
 //! How often agents loaded each skill and called each MCP server in the last 30 days, per provider.
 //! It reads the session logs of each provider that keeps them on this computer, and nothing leaves it.
 
-use crate::providers::PROVIDERS;
+use crate::mac::state_dir;
+use crate::providers::{PROVIDERS, save, seconds_now};
 use crate::setup::{home, stack};
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, HashMap};
-use std::fs;
+use std::fs::{self, File};
+use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::thread;
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 const DAYS: u64 = 30;
+/// Raise it when the counting rules change, so the saved counts are read again.
+const COUNT_VERSION: u64 = 1;
+/// Claude makes these folders in each project, but no session log is in them. A computer can have
+/// many thousand, so the walk skips them.
+const SKIP_FOLDERS: [&str; 2] = ["memory", "tool-results"];
 
 #[derive(Clone, Copy, PartialEq)]
 enum Kind {
@@ -60,17 +67,104 @@ struct Counts {
     mcp: Loads,
 }
 
-/// A log file: its path, its source in `SOURCES`, its size, and its time.
-type LogFile = (PathBuf, usize, u64, SystemTime);
+impl Counts {
+    fn add(&mut self, other: &Counts) {
+        for (mine, theirs) in [
+            (&mut self.skills, &other.skills),
+            (&mut self.mcp, &other.mcp),
+        ] {
+            for (name, n) in theirs {
+                *mine.entry(name.clone()).or_default() += n;
+            }
+        }
+    }
+}
 
-/// Each log file read so far: its size, its time, and its counts.
-type Seen = HashMap<PathBuf, (u64, SystemTime, Counts)>;
+/// A log file: its path, its source in `SOURCES`, its size, and its time in nanoseconds.
+pub(crate) type LogFile = (PathBuf, usize, u64, u64);
 
-/// The logs can hold many gigabytes. A file that has the same size and time as before keeps its old count.
+/// A log file read before: its size and time then, the end of its last full line, and its counts.
+#[derive(Clone)]
+struct Entry {
+    size: u64,
+    time: u64,
+    offset: u64,
+    counts: Counts,
+}
+
+type Seen = HashMap<PathBuf, Entry>;
+
+/// The logs can hold many gigabytes. A file with the same size and time keeps its count. A log only
+/// grows, so a longer file adds the count of its new lines. The counts stay on disk for the next start.
 static SEEN: Mutex<Option<Seen>> = Mutex::new(None);
 
+pub(crate) fn nanos(time: SystemTime) -> u64 {
+    time.duration_since(UNIX_EPOCH)
+        .map_or(0, |d| u64::try_from(d.as_nanos()).unwrap_or(u64::MAX))
+}
+
+fn loads_json(loads: &Loads) -> Value {
+    Value::Object(loads.iter().map(|(k, v)| (k.clone(), json!(v))).collect())
+}
+
+fn loads_of(value: &Value) -> Loads {
+    value
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter_map(|(k, v)| Some((k.clone(), v.as_u64()?)))
+        .collect()
+}
+
+fn counts_file() -> Result<PathBuf, String> {
+    Ok(state_dir()?.join("usage-counts.json"))
+}
+
+fn load_seen() -> Seen {
+    let Some(saved) = counts_file()
+        .ok()
+        .and_then(|f| fs::read_to_string(f).ok())
+        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+        .filter(|v| v["version"] == COUNT_VERSION)
+    else {
+        return HashMap::new();
+    };
+    saved["files"]
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter_map(|(path, e)| {
+            let entry = Entry {
+                size: e["size"].as_u64()?,
+                time: e["time"].as_u64()?,
+                offset: e["offset"].as_u64()?,
+                counts: Counts {
+                    skills: loads_of(&e["skills"]),
+                    mcp: loads_of(&e["mcp"]),
+                },
+            };
+            Some((PathBuf::from(path), entry))
+        })
+        .collect()
+}
+
+fn store_seen(seen: &Seen) -> Result<(), String> {
+    let files: Map<String, Value> = seen
+        .iter()
+        .map(|(path, e)| {
+            let value = json!({ "size": e.size, "time": e.time, "offset": e.offset,
+                                "skills": loads_json(&e.counts.skills), "mcp": loads_json(&e.counts.mcp) });
+            (path.to_string_lossy().into_owned(), value)
+        })
+        .collect();
+    save(
+        &counts_file()?,
+        &json!({ "version": COUNT_VERSION, "files": files }).to_string(),
+    )
+}
+
 /// Every .jsonl file under a folder that changed in the time window.
-fn logs(dir: &Path, since: SystemTime, source: usize, out: &mut Vec<LogFile>) {
+pub(crate) fn logs(dir: &Path, since: SystemTime, source: usize, out: &mut Vec<LogFile>) {
     let Ok(entries) = fs::read_dir(dir) else {
         return;
     };
@@ -81,12 +175,14 @@ fn logs(dir: &Path, since: SystemTime, source: usize, out: &mut Vec<LogFile>) {
         };
         let modified = meta.modified().unwrap_or(SystemTime::UNIX_EPOCH);
         if meta.is_dir() {
-            logs(&path, since, source, out);
+            if !SKIP_FOLDERS.contains(&entry.file_name().to_string_lossy().as_ref()) {
+                logs(&path, since, source, out);
+            }
         } else if meta.is_file()
             && path.extension().is_some_and(|x| x == "jsonl")
             && modified >= since
         {
-            out.push((path, source, meta.len(), modified));
+            out.push((path, source, meta.len(), nanos(modified)));
         }
     }
 }
@@ -128,31 +224,44 @@ fn mcp_server(tool: &str) -> Option<&str> {
     rest.find("__").map(|end| &rest[..end])
 }
 
-fn count_file(path: &Path, kind: Kind) -> Counts {
+/// Reads a log from `from` to the end of its last full line. Gives the end, so a later read
+/// can start there, and the counts. A line that is still being written waits for the next read.
+pub(crate) fn read_lines(path: &Path, from: u64) -> Option<(u64, String)> {
+    let mut file = File::open(path).ok()?;
+    file.seek(SeekFrom::Start(from)).ok()?;
+    let mut bytes = Vec::new();
+    file.read_to_end(&mut bytes).ok()?;
+    let full = bytes
+        .iter()
+        .rposition(|b| *b == b'\n')
+        .map_or(0, |at| at + 1);
+    bytes.truncate(full);
+    Some((
+        from + full as u64,
+        String::from_utf8_lossy(&bytes).into_owned(),
+    ))
+}
+
+fn count_text(text: &str, kind: Kind) -> Counts {
     let mut counts = Counts::default();
-    let Ok(bytes) = fs::read(path) else {
-        return counts;
-    };
-    let text = String::from_utf8_lossy(&bytes);
     let add = |loads: &mut Loads, name: &str| *loads.entry(name.to_string()).or_default() += 1;
     match kind {
         Kind::Claude => {
-            for name in names_between(&text, "\"skill\":\"", '"').chain(names_between(
-                &text,
+            for name in names_between(text, "\"skill\":\"", '"').chain(names_between(
+                text,
                 "<command-name>/",
                 '<',
             )) {
                 add(&mut counts.skills, name);
             }
             // Only a tool_use record is a call. The tool lists in a log also name each MCP tool.
-            for server in
-                value_after(&text, "\"type\":\"tool_use\",", "name").filter_map(mcp_server)
+            for server in value_after(text, "\"type\":\"tool_use\",", "name").filter_map(mcp_server)
             {
                 add(&mut counts.mcp, server);
             }
         }
         Kind::Codex | Kind::Copilot => {
-            for name in codex_names(&text) {
+            for name in codex_names(text) {
                 add(&mut counts.skills, name);
             }
         }
@@ -171,27 +280,49 @@ fn count_file(path: &Path, kind: Kind) -> Counts {
     counts
 }
 
-/// The counts of each file, read on all cores. Files with a count from before are not read again.
+/// What to read in one file: all of it, only its new lines, or nothing.
+fn plan(seen: &Seen, (path, _, size, time): &LogFile) -> Option<(u64, Counts)> {
+    match seen.get(path) {
+        Some(e) if e.size == *size && e.time == *time => None,
+        Some(e) if *size >= e.size && *time >= e.time && e.offset <= *size => {
+            Some((e.offset, e.counts.clone()))
+        }
+        _ => Some((0, Counts::default())),
+    }
+}
+
+/// The counts of each file, read on all cores. Only new or changed files are read.
 fn count_all(files: &[LogFile]) -> Vec<Counts> {
-    let mut seen = SEEN.lock().unwrap_or_else(|p| p.into_inner());
-    let seen = seen.get_or_insert_with(HashMap::new);
-    let mut out: Vec<Option<Counts>> = files
+    let mut lock = SEEN.lock().unwrap_or_else(|p| p.into_inner());
+    let seen = lock.get_or_insert_with(load_seen);
+    let todo: Vec<(usize, u64, Counts)> = files
         .iter()
-        .map(|(path, _, size, time)| match seen.get(path) {
-            Some((s, t, counts)) if s == size && t == time => Some(counts.clone()),
-            _ => None,
-        })
+        .enumerate()
+        .filter_map(|(i, file)| plan(seen, file).map(|(from, before)| (i, from, before)))
         .collect();
-    let todo: Vec<usize> = (0..files.len()).filter(|i| out[*i].is_none()).collect();
     let workers = thread::available_parallelism().map_or(4, |n| n.get());
     let chunk = todo.len().div_ceil(workers).max(1);
-    let counted: Vec<(usize, Counts)> = thread::scope(|scope| {
+    let counted: Vec<(usize, Entry)> = thread::scope(|scope| {
         let handles: Vec<_> = todo
             .chunks(chunk)
             .map(|part| {
                 scope.spawn(move || {
                     part.iter()
-                        .map(|&i| (i, count_file(&files[i].0, SOURCES[files[i].1].kind)))
+                        .filter_map(|(i, from, before)| {
+                            let (path, source, size, time) = &files[*i];
+                            let (offset, text) = read_lines(path, *from)?;
+                            let mut counts = before.clone();
+                            counts.add(&count_text(&text, SOURCES[*source].kind));
+                            Some((
+                                *i,
+                                Entry {
+                                    size: *size,
+                                    time: *time,
+                                    offset,
+                                    counts,
+                                },
+                            ))
+                        })
                         .collect::<Vec<_>>()
                 })
             })
@@ -201,12 +332,20 @@ fn count_all(files: &[LogFile]) -> Vec<Counts> {
             .flat_map(|h| h.join().unwrap_or_default())
             .collect()
     });
-    for (i, counts) in counted {
-        let (path, _, size, time) = &files[i];
-        seen.insert(path.clone(), (*size, *time, counts.clone()));
-        out[i] = Some(counts);
+    let changed = !counted.is_empty() || seen.len() != files.len();
+    for (i, entry) in counted {
+        seen.insert(files[i].0.clone(), entry);
     }
-    out.into_iter().map(Option::unwrap_or_default).collect()
+    // A file that left the time window drops out, so the saved counts stay small.
+    seen.retain(|path, _| files.iter().any(|f| &f.0 == path));
+    if changed {
+        // The counts in memory are right, so a failed write costs only time at the next start.
+        let _ = store_seen(seen);
+    }
+    files
+        .iter()
+        .map(|f| seen.get(&f.0).map(|e| e.counts.clone()).unwrap_or_default())
+        .collect()
 }
 
 /// A count per provider id, with only the providers that the page reads.
@@ -271,7 +410,31 @@ fn sort_rows(rows: &mut [Value], key: &str) {
     });
 }
 
-pub fn usage_json() -> Result<String, String> {
+fn result_file() -> Result<PathBuf, String> {
+    Ok(state_dir()?.join("usage.json"))
+}
+
+/// The saved result at once, when `fresh` is not set and one exists. Else the logs are counted again.
+pub fn usage_json(fresh: bool) -> Result<String, String> {
+    let file = result_file()?;
+    if !fresh
+        && let Some(mut saved) = fs::read_to_string(&file)
+            .ok()
+            .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+    {
+        saved["cached"] = json!(true);
+        return Ok(saved.to_string());
+    }
+    let mut result = count_usage()?;
+    result["readAt"] = json!(seconds_now());
+    if let Err(e) = save(&file, &result.to_string()) {
+        result["saveError"] = json!(e);
+    }
+    result["cached"] = json!(false);
+    Ok(result.to_string())
+}
+
+fn count_usage() -> Result<Value, String> {
     let root = stack()?;
     let home = home().ok_or("cannot find your home folder")?;
     if !root.join("roles").is_dir() {
@@ -376,8 +539,7 @@ pub fn usage_json() -> Result<String, String> {
         "skills": skills,
         "tools": tool_rows,
         "mcp": servers,
-    })
-    .to_string())
+    }))
 }
 
 #[cfg(test)]
@@ -393,6 +555,21 @@ mod tests {
         assert_eq!(found, ["grilling", "rescue", "unslop"]);
         let codex = "cat /x/.agents/skills/bro/SKILL.md and skills/a/b/SKILL.md";
         assert_eq!(codex_names(codex).collect::<Vec<_>>(), ["bro"]);
+    }
+
+    #[test]
+    fn reads_only_new_full_lines() {
+        let dir = std::env::temp_dir().join(format!("whystack-usage-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("log.jsonl");
+        fs::write(&path, "{\"skill\":\"a\"}\n{\"skill\":\"b").unwrap();
+        let (offset, text) = read_lines(&path, 0).unwrap();
+        assert_eq!(count_text(&text, Kind::Claude).skills.get("a"), Some(&1));
+        assert!(!text.contains("\"b"));
+        fs::write(&path, "{\"skill\":\"a\"}\n{\"skill\":\"b\"}\n").unwrap();
+        let (_, rest) = read_lines(&path, offset).unwrap();
+        assert_eq!(rest, "{\"skill\":\"b\"}\n");
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

@@ -1,5 +1,7 @@
-//! MCP sign-in for one project, through the CLI of each agent. Each agent keeps its own tokens, so the page never sees one.
+//! The MCP servers of one project in each agent, with their health where the agent can check it, and
+//! sign-in through the CLI of each agent. Each agent keeps its own tokens, so the page never sees one.
 
+use crate::limits::ask_in;
 use crate::mac::project_dir;
 use crate::providers::{PROVIDERS, find_bin, run_capped};
 use crate::setup::home;
@@ -11,7 +13,7 @@ use std::sync::Mutex;
 use std::thread;
 use std::time::{Duration, Instant};
 
-/// `claude mcp list` connects to each server to check its health, so it can be slow.
+/// `claude mcp list` and the Codex app-server start each server to check its health, so a list can be slow.
 const LIST_LIMIT: Duration = Duration::from_secs(60);
 const LOGOUT_LIMIT: Duration = Duration::from_secs(20);
 /// A sign-in waits for the browser. After this time the page stops it.
@@ -48,9 +50,61 @@ fn agent_bin(agent: &str) -> Result<PathBuf, String> {
     find_bin(agent).ok_or_else(|| format!("cannot find the {agent} CLI on this computer"))
 }
 
+/// The agents whose MCP servers the page reads, in page order.
+const READERS: [&str; 7] = [
+    "claude",
+    "codex",
+    "opencode",
+    "antigravity",
+    "cursor",
+    "vscode",
+    "copilot",
+];
+
+/// How the page reads the MCP servers of an agent. "health": the agent starts each server and says if it
+/// answers. "config": the agent has no such check, so the page reads only its settings.
+pub fn check_kind(agent: &str) -> Option<&'static str> {
+    match agent {
+        "claude" | "codex" | "opencode" => Some("health"),
+        "antigravity" | "cursor" | "vscode" | "copilot" => Some("config"),
+        _ => None,
+    }
+}
+
 /// One server as an agent sees it: its state, and whether it is remote, as only a remote server has a sign-in.
 fn row(state: &str, remote: bool) -> Value {
     json!({ "state": state, "remote": remote })
+}
+
+/// A row with more facts: the kind of sign-in ("oauth", "token", or "none"), and a short detail such as the tool count.
+fn row_with(state: &str, remote: bool, auth: Option<&str>, detail: Option<String>) -> Value {
+    let mut value = row(state, remote);
+    if let Some(auth) = auth {
+        value["auth"] = json!(auth);
+    }
+    if let Some(detail) = detail {
+        value["detail"] = json!(detail);
+    }
+    value
+}
+
+/// Removes the colour codes that a CLI can print.
+fn plain(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.chars();
+    while let Some(c) = chars.next() {
+        if c == '\u{1b}' {
+            // A colour code is ESC [ ... and ends at a letter.
+            for c in chars.by_ref() {
+                if c.is_ascii_alphabetic() {
+                    break;
+                }
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    out
 }
 
 /// Claude prints "<name>: <command or URL> - <status>". A plugin server name holds colons, so the name ends at the first ": ".
@@ -74,59 +128,388 @@ fn parse_claude(text: &str) -> Rows {
             } else {
                 return None;
             };
-            Some((name.trim().to_string(), row(state, remote)))
+            let mut value = row(state, remote);
+            // The URL of a remote server lets the page match a claude.ai connector to its stack tool.
+            let target = rest.rsplit_once(" - ").map_or(rest, |(t, _)| t);
+            let target = target
+                .trim()
+                .trim_end_matches("(HTTP)")
+                .trim_end_matches("(SSE)")
+                .trim();
+            if remote && target.starts_with("https://") {
+                value["url"] = json!(bare_url(target));
+            }
+            Some((name.trim().to_string(), value))
         })
         .collect()
 }
 
-/// Codex gives JSON with an auth_status for each server.
-fn parse_codex(text: &str) -> Result<Rows, String> {
+/// A URL with no query and no fragment, which can hold a key, and with no slash at the end.
+pub(crate) fn bare_url(url: &str) -> String {
+    let end = url.find(['?', '#']).unwrap_or(url.len());
+    url[..end].trim_end_matches('/').to_string()
+}
+
+/// A server in the Codex settings, from `codex mcp list --json`.
+struct CodexServer {
+    name: String,
+    enabled: bool,
+    remote: bool,
+    auth: String,
+}
+
+fn parse_codex(text: &str) -> Result<Vec<CodexServer>, String> {
     let list: Vec<Value> =
         serde_json::from_str(text).map_err(|e| format!("cannot read codex mcp list: {e}"))?;
     Ok(list
         .iter()
         .filter_map(|server| {
-            let name = server["name"].as_str()?.to_string();
-            let remote = server["transport"]["type"].as_str() != Some("stdio");
-            let state = match (server["enabled"].as_bool(), server["auth_status"].as_str()) {
-                (Some(false), _) => "disabled",
-                (_, Some("o_auth")) => "ok",
-                (_, Some("not_logged_in")) => "needs_login",
-                (_, Some("bearer_token")) => "token",
-                _ => "no_login",
-            };
-            Some((name, row(state, remote)))
+            Some(CodexServer {
+                name: server["name"].as_str()?.to_string(),
+                enabled: server["enabled"].as_bool() != Some(false),
+                remote: server["transport"]["type"].as_str() != Some("stdio"),
+                auth: server["auth_status"].as_str().unwrap_or("").to_string(),
+            })
         })
         .collect())
 }
 
-fn list(agent: &str, dir: &Path) -> Result<Rows, String> {
-    let bin = agent_bin(agent)?;
-    let mut command = Command::new(bin);
-    command.current_dir(dir).args(["mcp", "list"]);
-    if agent == "codex" {
-        command.arg("--json");
+/// The settings name a sign-in in snake case, and the app-server in camel case.
+fn codex_auth(auth: &str) -> &'static str {
+    match auth {
+        "o_auth" | "oAuth" => "oauth",
+        "bearer_token" | "bearerToken" => "token",
+        "not_logged_in" | "notLoggedIn" => "needs",
+        _ => "none",
     }
+}
+
+/// The state of one Codex server. `status` is its entry from the app-server, which starts each server.
+/// Without it, the state comes from the settings only.
+fn codex_state(
+    enabled: bool,
+    auth: &str,
+    status: Option<&Value>,
+) -> (&'static str, Option<String>) {
+    if !enabled {
+        return ("disabled", None);
+    }
+    let auth = match status.and_then(|s| s["authStatus"].as_str()) {
+        Some(live) => codex_auth(live),
+        None => codex_auth(auth),
+    };
+    let Some(status) = status else {
+        return match auth {
+            "needs" => ("needs_login", None),
+            "oauth" => ("ok", None),
+            "token" => ("token", None),
+            _ => ("no_login", None),
+        };
+    };
+    if auth == "needs" {
+        return ("needs_login", None);
+    }
+    let error = status["toolsError"].as_str().map(str::to_string);
+    let tools = status["tools"].as_object().map(|t| t.len());
+    let count = tools.map(|n| format!("{n} {}", if n == 1 { "tool" } else { "tools" }));
+    match status["runtimeStatus"].as_str() {
+        Some("connected") => ("ok", count),
+        Some("authenticationRequired") => ("needs_login", None),
+        Some("failed" | "cancelled") => ("failed", error),
+        Some("disabled") => ("disabled", None),
+        Some(_) => ("unknown", None),
+        // This Codex gives no runtime state. A server that answered gives its name and version.
+        None if error.is_some() => ("failed", error),
+        None if status["serverInfo"].is_object() => ("ok", count),
+        None => ("failed", Some("did not start".to_string())),
+    }
+}
+
+/// Codex rows: the settings, with the health of each server from the app-server when it answers.
+/// Servers that only the app-server names, such as plugin servers, come after them.
+fn codex_rows(config: &[CodexServer], status: Option<&[Value]>) -> Rows {
+    let find = |name: &str| status.and_then(|all| all.iter().find(|s| s["name"] == name));
+    let mut rows: Rows = config
+        .iter()
+        .map(|server| {
+            let (state, detail) = codex_state(server.enabled, &server.auth, find(&server.name));
+            let auth = codex_auth(&server.auth);
+            (
+                server.name.clone(),
+                row_with(state, server.remote, Some(auth), detail),
+            )
+        })
+        .collect();
+    for live in status.unwrap_or_default() {
+        let Some(name) = live["name"].as_str() else {
+            continue;
+        };
+        if config.iter().any(|c| c.name == name) {
+            continue;
+        }
+        let (state, detail) = codex_state(true, "", Some(live));
+        let auth = codex_auth(live["authStatus"].as_str().unwrap_or(""));
+        // `codex mcp login` knows only the servers in the settings, so this row has no sign-in.
+        rows.push((name.to_string(), row_with(state, false, Some(auth), detail)));
+    }
+    rows
+}
+
+/// Asks the Codex app-server for the state of each server. It starts each one, as `claude mcp list` does.
+fn codex_status(bin: &Path, dir: &Path) -> Result<Vec<Value>, String> {
+    let reply = ask_in(
+        Some(dir),
+        bin,
+        &["app-server"],
+        &[
+            json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize",
+                    "params": { "clientInfo": { "name": "whystack-ui", "version": env!("CARGO_PKG_VERSION") } } }),
+            json!({ "jsonrpc": "2.0", "method": "initialized" }),
+            json!({ "jsonrpc": "2.0", "id": 2, "method": "mcpServerStatus/list",
+                    "params": { "detail": "toolsAndAuthOnly", "limit": 200 } }),
+        ],
+        |v| v["id"] == 2,
+    )?;
+    if let Some(error) = reply["error"]["message"].as_str() {
+        return Err(error.to_string());
+    }
+    reply["result"]["data"]
+        .as_array()
+        .cloned()
+        .ok_or_else(|| "the app-server gave no server list".to_string())
+}
+
+/// OpenCode prints "<mark> <name>  <status>", such as "✓ context7  connected". Other lines, such as
+/// a URL under a server, have no status word, so the page skips them.
+fn parse_opencode(text: &str) -> Rows {
+    const MARKS: &[char] = &['✓', '✗', '⚠', '●', '○', '◇', '◆', '│', '┌', '└', '■', '*'];
+    plain(text)
+        .lines()
+        .filter_map(|line| {
+            let line = line.trim_start_matches(|c: char| c.is_whitespace() || MARKS.contains(&c));
+            let (name, status) = line.split_once(char::is_whitespace)?;
+            let status = status.trim().to_lowercase();
+            let state = if status.starts_with("needs auth") {
+                "needs_login"
+            } else if status.starts_with("connected") {
+                "ok"
+            } else if status.starts_with("disabled") {
+                "disabled"
+            } else if status.starts_with("failed") || status.starts_with("needs client") {
+                "failed"
+            } else {
+                return None;
+            };
+            let detail = (state == "failed").then(|| status.clone());
+            Some((name.to_string(), row_with(state, false, None, detail)))
+        })
+        .collect()
+}
+
+/// Antigravity prints a table: NAME, TYPE, STATUS, and COMMAND/URL. STATUS says only "enabled" or "disabled".
+fn parse_antigravity(text: &str) -> Rows {
+    plain(text)
+        .lines()
+        .filter_map(|line| {
+            let mut cells = line.split_whitespace();
+            let (name, kind, status) = (cells.next()?, cells.next()?, cells.next()?);
+            if name == "NAME" {
+                return None;
+            }
+            let state = match status {
+                "enabled" => "listed",
+                "disabled" => "disabled",
+                _ => return None,
+            };
+            Some((name.to_string(), row(state, kind != "stdio")))
+        })
+        .collect()
+}
+
+/// Drops the comments and the trailing commas that VS Code and Cursor allow in their JSON settings.
+pub(crate) fn strict_json(text: &str) -> String {
+    let chars: Vec<char> = text.chars().collect();
+    let mut out = String::with_capacity(text.len());
+    let (mut i, mut in_string) = (0, false);
+    while i < chars.len() {
+        let c = chars[i];
+        if in_string {
+            out.push(c);
+            if c == '\\' && i + 1 < chars.len() {
+                out.push(chars[i + 1]);
+                i += 1;
+            } else if c == '"' {
+                in_string = false;
+            }
+        } else if c == '"' {
+            in_string = true;
+            out.push(c);
+        } else if c == '/' && chars.get(i + 1) == Some(&'/') {
+            while i < chars.len() && chars[i] != '\n' {
+                i += 1;
+            }
+            continue;
+        } else if c == '/' && chars.get(i + 1) == Some(&'*') {
+            i += 2;
+            while i < chars.len() && !(chars[i] == '*' && chars.get(i + 1) == Some(&'/')) {
+                i += 1;
+            }
+            i += 2;
+            continue;
+        } else if c == '}' || c == ']' {
+            // A comma with only space or comments before the } or ] is a trailing comma.
+            let end = out.trim_end().len();
+            if out[..end].ends_with(',') {
+                out.truncate(end - 1);
+            }
+            out.push(c);
+        } else {
+            out.push(c);
+        }
+        i += 1;
+    }
+    out
+}
+
+/// The servers in one settings file, under `key`. A missing file gives None.
+fn config_file(path: &Path, key: &str) -> Result<Option<Rows>, String> {
+    let Ok(text) = std::fs::read_to_string(path) else {
+        return Ok(None);
+    };
+    let value: Value = serde_json::from_str(&strict_json(&text))
+        .map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+    let Some(servers) = value[key].as_object() else {
+        return Ok(Some(Vec::new()));
+    };
+    Ok(Some(
+        servers
+            .iter()
+            .map(|(name, server)| {
+                let off = server["disabled"] == true || server["enabled"] == false;
+                let kind = server["type"].as_str().unwrap_or("");
+                let remote =
+                    server["url"].is_string() || matches!(kind, "http" | "sse" | "streamable-http");
+                (
+                    name.clone(),
+                    row(if off { "disabled" } else { "listed" }, remote),
+                )
+            })
+            .collect(),
+    ))
+}
+
+/// The servers in the settings files of an agent with no check. A project file comes first, so its server wins.
+fn config_rows(files: &[PathBuf], key: &str) -> Result<Option<Rows>, String> {
+    let mut found = None;
+    for path in files {
+        if let Some(rows) = config_file(path, key)? {
+            let all: &mut Rows = found.get_or_insert_with(Vec::new);
+            for (name, value) in rows {
+                if !all.iter().any(|(n, _)| *n == name) {
+                    all.push((name, value));
+                }
+            }
+        }
+    }
+    Ok(found)
+}
+
+/// The settings files of the agents with no check: the project file, then the file of your user.
+pub(crate) fn config_files(agent: &str, dir: &Path, home: &Path) -> (Vec<PathBuf>, &'static str) {
+    let project = |rel: &str| (dir != home).then(|| dir.join(rel));
+    let user_code = if cfg!(target_os = "macos") {
+        home.join("Library/Application Support/Code/User/mcp.json")
+    } else {
+        home.join(".config/Code/User/mcp.json")
+    };
+    match agent {
+        "cursor" => (
+            project(".cursor/mcp.json")
+                .into_iter()
+                .chain([home.join(".cursor/mcp.json")])
+                .collect(),
+            "mcpServers",
+        ),
+        "vscode" => (
+            project(".vscode/mcp.json")
+                .into_iter()
+                .chain([user_code])
+                .collect(),
+            "servers",
+        ),
+        "copilot" => (vec![home.join(".copilot/mcp-config.json")], "mcpServers"),
+        _ => (Vec::new(), ""),
+    }
+}
+
+/// Runs `<bin> <args>` in the project folder and gives its text.
+fn run_in(agent: &str, bin: &Path, dir: &Path, args: &[&str]) -> Result<String, String> {
+    let mut command = Command::new(bin);
+    command.current_dir(dir).args(args);
     let (ok, text) = run_capped(&mut command, LIST_LIMIT)?;
     if !ok {
-        return Err(format!("{agent} mcp list failed"));
+        return Err(format!("{agent} {} failed", args.join(" ")));
     }
-    let rows = if agent == "codex" {
-        parse_codex(&text)?
-    } else {
-        parse_claude(&text)
+    Ok(text)
+}
+
+/// The servers of one agent. None when the agent is not on this computer.
+fn list(agent: &str, dir: &Path) -> Result<Option<Rows>, String> {
+    let bin = |name: &str| find_bin(name);
+    let rows = match agent {
+        "claude" => {
+            let Some(bin) = bin("claude") else {
+                return Ok(None);
+            };
+            parse_claude(&run_in(agent, &bin, dir, &["mcp", "list"])?)
+        }
+        "codex" => {
+            let Some(bin) = bin("codex") else {
+                return Ok(None);
+            };
+            let text = run_in(agent, &bin, dir, &["mcp", "list", "--json"])?;
+            let config = parse_codex(&text)?;
+            if home().as_deref() == Some(dir) {
+                crate::mcpsync::keep_codex(serde_json::from_str(&text).unwrap_or_default());
+            }
+            // When the app-server fails, the rows keep the states from the settings.
+            let status = codex_status(&bin, dir).ok();
+            codex_rows(&config, status.as_deref())
+        }
+        "opencode" => {
+            let Some(bin) = bin("opencode") else {
+                return Ok(None);
+            };
+            parse_opencode(&run_in(agent, &bin, dir, &["mcp", "list"])?)
+        }
+        "antigravity" => {
+            let Some(bin) = bin("agy") else {
+                return Ok(None);
+            };
+            parse_antigravity(&run_in(agent, &bin, dir, &["mcp", "list"])?)
+        }
+        _ => {
+            let home = home().ok_or("cannot find your home folder")?;
+            let (files, key) = config_files(agent, dir, &home);
+            match config_rows(&files, key)? {
+                Some(rows) => rows,
+                None => return Ok(None),
+            }
+        }
     };
-    let remote: Vec<String> = rows
-        .iter()
-        .filter(|(_, r)| r["remote"] == true)
-        .map(|(n, _)| n.clone())
-        .collect();
-    KNOWN
-        .lock()
-        .unwrap_or_else(|p| p.into_inner())
-        .get_or_insert_with(HashMap::new)
-        .insert(key(agent, dir), remote);
-    Ok(rows)
+    if PROVIDERS.iter().any(|p| p.id == agent && p.mcp) {
+        let remote: Vec<String> = rows
+            .iter()
+            .filter(|(_, r)| r["remote"] == true)
+            .map(|(n, _)| n.clone())
+            .collect();
+        KNOWN
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .get_or_insert_with(HashMap::new)
+            .insert(key(agent, dir), remote);
+    }
+    Ok(Some(rows))
 }
 
 fn jobs_for(dir: &Path) -> Vec<Value> {
@@ -162,12 +545,12 @@ fn dir_from(value: &Value) -> Result<PathBuf, String> {
     resolve(value["dir"].as_str().ok_or("dir is missing")?)
 }
 
-/// The MCP servers of a project with the sign-in state in each agent. Both agents are read at the same time.
+/// The MCP servers of a project in each agent. All agents are read at the same time. An agent that is
+/// not on this computer, or that lists no server, gets no column.
 pub fn status_json(dir: &str) -> Result<String, String> {
     let dir = resolve(dir)?;
-    let agents: Vec<&str> = PROVIDERS.iter().filter(|p| p.mcp).map(|p| p.id).collect();
-    let results: Vec<(&str, Result<Rows, String>)> = thread::scope(|scope| {
-        let handles: Vec<_> = agents
+    let results: Vec<(&str, Result<Option<Rows>, String>)> = thread::scope(|scope| {
+        let handles: Vec<_> = READERS
             .iter()
             .map(|&agent| {
                 let dir = &dir;
@@ -185,11 +568,15 @@ pub fn status_json(dir: &str) -> Result<String, String> {
             })
             .collect()
     });
+    let mut agents = Vec::new();
     let mut servers: Vec<(String, serde_json::Map<String, Value>)> = Vec::new();
     let mut errors = serde_json::Map::new();
     for (agent, result) in results {
         match result {
-            Ok(rows) => {
+            Ok(None) => {}
+            Ok(Some(rows)) if rows.is_empty() => {}
+            Ok(Some(rows)) => {
+                agents.push(agent);
                 for (name, value) in rows {
                     match servers.iter_mut().find(|(n, _)| *n == name) {
                         Some((_, entry)) => {
@@ -203,9 +590,15 @@ pub fn status_json(dir: &str) -> Result<String, String> {
                 }
             }
             Err(e) => {
+                agents.push(agent);
                 errors.insert(agent.to_string(), json!(e));
             }
         }
+    }
+    // On the page of your user, Claude and Codex get a switch per server, with the servers that they lack.
+    let user = home().as_deref() == Some(dir.as_path());
+    if user {
+        crate::mcpsync::add_switches(&mut servers, &agents);
     }
     servers.sort_by(|a, b| a.0.cmp(&b.0));
     let servers: Vec<Value> = servers
@@ -215,10 +608,12 @@ pub fn status_json(dir: &str) -> Result<String, String> {
             Value::Object(agents)
         })
         .collect();
-    Ok(
-        json!({ "agents": agents, "servers": servers, "errors": errors, "jobs": jobs_for(&dir) })
-            .to_string(),
-    )
+    let checks: serde_json::Map<String, Value> = agents
+        .iter()
+        .map(|a| (a.to_string(), json!(check_kind(a))))
+        .collect();
+    Ok(json!({ "agents": agents, "checks": checks, "servers": servers, "errors": errors, "jobs": jobs_for(&dir), "switches": user })
+        .to_string())
 }
 
 pub fn jobs_json(dir: &str) -> Result<String, String> {
@@ -307,10 +702,27 @@ mod tests {
             names,
             ["plugin:canva:canva", "pencil", "team", "claude.ai Figma"]
         );
-        assert_eq!(rows[0].1, row("needs_login", true));
+        let with_url = |mut value: Value, url: &str| {
+            value["url"] = json!(url);
+            value
+        };
+        assert_eq!(
+            rows[0].1,
+            with_url(row("needs_login", true), "https://mcp.canva.com/mcp")
+        );
         assert_eq!(rows[1].1, row("ok", false));
-        assert_eq!(rows[2].1, row("pending", true));
-        assert_eq!(rows[3].1, row("needs_login", true));
+        assert_eq!(
+            rows[2].1,
+            with_url(row("pending", true), "https://a.example/mcp")
+        );
+        assert_eq!(
+            rows[3].1,
+            with_url(row("needs_login", true), "https://mcp.figma.com/mcp")
+        );
+        assert_eq!(
+            bare_url("https://a.example/mcp/?key=1#x"),
+            "https://a.example/mcp"
+        );
     }
 
     #[test]
@@ -318,9 +730,113 @@ mod tests {
         let text = r#"[{"name":"linear","enabled":true,"auth_status":"not_logged_in","transport":{"type":"streamable_http"}},
             {"name":"pencil","enabled":true,"auth_status":"unsupported","transport":{"type":"stdio"}},
             {"name":"old","enabled":false,"auth_status":"o_auth","transport":{"type":"streamable_http"}}]"#;
-        let rows = parse_codex(text).unwrap();
-        assert_eq!(rows[0].1, row("needs_login", true));
-        assert_eq!(rows[1].1, row("no_login", false));
-        assert_eq!(rows[2].1, row("disabled", true));
+        let config = parse_codex(text).unwrap();
+        let rows = codex_rows(&config, None);
+        assert_eq!(
+            rows[0].1,
+            row_with("needs_login", true, Some("needs"), None)
+        );
+        assert_eq!(rows[1].1, row_with("no_login", false, Some("none"), None));
+        assert_eq!(rows[2].1, row_with("disabled", true, Some("oauth"), None));
+    }
+
+    #[test]
+    fn reads_codex_health() {
+        let config = parse_codex(
+            r#"[{"name":"pencil","enabled":true,"auth_status":"unsupported","transport":{"type":"stdio"}},
+                {"name":"broken","enabled":true,"auth_status":"unsupported","transport":{"type":"stdio"}},
+                {"name":"off","enabled":false,"auth_status":"unsupported","transport":{"type":"stdio"}},
+                {"name":"docs","enabled":true,"auth_status":"o_auth","transport":{"type":"streamable_http"}}]"#,
+        )
+        .unwrap();
+        let status: Vec<Value> = serde_json::from_str(
+            r#"[{"name":"pencil","authStatus":"unsupported","runtimeStatus":null,"serverInfo":{"name":"pen"},"tools":{"a":{},"b":{}},"toolsError":null},
+                {"name":"broken","authStatus":"unsupported","runtimeStatus":null,"serverInfo":null,"tools":{},"toolsError":"spawn failed"},
+                {"name":"off","authStatus":"unsupported","runtimeStatus":null,"serverInfo":null,"tools":{}},
+                {"name":"docs","authStatus":"notLoggedIn","runtimeStatus":"authenticationRequired","tools":{}},
+                {"name":"codex_apps","authStatus":"bearerToken","runtimeStatus":"connected","tools":{"x":{}},"httpOrigin":"https://a.example"}]"#,
+        )
+        .unwrap();
+        let rows = codex_rows(&config, Some(&status));
+        assert_eq!(
+            rows[0].1,
+            row_with("ok", false, Some("none"), Some("2 tools".into()))
+        );
+        assert_eq!(
+            rows[1].1,
+            row_with("failed", false, Some("none"), Some("spawn failed".into()))
+        );
+        assert_eq!(rows[2].1, row_with("disabled", false, Some("none"), None));
+        assert_eq!(
+            rows[3].1,
+            row_with("needs_login", true, Some("oauth"), None)
+        );
+        assert_eq!(rows[4].0, "codex_apps");
+        assert_eq!(
+            rows[4].1,
+            row_with("ok", false, Some("token"), Some("1 tool".into()))
+        );
+    }
+
+    #[test]
+    fn reads_opencode_list() {
+        let text = "\u{1b}[32m✓\u{1b}[0m context7  connected\n\
+            │      https://mcp.context7.com/mcp\n\
+            ⚠ supabase:supabase  needs authentication\n\
+            ✗ broken  failed: spawn ENOENT\n\
+            ○ old  disabled\n\
+            └  4 server(s)\n";
+        let rows = parse_opencode(text);
+        let names: Vec<&str> = rows.iter().map(|(n, _)| n.as_str()).collect();
+        assert_eq!(names, ["context7", "supabase:supabase", "broken", "old"]);
+        assert_eq!(rows[0].1["state"], "ok");
+        assert_eq!(rows[1].1["state"], "needs_login");
+        assert_eq!(
+            rows[2].1,
+            row_with("failed", false, None, Some("failed: spawn enoent".into()))
+        );
+        assert_eq!(rows[3].1["state"], "disabled");
+    }
+
+    #[test]
+    fn reads_antigravity_list() {
+        let text = "NAME  TYPE   STATUS    COMMAND/URL\n\
+            fs    stdio  enabled   npx -y fs\n\
+            web   http   disabled  https://a.example/mcp\n";
+        let rows = parse_antigravity(text);
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0].1, row("listed", false));
+        assert_eq!(rows[1].1, row("disabled", true));
+        assert!(parse_antigravity("No MCP servers configured.\n").is_empty());
+    }
+
+    #[test]
+    fn reads_settings_with_comments() {
+        let text = r#"{
+            // A comment, with a "quote".
+            "servers": {
+                "docs": { "type": "http", "url": "https://a.example/mcp", },
+                /* off */ "old": { "command": "x", "disabled": true },
+                "pen": { "command": "a//b", "args": ["--x",], },
+            },
+        }"#;
+        let value: Value = serde_json::from_str(&strict_json(text)).unwrap();
+        assert_eq!(value["servers"]["pen"]["command"], "a//b");
+        let dir = std::env::temp_dir().join(format!("whystack-mcp-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("mcp.json");
+        std::fs::write(&path, text).unwrap();
+        let rows = config_rows(&[dir.join("none.json"), path.clone()], "servers")
+            .unwrap()
+            .unwrap();
+        std::fs::remove_file(&path).unwrap();
+        assert_eq!(rows[0], ("docs".to_string(), row("listed", true)));
+        assert_eq!(rows[1].1, row("disabled", false));
+        assert_eq!(rows[2].1, row("listed", false));
+        assert!(
+            config_rows(&[dir.join("none.json")], "servers")
+                .unwrap()
+                .is_none()
+        );
     }
 }

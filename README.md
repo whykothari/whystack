@@ -34,7 +34,8 @@ flowchart LR
 | Install one role as a Claude plugin | `/plugin marketplace add whykothari/whystack`, then `/plugin install marketing@whystack` |
 | Install one role as a Codex plugin | `codex plugin marketplace add whykothari/whystack`, then `codex plugin add marketing@whystack` and `codex plugin add whystack@whystack` |
 | Link the whole stack into your computer | Clone the repo, then run `app/bin/whystack link --roles "core engineering marketing"` |
-| See and manage the stack in a page | Run whystack-ui. See [whystack-ui](#whystack-ui). |
+| See and manage the stack in a page | Run `whystack ui`. See [whystack-ui](#whystack-ui). |
+| Start a stack of your own | Run `whystack init <folder>`, or pick "A new stack" when whystack-ui first runs. See [A stack of your own](#a-stack-of-your-own). |
 
 Claude installs `whystack@whystack`, the core skills, with each role. Codex has no plugin dependencies, so add it by hand. In another agent, install `stack/roles/core`, the role folder, and the folder of each tool that the role uses. Each is an Agent Plugins package.
 
@@ -58,6 +59,29 @@ A role skill, such as `marketing`, holds the shared standards and quality bar, a
 | Tool | Skills | Used by |
 | --- | --- | --- |
 | pen-design | pen-design | design |
+| apify | none, MCP server `apify` | engineering, marketing |
+| blender | none, MCP server `blender` | design |
+| canva | none, MCP server `canva` | design, marketing |
+| context7 | none, MCP server `context7` | engineering |
+| dataforseo | none, MCP server `dataforseo` | marketing |
+| excalidraw | none, MCP server `excalidraw` | design, engineering |
+| figma | none, MCP server `figma` | design, engineering |
+| gmail | none, MCP server `gmail` | design, engineering, marketing |
+| google-calendar | none, MCP server `google-calendar` | design, engineering, marketing |
+| google-docs | none, MCP server `google-docs` | design, engineering, marketing |
+| google-drive | none, MCP server `google-drive` | design, engineering, marketing |
+| google-sheets | none, MCP server `google-sheets` | engineering, marketing |
+| google-slides | none, MCP server `google-slides` | design, marketing |
+| granola | none, MCP server `granola` | design, engineering, marketing |
+| higgsfield | none, MCP server `higgsfield` | design, marketing |
+| infisical-docs | none, MCP server `infisical-docs` | engineering |
+| lucid | none, MCP server `lucid` | design, engineering |
+| moodys | none, MCP server `moodys` | marketing |
+| openai-docs | none, MCP server `openaiDeveloperDocs` | engineering |
+| shopify | none, MCP server `shopify` | engineering, marketing |
+| sketchup | none, MCP server `sketchup` | design |
+| slack | none, MCP server `slack` | design, engineering, marketing |
+| tldraw | none, MCP server `tldraw` | design, engineering |
 
 A tool holds the skills and MCP servers for one outside program or service. Each tool is its own plugin. A role lists its tools in `dependencies` in `.claude-plugin/marketplace.json`, so Claude, `whystack link`, and `whystack use` add them with the role.
 
@@ -69,15 +93,22 @@ A tool holds the skills and MCP servers for one outside program or service. Each
 | A project | In the repo, run `whystack use software-engineer`, then start a new session there. |
 | Stop | `whystack use none` |
 
-`whystack use` merges `config/<role>.toml` and `config/<sub-role>.toml` into `.claude/settings.local.json` and `.codex/config.toml`. It lists both files in `.git/info/exclude`, so git never sees them. It also adds the MCP servers of core, the role, and each tool that the role uses.
+Each role is a group of skills, and `config/<role>.toml` is its mode. A sub-role adds a profile in that mode: `config/<sub-role>.toml` and a skill of the same name. `whystack use` merges the role file and the profile file into `.claude/settings.local.json` and `.codex/config.toml`. The profile wins, and lists replace. It lists both files in `.git/info/exclude`, so git never sees them.
+
+A mode or profile can pick by name what it gets. A list that it leaves out means everything that the role offers. `whystack check` fails on a name that the role does not offer.
 
 ```toml
 # stack/roles/marketing/config/cmo.toml
+mcp = ["ads"]                   # optional MCP servers, from core, the role, and its tools
+tools = []                      # optional tools of the role; the skills of the others are off in the project
+plugins = ["canva@claude-plugins-official"] # optional; a profile picks from the list in config/<role>.toml
 [network]
 allow = ["ads.example.com"]     # optional domains for agent shell commands
 [claude]                        # optional keys for Claude, such as model or permissions
 [codex]                         # optional keys for Codex, such as model or sandbox_mode
 ```
+
+The plugins that the role file lists and the profile leaves out are off in the project.
 
 ## Stack config
 
@@ -96,8 +127,26 @@ Agent shell commands run in a sandbox and reach only the listed domains. A role 
 | `whystack sync` | Commit the stack changes on this computer, pull, push, and link again. |
 | `whystack status`, `whystack log` | Count local changes. Show the changelog of this computer. |
 | `whystack stats` | Count how often agents loaded each skill in the last 30 days. |
+| `whystack init <folder>` | Make a new bare stack. See [A stack of your own](#a-stack-of-your-own). |
+| `whystack ui` | Open whystack-ui. In a clone with no whystack-ui on PATH, it builds one with cargo first. |
 
-`whystack link` puts the command in `~/.local/bin/whystack`.
+`whystack link` puts the command in `~/.local/bin/whystack`. The installer puts it there too, with the skeleton that `whystack init` copies, in `~/.local/share/whystack`. The command needs git, jq, python3, and chezmoi.
+
+## A stack of your own
+
+`app/` works with any stack repo that keeps `roles/`, `tools/`, and `agents/` at its top. `whystack init <folder>` and the "A new stack" choice in whystack-ui make the same bare stack from `app/skeleton/`:
+
+| Path | What it holds |
+| --- | --- |
+| `roles/core/` | The skills and MCP servers that every mode gets. Its plugin can have any name. Every other role plugin depends on it. |
+| `tools/` | Empty. A tool holds the skills and MCP servers of one outside program. |
+| `agents/AGENTS.md`, `agents/claude/CLAUDE.md` | The rules that every agent reads. |
+| `agents/stack.toml` | Empty. `whystack link` sets only the keys that you add. |
+| `.claude-plugin/`, `.agents/plugins/` | Both marketplaces, named after the folder. |
+
+Then make roles and profiles in whystack-ui, on the Roles page. A role gets a skill and `config/<role>.toml` of the same name. A profile gets `config/<profile>.toml` and a skill that loads only when called. `whystack link` leaves out each agent file that the stack does not have, such as the status line.
+
+To install both commands and clone a stack in one step: `curl -fsSL https://toolkit.whykothari.com/whystack/install.sh | bash -s -- --stack <git URL> --dir ~/stack`.
 
 ## whystack-ui
 
@@ -105,15 +154,14 @@ whystack-ui is a local page that shows a stack and runs the `whystack` commands.
 
 | View | Where | What it shows |
 | --- | --- | --- |
-| Manage | `localhost:4747` | The stack, the links on this computer, the agent providers it finds, projects, skill usage, and buttons for `whystack status`, `log`, `link`, and `check`. MCP sign-in runs `claude mcp` and `codex mcp` login, logout, and list, so each agent keeps its own tokens. |
-| Dev | `localhost:4747`, with a dev code | Diffs between branches, lint marks, and each file |
+| Manage | `localhost:4747` | The stack, the links on this computer, the agent providers it finds, projects, skill usage, and buttons for `whystack status`, `log`, `link`, and `check`. The providers list shows the last saved read at once, then reads each CLI again. Each provider card has buttons to install, sign in, sign out, and update it. The page also lists the public ACP registry. The sidebar footer has a Usage button and an update button, as in T3 Code. The update button checks the agent CLIs and desktop apps of the providers, and a pill above it names an update that is out. Each update runs through the installer that put the program there. Usage opens a modal: tokens and API cost estimates per provider, day, and model from the Claude Code and Codex session logs, with prices from the public LiteLLM list, the plan limits that `claude` and `codex` report, and the skill and tool counts. MCP servers shows each server per agent. `claude mcp list`, the Codex app-server, and `opencode mcp list` start each server and say if it answers. Antigravity, Cursor, VS Code, and Copilot have no such check, so the page reads their settings only. Sign-in runs `claude mcp` and `codex mcp` login and logout, so each agent keeps its own tokens. On a provider page, the list also holds the servers of the stack and the servers that only one agent has. Claude and Codex get a switch per server, which runs `claude mcp add-json --scope user` or `codex mcp add`, and `mcp remove` to turn it off. The page keeps a copy of each server in its state folder, so an off server stays on the list. |
 | Hosted | The public page | The stack on main, install steps, recent changes, and feedback forms |
 
-On first run, whystack-ui asks for a folder. Give it a whystack clone, or a stack repo of your own with `roles/`, `tools/`, and `agents/` at its top. It saves the folder in `~/.config/whystack/repo`, and the `whystack` command reads the same file.
+On first run, whystack-ui asks which stack to use: the whystack stack, your own stack from a git URL or a folder, or a new bare stack. It also asks for the folders that hold your projects. It saves the stack folder in `~/.config/whystack/repo`, and the `whystack` command reads the same file. `--first-run` shows this page in a build from a clone, to test it with a scratch `HOME`.
+
+The Projects page lists the projects in each workspace folder. Its explorer shows, edits, makes, and deletes only agent setup files, such as `AGENTS.md`, `CLAUDE.md`, `.mcp.json`, and the files in `.claude/` and `.codex/`. It never lists a file that looks like a secret, and it asks before a delete.
 
 To run it from a clone: `cargo run --release --manifest-path app/ui/Cargo.toml`. To work on the page: `bacon --project app/ui`. It rebuilds after a Rust change, and the page reloads after a change in `app/ui/web/`.
-
-The dev code only hides the dev view. The binary holds a salted PBKDF2 hash of each code in `app/ui/src/devs.json`.
 
 A `v*` tag builds the release for macOS and Linux. Each push to main deploys the hosted page.
 
@@ -139,6 +187,7 @@ whystack/
     mods/                       Claude Code mods
   app/
     bin/whystack                the whystack command, bash 3.2
+    skeleton/                   the bare stack that whystack init makes
     ui/                         whystack-ui: Rust server in src/, page in web/
   .claude-plugin/               Claude marketplace: roles, tools, and mods
   .agents/plugins/              Codex marketplace: roles and tools
@@ -151,15 +200,14 @@ whystack/
 | Task | Do this |
 | --- | --- |
 | Add a skill | Put the folder in `stack/roles/<role>/skills/`, or in `stack/tools/<tool>/skills/` when it is about one outside program. Run `whystack check`. |
-| Add a sub-role | Add its skill, invoke-only, and `config/<name>.toml`. Add a row to the team table of the role skill. |
+| Add a sub-role | In whystack-ui, open the role and make a profile. Or add its skill, invoke-only, and `config/<name>.toml`. Add a row to the team table of the role skill. |
 | Add a task | Add `<task>.md` to the sub-role folder, and list it in the Task section of the sub-role. |
-| Add a role | Copy the shape of `stack/roles/marketing`. Add it to both marketplaces. |
+| Add a role | In whystack-ui, use New role on the Roles page. Or copy the shape of `stack/roles/marketing`, and add it to both marketplaces. |
 | Add a tool | Copy the shape of `stack/tools/pen-design`. Add it to both marketplaces, and to the `dependencies` of each role that uses it. |
 | Add an MCP server | Add it to the `mcp.json` of the tool, the role, or `stack/roles/core` when every role uses it. Use type `stdio` with a command from PATH, such as `npx`, or type `streamable-http`. Put no secrets in it. |
 | Change a harness setting | Edit `stack/agents/stack.toml`. Run `whystack link`. |
 | Let agents reach a domain | In the project, run `whystack allow <domain>`. Commit `.agents/stack.toml`. |
 | Test a new model | Run `/eval`. The candidates stay blind, and a judge from another model family scores them. |
-| Add a whystack-ui dev | Run `cargo run --manifest-path app/ui/Cargo.toml -- --new-dev <username>`. Give the code to the dev. Add the printed entry to `app/ui/src/devs.json`, then tag a release. |
 
 ## Licence
 

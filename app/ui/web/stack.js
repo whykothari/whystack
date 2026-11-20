@@ -1,15 +1,6 @@
-import { el, badge, loadBadge, pre, field, openInspector } from "./dom.js";
+import { el, icon, badge, loadBadge, pre, field, openInspector } from "./dom.js";
 import { headings, lineCount, skillLoad } from "./model.js";
-import { changeBadge } from "./dev.js";
-
-// The dev view passes what changed since the Before branch, and links to the file and diff pages.
-// Other views pass nothing, and the screens show no change marks.
-const NO_CHANGES = { folder: () => null, file: () => null, before: null, dev: false };
-let changes = NO_CHANGES;
-
-export function setChanges(diff) {
-  changes = diff ?? NO_CHANGES;
-}
+import { offLists } from "./edit.js";
 
 const KINDS = [
   ["role", "Role skill", "Loads by itself and routes to its sub-roles."],
@@ -22,14 +13,20 @@ function plural(n, word) {
   return `${n} ${word}${n === 1 ? "" : "s"}`;
 }
 
+// Skills that stack.toml turns off in every harness.
+let offSkills = [];
+
 function loadSummary(skills) {
-  const auto = skills.filter((s) => skillLoad(s) === "auto").length;
-  return `${plural(skills.length, "skill")}, ${auto} auto, ${skills.length - auto} on call`;
+  const on = skills.filter((s) => !offSkills.includes(s.name));
+  const auto = on.filter((s) => skillLoad(s) === "auto").length;
+  const off = skills.length - on.length;
+  return `${plural(skills.length, "skill")}, ${auto} auto, ${on.length - auto} on call${off ? `, ${off} off` : ""}`;
 }
 
 function card(props, title, ...rest) {
   const tag = props.href ? "a" : "button";
-  return el(tag, { className: "card", ...(tag === "button" ? { type: "button" } : {}), ...props }, el("h3", {}, title), ...rest);
+  // The chevron shows that the card opens something. A plain surface alone looks like a stat.
+  return el(tag, { className: "card", ...(tag === "button" ? { type: "button" } : {}), ...props }, el("h3", { className: "card-title" }, title, icon("chevron")), ...rest);
 }
 
 function meta(text) {
@@ -52,11 +49,10 @@ function showDoc(path, text) {
     outline.length
       ? el("ul", { className: "outline" }, ...outline.map((h) => el("li", { className: `h${h.indexOf(" ")}` }, h.replace(/^#+ /, ""))))
       : pre(text.split("\n").slice(0, 12).join("\n")),
-    changes.dev ? fileButtons(path) : null,
   );
 }
 
-export function showSkill(skill) {
+function showSkill(skill) {
   openInspector(
     skill.name,
     el("div", { className: "badges" }, badge(skill.kind), loadBadge(skillLoad(skill))),
@@ -66,19 +62,11 @@ export function showSkill(skill) {
     skill.claude !== skill.codex ? el("p", { className: "warn" }, "Claude and Codex load it differently. whystack check flags this.") : null,
     field("Path", skill.folder),
     field("SKILL.md", plural(skill.lines, "line")),
-    changes.dev ? fileButtons(`${skill.folder}SKILL.md`) : null,
     skill.config ? el("h4", {}, `Config: ${skill.config.name}.toml`) : null,
     skill.config ? pre(skill.config.text || "(empty)") : null,
     el("h4", {}, `Files (${skill.files.length})`),
     el("ul", { className: "files" }, ...skill.files.map((file) => el("li", {}, file))),
   );
-}
-
-function fileButtons(path) {
-  const status = changes.file(path);
-  return el("div", { className: "button-row gap" },
-    el("a", { className: "button", href: `#/file/${path}` }, "Open file"),
-    status ? el("a", { className: "button", href: `#/diff/${path}` }, "Show diff") : null);
 }
 
 function showConfigs(role) {
@@ -108,32 +96,32 @@ function overview(model) {
       const subRoles = role.skills.filter((s) => s.kind === "sub-role").length;
       return card(
         { href: `#/stack/role/${encodeURIComponent(role.name)}` },
-        el("span", { className: "title-row" }, role.name, changeBadge(changes.folder(`roles/${role.name}/`))),
+        role.name,
         el("p", { className: "clamp" }, role.description || "No description."),
         meta(loadSummary(role.skills)),
         subRoles ? meta(plural(subRoles, "sub-role")) : meta("Shared by every role"),
       );
-    }), ...removedRoles(model).map((role) => el("div", { className: "card removed" }, el("h3", {}, el("span", { className: "title-row" }, role.name, changeBadge("D")))))),
+    })),
     el("h2", {}, "Tools"),
     el("p", { className: "muted small-text" }, "Skills and MCP servers for one outside program each. A role uses a tool when it lists it as a dependency."),
     tools.length
       ? el("div", { className: "grid" }, ...tools.map((tool) => card(
         { href: `#/stack/tool/${encodeURIComponent(tool.name)}` },
-        el("span", { className: "title-row" }, tool.name, changeBadge(changes.folder(`tools/${tool.name}/`))),
+        tool.name,
         el("p", { className: "clamp" }, tool.description || "No description."),
         meta(loadSummary(tool.skills)),
         meta(tool.usedBy.length ? `Used by ${tool.usedBy.join(", ")}` : "No role uses it"),
       )))
-      : el("p", { className: "muted" }, "This branch has no tools."),
+      : el("p", { className: "muted" }, "The stack has no tools."),
     el("h2", {}, "Agent config"),
     el("div", { className: "grid" },
-      stack ? card({ href: "#/stack/agents" }, el("span", { className: "title-row" }, "Agent stack", changeBadge(changes.file(stack.path))), el("p", { className: "clamp" }, "One config for Claude and Codex. whystack link unpacks it."), meta(`${stack.generic.length} shared sections, ${stack.harness.length} harness sections`)) : null,
-      claude ? card({ href: "#/stack/claude" }, el("span", { className: "title-row" }, "Claude settings", changeBadge(changes.file(claude.path))), meta(claude.error ? "Not valid JSON" : plural(Object.keys(claude.value).length, "key"))) : null,
-      codex ? card({ href: "#/stack/codex" }, el("span", { className: "title-row" }, "Codex config", changeBadge(changes.file(codex.path))), meta(`${codex.sections.length} keys and tables`)) : null,
-      ...docs.map((doc) => card({ onclick: () => showDoc(doc.path, doc.text) }, el("span", { className: "title-row" }, doc.path.replace(/^agents\//, ""), changeBadge(changes.file(doc.path))), meta(plural(lineCount(doc.text), "line"))))),
+      stack ? card({ href: "#/stack/agents" }, "Agent stack", el("p", { className: "clamp" }, "One config for Claude and Codex. whystack link unpacks it."), meta(`${stack.generic.length} shared sections, ${stack.harness.length} harness sections`)) : null,
+      claude ? card({ href: "#/stack/claude" }, "Claude settings", meta(claude.error ? "Not valid JSON" : plural(Object.keys(claude.value).length, "key"))) : null,
+      codex ? card({ href: "#/stack/codex" }, "Codex config", meta(`${codex.sections.length} keys and tables`)) : null,
+      ...docs.map((doc) => card({ onclick: () => showDoc(doc.path, doc.text) }, doc.path.replace(/^agents\//, ""), meta(plural(lineCount(doc.text), "line"))))),
     el("h2", {}, "Styles"),
     el("div", { className: "grid" }, ...styles.map((style) =>
-      card({ onclick: () => showDoc(style.path, style.text) }, el("span", { className: "title-row" }, style.name, changeBadge(changes.file(style.path))), el("p", { className: "clamp" }, style.description)))),
+      card({ onclick: () => showDoc(style.path, style.text) }, style.name, el("p", { className: "clamp" }, style.description)))),
   ];
 }
 
@@ -149,11 +137,17 @@ function skillSections(owner) {
   return KINDS.flatMap(([kind, title, line]) => {
     const skills = owner.skills.filter((s) => s.kind === kind);
     if (!skills.length) return [];
+    // The load of most chips goes in the line once, and a chip shows its load only when it differs. A group of one or two keeps its badges.
+    // A skill that the stack turns off shows as off.
+    const loadOf = (s) => (offSkills.includes(s.name) ? "off" : skillLoad(s));
+    const loads = skills.map(loadOf);
+    const usual = skills.length > 2 ? [...new Set(loads)].sort((a, b) => loads.filter((l) => l === b).length - loads.filter((l) => l === a).length)[0] : null;
+    const usualText = { auto: "Each loads by itself unless marked.", call: "Each is on call unless marked." }[usual];
     return [
       el("h2", {}, title),
-      el("p", { className: "muted small-text" }, line),
+      el("p", { className: "muted small-text" }, usualText ? `${line} ${usualText}` : line),
       el("div", { className: "chips" }, ...skills.map((skill) =>
-        el("button", { type: "button", className: "chip", onclick: () => showSkill(skill) }, skill.name, loadBadge(skillLoad(skill)), changeBadge(changes.folder(skill.folder))))),
+        el("button", { type: "button", className: "chip", onclick: () => showSkill(skill) }, skill.name, loadOf(skill) === usual ? null : loadBadge(loadOf(skill))))),
     ];
   });
 }
@@ -187,22 +181,6 @@ function rolePage(role) {
     meta(loadSummary(role.skills)),
     ...skillSections(role),
     ...(role.tools.length ? [el("h2", {}, "Tools"), el("p", { className: "muted small-text" }, "Installed with this role. Click one for its skills."), toolLinks(role.tools)] : []),
-    ...removedSection(role),
-  ];
-}
-
-function removedRoles(model) {
-  if (!changes.before) return [];
-  return changes.before.roles.filter((r) => !model.roles.some((n) => n.name === r.name));
-}
-
-function removedSection(role) {
-  const before = changes.before?.roles.find((r) => r.name === role.name);
-  const names = before ? before.skills.filter((s) => !role.skills.some((n) => n.name === s.name)).map((s) => s.name) : [];
-  if (!names.length) return [];
-  return [
-    el("h2", {}, "Removed"),
-    el("div", { className: "chips" }, ...names.map((name) => el("span", { className: "chip static removed" }, name, changeBadge("D")))),
   ];
 }
 
@@ -264,6 +242,7 @@ function codexPage(codex) {
 
 // Each screen gives its breadcrumb trail. Esc goes to the second-last entry.
 export function stackRoute(parts, model) {
+  offSkills = offLists(model).skills;
   const base = [{ label: "Welcome", href: "#/" }, { label: "Stack", href: "#/stack" }];
   const [, page, name] = parts;
   if (!page) return { crumbs: base, nodes: overview(model) };
@@ -278,5 +257,5 @@ export function stackRoute(parts, model) {
   if (page === "agents" && model.stack) return { crumbs: [...base, { label: "Agent stack", href: "#/stack/agents" }], nodes: agentStackPage(model.stack) };
   if (page === "claude" && model.claude) return { crumbs: [...base, { label: "Claude settings", href: "#/stack/claude" }], nodes: claudePage(model.claude) };
   if (page === "codex" && model.codex) return { crumbs: [...base, { label: "Codex config", href: "#/stack/codex" }], nodes: codexPage(model.codex) };
-  return { crumbs: base, nodes: [el("h1", {}, "Not in this branch"), el("p", { className: "muted" }, "This branch has no such item."), el("a", { href: "#/stack" }, "Back to Stack")] };
+  return { crumbs: base, nodes: [el("h1", {}, "Not in the stack"), el("p", { className: "muted" }, "The stack has no such item."), el("a", { href: "#/stack" }, "Back to Stack")] };
 }

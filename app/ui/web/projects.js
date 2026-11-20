@@ -1,0 +1,447 @@
+// Workspaces: folders that hold projects. A project page has an explorer, as in VS Code, with only the agent setup files.
+
+import { el, icon, badge, getJson, postJson, toast } from "./dom.js";
+import { projectTools } from "./toolswitch.js";
+import { message, say, saveKey, draftArea, dropDraft, saveWhenChanged, savedAs, toDisk } from "./edit.js";
+
+let workspaces = null;
+// The place of a removed workspace in the list. The next draw puts the focus on the Remove button there.
+let removedAt = null;
+
+function readWorkspaces() {
+  return (workspaces ??= getJson("api/workspaces"));
+}
+
+export function forgetWorkspaces() {
+  workspaces = null;
+}
+
+export function projectHref(dir) {
+  return `#/projects/at/${encodeURIComponent(dir)}`;
+}
+
+function projectCard(project) {
+  return el("a", { className: "card", href: projectHref(project.dir) },
+    el("h3", {}, project.name),
+    el("p", { className: "muted small-text" }, project.dir),
+    el("div", { className: "badges" },
+      ...(project.setup.length ? project.setup.map((m) => badge(m)) : [badge("no agent setup")]),
+      project.git ? null : badge("not a git repo", "warning")));
+}
+
+function addForm(rerender, placeholder = "~/workspace") {
+  const input = el("input", { type: "text", placeholder, spellcheck: false, autocomplete: "off", required: true });
+  const status = el("p", { className: "small-text", role: "status" });
+  const form = el("form", { className: "form inline-form" },
+    el("label", {}, el("span", { className: "muted" }, "A folder that holds projects"), input),
+    el("button", { type: "submit" }, "Add workspace"),
+    status);
+  form.onsubmit = async (event) => {
+    event.preventDefault();
+    try {
+      workspaces = Promise.resolve(await postJson("api/workspaces/add", { path: input.value }));
+      rerender();
+    } catch (error) {
+      status.className = "small-text warn";
+      status.textContent = error.message;
+    }
+  };
+  return form;
+}
+
+function removeButton(path, rerender, report) {
+  const button = el("button", { type: "button", className: "small", ariaLabel: `Remove the workspace ${path}` }, "Remove");
+  button.onclick = async () => {
+    const at = [...document.querySelectorAll(".workspace-head button")].indexOf(button);
+    try {
+      workspaces = Promise.resolve(await postJson("api/workspaces/remove", { path }));
+    } catch (error) {
+      report(`The page could not remove ${path}: ${error.message}`);
+      return;
+    }
+    // The focus moves only if it is still on this button, so a user who moved on keeps their place.
+    if (document.activeElement === button) removedAt = at;
+    rerender();
+  };
+  return button;
+}
+
+// The Workspaces part of the Projects page.
+export function workspacesSection(rerender) {
+  const holder = el("div", {}, el("p", { className: "muted" }, "Reading the workspaces."));
+  // The status line stays in the page, so a screen reader hears a read error when it comes (WCAG 4.1.3).
+  const status = el("p", { role: "status" });
+  const report = (text) => { status.className = "warn"; status.textContent = text; };
+  readWorkspaces()
+    .then((data) => {
+      const list = data.workspaces;
+      holder.replaceChildren(...[
+        list.length ? null : el("p", {}, "Add the folders that hold your projects, such as ~/workspace. The page then lists each project in them."),
+        ...list.flatMap((w) => [
+          el("div", { className: "workspace-head" },
+            el("h3", {}, w.path), badge(`${w.projects.length} ${w.projects.length === 1 ? "project" : "projects"}`), w.exists ? null : badge("missing", "warning"), removeButton(w.path, rerender, report)),
+          w.projects.length ? el("div", { className: "grid" }, ...w.projects.map(projectCard)) : el("p", { className: "muted" }, "No git repos in this folder."),
+        ]),
+        addForm(rerender)].filter(Boolean));
+      if (removedAt !== null) {
+        const removes = holder.querySelectorAll(".workspace-head button");
+        (removes[Math.min(removedAt, removes.length - 1)] ?? holder.querySelector("input"))?.focus();
+        removedAt = null;
+      }
+    })
+    .catch((error) => { holder.replaceChildren(); report(error.message); });
+  return [el("h2", {}, "Workspaces"), status, holder];
+}
+
+// --- Explorer ---------------------------------------------------------------
+
+// A tree of folders from the list of paths: { dirs: Map, files: [] }.
+function buildTree(paths) {
+  const root = { dirs: new Map(), files: [] };
+  for (const path of paths) {
+    const parts = path.split("/");
+    let node = root;
+    for (const part of parts.slice(0, -1)) {
+      if (!node.dirs.has(part)) node.dirs.set(part, { dirs: new Map(), files: [] });
+      node = node.dirs.get(part);
+    }
+    node.files.push({ name: parts.at(-1), path });
+  }
+  return root;
+}
+
+// An icon with one more class. The chevron turns when its folder opens, so a closed folder looks closed.
+function tag(svg, name) {
+  svg.classList.add(name);
+  return svg;
+}
+
+// opened holds the folder paths that were open before a reload, so a reload keeps them as they were.
+function treeNodes(node, depth, open, opened = null, base = "") {
+  const pad = `padding-left:${8 + depth * 14}px`;
+  // A file row starts after the folder chevron, so a file lines up with the folder names at its depth.
+  const filePad = `padding-left:${8 + depth * 14 + 18}px`;
+  return [
+    ...[...node.dirs].sort(([a], [b]) => a.localeCompare(b)).map(([name, child]) => {
+      const path = base + name;
+      const details = el("details", { open: opened ? opened.has(path) : depth < 1 },
+        el("summary", { className: "tree-item", style: pad }, tag(icon("chevron"), "tree-chevron"), icon("folder"), name),
+        ...treeNodes(child, depth + 1, open, opened, `${path}/`));
+      details.dataset.path = path;
+      return details;
+    }),
+    ...node.files.sort((a, b) => a.name.localeCompare(b.name)).map((file) => {
+      // Many folders hold an AGENTS.md, so the name is the full path. It still holds the visible file name (WCAG 2.5.3).
+      const button = el("button", { type: "button", className: "tree-item", style: filePad, title: file.path, ariaLabel: file.path }, icon("file"), file.name);
+      button.dataset.path = file.path;
+      // A key press opens the file and moves the focus into it, as Enter on a link does. A mouse click keeps
+      // the focus in the list, so the next click is near. event.detail is 0 for a key press.
+      button.onclick = (event) => open(file.path, event.detail === 0);
+      return button;
+    }),
+  ];
+}
+
+// whystack use writes these files, so it can overwrite an edit.
+const USE_FILES = [".claude/settings.local.json", ".codex/config.toml"];
+
+// The new files that the page offers, with their first text.
+const TEMPLATES = [
+  { path: "AGENTS.md", label: "AGENTS.md: rules for every agent", text: "# Agent rules\n\nWrite the rules for agents in this project here.\n" },
+  { path: "CLAUDE.md", label: "CLAUDE.md: Claude reads AGENTS.md", text: "@AGENTS.md\n" },
+  { path: ".mcp.json", label: ".mcp.json: MCP servers for the project", text: "{\n  \"mcpServers\": {}\n}\n" },
+  { path: ".claude/settings.json", label: ".claude/settings.json: Claude settings to commit", text: "{}\n" },
+  { path: "", label: "Another file", text: "" },
+];
+
+// A delete asks first. The note says if git can bring the file back.
+function deleteControls(dir, file, done) {
+  const status = message();
+  const what = file.link ? `the link ${file.path}. The file that it points to stays` : file.path;
+  const confirm = el("div", { className: "confirm", hidden: true },
+    el("p", {}, `Delete ${what}? ${file.tracked ? "git keeps the last committed copy." : "git does not track it, so it cannot come back."}`));
+  const yes = el("button", { type: "button", className: "danger" }, "Delete");
+  const no = el("button", { type: "button" }, "Keep it");
+  const ask = el("button", { type: "button" }, "Delete");
+  confirm.append(el("div", { className: "button-row" }, yes, no));
+  ask.onclick = () => {
+    confirm.hidden = false;
+    no.focus();
+  };
+  no.onclick = () => {
+    confirm.hidden = true;
+    ask.focus();
+  };
+  yes.onclick = async () => {
+    yes.disabled = true;
+    try {
+      await postJson("api/project/delete", { dir, path: file.path });
+      dropDraft(`project:${dir}:${file.path}`);
+      toast(`Deleted ${file.path}.`);
+      done();
+    } catch (error) {
+      say(status, error.message, "warn");
+      yes.disabled = false;
+    }
+  };
+  return [ask, confirm, status];
+}
+
+// The text of a file in an editor, with Save and Delete.
+function fileEditor(dir, file, reload) {
+  const key = `project:${dir}:${file.path}`;
+  const status = message();
+  const area = draftArea(key, file.text, `Text of ${file.path}`, 20, status);
+  area.classList.add("explorer-edit");
+  const save = el("button", { type: "button" }, "Save");
+  saveWhenChanged(area, save);
+  save.onclick = async () => {
+    if (save.ariaDisabled === "true") return;
+    // aria-disabled, not disabled, so the button keeps the keyboard focus during the save.
+    save.ariaDisabled = "true";
+    say(status, "Saving.");
+    try {
+      const sent = toDisk(area);
+      await postJson("api/project/write", { dir, path: file.path, text: sent });
+      savedAs(area, sent);
+      // Text typed during the save keeps its "Not saved." note.
+      if (area.value === area.saved) say(status, "Saved.");
+      toast(`Saved ${file.path}.`);
+    } catch (error) {
+      say(status, error.message, "warn");
+    }
+    save.ariaDisabled = null;
+  };
+  saveKey(area, save);
+  const [ask, confirm, deleteStatus] = deleteControls(dir, file, () => reload(null));
+  return [
+    el("div", { className: "explorer-path" }, el("span", {}, file.path), el("span", { className: "button-row" }, save, ask)),
+    USE_FILES.includes(file.path) ? el("p", { className: "warn small-text explorer-note" }, "whystack use writes this file. Change the role config instead, or the next whystack use overwrites the edit.") : null,
+    confirm, deleteStatus, area, status,
+  ].filter(Boolean);
+}
+
+// A form that makes a new setup file from a template.
+function newFileForm(dir, reload, cancel) {
+  const select = el("select", { ariaLabel: "Kind of file" }, ...TEMPLATES.map((t, i) => el("option", { value: String(i) }, t.label)));
+  const path = el("input", { type: "text", value: TEMPLATES[0].path, required: true, spellcheck: false, autocomplete: "off", placeholder: ".claude/commands/review.md" });
+  const status = message();
+  select.onchange = () => {
+    path.value = TEMPLATES[Number(select.value)].path;
+  };
+  const back = el("button", { type: "button" }, "Cancel");
+  back.onclick = cancel;
+  const form = el("form", { className: "form explorer-new" },
+    el("h3", {}, "New file"),
+    el("label", {}, el("span", { className: "muted" }, "Kind"), select),
+    el("label", {}, el("span", { className: "muted" }, "Path in the project"), path),
+    el("div", { className: "button-row" }, el("button", { type: "submit", className: "primary" }, "Make the file"), back),
+    status,
+    el("p", { className: "meta" }, "The page makes only agent setup files: a top file such as AGENTS.md, or a text file in .claude, .codex, .agents, or another setup folder."));
+  form.onsubmit = async (event) => {
+    event.preventDefault();
+    const wanted = path.value.trim();
+    // The template text fits only its own kind of file. Another kind starts empty, and JSON starts as an
+    // empty object, because an empty file is not valid JSON.
+    const template = TEMPLATES[Number(select.value)];
+    const kind = (p) => p.split("/").at(-1).split(".").slice(1).at(-1) ?? "";
+    const text = template.text && kind(template.path) === kind(wanted) ? template.text : kind(wanted) === "json" ? "{}\n" : "";
+    try {
+      await postJson("api/project/write", { dir, path: wanted, text, new: true });
+      toast(`Made ${wanted}.`);
+      reload(wanted);
+    } catch (error) {
+      say(status, error.message, "warn");
+    }
+  };
+  return form;
+}
+
+// An explorer of the agent setup files of one project: a tree on the left, the file on the right.
+// It reads, edits, makes, and deletes only agent setup files.
+export function explorer(dir) {
+  const tree = el("nav", { className: "explorer-tree", ariaLabel: "Agent setup files" });
+  const viewer = el("section", { className: "explorer-view", ariaLabel: "File", tabIndex: 0 }, el("p", { className: "muted" }, "Pick a file."));
+  // A read slower than half a second shows "Reading." and says it on this line, which stays (WCAG 4.1.3).
+  // A fast read shows and says nothing, so the eye and the ear get the same news.
+  const reading = el("p", { className: "visually-hidden", role: "status" });
+  let current = null;
+  // Each open or New file gets a number. A late reply for an older one is dropped.
+  let ticket = 0;
+  // The list is one Tab stop, as a file tree is in an editor: Tab from the list goes to the file, and
+  // Shift+Tab from the file comes back to the row that was last used. The arrow keys move in the list.
+  const rows = () => [...tree.querySelectorAll(".tree-item")].filter((row) => {
+    const from = row.tagName === "SUMMARY" ? row.parentElement.parentElement : row.parentElement;
+    for (let up = from?.closest("details"); up && tree.contains(up); up = up.parentElement.closest("details")) if (!up.open) return false;
+    return true;
+  });
+  const rove = (target) => {
+    for (const row of tree.querySelectorAll(".tree-item")) row.tabIndex = row === target ? 0 : -1;
+  };
+  tree.addEventListener("focusin", (event) => {
+    if (event.target.classList.contains("tree-item")) rove(event.target);
+  });
+  tree.addEventListener("keydown", (event) => {
+    const row = event.target.closest(".tree-item");
+    if (!row || event.altKey || event.ctrlKey || event.metaKey) return;
+    const list = rows();
+    const at = list.indexOf(row);
+    const folder = row.tagName === "SUMMARY" ? row.parentElement : null;
+    const parent = (folder ? folder.parentElement : row.parentElement).closest("details");
+    let next = null;
+    if (event.key === "ArrowDown") next = list[at + 1];
+    else if (event.key === "ArrowUp") next = list[at - 1];
+    else if (event.key === "Home") next = list[0];
+    else if (event.key === "End") next = list.at(-1);
+    else if (event.key === "ArrowRight" && folder) {
+      if (folder.open) next = list[at + 1];
+      else folder.open = true;
+    } else if (event.key === "ArrowLeft") {
+      if (folder?.open) folder.open = false;
+      else if (parent && tree.contains(parent)) next = parent.querySelector(":scope > summary");
+    } else return;
+    event.preventDefault();
+    next?.focus();
+  });
+  const mark = (path) => {
+    for (const item of tree.querySelectorAll("button.tree-item")) {
+      item.classList.toggle("active", item.dataset.path === path);
+      item.ariaCurrent = item.dataset.path === path ? "true" : null;
+      // The folders above the open file open too, so its marked row is in view.
+      if (item.dataset.path === path) for (let up = item.closest("details"); up; up = up.parentElement.closest("details")) up.open = true;
+    }
+    rove(tree.querySelector("button.tree-item.active") ?? tree.querySelector(".tree-new"));
+  };
+  // focus is true after a new file is made, or for a file opened with a key: the file then takes the focus.
+  // It moves only from the list or from nowhere, so a user who moved on during the read keeps their place.
+  const open = async (path, focus = false) => {
+    current = path;
+    const mine = ++ticket;
+    mark(path);
+    viewer.replaceChildren(el("div", { className: "explorer-path" }, path));
+    viewer.ariaBusy = "true";
+    // The status line is not cleared here, so a tree count said just before stays to be read.
+    let said = false;
+    const slow = setTimeout(() => {
+      if (mine !== ticket) return;
+      said = true;
+      viewer.append(el("p", { className: "muted explorer-note" }, "Reading."));
+      reading.textContent = `Reading ${path}.`;
+    }, 500);
+    const take = () => focus && (document.activeElement === document.body || tree.contains(document.activeElement));
+    try {
+      const file = await getJson(`api/project/file?dir=${encodeURIComponent(dir)}&path=${encodeURIComponent(path)}`);
+      if (mine !== ticket) return;
+      clearTimeout(slow);
+      if (said) reading.textContent = `Opened ${path}.`;
+      viewer.ariaBusy = "false";
+      if (file.text !== undefined && file.editable) {
+        viewer.replaceChildren(...fileEditor(dir, file, load));
+        if (take()) viewer.querySelector("textarea")?.focus();
+        return;
+      }
+      const [ask, confirm, status] = deleteControls(dir, file, () => load(null));
+      const body = file.text !== undefined
+        ? el("pre", { className: "explorer-text" }, file.text || "(empty)")
+        : el("p", { className: "muted explorer-note" }, file.link ? `A link to ${file.link}. The page does not change a file through a link.` : file.note);
+      viewer.replaceChildren(el("div", { className: "explorer-path" }, el("span", {}, path), ask), confirm, status, body);
+      if (take()) viewer.focus();
+    } catch (error) {
+      if (mine !== ticket) return;
+      clearTimeout(slow);
+      viewer.ariaBusy = "false";
+      reading.textContent = `Cannot read ${path}: ${error.message}`;
+      viewer.replaceChildren(el("p", { className: "warn explorer-note" }, error.message));
+    }
+  };
+  // focus is true only after a click on New file. A project with no files opens the form without moving the focus.
+  const showNew = (focus = true) => {
+    ticket++;
+    mark(null);
+    viewer.ariaBusy = "false";
+    // A click on New file ends a read, so its "Reading" status goes. An empty tree keeps its count status.
+    if (focus) reading.textContent = "";
+    // Cancel removes the form and its focus, so the focus goes back to New file (WCAG 2.4.3).
+    const cancel = () => {
+      if (current) open(current);
+      else viewer.replaceChildren(el("p", { className: "muted explorer-note" }, "Choose New file to add a setup file."));
+      tree.querySelector(".tree-new")?.focus();
+    };
+    viewer.replaceChildren(newFileForm(dir, load, cancel));
+    if (focus) viewer.querySelector("select").focus();
+  };
+  const newButton = () => {
+    const button = el("button", { type: "button", className: "tree-item tree-new" }, icon("plus"), "New file");
+    button.onclick = () => showNew();
+    return button;
+  };
+  // Reads the tree again, then opens a file: the given one, else AGENTS.md or CLAUDE.md, else the first.
+  function load(openPath) {
+    let said = false;
+    // The visible line and the status come together, only for a slow read, as for a file.
+    const slow = setTimeout(() => {
+      said = true;
+      // A tree that shows stays usable during the reload, and a line under New file says that a read runs.
+      if (!tree.querySelector("button")) tree.replaceChildren(el("p", { className: "muted small-text" }, "Reading the agent setup."));
+      else tree.querySelector(".tree-new")?.after(el("p", { className: "meta tree-reading" }, "Reading the agent setup."));
+      reading.textContent = "Reading the agent setup.";
+    }, 500);
+    getJson(`api/project/tree?dir=${encodeURIComponent(dir)}`)
+      .then((data) => {
+        clearTimeout(slow);
+        // An empty project shows a note and a form, not a file, so its result is said at any speed (WCAG 4.1.3).
+        if (said || !data.files.length) reading.textContent = data.files.length ? `${data.files.length} agent setup ${data.files.length === 1 ? "file" : "files"}.` : "This project has no agent setup files.";
+        if (!data.files.length) {
+          current = null;
+          tree.replaceChildren(newButton(), el("p", { className: "muted small-text explorer-note" }, "This project has no agent setup files."));
+          showNew(false);
+          if (document.activeElement === document.body) tree.querySelector(".tree-new")?.focus();
+          return;
+        }
+        const opened = tree.querySelector("details") ? new Set([...tree.querySelectorAll("details[open]")].map((d) => d.dataset.path)) : null;
+        tree.replaceChildren(newButton(), ...treeNodes(buildTree(data.files), 0, open, opened), ...(data.full ? [el("p", { className: "meta" }, "The list stops at 400 files.")] : []));
+        // After a delete, a file in an open folder comes first, so a closed folder stays closed.
+        const shown = (p) => !opened || p.split("/").slice(0, -1).every((_, i, parts) => opened.has(parts.slice(0, i + 1).join("/")));
+        const pick = (list) => list.find((p) => /(^|\/)(AGENTS|CLAUDE)\.md$/.test(p)) ?? list[0];
+        const first = (openPath && data.files.includes(openPath) ? openPath : null)
+          ?? pick(data.files.filter(shown)) ?? pick(data.files);
+        open(first, first === openPath);
+        // A delete removes the focused control with the old tree, so the focus goes to the open file's row (WCAG 2.4.3).
+        // After a new file, openPath is set and the editor takes the focus instead.
+        if (!openPath && document.activeElement === document.body) (tree.querySelector("button.tree-item.active") ?? tree.querySelector(".tree-new"))?.focus();
+      })
+      .catch((error) => {
+        clearTimeout(slow);
+        reading.textContent = `Cannot read the agent setup: ${error.message}`;
+        tree.replaceChildren(el("p", { className: "warn small-text" }, error.message));
+      });
+  }
+  load(null);
+  return el("div", { className: "explorer" }, tree, viewer, reading);
+}
+
+export function projectAtPage(dir) {
+  const name = dir.split("/").filter(Boolean).at(-1) ?? dir;
+  return [
+    el("h1", {}, name),
+    el("p", { className: "muted" }, dir),
+    ...projectTools(dir),
+    el("h2", {}, "Agent setup"),
+    el("p", { className: "muted small-text" }, "Only the files that set up agents: AGENTS.md, CLAUDE.md, .mcp.json, and the .claude, .codex, .agents, .cursor, and .gemini folders. Edit, make, or delete them here. The page never shows a file that looks like a secret. In the list, the arrow keys move between files and open or close folders."),
+    explorer(dir),
+  ];
+}
+
+// First run: save each workspace folder. A folder that does not exist yet stops nothing.
+export async function saveWorkspaces(text) {
+  const failed = [];
+  for (const path of text.split("\n").map((l) => l.trim()).filter(Boolean)) {
+    try {
+      await postJson("api/workspaces/add", { path });
+    } catch (error) {
+      failed.push(error.message);
+    }
+  }
+  forgetWorkspaces();
+  return failed;
+}

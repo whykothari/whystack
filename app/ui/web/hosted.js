@@ -1,13 +1,16 @@
 // The hosted view: install, what changed on main, and feedback. The hosted site has no server, so its data is in files.
 
 import { el, icon, badge, getJson } from "./dom.js";
-import { local } from "./mode.js";
 
 const REPO = "https://github.com/whykothari/whystack";
 
 function copyBlock(command) {
   const copy = el("button", { type: "button", className: "icon-button", title: "Copy", ariaLabel: `Copy ${command}` }, icon("file"));
-  copy.onclick = () => navigator.clipboard.writeText(command).then(() => copy.replaceChildren(icon("check")));
+  copy.onclick = () => navigator.clipboard.writeText(command).then(() => {
+    copy.replaceChildren(icon("check"));
+    copy.ariaLabel = "Copied";
+    copy.title = "Copied";
+  });
   return el("div", { className: "command" }, el("code", {}, command), copy);
 }
 
@@ -18,10 +21,10 @@ const INSTALLERS = [
 ];
 
 const STEPS = [
-  ["Install the app", "Pick one. Each one adds the whystack-ui command. It works on macOS and Linux, on Arm and Intel chips."],
-  ["Open the local app", "Run whystack-ui. It opens a page on this computer, at localhost:4747."],
-  ["Pick a folder", "The app asks where to keep the whystack repo, and clones it there. ~/.whystack is a good place."],
-  ["Link a role", "Run ~/.whystack/bin/whystack link --roles \"engineering\" in Terminal. It also adds the whystack command."],
+  ["Install the app", "Pick one. curl adds the whystack-ui and whystack commands. It works on macOS and Linux, on Arm and Intel chips. To use a stack of your own, add -s -- --stack <git URL> after bash."],
+  ["Open the local app", "Run whystack ui. It opens a page on this computer, at localhost:4747."],
+  ["Pick a stack", "The app asks which stack to use: the whystack stack, your own stack from git or a folder, or a new bare stack."],
+  ["Link a role", "Run whystack link --roles \"core engineering\" in Terminal. It links the skills and agent files of these roles."],
 ];
 
 export function installArea() {
@@ -33,14 +36,14 @@ export function installArea() {
         el("h3", {}, title),
         el("p", { className: "muted" }, line),
         i === 0 ? el("div", { className: "installers" }, ...INSTALLERS.map(([name, command]) => el("div", {}, el("h4", {}, name), copyBlock(command)))) : null,
-        i === 1 ? copyBlock("whystack-ui") : null,
-        i === 3 ? copyBlock("~/.whystack/bin/whystack link --roles \"engineering\"") : null))),
+        i === 1 ? copyBlock("whystack ui") : null,
+        i === 3 ? copyBlock("whystack link --roles \"core engineering\"") : null))),
   ];
 }
 
 export function changesArea() {
   const holder = el("div", {}, el("h1", {}, "What changed"), el("p", { className: "muted" }, "Reading the history of main."));
-  getJson(local ? "api/changes?ref=main" : "changes.json")
+  getJson("changes.json")
     .then(({ commits }) => holder.replaceChildren(
       el("h1", {}, "What changed"),
       el("p", { className: "muted" }, "The latest changes to roles, skills, and agent config on main."),

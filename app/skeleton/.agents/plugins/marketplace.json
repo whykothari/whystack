@@ -1,0 +1,20 @@
+{
+  "name": "__NAME__",
+  "interface": {
+    "displayName": "__NAME__"
+  },
+  "plugins": [
+    {
+      "name": "core",
+      "source": {
+        "source": "local",
+        "path": "./roles/core"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity"
+    }
+  ]
+}

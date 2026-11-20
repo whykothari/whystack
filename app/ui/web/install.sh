@@ -1,13 +1,31 @@
 #!/bin/bash
-# Installs whystack-ui on macOS or Linux: curl -fsSL https://toolkit.whykothari.com/whystack/install.sh | bash
-# It adds the command only. whystack-ui asks for a folder on first run and clones the whystack repo there.
+# Installs whystack-ui and the whystack command on macOS or Linux:
+#   curl -fsSL https://toolkit.whykothari.com/whystack/install.sh | bash
+# With a stack of your own, it also clones it and saves its folder for both commands:
+#   curl -fsSL https://toolkit.whykothari.com/whystack/install.sh | bash -s -- --stack https://github.com/you/stack.git [--dir ~/stack]
+# With no --stack, whystack-ui asks on first run: the whystack stack, your own stack, or a new one.
 # Written for the bash 3.2 that macOS ships.
 set -euo pipefail
 
 RELEASES="https://github.com/whykothari/whystack/releases/latest/download"
 BIN="$HOME/.local/bin"
+SHARE="$HOME/.local/share/whystack"
+CONFIG="$HOME/.config/whystack/repo"
 
 say() { printf 'whystack: %s\n' "$*"; }
+
+stack="" dir="$HOME/stack"
+while [ $# -gt 0 ]; do
+	case "$1" in
+		--stack) stack="${2:-}"; shift 2 ;;
+		--dir) dir="${2:-}"; shift 2 ;;
+		*) say "unknown option $1"; exit 2 ;;
+	esac
+done
+case "$stack" in
+	"" | https://* | ssh://* | git@*) ;;
+	*) say "--stack needs a git URL that starts with https://, ssh://, or git@"; exit 2 ;;
+esac
 
 case "$(uname -s)" in
 	Darwin) os=apple-darwin git_help="xcode-select --install" ;;
@@ -23,19 +41,53 @@ case "$(uname -m)" in
 esac
 if command -v shasum >/dev/null; then sum="shasum -a 256"; else sum=sha256sum; fi
 
-work="$(mktemp -d)"
+work="$(mktemp -d "${TMPDIR:-/tmp}/whystack.XXXXXX")"
 trap 'rm -rf "$work"' EXIT
-file="whystack-ui-$target.tar.gz"
-curl -fsSL -o "$work/$file" "$RELEASES/$file"
 curl -fsSL -o "$work/checksums.txt" "$RELEASES/checksums.txt"
-# The checksum file comes from the same release, so this finds a broken download, not a changed release.
-(cd "$work" && grep " $file\$" checksums.txt | $sum -c - >/dev/null) || { say "the download does not match its checksum"; exit 1; }
-tar -xzf "$work/$file" -C "$work"
+fetch() { # fetch <file>: download one release file and check it
+	curl -fsSL -o "$work/$1" "$RELEASES/$1"
+	# The checksum file comes from the same release, so this finds a broken download, not a changed release.
+	(cd "$work" && grep " $1\$" checksums.txt | $sum -c - >/dev/null) || { say "$1 does not match its checksum"; exit 1; }
+	tar -xzf "$work/$1" -C "$work"
+}
+
+fetch "whystack-ui-$target.tar.gz"
 mkdir -p "$BIN"
 mv "$work/whystack-ui" "$BIN/whystack-ui"
 chmod +x "$BIN/whystack-ui"
 say "installed $BIN/whystack-ui"
+
+# The whystack command, with the skeleton that whystack init copies, goes to ~/.local/share/whystack.
+fetch whystack-cli.tar.gz
+mkdir -p "$(dirname "$SHARE")"
+rm -rf "$SHARE.new"
+mv "$work/whystack" "$SHARE.new"
+rm -rf "$SHARE"
+mv "$SHARE.new" "$SHARE"
+chmod +x "$SHARE/bin/whystack"
+ln -sf "$SHARE/bin/whystack" "$BIN/whystack"
+say "installed $BIN/whystack"
+missing=""
+for tool in jq python3 chezmoi; do command -v "$tool" >/dev/null || missing="$missing $tool"; done
+[ -z "$missing" ] || say "the whystack command also needs:$missing. Install them with your package manager."
+
+if [ -n "$stack" ]; then
+	dir="${dir/#\~/$HOME}"
+	if [ -e "$dir" ]; then
+		say "$dir exists already, so the stack is not cloned"
+	else
+		GIT_TERMINAL_PROMPT=0 git clone --quiet -- "$stack" "$dir"
+		say "cloned $stack into $dir"
+	fi
+	if [ -f "$CONFIG" ]; then
+		say "$CONFIG points to $(head -n 1 "$CONFIG"); put $dir in it to use the new stack"
+	else
+		mkdir -p "$(dirname "$CONFIG")"
+		printf '%s\n' "$dir" >"$CONFIG"
+		say "saved $dir in $CONFIG"
+	fi
+fi
 case ":$PATH:" in
-	*":$BIN:"*) say "run: whystack-ui" ;;
-	*) say "add $BIN to your PATH, then run: whystack-ui" ;;
+	*":$BIN:"*) say "run: whystack ui" ;;
+	*) say "add $BIN to your PATH, then run: whystack ui" ;;
 esac

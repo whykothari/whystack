@@ -4,10 +4,17 @@ export function frontmatter(text) {
   const out = {};
   if (!text || !text.startsWith("---\n")) return out;
   const end = text.indexOf("\n---", 3);
-  for (const line of text.slice(4, end < 0 ? undefined : end).split("\n")) {
+  const lines = text.slice(4, end < 0 ? undefined : end).split("\n");
+  lines.forEach((line, i) => {
     const match = /^([A-Za-z0-9_-]+):\s*(.*)$/.exec(line);
-    if (match && match[2] !== "") out[match[1]] = unquote(match[2]);
-  }
+    if (!match || match[2] === "") return;
+    // A YAML block value, "description: >" or "|", is in the indented lines under its key.
+    const block = /^([>|])[-+]?$/.exec(match[2]);
+    if (!block) return (out[match[1]] = unquote(match[2]));
+    const body = [];
+    for (let j = i + 1; j < lines.length && (/^\s/.test(lines[j]) || lines[j] === ""); j++) body.push(lines[j].trim());
+    out[match[1]] = block[1] === ">" ? body.filter(Boolean).join(" ") : body.join("\n").trim();
+  });
   return out;
 }
 
@@ -129,7 +136,7 @@ export function skillLoad(skill) {
 function toolUsers(marketplace) {
   const users = new Map();
   for (const plugin of marketplace?.value?.plugins ?? []) {
-    const role = /^\.\/roles\/([^/]+)$/.exec(plugin.source ?? "")?.[1];
+    const role = /^\.\/(?:stack\/)?roles\/([^/]+)$/.exec(plugin.source ?? "")?.[1];
     if (!role) continue;
     for (const dep of plugin.dependencies ?? []) {
       const name = typeof dep === "string" ? dep : dep.name;
@@ -144,7 +151,9 @@ function buildPlugin(base, name, paths, text) {
   const configs = paths
     .map((path) => new RegExp(`^${prefix}config/([^/]+)\\.toml$`).exec(path))
     .filter(Boolean)
-    .map(([path, config]) => ({ name: config, path, text: text.get(path) ?? "" }));
+    .map(([path, config]) => ({ name: config, path, text: text.get(path) ?? "" }))
+    // The mode file of the role comes first, then its profiles.
+    .sort((a, b) => (b.name === name) - (a.name === name) || a.name.localeCompare(b.name));
   const skillNames = paths
     .map((path) => new RegExp(`^${prefix}skills/([^/]+)/SKILL\\.md$`).exec(path))
     .filter(Boolean)
@@ -183,7 +192,8 @@ function buildPlugin(base, name, paths, text) {
 export function buildModel(files) {
   const text = new Map(files.map((file) => [file.path, file.text]));
   const paths = files.map((file) => file.path);
-  const folders = (base) => [...new Set(paths.filter((p) => p.startsWith(`${base}/`)).map((p) => p.split("/")[1]))];
+  // A folder holds files. A file at the top, such as tools/.gitkeep in a new stack, is not a role or a tool.
+  const folders = (base) => [...new Set(paths.filter((p) => p.startsWith(`${base}/`) && p.split("/").length > 2).map((p) => p.split("/")[1]))];
   const marketplacePath = ".claude-plugin/marketplace.json";
   const users = toolUsers(text.has(marketplacePath) ? parseJson(text.get(marketplacePath)) : null);
   const tools = folders("tools")
@@ -212,6 +222,7 @@ export function buildModel(files) {
     .map((path) => ({ path, text: text.get(path) ?? "" }));
 
   return {
+    text,
     roles,
     tools,
     claude: text.has(claudePath) ? { path: claudePath, ...parseJson(text.get(claudePath)) } : null,

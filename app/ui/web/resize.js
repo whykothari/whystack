@@ -1,4 +1,4 @@
-// Drag a panel edge to change its width, as in VS Code. Arrow keys work on a focused edge, and a double click resets it.
+// Drag a panel edge to change its width, as in VS Code. Arrow keys work on a focused edge, a double click resets it, and Go to has "Wider" and "Narrower".
 
 const PANELS = {
   sidebar: { min: 180, max: 480, initial: 220, edge: "left" },
@@ -78,6 +78,11 @@ function wire(handle) {
     event.preventDefault();
     save(name, apply(name, current(name) + (event.key === grow ? STEP : -STEP)));
   });
+}
+
+// A click in Go to changes a width too, so a drag is not the only way with a pointer (WCAG 2.5.7).
+export function stepPanel(name, steps) {
+  return save(name, apply(name, current(name) + steps * STEP));
 }
 
 function applySaved() {

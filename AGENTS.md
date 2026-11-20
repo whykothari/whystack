@@ -14,6 +14,11 @@ This repository is my agentic setup. `stack/` holds the stack: roles, tools, ski
 - Skills follow the Agent Skills format. Each skill folder stands alone, because `npx skills add` copies one folder.
 - Role skills load by themselves. A core skill loads by itself only when most tasks need it, such as unslop. humanizer also loads by itself, but only for outbound text. Other core skills, sub-role skills, and task skills load only when I call them: set `disable-model-invocation: true` in `SKILL.md` and `allow_implicit_invocation: false` in `agents/openai.yaml`. A role skill reads its sub-role skills from the folders next to it.
 - Put only keys that I chose in `stack/agents/stack.toml`. A key that more than one harness has goes in a generic section. A key that only one harness has goes in `[claude]` or `[codex]`. Never add machine state such as permissions, project paths, or env. The `[privacy]` flags are the one env exception.
+- whystack-ui gets its data only from provider folders, provider CLIs and APIs, and `~/.agents`. Provider folders are folders such as `~/.claude`, `~/.codex`, and the settings folders of the agent apps. These exceptions are cleared:
+  - the LiteLLM price list, the ACP registry, and the public MCP registry
+  - Homebrew, npm, PATH, `/Applications`, and the Claude login in the Keychain, but only for installed agents
+  - git on the stack and on project folders, and the files that whystack keeps for itself
+  Ask me before you add a source that is not in this list. An MCP server inside an app, such as Pencil or Rhino, stays app-managed. The app adds it to each agent, and whystack reads it from the agent config.
 - Keep `app/bin/whystack` compatible with the bash 3.2 that macOS ships.
 - `app/ui/` is whystack-ui. Its dev server can use any dev tool. The local app and the hosted page stay lean: Rust std, plus only the crates that I approve.
 - After a change, run `app/bin/whystack check`.

@@ -20,7 +20,7 @@ pub fn one_at_a_time() -> MutexGuard<'static, ()> {
     RUN.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
-fn run_git(args: &[&str], ok_codes: &[i32]) -> Result<Vec<u8>, String> {
+pub fn git(args: &[&str]) -> Result<Vec<u8>, String> {
     let out = Command::new("git")
         .arg("-C")
         .arg(root()?)
@@ -28,11 +28,7 @@ fn run_git(args: &[&str], ok_codes: &[i32]) -> Result<Vec<u8>, String> {
         .stdin(Stdio::null())
         .output()
         .map_err(|e| format!("cannot run git: {e}"))?;
-    if !out
-        .status
-        .code()
-        .is_some_and(|code| ok_codes.contains(&code))
-    {
+    if !out.status.success() {
         return Err(format!(
             "git {} failed: {}",
             args.join(" "),
@@ -40,10 +36,6 @@ fn run_git(args: &[&str], ok_codes: &[i32]) -> Result<Vec<u8>, String> {
         ));
     }
     Ok(out.stdout)
-}
-
-pub fn git(args: &[&str]) -> Result<Vec<u8>, String> {
-    run_git(args, &[0])
 }
 
 pub fn lines(bytes: &[u8]) -> Vec<String> {
@@ -62,27 +54,10 @@ fn split_z(bytes: &[u8]) -> Vec<String> {
         .collect()
 }
 
-fn branches() -> Result<Vec<String>, String> {
-    Ok(lines(&git(&[
-        "for-each-ref",
-        "refs/heads",
-        "--format=%(refname:short)",
-    ])?))
-}
-
 pub fn current_branch() -> Result<String, String> {
     Ok(lines(&git(&["branch", "--show-current"])?)
         .pop()
         .unwrap_or_default())
-}
-
-/// True for the working tree and for each local branch. Only these names reach git.
-pub fn is_known(reference: &str) -> Result<bool, String> {
-    Ok(reference == WORKTREE || branches()?.iter().any(|b| b == reference))
-}
-
-pub fn refs_json() -> Result<String, String> {
-    Ok(json!({ "current": current_branch()?, "branches": branches()? }).to_string())
 }
 
 /// The page names files from the stack folder. The marketplace files stay at the top of the repo.
@@ -101,20 +76,11 @@ fn prefix_at(reference: &str) -> Result<&'static str, String> {
     Ok(if found.is_empty() { "" } else { "stack/" })
 }
 
-/// The repo paths of a page path in both layouts, so a diff or a log spans the split.
-fn both_layouts(path: &str) -> Vec<String> {
-    if is_top(path) {
-        vec![path.to_string()]
-    } else {
-        vec![path.to_string(), format!("stack/{path}")]
-    }
-}
-
 fn to_repo(path: &str, prefix: &str) -> String {
-    match path.strip_prefix(":(literal)") {
-        Some(rest) => format!(":(literal){}", to_repo(rest, prefix)),
-        None if is_top(path) => path.to_string(),
-        None => format!("{prefix}{path}"),
+    if is_top(path) {
+        path.to_string()
+    } else {
+        format!("{prefix}{path}")
     }
 }
 
@@ -126,11 +92,6 @@ fn to_page(path: &str) -> Option<String> {
     let rest = path.strip_prefix("stack/").unwrap_or(path);
     let first = rest.split('/').next().unwrap_or("");
     STACK_FOLDERS.contains(&first).then(|| rest.to_string())
-}
-
-/// A path from `bin/whystack`, which names paths from the top of the repo, as the page names it.
-pub fn page_path(path: &str) -> String {
-    to_page(path).unwrap_or_else(|| path.to_string())
 }
 
 /// A symlink in the repo can point out of it, so the page reads plain files only.
@@ -192,21 +153,6 @@ fn texts(reference: &str, paths: &[&String]) -> Result<Vec<Option<String>>, Stri
     cat_files(reference, paths)
 }
 
-/// The files at a reference that `keep` picks, each with its text.
-pub fn read_files(
-    reference: &str,
-    scope: &[&str],
-    keep: impl Fn(&str) -> bool,
-) -> Result<Vec<(String, Option<String>)>, String> {
-    let all = paths(reference, scope)?;
-    let picked: Vec<&String> = all
-        .iter()
-        .filter(|path| keep(path) && !path.contains('\n'))
-        .collect();
-    let read = texts(reference, &picked)?;
-    Ok(picked.into_iter().cloned().zip(read).collect())
-}
-
 /// The Stack screens read these files. Of all other files under roles/, tools/, and agents/, they need only the name.
 fn wanted(path: &str) -> bool {
     let parts: Vec<&str> = path.split('/').collect();
@@ -215,20 +161,24 @@ fn wanted(path: &str) -> bool {
         ["roles", _, "config", name] => name.ends_with(".toml"),
         ["roles" | "tools", _, "skills", _, "SKILL.md"] => true,
         ["roles" | "tools", _, "skills", _, "agents", "openai.yaml"] => true,
-        // The marketplace says which tools each role uses.
-        [".claude-plugin", "marketplace.json"] => true,
+        // The marketplaces say which plugins each role needs, and which plugins Codex gets.
+        [".claude-plugin", "marketplace.json"] | [".agents", "plugins", "marketplace.json"] => true,
+        // The Plugins screen shows what each mod holds.
+        ["mods", _, ".claude-plugin", "plugin.json"] | ["mods", _, "hooks", "hooks.json"] => true,
         ["agents", ..] => true,
         _ => false,
     }
 }
 
-/// The paths under roles/, tools/, and agents/, and the Claude marketplace, each with its text when the screens read it.
+/// The paths under roles/, tools/, agents/, and mods/, and both marketplaces, each with its text when the screens read it.
 pub fn files_json(reference: &str) -> Result<String, String> {
     let scope = [
         "roles",
         "tools",
         "agents",
+        "mods",
         ".claude-plugin/marketplace.json",
+        ".agents/plugins/marketplace.json",
     ];
     let all = paths(reference, &scope)?;
     let read: Vec<&String> = all
@@ -248,22 +198,6 @@ pub fn files_json(reference: &str) -> Result<String, String> {
         })
         .collect();
     Ok(json!({ "ref": reference, "files": files }).to_string())
-}
-
-/// One file of the repo, by its path at a reference. Only paths that git lists for that reference are read.
-pub fn file_json(reference: &str, path: &str) -> Result<String, String> {
-    let outside =
-        path.is_empty() || path.starts_with('/') || path.split('/').any(|part| part == "..");
-    if outside {
-        return Err(format!("no file {path} in {reference}"));
-    }
-    let literal = format!(":(literal){path}");
-    if !paths(reference, &[&literal])?.iter().any(|p| p == path) {
-        return Err(format!("no file {path} in {reference}"));
-    }
-    let owned = path.to_string();
-    let text = texts(reference, &[&owned])?.pop().flatten();
-    Ok(json!({ "ref": reference, "path": path, "text": text }).to_string())
 }
 
 /// Read many blobs with one git process. The texts come back in the order of the paths.
@@ -322,122 +256,6 @@ fn cat_files(reference: &str, paths: &[&String]) -> Result<Vec<Option<String>>, 
         texts.push(to_text(blob));
     }
     Ok(texts)
-}
-
-// --- Diff of two references ---------------------------------------------
-
-/// The changes from `base` to the working tree, with new files that git does not track yet.
-fn worktree_changes(base: &str) -> Result<Vec<(char, String)>, String> {
-    let mut changes = name_status(&git(&[
-        "diff",
-        "--name-status",
-        "-z",
-        "--no-renames",
-        base,
-    ])?);
-    for path in split_z(&git(&["ls-files", "-z", "--others", "--exclude-standard"])?) {
-        changes.push(('A', path));
-    }
-    Ok(changes)
-}
-
-fn name_status(bytes: &[u8]) -> Vec<(char, String)> {
-    split_z(bytes)
-        .chunks(2)
-        .filter_map(|pair| match pair {
-            [status, path] => Some((status.chars().next().unwrap_or('M'), path.clone())),
-            _ => None,
-        })
-        .collect()
-}
-
-/// Each changed path from `from` to `to`, as A (added), D (deleted), or M (changed).
-fn changes(from: &str, to: &str) -> Result<Vec<(char, String)>, String> {
-    let list = if from == to {
-        Vec::new()
-    } else if to == WORKTREE {
-        worktree_changes(from)?
-    } else if from == WORKTREE {
-        worktree_changes(to)?
-            .into_iter()
-            .map(|(status, path)| {
-                let flipped = match status {
-                    'A' => 'D',
-                    'D' => 'A',
-                    other => other,
-                };
-                (flipped, path)
-            })
-            .collect()
-    } else {
-        name_status(&git(&[
-            "diff",
-            "--name-status",
-            "-z",
-            "--no-renames",
-            from,
-            to,
-        ])?)
-    };
-    let mut list: Vec<(char, String)> = list
-        .into_iter()
-        .filter_map(|(status, path)| Some((status, to_page(&path)?)))
-        .collect();
-    list.sort_by(|a, b| a.1.cmp(&b.1));
-    list.dedup_by(|a, b| a.1 == b.1);
-    Ok(list)
-}
-
-pub fn diff_json(from: &str, to: &str) -> Result<String, String> {
-    let files: Vec<Value> = changes(from, to)?
-        .into_iter()
-        .map(|(status, path)| json!({ "path": path, "status": status.to_string() }))
-        .collect();
-    Ok(json!({ "from": from, "to": to, "files": files }).to_string())
-}
-
-/// The unified diff of one changed path. Only paths in the list of changes reach git.
-pub fn diff_file_json(from: &str, to: &str, path: &str) -> Result<String, String> {
-    let (status, _) = changes(from, to)?
-        .into_iter()
-        .find(|(_, p)| p == path)
-        .ok_or_else(|| format!("{path} did not change"))?;
-    let in_repo = to_repo(path, prefix_at(WORKTREE)?);
-    let literal = format!(":(literal){in_repo}");
-    let specs: Vec<String> = both_layouts(path)
-        .iter()
-        .map(|p| format!(":(literal){p}"))
-        .collect();
-    let untracked = from != to
-        && (from == WORKTREE || to == WORKTREE)
-        && git(&["ls-files", "-z", "--", &literal])?.is_empty()
-        && root()?.join(&in_repo).is_file();
-    let diff = if untracked {
-        // git diff --no-index exits 1 when the files differ, which is always the case here.
-        let full = root()?.join(&in_repo).display().to_string();
-        let (old, new) = if to == WORKTREE {
-            ("/dev/null", full.as_str())
-        } else {
-            (full.as_str(), "/dev/null")
-        };
-        run_git(&["diff", "--no-index", "--", old, new], &[0, 1])?
-    } else {
-        let mut args = vec!["diff", "--no-renames"];
-        match (from == WORKTREE, to == WORKTREE) {
-            (false, true) => args.push(from),
-            (true, false) => args.extend(["-R", to]),
-            _ => args.extend([from, to]),
-        }
-        args.push("--");
-        args.extend(specs.iter().map(String::as_str));
-        git(&args)?
-    };
-    let mut text = String::from_utf8_lossy(&diff).into_owned();
-    if untracked {
-        // --no-index names the full path on this computer. The page shows the repo path instead.
-        text = text.replace(&root()?.join(&in_repo).display().to_string(), path);
-    }
-    Ok(json!({ "path": path, "status": status.to_string(), "diff": text }).to_string())
 }
 
 // --- History --------------------------------------------------------------
@@ -541,10 +359,6 @@ mod tests {
             ".claude-plugin/marketplace.json"
         );
         assert_eq!(
-            to_repo(":(literal)agents/AGENTS.md", "stack/"),
-            ":(literal)stack/agents/AGENTS.md"
-        );
-        assert_eq!(
             to_page("stack/roles/core/plugin.json").as_deref(),
             Some("roles/core/plugin.json")
         );
@@ -557,6 +371,5 @@ mod tests {
             Some(".claude-plugin/marketplace.json")
         );
         assert_eq!(to_page("app/ui/src/main.rs"), None);
-        assert_eq!(page_path("README.md"), "README.md");
     }
 }

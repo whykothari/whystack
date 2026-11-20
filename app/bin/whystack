@@ -6,11 +6,53 @@ set -euo pipefail
 self="${BASH_SOURCE[0]}"
 [ -L "$self" ] && self="$(readlink "$self")"
 BIN="$(cd "$(dirname "$self")" && pwd -P)/$(basename "$self")"
+say() { printf 'whystack: %s\n' "$*"; }
+
+# init <folder>: make a new bare stack from app/skeleton. It runs before a stack repo exists.
+if [ "${1:-}" = init ]; then
+	dir="${2:-}"
+	[ -n "$dir" ] || { say "usage: whystack init <folder>"; exit 2; }
+	skeleton="$(dirname "$(dirname "$BIN")")/skeleton"
+	[ -d "$skeleton" ] || { say "no skeleton at $skeleton; install whystack again"; exit 1; }
+	if [ -e "$dir" ] && [ -n "$(ls -A "$dir" 2>/dev/null)" ]; then say "$dir is not empty; pick a new folder"; exit 1; fi
+	mkdir -p "$dir"
+	dir="$(cd "$dir" && pwd -P)"
+	name="$(basename "$dir" | tr '[:upper:]' '[:lower:]' | tr -c 'a-z0-9-\n' '-' | sed 's/^[-.]*//; s/-*$//')"
+	[ -n "$name" ] || name=stack
+	cp -R "$skeleton/." "$dir/"
+	for file in README.md .claude-plugin/marketplace.json .agents/plugins/marketplace.json; do
+		sed "s/__NAME__/$name/g" "$dir/$file" >"$dir/$file.new" && mv "$dir/$file.new" "$dir/$file"
+	done
+	git -C "$dir" init --quiet
+	config="$HOME/.config/whystack/repo"
+	if [ -f "$config" ]; then
+		say "made $dir. $config points to $(head -n 1 "$config"); put $dir in it to manage the new stack"
+	else
+		mkdir -p "$(dirname "$config")" && printf '%s\n' "$dir" >"$config"
+		say "made $dir and saved it in $config. Add a role in roles/, then run whystack check"
+	fi
+	exit 0
+fi
+
+# ui [options]: open whystack-ui. It runs before a stack repo exists, as whystack-ui sets one up on first run.
+# It uses whystack-ui from PATH. In a clone of whystack with no whystack-ui on PATH, it builds one with cargo first.
+if [ "${1:-}" = ui ]; then
+	shift
+	command -v whystack-ui >/dev/null && exec whystack-ui "$@"
+	ui="$(dirname "$(dirname "$BIN")")/ui"
+	if [ -f "$ui/Cargo.toml" ] && command -v cargo >/dev/null; then
+		[ -x "$ui/target/release/whystack-ui" ] || { say "building whystack-ui once, which can take a minute"; cargo build --release --quiet --manifest-path "$ui/Cargo.toml"; }
+		exec "$ui/target/release/whystack-ui" "$@"
+	fi
+	say "no whystack-ui on PATH. Install it: curl -fsSL https://toolkit.whykothari.com/whystack/install.sh | bash"
+	exit 1
+fi
+
 # The stack repo is the one that whystack-ui saved in ~/.config/whystack/repo, else the git repo that holds this script.
 REPO=""
 [ -f "$HOME/.config/whystack/repo" ] && REPO="$(head -n 1 "$HOME/.config/whystack/repo")" && REPO="${REPO/#\~/$HOME}"
 [ -n "$REPO" ] || REPO="$(git -C "$(dirname "$BIN")" rev-parse --show-toplevel 2>/dev/null)" ||
-	{ printf 'whystack: no stack repo found; run whystack-ui to pick one\n' >&2; exit 1; }
+	{ printf 'whystack: no stack repo found. Run whystack ui to pick one, or whystack init <folder> to make one\n' >&2; exit 1; }
 REPO="$(cd "$REPO" && pwd -P)"
 # The whystack repo keeps its stack in stack/, next to app/. A stack repo of its own keeps it at the top.
 if [ -d "$REPO/stack/roles" ]; then ROOT="$REPO/stack" PREFIX="stack/"; else ROOT="$REPO" PREFIX=""; fi
@@ -18,8 +60,6 @@ STATE="${XDG_STATE_HOME:-$HOME/.local/state}/whystack"
 CHANGELOG="$STATE/changelog"
 IGNORE="$STATE/ignore"
 WATCHED="$HOME/.agents/skills $HOME/.claude/skills $HOME/.claude/output-styles"
-
-say() { printf 'whystack: %s\n' "$*"; }
 
 ask() { # ask <question> <answers, for example "a/i/s">
 	local reply
@@ -88,7 +128,8 @@ cmd_link() {
 	fi
 
 	local want="" skill name style
-	add() { place "$1" "$2"; want="$want|$2|"; }
+	# A stack of its own can leave out a file, such as the status line. Then the link is left out too.
+	add() { [ -e "$1" ] || return 0; place "$1" "$2"; want="$want|$2|"; }
 
 	add "$ROOT/agents/AGENTS.md" "$HOME/.agents/AGENTS.md"
 	add "$ROOT/agents/AGENTS.md" "$HOME/.codex/AGENTS.md"
@@ -112,7 +153,7 @@ cmd_link() {
 	add "$BIN" "$HOME/.local/bin/whystack"
 	unpack claude "$HOME/.claude/settings.json" write
 	unpack codex "$HOME/.codex/config.toml" write
-	[ -f "$HOME/.claude/hooks/private-terms.txt" ] ||
+	[ ! -e "$ROOT/agents/claude/hooks/privacy-guard.py" ] || [ -f "$HOME/.claude/hooks/private-terms.txt" ] ||
 		say "add your private terms to ~/.claude/hooks/private-terms.txt, one per line, so the privacy guard can find them"
 
 	# Remove links that whystack made before but no longer wants, and broken links.
@@ -183,8 +224,12 @@ linked_roles() { # the roles that have a skill linked in ~/.agents/skills
 STACK="$ROOT/agents/stack.toml"
 
 # The native keys of each harness, made from the generic stack. A key with no value in the stack is left out.
-stack_jq='def strip: if type == "object" then with_entries(select(.value != null) | .value |= strip) else . end;
+# strip drops null keys, and a table that only held null keys. A table that the stack left empty on purpose stays.
+stack_jq='def strip: if type == "object" then with_entries(select(.value != null) | .value as $v | .value |= strip
+		| select(($v | type) != "object" or $v == {} or .value != {})) else . end;
 	def offs($h): (.skills.off // []) + (.[$h].skills.off // []);
+	# A stack with no off list leaves the device skill settings alone.
+	def has_offs($h): .skills.off != null or .[$h].skills.off != null;
 	def domains: (.network.allow // []) | map({key: ., value: "allow"}) | from_entries;
 	def privacy: if .privacy.share == false then
 		{claude: {feedbackDrafts: "off", feedbackSurveyRate: 0, env: {DISABLE_TELEMETRY: "1", DISABLE_ERROR_REPORTING: "1",
@@ -195,21 +240,22 @@ stack_jq='def strip: if type == "object" then with_entries(select(.value != null
 		theme: $s.ui.theme, prefersReducedMotion: $s.ui.reduced_motion, showTurnDuration: $s.ui.turn_duration,
 		worktree: {baseRef: $s.worktree.base}, autoMemoryEnabled: $s.memory.auto,
 		autoContinueAtUsageLimit: $s.usage.auto_continue, remoteControlAtStartup: $s.remote_control.at_startup,
-		skillOverrides: (offs("claude") | map({key: ., value: "off"}) | from_entries),
-		sandbox: {enabled: true, failIfUnavailable: $s.network.require_sandbox,
+		skillOverrides: (if $s | has_offs("claude") then offs("claude") | map({key: ., value: "off"}) | from_entries else null end),
+		sandbox: (if $s.network == null then null else {enabled: true, failIfUnavailable: $s.network.require_sandbox,
 			allowUnsandboxedCommands: $s.network.unsandboxed_retry,
 			network: {allowedDomains: ($s.network.allow // []), allowLocalBinding: $s.network.local},
-			filesystem: {denyRead: $s.network.deny_read}}}
+			filesystem: {denyRead: $s.network.deny_read}} end)}
 	else ($s.codex // {} | del(.skills)) * {
 		desktop: {appearanceTheme: (if $s.ui.theme == "auto" then "system" else $s.ui.theme end),
 			"reduced-motion-preference": (if $s.ui.reduced_motion == null then null elif $s.ui.reduced_motion then "on" else "off" end),
 			"worktree-keep-count": $s.worktree.keep,
 			keepRemoteControlAwakeWhilePluggedIn: $s.remote_control.awake_on_power},
 		features: {memories: $s.memory.auto,
-			network_proxy: {enabled: true, allow_local_binding: $s.network.local, domains: ($s | domains)}},
-		sandbox_workspace_write: {network_access: true},
+			network_proxy: (if $s.network == null then null else
+				{enabled: true, allow_local_binding: $s.network.local, domains: ($s | domains)} end)},
+		sandbox_workspace_write: (if $s.network == null then null else {network_access: true} end),
 		web_search: $s.network.web_search,
-		skills: {config: (offs("codex") | map({name: ., enabled: false}))}} end
+		skills: (if $s | has_offs("codex") then {config: (offs("codex") | map({name: ., enabled: false}))} else null end)} end
 	| . * ($s | privacy | .[$harness] // {}) | strip'
 
 # whystack owns these keys whole, so a device value that the stack does not have goes away.
@@ -441,12 +487,33 @@ cmd_check() {
 			[ -d "$ROOT/roles/$role/skills/$cfg_name" ] || fail "no skill $cfg_name in role $role"
 		done
 	done
+	# A mode or profile picks MCP servers, tools, and plugins by name. Each name must be one that its role offers.
+	local offer_tools offer_servers offer_plugins picked
+	for role in $(ls "$ROOT/roles" | grep -vx core); do
+		[ -f "$ROOT/roles/$role/config/$role.toml" ] || continue
+		offer_tools="$(role_tools "$role")"
+		offer_servers="$(role_mcp "$role" | jq -c 'keys')"
+		offer_plugins="$(toml_json "$ROOT/roles/$role/config/$role.toml" 2>/dev/null | jq -c '.plugins // []')" || offer_plugins='[]'
+		for config in "$ROOT/roles/$role/config"/*.toml; do
+			file="$config"
+			picked="$(toml_json "$config" 2>/dev/null)" || { fail "is not valid TOML"; continue; }
+			bad_names="$(printf '%s' "$picked" | jq -r --arg tools "$offer_tools" --argjson servers "$offer_servers" \
+				--argjson plugins "$offer_plugins" --arg own "$( [ "$config" = "$ROOT/roles/$role/config/$role.toml" ] && echo yes)" '
+				def list($k): if has($k) then (if (.[$k] | type) == "array" and all(.[$k][]; type == "string") then .[$k] else ["(not a list of names)"] end) else [] end;
+				[(list("tools") - [$tools | splits(" +") | select(. != "")] | map("tool \(.)")),
+				(list("mcp") - $servers | map("MCP server \(.)")),
+				(if $own == "yes" then list("plugins") | map(select(test("^[A-Za-z0-9._-]+@[A-Za-z0-9._-]+$") | not)) | map("plugin \(.) (use name@marketplace)")
+					else list("plugins") - $plugins | map("plugin \(.)") end)] | flatten | join(", ")')"
+			[ -z "$bad_names" ] || fail "picks names that role $role does not offer: $bad_names"
+		done
+	done
 	# CI has no chezmoi, so the check reads TOML with Python.
 	local bad_names toml_json='import json, sys, tomllib; print(json.dumps(tomllib.load(open(sys.argv[1], "rb"))))'
 	file="$STACK"
 	python3 -c "$toml_json" "$file" >/dev/null 2>&1 || fail "is not valid TOML"
 	! grep -qE '/(Users|home)/' "$file" || fail "holds a device path; use ~/ instead"
 	for file in "$STACK" "$ROOT"/roles/*/config/*.toml; do
+		[ -f "$file" ] || continue
 		bad_names="$(python3 -c "$toml_json" "$file" 2>/dev/null | jq -r '.network.allow // [] | .[]
 			| select(test("^(\\*\\.)?[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*(:[0-9]{1,5})?$") | not)
 			| @json' | paste -sd ' ' -)"
@@ -464,6 +531,7 @@ cmd_check() {
 	core_servers="$(jq -c '.mcpServers | keys' "$ROOT/roles/core/mcp.json" 2>/dev/null || echo '[]')"
 	local plugin
 	for plugin in "$ROOT"/roles/*/ "$ROOT"/tools/*/; do
+		[ -d "$plugin" ] || continue
 		file="${plugin}mcp.json"
 		[ -f "$file" ] || { fail "the plugin has no mcp.json"; continue; }
 		[ "$(jq -s 'length' "$file" 2>/dev/null)" = 1 ] &&
@@ -499,7 +567,7 @@ cmd_check() {
 	file="$REPO/.claude-plugin/marketplace.json"
 	local listed source
 	listed="$(jq -r '.plugins[] | .source' "$file")"
-	for source in $(ls -d "$ROOT"/roles/*/ "$ROOT"/tools/*/ "$ROOT"/mods/*/ | sed "s|^$REPO/|./|; s|/\$||"); do
+	for source in $(ls -d "$ROOT"/roles/*/ "$ROOT"/tools/*/ "$ROOT"/mods/*/ 2>/dev/null | sed "s|^$REPO/|./|; s|/\$||"); do
 		printf '%s\n' "$listed" | grep -qxF "$source" || fail "no plugin entry for $source"
 	done
 	for name in $(jq -r '.plugins[] | "\(.name)=\(.source)"' "$file"); do
@@ -509,10 +577,13 @@ cmd_check() {
 		[ "$(jq -r .description "$config" 2>/dev/null)" = "$(jq -r --arg n "${name%%=*}" '.plugins[] | select(.name == $n) | .description' "$file")" ] ||
 			fail "the description of ${name%%=*} must match the one in $(short "$config")"
 	done
-	for name in $(jq -r --arg p "./$PREFIX" '.plugins[] | select(.source | startswith($p + "roles/"))
-		| select(.mcpServers != "./mcp.json" or (.name != "whystack" and ((.dependencies // []) | index("whystack") | not)))
+	# The core plugin can have any name. Every other role plugin depends on it.
+	local core_plugin
+	core_plugin="$(jq -r --arg s "./${PREFIX}roles/core" '[.plugins[] | select(.source == $s) | .name][0] // "core"' "$file")"
+	for name in $(jq -r --arg p "./$PREFIX" --arg core "$core_plugin" '.plugins[] | select(.source | startswith($p + "roles/"))
+		| select(.mcpServers != "./mcp.json" or (.name != $core and ((.dependencies // []) | index($core) | not)))
 		| .name' "$file"); do
-		fail "role plugin $name needs mcpServers ./mcp.json and, unless it is whystack, a dependency on whystack"
+		fail "role plugin $name needs mcpServers ./mcp.json and, unless it is $core_plugin, a dependency on $core_plugin"
 	done
 	for name in $(jq -r --arg p "./$PREFIX" '.plugins[] | select(.source | startswith($p + "tools/"))
 		| select(.mcpServers != "./mcp.json" or .name != (.source | ltrimstr($p + "tools/")) or has("dependencies"))
@@ -545,10 +616,47 @@ role_config() { # role_config <role or sub-role>: the merged config as JSON. Lat
 {{- toJson (set \$c \"role\" \"$role\") }}"
 }
 
-role_mcp() { # role_mcp <role>: the servers of the whystack plugin, the role, and its tools, from their mcp.json files
+role_mcp() { # role_mcp <role> [tools]: the servers of core, the role, and these tools (default: every tool of the role)
 	local tool files=("$ROOT/roles/core/mcp.json" "$ROOT/roles/$1/mcp.json")
-	for tool in $(role_tools "$1"); do files+=("$ROOT/tools/$tool/mcp.json"); done
-	jq -cs 'map(.mcpServers) | add' "${files[@]}"
+	for tool in ${2-$(role_tools "$1")}; do files+=("$ROOT/tools/$tool/mcp.json"); done
+	jq -cs 'map(.mcpServers // {}) | add' "${files[@]}"
+}
+
+toml_json() { # toml_json <file>: TOML as JSON with Python, as CI has no chezmoi
+	python3 -c 'import json, sys, tomllib; print(json.dumps(tomllib.load(open(sys.argv[1], "rb"))))' "$1"
+}
+
+# A mode or profile picks by name from what its role offers. A list it leaves out means everything.
+# mcp: servers of core, the role, and its tools. tools: the role's tool plugins. plugins: the list in config/<role>.toml.
+role_pick() { # role_pick <config JSON>: {role, tools, offTools, mcp, plugins, offPlugins} as JSON
+	local cfg="$1" role offer_tools tools servers offer_plugins
+	role="$(printf '%s' "$cfg" | jq -r .role)"
+	offer_tools="$(role_tools "$role")"
+	tools="$(printf '%s' "$cfg" | jq -r --arg all "$offer_tools" 'if has("tools") then .tools | join(" ") else $all end')"
+	servers="$(role_mcp "$role" "$tools")"
+	offer_plugins="$(toml_json "$ROOT/roles/$role/config/$role.toml" | jq -c '.plugins // []')"
+	printf '%s' "$cfg" | jq -c --arg role "$role" --arg offer "$offer_tools" --arg tools "$tools" \
+		--argjson servers "$servers" --argjson offer_plugins "$offer_plugins" --argjson cfg "$cfg" '
+		def words: [splits(" +") | select(. != "")];
+		{role: $role, tools: ($tools | words), offTools: (($offer | words) - ($tools | words)),
+		mcp: (if has("mcp") then $servers | with_entries(select(.key | IN($cfg.mcp[]))) else $servers end),
+		plugins: (.plugins // $offer_plugins), offPlugins: ($offer_plugins - (.plugins // $offer_plugins))}'
+}
+
+# whystack use writes keys into files that the agents and whystack-ui change too. It keeps the old value of
+# each key that it writes, so unuse puts back only those keys, and every other key stays.
+key_paths() { # key_paths <json>: the path of each value that is not a table, as a JSON list
+	printf '%s' "$1" | jq -c '[paths(type != "object")] | map(select(all(.[]; type == "string")))'
+}
+
+keep_old() { # keep_old <file as JSON> <paths>: [{path, had, value}] for each path
+	jq -cn --argjson f "$1" --argjson p "$2" '[$p[] as $x | {path: $x, had: ($f | getpath($x) != null), value: ($f | getpath($x))}]'
+}
+
+put_back() { # put_back <file as JSON> <old>: the file with each old value back, and with no empty table left
+	jq -cn --argjson f "$1" --argjson old "$2" '
+		def prune($p): reduce range($p | length - 1; 0; -1) as $i (.; if getpath($p[:$i]) == {} then delpaths([$p[:$i]]) else . end);
+		reduce $old[] as $b ($f; (if $b.had then setpath($b.path; $b.value) else delpaths([$b.path]) end) | prune($b.path))'
 }
 
 cmd_use() {
@@ -564,7 +672,11 @@ cmd_use() {
 	[ "$name" = none ] && { say "removed the role from $(short "$dir")"; return 0; }
 
 	cfg="$(role_config "$name")"
-	mcp="$(role_mcp "$(printf '%s' "$cfg" | jq -r .role)")"
+	local pick off_skills
+	pick="$(role_pick "$cfg")"
+	mcp="$(printf '%s' "$pick" | jq -c .mcp)"
+	# The skills of a tool that the profile leaves out are off in the project.
+	off_skills="$(for skill in $(tool_skills "$(printf '%s' "$pick" | jq -r '.offTools | join(" ")')"); do basename "$skill"; done | jq -Rcs 'split("\n") | map(select(. != ""))')"
 	mkdir -p "$state" "$dir/.claude"
 	printf '%s\n' "$dir" >"$state/dir"
 
@@ -574,12 +686,15 @@ cmd_use() {
 	domains="$(jq -cn --argjson s "$(as_json "$STACK")" --argjson c "$cfg" --argjson p "$project" \
 		'[$s, $c, $p | .network.allow // [] | .[]] | unique')"
 
-	# Claude also writes settings.local.json, so set our keys in it and keep their old values for unuse.
+	# Claude and whystack-ui also write settings.local.json, so set our keys in it and keep their old values for unuse.
 	local settings="$dir/.claude/settings.local.json" keys
-	keys="$(printf '%s' "$cfg" | jq -c --argjson d "$domains" '(.claude // {})
-		* (if $d == [] then {} else {sandbox: {network: {allowedDomains: $d}}} end)')"
+	keys="$(printf '%s' "$cfg" | jq -c --argjson d "$domains" --argjson pick "$pick" --argjson off "$off_skills" '(.claude // {})
+		* (if $d == [] then {} else {sandbox: {network: {allowedDomains: $d}}} end)
+		* (if $off == [] then {} else {skillOverrides: ($off | map({key: ., value: "off"}) | from_entries)} end)
+		* (($pick.plugins | map({key: ., value: true})) + ($pick.offPlugins | map({key: ., value: false}))
+			| if . == [] then {} else {enabledPlugins: from_entries} end)')"
 	[ -f "$settings" ] || echo '{}' >"$settings"
-	jq -c --argjson k "$keys" 'with_entries(select(.key as $n | $k | has($n)))' "$settings" >"$state/claude-before"
+	keep_old "$(cat "$settings")" "$(key_paths "$keys")" >"$state/claude-old"
 	jq --argjson k "$keys" '. * $k' "$settings" >"$settings.new" && mv "$settings.new" "$settings"
 	printf '%s' "$keys" | jq -c 'keys' >"$state/claude-keys"
 	printf '%s' "$mcp" | jq -r 'keys[]' >"$state/claude-mcp"
@@ -592,16 +707,22 @@ cmd_use() {
 	local codex
 	# Codex infers the transport and names the header field http_headers.
 	# The docs do not say how Codex merges a project table with the home one, so the project gets the whole proxy table.
-	codex="$(printf '%s' "$cfg" | jq -c --argjson mcp "$mcp" --argjson d "$domains" --argjson proxy "$(stack_prefs codex | jq -c '.features.network_proxy')" \
+	codex="$(printf '%s' "$cfg" | jq -c --argjson mcp "$mcp" --argjson d "$domains" --argjson proxy "$(stack_prefs codex | jq -c '.features.network_proxy // {}')" \
+		--argjson pick "$pick" --argjson off "$off_skills" \
 		'((.codex // {}) + (if $mcp == {} then {} else
 		{mcp_servers: ($mcp | map_values(del(.type) | if has("headers") then .http_headers = .headers | del(.headers) else . end))} end))
-		* (if $d == [] then {} else {features: {network_proxy: ($proxy + {domains: ($d | map({key: ., value: "allow"}) | from_entries)})}} end)')"
+		* (if $d == [] then {} else {features: {network_proxy: ($proxy + {enabled: true, domains: ($d | map({key: ., value: "allow"}) | from_entries)})}} end)
+		* (if $off == [] then {} else {skills: {config: ($off | map({name: ., enabled: false}))}} end)
+		* (($pick.plugins | map({key: ., value: {enabled: true}})) + ($pick.offPlugins | map({key: ., value: {enabled: false}}))
+			| if . == [] then {} else {plugins: from_entries} end)')"
 	tracked="$(git -C "$dir" ls-files .codex/config.toml)"
 	[ -n "$tracked" ] && [ "$codex" != "{}" ] && say "the repo tracks .codex/config.toml, so Codex does not get the role's config"
 	if [ -z "$tracked" ] && [ "$codex" != "{}" ]; then
+		local file="$dir/.codex/config.toml" have='{}'
 		mkdir -p "$dir/.codex"
-		[ -f "$dir/.codex/config.toml" ] && cp "$dir/.codex/config.toml" "$state/codex-before.toml"
-		as_toml "$codex" >"$dir/.codex/config.toml"
+		[ -f "$file" ] && have="$(as_json "$file")"
+		keep_old "$have" "$(key_paths "$codex")" >"$state/codex-old"
+		as_toml "$(jq -cn --argjson a "$have" --argjson b "$codex" '$a * $b')" >"$file"
 		echo yes >"$state/codex-file"
 		trust_codex "$dir"
 	fi
@@ -655,9 +776,12 @@ cmd_allow() { # allow <domain> [dir]: let agent shell commands in a project reac
 }
 
 unuse() { # unuse <dir> <state dir>: undo what the last whystack use wrote
-	local dir="$1" state="$2" settings="$1/.claude/settings.local.json" server
+	local dir="$1" state="$2" settings="$1/.claude/settings.local.json" codex="$1/.codex/config.toml" server left
 	[ -f "$state/name" ] || return 0
-	if [ -f "$state/claude-keys" ] && [ -f "$settings" ]; then
+	if [ -f "$state/claude-old" ] && [ -f "$settings" ]; then
+		put_back "$(cat "$settings")" "$(cat "$state/claude-old")" | jq . >"$settings.new" && mv "$settings.new" "$settings"
+	elif [ -f "$state/claude-keys" ] && [ -f "$settings" ]; then
+		# State from an older whystack: it kept whole top-level keys.
 		jq --argjson k "$(cat "$state/claude-keys")" --argjson old "$(cat "$state/claude-before" 2>/dev/null || echo '{}')" \
 			'delpaths([$k[] | [.]]) + $old' "$settings" >"$settings.new" && mv "$settings.new" "$settings"
 	fi
@@ -666,7 +790,12 @@ unuse() { # unuse <dir> <state dir>: undo what the last whystack use wrote
 			[ -n "$server" ] && (cd "$dir" && claude mcp remove --scope local "$server" >/dev/null 2>&1 || true)
 		done <"$state/claude-mcp"
 	fi
-	if [ -f "$state/codex-file" ]; then
+	if [ -f "$state/codex-old" ] && [ -f "$codex" ]; then
+		left="$(put_back "$(as_json "$codex")" "$(cat "$state/codex-old")")"
+		if [ "$left" = "{}" ]; then rm -f "$codex"; rmdir "$dir/.codex" 2>/dev/null || true
+		else as_toml "$left" >"$codex.new" && mv "$codex.new" "$codex"; fi
+	elif [ -f "$state/codex-file" ]; then
+		# State from an older whystack: it kept a copy of the whole file.
 		if [ -f "$state/codex-before.toml" ]; then mv "$state/codex-before.toml" "$dir/.codex/config.toml"
 		else rm -f "$dir/.codex/config.toml"; rmdir "$dir/.codex" 2>/dev/null || true; fi
 	fi
@@ -713,9 +842,12 @@ Usage: whystack <command>
   status         Count the files changed in whystack. --quiet prints nothing when clean.
   log [part]     Show the changelog of this device. Parts: agents stack skills styles claude codex mods.
   check          Check skills, links, role configs, agents/stack.toml, MCP files, and both marketplaces.
-  use <role> [dir]  Apply a role or sub-role config to a git repo. "none" removes it. No role prints the current one.
+  use <role> [dir]  Apply a mode (config/<role>.toml) or a profile (config/<profile>.toml) to a git repo.
+                 "none" removes it. No role prints the current one.
   allow <domain> [dir]  Let agent shell commands in a project reach a domain. It adds the domain to .agents/stack.toml.
   stats          Count how often agents loaded each skill in the last 30 days.
+  init <folder>  Make a new bare stack: roles/core, tools/, agents/, and both marketplaces.
+  ui [options]   Open whystack-ui, the page that shows and edits the stack. In a clone, it builds whystack-ui once.
   link --roles "<roles>"  Link the agent files, the skills of these roles and of the tools they use, and unpack agents/stack.toml.
                  --dry-run shows what the unpack changes and writes nothing.
 EOF
