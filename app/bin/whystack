@@ -15,10 +15,10 @@ done
 BIN="$(cd "$(dirname "$self")" && pwd -P)/$(basename "$self")"
 say() { printf 'whystack: %s\n' "$*"; }
 
-# init <folder>: make a new bare stack from app/skeleton. It runs before a stack repo exists.
+# init [folder]: make a new bare stack from app/skeleton, by default the whystack home ~/.whystack. It runs before a stack exists.
 if [ "${1:-}" = init ]; then
-	dir="${2:-}"
-	[ -n "$dir" ] || { say "usage: whystack init <folder>"; exit 2; }
+	home_dir="${WHYSTACK_HOME:-$HOME/.whystack}"
+	dir="${2:-$home_dir}"
 	skeleton="$(dirname "$(dirname "$BIN")")/skeleton"
 	[ -d "$skeleton" ] || { say "no skeleton at $skeleton; install whystack again"; exit 1; }
 	if [ -e "$dir" ] && [ -n "$(ls -A "$dir" 2>/dev/null)" ]; then say "$dir is not empty; pick a new folder"; exit 1; fi
@@ -30,8 +30,13 @@ if [ "${1:-}" = init ]; then
 	for file in README.md .claude-plugin/marketplace.json .agents/plugins/marketplace.json; do
 		sed "s/__NAME__/$name/g" "$dir/$file" >"$dir/$file.new" && mv "$dir/$file.new" "$dir/$file"
 	done
-	git -C "$dir" init --quiet
 	config="$HOME/.config/whystack/repo"
+	# The home is a plain folder. A user who wants it on more computers makes it a git repo.
+	if [ "$dir" = "$(mkdir -p "$home_dir" && cd "$home_dir" && pwd -P)" ]; then
+		say "made your whystack home at $dir. Add a role in roles/, then run whystack check"
+		exit 0
+	fi
+	git -C "$dir" init --quiet
 	if [ -f "$config" ]; then
 		say "made $dir. $config points to $(head -n 1 "$config"); put $dir in it to manage the new stack"
 	else
@@ -55,15 +60,26 @@ if [ "${1:-}" = ui ]; then
 	exit 1
 fi
 
-# The stack repo is the one that whystack-ui saved in ~/.config/whystack/repo, else the git repo that holds this script.
+# The stack is the user's whystack home: $WHYSTACK_HOME, else ~/.whystack. It can be a folder or a link to one.
+# Until a user has a home, the older places still work: the repo in ~/.config/whystack/repo, else the clone of this script.
+HOME_DIR="${WHYSTACK_HOME:-$HOME/.whystack}"
 REPO=""
-[ -f "$HOME/.config/whystack/repo" ] && REPO="$(head -n 1 "$HOME/.config/whystack/repo")" && REPO="${REPO/#\~/$HOME}"
-[ -n "$REPO" ] || REPO="$(git -C "$(dirname "$BIN")" rev-parse --show-toplevel 2>/dev/null)" ||
-	{ printf 'whystack: no stack repo found. Run whystack ui to pick one, or whystack init <folder> to make one\n' >&2; exit 1; }
+if [ -d "$HOME_DIR/roles" ]; then
+	REPO="$HOME_DIR"
+else
+	[ -f "$HOME/.config/whystack/repo" ] && REPO="$(head -n 1 "$HOME/.config/whystack/repo")" && REPO="${REPO/#\~/$HOME}"
+	[ -n "$REPO" ] || REPO="$(git -C "$(dirname "$BIN")" rev-parse --show-toplevel 2>/dev/null)" ||
+		{ printf 'whystack: no stack found. Run whystack init to make ~/.whystack, or whystack ui\n' >&2; exit 1; }
+fi
 REPO="$(cd "$REPO" && pwd -P)"
-# The whystack repo keeps its stack in stack/, next to app/. A stack repo of its own keeps it at the top.
+# The whystack repo keeps its stack in stack/, next to app/. A stack of its own keeps it at the top.
 if [ -d "$REPO/stack/roles" ]; then ROOT="$REPO/stack" PREFIX="stack/"; else ROOT="$REPO" PREFIX=""; fi
-STATE="${XDG_STATE_HOME:-$HOME/.local/state}/whystack"
+# In a whystack home, machine files stay in state/ and projects/, which its .gitignore keeps out of a user's git.
+if [ "$REPO" = "$(cd "$HOME_DIR" 2>/dev/null && pwd -P)" ]; then
+	STATE="$REPO/state" PROJECTS="$REPO/projects"
+else
+	STATE="${XDG_STATE_HOME:-$HOME/.local/state}/whystack" PROJECTS="${XDG_STATE_HOME:-$HOME/.local/state}/whystack/use"
+fi
 CHANGELOG="$STATE/changelog"
 IGNORE="$STATE/ignore"
 WATCHED="$HOME/.agents/skills $HOME/.claude/skills $HOME/.claude/output-styles"
@@ -92,6 +108,24 @@ short() { # short <path>: path inside the repo, or inside home
 		"$REPO"/*) echo "${1#"$REPO"/}" ;;
 		"$HOME"/*) echo "~/${1#"$HOME"/}" ;;
 		*) echo "$1" ;;
+	esac
+}
+
+is_git() { git -C "$REPO" rev-parse --git-dir >/dev/null 2>&1; }
+
+md_files() { # the Markdown files of the stack, relative to it: git's list, or every file when the stack has no git
+	if is_git; then
+		git -C "$REPO" ls-files '*.md'
+	else
+		(cd "$REPO" && find . -name '*.md' -not -path './state/*' -not -path './projects/*' | sed 's|^\./||')
+	fi
+}
+
+project_state() { # project_state <dir>: the folder where whystack keeps what it needs to undo a project's mode
+	case "$PROJECTS" in
+		*/use) printf '%s/%s' "$PROJECTS" "$(printf '%s' "$1" | tr '/' '_')" ;;
+		# Like ~/.claude/projects: the path with each / as -.
+		*) printf '%s/%s' "$PROJECTS" "$(printf '%s' "$1" | tr '/' '-')" ;;
 	esac
 }
 
@@ -333,7 +367,7 @@ as_toml() { # as_toml <json>: the JSON as TOML. Stdin keeps a backtick or {{ in 
 
 harvest_domains() { # copy the domains that Claude saved with "don't ask again" into each project stack file
 	local state dir found
-	for state in "$STATE"/use/*/; do
+	for state in "$PROJECTS"/*/; do
 		[ -f "$state/dir" ] && [ -f "$state/name" ] || continue
 		dir="$(cat "$state/dir")"
 		[ -f "$dir/.claude/settings.local.json" ] || continue
@@ -485,7 +519,7 @@ cmd_check() {
 		while IFS= read -r link; do
 			[ -e "$(dirname "$file")/$link" ] || fail "link $link does not exist"
 		done < <(md_links "$file")
-	done < <(git -C "$REPO" ls-files '*.md' | grep -v -e "^${PREFIX}roles/" -e "^${PREFIX}tools/")
+	done < <(md_files | grep -v -e "^${PREFIX}roles/" -e "^${PREFIX}tools/")
 	local role config cfg_name
 	for role in $(ls "$ROOT/roles" | grep -vx core); do
 		file="$ROOT/roles/$role/config/$role.toml"
@@ -677,7 +711,7 @@ cmd_use() {
 	local name="${1:-}" dir="${2:-.}" state cfg mcp tracked
 	dir="$(cd "$dir" && pwd -P)"
 	git -C "$dir" rev-parse --git-dir >/dev/null 2>&1 || { say "$dir is not a git repo"; exit 1; }
-	state="$STATE/use/$(printf '%s' "$dir" | tr '/' '_')"
+	state="$(project_state "$dir")"
 	if [ -z "$name" ]; then
 		[ -f "$state/name" ] && say "$(short "$dir") uses $(cat "$state/name")" || say "$(short "$dir") uses no role"
 		return 0
@@ -783,7 +817,7 @@ cmd_allow() { # allow <domain> [dir]: let agent shell commands in a project reac
 	dir="$(cd "$dir" && pwd -P)"
 	project_allow "$dir" "$domain" || { say "$(short "$dir") allows $domain already"; return 0; }
 	log_change "$dir/.agents/stack.toml" "none" "allowed $domain"
-	local state="$STATE/use/$(printf '%s' "$dir" | tr '/' '_')"
+	local state="$(project_state "$dir")"
 	if [ -f "$state/name" ]; then
 		cmd_use "$(cat "$state/name")" "$dir"
 	else
@@ -836,6 +870,7 @@ cmd_stats() { # how often agents loaded each skill in the last 30 days
 
 cmd_status() {
 	local n
+	is_git || { say "$(short "$REPO") is not a git repo, so whystack has no changes to count"; return 0; }
 	n="$(git -C "$REPO" status --porcelain | wc -l | tr -d ' ')"
 	[ "$n" = 0 ] && { [ "${1:-}" = --quiet ] || say "no local changes"; return 0; }
 	say "$n files changed on this device. Run: whystack sync"
@@ -862,7 +897,7 @@ Usage: whystack <command>
                  "none" removes it. No role prints the current one.
   allow <domain> [dir]  Let agent shell commands in a project reach a domain. It adds the domain to .agents/stack.toml.
   stats          Count how often agents loaded each skill in the last 30 days.
-  init <folder>  Make a new bare stack: roles/core, tools/, agents/, and both marketplaces.
+  init [folder]  Make a new bare stack: roles/core, tools/, agents/, and both marketplaces. The default folder is ~/.whystack.
   ui [options]   Open whystack-ui, the page that shows and edits the stack. In a clone, it builds whystack-ui once.
   link --roles "<roles>"  Link the agent files, the skills of these roles and of the tools they use, and unpack agents/stack.toml.
                  --dry-run shows what the unpack changes and writes nothing.

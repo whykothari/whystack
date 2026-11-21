@@ -64,6 +64,7 @@ const SKELETON: &[(&str, &str)] = &[
         include_str!("../../skeleton/.claude-plugin/marketplace.json"),
     ),
     ("README.md", include_str!("../../skeleton/README.md")),
+    (".gitignore", include_str!("../../skeleton/.gitignore")),
     (
         "agents/AGENTS.md",
         include_str!("../../skeleton/agents/AGENTS.md"),
@@ -176,9 +177,26 @@ pub fn forget_own() {
     }
 }
 
-/// The config file wins. A build from a clone falls back to that clone, as bin/whystack falls back to its own place.
-/// Both use the real path, as bin/whystack does with pwd -P.
+/// The user's whystack home: $WHYSTACK_HOME, else ~/.whystack. It can be a folder or a link to one.
+pub fn whystack_home() -> Option<PathBuf> {
+    match std::env::var_os("WHYSTACK_HOME") {
+        Some(dir) if !dir.is_empty() => Some(PathBuf::from(dir)),
+        _ => home().map(|h| h.join(".whystack")),
+    }
+}
+
+/// True when the stack in use is the whystack home. Then machine files go in its state/ and projects/ folders.
+pub fn in_home() -> bool {
+    let home = whystack_home().and_then(|dir| fs::canonicalize(dir).ok());
+    home.is_some() && root().ok() == home
+}
+
+/// The whystack home wins, as in bin/whystack. Until a user has one, the config file comes next,
+/// and a build from a clone falls back to that clone. All use the real path, as bin/whystack does with pwd -P.
 pub fn load() {
+    let from_home = whystack_home()
+        .and_then(|dir| fs::canonicalize(dir).ok())
+        .filter(|dir| dir.join("roles").is_dir());
     let from_config = config_file()
         .and_then(|file| fs::read_to_string(file).ok())
         .and_then(|text| expand(&text))
@@ -190,7 +208,7 @@ pub fn load() {
         .nth(2)
         .and_then(|dir| fs::canonicalize(dir).ok())
         .filter(|dir| is_repo(dir));
-    *ROOT.write().unwrap_or_else(|p| p.into_inner()) = from_config.or(own);
+    *ROOT.write().unwrap_or_else(|p| p.into_inner()) = from_home.or(from_config).or(own);
 }
 
 pub fn root() -> Result<PathBuf, String> {

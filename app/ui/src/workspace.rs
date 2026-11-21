@@ -55,6 +55,10 @@ const MAX_PARTS: usize = MAX_DEPTH + 1;
 const MAX_TEXT: u64 = 256 * 1024;
 
 fn list_file() -> Result<PathBuf, String> {
+    // In the whystack home, the list is a machine file in state/.
+    if crate::setup::in_home() {
+        return Ok(crate::mac::state_dir()?.join("workspaces"));
+    }
     Ok(home()
         .ok_or("cannot find your home folder")?
         .join(".config/whystack/workspaces"))

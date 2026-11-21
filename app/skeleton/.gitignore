@@ -1,0 +1,3 @@
+# whystack keeps machine files here. They differ on each computer, so git leaves them out.
+state/
+projects/

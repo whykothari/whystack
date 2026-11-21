@@ -179,11 +179,23 @@ pub fn mac_json() -> Result<String, String> {
 
 // --- Projects -------------------------------------------------------------
 
+/// Machine files: state/ in the whystack home, else ~/.local/state/whystack, as in bin/whystack.
 pub fn state_dir() -> Result<PathBuf, String> {
+    if crate::setup::in_home() {
+        return Ok(root()?.join("state"));
+    }
     match std::env::var_os("XDG_STATE_HOME") {
         Some(dir) if !dir.is_empty() => Ok(PathBuf::from(dir).join("whystack")),
         _ => Ok(home_dir()?.join(".local/state/whystack")),
     }
+}
+
+/// What whystack keeps to undo each project's mode: projects/ in the whystack home, else the older use/ folder.
+fn projects_dir() -> Result<PathBuf, String> {
+    if crate::setup::in_home() {
+        return Ok(root()?.join("projects"));
+    }
+    Ok(state_dir()?.join("use"))
 }
 
 fn read_trimmed(path: &Path) -> Option<String> {
@@ -202,7 +214,7 @@ struct Project {
 
 /// The projects that `whystack use` set up. Older state folders have no dir file, so the path comes from the folder name.
 fn projects() -> Result<Vec<Project>, String> {
-    let Ok(entries) = fs::read_dir(state_dir()?.join("use")) else {
+    let Ok(entries) = fs::read_dir(projects_dir()?) else {
         return Ok(Vec::new());
     };
     let mut list: Vec<Project> = entries
