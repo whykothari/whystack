@@ -20,42 +20,137 @@ case "${WHYSTACK_HOME:-/}" in
 	*) say "WHYSTACK_HOME must be a full path, such as $HOME/.whystack"; exit 2 ;;
 esac
 
-# init [folder]: make a new bare stack from app/skeleton, by default the whystack home ~/.whystack. It runs before a stack exists.
+# init [--default | --empty | --from <git URL or folder>] [folder]: make a stack, by default the whystack home ~/.whystack.
+# --default copies the default stack that ships with whystack. --empty copies app/skeleton: roles/core, tools/, agents/.
+# --from clones a stack from git, or makes the home a link to a stack folder on this computer.
+# With no choice and a terminal, it asks. It runs before a stack exists. whystack-ui runs it on first run too.
 if [ "${1:-}" = init ]; then
+	shift
+	kind="" from=""
+	while [ $# -gt 0 ]; do
+		case "$1" in
+			--default) kind=default; shift ;;
+			--empty) kind=empty; shift ;;
+			--from) [ -n "${2:-}" ] || { say "--from needs a git URL or a folder"; exit 2; }; kind=from from="$2"; shift 2 ;;
+			-*) say "unknown option $1"; exit 2 ;;
+			*) break ;;
+		esac
+	done
 	home_dir="${WHYSTACK_HOME:-$HOME/.whystack}"
-	dir="${2:-$home_dir}"
-	skeleton="$(dirname "$(dirname "$BIN")")/skeleton"
-	[ -d "$skeleton" ] || { say "no skeleton at $skeleton; install whystack again"; exit 1; }
-	if [ -e "$dir" ] && [ -n "$(ls -A "$dir" 2>/dev/null)" ]; then say "$dir is not empty; pick a new folder"; exit 1; fi
-	mkdir -p "$dir"
-	dir="$(cd "$dir" && pwd -P)"
-	config="$HOME/.config/whystack/repo"
-	# Compare with the home only when it exists, so init <other folder> makes no empty ~/.whystack.
+	dir="${1:-$home_dir}"
+	dir="${dir/#\~/$HOME}"
+	case "$dir" in /*) ;; *) dir="$PWD/$dir" ;; esac
+	share="$(dirname "$(dirname "$BIN")")"
+	if [ -z "$kind" ]; then
+		[ -t 0 ] || { say "pick a stack: --default, --empty, or --from <git URL or folder>"; exit 2; }
+		read -r -p "Use the default stack? It has roles such as engineering, design, and marketing. [Y/n] " reply
+		case "$reply" in
+			n* | N*) kind=empty ;;
+			*) kind=default ;;
+		esac
+	fi
+	# A link to an empty folder is fine too: ls reads the folder that the link points to.
+	if [ -e "$dir" ] && [ -n "$(ls -A "$dir/" 2>/dev/null)" ]; then say "$dir is not empty; pick a new folder"; exit 1; fi
+	# The home is the folder whystack looks in first. Compare real paths, through the parent, as the folder may not exist yet.
+	real_parent() { (cd "$(dirname "$1")" 2>/dev/null && printf '%s/%s' "$(pwd -P)" "$(basename "$1")"); }
 	home=no
-	[ "$dir" = "$(cd "$home_dir" 2>/dev/null && pwd -P)" ] && home=yes
+	target_real="$(real_parent "$dir")" || target_real=""
+	[ -n "$target_real" ] && [ "$target_real" = "$(real_parent "$home_dir")" ] && home=yes
+	config="$HOME/.config/whystack/repo"
+	# The name whystack is the upstream marketplace, so a home takes its own name.
 	if [ "$home" = yes ]; then
-		# The name whystack is the upstream marketplace, so a home takes its own name.
 		name=whystack-home
 	else
 		name="$(basename "$dir" | tr '[:upper:]' '[:lower:]' | tr -c 'a-z0-9-\n' '-' | sed 's/^[-.]*//; s/-*$//')"
 		[ -n "$name" ] || name=stack
 	fi
-	cp -R "$skeleton/." "$dir/"
-	for file in README.md .claude-plugin/marketplace.json .agents/plugins/marketplace.json; do
-		sed "s/__NAME__/$name/g" "$dir/$file" >"$dir/$file.new" && mv "$dir/$file.new" "$dir/$file"
-	done
-	# The home is a plain folder. A user who wants it on more computers makes it a git repo.
+	# A stack from somewhere else has no .gitignore lines for the machine files. git's own exclude file keeps them out.
+	exclude_state() {
+		local top
+		top="$(git -C "$1" rev-parse --show-toplevel 2>/dev/null)" || return 0
+		[ "$top" = "$(cd "$1" && pwd -P)" ] || return 0
+		local file
+		file="$(git -C "$1" rev-parse --git-path info/exclude)"
+		case "$file" in /*) ;; *) file="$1/$file" ;; esac
+		mkdir -p "$(dirname "$file")"
+		for line in state/ projects/; do
+			grep -qx "$line" "$file" 2>/dev/null || printf '%s\n' "$line" >>"$file"
+		done
+	}
+	case "$kind" in
+		default)
+			if [ -d "$share/default" ]; then
+				mkdir -p "$dir"
+				cp -R "$share/default/." "$dir/"
+			elif [ -x "$share/release/pack-default" ] && [ -d "$(dirname "$share")/stack/roles" ]; then
+				# In a clone of whystack, pack the default stack from the clone, as a release does.
+				mkdir -p "$dir"
+				"$share/release/pack-default" "$(dirname "$share")" "$dir" >/dev/null
+			else
+				say "no default stack at $share/default; install whystack again"; exit 1
+			fi
+			if [ "$name" != whystack-home ]; then
+				# Outside the home, the copy takes the name of its folder, as an empty stack does.
+				find "$dir" -name node_modules -prune -o \( -name marketplace.json -o -name stack.toml -o -name '*.md' \) -type f -print |
+					while IFS= read -r file; do NAME="$name" perl -pi -e 's/whystack-home(?![-\w])/$ENV{NAME}/g' "$file"; done
+			fi
+			;;
+		empty)
+			skeleton="$share/skeleton"
+			[ -d "$skeleton" ] || { say "no skeleton at $skeleton; install whystack again"; exit 1; }
+			mkdir -p "$dir"
+			cp -R "$skeleton/." "$dir/"
+			for file in README.md .claude-plugin/marketplace.json .agents/plugins/marketplace.json; do
+				sed "s/__NAME__/$name/g" "$dir/$file" >"$dir/$file.new" && mv "$dir/$file.new" "$dir/$file"
+			done
+			;;
+		from)
+			case "$from" in
+				https://* | ssh://* | git@*)
+					# Clone beside the folder first, so a clone that is not a stack leaves nothing behind.
+					mkdir -p "$(dirname "$dir")"
+					new="$(mktemp -d "$(dirname "$dir")/.whystack-clone.XXXXXX")"
+					GIT_TERMINAL_PROMPT=0 git clone --quiet -- "$from" "$new/stack" || { rm -rf "$new"; exit 1; }
+					if [ ! -d "$new/stack/roles" ]; then
+						rm -rf "$new"
+						say "$from has no roles/ folder at its top, so it is not a stack. Nothing changed."
+						exit 1
+					fi
+					[ ! -L "$dir" ] || rm "$dir"
+					[ ! -d "$dir" ] || rmdir "$dir"
+					mv "$new/stack" "$dir" && rmdir "$new"
+					exclude_state "$dir"
+					;;
+				*)
+					from="${from/#\~/$HOME}"
+					[ "$home" = yes ] || { say "--from a folder works only for the whystack home, $home_dir"; exit 2; }
+					[ -d "$from/roles" ] || { say "$from has no roles/ folder, so it is not a stack"; exit 1; }
+					from="$(cd "$from" && pwd -P)"
+					# A link keeps the stack where it is. whystack then finds it through the home.
+					[ ! -L "$dir" ] || rm "$dir"
+					[ ! -d "$dir" ] || rmdir "$dir"
+					mkdir -p "$(dirname "$dir")"
+					ln -s "$from" "$dir"
+					exclude_state "$from"
+					say "linked $dir to $from"
+					;;
+			esac
+			;;
+	esac
 	if [ "$home" = yes ]; then
-		say "made your whystack home at $dir. Add a role in roles/, then run whystack check"
+		# The home needs no git. A user who wants it on more computers makes it a git repo.
+		case "$dir" in "$HOME"/*) shown="~/${dir#"$HOME"/}" ;; *) shown="$dir" ;; esac
+		say "made your whystack home at $shown. Run whystack check"
 		[ ! -f "$config" ] || say "warning: whystack now uses $dir, not $(head -n 1 "$config") from $config"
 		exit 0
 	fi
-	git -C "$dir" init --quiet
+	dir="$(cd "$dir" && pwd -P)"
+	[ -d "$dir/.git" ] || git -C "$dir" init --quiet
 	if [ -f "$config" ]; then
 		say "made $dir. $config points to $(head -n 1 "$config"); put $dir in it to manage the new stack"
 	else
 		mkdir -p "$(dirname "$config")" && printf '%s\n' "$dir" >"$config"
-		say "made $dir and saved it in $config. Add a role in roles/, then run whystack check"
+		say "made $dir and saved it in $config. Run whystack check"
 	fi
 	exit 0
 fi
@@ -915,7 +1010,9 @@ Usage: whystack <command>
                  "none" removes it. No role prints the current one.
   allow <domain> [dir]  Let agent shell commands in a project reach a domain. It adds the domain to .agents/stack.toml.
   stats          Count how often agents loaded each skill in the last 30 days.
-  init [folder]  Make a new bare stack: roles/core, tools/, agents/, and both marketplaces. The default folder is ~/.whystack.
+  init [--default | --empty | --from <git URL or folder>] [folder]
+                 Make a stack. --default copies the default stack. --empty makes roles/core, tools/, agents/, and both
+                 marketplaces. --from clones a stack, or links the home to a stack folder. The default folder is ~/.whystack.
   ui [options]   Open whystack-ui, the page that shows and edits the stack. In a clone, it builds whystack-ui once.
   link --roles "<roles>"  Link the agent files, the skills of these roles and of the tools they use, and unpack agents/stack.toml.
                  --dry-run shows what the unpack changes and writes nothing.

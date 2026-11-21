@@ -7,7 +7,6 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::RwLock;
 
-const REPO_URL: &str = "https://github.com/whykothari/whystack.git";
 const MAX_PATH: usize = 1024;
 
 static ROOT: RwLock<Option<PathBuf>> = RwLock::new(None);
@@ -53,112 +52,6 @@ pub fn short(path: &Path) -> String {
     }
 }
 
-/// The bare stack that "Start a new stack" makes. bin/whystack init copies the same app/skeleton folder.
-const SKELETON: &[(&str, &str)] = &[
-    (
-        ".agents/plugins/marketplace.json",
-        include_str!("../../skeleton/.agents/plugins/marketplace.json"),
-    ),
-    (
-        ".claude-plugin/marketplace.json",
-        include_str!("../../skeleton/.claude-plugin/marketplace.json"),
-    ),
-    ("README.md", include_str!("../../skeleton/README.md")),
-    (".gitignore", include_str!("../../skeleton/.gitignore")),
-    (
-        "agents/AGENTS.md",
-        include_str!("../../skeleton/agents/AGENTS.md"),
-    ),
-    (
-        "agents/claude/CLAUDE.md",
-        include_str!("../../skeleton/agents/claude/CLAUDE.md"),
-    ),
-    (
-        "agents/stack.toml",
-        include_str!("../../skeleton/agents/stack.toml"),
-    ),
-    (
-        "roles/core/mcp.json",
-        include_str!("../../skeleton/roles/core/mcp.json"),
-    ),
-    (
-        "roles/core/plugin.json",
-        include_str!("../../skeleton/roles/core/plugin.json"),
-    ),
-    ("roles/core/skills/.gitkeep", ""),
-    ("tools/.gitkeep", ""),
-];
-
-/// The marketplace name of a new stack: its folder name in lower case, with a dash for each other character.
-fn stack_name(dir: &Path) -> String {
-    let raw = dir
-        .file_name()
-        .map(|n| n.to_string_lossy().to_lowercase())
-        .unwrap_or_default();
-    let name: String = raw
-        .chars()
-        .map(|c| {
-            if c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' {
-                c
-            } else {
-                '-'
-            }
-        })
-        .collect();
-    let name = name.trim_matches(|c| c == '-' || c == '.');
-    if name.is_empty() {
-        "stack".to_string()
-    } else {
-        name.to_string()
-    }
-}
-
-fn make_skeleton(dir: &Path) -> Result<(), String> {
-    // Make the folder first, so the real paths below can be compared.
-    fs::create_dir_all(dir).map_err(|e| format!("cannot make {}: {e}", short(dir)))?;
-    let home = whystack_home().and_then(|h| fs::canonicalize(h).ok());
-    let is_home = home.is_some() && fs::canonicalize(dir).ok() == home;
-    // The name whystack is the upstream marketplace, so a home takes its own name, as in bin/whystack.
-    let name = if is_home { "whystack-home".to_string() } else { stack_name(dir) };
-    for (path, text) in SKELETON {
-        let file = dir.join(path);
-        if let Some(parent) = file.parent() {
-            fs::create_dir_all(parent)
-                .map_err(|e| format!("cannot make {}: {e}", short(parent)))?;
-        }
-        fs::write(&file, text.replace("__NAME__", &name))
-            .map_err(|e| format!("cannot write {}: {e}", short(&file)))?;
-    }
-    // The home is a plain folder. A user who wants it on more computers makes it a git repo.
-    if is_home {
-        return Ok(());
-    }
-    git(&["init", "--quiet"], Some(dir))
-}
-
-fn git(args: &[&str], dir: Option<&Path>) -> Result<(), String> {
-    let mut command = Command::new("git");
-    if let Some(dir) = dir {
-        command.arg("-C").arg(dir);
-    }
-    let out = command
-        .args(args)
-        // With no terminal, git must fail at once and not wait for a password.
-        .env("GIT_TERMINAL_PROMPT", "0")
-        .stdin(Stdio::null())
-        .output()
-        .map_err(|e| format!("cannot run git: {e}"))?;
-    if out.status.success() {
-        Ok(())
-    } else {
-        Err(format!(
-            "git {} failed: {}",
-            args[0],
-            String::from_utf8_lossy(&out.stderr).trim()
-        ))
-    }
-}
-
 /// A git URL that git clone takes as a URL, never as an option or a local path.
 fn git_url(text: &str) -> Result<&str, String> {
     let ok =
@@ -172,10 +65,15 @@ fn git_url(text: &str) -> Result<&str, String> {
     }
 }
 
-fn is_empty_dir(dir: &Path) -> bool {
-    fs::read_dir(dir)
-        .map(|mut entries| entries.next().is_none())
-        .unwrap_or(false)
+/// The whystack command, before a stack exists: the one in this clone, else the installed one, else the one on PATH.
+fn cli() -> PathBuf {
+    let own = Path::new(env!("CARGO_MANIFEST_DIR")).join("../bin/whystack");
+    let installed = home().map(|h| h.join(".local/bin/whystack"));
+    [Some(own), installed]
+        .into_iter()
+        .flatten()
+        .find(|path| path.is_file())
+        .unwrap_or_else(|| PathBuf::from("whystack"))
 }
 
 /// --first-run: show the first-run page even in a build from a clone, to test it with a scratch HOME.
@@ -240,10 +138,10 @@ pub fn stack() -> Result<PathBuf, String> {
     })
 }
 
-/// First run, with three kinds:
-/// "whystack": use a whystack clone that is there, or clone one into a new folder.
-/// "own": use a stack folder that is there, or clone a stack from a git URL into a new folder.
-/// "new": make a bare stack in a new or empty folder.
+/// First run makes the whystack home with whystack init, so the page and the command make the same stack. Three kinds:
+/// "default": copy the default stack that ships with whystack.
+/// "empty": make a bare stack: roles/core, tools/, agents/, and both marketplaces.
+/// "own": clone a stack from a git URL, or link the home to a stack folder on this computer.
 pub fn setup_json(body: &str) -> Result<String, String> {
     let value: serde_json::Value =
         serde_json::from_str(body).map_err(|e| format!("not valid JSON: {e}"))?;
@@ -254,71 +152,59 @@ pub fn setup_json(body: &str) -> Result<String, String> {
             .map(str::trim)
             .unwrap_or("")
     };
-    let text = Some(field("path"))
-        .filter(|s| !s.is_empty() && s.len() <= MAX_PATH)
-        .ok_or("enter a folder path")?;
-    let dir = expand(text).ok_or("cannot find your home folder")?;
-    if !dir.is_absolute() {
-        return Err("enter a full path, such as ~/.whystack".to_string());
-    }
-    let fresh = !dir.exists() || is_empty_dir(&dir);
-    match field("kind") {
-        "" | "whystack" if !fresh => {
-            if !is_repo(&dir) {
-                return Err(format!(
-                    "{text} has no stack in it. Enter a new folder, or a whystack clone."
-                ));
-            }
-        }
-        "" | "whystack" => clone(REPO_URL, &dir)?,
-        "own" => match field("url") {
-            "" if fresh => {
-                return Err(format!(
-                    "{text} has no stack in it. Enter the git URL of your stack, or the folder of a stack that is on this computer."
-                ));
-            }
-            "" if !is_repo(&dir) => {
-                return Err(format!("{text} has no roles/ or stack/roles/ folder."));
-            }
-            "" => {}
-            _ if !fresh => {
-                return Err(format!(
-                    "{text} is not empty. Enter a new folder for the clone."
-                ));
-            }
-            url => {
-                clone(git_url(url)?, &dir)?;
-                if !is_repo(&dir) {
-                    return Err(format!(
-                        "the clone in {text} has no roles/ or stack/roles/ folder, so it is not a stack. Delete the folder, or add roles/ to it."
-                    ));
+    let target = whystack_home().ok_or("cannot find your home folder")?;
+    let from;
+    let args: Vec<&str> = match field("kind") {
+        "default" => vec!["init", "--default"],
+        "empty" => vec!["init", "--empty"],
+        "own" => {
+            let text = Some(field("from"))
+                .filter(|s| !s.is_empty() && s.len() <= MAX_PATH)
+                .ok_or("enter the git URL of your stack, or its folder on this computer")?;
+            from = if text.contains("://") || text.starts_with("git@") {
+                git_url(text)?.to_string()
+            } else {
+                let dir = expand(text).ok_or("cannot find your home folder")?;
+                if !dir.is_absolute() {
+                    return Err("enter a full path, such as ~/stack".to_string());
                 }
-            }
-        },
-        "new" if !fresh => {
-            return Err(format!(
-                "{text} is not empty. Enter a new folder for the new stack."
-            ));
+                if !dir.join("roles").is_dir() {
+                    return Err(format!("{text} has no roles/ folder, so it is not a stack."));
+                }
+                dir.display().to_string()
+            };
+            vec!["init", "--from", &from]
         }
-        "new" => make_skeleton(&dir)?,
         other => return Err(format!("unknown kind {other}")),
+    };
+    let home_text = target.to_str().ok_or("the home path is not valid UTF-8")?;
+    let mut args = args;
+    args.push(home_text);
+    let out = Command::new(cli())
+        .args(&args)
+        // With no terminal, git must fail at once and not wait for a password.
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|e| format!("cannot run whystack: {e}. Install it again."))?;
+    let output = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    // The page shows paths inside home as ~/..., so it shows no user name.
+    let mut output = output.trim().replace("whystack: ", "");
+    if let Some(h) = home().and_then(|h| h.to_str().map(str::to_string)) {
+        output = output.replace(&format!("{h}/"), "~/");
     }
-    let file = config_file().ok_or("cannot find your home folder")?;
-    if let Some(parent) = file.parent() {
-        fs::create_dir_all(parent).map_err(|e| format!("cannot make {}: {e}", short(parent)))?;
+    if !out.status.success() {
+        return Err(output);
     }
-    fs::write(&file, format!("{}\n", dir.display()))
-        .map_err(|e| format!("cannot write {}: {e}", short(&file)))?;
-    // bin/whystack links with the real path, so the page compares links against the real path too.
-    let dir = fs::canonicalize(&dir).map_err(|e| format!("cannot read {text}: {e}"))?;
-    *ROOT.write().unwrap_or_else(|p| p.into_inner()) = Some(dir.clone());
-    Ok(json!({ "repo": short(&dir) }).to_string())
-}
-
-fn clone(url: &str, dir: &Path) -> Result<(), String> {
-    let dir = dir.to_str().ok_or("the folder path is not valid UTF-8")?;
-    // "--" ends the options, so git reads the URL and the folder as a URL and a folder.
-    git(&["clone", "--quiet", "--", url, dir], None)
+    load();
+    let dir = root().ok().filter(|_| in_home()).ok_or_else(|| {
+        format!("{output}. The stack has no roles/ folder at its top, so whystack cannot use it yet.")
+    })?;
+    Ok(json!({ "repo": short(&dir), "output": output }).to_string())
 }
 
 #[cfg(test)]
@@ -326,41 +212,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn names_and_urls() {
-        assert_eq!(stack_name(Path::new("/x/My Stack")), "my-stack");
-        assert_eq!(stack_name(Path::new("/x/.agents")), "agents");
-        assert_eq!(stack_name(Path::new("/x/___")), "stack");
+    fn urls() {
         assert!(git_url("https://github.com/a/b.git").is_ok());
         assert!(git_url("git@github.com:a/b.git").is_ok());
         assert!(git_url("--upload-pack=x").is_err());
         assert!(git_url("/local/path").is_err());
         assert!(git_url("https://a b").is_err());
-    }
-
-    #[test]
-    fn skeleton_matches_the_folder() {
-        // Every file in app/skeleton is in SKELETON, so the page and bin/whystack init make the same stack.
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../skeleton");
-        let mut found = Vec::new();
-        let mut todo = vec![root.clone()];
-        while let Some(dir) = todo.pop() {
-            for entry in fs::read_dir(dir).unwrap().flatten() {
-                let path = entry.path();
-                if path.is_dir() {
-                    todo.push(path);
-                } else {
-                    found.push(
-                        path.strip_prefix(&root)
-                            .unwrap()
-                            .to_string_lossy()
-                            .into_owned(),
-                    );
-                }
-            }
-        }
-        found.sort();
-        let mut listed: Vec<String> = SKELETON.iter().map(|(p, _)| p.to_string()).collect();
-        listed.sort();
-        assert_eq!(found, listed);
     }
 }

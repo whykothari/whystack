@@ -1430,29 +1430,27 @@ export function limitsSection() {
 
 // --- First run --------------------------------------------------------------
 
-// First run has three kinds of stack. Each kind shows only the fields that it needs.
+// First run asks one question: use the default stack? Each kind shows only the fields that it needs.
 const KINDS = [
-  { id: "whystack", label: "The whystack stack", line: "Clone whykothari/whystack, or use a clone that is on this computer.", path: "~/.whystack", wait: "A new folder gets a clone, which can take a minute." },
-  { id: "own", label: "My own stack", line: "Clone your stack from its git URL, or use a stack folder that is on this computer.", path: "~/stack", wait: "A git URL gets a clone, which can take a minute." },
-  { id: "new", label: "A new stack", line: "Make a bare stack: roles/core for the skills that every mode gets, tools/, agents/, and both marketplaces.", path: "~/stack", wait: "Making the stack." },
+  { id: "default", label: "Yes, use the default stack", line: "Copy the default stack into ~/.whystack: roles for engineering, design, and marketing, with their skills and tools. The copy is yours to change." },
+  { id: "empty", label: "No, start empty", line: "Make a bare stack in ~/.whystack: roles/core for the skills that every mode gets, tools/, agents/, and both marketplaces." },
+  { id: "own", label: "No, use my own stack", line: "Clone your stack from its git URL into ~/.whystack, or link ~/.whystack to a stack folder on this computer.", wait: "A git URL gets a clone, which can take a minute." },
 ];
 
 export function setupPage() {
   let kind = KINDS[0];
-  const input = el("input", { type: "text", value: kind.path, spellcheck: false, autocomplete: "off", required: true, id: "setup-path" });
-  const url = el("input", { type: "url", placeholder: "https://github.com/you/stack.git", spellcheck: false, autocomplete: "off", id: "setup-url" });
-  const urlField = el("label", { hidden: true }, el("span", { className: "muted" }, "Git URL of your stack. Leave it empty to use a folder on this computer."), url);
+  const from = el("input", { type: "text", placeholder: "https://github.com/you/stack.git or ~/stack", spellcheck: false, autocomplete: "off", id: "setup-from" });
+  const fromField = el("label", { hidden: true }, el("span", { className: "muted" }, "Git URL of your stack, or its folder on this computer"), from);
   const folders = el("textarea", { rows: 3, placeholder: "~/workspace", spellcheck: false });
   const message = el("p", { className: "small-text gap", role: "status" });
   const submit = el("button", { type: "submit", className: "primary" }, "Set up");
   const pick = (next) => {
-    // A path that the owner typed stays. The default path follows the kind.
-    if (input.value === kind.path) input.value = next.path;
     kind = next;
-    urlField.hidden = kind.id !== "own";
+    fromField.hidden = kind.id !== "own";
+    from.required = kind.id === "own";
   };
   const choices = el("fieldset", { className: "kinds" },
-    el("legend", {}, "Which stack do you want to use?"),
+    el("legend", {}, "Use the default stack?"),
     ...KINDS.map((k, i) => {
       const radio = el("input", { type: "radio", name: "kind", value: k.id, checked: i === 0, id: `kind-${k.id}` });
       radio.onchange = () => pick(k);
@@ -1461,8 +1459,7 @@ export function setupPage() {
     }));
   const form = el("form", { className: "form setup" },
     choices,
-    el("label", {}, el("span", { className: "muted" }, "Folder for the stack"), input),
-    urlField,
+    fromField,
     el("label", {}, el("span", { className: "muted" }, "Folders that hold your projects, one per line"), folders),
     submit,
     message);
@@ -1470,9 +1467,10 @@ export function setupPage() {
     event.preventDefault();
     submit.disabled = true;
     message.className = "small-text gap muted";
-    message.textContent = `Setting up. ${kind.id === "own" && !url.value.trim() ? "" : kind.wait}`.trim();
+    const clones = kind.id === "own" && /^(https:|ssh:|git@)/.test(from.value.trim());
+    message.textContent = `Setting up. ${clones ? kind.wait : ""}`.trim();
     try {
-      await postJson("api/setup", { kind: kind.id, path: input.value, url: kind.id === "own" ? url.value : "" });
+      await postJson("api/setup", { kind: kind.id, from: kind.id === "own" ? from.value : "" });
       const failed = await saveWorkspaces(folders.value);
       if (failed.length) {
         message.className = "small-text gap warn";
@@ -1490,8 +1488,8 @@ export function setupPage() {
   return [
     el("div", { className: "welcome" },
       el("h1", { className: "hero" }, "Set up whystack"),
-      el("p", { className: "lead muted" }, "A stack is a folder of roles, skills, and agent config. Roles group skills by type, and each role config is a mode. Pick a stack, and the folders that hold your projects."),
+      el("p", { className: "lead muted" }, "Your stack is a folder of roles, skills, and agent config: ~/.whystack. Each role is a mode that you pick per project. Pick a start, and the folders that hold your projects."),
       form,
-      el("p", { className: "meta" }, "The stack path goes to ~/.config/whystack/repo, where the whystack command reads it too. The project folders go to ~/.config/whystack/workspaces.")),
+      el("p", { className: "meta" }, "This runs whystack init, so the whystack command makes the same stack. ~/.whystack is a plain folder. To keep it on more computers, make it a git repo of your own.")),
   ];
 }

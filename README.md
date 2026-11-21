@@ -35,7 +35,7 @@ flowchart LR
 | Install one role as a Codex plugin | `codex plugin marketplace add whykothari/whystack`, then `codex plugin add marketing@whystack` and `codex plugin add whystack@whystack` |
 | Link the whole stack into your computer | Clone the repo, then run `app/bin/whystack link --roles "core engineering marketing"` |
 | See and manage the stack in a page | Run `whystack ui`. See [whystack-ui](#whystack-ui). |
-| Start a stack of your own | Run `whystack init <folder>`, or pick "A new stack" when whystack-ui first runs. See [A stack of your own](#a-stack-of-your-own). |
+| Start a stack of your own | Run `whystack init`, or answer "Use the default stack?" when whystack-ui first runs. See [A stack of your own](#a-stack-of-your-own). |
 
 Claude installs `whystack@whystack`, the core skills, with each role. Codex has no plugin dependencies, so add it by hand. In another agent, install `stack/roles/core`, the role folder, and the folder of each tool that the role uses. Each is an Agent Plugins package.
 
@@ -127,14 +127,14 @@ Agent shell commands run in a sandbox and reach only the listed domains. A role 
 | `whystack sync` | Commit the stack changes on this computer, pull, push, and link again. |
 | `whystack status`, `whystack log` | Count local changes. Show the changelog of this computer. |
 | `whystack stats` | Count how often agents loaded each skill in the last 30 days. |
-| `whystack init <folder>` | Make a new bare stack. See [A stack of your own](#a-stack-of-your-own). |
+| `whystack init [--default \| --empty \| --from <git URL or folder>] [folder]` | Make a stack, by default `~/.whystack`. See [A stack of your own](#a-stack-of-your-own). |
 | `whystack ui` | Open whystack-ui. In a clone with no whystack-ui on PATH, it builds one with cargo first. |
 
-`whystack link` puts the command in `~/.local/bin/whystack`. The installer puts it there too, with the skeleton that `whystack init` copies, in `~/.local/share/whystack`. The command needs git, jq, python3, and chezmoi.
+`whystack link` puts the command in `~/.local/bin/whystack`. The installer puts it there too, in `~/.local/share/whystack`, with the skeleton and the default stack (`default/`) that `whystack init` copies. The command needs git, jq, python3, and chezmoi.
 
 ## A stack of your own
 
-`app/` works with any stack repo that keeps `roles/`, `tools/`, and `agents/` at its top. `whystack init <folder>` and the "A new stack" choice in whystack-ui make the same bare stack from `app/skeleton/`:
+`app/` works with any stack repo that keeps `roles/`, `tools/`, and `agents/` at its top. `whystack init` makes one, by default in `~/.whystack`, and whystack-ui runs the same command on first run. `--default` copies the default stack, `--empty` makes the bare stack from `app/skeleton/`, and `--from` clones your stack or links `~/.whystack` to its folder. The bare stack holds:
 
 | Path | What it holds |
 | --- | --- |
@@ -146,7 +146,7 @@ Agent shell commands run in a sandbox and reach only the listed domains. A role 
 
 Then make roles and profiles in whystack-ui, on the Roles page. A role gets a skill and `config/<role>.toml` of the same name. A profile gets `config/<profile>.toml` and a skill that loads only when called. `whystack link` leaves out each agent file that the stack does not have, such as the status line.
 
-To install both commands and clone a stack in one step: `curl -fsSL https://toolkit.whykothari.com/whystack/install.sh | bash -s -- --stack <git URL> --dir ~/stack`.
+To install both commands and clone your stack into `~/.whystack` in one step: `curl -fsSL https://toolkit.whykothari.com/whystack/install.sh | bash -s -- --stack <git URL>`.
 
 ## whystack-ui
 
@@ -157,7 +157,7 @@ whystack-ui is a local page that shows a stack and runs the `whystack` commands.
 | Manage | `localhost:4747` | The stack, the links on this computer, the agent providers it finds, projects, skill usage, and buttons for `whystack status`, `log`, `link`, and `check`. The providers list shows the last saved read at once, then reads each CLI again. Each provider card has buttons to install, sign in, sign out, and update it. The page also lists the public ACP registry. The sidebar footer has a Usage button and an update button, as in T3 Code. The update button checks the agent CLIs and desktop apps of the providers, and a pill above it names an update that is out. Each update runs through the installer that put the program there. Usage opens a modal: tokens and API cost estimates per provider, day, and model from the Claude Code and Codex session logs, with prices from the public LiteLLM list, the plan limits that `claude` and `codex` report, and the skill and tool counts. MCP servers shows each server per agent. `claude mcp list`, the Codex app-server, and `opencode mcp list` start each server and say if it answers. Antigravity, Cursor, VS Code, and Copilot have no such check, so the page reads their settings only. Sign-in runs `claude mcp` and `codex mcp` login and logout, so each agent keeps its own tokens. On a provider page, the list also holds the servers of the stack and the servers that only one agent has. Claude and Codex get a switch per server, which runs `claude mcp add-json --scope user` or `codex mcp add`, and `mcp remove` to turn it off. The page keeps a copy of each server in its state folder, so an off server stays on the list. |
 | Hosted | The public page | The stack on main, install steps, recent changes, and feedback forms |
 
-On first run, whystack-ui asks which stack to use: the whystack stack, your own stack from a git URL or a folder, or a new bare stack. It also asks for the folders that hold your projects. It saves the stack folder in `~/.config/whystack/repo`, and the `whystack` command reads the same file. Both look first in the whystack home, `~/.whystack` (or `$WHYSTACK_HOME`), and use it when it has `roles/`. `--first-run` shows this page in a build from a clone, to test it with a scratch `HOME`.
+On first run, whystack-ui asks "Use the default stack?": yes copies the default stack into `~/.whystack`, no starts an empty stack there, or you clone or link your own stack. The page runs `whystack init`, so the command and the page make the same home. Both commands look first in the whystack home, `~/.whystack` (or `$WHYSTACK_HOME`), and use it when it has `roles/`. An older stack saved in `~/.config/whystack/repo` still works until you have a home. It also asks for the folders that hold your projects. `--first-run` shows this page in a build from a clone, to test it with a scratch `HOME`.
 
 The Projects page lists the projects in each workspace folder. Its explorer shows, edits, makes, and deletes only agent setup files, such as `AGENTS.md`, `CLAUDE.md`, `.mcp.json`, and the files in `.claude/` and `.codex/`. It never lists a file that looks like a secret, and it asks before a delete.
 
@@ -188,6 +188,7 @@ whystack/
   app/
     bin/whystack                the whystack command, bash 3.2
     skeleton/                   the bare stack that whystack init makes
+    release/pack-default        packs stack/ as the default stack of each release
     ui/                         whystack-ui: Rust server in src/, page in web/
   .claude-plugin/               Claude marketplace: roles, tools, and mods
   .agents/plugins/              Codex marketplace: roles and tools

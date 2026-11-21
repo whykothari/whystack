@@ -1,24 +1,22 @@
 #!/bin/bash
 # Installs whystack-ui and the whystack command on macOS or Linux:
 #   curl -fsSL https://toolkit.whykothari.com/whystack/install.sh | bash
-# With a stack of your own, it also clones it and saves its folder for both commands:
-#   curl -fsSL https://toolkit.whykothari.com/whystack/install.sh | bash -s -- --stack https://github.com/you/stack.git [--dir ~/stack]
-# With no --stack, whystack-ui asks on first run: the whystack stack, your own stack, or a new one.
+# With a stack of your own, it also clones it into your whystack home, ~/.whystack:
+#   curl -fsSL https://toolkit.whykothari.com/whystack/install.sh | bash -s -- --stack https://github.com/you/stack.git
+# With no --stack, whystack-ui asks on first run: use the default stack, start empty, or use your own stack.
 # Written for the bash 3.2 that macOS ships.
 set -euo pipefail
 
 RELEASES="https://github.com/whykothari/whystack/releases/latest/download"
 BIN="$HOME/.local/bin"
 SHARE="$HOME/.local/share/whystack"
-CONFIG="$HOME/.config/whystack/repo"
 
 say() { printf 'whystack: %s\n' "$*"; }
 
-stack="" dir="$HOME/stack"
+stack=""
 while [ $# -gt 0 ]; do
 	case "$1" in
 		--stack) stack="${2:-}"; shift 2 ;;
-		--dir) dir="${2:-}"; shift 2 ;;
 		*) say "unknown option $1"; exit 2 ;;
 	esac
 done
@@ -72,21 +70,13 @@ missing=""
 for tool in jq python3 chezmoi; do command -v "$tool" >/dev/null || missing="$missing $tool"; done
 [ -z "$missing" ] || say "the whystack command also needs:$missing. Install them with your package manager."
 
-if [ -n "$stack" ]; then
-	dir="${dir/#\~/$HOME}"
-	if [ -e "$dir" ]; then
-		say "$dir exists already, so the stack is not cloned"
-	else
-		GIT_TERMINAL_PROMPT=0 git clone --quiet -- "$stack" "$dir"
-		say "cloned $stack into $dir"
-	fi
-	if [ -f "$CONFIG" ]; then
-		say "$CONFIG points to $(head -n 1 "$CONFIG"); put $dir in it to use the new stack"
-	else
-		mkdir -p "$(dirname "$CONFIG")"
-		printf '%s\n' "$dir" >"$CONFIG"
-		say "saved $dir in $CONFIG"
-	fi
+# whystack init clones the stack, so the installer and the first-run page make the same home.
+# A second install, to update, keeps the home that is there.
+home="${WHYSTACK_HOME:-$HOME/.whystack}"
+if [ -n "$stack" ] && [ -d "$home/roles" ]; then
+	say "$home has a stack already, so the stack is not cloned"
+elif [ -n "$stack" ]; then
+	"$BIN/whystack" init --from "$stack"
 fi
 case ":$PATH:" in
 	*":$BIN:"*) say "run: whystack ui" ;;
