@@ -1,5 +1,5 @@
 //! Workspaces: folders that hold projects. The page lists the projects in each, and shows only the agentic setup of a project.
-//! The list of workspaces is in ~/.config/whystack/workspaces, one path per line. It stays on this computer.
+//! The list of workspaces is in ~/.whystack/state/workspaces, else ~/.config/whystack/workspaces, one path per line. It stays on this computer.
 
 use crate::mac::project_dir;
 use crate::setup::{home, short};

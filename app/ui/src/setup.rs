@@ -1,4 +1,4 @@
-//! Where the stack repo is. Both whystack commands read its path from ~/.config/whystack/repo.
+//! Where the stack is. Both whystack commands look first in the whystack home, ~/.whystack, then in ~/.config/whystack/repo.
 //! The whystack repo keeps its stack in stack/, next to app/. A stack repo of its own keeps it at the top.
 
 use serde_json::json;
@@ -114,7 +114,12 @@ fn stack_name(dir: &Path) -> String {
 }
 
 fn make_skeleton(dir: &Path) -> Result<(), String> {
-    let name = stack_name(dir);
+    // Make the folder first, so the real paths below can be compared.
+    fs::create_dir_all(dir).map_err(|e| format!("cannot make {}: {e}", short(dir)))?;
+    let home = whystack_home().and_then(|h| fs::canonicalize(h).ok());
+    let is_home = home.is_some() && fs::canonicalize(dir).ok() == home;
+    // The name whystack is the upstream marketplace, so a home takes its own name, as in bin/whystack.
+    let name = if is_home { "whystack-home".to_string() } else { stack_name(dir) };
     for (path, text) in SKELETON {
         let file = dir.join(path);
         if let Some(parent) = file.parent() {
@@ -123,6 +128,10 @@ fn make_skeleton(dir: &Path) -> Result<(), String> {
         }
         fs::write(&file, text.replace("__NAME__", &name))
             .map_err(|e| format!("cannot write {}: {e}", short(&file)))?;
+    }
+    // The home is a plain folder. A user who wants it on more computers makes it a git repo.
+    if is_home {
+        return Ok(());
     }
     git(&["init", "--quiet"], Some(dir))
 }
@@ -172,22 +181,26 @@ fn is_empty_dir(dir: &Path) -> bool {
 /// --first-run: show the first-run page even in a build from a clone, to test it with a scratch HOME.
 pub fn forget_own() {
     let from_config = config_file().is_some_and(|f| f.exists());
-    if !from_config {
+    if !from_config && !in_home() {
         *ROOT.write().unwrap_or_else(|p| p.into_inner()) = None;
     }
 }
 
 /// The user's whystack home: $WHYSTACK_HOME, else ~/.whystack. It can be a folder or a link to one.
+/// A relative $WHYSTACK_HOME means nothing to an app with no fixed folder, so the app ignores it. bin/whystack refuses it.
 pub fn whystack_home() -> Option<PathBuf> {
     match std::env::var_os("WHYSTACK_HOME") {
-        Some(dir) if !dir.is_empty() => Some(PathBuf::from(dir)),
+        Some(dir) if Path::new(&dir).is_absolute() => Some(PathBuf::from(dir)),
         _ => home().map(|h| h.join(".whystack")),
     }
 }
 
 /// True when the stack in use is the whystack home. Then machine files go in its state/ and projects/ folders.
+/// An old whystack clone at ~/.whystack has stack/roles, not roles/, so it is not a home.
 pub fn in_home() -> bool {
-    let home = whystack_home().and_then(|dir| fs::canonicalize(dir).ok());
+    let home = whystack_home()
+        .and_then(|dir| fs::canonicalize(dir).ok())
+        .filter(|dir| dir.join("roles").is_dir());
     home.is_some() && root().ok() == home
 }
 

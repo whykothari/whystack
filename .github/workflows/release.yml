@@ -39,10 +39,12 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           merge-multiple: true
-      # The whystack command and the skeleton that whystack init copies. One archive serves every platform.
+      # The whystack command, the skeleton that whystack init copies, and the default stack that onboarding offers.
+      # One archive serves every platform.
       - run: |
           mkdir -p cli/whystack
           cp -R src/app/bin src/app/skeleton cli/whystack/
+          src/app/release/pack-default src cli/whystack/default
           tar -czf whystack-cli.tar.gz -C cli whystack
       - run: sha256sum whystack-ui-*.tar.gz whystack-cli.tar.gz >checksums.txt
       - name: Publish the release

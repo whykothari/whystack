@@ -164,7 +164,12 @@ pub fn mac_json() -> Result<String, String> {
         .iter()
         .map(|tool| json!({ "name": tool, "found": on_path(tool) }))
         .collect();
-    let changed = repo::lines(&repo::git(&["status", "--porcelain"])?).len();
+    // A home with no git has no changes to count.
+    let changed = if repo::is_git() {
+        repo::lines(&repo::git(&["status", "--porcelain"])?).len()
+    } else {
+        0
+    };
     Ok(json!({
         "repo": short(&root),
         "branch": repo::current_branch()?,

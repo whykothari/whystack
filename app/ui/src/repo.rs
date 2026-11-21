@@ -54,7 +54,18 @@ fn split_z(bytes: &[u8]) -> Vec<String> {
         .collect()
 }
 
+/// True when the stack is the top of its own git repo. A whystack home can be a plain folder.
+pub fn is_git() -> bool {
+    let top = git(&["rev-parse", "--show-toplevel"]).ok();
+    let top = top.and_then(|out| lines(&out).pop()).and_then(|dir| fs::canonicalize(dir).ok());
+    top.is_some() && top == root().ok()
+}
+
+/// The branch of the stack, or "" when the stack has no git.
 pub fn current_branch() -> Result<String, String> {
+    if !is_git() {
+        return Ok(String::new());
+    }
     Ok(lines(&git(&["branch", "--show-current"])?)
         .pop()
         .unwrap_or_default())
@@ -104,7 +115,14 @@ fn paths(reference: &str, scope: &[&str]) -> Result<Vec<String>, String> {
     let prefix = prefix_at(reference)?;
     let scope: Vec<String> = scope.iter().map(|s| to_repo(s, prefix)).collect();
     let scope: Vec<&str> = scope.iter().map(String::as_str).collect();
-    let list = if reference == WORKTREE {
+    let list = if reference == WORKTREE && !is_git() {
+        let root = root()?;
+        let mut found = Vec::new();
+        for path in &scope {
+            walk(&root, &root.join(path), &mut found);
+        }
+        found
+    } else if reference == WORKTREE {
         let mut args = vec![
             "ls-files",
             "-z",
@@ -128,6 +146,30 @@ fn paths(reference: &str, scope: &[&str]) -> Result<Vec<String>, String> {
     list.sort();
     list.dedup();
     Ok(list)
+}
+
+/// Every plain file under a path, relative to the root. It skips links, dot folders, and node_modules, as git would ignore them.
+fn walk(root: &Path, path: &Path, found: &mut Vec<String>) {
+    if is_plain_file(path) {
+        if let Some(rel) = path.strip_prefix(root).ok().and_then(Path::to_str) {
+            found.push(rel.to_string());
+        }
+        return;
+    }
+    if !fs::symlink_metadata(path).is_ok_and(|m| m.is_dir()) {
+        return;
+    }
+    let Ok(entries) = fs::read_dir(path) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        let skip = entry.file_type().is_ok_and(|t| t.is_dir()) && (name.starts_with('.') || name == "node_modules");
+        if !skip {
+            walk(root, &entry.path(), found);
+        }
+    }
 }
 
 fn to_text(bytes: Vec<u8>) -> Option<String> {
@@ -262,6 +304,10 @@ fn cat_files(reference: &str, paths: &[&String]) -> Result<Vec<Option<String>>, 
 
 /// The latest commits on a branch that change roles/ or agents/, with the roles and skills that each touches.
 pub fn changes_json(reference: &str) -> Result<String, String> {
+    // A home with no git has no history.
+    if !is_git() {
+        return Ok(json!({ "ref": reference, "commits": [] }).to_string());
+    }
     let out = git(&[
         "log",
         reference,

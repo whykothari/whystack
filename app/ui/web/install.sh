@@ -57,7 +57,8 @@ mv "$work/whystack-ui" "$BIN/whystack-ui"
 chmod +x "$BIN/whystack-ui"
 say "installed $BIN/whystack-ui"
 
-# The whystack command, with the skeleton that whystack init copies, goes to ~/.local/share/whystack.
+# The whystack command goes to ~/.local/share/whystack, with the skeleton that whystack init copies
+# and default/, the default stack that onboarding offers.
 fetch whystack-cli.tar.gz
 mkdir -p "$(dirname "$SHARE")"
 rm -rf "$SHARE.new"

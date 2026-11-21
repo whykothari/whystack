@@ -15,6 +15,11 @@ done
 BIN="$(cd "$(dirname "$self")" && pwd -P)/$(basename "$self")"
 say() { printf 'whystack: %s\n' "$*"; }
 
+case "${WHYSTACK_HOME:-/}" in
+	/*) ;;
+	*) say "WHYSTACK_HOME must be a full path, such as $HOME/.whystack"; exit 2 ;;
+esac
+
 # init [folder]: make a new bare stack from app/skeleton, by default the whystack home ~/.whystack. It runs before a stack exists.
 if [ "${1:-}" = init ]; then
 	home_dir="${WHYSTACK_HOME:-$HOME/.whystack}"
@@ -24,16 +29,25 @@ if [ "${1:-}" = init ]; then
 	if [ -e "$dir" ] && [ -n "$(ls -A "$dir" 2>/dev/null)" ]; then say "$dir is not empty; pick a new folder"; exit 1; fi
 	mkdir -p "$dir"
 	dir="$(cd "$dir" && pwd -P)"
-	name="$(basename "$dir" | tr '[:upper:]' '[:lower:]' | tr -c 'a-z0-9-\n' '-' | sed 's/^[-.]*//; s/-*$//')"
-	[ -n "$name" ] || name=stack
+	config="$HOME/.config/whystack/repo"
+	# Compare with the home only when it exists, so init <other folder> makes no empty ~/.whystack.
+	home=no
+	[ "$dir" = "$(cd "$home_dir" 2>/dev/null && pwd -P)" ] && home=yes
+	if [ "$home" = yes ]; then
+		# The name whystack is the upstream marketplace, so a home takes its own name.
+		name=whystack-home
+	else
+		name="$(basename "$dir" | tr '[:upper:]' '[:lower:]' | tr -c 'a-z0-9-\n' '-' | sed 's/^[-.]*//; s/-*$//')"
+		[ -n "$name" ] || name=stack
+	fi
 	cp -R "$skeleton/." "$dir/"
 	for file in README.md .claude-plugin/marketplace.json .agents/plugins/marketplace.json; do
 		sed "s/__NAME__/$name/g" "$dir/$file" >"$dir/$file.new" && mv "$dir/$file.new" "$dir/$file"
 	done
-	config="$HOME/.config/whystack/repo"
 	# The home is a plain folder. A user who wants it on more computers makes it a git repo.
-	if [ "$dir" = "$(mkdir -p "$home_dir" && cd "$home_dir" && pwd -P)" ]; then
+	if [ "$home" = yes ]; then
 		say "made your whystack home at $dir. Add a role in roles/, then run whystack check"
+		[ ! -f "$config" ] || say "warning: whystack now uses $dir, not $(head -n 1 "$config") from $config"
 		exit 0
 	fi
 	git -C "$dir" init --quiet
@@ -75,7 +89,8 @@ REPO="$(cd "$REPO" && pwd -P)"
 # The whystack repo keeps its stack in stack/, next to app/. A stack of its own keeps it at the top.
 if [ -d "$REPO/stack/roles" ]; then ROOT="$REPO/stack" PREFIX="stack/"; else ROOT="$REPO" PREFIX=""; fi
 # In a whystack home, machine files stay in state/ and projects/, which its .gitignore keeps out of a user's git.
-if [ "$REPO" = "$(cd "$HOME_DIR" 2>/dev/null && pwd -P)" ]; then
+# An old whystack clone at ~/.whystack has stack/roles, not roles/, so it is not a home.
+if [ -d "$HOME_DIR/roles" ] && [ "$REPO" = "$(cd "$HOME_DIR" && pwd -P)" ]; then
 	STATE="$REPO/state" PROJECTS="$REPO/projects"
 else
 	STATE="${XDG_STATE_HOME:-$HOME/.local/state}/whystack" PROJECTS="${XDG_STATE_HOME:-$HOME/.local/state}/whystack/use"
@@ -111,13 +126,13 @@ short() { # short <path>: path inside the repo, or inside home
 	esac
 }
 
-is_git() { git -C "$REPO" rev-parse --git-dir >/dev/null 2>&1; }
+is_git() { [ "$(git -C "$REPO" rev-parse --show-toplevel 2>/dev/null)" = "$REPO" ]; } # true only when the stack is the top of its own repo
 
 md_files() { # the Markdown files of the stack, relative to it: git's list, or every file when the stack has no git
 	if is_git; then
 		git -C "$REPO" ls-files '*.md'
 	else
-		(cd "$REPO" && find . -name '*.md' -not -path './state/*' -not -path './projects/*' | sed 's|^\./||')
+		(cd "$REPO" && find . \( -name node_modules -o -path ./state -o -path ./projects -o -name '.?*' \) -prune -o -name '*.md' -print | sed 's|^\./||')
 	fi
 }
 
@@ -470,8 +485,11 @@ cmd_sync() {
 	unpack codex "$HOME/.codex/config.toml" ask
 	harvest_domains
 	check_new
-	commit_local "$REPO"
-	pull_push "$REPO"
+	# A home with no git has nothing to commit or pull.
+	if is_git; then
+		commit_local "$REPO"
+		pull_push "$REPO"
+	fi
 	cmd_link --roles "$(linked_roles)"
 	say "in sync"
 }
