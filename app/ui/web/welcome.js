@@ -4,10 +4,9 @@ import { openCheck, checkResult, checkRunning } from "./check.js";
 // The descriptions follow the usage text in bin/whystack.
 // Each action works on this computer, so only the manage view has them.
 function actions(model) {
-  const roles = model ? model.roles.map((r) => r.name).join(" ") : "<roles>";
   return [
     { icon: "check", title: "Run check", run: () => openCheck(true) },
-    { icon: "link", title: "Link roles to this computer", line: "Link the agent files and the skills of these roles.", command: `whystack link --roles "${roles}"` },
+    { icon: "link", title: "Link core to this computer", line: "Link the agent files and the core skills. A role is never linked to the computer.", command: "whystack link" },
     { icon: "use", title: "Use a role in a project", line: "Apply a role or sub-role config to a git repo. \"none\" removes it.", command: "whystack use <role> <dir>" },
     { icon: "sync", title: "Sync this computer", line: "Find whystack changes on this computer, commit them, pull, push, and link again.", command: "whystack sync", warning: "This commits and pushes." },
   ];

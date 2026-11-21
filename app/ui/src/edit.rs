@@ -511,19 +511,8 @@ fn source_of(kind: &str, name: &str) -> Result<String, String> {
     Ok(format!("./{prefix}{kind}/{name}"))
 }
 
-fn json_list(items: &[String], indent: &str) -> String {
-    if items.is_empty() {
-        return "[]".to_string();
-    }
-    let rows: Vec<String> = items
-        .iter()
-        .map(|item| format!("{indent}  {}", Value::String(item.clone())))
-        .collect();
-    format!("[\n{}\n{indent}]", rows.join(",\n"))
-}
-
-/// Sets the tool plugins that a role lists in `dependencies` in the Claude marketplace.
-/// The role keeps its other dependencies, such as the core plugin.
+/// Sets the tools in `inherit` in the config of a role, and keeps its other entries, such as a role it inherits.
+/// whystack deps then writes the marketplace dependencies from it, so the page and the command agree.
 pub fn role_tools_json(body: &str) -> Result<String, String> {
     let value = parse(body)?;
     let role = text_of(&value, "role")?;
@@ -534,10 +523,12 @@ pub fn role_tools_json(body: &str) -> Result<String, String> {
         .iter()
         .filter_map(|t| t.as_str().map(str::to_string))
         .collect();
-    let (full, text) = top_file(CLAUDE_MARKETPLACE)?;
+    let (_, text) = top_file(CLAUDE_MARKETPLACE)?;
     let market: Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
-    let plugins = market["plugins"].as_array().cloned().unwrap_or_default();
-    let tool_names: Vec<String> = plugins
+    let tool_names: Vec<String> = market["plugins"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default()
         .iter()
         .filter(|p| plugin_source(p).contains("tools/"))
         .filter_map(|p| p["name"].as_str().map(str::to_string))
@@ -545,53 +536,83 @@ pub fn role_tools_json(body: &str) -> Result<String, String> {
     if let Some(bad) = wanted.iter().find(|t| !tool_names.contains(t)) {
         return Err(format!("{bad} is not a tool plugin in the marketplace"));
     }
-    let source = source_of("roles", role)?;
-    let (spans, _) = plugin_spans(&text)?;
-    let (start, end) = spans
+    let path = format!("roles/{role}/config/{role}.toml");
+    let full = stack_path(&path)?;
+    let text = fs::read_to_string(&full).map_err(|e| format!("cannot read {path}: {e}"))?;
+    let (old, span) = inherit_list(&text)?;
+    let mut list: Vec<String> = old
         .into_iter()
-        .find(|(s, e)| {
-            serde_json::from_str::<Value>(&text[*s..*e]).is_ok_and(|p| plugin_source(&p) == source)
-        })
-        .ok_or_else(|| format!("{role} is not in {CLAUDE_MARKETPLACE}"))?;
-    let object = &text[start..end];
-    let plugin: Value = serde_json::from_str(object).map_err(|e| e.to_string())?;
-    let mut deps: Vec<String> = plugin["dependencies"]
-        .as_array()
-        .map(|a| {
-            a.iter()
-                .filter_map(|d| d.as_str().map(str::to_string))
-                .collect()
-        })
-        .unwrap_or_default();
-    deps.retain(|d| !tool_names.contains(d));
-    deps.extend(wanted);
-    let indent = "      ";
-    let new_object = match object.find("\"dependencies\"") {
-        Some(key) => {
-            let open = key
-                + object[key..]
-                    .find('[')
-                    .ok_or("dependencies is not a list")?;
-            let close = json_match(object, open).ok_or("dependencies has no end")?;
+        .filter(|e| !tool_names.contains(e))
+        .collect();
+    list.extend(wanted);
+    let new_text = match span {
+        Some((start, end)) => {
+            let one_line = !text[start..end].contains('\n');
             format!(
                 "{}{}{}",
-                &object[..open],
-                json_list(&deps, indent),
-                &object[close + 1..]
+                &text[..start],
+                toml_array(&list, one_line),
+                &text[end..]
             )
         }
         None => {
-            let body_end = object.trim_end_matches('}').trim_end().len();
+            // A config with no inherit key gets one above its first table.
+            let at = text.find("\n[").map_or(text.len(), |i| i + 1);
+            let sep = if at > 0 && !text[..at].ends_with('\n') {
+                "\n"
+            } else {
+                ""
+            };
             format!(
-                "{},\n{indent}\"dependencies\": {}\n    }}",
-                &object[..body_end],
-                json_list(&deps, indent)
+                "{}{sep}inherit = {}\n{}",
+                &text[..at],
+                toml_array(&list, true),
+                &text[at..]
             )
         }
     };
-    let new_text = format!("{}{new_object}{}", &text[..start], &text[end..]);
-    save(&full, CLAUDE_MARKETPLACE, &new_text)?;
-    Ok(json!({ "ok": true, "dependencies": deps }).to_string())
+    save(&full, &path, &new_text)?;
+    let out: Value =
+        serde_json::from_str(&crate::repo::whystack(&["deps"])?).map_err(|e| e.to_string())?;
+    if out["ok"] != true {
+        return Err(out["output"]
+            .as_str()
+            .unwrap_or("whystack deps failed")
+            .to_string());
+    }
+    Ok(json!({ "ok": true, "inherit": list }).to_string())
+}
+
+/// The names in the top-level `inherit = [...]` of a config, and the byte range of its list.
+type Inherit = (Vec<String>, Option<(usize, usize)>);
+
+fn inherit_list(text: &str) -> Result<Inherit, String> {
+    let mut at = 0;
+    for line in text.split_inclusive('\n') {
+        let trimmed = line.trim_start();
+        if trimmed.starts_with('[') {
+            break;
+        }
+        if let Some(rest) = trimmed.strip_prefix("inherit")
+            && rest.trim_start().starts_with('=')
+        {
+            let open = at + line.find('[').ok_or("inherit is not a list")?;
+            let close = matching(text, open).ok_or("the inherit list has no end")?;
+            let inner = &text[open + 1..close];
+            // A list of names in double quotes reads as JSON once comments and a last comma go.
+            let clean: Vec<&str> = inner
+                .lines()
+                .map(|l| l.split('#').next().unwrap_or(""))
+                .collect();
+            let joined = clean.join("\n");
+            let joined = joined.trim().trim_end_matches(',');
+            let items: Vec<String> = serde_json::from_str(&format!("[{joined}]"))
+                .map_err(|_| "inherit must be a list of names in double quotes".to_string())?;
+            return Ok((items, Some((open, close + 1))));
+        }
+        at += line.len();
+    }
+    Ok((Vec::new(), None))
 }
 
 fn append_plugin(path: &str, entry: &str) -> Result<(), String> {
@@ -652,19 +673,6 @@ pub fn new_tool_json(body: &str) -> Result<String, String> {
     Ok(json!({ "ok": true, "path": format!("tools/{name}") }).to_string())
 }
 
-/// The name of the core plugin: the marketplace entry for roles/core. Every other role depends on it.
-fn core_plugin() -> Result<String, String> {
-    let (_, text) = top_file(CLAUDE_MARKETPLACE)?;
-    let market: Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
-    let source = source_of("roles", "core")?;
-    Ok(market["plugins"]
-        .as_array()
-        .and_then(|plugins| plugins.iter().find(|p| plugin_source(p) == source))
-        .and_then(|p| p["name"].as_str())
-        .unwrap_or("core")
-        .to_string())
-}
-
 fn write_new(file: &Path, text: &str) -> Result<(), String> {
     if let Some(parent) = file.parent() {
         fs::create_dir_all(parent).map_err(|e| e.to_string())?;
@@ -675,9 +683,13 @@ fn write_new(file: &Path, text: &str) -> Result<(), String> {
 fn mode_config(name: &str) -> String {
     format!(
         "# The {name} mode. whystack use {name} applies it to a project.\n\
-         # A profile in config/<profile>.toml overrides this file, and lists replace.\n\
+         # A profile in config/<profile>.toml overrides this file. Lists replace, except inherit, which adds up.\n\
          \n\
-         # mcp = []     # the MCP servers of this mode, by name. No list: every server of core, the role, and its tools.\n\
+         # The plugins that this mode turns on with the role: tools, and other roles or sub-roles.\n\
+         # whystack writes them as the dependencies of the role in .claude-plugin/marketplace.json.\n\
+         inherit = []\n\
+         \n\
+         # mcp = []     # the core MCP servers of this mode, by name. No list: every one. The role and its tools bring their own.\n\
          # tools = []   # the tools of this mode, by name. No list: every tool that the role uses.\n\
          # plugins = [] # outside plugins that this mode turns on, such as \"name@marketplace\".\n\
          \n\
@@ -710,7 +722,6 @@ pub fn new_role_json(body: &str) -> Result<String, String> {
     if dir.exists() {
         return Err(format!("a role named {name} already exists"));
     }
-    let core = core_plugin()?;
     let source = source_of("roles", name)?;
     let pretty = |v: &Value| serde_json::to_string_pretty(v).unwrap_or_default() + "\n";
     let plugin = json!({
@@ -733,11 +744,10 @@ pub fn new_role_json(body: &str) -> Result<String, String> {
     )?;
     let quote = |t: &str| Value::String(t.to_string());
     let claude = format!(
-        "    {{\n      \"name\": {},\n      \"source\": {},\n      \"description\": {},\n      \"strict\": false,\n      \"mcpServers\": \"./mcp.json\",\n      \"dependencies\": [\n        {}\n      ]\n    }}",
+        "    {{\n      \"name\": {},\n      \"source\": {},\n      \"description\": {},\n      \"strict\": false,\n      \"mcpServers\": \"./mcp.json\"\n    }}",
         quote(name),
         quote(&source),
-        quote(description),
-        quote(&core)
+        quote(description)
     );
     let codex = format!(
         "    {{\n      \"name\": {},\n      \"source\": {{\n        \"source\": \"local\",\n        \"path\": {}\n      }},\n      \"policy\": {{\n        \"installation\": \"AVAILABLE\",\n        \"authentication\": \"ON_INSTALL\"\n      }},\n      \"category\": \"Productivity\"\n    }}",

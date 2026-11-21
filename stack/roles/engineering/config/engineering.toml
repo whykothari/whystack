@@ -1,1 +1,5 @@
-# The engineering role. A sub-role file overrides each key it sets. Lists replace.
+# The engineering role. A sub-role file overrides each key it sets. Lists replace, except inherit, which adds up.
+
+# The plugins that this mode turns on with the role: tools, and other roles or sub-roles.
+# whystack writes them as the dependencies of the role in .claude-plugin/marketplace.json.
+inherit = ["apify", "context7", "excalidraw", "figma", "gmail", "google-calendar", "google-docs", "google-drive", "google-sheets", "granola", "infisical-docs", "lucid", "openai-docs", "shopify", "slack", "tldraw"]

@@ -171,7 +171,7 @@ const COMMANDS = [
   {
     id: "link",
     title: "Link again",
-    line: "Link the agent files and the skills of the linked roles again, and unpack agents/stack.toml into the Claude and Codex settings.",
+    line: "Link the agent files and the core skills again, and unpack agents/stack.toml into the Claude and Codex settings. A role is never linked to this computer.",
     confirm: "This changes files in ~/.agents, ~/.claude, and ~/.codex. A real file in the way moves to the whystack backup folder.",
   },
 ];
@@ -235,7 +235,7 @@ export function macArea(rerender) {
     const skillsOk = data.skills.filter((row) => row.state === "ok").length;
     const missingTools = data.tools.filter((tool) => !tool.found).map((tool) => tool.name);
     const stats = el("div", { className: "stats wide" },
-      stat(data.roles.length, data.roles.length ? `linked roles: ${data.roles.join(", ")}` : "linked roles"),
+      stat(data.roles.includes("core") ? "core" : "none", data.roles.some((r) => r !== "core") ? `on this computer, and old role links: ${data.roles.filter((r) => r !== "core").join(", ")}. Link again to remove them.` : "on this computer. Roles are picked per project."),
       stat(bad.length, bad.length === 1 ? "link needs a fix" : "links need a fix"),
       stat(`${skillsOk}/${data.skills.length}`, "skill links ok"),
       stat(data.changed, `changed files in ${data.repo} (${data.branch})`));

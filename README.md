@@ -33,13 +33,13 @@ flowchart LR
 | Use the skills in any agent | `npx skills add whykothari/whystack` |
 | Install one role as a Claude plugin | `/plugin marketplace add whykothari/whystack`, then `/plugin install marketing@whystack` |
 | Install one role as a Codex plugin | `codex plugin marketplace add whykothari/whystack`, then `codex plugin add marketing@whystack` and `codex plugin add whystack@whystack` |
-| Link the whole stack into your computer | Clone the repo, then run `app/bin/whystack link --roles "core engineering marketing"` |
+| Link core into your computer | Run `whystack link`. The computer gets core only. Pick a role per project with `whystack use <role> <folder>`. |
 | See and manage the stack in a page | Run `whystack ui`. See [whystack-ui](#whystack-ui). |
 | Start a stack of your own | Run `whystack init`, or answer "Use the default stack?" when whystack-ui first runs. See [A stack of your own](#a-stack-of-your-own). |
 
-Claude installs `whystack@whystack`, the core skills, with each role. Codex has no plugin dependencies, so add it by hand. In another agent, install `stack/roles/core`, the role folder, and the folder of each tool that the role uses. Each is an Agent Plugins package.
+`whystack link` adds the stack as a marketplace in Claude and Codex, and installs each role and tool plugin turned off. `whystack use` turns on the plugins of one mode in one project: the role and its `inherit` list. Core is not a plugin there, as the computer links it. In another agent, install `stack/roles/core`, the role folder, and the folder of each tool that the role uses. Each is an Agent Plugins package.
 
-Use the links or the plugins on one computer, not both, so no skill shows twice.
+The computer links core only. Roles come per project. Do not also install the core plugin for your user, so no skill shows twice.
 
 ## What is in the stack
 
@@ -83,7 +83,7 @@ A role skill, such as `marketing`, holds the shared standards and quality bar, a
 | slack | none, MCP server `slack` | design, engineering, marketing |
 | tldraw | none, MCP server `tldraw` | design, engineering |
 
-A tool holds the skills and MCP servers for one outside program or service. Each tool is its own plugin. A role lists its tools in `dependencies` in `.claude-plugin/marketplace.json`, so Claude, `whystack link`, and `whystack use` add them with the role.
+A tool holds the skills and MCP servers for one outside program or service. Each tool is its own plugin. A role lists its tools in `inherit = [...]` in `config/<role>.toml`. A sub-role can add more, also other roles or sub-roles, and the lists add up. `whystack deps` writes them as the `dependencies` of the role in `.claude-plugin/marketplace.json`, and `whystack check` fails when the two differ.
 
 ## Use a role
 
@@ -120,7 +120,7 @@ Agent shell commands run in a sandbox and reach only the listed domains. A role 
 
 | Command | What it does |
 | --- | --- |
-| `whystack link --roles "<roles>"` | Link the agent files, and the skills of these roles and their tools, into this computer. Unpack `stack.toml`. `--dry-run` writes nothing. |
+| `whystack link` | Link the agent files, and the core skills and their tools, into this computer. A role is never linked to the computer. Unpack `stack.toml`. `--dry-run` writes nothing. |
 | `whystack use <role> [dir]` | Apply a role or sub-role config to a project. `none` removes it. |
 | `whystack allow <domain> [dir]` | Let agent shell commands in a project reach a domain. |
 | `whystack check` | Check every skill, config, link, and marketplace. CI runs it on each push. |
@@ -138,7 +138,7 @@ Agent shell commands run in a sandbox and reach only the listed domains. A role 
 
 | Path | What it holds |
 | --- | --- |
-| `roles/core/` | The skills and MCP servers that every mode gets. Its plugin can have any name. Every other role plugin depends on it. |
+| `roles/core/` | The skills and MCP servers that every mode gets. Its plugin can have any name. The computer links it, so no role plugin depends on it. |
 | `tools/` | Empty. A tool holds the skills and MCP servers of one outside program. |
 | `agents/AGENTS.md`, `agents/claude/CLAUDE.md` | The rules that every agent reads. |
 | `agents/stack.toml` | Empty. `whystack link` sets only the keys that you add. |
@@ -204,7 +204,7 @@ whystack/
 | Add a sub-role | In whystack-ui, open the role and make a profile. Or add its skill, invoke-only, and `config/<name>.toml`. Add a row to the team table of the role skill. |
 | Add a task | Add `<task>.md` to the sub-role folder, and list it in the Task section of the sub-role. |
 | Add a role | In whystack-ui, use New role on the Roles page. Or copy the shape of `stack/roles/marketing`, and add it to both marketplaces. |
-| Add a tool | Copy the shape of `stack/tools/pen-design`. Add it to both marketplaces, and to the `dependencies` of each role that uses it. |
+| Add a tool | Copy the shape of `stack/tools/pen-design`. Add it to both marketplaces, and to `inherit` in the config of each role that uses it. Then run `whystack deps`. |
 | Add an MCP server | Add it to the `mcp.json` of the tool, the role, or `stack/roles/core` when every role uses it. Use type `stdio` with a command from PATH, such as `npx`, or type `streamable-http`. Put no secrets in it. |
 | Change a harness setting | Edit `stack/agents/stack.toml`. Run `whystack link`. |
 | Let agents reach a domain | In the project, run `whystack allow <domain>`. Commit `.agents/stack.toml`. |

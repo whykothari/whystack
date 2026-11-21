@@ -60,7 +60,7 @@ fn on_path(tool: &str) -> bool {
         .is_some_and(|dirs| std::env::split_paths(&dirs).any(|dir| dir.join(tool).is_file()))
 }
 
-/// The roles with a skill linked in ~/.agents/skills, as `bin/whystack` finds them.
+/// The roles with a skill linked in ~/.agents/skills: core, or none. Older setups can still have more until the next link.
 pub fn linked_roles() -> Result<Vec<String>, String> {
     linked_in("roles")
 }
@@ -326,13 +326,8 @@ pub fn run_json(body: &str) -> Result<String, String> {
     match value["command"].as_str() {
         Some("status") => repo::whystack(&["status"]),
         Some("log") => repo::whystack(&["log"]),
-        Some("link") => {
-            let roles = linked_roles()?;
-            if roles.is_empty() {
-                return Err("this computer has no linked roles yet; run whystack link --roles \"<roles>\" in a terminal".to_string());
-            }
-            repo::whystack(&["link", "--roles", &roles.join(" ")])
-        }
+        // The computer gets core only, so link needs no roles.
+        Some("link") => repo::whystack(&["link"]),
         _ => Err("unknown command".to_string()),
     }
 }

@@ -313,7 +313,7 @@ function toolPicker(role, model, refresh) {
     el("div", { className: "checks", role: "group", ariaLabel: `Tools of ${role.name}` }, ...boxes.map((box) => el("label", {}, box, ` ${box.value}`))),
     el("div", { className: "button-row" }, save),
     status,
-    el("p", { className: "meta" }, "A role uses a tool when its Claude marketplace entry lists the tool plugin in dependencies."),
+    el("p", { className: "meta" }, "A role uses a tool when inherit in its config/<role>.toml lists it. Save writes the list, then runs whystack deps."),
   ];
 }
 

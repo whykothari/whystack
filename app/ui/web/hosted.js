@@ -23,8 +23,8 @@ const INSTALLERS = [
 const STEPS = [
   ["Install the app", "Pick one. curl adds the whystack-ui and whystack commands. It works on macOS and Linux, on Arm and Intel chips. To use a stack of your own, add -s -- --stack <git URL> after bash."],
   ["Open the local app", "Run whystack ui. It opens a page on this computer, at localhost:4747."],
-  ["Pick a stack", "The app asks which stack to use: the whystack stack, your own stack from git or a folder, or a new bare stack."],
-  ["Link a role", "Run whystack link --roles \"core engineering\" in Terminal. It links the skills and agent files of these roles."],
+  ["Pick a stack", "The app asks \"Use the default stack?\": yes copies it into ~/.whystack, no starts empty, or you use your own stack."],
+  ["Pick a role per project", "Run whystack link once to give this computer the core skills. Then pick a role in each project: whystack use engineering ~/my-project."],
 ];
 
 export function installArea() {
@@ -37,7 +37,7 @@ export function installArea() {
         el("p", { className: "muted" }, line),
         i === 0 ? el("div", { className: "installers" }, ...INSTALLERS.map(([name, command]) => el("div", {}, el("h4", {}, name), copyBlock(command)))) : null,
         i === 1 ? copyBlock("whystack ui") : null,
-        i === 3 ? copyBlock("whystack link --roles \"core engineering\"") : null))),
+        i === 3 ? copyBlock("whystack link && whystack use engineering ~/my-project") : null))),
   ];
 }
 

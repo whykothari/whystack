@@ -132,7 +132,7 @@ export function skillLoad(skill) {
   return skill.claude === skill.codex ? skill.claude : "mixed";
 }
 
-// A role uses a tool when its Claude marketplace entry lists the tool plugin in dependencies.
+// A role uses a tool when its config lists it in inherit. whystack deps copies that list into the marketplace dependencies, which this reads.
 function toolUsers(marketplace) {
   const users = new Map();
   for (const plugin of marketplace?.value?.plugins ?? []) {
