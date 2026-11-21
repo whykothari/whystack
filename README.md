@@ -123,6 +123,7 @@ Agent shell commands run in a sandbox and reach only the listed domains. A role 
 | `whystack link` | Link the agent files, and the core skills and their tools, into this computer. A role is never linked to the computer. Unpack `stack.toml`. `--dry-run` writes nothing. |
 | `whystack mode <name> [folder]` | Pick the mode of a repo. `none` removes it. No name shows the mode. `whystack use` is the old name, for one release. |
 | `whystack allow <domain> [dir]` | Let agent shell commands in a project reach a domain. |
+| `whystack migrate [--yes]` | Move an older setup, a clone with state in `~/.local/state/whystack`, into `~/.whystack`. Then it runs `whystack link` and applies the mode of each project again. |
 | `whystack check` | Check every skill, config, link, and marketplace. CI runs it on each push. |
 | `whystack status`, `whystack log` | Count local changes. Show the changelog of this computer. |
 | `whystack stats` | Count how often agents loaded each skill in the last 30 days. |

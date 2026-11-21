@@ -1081,6 +1081,137 @@ path.write_text(text[:m.end()] + body + text[end:])
 PY
 }
 
+cmd_migrate() { # migrate [--yes]: move an older whystack setup into the whystack home
+	local yes="" old_state old_repo kind from projects=0 st dir name moved="" home_real
+	[ "${1:-}" = --yes ] && yes=1
+	[ $# -le 1 ] && { [ $# -eq 0 ] || [ -n "$yes" ]; } || { say "usage: whystack migrate [--yes]"; exit 2; }
+	old_state="${XDG_STATE_HOME:-$HOME/.local/state}/whystack"
+	old_repo="$REPO"
+	# The older setup kept the stack in a clone, and the machine files in ~/.local/state/whystack.
+	if [ -d "$HOME_DIR/roles" ]; then
+		home_real="$(cd "$HOME_DIR" && pwd -P)"
+		[ -d "$old_state" ] || [ -f "$HOME/.config/whystack/workspaces" ] || { say "$(short "$HOME_DIR") is your home, and no older state is left. Nothing to migrate"; return 0; }
+	elif [ -e "$HOME_DIR" ] && [ -n "$(ls -A "$HOME_DIR/" 2>/dev/null)" ]; then
+		say "$(short "$HOME_DIR") is an older whystack clone, not a home. Move it to another folder, point ~/.config/whystack/repo at it, then run whystack migrate again"
+		exit 1
+	else
+		# A stack repo of its own has roles/ at its top: the home links to it, so its git stays as it is.
+		# A clone of whystack has stack/roles: the home starts from a copy of the default stack.
+		if [ -d "$old_repo/roles" ]; then
+			kind=--from from="$old_repo"
+		else
+			kind=--default from=""
+		fi
+	fi
+
+	say "whystack migrate does these steps:"
+	if [ -n "${kind:-}" ]; then
+		if [ "$kind" = --from ]; then say "  make $(short "$HOME_DIR"), a link to your stack $(short "$old_repo")"
+		else
+			say "  make $(short "$HOME_DIR") from a copy of the default stack. After this, edits in $(short "$old_repo")/stack no longer reach the agents"
+			# An installed whystack copies the default stack of its release. A clone packs its own stack/, but only the files that git tracks.
+			if [ -d "$(dirname "$(dirname "$BIN")")/default" ]; then
+				[ -z "$(git -C "$old_repo" status --porcelain -- stack 2>/dev/null)" ] ||
+					say "  warning: $(short "$old_repo") has changes in stack/. The home does not get them: copy them in by hand"
+			else
+				[ -z "$(git -C "$old_repo" status --porcelain --untracked-files=all -- stack 2>/dev/null | grep '^??')" ] ||
+					say "  warning: $(short "$old_repo")/stack has files that git does not track. The home does not get them: copy them in by hand"
+			fi
+		fi
+	fi
+	[ -d "$old_state/use" ] && for st in "$old_state"/use/*/; do [ -f "$st/name" ] && projects=$((projects + 1)); done
+	[ "$projects" -eq 0 ] || say "  move the state of $projects project(s) into $(short "$HOME_DIR")/projects, then apply each mode again"
+	[ -d "$old_state" ] && say "  move the files of $(short "$old_state") to $(short "$HOME_DIR")/state. The old plugin hashes go to state/old"
+	[ -f "$HOME/.config/whystack/workspaces" ] && say "  move ~/.config/whystack/workspaces to $(short "$HOME_DIR")/state/workspaces"
+	say "  run whystack link: it removes the role links of the computer, and installs the plugins for Claude and Codex"
+	if [ -z "$yes" ]; then
+		[ -t 0 ] || { say "run whystack migrate --yes to do these steps"; exit 1; }
+		case "$(ask "Migrate now?" "y/N")" in y | Y) ;; *) say "stopped. Nothing changed"; exit 1 ;; esac
+	fi
+
+	if [ -n "${kind:-}" ]; then
+		if [ "$kind" = --from ]; then "$BIN" init --from "$from" "$HOME_DIR"
+		else "$BIN" init --default "$HOME_DIR"; fi
+		[ -d "$HOME_DIR/roles" ] || { say "the home was not made, so migrate stops. Nothing else changed"; exit 1; }
+		home_real="$(cd "$HOME_DIR" && pwd -P)"
+	fi
+	mkdir -p "$home_real/state" "$home_real/projects"
+
+	# Each project state goes to projects/, under its path with each / as -.
+	# An older state folder has no dir file, so the path comes from its name, with each _ as /.
+	if [ -d "$old_state/use" ]; then
+		for st in "$old_state"/use/*/; do
+			st="${st%/}"
+			[ -f "$st/name" ] || continue
+			dir="$(head -n 1 "$st/dir" 2>/dev/null || true)"
+			# The guess is wrong for a path with _ in it. Then whystack-ui shows the project as not on this computer.
+			[ -n "$dir" ] || { dir="$(basename "$st" | tr '_' '/')"; say "guessed the path $dir from the state folder $(basename "$st")"; }
+			local to="$home_real/projects/$(printf '%s' "$dir" | tr '/' '-')"
+			if [ -e "$to" ]; then say "$(short "$to") is there already, so the old state of $(short "$dir") goes to state/old/use"; continue; fi
+			[ -f "$st/dir" ] || printf '%s\n' "$dir" >"$st/dir"
+			mv "$st" "$to"
+			moved="$moved$dir
+"
+		done
+		rmdir "$old_state/use" 2>/dev/null || true
+	fi
+	# whystack and whystack-ui read the changelog, the backups, and the JSON files of the page in state/, so they go there.
+	# The plugin hashes name the older marketplace, and sync is gone, so ignore has no use: both go to state/old.
+	# A file that state/ has already goes to state/old too, except the changelog, which adds up.
+	if [ -d "$old_state" ]; then
+		local item base
+		mkdir -p "$home_real/state/old"
+		for item in "$old_state"/* "$old_state"/.[!.]*; do
+			[ -e "$item" ] || continue
+			base="$(basename "$item")"
+			if [ "$base" = changelog ] && [ -f "$home_real/state/changelog" ]; then
+				cat "$home_real/state/changelog" >>"$item" && mv "$item" "$home_real/state/changelog"
+			elif [ "$base" = plugins ] || [ "$base" = ignore ] || [ "$base" = use ] || [ -e "$home_real/state/$base" ]; then
+				if [ -e "$home_real/state/old/$base" ]; then say "$(short "$home_real")/state/old/$base is there already, so $(short "$item") stays"
+				else mv "$item" "$home_real/state/old/$base"; fi
+			else
+				mv "$item" "$home_real/state/$base"
+			fi
+		done
+		rmdir "$old_state" 2>/dev/null || true
+		rmdir "$home_real/state/old" 2>/dev/null || true
+	fi
+	if [ -f "$HOME/.config/whystack/workspaces" ]; then
+		if [ -e "$home_real/state/workspaces" ]; then say "$(short "$home_real")/state/workspaces is there already, so ~/.config/whystack/workspaces stays"
+		else mv "$HOME/.config/whystack/workspaces" "$home_real/state/workspaces"; fi
+	fi
+
+	# From here on, the whystack command finds the home. A new process reads it.
+	"$BIN" link || say "whystack link failed. Fix the error, then run whystack link again"
+
+	# An older whystack kept the project domains in .agents/stack.toml. They go into .whystack/config.toml.
+	# Then whystack mode undoes what the older mode wrote and applies the mode with the plugins of the home.
+	printf '%s' "$moved" | while IFS= read -r dir; do
+		[ -n "$dir" ] || continue
+		if [ ! -d "$dir" ]; then say "$(short "$dir") is not on this computer, so its mode is not applied again"; continue; fi
+		name="$(cat "$home_real/projects/$(printf '%s' "$dir" | tr '/' '-')/name")"
+		if [ -f "$dir/.agents/stack.toml" ]; then
+			local domains
+			domains="$(as_json "$dir/.agents/stack.toml" | jq -r '.network.allow // [] | .[]')"
+			# shellcheck disable=SC2086
+			[ -z "$domains" ] || project_allow "$dir" $domains || [ $? -eq 1 ] ||
+				say "cannot copy the domains of $(short "$dir")/.agents/stack.toml"
+			say "$(short "$dir")/.agents/stack.toml is old. Its domains are in .whystack/config.toml now, so you can delete it"
+		fi
+		"$BIN" mode "$name" "$dir" </dev/null || say "whystack mode $name $(short "$dir") failed. Run it again in a terminal"
+	done
+	[ ! -f "$HOME/.config/whystack/repo" ] ||
+		say "whystack now uses $(short "$HOME_DIR") and skips ~/.config/whystack/repo. You can delete that file"
+	# A clone was the marketplace named whystack. Its plugins stay installed and off until you remove it.
+	if command -v claude >/dev/null && claude plugin marketplace list --json 2>/dev/null | jq -e '.[]? | select(.name == "whystack")' >/dev/null 2>&1; then
+		say "Claude still has the older marketplace whystack. Remove it with: claude plugin marketplace remove whystack"
+	fi
+	if command -v codex >/dev/null && codex plugin marketplace list 2>/dev/null | grep -qE '^[[:space:]]*whystack([[:space:]]|$)'; then
+		say "Codex still has the older marketplace whystack. Remove it with: codex plugin marketplace remove whystack"
+	fi
+	say "migrated. Start new agent sessions to load the change"
+}
+
 cmd_allow() { # allow <domain> [dir]: let agent shell commands in a project reach a domain
 	local domain="${1:-}" dir="${2:-.}"
 	printf '%s' "$domain" | grep -qE '^(\*\.)?[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*(:[0-9]{1,5})?$' ||
@@ -1151,6 +1282,8 @@ cmd_stats() { # how often agents loaded each skill in the last 30 days
 
 cmd_status() {
 	local n
+	# An older setup has no home yet. whystack migrate moves it.
+	[ -d "$HOME_DIR/roles" ] || [ "${1:-}" = --quiet ] || say "$(short "$REPO") is an older setup with no whystack home. whystack migrate moves it into $(short "$HOME_DIR")"
 	is_git || { say "$(short "$REPO") is not a git repo, so whystack has no changes to count"; return 0; }
 	n="$(git -C "$REPO" status --porcelain | wc -l | tr -d ' ')"
 	[ "$n" = 0 ] && { [ "${1:-}" = --quiet ] || say "no local changes"; return 0; }
@@ -1177,6 +1310,8 @@ Usage: whystack <command>
   mode <name> [folder] [--yes]  Pick the mode of a git repo: a role, or a sub-role such as software-engineer. It writes
                  .whystack/config.toml at the top of the repo and sets up Claude and Codex there. "none" removes it.
                  No name prints the current mode. Start a new agent session after a switch. use is the old name.
+  migrate [--yes] Move an older setup into ~/.whystack: the stack, the state of each project, and the workspaces.
+                 Then it runs whystack link and applies the mode of each project again.
   allow <domain> [folder]  Let agent shell commands in a repo reach a domain. It adds the domain to .whystack/config.toml.
   stats          Count how often agents loaded each skill in the last 30 days.
   init [--default | --empty | --from <git URL or folder>] [folder]
@@ -1196,6 +1331,7 @@ case "${1:-}" in
 	check) cmd_check ;;
 	deps) cmd_deps ;;
 	mode) shift; cmd_mode "$@" ;;
+	migrate) shift; cmd_migrate "$@" ;;
 	# use is the old name. It stays for one release.
 	use) shift; say "whystack use is now whystack mode. use goes away in the next release" >&2; cmd_mode "$@" ;;
 	allow) shift; cmd_allow "$@" ;;
