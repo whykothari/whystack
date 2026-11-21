@@ -62,14 +62,50 @@ fn stack_path(path: &str) -> Result<PathBuf, String> {
     Ok(stack()?.join(path))
 }
 
-/// Refuses a link, so a save never writes through it to a file outside the stack.
-fn not_a_link(full: &Path) -> Result<(), String> {
-    match fs::symlink_metadata(full) {
-        Ok(meta) if meta.file_type().is_symlink() => {
-            Err("this file is a link, so the page does not change it".to_string())
+/// Refuses a path when any part of it below the repo root is a link: a folder such as agents/ or a role's skills/,
+/// or the file itself. A save or a delete then never goes through a link to a place outside the stack.
+/// Parts that do not exist yet are fine, as a new file or folder makes them.
+pub fn no_links(full: &Path) -> Result<(), String> {
+    let root = root()?;
+    let rest = full
+        .strip_prefix(&root)
+        .map_err(|_| "the path is not in the stack".to_string())?;
+    let mut at = root.clone();
+    for part in rest.components() {
+        at.push(part);
+        match fs::symlink_metadata(&at) {
+            Ok(meta) if meta.file_type().is_symlink() => {
+                return Err(format!(
+                    "{} is a link, so the page does not change what is in it",
+                    in_repo(&at)
+                ));
+            }
+            Ok(_) => {}
+            Err(_) => break,
         }
-        _ => Ok(()),
     }
+    Ok(())
+}
+
+/// Makes a folder in the stack, and every folder above it, with no link on the way.
+fn make_dir(dir: &Path) -> Result<(), String> {
+    no_links(dir)?;
+    fs::create_dir_all(dir).map_err(|e| format!("cannot make {}: {e}", in_repo(dir)))
+}
+
+/// A path as the page shows it: from the repo root, so it holds no user name.
+fn in_repo(path: &Path) -> String {
+    let root = root().unwrap_or_default();
+    path.strip_prefix(&root)
+        .unwrap_or(path)
+        .display()
+        .to_string()
+}
+
+/// Writes a new file in the stack, with no link on the way.
+fn write_file(file: &Path, text: &str) -> Result<(), String> {
+    no_links(file)?;
+    fs::write(file, text).map_err(|e| format!("cannot write {}: {e}", in_repo(file)))
 }
 
 /// A TOML or JSON file must still parse after the edit.
@@ -86,7 +122,7 @@ pub fn check_syntax(path: &str, text: &str) -> Result<(), String> {
 
 fn save(full: &Path, path: &str, text: &str) -> Result<(), String> {
     check_syntax(path, text)?;
-    not_a_link(full)?;
+    no_links(full)?;
     crate::atomic::write(full, text, None).map_err(|e| format!("cannot write {path}: {e}"))
 }
 
@@ -156,15 +192,14 @@ pub fn new_skill_json(body: &str) -> Result<String, String> {
         "---\nname: {name}\ndescription: {}\n{invoke}---\n\n# {name}\n\nWrite the steps of the skill here.\n",
         yaml_quote(description)
     );
-    fs::create_dir_all(&folder).map_err(|e| format!("cannot make {name}: {e}"))?;
-    fs::write(folder.join("SKILL.md"), text).map_err(|e| format!("cannot write SKILL.md: {e}"))?;
+    make_dir(&folder)?;
+    write_file(&folder.join("SKILL.md"), &text)?;
     if call_only {
-        fs::create_dir_all(folder.join("agents")).map_err(|e| e.to_string())?;
-        fs::write(
-            folder.join("agents/openai.yaml"),
+        make_dir(&folder.join("agents"))?;
+        write_file(
+            &folder.join("agents/openai.yaml"),
             "policy:\n  allow_implicit_invocation: false\n",
-        )
-        .map_err(|e| e.to_string())?;
+        )?;
     }
     Ok(json!({ "ok": true, "path": format!("{owner}/skills/{name}/SKILL.md") }).to_string())
 }
@@ -176,7 +211,7 @@ pub fn delete_skill_json(body: &str) -> Result<String, String> {
     let name = text_of(&value, "name")?;
     check_name(name)?;
     let folder = owner_dir(owner)?.join("skills").join(name);
-    not_a_link(&folder)?;
+    no_links(&folder)?;
     if !folder.join("SKILL.md").is_file() {
         return Err(format!("{owner} has no skill named {name}"));
     }
@@ -646,18 +681,17 @@ pub fn new_tool_json(body: &str) -> Result<String, String> {
     let desc = Value::String(description.to_string());
     let plugin = json!({ "name": name, "description": description, "version": "0.1.0" });
     let mcp = json!({ "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json", "mcpServers": {} });
-    fs::create_dir_all(dir.join("skills").join(name)).map_err(|e| e.to_string())?;
+    make_dir(&dir.join("skills").join(name))?;
     let pretty = |v: &Value| serde_json::to_string_pretty(v).unwrap_or_default() + "\n";
-    fs::write(dir.join("plugin.json"), pretty(&plugin)).map_err(|e| e.to_string())?;
-    fs::write(dir.join("mcp.json"), pretty(&mcp)).map_err(|e| e.to_string())?;
-    fs::write(
-        dir.join("skills").join(name).join("SKILL.md"),
-        format!(
+    write_file(&dir.join("plugin.json"), &pretty(&plugin))?;
+    write_file(&dir.join("mcp.json"), &pretty(&mcp))?;
+    write_file(
+        &dir.join("skills").join(name).join("SKILL.md"),
+        &format!(
             "---\nname: {name}\ndescription: {}\n---\n\n# {name}\n\nSay how agents use {name}.\n",
             yaml_quote(description)
         ),
-    )
-    .map_err(|e| e.to_string())?;
+    )?;
     let claude = format!(
         "    {{\n      \"name\": {},\n      \"source\": {},\n      \"description\": {desc},\n      \"strict\": false,\n      \"mcpServers\": \"./mcp.json\"\n    }}",
         Value::String(name.to_string()),
@@ -675,9 +709,9 @@ pub fn new_tool_json(body: &str) -> Result<String, String> {
 
 fn write_new(file: &Path, text: &str) -> Result<(), String> {
     if let Some(parent) = file.parent() {
-        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        make_dir(parent)?;
     }
-    fs::write(file, text).map_err(|e| e.to_string())
+    write_file(file, text)
 }
 
 fn mode_config(name: &str) -> String {

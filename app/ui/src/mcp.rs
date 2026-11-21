@@ -546,7 +546,7 @@ fn dir_from(value: &Value) -> Result<PathBuf, String> {
 }
 
 /// The MCP servers of a project in each agent. All agents are read at the same time. An agent that is
-/// not on this computer, or that lists no server, gets no column.
+/// not on this computer gets no column, and on a project page neither does an agent that lists no server.
 pub fn status_json(dir: &str) -> Result<String, String> {
     let dir = resolve(dir)?;
     let results: Vec<(&str, Result<Option<Rows>, String>)> = thread::scope(|scope| {
@@ -571,10 +571,12 @@ pub fn status_json(dir: &str) -> Result<String, String> {
     let mut agents = Vec::new();
     let mut servers: Vec<(String, serde_json::Map<String, Value>)> = Vec::new();
     let mut errors = serde_json::Map::new();
+    // On the page of your user, an agent with no server keeps its column, so a switch can turn a server on in it.
+    let user = home().as_deref() == Some(dir.as_path());
     for (agent, result) in results {
         match result {
             Ok(None) => {}
-            Ok(Some(rows)) if rows.is_empty() => {}
+            Ok(Some(rows)) if rows.is_empty() && !user => {}
             Ok(Some(rows)) => {
                 agents.push(agent);
                 for (name, value) in rows {
@@ -596,7 +598,6 @@ pub fn status_json(dir: &str) -> Result<String, String> {
         }
     }
     // On the page of your user, Claude and Codex get a switch per server, with the servers that they lack.
-    let user = home().as_deref() == Some(dir.as_path());
     if user {
         crate::mcpsync::add_switches(&mut servers, &agents);
     }

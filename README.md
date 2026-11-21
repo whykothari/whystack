@@ -103,8 +103,7 @@ A mode or profile can pick by name what it gets. A list that it leaves out means
 
 ```toml
 # stack/roles/marketing/config/cmo.toml
-mcp = ["ads"]                   # optional MCP servers, from core, the role, and its tools
-tools = []                      # optional tools of the role; the skills of the others are off in the project
+mcp = []                        # optional: the servers of stack/roles/core/mcp.json to keep. The role and tool servers come with their plugins
 plugins = ["canva@claude-plugins-official"] # optional; a profile picks from the list in config/<role>.toml
 [network]
 allow = ["ads.example.com"]     # optional domains for agent shell commands
@@ -128,7 +127,7 @@ Agent shell commands run in a sandbox and reach only the listed domains. A role 
 | `whystack mode <name> [folder]` | Pick the mode of a repo. `none` removes it. No name shows the mode. `whystack use` is the old name, for one release. |
 | `whystack allow <domain> [dir]` | Let agent shell commands in a project reach a domain. |
 | `whystack migrate [--yes]` | Move an older setup, a clone with state in `~/.local/state/whystack`, into `~/.whystack`. Then it runs `whystack link` and applies the mode of each project again. |
-| `whystack check` | Check every skill, config, link, and marketplace. CI runs it on each push. |
+| `whystack check` | Check every skill, config, link, and marketplace. CI runs it on each pull request to main that is ready for review. |
 | `whystack status`, `whystack log` | Count local changes. Show the changelog of this computer. |
 | `whystack stats` | Count how often agents loaded each skill in the last 30 days. |
 | `whystack init [--default \| --empty \| --from <git URL or folder>] [folder]` | Make a stack, by default `~/.whystack`. See [A stack of your own](#a-stack-of-your-own). |
@@ -151,6 +150,8 @@ Agent shell commands run in a sandbox and reach only the listed domains. A role 
 Then make roles and profiles in whystack-ui, on the Roles page. A role gets a skill and `config/<role>.toml` of the same name. A profile gets `config/<profile>.toml` and a skill that loads only when called. `whystack link` leaves out each agent file that the stack does not have, such as the status line.
 
 To install both commands and clone your stack into `~/.whystack` in one step: `curl -fsSL https://toolkit.whykothari.com/whystack/install.sh | bash -s -- --stack <git URL>`.
+
+The installer downloads the release files from GitHub with no sign-in, so it works only while the whystack repo is public. While it is private, install from a clone: clone the repo with your GitHub access, then run `app/bin/whystack ui`, which builds whystack-ui with cargo.
 
 ## whystack-ui
 

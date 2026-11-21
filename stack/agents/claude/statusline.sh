@@ -37,7 +37,7 @@ if [ -n "$git_branch" ]; then
     # With a home, whystack keeps the state in its projects/ folder. Without one, in the older use/ folder.
     home="${WHYSTACK_HOME:-$HOME/.whystack}"
     if [ -d "$home/roles" ]; then
-      applied="$home/projects/$(printf '%s' "$top" | tr '/' '-')/name"
+      applied="$home/projects/$(printf '%s' "$top" | tr '/' '-')-$(printf '%s' "$top" | cksum | cut -d ' ' -f 1)/name"
     else
       applied="${XDG_STATE_HOME:-$HOME/.local/state}/whystack/use/$(printf '%s' "$top" | tr '/' '_')/name"
     fi

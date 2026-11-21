@@ -2,17 +2,19 @@
 //! A server can come from Claude, from Codex, or from the stack. The page turns it on in one agent through
 //! that agent's own CLI, and turns it off the same way. The page keeps a copy of each server that it saw, so a
 //! server that is off in every agent stays on the list. The copy stays on this computer and never reaches the page.
+//! The copy keeps the names of headers and env keys, but not their values: those go in the Keychain.
 
 use crate::mac::state_dir;
 use crate::providers::{find_bin, run_capped_all};
 use crate::setup::{home, stack};
 use serde_json::{Map, Value, json};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Mutex;
-use std::time::Duration;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
 
 /// The agents whose servers the page can turn on and off.
 pub const AGENTS: [&str; 2] = ["claude", "codex"];
@@ -25,6 +27,18 @@ static SWITCHES: Mutex<Option<HashSet<(String, String)>>> = Mutex::new(None);
 
 /// The last Codex settings, from `codex mcp list --json`, so the page does not run it twice.
 static CODEX: Mutex<Option<Vec<Value>>> = Mutex::new(None);
+
+/// The Keychain service of the secret values of saved servers. Each item's account is "<agent>/<server>".
+const SECRETS: &str = "whystack-ui-mcp-secrets";
+
+/// The secrets that this run saved in the Keychain, so a list does not run `security` for each server each time.
+static STORED: Mutex<Option<HashMap<String, String>>> = Mutex::new(None);
+
+/// Set when a save to the Keychain failed in this run.
+static NO_KEYCHAIN: AtomicBool = AtomicBool::new(false);
+
+/// With no Keychain, turning off a server with secrets needs a second click, after the page says the secret goes.
+static CONFIRM: Mutex<Option<(String, String, Instant)>> = Mutex::new(None);
 
 pub fn keep_codex(list: Vec<Value>) {
     *CODEX.lock().unwrap_or_else(|p| p.into_inner()) = Some(list);
@@ -52,6 +66,13 @@ fn from_claude(value: &Value) -> Option<Server> {
         out.insert("url".into(), json!(url));
         out.insert("headers".into(), value["headers"].clone());
     }
+    Some(out)
+}
+
+/// A Claude server with its whole definition, such as its oauth settings, so turning it on again restores it.
+fn from_claude_own(value: &Value) -> Option<Server> {
+    let mut out = from_claude(value)?;
+    out.insert("definition".into(), value.clone());
     Some(out)
 }
 
@@ -130,6 +151,10 @@ fn codex_only(server: &Server) -> Option<&'static str> {
 fn to_claude(server: &Server) -> Result<Value, String> {
     if let Some(why) = codex_only(server) {
         return Err(format!("Claude cannot run it: {why}"));
+    }
+    // A server that Claude had gets its own definition back, with every key that Claude keeps.
+    if let Some(definition) = server.get("definition").filter(|d| d.is_object()) {
+        return Ok(definition.clone());
     }
     let get = |key: &str| server.get(key).cloned().unwrap_or(Value::Null);
     let mut out = Map::new();
@@ -259,7 +284,7 @@ fn own(agent: &str, home: &Path) -> Map<String, Value> {
             let text = fs::read_to_string(home.join(".claude.json")).unwrap_or_default();
             let value: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
             for (name, server) in value["mcpServers"].as_object().into_iter().flatten() {
-                if let Some(server) = from_claude(server) {
+                if let Some(server) = from_claude_own(server) {
                     out.insert(name.clone(), Value::Object(server));
                 }
             }
@@ -324,7 +349,169 @@ fn catalog() -> Map<String, Value> {
         .unwrap_or_default()
 }
 
-/// Saves the copy. It can hold env values, so only you can read the file.
+/// The secret values of a server: each header and env value that is text and not a ${VAR}, by field.
+/// The copy keeps the key with an empty value. A server that Claude had also has them in its definition.
+fn take_secrets(server: &mut Server) -> Map<String, Value> {
+    let mut found = Map::new();
+    let mut take = |map: &mut Map<String, Value>| {
+        for field in ["headers", "env"] {
+            let Some(values) = map.get_mut(field).and_then(Value::as_object_mut) else {
+                continue;
+            };
+            for (key, value) in values.iter_mut() {
+                let Some(text) = value
+                    .as_str()
+                    .filter(|t| !t.is_empty() && !t.contains("${"))
+                else {
+                    continue;
+                };
+                let entry = found.entry(field).or_insert_with(|| json!({}));
+                entry[key] = json!(text);
+                *value = json!("");
+            }
+        }
+    };
+    take(server);
+    if let Some(definition) = server.get_mut("definition").and_then(Value::as_object_mut) {
+        take(definition);
+    }
+    found
+}
+
+/// The copy of a server to save: its secrets go to the Keychain, and the copy says which keys had one.
+/// "kept": false says that no Keychain took them, so turning the server on again needs them added by hand.
+fn redact(agent: &str, name: &str, mut server: Server, before: Option<&Value>) -> Server {
+    let found = take_secrets(&mut server);
+    let account = format!("{agent}/{name}");
+    if found.is_empty() {
+        // A copy that is already redacted keeps its marks. A live server with no secrets drops an old item.
+        if !server.contains_key("secrets")
+            && before.is_some_and(|b| b.get("kept") == Some(&json!(true)))
+        {
+            crate::keychain::delete(SECRETS, &account);
+            if let Some(stored) = STORED.lock().unwrap_or_else(|p| p.into_inner()).as_mut() {
+                stored.remove(&account);
+            }
+        }
+        return server;
+    }
+    let names: Map<String, Value> = found
+        .iter()
+        .map(|(field, values)| {
+            let keys: Vec<&String> = values
+                .as_object()
+                .into_iter()
+                .flat_map(|m| m.keys())
+                .collect();
+            (field.clone(), json!(keys))
+        })
+        .collect();
+    let secret = Value::Object(found).to_string();
+    let mut stored = STORED.lock().unwrap_or_else(|p| p.into_inner());
+    let stored = stored.get_or_insert_with(HashMap::new);
+    // After one failed save, this run tries no more, so a locked Keychain does not hold up each list.
+    let kept = stored.get(&account) == Some(&secret)
+        || (!NO_KEYCHAIN.load(Ordering::Relaxed) && {
+            let ok = crate::keychain::set(SECRETS, &account, &secret);
+            if ok {
+                stored.insert(account, secret);
+            } else {
+                NO_KEYCHAIN.store(true, Ordering::Relaxed);
+            }
+            ok
+        });
+    server.insert("secrets".into(), Value::Object(names));
+    server.insert("kept".into(), json!(kept));
+    server
+}
+
+/// A saved copy with its secret values back from the Keychain, ready to add. `from` is the agent it came from.
+fn restore(from: &str, name: &str, mut server: Server) -> Result<Server, String> {
+    let Some(names) = server.remove("secrets") else {
+        return Ok(server);
+    };
+    let kept = server.remove("kept") == Some(json!(true));
+    let lost = || {
+        format!(
+            "the page kept no copy of the secrets of {name}, such as its headers or env values; add it again in {from}"
+        )
+    };
+    if !kept {
+        return Err(lost());
+    }
+    let values: Value = crate::keychain::get(SECRETS, &format!("{from}/{name}"))
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .ok_or_else(lost)?;
+    let fill = |map: &mut Map<String, Value>| {
+        for (field, keys) in names.as_object().into_iter().flatten() {
+            for key in keys
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+            {
+                let (Some(value), Some(slot)) = (
+                    values[field.as_str()].get(key),
+                    map.get_mut(field).and_then(|f| f.get_mut(key)),
+                ) else {
+                    continue;
+                };
+                *slot = value.clone();
+            }
+        }
+    };
+    fill(&mut server);
+    if let Some(definition) = server.get_mut("definition").and_then(Value::as_object_mut) {
+        fill(definition);
+    }
+    Ok(server)
+}
+
+/// A saved copy whose secrets no Keychain took.
+fn lost_secrets(server: &Server) -> bool {
+    server.contains_key("secrets") && server.get("kept") != Some(&json!(true))
+}
+
+/// A server that a desktop app runs and adds to each agent itself, such as Pencil or Rhino: a URL on this
+/// computer, or a command inside an app. Such a server stays the app's, so the page offers no copy of it.
+fn app_managed(server: &Server) -> bool {
+    let local = server
+        .get("url")
+        .and_then(Value::as_str)
+        .is_some_and(|url| is_local_host(&url_host(url)));
+    let in_app = server
+        .get("command")
+        .and_then(Value::as_str)
+        .is_some_and(|command| {
+            let user_apps = home().map(|h| h.join("Applications").display().to_string() + "/");
+            command.starts_with("/Applications/")
+                || command.contains(".app/Contents/")
+                || user_apps.is_some_and(|dir| command.starts_with(&dir))
+        });
+    local || in_app
+}
+
+/// The host of a URL, lowercase, with no port, user, or IPv6 brackets.
+fn url_host(url: &str) -> String {
+    let rest = url.split_once("://").map_or(url, |(_, r)| r);
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    let host = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
+    let host = match host.strip_prefix('[') {
+        Some(v6) => v6.split(']').next().unwrap_or(""),
+        None => host.split(':').next().unwrap_or(""),
+    };
+    host.to_ascii_lowercase()
+}
+
+fn is_local_host(host: &str) -> bool {
+    host == "localhost"
+        || host.ends_with(".localhost")
+        || host == "::1"
+        || host == "0.0.0.0"
+        || host.starts_with("127.")
+}
+
+/// Saves the copy. It holds no secret values, and only you can read the file.
 fn save_catalog(all: &Map<String, Value>) {
     let Ok(file) = catalog_file() else { return };
     if let Some(dir) = file.parent() {
@@ -334,24 +521,26 @@ fn save_catalog(all: &Map<String, Value>) {
 }
 
 /// The server to turn on in `agent`: its own last copy first, then the stack, then the copy of another agent.
+/// It also gives where the copy came from: an agent, or "stack".
 fn source_for(
     agent: &str,
     name: &str,
     all: &Map<String, Value>,
     stacked: &[(String, Server, String)],
-) -> Option<Server> {
+) -> Option<(String, Server)> {
     let saved = |a: &str| {
         all.get(a)
             .and_then(|m| m.get(name))
             .and_then(Value::as_object)
             .cloned()
+            .map(|s| (a.to_string(), s))
     };
     saved(agent)
         .or_else(|| {
             stacked
                 .iter()
                 .find(|(n, _, _)| n == name)
-                .map(|(_, s, _)| s.clone())
+                .map(|(_, s, _)| ("stack".to_string(), s.clone()))
         })
         .or_else(|| {
             AGENTS
@@ -364,6 +553,9 @@ fn source_for(
 
 /// Whether the page can turn this server on in `agent`, and why not.
 fn can_add(agent: &str, name: &str, server: &Server) -> Result<(), String> {
+    if lost_secrets(server) {
+        return Err("the page kept no copy of its secrets".into());
+    }
     match agent {
         "claude" => to_claude(server).map(|_| ()),
         _ => to_codex(name, server).map(|_| ()),
@@ -401,14 +593,35 @@ pub fn add_switches(servers: &mut Vec<(String, Map<String, Value>)>, present: &[
         let saved = all.entry(agent.to_string()).or_insert_with(|| json!({}));
         if let Some(saved) = saved.as_object_mut() {
             for (name, server) in &mine {
-                saved.insert(name.clone(), server.clone());
+                let Some(server) = server.as_object() else {
+                    continue;
+                };
+                let copy = redact(agent, name, server.clone(), saved.get(name));
+                saved.insert(name.clone(), Value::Object(copy));
             }
         }
         owned.push((agent, mine));
     }
     // The servers of the agents with no CLI to add one are copies to take from. Each read replaces them.
     for agent in READ_ONLY {
-        all.insert(agent.to_string(), Value::Object(own(agent, &home)));
+        let before = all.get(agent).cloned().unwrap_or(Value::Null);
+        let copies: Map<String, Value> = own(agent, &home)
+            .into_iter()
+            .filter_map(|(name, server)| {
+                let server = server.as_object()?.clone();
+                let copy = redact(agent, &name, server, before.get(&name));
+                Some((name, Value::Object(copy)))
+            })
+            .collect();
+        all.insert(agent.to_string(), Value::Object(copies));
+    }
+    // A copy saved before the page kept secrets apart still has them in the file. They move out now.
+    for (agent, copies) in all.iter_mut() {
+        for (name, server) in copies.as_object_mut().into_iter().flatten() {
+            if let Some(copy) = server.as_object().cloned() {
+                *server = Value::Object(redact(agent, name, copy, None));
+            }
+        }
     }
     save_catalog(&all);
     // Every server that the page knows: the rows, the saved copies, and the stack.
@@ -486,7 +699,19 @@ pub fn add_switches(servers: &mut Vec<(String, Map<String, Value>)>, present: &[
                 cell["copy"] = json!(false);
                 continue;
             }
-            match source_for(agent, &name, &all, &stacked).map(|s| can_add(agent, &name, &s)) {
+            let source = source_for(agent, &name, &all, &stacked);
+            if let Some((from, server)) = &source
+                && from != agent
+                && app_managed(server)
+            {
+                // The app that runs it adds it to each agent itself.
+                cell["why"] = json!(
+                    "an app on this computer runs it and adds it to each agent, so turn it on in that app"
+                );
+                cell["copy"] = json!(false);
+                continue;
+            }
+            match source.map(|(_, s)| can_add(agent, &name, &s)) {
                 Some(Ok(())) => {
                     cell["switch"] = json!(true);
                     switches.insert((agent.to_string(), name.clone()));
@@ -563,6 +788,28 @@ fn match_connectors(
     }
 }
 
+/// True when turning this server off loses nothing, or when the user asked twice within two minutes.
+fn confirmed_off(agent: &str, name: &str, all: &Map<String, Value>) -> bool {
+    let lost = all
+        .get(agent)
+        .and_then(|m| m.get(name))
+        .and_then(Value::as_object)
+        .is_some_and(lost_secrets);
+    if !lost {
+        return true;
+    }
+    let mut confirm = CONFIRM.lock().unwrap_or_else(|p| p.into_inner());
+    let again = confirm.as_ref().is_some_and(|(a, n, at)| {
+        a == agent && n == name && at.elapsed() < Duration::from_secs(120)
+    });
+    *confirm = if again {
+        None
+    } else {
+        Some((agent.to_string(), name.to_string(), Instant::now()))
+    };
+    again
+}
+
 /// Turns one server on or off in one agent, through that agent's CLI. Its output can hold env values, so the
 /// page gets only whether it worked.
 pub fn toggle_json(body: &str) -> Result<String, String> {
@@ -594,10 +841,16 @@ pub fn toggle_json(body: &str) -> Result<String, String> {
     let bin =
         find_bin(&agent).ok_or_else(|| format!("cannot find the {agent} CLI on this computer"))?;
     let home = home().ok_or("cannot find your home folder")?;
+    let all = catalog();
     let args: Vec<String> = if on {
-        let all = catalog();
-        let server = source_for(&agent, &name, &all, &stack_servers())
+        let (from, server) = source_for(&agent, &name, &all, &stack_servers())
             .ok_or("the page has no copy of this server")?;
+        if from != agent && app_managed(&server) {
+            return Err(format!(
+                "an app on this computer runs {name}, so turn it on in that app"
+            ));
+        }
+        let server = restore(&from, &name, server)?;
         if agent == "claude" {
             let json = to_claude(&server)?;
             vec![
@@ -611,6 +864,11 @@ pub fn toggle_json(body: &str) -> Result<String, String> {
         } else {
             to_codex(&name, &server)?
         }
+    } else if !confirmed_off(&agent, &name, &all) {
+        return Err(format!(
+            "No Keychain took the secrets of {name}, such as its headers or env values, so the page cannot keep them. \
+             Turning it off removes them, and you add them by hand to turn it on again. Turn it off again to go on."
+        ));
     } else if agent == "claude" {
         vec![
             "mcp".into(),
@@ -721,6 +979,51 @@ mod tests {
             "Claude has it as claude.ai Figma"
         );
         assert!(switches.is_empty());
+    }
+
+    #[test]
+    fn knows_servers_that_an_app_runs() {
+        let pencil = server(json!({ "type": "http", "url": "http://localhost:3845/mcp" }));
+        assert!(app_managed(&pencil));
+        let v6 = server(json!({ "type": "http", "url": "http://[::1]:9000/mcp" }));
+        assert!(app_managed(&v6));
+        let bundle = server(
+            json!({ "type": "stdio", "command": "/Applications/Rhino 8.app/Contents/Resources/mcp" }),
+        );
+        assert!(app_managed(&bundle));
+        let remote = server(json!({ "type": "http", "url": "https://localhost.example.com/mcp" }));
+        assert!(!app_managed(&remote));
+        let npx = server(json!({ "type": "stdio", "command": "npx" }));
+        assert!(!app_managed(&npx));
+    }
+
+    #[test]
+    fn keeps_secrets_out_of_the_copy() {
+        let mut copy = from_claude_own(&json!({
+            "type": "http",
+            "url": "https://a.example/mcp",
+            "headers": { "Authorization": "Bearer abc", "X-Var": "${KEY}" },
+            "oauth": { "clientId": "id", "callbackPort": 8123 }
+        }))
+        .unwrap();
+        let found = take_secrets(&mut copy);
+        assert_eq!(found["headers"]["Authorization"], "Bearer abc");
+        assert!(found["headers"].get("X-Var").is_none());
+        let text = Value::Object(copy.clone()).to_string();
+        assert!(!text.contains("abc"));
+        assert_eq!(copy["definition"]["headers"]["X-Var"], "${KEY}");
+        // A copy with no Keychain says so, and cannot turn on again.
+        copy.insert("secrets".into(), json!({ "headers": ["Authorization"] }));
+        copy.insert("kept".into(), json!(false));
+        assert!(can_add("claude", "a", &copy).is_err());
+        assert!(restore("claude", "a", copy).is_err());
+    }
+
+    #[test]
+    fn restores_the_whole_claude_definition() {
+        let def = json!({ "type": "http", "url": "https://a.example/mcp", "oauth": { "clientId": "id", "callbackPort": 8123 } });
+        let copy = from_claude_own(&def).unwrap();
+        assert_eq!(to_claude(&copy).unwrap(), def);
     }
 
     #[test]

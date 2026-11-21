@@ -2,7 +2,7 @@
 
 A Claude Code mod that adds the `/whystack` command. The command opens whystack-ui, the page that shows and edits your stack, in your default browser.
 
-If whystack-ui already runs on `localhost:4747`, the command opens that page. If not, the command runs `whystack ui` apart from Claude Code, so the page keeps running after the session ends. `whystack ui` then opens the browser. In a clone of whystack with no `whystack-ui` on your PATH, the first start builds it, which can take a minute.
+If whystack-ui already runs on `localhost:4747`, the command opens that page. It opens it through `ui-open-4747.html` in the whystack state folder, a file that only you can read and that holds the secret of that start, so the browser can use the page. If not, the command runs `whystack ui` apart from Claude Code, so the page keeps running after the session ends. `whystack ui` then opens the browser. In a clone of whystack with no `whystack-ui` on your PATH, the first start builds it, which can take a minute.
 
 The command runs at once, also while Claude works, and it uses no model request.
 

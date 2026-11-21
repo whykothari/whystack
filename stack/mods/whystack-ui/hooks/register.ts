@@ -1,10 +1,20 @@
 import type { Register } from 'claude-code'
 
 // whystack-ui listens on this address unless you start it with --port.
-const PAGE = 'http://localhost:4747/'
+const PORT = '4747'
+const PAGE = `http://localhost:${PORT}/`
 
 // Opens the page in the default browser: `open` on macOS, `xdg-open` on Linux.
-const OPEN = 'command -v open >/dev/null && exec open "$1" || exec xdg-open "$1"'
+// The API of whystack-ui needs the secret of its start. whystack-ui keeps it in a page that only you can read,
+// ui-open-<port>.html in the whystack state folder, and that page signs the browser in. The state folder is
+// state/ in the whystack home, else $XDG_STATE_HOME/whystack or ~/.local/state/whystack, as whystack-ui finds it.
+// The secret never goes in an argument, which other accounts on the computer can see.
+const OPEN = [
+  'h="${WHYSTACK_HOME:-}"; case "$h" in /*) ;; *) h="$HOME/.whystack" ;; esac',
+  'if [ -d "$h/roles" ]; then d="$h/state"; else d="${XDG_STATE_HOME:-$HOME/.local/state}/whystack"; fi',
+  'u="$2"; [ -f "$d/ui-open-$1.html" ] && u="$d/ui-open-$1.html"',
+  'command -v open >/dev/null && exec open "$u" || exec xdg-open "$u"',
+].join('\n')
 
 // Starts `whystack ui` apart from Claude Code, so the page keeps running after the session ends.
 // whystack ui opens the browser by itself once it listens.
@@ -46,13 +56,14 @@ export const register: Register = (on) => {
   on('command.run', { command: 'whystack' }, async ($) => {
     let running = false
     try {
-      running = (await $.http.fetch(PAGE)).ok
+      // The style sheet answers with no secret, so it tells that the page runs.
+      running = (await $.http.fetch(PAGE + 'app.css')).ok
     } catch {
       running = false
     }
     try {
       if (running) {
-        await $.process.run(['/bin/sh', '-c', OPEN, 'sh', PAGE])
+        await $.process.run(['/bin/sh', '-c', OPEN, 'sh', PORT, PAGE])
         return { text: 'Opened whystack-ui at ' + PAGE }
       }
       await $.process.run(['/bin/sh', '-c', START])

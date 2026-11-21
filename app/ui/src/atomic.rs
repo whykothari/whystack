@@ -2,7 +2,7 @@
 //! A failed write leaves the old file whole. Each temp name is unique, so two saves at once do not collide.
 
 use std::fs;
-use std::io;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -18,12 +18,21 @@ fn temp_for(path: &Path) -> PathBuf {
 }
 
 /// Writes text to path in one step. The new file keeps the permissions of the old file.
-/// With mode, the new file gets that Unix mode before the rename, such as 0o600 for a file with secrets.
+/// With mode, the new file has that Unix mode from its creation, such as 0o600 for a file with secrets.
 pub fn write(path: &Path, text: impl AsRef<[u8]>, mode: Option<u32>) -> io::Result<()> {
     let temp = temp_for(path);
     let result = (|| {
-        fs::write(&temp, text)?;
+        let mut open = fs::OpenOptions::new();
+        open.write(true).create_new(true);
+        // With mode, the temp file has it from the start, so a secret is never in a file that others can read.
+        #[cfg(unix)]
         if let Some(mode) = mode {
+            use std::os::unix::fs::OpenOptionsExt;
+            open.mode(mode);
+        }
+        open.open(&temp)?.write_all(text.as_ref())?;
+        if let Some(mode) = mode {
+            // The umask can take bits away from the mode at create, so it is set again.
             #[cfg(unix)]
             {
                 use std::os::unix::fs::PermissionsExt;

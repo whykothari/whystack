@@ -233,8 +233,9 @@ md_files() { # the Markdown files of the stack, relative to it: git's list, or e
 project_state() { # project_state <dir>: the folder where whystack keeps what it needs to undo a project's mode
 	case "$PROJECTS" in
 		*/use) printf '%s/%s' "$PROJECTS" "$(printf '%s' "$1" | tr '/' '_')" ;;
-		# Like ~/.claude/projects: the path with each / as -.
-		*) printf '%s/%s' "$PROJECTS" "$(printf '%s' "$1" | tr '/' '-')" ;;
+		# The path with each / as -, as ~/.claude/projects does, and a checksum of the path,
+		# since /a/b-c and /a-b/c give the same name.
+		*) printf '%s/%s-%s' "$PROJECTS" "$(printf '%s' "$1" | tr '/' '-')" "$(printf '%s' "$1" | cksum | cut -d ' ' -f 1)" ;;
 	esac
 }
 
@@ -291,7 +292,8 @@ cmd_link() {
 	for style in "$ROOT"/agents/styles/*.md; do
 		add "$style" "$HOME/.claude/output-styles/$(basename "$style")"
 	done
-	for skill in $(role_skills "$roles"); do
+	while IFS= read -r skill; do
+		[ -n "$skill" ] || continue
 		name="$(basename "$skill")"
 		case "$want" in *"|$HOME/.agents/skills/$name|"*)
 			say "two skills are named $name"; exit 1 ;;
@@ -299,7 +301,9 @@ cmd_link() {
 		# Most agents read ~/.agents/skills. Claude reads ~/.claude/skills.
 		add "$skill" "$HOME/.agents/skills/$name"
 		add "$skill" "$HOME/.claude/skills/$name"
-	done
+	done <<EOF
+$(role_skills "$roles")
+EOF
 	add "$ROOT/agents/claude/statusline.sh" "$HOME/.claude/statusline.sh"
 	add "$ROOT/agents/claude/keybindings.json" "$HOME/.claude/keybindings.json"
 	add "$ROOT/agents/claude/hooks/privacy-guard.py" "$HOME/.claude/hooks/privacy-guard.py"
@@ -312,16 +316,27 @@ cmd_link() {
 
 	# Remove links that whystack made before but no longer wants, and broken links.
 	# A role or tool skill in an older stack folder, such as a clone from before the home, goes too: the computer holds core only.
-	local dir entry target removed=0
+	# Only links into a stack that whystack used go: this one, the older clone in ~/.config/whystack/repo,
+	# the clone of this script, and the home. A skill link from a collection of your own stays.
+	local dir entry target removed=0 roots="|$REPO/|" root
+	for root in "$(head -n 1 "$HOME/.config/whystack/repo" 2>/dev/null || true)" "$(git -C "$(dirname "$BIN")" rev-parse --show-toplevel 2>/dev/null || true)" "$HOME_DIR"; do
+		root="${root/#\~/$HOME}"
+		[ -n "$root" ] && [ -d "$root" ] || continue
+		roots="$roots$root/|$(cd "$root" && pwd -P)/|"
+	done
 	for dir in $WATCHED "$HOME/.codex/skills"; do
 		[ -d "$dir" ] || continue
 		for entry in "$dir"/*; do
 			[ -L "$entry" ] || continue
 			case "$want" in *"|$entry|"*) continue ;; esac
 			target="$(readlink "$entry")"
-			case "$target" in
-				"$REPO"/* | *.agents/skills/* | */roles/*/skills/* | */tools/*/skills/*) rm "$entry"; removed=$((removed + 1)) ;;
-				*) [ -e "$entry" ] || rm "$entry" ;;
+			# The root of a skill link is the part before /roles/, /tools/, or /stack/.
+			root="${target%%/stack/*}"
+			[ "$root" != "$target" ] || root="${target%%/roles/*}"
+			[ "$root" != "$target" ] || root="${target%%/tools/*}"
+			case "$roots" in
+				*"|$root/|"*) rm "$entry"; removed=$((removed + 1)) ;;
+				*) case "$target" in "$REPO"/*) rm "$entry"; removed=$((removed + 1)) ;; *) [ -e "$entry" ] || rm "$entry" ;; esac ;;
 			esac
 		done
 	done
@@ -337,11 +352,12 @@ plugin_hash() { # plugin_hash <folder>: one hash of every file in a plugin folde
 register_plugins() { # add the stack as a marketplace in Claude and Codex, and install its role and tool plugins turned off
 	# A mode turns its plugins on in a project. On the computer they stay off: it holds core only.
 	# Both agents install a copy, so a plugin whose files changed since the last link is installed again.
-	local market list plugin have file cfg source hashes="$STATE/plugins" changed="" failed="" now
+	local market list plugin have file cfg source hashes="$STATE/plugins" changed="" failed="" now claude_skip="" codex_skip="" list_claude list_codex
 	market="$(jq -r .name "$REPO/.claude-plugin/marketplace.json")"
 	list="$(jq -r --arg p "./$PREFIX" --arg core "$(core_plugin)" '.plugins[]
 		| select(.source | type == "string" and (startswith($p + "roles/") or startswith($p + "tools/"))) | select(.name != $core) | .name' \
 		"$REPO/.claude-plugin/marketplace.json")"
+	list_claude="$list" list_codex="$list"
 	mkdir -p "$hashes"
 	for plugin in $list; do
 		source="$REPO/$(jq -r --arg n "$plugin" '.plugins[] | select(.name == $n) | .source' "$REPO/.claude-plugin/marketplace.json")"
@@ -354,12 +370,14 @@ register_plugins() { # add the stack as a marketplace in Claude and Codex, and i
 		if [ -z "$source" ]; then
 			claude plugin marketplace add "$REPO" >/dev/null || say "claude could not add $REPO as a marketplace"
 		elif [ "$(cd "$source" 2>/dev/null && pwd -P)" != "$REPO" ]; then
-			say "claude has a marketplace named $market from $source, not from $REPO, so whystack leaves it. Remove it with: claude plugin marketplace remove $market"
+			say "claude has a marketplace named $market from $source, not from $REPO, so whystack leaves it and installs no plugins in Claude. Remove it with: claude plugin marketplace remove $market"
+			claude_skip=1
 		else
 			claude plugin marketplace update "$market" >/dev/null 2>&1 || say "claude could not update the $market marketplace"
 		fi
 		have="$(claude plugin list --json 2>/dev/null | jq -r '.[] | .id' 2>/dev/null || true)"
-		for plugin in $list; do
+		[ -z "$claude_skip" ] || list_claude=""
+		for plugin in $list_claude; do
 			if printf '%s\n' "$have" | grep -qxF "$plugin@$market"; then
 				case " $changed " in *" $plugin "*) ;; *) continue ;; esac
 				claude plugin uninstall "$plugin@$market" --scope user >/dev/null 2>&1 || true
@@ -368,29 +386,37 @@ register_plugins() { # add the stack as a marketplace in Claude and Codex, and i
 		done
 		file="$HOME/.claude/settings.json"
 		[ -f "$file" ] || echo '{}' >"$file"
-		jq --arg list "$list" --arg m "$market" '.enabledPlugins = ((.enabledPlugins // {})
+		[ -n "$claude_skip" ] || jq --arg list "$list" --arg m "$market" '.enabledPlugins = ((.enabledPlugins // {})
 			+ ($list | split("\n") | map(select(. != "")) | map({key: "\(.)@\($m)", value: false}) | from_entries))' \
 			"$file" >"$file.new" && mv "$file.new" "$file"
 	fi
 	if command -v codex >/dev/null; then
-		{ codex plugin marketplace list 2>/dev/null || true; } | grep -qF "Marketplace \`$market\`" ||
+		# codex plugin marketplace list prints a table: the name, then the root folder.
+		source="$({ codex plugin marketplace list 2>/dev/null || true; } | awk -v m="$market" '$1 == m { sub(/^[^ \t]+[ \t]+/, ""); print; exit }')"
+		if [ -z "$source" ]; then
 			codex plugin marketplace add "$REPO" >/dev/null 2>&1 || say "codex could not add $REPO as a marketplace"
+		elif [ "$(cd "$source" 2>/dev/null && pwd -P)" != "$REPO" ]; then
+			say "codex has a marketplace named $market from $source, not from $REPO, so whystack leaves it and installs no plugins in Codex. Remove it with: codex plugin marketplace remove $market"
+			codex_skip=1
+		fi
 		file="$HOME/.codex/config.toml"
 		have='{}'
 		[ -f "$file" ] && have="$(as_json "$file")"
-		for plugin in $list; do
+		[ -z "$codex_skip" ] || list_codex=""
+		for plugin in $list_codex; do
 			if printf '%s' "$have" | jq -e --arg k "$plugin@$market" '.plugins[$k]' >/dev/null; then
 				case " $changed " in *" $plugin "*) ;; *) continue ;; esac
 				codex plugin remove "$plugin@$market" >/dev/null 2>&1 || true
 			fi
 			codex plugin add "$plugin@$market" >/dev/null 2>&1 || { say "codex could not install $plugin@$market"; failed="$failed $plugin"; }
 		done
-		[ -f "$file" ] && cfg="$(as_json "$file")" || cfg='{}'
+		[ -z "$codex_skip" ] && { [ -f "$file" ] && cfg="$(as_json "$file")" || cfg='{}'; } &&
 		cfg="$(printf '%s' "$cfg" | jq -c --arg list "$list" --arg m "$market" '.plugins = ((.plugins // {})
 			+ ($list | split("\n") | map(select(. != "")) | map({key: "\(.)@\($m)", value: {enabled: false}}) | from_entries))')"
-		as_toml "$cfg" >"$file.new" && mv "$file.new" "$file"
+		[ -n "$codex_skip" ] || { as_toml "$cfg" >"$file.new" && mv "$file.new" "$file"; }
 	fi
-	# A plugin that failed keeps its old hash, so the next link tries it again.
+	# A plugin that failed keeps its old hash, so the next link tries it again. So does each plugin of a skipped agent.
+	[ -z "$claude_skip$codex_skip" ] || failed="$failed $list"
 	for plugin in $list; do
 		case " $failed " in *" $plugin "*) rm -f "$hashes/$market.$plugin.new" ;; *) mv "$hashes/$market.$plugin.new" "$hashes/$market.$plugin" ;; esac
 	done
@@ -610,7 +636,8 @@ frontmatter() { # frontmatter <SKILL.md> <key>: the value of a one-line key in t
 cmd_check() {
 	local bad=0 seen="" skill file name desc link claude codex
 	fail() { say "$(short "$file"): $1"; bad=1; }
-	for skill in $(all_skills); do
+	while IFS= read -r skill; do
+		[ -n "$skill" ] || continue
 		file="$skill/SKILL.md"
 		name="$(frontmatter "$file" name)"
 		desc="$(frontmatter "$file" description)"
@@ -624,9 +651,12 @@ cmd_check() {
 		[ "$(frontmatter "$file" disable-model-invocation)" = true ] && claude=invoke-only
 		grep -qE '^ *allow_implicit_invocation: *false' "$skill/agents/openai.yaml" 2>/dev/null && codex=invoke-only
 		[ "$claude" = "$codex" ] || fail "Claude loads it $claude, Codex $codex; set both disable-model-invocation and agents/openai.yaml"
-	done
+	done <<EOF
+$(all_skills)
+EOF
 	# A skill must stand alone, because npx skills add copies one folder, so its links stay inside it.
-	for skill in $(all_skills); do
+	while IFS= read -r skill; do
+		[ -n "$skill" ] || continue
 		while IFS= read -r file; do
 			[ -r "$file" ] || { fail "cannot read it"; continue; }
 			while IFS= read -r link; do
@@ -636,7 +666,9 @@ cmd_check() {
 				esac
 			done < <(md_links "$file")
 		done < <(find "$skill" -name '*.md')
-	done
+	done <<EOF
+$(all_skills)
+EOF
 	while IFS= read -r file; do
 		file="$REPO/$file"
 		[ -r "$file" ] || { fail "cannot read it"; continue; }
@@ -664,7 +696,8 @@ cmd_check() {
 	for role in $(ls "$ROOT/roles" | grep -vx core); do
 		[ -f "$ROOT/roles/$role/config/$role.toml" ] || continue
 		offer_tools="$(role_tools "$role")"
-		offer_servers="$(role_mcp "$role" | jq -c 'keys')"
+		# Only the core servers go into a project. The role and tool servers come with their plugins.
+		offer_servers="$(role_mcp core "" | jq -c 'keys')"
 		offer_plugins="$(toml_json "$ROOT/roles/$role/config/$role.toml" 2>/dev/null | jq -c '.plugins // []')" || offer_plugins='[]'
 		for config in "$ROOT/roles/$role/config"/*.toml; do
 			file="$config"
@@ -672,8 +705,8 @@ cmd_check() {
 			bad_names="$(printf '%s' "$picked" | jq -r --arg tools "$offer_tools" --argjson servers "$offer_servers" \
 				--argjson plugins "$offer_plugins" --arg own "$( [ "$config" = "$ROOT/roles/$role/config/$role.toml" ] && echo yes)" '
 				def list($k): if has($k) then (if (.[$k] | type) == "array" and all(.[$k][]; type == "string") then .[$k] else ["(not a list of names)"] end) else [] end;
-				[(list("tools") - [$tools | splits(" +") | select(. != "")] | map("tool \(.)")),
-				(list("mcp") - $servers | map("MCP server \(.)")),
+				[(if has("tools") then ["tools (gone: a mode gets each tool in inherit, as the role plugin needs them)"] else [] end),
+				(list("mcp") - $servers | map("MCP server \(.) (mcp picks core servers only)")),
 				(if $own == "yes" then list("plugins") | map(select(test("^[A-Za-z0-9._-]+@[A-Za-z0-9._-]+$") | not)) | map("plugin \(.) (use name@marketplace)")
 					else list("plugins") - $plugins | map("plugin \(.)") end)] | flatten | join(", ")')"
 			[ -z "$bad_names" ] || fail "picks names that role $role does not offer: $bad_names"
@@ -789,11 +822,14 @@ cmd_check() {
 		fail "list only role and tool plugins; Codex cannot run the mods"
 	# The docs name the commands of today: whystack mode, not use, and no sync or link --roles.
 	local doc
-	for doc in $(md_files | grep -v '^reports/\|^research_notes/' | grep -v node_modules); do
+	while IFS= read -r doc; do
+		[ -n "$doc" ] || continue
 		file="$REPO/$doc"
 		[ -f "$file" ] || continue
 		grep -qE 'whystack (use|sync) [a-z<]|link --roles' "$file" && fail "names a command that is gone: whystack use, whystack sync, or link --roles"
-	done
+	done <<EOF
+$(md_files | grep -v '^reports/\|^research_notes/' | grep -v node_modules)
+EOF
 	[ "$bad" = 0 ] && say "all skills, links, configs, the stack, MCP files, and marketplaces pass"
 	return "$bad"
 }
@@ -824,7 +860,8 @@ toml_json() { # toml_json <file>: TOML as JSON with Python, as CI has no chezmoi
 }
 
 # A mode or profile picks by name from what its role offers. A list it leaves out means everything.
-# mcp: servers of core, the role, and its tools. tools: the role's tool plugins. plugins: the list in config/<role>.toml.
+# mcp: the core servers. The role and tool servers come with their plugins. plugins: the list in config/<role>.toml.
+# A mode gets every tool in its inherit list: Claude turns a role plugin off when one of its dependencies is off.
 role_pick() { # role_pick <mode> <config JSON> [project config]: {role, plugins, offPlugins, mcp} as JSON
 	# The mode loads as plugins: the role, its inherit list, and the plugins key. Core is on the computer,
 	# so only the core MCP servers go into the project. The role and tool servers come with their plugins.
@@ -846,15 +883,12 @@ $entry"; fi
 	printf '%s' "$cfg" | jq -c --arg role "$role" --arg list "$plugins" --arg market "$market" --arg p "./$PREFIX" \
 		--argjson servers "$(role_mcp core "")" --argjson offer_plugins "$offer_plugins" \
 		--slurpfile m "$REPO/.claude-plugin/marketplace.json" '
-		([$m[0].plugins[] | select(.source | type == "string" and startswith($p + "tools/")) | .name]) as $all_tools
-		| ($list | split("\n") | map(select(. != ""))
-			# A profile with a tools key keeps only those tools.
-			| map(select((IN($all_tools[]) | not) or ($cfg_tools == null) or IN($cfg_tools[])))) as $mode
+		($list | split("\n") | map(select(. != ""))) as $mode
 		| {role: $role,
 		plugins: (($mode | map("\(.)@\($market)")) + (.plugins // $offer_plugins) | unique),
 		offPlugins: ($offer_plugins - (.plugins // $offer_plugins)),
 		mcp: (if has("mcp") then $servers | with_entries(select(.key | IN($cfg.mcp[]))) else $servers end)}' \
-		--argjson cfg "$cfg" --argjson cfg_tools "$(printf '%s' "$cfg" | jq -c '.tools // null')"
+		--argjson cfg "$cfg"
 }
 
 # whystack mode writes keys into files that the agents and whystack-ui change too. It keeps the old value of
@@ -890,6 +924,11 @@ cmd_mode() { # mode <role or sub-role> [folder]: the mode of a project, picked i
 	dir="$top"
 	dir="$(cd "$dir" && pwd -P)"
 	state="$(project_state "$dir")"
+	# The state folder names its project in dir. Another project in it is a bug, so stop before an undo goes wrong.
+	if [ -f "$state/dir" ] && [ "$(head -n 1 "$state/dir")" != "$dir" ]; then
+		say "$(short "$state") belongs to $(head -n 1 "$state/dir"), not $(short "$dir"), so nothing changed"
+		exit 1
+	fi
 	project="$dir/.whystack/config.toml"
 	if [ -z "$name" ]; then
 		local picked=""
@@ -924,6 +963,23 @@ cmd_mode() { # mode <role or sub-role> [folder]: the mode of a project, picked i
 		fi
 	fi
 
+	# Codex reads .codex/config.toml only in a trusted project, and then it reads every key of that file.
+	# whystack never changes a trust decision of the user. When git tracks the file, it asks before it trusts the repo.
+	local codex_trust="" codex_file="$dir/.codex/config.toml"
+	if [ -f "$HOME/.codex/config.toml" ]; then
+		codex_trust="$(as_json "$HOME/.codex/config.toml" | jq -r --arg d "$dir" '.projects[$d].trust_level // ""')" ||
+			{ say "~/.codex/config.toml is not valid TOML, so nothing changed"; exit 1; }
+	fi
+	if [ -z "$codex_trust" ] && [ -n "$(git -C "$dir" ls-files .codex/config.toml)" ] && [ -z "$yes" ]; then
+		say "git tracks .codex/config.toml, so it can come from someone else. Codex reads it only when it trusts the repo, and then it reads all of it: $(as_json "$codex_file" 2>/dev/null | jq -r '[paths(type != "object")] | map(select(all(.[]; type == "string")) | join(".")) | unique | join(", ")')"
+		[ -t 0 ] || { say "read the file, then run again with --yes, so whystack trusts the repo in Codex"; exit 1; }
+		case "$(ask "Trust this repo in Codex?" "y/N")" in y | Y) ;; *) say "stopped. Nothing changed"; exit 1 ;; esac
+	fi
+	# A file that whystack cannot read stops the switch before it changes anything.
+	[ ! -f "$codex_file" ] || as_json "$codex_file" >/dev/null 2>&1 || { say "$(short "$codex_file") is not valid TOML, so nothing changed"; exit 1; }
+	[ ! -f "$dir/.claude/settings.local.json" ] || jq empty "$dir/.claude/settings.local.json" 2>/dev/null ||
+		{ say "$(short "$dir")/.claude/settings.local.json is not valid JSON, so nothing changed"; exit 1; }
+
 	# Read the new mode first, so a mode that fails leaves the old one in place.
 	cfg="$(role_config "$name" "$project")" || exit 1
 	# The plugins come from link. Without it, the agents have nothing to turn on.
@@ -942,14 +998,22 @@ cmd_mode() { # mode <role or sub-role> [folder]: the mode of a project, picked i
 	set_mode "$project" "$name"
 	mkdir -p "$state" "$dir/.claude"
 	printf '%s\n' "$dir" >"$state/dir"
+	# The name goes first, so a switch that stops half way can still be undone with whystack mode none.
+	echo "$name" >"$state/name"
 
-	# The sandbox allows the stack domains, the mode domains, and the project domains. These lists add up.
-	local domains own='{}' old='{}'
+	# The sandbox allows the domains of the stack, core, the role, the sub-role, and the project. These lists add up,
+	# so each file gives its own list, before the merge where a sub-role list replaces a role list.
+	local domains own='{}' old='{}' lists='[]' cfg_file role_name
 	[ -f "$project" ] && own="$(toml_json "$project")"
 	# An older whystack kept the project domains in .agents/stack.toml.
 	[ -f "$dir/.agents/stack.toml" ] && old="$(as_json "$dir/.agents/stack.toml")"
-	domains="$(jq -cn --argjson s "$(as_json "$STACK")" --argjson c "$(role_config "$name")" --argjson p "$own" --argjson o "$old" \
-		'[$s, $c, $p, $o | .network.allow // [] | .[]] | unique')"
+	role_name="$(printf '%s' "$cfg" | jq -r .role)"
+	for cfg_file in "$(config_of core)" "$(config_of "$role_name")" "$(config_of "$name")"; do
+		[ -n "$cfg_file" ] && [ -f "$cfg_file" ] || continue
+		lists="$(jq -cn --argjson l "$lists" --argjson f "$(toml_json "$cfg_file")" '$l + [$f.network.allow // []]')"
+	done
+	domains="$(jq -cn --argjson s "$(as_json "$STACK")" --argjson l "$lists" --argjson p "$own" --argjson o "$old" \
+		'[($s, $p, $o | .network.allow // [] | .[]), ($l[][])] | unique')"
 
 	# Claude and whystack-ui also write settings.local.json, so set our keys in it and keep their old values for unuse.
 	local settings="$dir/.claude/settings.local.json" keys
@@ -988,10 +1052,13 @@ cmd_mode() { # mode <role or sub-role> [folder]: the mode of a project, picked i
 		as_toml "$(jq -cn --argjson a "$have" --argjson b "$codex" '$a * $b')" >"$file.new"
 		mv "$file.new" "$file"
 		echo yes >"$state/codex-file"
-		trust_codex "$dir"
+		if [ "$codex_trust" = untrusted ]; then
+			say "Codex marks $(short "$dir") untrusted, so it does not read .codex/config.toml. whystack keeps that choice: change it in ~/.codex/config.toml"
+		else
+			trust_codex "$dir"
+		fi
 	fi
 
-	echo "$name" >"$state/name"
 	[ ! -f "$project" ] || { shasum <"$project" 2>/dev/null || sha256sum <"$project"; } >"$state/approved"
 	say "$(short "$dir") now uses the mode $name. Start a new agent session there: Claude and Codex read the mode when a session starts."
 	say "$(short "$project") holds the pick. Commit it, or leave it out of git: that is your call."
@@ -1104,7 +1171,8 @@ cmd_migrate() { # migrate [--yes]: move an older whystack setup into the whystac
 	else
 		# A stack repo of its own has roles/ at its top: the home links to it, so its git stays as it is.
 		# A clone of whystack has stack/roles: the home starts from a copy of the default stack.
-		if [ -d "$old_repo/roles" ]; then
+		# An older clone of whystack can have roles/ at its top too, with bin/whystack next to it. It is not a stack of your own.
+		if [ -d "$old_repo/roles" ] && [ ! -f "$old_repo/bin/whystack" ] && [ ! -f "$old_repo/app/bin/whystack" ]; then
 			kind=--from from="$old_repo"
 		else
 			kind=--default from=""
@@ -1153,7 +1221,8 @@ cmd_migrate() { # migrate [--yes]: move an older whystack setup into the whystac
 			dir="$(head -n 1 "$st/dir" 2>/dev/null || true)"
 			# The guess is wrong for a path with _ in it. Then whystack-ui shows the project as not on this computer.
 			[ -n "$dir" ] || { dir="$(basename "$st" | tr '_' '/')"; say "guessed the path $dir from the state folder $(basename "$st")"; }
-			local to="$home_real/projects/$(printf '%s' "$dir" | tr '/' '-')"
+			local to
+			to="$(PROJECTS="$home_real/projects" project_state "$dir")"
 			if [ -e "$to" ]; then say "$(short "$to") is there already, so the old state of $(short "$dir") goes to state/old/use"; continue; fi
 			[ -f "$st/dir" ] || printf '%s\n' "$dir" >"$st/dir"
 			mv "$st" "$to"
@@ -1189,14 +1258,15 @@ cmd_migrate() { # migrate [--yes]: move an older whystack setup into the whystac
 	fi
 
 	# From here on, the whystack command finds the home. A new process reads it.
-	"$BIN" link || say "whystack link failed. Fix the error, then run whystack link again"
+	"$BIN" link || { say "whystack link failed, so migrate stops here. The state is in $(short "$home_real") already. Fix the error, then run whystack migrate again"; exit 1; }
+	local errors=0
 
 	# An older whystack kept the project domains in .agents/stack.toml. They go into .whystack/config.toml.
 	# Then whystack mode undoes what the older mode wrote and applies the mode with the plugins of the home.
-	printf '%s' "$moved" | while IFS= read -r dir; do
+	while IFS= read -r dir; do
 		[ -n "$dir" ] || continue
 		if [ ! -d "$dir" ]; then say "$(short "$dir") is not on this computer, so its mode is not applied again"; continue; fi
-		name="$(cat "$home_real/projects/$(printf '%s' "$dir" | tr '/' '-')/name")"
+		name="$(cat "$(PROJECTS="$home_real/projects" project_state "$dir")/name")"
 		if [ -f "$dir/.agents/stack.toml" ]; then
 			local domains
 			domains="$(as_json "$dir/.agents/stack.toml" | jq -r '.network.allow // [] | .[]')"
@@ -1205,8 +1275,10 @@ cmd_migrate() { # migrate [--yes]: move an older whystack setup into the whystac
 				say "cannot copy the domains of $(short "$dir")/.agents/stack.toml"
 			say "$(short "$dir")/.agents/stack.toml is old. Its domains are in .whystack/config.toml now, so you can delete it"
 		fi
-		"$BIN" mode "$name" "$dir" </dev/null || say "whystack mode $name $(short "$dir") failed. Run it again in a terminal"
-	done
+		"$BIN" mode "$name" "$dir" </dev/null || { say "whystack mode $name $(short "$dir") failed. Run it again in a terminal"; errors=$((errors + 1)); }
+	done <<EOF
+$moved
+EOF
 	[ ! -f "$HOME/.config/whystack/repo" ] ||
 		say "whystack now uses $(short "$HOME_DIR") and skips ~/.config/whystack/repo. You can delete that file"
 	# A clone was the marketplace named whystack. Its plugins stay installed and off until you remove it.
@@ -1216,6 +1288,7 @@ cmd_migrate() { # migrate [--yes]: move an older whystack setup into the whystac
 	if command -v codex >/dev/null && codex plugin marketplace list 2>/dev/null | grep -qE '^[[:space:]]*whystack([[:space:]]|$)'; then
 		say "Codex still has the older marketplace whystack. Remove it with: codex plugin marketplace remove whystack"
 	fi
+	[ "$errors" -eq 0 ] || { say "migrated, but $errors project mode(s) failed. Fix them as said above"; exit 1; }
 	say "migrated. Start new agent sessions to load the change"
 }
 
@@ -1229,7 +1302,8 @@ cmd_allow() { # allow <domain> [dir]: let agent shell commands in a project reac
 	dir="$top"
 	local code=0 state before
 	state="$(project_state "$dir")"
-	before="$( { shasum <"$dir/.whystack/config.toml" || sha256sum <"$dir/.whystack/config.toml"; } 2>/dev/null)"
+	# A new repo has no config file yet, so there is no checksum before the edit.
+	before="$( { shasum <"$dir/.whystack/config.toml" || sha256sum <"$dir/.whystack/config.toml"; } 2>/dev/null || true)"
 	project_allow "$dir" "$domain" || code=$?
 	# An approved file stays approved after this edit, since the user asked for it.
 	[ "$code" != 0 ] || [ "$(cat "$state/approved" 2>/dev/null)" != "$before" ] ||
@@ -1275,14 +1349,17 @@ unuse() { # unuse <dir> <state dir>: undo what the last whystack mode wrote
 
 cmd_stats() { # how often agents loaded each skill in the last 30 days
 	local skill name claude codex
-	for skill in $(all_skills); do
+	while IFS= read -r skill; do
+		[ -n "$skill" ] || continue
 		name="$(basename "$skill")"
 		claude="$(find "$HOME/.claude/projects" -name '*.jsonl' -mtime -30 -print0 2>/dev/null |
 			xargs -0 grep -ohE "\"skill\":\"$name\"|<command-name>/$name</command-name>" 2>/dev/null | wc -l | tr -d ' ')"
 		codex="$(find "$HOME/.codex/sessions" -name '*.jsonl' -mtime -30 -print0 2>/dev/null |
 			xargs -0 grep -ohE "skills/$name/SKILL.md" 2>/dev/null | wc -l | tr -d ' ')"
 		printf '%s\t%s\t%s\n' "$name" "$claude" "$codex"
-	done | sort -t "$(printf '\t')" -k2,2nr | { printf 'skill\tclaude\tcodex\n'; cat; } | column -t -s "$(printf '\t')"
+	done <<EOF | sort -t "$(printf '\t')" -k2,2nr | { printf 'skill\tclaude\tcodex\n'; cat; } | column -t -s "$(printf '\t')"
+$(all_skills)
+EOF
 }
 
 # --- status and log -----------------------------------------------------

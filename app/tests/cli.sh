@@ -64,6 +64,13 @@ expect "link passes" "$whystack" link
 [ ! -e "$HOME/.agents/skills/engineering" ] && pass "link adds no role skill" || fail "link adds no role skill"
 has "$work/claude.log" "plugin marketplace add" && pass "link adds the marketplace to Claude" || fail "link adds the marketplace to Claude"
 
+# A skill link into a collection of your own stays, even when its path has roles/<name>/skills/.
+mkdir -p "$work/collection/roles/mine/skills/mine"
+printf -- '---\nname: mine\ndescription: x\n---\n' >"$work/collection/roles/mine/skills/mine/SKILL.md"
+ln -s "$work/collection/roles/mine/skills/mine" "$HOME/.agents/skills/mine"
+expect "link again" "$whystack" link
+[ -L "$HOME/.agents/skills/mine" ] && pass "link keeps a skill link of your own" || fail "link keeps a skill link of your own"
+
 # --- Modes ------------------------------------------------------------------
 p="$work/project"
 new_repo "$p"
@@ -92,6 +99,73 @@ expect "mode none removes the mode" "$whystack" mode none "$p"
 jq -e '.enabledPlugins // {} | has("design@whystack-home") | not' "$p/.claude/settings.local.json" >/dev/null &&
 	pass "none takes out the plugins" || fail "none takes out the plugins"
 
+# allow works in a repo with no mode and no config file yet.
+f="$work/fresh-allow"
+new_repo "$f"
+expect "allow in a new repo" "$whystack" allow fresh.example "$f"
+has "$f/.whystack/config.toml" "fresh.example" && pass "allow makes the config file" || fail "allow makes the config file"
+
+# Two paths that give the same dashed name keep apart states.
+new_repo "$work/a-b/c"
+new_repo "$work/a/b-c"
+expect "mode in the first of two look-alike paths" "$whystack" mode engineering "$work/a-b/c"
+expect "mode in the second of two look-alike paths" "$whystack" mode design "$work/a/b-c"
+"$whystack" mode "$work/a-b/c" >"$work/out" 2>&1
+has "$work/out" "uses the mode engineering" && pass "look-alike paths keep their own mode" || fail "look-alike paths keep their own mode"
+
+# A Codex file that git tracks needs --yes before whystack trusts the repo in Codex.
+c="$work/codex-tracked"
+new_repo "$c"
+mkdir -p "$c/.codex"
+printf 'model = "x"\n' >"$c/.codex/config.toml"
+git -C "$c" add .codex/config.toml
+git -C "$c" commit -qm codex
+refuse "a tracked Codex file needs --yes" "$whystack" mode engineering "$c" </dev/null
+[ ! -f "$c/.whystack/config.toml" ] && pass "a refused trust changes nothing" || fail "a refused trust changes nothing"
+expect "--yes trusts the repo" "$whystack" mode --yes engineering "$c" </dev/null
+has "$HOME/.codex/config.toml" "$c" && pass "Codex trusts the repo" || fail "Codex trusts the repo"
+
+# whystack keeps a trust choice of the user.
+u="$work/codex-untrusted"
+new_repo "$u"
+printf '\n[projects."%s"]\ntrust_level = "untrusted"\n' "$u" >>"$HOME/.codex/config.toml"
+expect "mode in an untrusted repo" "$whystack" mode engineering "$u"
+has "$work/out" "untrusted" && pass "mode says the repo stays untrusted" || fail "mode says the repo stays untrusted"
+python3 -c 'import sys, tomllib; sys.exit(0 if tomllib.load(open(sys.argv[1], "rb"))["projects"][sys.argv[2]]["trust_level"] == "untrusted" else 1)' "$HOME/.codex/config.toml" "$u" &&
+	pass "the repo stays untrusted" || fail "the repo stays untrusted"
+
+# A Codex file that whystack cannot read stops the switch before any change.
+b="$work/bad-codex"
+new_repo "$b"
+mkdir -p "$b/.codex"
+printf 'not = [valid\n' >"$b/.codex/config.toml"
+refuse "a broken Codex file stops the switch" "$whystack" mode engineering "$b"
+[ ! -f "$b/.claude/settings.local.json" ] && pass "a stopped switch writes no Claude file" || fail "a stopped switch writes no Claude file"
+
+# The domains of the role and the sub-role add up.
+printf '\n[network]\nallow = ["role.example"]\n' >>"$HOME/.whystack/roles/engineering/config/engineering.toml"
+sub="$(ls "$HOME/.whystack/roles/engineering/config/" | grep -vx engineering.toml | head -n 1)"
+sub="${sub%.toml}"
+printf '\n[network]\nallow = ["sub.example"]\n' >>"$HOME/.whystack/roles/engineering/config/$sub.toml"
+d="$work/domains"
+new_repo "$d"
+expect "mode with a sub-role" "$whystack" mode "$sub" "$d"
+jq -e '.sandbox.network.allowedDomains | (index("role.example") != null) and (index("sub.example") != null)' "$d/.claude/settings.local.json" >/dev/null &&
+	pass "role and sub-role domains add up" || fail "role and sub-role domains add up"
+
+# The tools key is gone: a mode gets every tool in inherit.
+# A top-level key goes before the first table.
+{ echo 'tools = []'; cat "$HOME/.whystack/roles/engineering/config/$sub.toml"; } >"$work/sub.toml"
+mv "$work/sub.toml" "$HOME/.whystack/roles/engineering/config/$sub.toml"
+refuse "check fails on the tools key" "$whystack" check
+
+# A stack path with a space.
+fresh "space home"
+expect "init in a HOME with a space" "$whystack" init --default
+expect "link in a HOME with a space" "$whystack" link
+[ -L "$HOME/.agents/skills/unslop" ] && pass "link adds core skills from a path with a space" || fail "link adds core skills from a path with a space"
+expect "check in a HOME with a space" "$whystack" check
+
 # --- Migrate ----------------------------------------------------------------
 # An older setup: the stack in a clone, the state in ~/.local/state/whystack, with a project state that has no dir file.
 fresh old
@@ -111,7 +185,7 @@ refuse "migrate with no terminal needs --yes" "$whystack" migrate </dev/null
 expect "migrate --yes" "$whystack" migrate --yes </dev/null
 h="$HOME/.whystack"
 [ -d "$h/roles" ] && pass "migrate makes the home" || fail "migrate makes the home"
-[ -f "$h/projects/$(printf '%s' "$o" | tr '/' '-')/name" ] && pass "migrate moves the project state" || fail "migrate moves the project state"
+[ -f "$h/projects/$(printf '%s' "$o" | tr '/' '-')-$(printf '%s' "$o" | cksum | cut -d ' ' -f 1)/name" ] && pass "migrate moves the project state" || fail "migrate moves the project state"
 has "$h/state/changelog" "old line" && pass "migrate keeps the changelog" || fail "migrate keeps the changelog"
 [ -d "$h/state/old/plugins" ] && pass "the old plugin hashes go to state/old" || fail "the old plugin hashes go to state/old"
 [ -f "$h/state/workspaces" ] && pass "migrate moves the workspaces" || fail "migrate moves the workspaces"

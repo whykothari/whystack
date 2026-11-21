@@ -4,7 +4,7 @@ use crate::setup::{root, stack_prefix};
 use serde_json::{Value, json};
 use std::fs;
 use std::io::{Read, Write};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Command, Stdio};
 use std::sync::{Mutex, MutexGuard};
 use std::thread;
@@ -57,7 +57,9 @@ fn split_z(bytes: &[u8]) -> Vec<String> {
 /// True when the stack is the top of its own git repo. A whystack home can be a plain folder.
 pub fn is_git() -> bool {
     let top = git(&["rev-parse", "--show-toplevel"]).ok();
-    let top = top.and_then(|out| lines(&out).pop()).and_then(|dir| fs::canonicalize(dir).ok());
+    let top = top
+        .and_then(|out| lines(&out).pop())
+        .and_then(|dir| fs::canonicalize(dir).ok());
     top.is_some() && top == root().ok()
 }
 
@@ -165,7 +167,8 @@ fn walk(root: &Path, path: &Path, found: &mut Vec<String>) {
     for entry in entries.flatten() {
         let name = entry.file_name();
         let name = name.to_string_lossy();
-        let skip = entry.file_type().is_ok_and(|t| t.is_dir()) && (name.starts_with('.') || name == "node_modules");
+        let skip = entry.file_type().is_ok_and(|t| t.is_dir())
+            && (name.starts_with('.') || name == "node_modules");
         if !skip {
             walk(root, &entry.path(), found);
         }
@@ -356,21 +359,11 @@ fn part_of(path: &str) -> String {
 
 // --- bin/whystack ---------------------------------------------------------
 
-/// The whystack command: app/bin/whystack in the whystack repo, else the one on PATH.
-pub fn whystack_bin() -> Result<PathBuf, String> {
-    let own = root()?.join("app/bin/whystack");
-    Ok(if own.is_file() {
-        own
-    } else {
-        PathBuf::from("whystack")
-    })
-}
-
 /// Runs the whystack command with these arguments and no terminal. It returns {"ok","output"}.
 pub fn whystack(args: &[&str]) -> Result<String, String> {
     let _one = one_at_a_time();
     let root = root()?;
-    let out = Command::new(whystack_bin()?)
+    let out = Command::new(crate::setup::cli())
         .args(args)
         .current_dir(&root)
         .stdin(Stdio::null())

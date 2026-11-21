@@ -65,15 +65,27 @@ fn git_url(text: &str) -> Result<&str, String> {
     }
 }
 
-/// The whystack command, before a stack exists: the one in this clone, else the installed one, else the one on PATH.
-fn cli() -> PathBuf {
-    let own = Path::new(env!("CARGO_MANIFEST_DIR")).join("../bin/whystack");
+/// The whystack command that runs for the page. It comes from the app, never from the stack in use, because a
+/// stack is data and its files must not run. In order: bin/whystack of the clone that this binary was built from,
+/// when that is a real whystack checkout (for development), then ~/.local/bin/whystack, then whystack on PATH.
+pub fn cli() -> PathBuf {
     let installed = home().map(|h| h.join(".local/bin/whystack"));
-    [Some(own), installed]
+    [own_cli(), installed]
         .into_iter()
         .flatten()
         .find(|path| path.is_file())
         .unwrap_or_else(|| PathBuf::from("whystack"))
+}
+
+/// app/bin/whystack of the clone that this binary was built from, when that clone is still a whystack checkout:
+/// app/ui with this crate, app/bin/whystack, and the stack in stack/.
+fn own_cli() -> Option<PathBuf> {
+    let ui = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let repo = ui.ancestors().nth(2)?;
+    let manifest = fs::read_to_string(ui.join("Cargo.toml")).ok()?;
+    let ours = manifest.contains(&format!("name = \"{}\"", env!("CARGO_PKG_NAME")));
+    let bin = repo.join("app/bin/whystack");
+    (ours && repo.join("stack/roles").is_dir() && bin.is_file()).then_some(bin)
 }
 
 /// --first-run: show the first-run page even in a build from a clone, to test it with a scratch HOME.
@@ -169,7 +181,9 @@ pub fn setup_json(body: &str) -> Result<String, String> {
                     return Err("enter a full path, such as ~/stack".to_string());
                 }
                 if !dir.join("roles").is_dir() {
-                    return Err(format!("{text} has no roles/ folder, so it is not a stack."));
+                    return Err(format!(
+                        "{text} has no roles/ folder, so it is not a stack."
+                    ));
                 }
                 dir.display().to_string()
             };
@@ -201,8 +215,14 @@ pub fn setup_json(body: &str) -> Result<String, String> {
         return Err(output);
     }
     load();
+    // The state folder is now in the new home, so /whystack finds the page secret there.
+    if let Err(e) = crate::save_token() {
+        eprintln!("whystack-ui: {e}");
+    }
     let dir = root().ok().filter(|_| in_home()).ok_or_else(|| {
-        format!("{output}. The stack has no roles/ folder at its top, so whystack cannot use it yet.")
+        format!(
+            "{output}. The stack has no roles/ folder at its top, so whystack cannot use it yet."
+        )
     })?;
     Ok(json!({ "repo": short(&dir), "output": output }).to_string())
 }

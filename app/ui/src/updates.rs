@@ -221,13 +221,43 @@ fn items(home: &Path, casks: &HashMap<String, String>) -> Vec<Item> {
     list
 }
 
-/// One Homebrew call gives the installed and newest version of each formula and cask, from the
-/// local index. It does not update the index, so it stays fast.
-fn brew_info() -> Option<Value> {
+/// One Homebrew call gives the installed and newest version of the formulas and casks of the
+/// installed agents, from the local index. It does not update the index, so it stays fast.
+/// AGENTS.md lets the page read Homebrew only for installed agents, so it names each package
+/// and never reads the whole list of what Homebrew installed.
+fn brew_info(home: &Path) -> Option<Value> {
     let brew = find_bin("brew")?;
+    // bin/brew sits in the Homebrew prefix, next to Caskroom.
+    let caskroom = brew.parent()?.parent()?.join("Caskroom");
+    let mut names: Vec<String> = Vec::new();
+    for item in items(home, &HashMap::new()) {
+        let name = match &item.source {
+            Source::Formula(n) | Source::Cask(n) => n.clone(),
+            // A cask app is a copy in /Applications. Its cask is the app name in lower case, with - for each space.
+            _ if item.kind == "app" => {
+                let token = item
+                    .path
+                    .file_stem()
+                    .map(|n| n.to_string_lossy().to_lowercase().replace(' ', "-"))
+                    .unwrap_or_default();
+                if token.is_empty() || !caskroom.join(&token).is_dir() {
+                    continue;
+                }
+                token
+            }
+            _ => continue,
+        };
+        if !name.is_empty() && !names.contains(&name) {
+            names.push(name);
+        }
+    }
+    if names.is_empty() {
+        return None;
+    }
     let mut command = Command::new(brew);
     command
-        .args(["info", "--json=v2", "--installed"])
+        .args(["info", "--json=v2"])
+        .args(&names)
         .env("HOMEBREW_NO_AUTO_UPDATE", "1");
     let (ok, text) = run_capped(&mut command, QUERY_LIMIT).ok()?;
     ok.then(|| serde_json::from_str(&text).ok()).flatten()
@@ -406,7 +436,7 @@ fn newer(latest: &str, installed: &str) -> bool {
 
 pub fn updates_json() -> Result<String, String> {
     let home = home().ok_or("cannot find your home folder")?;
-    let info = brew_info().unwrap_or(Value::Null);
+    let info = brew_info(&home).unwrap_or(Value::Null);
     let list = items(&home, &cask_apps(&info));
     // The npm and version calls each wait on the network or a process, so they run at the same time.
     let claude_npm = find_bin("npm").and_then(|npm| {
@@ -528,7 +558,7 @@ pub fn run_json(body: &str) -> Result<String, String> {
     let value: Value = serde_json::from_str(body).map_err(|e| format!("not valid JSON: {e}"))?;
     let id = value["id"].as_str().ok_or("id is missing")?.to_string();
     let home = home().ok_or("cannot find your home folder")?;
-    let info = brew_info().unwrap_or(Value::Null);
+    let info = brew_info(&home).unwrap_or(Value::Null);
     let item = items(&home, &cask_apps(&info))
         .into_iter()
         .find(|i| i.id == id)
