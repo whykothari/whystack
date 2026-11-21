@@ -7,3 +7,7 @@ If whystack-ui already runs on `localhost:4747`, the command opens that page. If
 The command runs at once, also while Claude works, and it uses no model request.
 
 Requires Claude Code 2.1.287 or later, and the `whystack` CLI on your PATH or in `~/.local/bin`.
+
+## /mode
+
+`/mode` shows the mode of the repo that the session works in. `/mode <mode>`, such as `/mode design`, switches it. The command runs `whystack mode` in the folder of the session, the same command that a terminal and whystack-ui run. The pick goes in `.whystack/config.toml` at the top of the repo, and the computer keeps core only. When git tracks that file and it changes keys other than the mode, whystack asks first: read the file, then run `/mode <mode> --yes`. Start a new session to use the new mode.

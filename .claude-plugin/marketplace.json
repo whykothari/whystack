@@ -282,7 +282,7 @@
     {
       "name": "whystack-ui",
       "source": "./stack/mods/whystack-ui",
-      "description": "Adds /whystack to Claude Code. It opens whystack-ui in your browser, and starts it first when it is not running."
+      "description": "Adds /whystack and /mode to Claude Code. /whystack opens whystack-ui. /mode shows or switches the mode of the repo with whystack mode."
     },
     {
       "name": "brain-dump",

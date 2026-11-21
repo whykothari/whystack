@@ -289,22 +289,54 @@ pub fn projects_json() -> Result<String, String> {
                 "claudeKeys": keys,
                 "mcp": mcp,
                 "codex": p.state.join("codex-file").is_file(),
+                "picked": picked_mode(&p.dir),
             })
         })
         .collect();
     Ok(json!({ "projects": list, "roles": use_names()? }).to_string())
 }
 
-/// Runs `whystack mode <name> <dir>` for a project that whystack already knows, with a role that the repo has.
+/// The mode that `<dir>/.whystack/config.toml` picks: the value of its top-level `mode` line, or "".
+/// whystack mode applies the pick. The page shows a pick that differs from the applied mode.
+fn picked_mode(dir: &Path) -> String {
+    let Ok(text) = fs::read_to_string(dir.join(".whystack/config.toml")) else {
+        return String::new();
+    };
+    for line in text.lines() {
+        let line = line.trim();
+        // The top-level keys come before the first table.
+        if line.starts_with('[') {
+            break;
+        }
+        let Some((key, value)) = line.split_once('=') else {
+            continue;
+        };
+        if key.trim() == "mode" {
+            // A quoted value ends at its closing quote, so a comment after it stays out.
+            let value = value.trim();
+            return match value.chars().next() {
+                Some(q @ ('"' | '\'')) => value[1..].split(q).next().unwrap_or("").to_string(),
+                _ => value.split('#').next().unwrap_or("").trim().to_string(),
+            };
+        }
+    }
+    String::new()
+}
+
+/// Runs `whystack mode <name> <dir>` for a project that whystack already knows, with a mode that the stack has.
+/// With "yes": true it adds --yes, so whystack applies the keys of a project file that git tracks.
 pub fn use_json(body: &str) -> Result<String, String> {
     let value: Value = serde_json::from_str(body).map_err(|e| format!("not valid JSON: {e}"))?;
     let dir = value["dir"].as_str().ok_or("dir is missing")?;
     let role = value["role"].as_str().ok_or("role is missing")?;
     let project = project_dir(dir)?;
     if role != "none" && !use_names()?.iter().any(|n| n == role) {
-        return Err(format!("no role or sub-role named {role}"));
+        return Err(format!("no mode named {role}"));
     }
     let full = project.display().to_string();
+    if value["yes"].as_bool() == Some(true) {
+        return repo::whystack(&["mode", "--yes", role, &full]);
+    }
     repo::whystack(&["mode", role, &full])
 }
 
@@ -329,5 +361,28 @@ pub fn run_json(body: &str) -> Result<String, String> {
         // The computer gets core only, so link needs no roles.
         Some("link") => repo::whystack(&["link"]),
         _ => Err("unknown command".to_string()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::picked_mode;
+    use std::fs;
+
+    #[test]
+    fn picked_mode_reads_the_top_level_key() {
+        let dir = std::env::temp_dir().join(format!("whystack-pick-{}", std::process::id()));
+        fs::create_dir_all(dir.join(".whystack")).unwrap();
+        let file = dir.join(".whystack/config.toml");
+        for (text, want) in [
+            ("mode = \"design\" # mine\n", "design"),
+            ("mode = 'design'\n", "design"),
+            ("# a note\n[codex]\nmode = \"weird\"\n", ""),
+            ("mode = none # bare\n", "none"),
+        ] {
+            fs::write(&file, text).unwrap();
+            assert_eq!(picked_mode(&dir), want, "{text}");
+        }
+        fs::remove_dir_all(&dir).unwrap();
     }
 }

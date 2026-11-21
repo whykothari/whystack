@@ -27,6 +27,28 @@ if git -C "$cwd" rev-parse --git-dir > /dev/null 2>&1; then
     || git -C "$cwd" rev-parse --short HEAD 2>/dev/null)
 fi
 
+# The whystack mode of this repo: the mode that whystack applied, from the whystack home.
+# When the top-level mode key of .whystack/config.toml picks another mode, the status line shows that pick after an arrow.
+mode="" mode_pick=""
+if [ -n "$git_branch" ]; then
+  top=$(git -C "$cwd" rev-parse --show-toplevel 2>/dev/null)
+  if [ -n "$top" ]; then
+    top=$(cd "$top" && pwd -P)
+    # With a home, whystack keeps the state in its projects/ folder. Without one, in the older use/ folder.
+    home="${WHYSTACK_HOME:-$HOME/.whystack}"
+    if [ -d "$home/roles" ]; then
+      applied="$home/projects/$(printf '%s' "$top" | tr '/' '-')/name"
+    else
+      applied="${XDG_STATE_HOME:-$HOME/.local/state}/whystack/use/$(printf '%s' "$top" | tr '/' '_')/name"
+    fi
+    [ -f "$applied" ] && mode=$(cat "$applied")
+    [ -f "$top/.whystack/config.toml" ] &&
+      mode_pick=$(sed -n -e '/^[[:space:]]*\[/q' -e 's/^[[:space:]]*mode[[:space:]]*=[[:space:]]*["'\'']\([^"'\'']*\)["'\''].*/\1/p' "$top/.whystack/config.toml" | head -n 1)
+    [ "$mode_pick" = "$mode" ] && mode_pick=""
+    [ "$mode_pick" = none ] && [ -z "$mode" ] && mode_pick=""
+  fi
+fi
+
 git_dirty=""
 if [ -n "$git_branch" ]; then
   if ! git -C "$cwd" diff --quiet 2>/dev/null || ! git -C "$cwd" diff --cached --quiet 2>/dev/null; then
@@ -106,6 +128,11 @@ if [ -n "$git_branch" ]; then
 fi
 
 segments=()
+if [ -n "$mode" ] || [ -n "$mode_pick" ]; then
+  mode_seg="${CYAN}◆ ${mode:-no mode}"
+  [ -n "$mode_pick" ] && mode_seg="${mode_seg} ${YELLOW}→ ${mode_pick}"
+  segments+=("${mode_seg}${RESET}")
+fi
 [ -n "$model" ] && segments+=("${MAGENTA}✦ ${model}${RESET}")
 [ -n "$output_style" ] && segments+=("${DIM}❖ ${output_style}${RESET}")
 if [ -n "$remaining" ]; then

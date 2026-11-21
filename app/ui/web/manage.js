@@ -294,27 +294,35 @@ function roleOf(model, name) {
   return model.roles.find((role) => role.configs.some((c) => c.name === name)) ?? null;
 }
 
-function changeRole(project, role, rerender) {
-  const run = el("button", { type: "button", className: "primary" }, `Run whystack mode ${role}`);
+function changeRole(project, role, rerender, yes = false) {
+  const run = el("button", { type: "button", className: "primary" }, `Run whystack mode ${role}${yes ? " --yes" : ""}`);
   run.onclick = async () => {
-    openInspector("Change role", el("p", { className: "muted" }, `Running whystack mode ${role}.`));
+    openInspector("Change mode", el("p", { className: "muted" }, `Running whystack mode ${role}.`));
     try {
-      const result = await postJson("api/use", { dir: project.dir, role });
-      openInspector("Change role", el("p", { className: result.ok ? "" : "warn" }, result.ok ? "Done. Start a new agent session in the project." : "whystack mode failed."), pre(result.output || "(no output)"));
+      const result = await postJson("api/use", { dir: project.dir, role, yes });
+      // whystack stops when git tracks .whystack/config.toml and the file changes other keys. The person reads the file, then applies it.
+      const asks = !result.ok && !yes && /--yes/.test(result.output || "");
+      const again = el("button", { type: "button" }, "I read the file. Apply it");
+      again.onclick = () => changeRole(project, role, rerender, true);
+      openInspector("Change mode",
+        el("p", { className: result.ok ? "" : "warn" }, result.ok ? "Done. Start a new agent session in the project." : asks ? "The repo file changes more than the mode. Read .whystack/config.toml in the project first." : "whystack mode failed."),
+        pre(result.output || "(no output)"),
+        asks ? again : null);
     } catch (error) {
-      openInspector("Change role", el("p", { className: "warn" }, error.message));
+      openInspector("Change mode", el("p", { className: "warn" }, error.message));
     }
     projects.forget();
     rerender();
   };
   openInspector(
-    "Change role",
+    "Change mode",
     field("Project", project.dir),
     field("Now", project.role),
     field("New", role),
     el("p", { className: "warn" }, role === "none"
       ? "This removes what whystack mode wrote: the Claude keys, the MCP servers, and the Codex config of the project."
-      : "This writes .claude/settings.local.json and .codex/config.toml in the project, and adds MCP servers to Claude."),
+      : "This writes the pick in .whystack/config.toml, writes .claude/settings.local.json and .codex/config.toml in the project, and adds MCP servers to Claude."),
+    yes ? el("p", { className: "warn" }, "With --yes, whystack applies every key in .whystack/config.toml of the repo.") : null,
     run,
   );
 }
@@ -326,13 +334,16 @@ export function projectPage(index, model, rerender) {
     if (!project) return [el("p", {}, "No such project."), el("a", { href: "#/projects" }, "Back to Projects")];
     const role = roleOf(model, project.role);
     const configs = role ? role.configs.filter((c) => c.name === role.name || c.name === project.role) : [];
-    const select = el("select", { ariaLabel: "Role" }, ...["none", ...data.roles].map((name) => el("option", { value: name, selected: name === project.role }, name)));
-    const apply = el("button", { type: "button" }, "Change role");
+    const select = el("select", { ariaLabel: "Mode" }, ...["none", ...data.roles].map((name) => el("option", { value: name, selected: name === project.role }, name)));
+    const apply = el("button", { type: "button" }, "Change mode");
     apply.onclick = () => (select.value === project.role ? null : changeRole(project, select.value, rerender));
     return [
       el("p", { className: "muted" }, project.dir),
       el("div", { className: "badges" }, badge(project.role), project.exists ? null : badge("not on this computer", "warning"), project.guessed ? badge("path guessed", "warning") : null),
-      el("h2", {}, "Role"),
+      el("h2", {}, "Mode"),
+      project.picked && project.picked !== project.role
+        ? el("p", { className: "warn" }, `.whystack/config.toml picks ${project.picked}, but the project uses ${project.role}. Pick ${project.picked} and click Change mode to apply it.`)
+        : null,
       el("div", { className: "button-row" }, select, apply),
       el("p", { className: "meta" }, "The page changes a mode only through whystack mode, as the Terminal does."),
       el("h2", {}, "What whystack mode wrote"),
