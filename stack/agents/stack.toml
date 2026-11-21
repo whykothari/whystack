@@ -28,7 +28,7 @@ share = false
 
 [network]
 # Agent shell commands run in a sandbox and reach only these domains.
-# A role adds domains in roles/<role>/config, and a project in its .agents/stack.toml.
+# A role adds domains in roles/<role>/config, and a project in its .whystack/config.toml.
 allow = []
 local = true # localhost and local ports
 # gh reads ~/.config/gh at start, so a block there stops every gh command.

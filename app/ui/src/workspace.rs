@@ -22,7 +22,9 @@ const TOP_FILES: [&str; 10] = [
 ];
 
 /// Folders of a project that hold agent setup. The page lists every file in them.
-const SETUP_DIRS: [&str; 9] = [
+const SETUP_DIRS: [&str; 10] = [
+    // .whystack holds config.toml: the mode of the repo and its own changes to the mode.
+    ".whystack",
     ".claude",
     ".codex",
     ".agents",
@@ -189,7 +191,7 @@ pub fn remove_json(body: &str) -> Result<String, String> {
     workspaces_json()
 }
 
-/// A project folder that the page may read: a folder in a workspace, or a project of `whystack use`.
+/// A project folder that the page may read: a folder in a workspace, or a project of `whystack mode`.
 pub(crate) fn allowed(dir: &str) -> Result<PathBuf, String> {
     if let Ok(found) = project_dir(dir) {
         return Ok(found);

@@ -21,6 +21,6 @@ Each role and tool is a plugin. List it in both marketplaces: `.claude-plugin/ma
 | Command | What it does |
 | --- | --- |
 | `whystack link` | Link the agent files and the core skills into this computer. A role is never linked to the computer. |
-| `whystack use <role or profile> [dir]` | Apply a mode or profile to one project. |
+| `whystack mode <name> [folder]` | Pick the mode of one repo: a role or a sub-role. It writes `.whystack/config.toml`. |
 | `whystack check` | Check skills, configs, MCP files, and marketplaces. |
 | `whystack ui` | Open whystack-ui, the page that shows and edits the stack. |

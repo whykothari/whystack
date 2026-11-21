@@ -191,7 +191,6 @@ else
 	STATE="${XDG_STATE_HOME:-$HOME/.local/state}/whystack" PROJECTS="${XDG_STATE_HOME:-$HOME/.local/state}/whystack/use"
 fi
 CHANGELOG="$STATE/changelog"
-IGNORE="$STATE/ignore"
 WATCHED="$HOME/.agents/skills $HOME/.claude/skills $HOME/.claude/output-styles"
 
 ask() { # ask <question> <answers, for example "a/i/s">
@@ -267,7 +266,7 @@ cmd_link() {
 	while [ $# -gt 0 ]; do
 		case "$1" in
 			# The computer holds core or nothing. A role is picked per project.
-			--roles) say "link takes no roles now: this computer gets core only. Pick a role per project with: whystack use <role> <folder>"; exit 2 ;;
+			--roles) say "link takes no roles now: this computer gets core only. Pick a mode per project with: whystack mode <name> <folder>"; exit 2 ;;
 			--dry-run) dry=1; shift ;;
 			*) say "unknown option $1"; exit 2 ;;
 		esac
@@ -576,7 +575,7 @@ unpack() { # unpack <claude|codex> <device file> <write|dry|ask>: merge the stac
 		dry) return 0 ;;
 		ask)
 			[ "$(ask "Set the stack values on this device, or stop so that you can edit agents/stack.toml?" "u/s")" = u ] ||
-				{ say "stopped. Edit agents/stack.toml, then run whystack sync again"; exit 0; }
+				{ say "stopped. Edit agents/stack.toml, then run whystack link again"; exit 0; }
 			;;
 	esac
 	mkdir -p "$(dirname "$device")"
@@ -599,120 +598,6 @@ as_json() { # as_json <file>: JSON or TOML file as JSON
 
 as_toml() { # as_toml <json>: the JSON as TOML. Stdin keeps a backtick or {{ in a value out of the template.
 	printf '%s' "$1" | chezmoi execute-template --with-stdin '{{ .chezmoi.stdin | fromJson | toToml }}'
-}
-
-harvest_domains() { # copy the domains that Claude saved with "don't ask again" into each project stack file
-	local state dir found
-	for state in "$PROJECTS"/*/; do
-		[ -f "$state/dir" ] && [ -f "$state/name" ] || continue
-		dir="$(cat "$state/dir")"
-		[ -f "$dir/.claude/settings.local.json" ] || continue
-		found="$(jq -r '.permissions.allow[]? | capture("^WebFetch\\(domain:(?<d>[^)]+)\\)").d' "$dir/.claude/settings.local.json")"
-		[ -n "$found" ] || continue
-		project_allow "$dir" $found || continue
-		log_change "$dir/.agents/stack.toml" "device->repo" "added saved domains"
-		cmd_use "$(cat "$state/name")" "$dir"
-	done
-}
-
-take() { # take <device path> <repo path>: move the content into the repo
-	if [ -e "$2" ]; then say "$2 exists already, skipped"; return 1; fi
-	if [ -L "$1" ]; then cp -RL "$1" "$2" && rm "$1"; else mv "$1" "$2"; fi
-}
-
-check_new() {
-	local dir entry name answer role
-	for dir in $WATCHED; do
-		[ -d "$dir" ] || continue
-		for entry in "$dir"/*; do
-			[ -e "$entry" ] || continue
-			# claude.ai owns ~/.claude/skills/synced.
-			[ "$entry" = "$HOME/.claude/skills/synced" ] && continue
-			case "$(realpath "$entry")" in "$REPO"/*) continue ;; esac
-			grep -qxF "$entry" "$IGNORE" 2>/dev/null && continue
-			name="$(basename "$entry")"
-			echo
-			say "$entry is on this device but not in the repo"
-			answer="$(ask "Add it to the repo, ignore it on this device, or skip?" "a/i/s")"
-			case "$answer" in
-				a)
-					case "$dir" in
-						*output-styles) take "$entry" "$ROOT/agents/styles/$name" || continue ;;
-						*)
-							role="$(ask "Which role? ($(ls "$ROOT/roles" | tr '\n' ' '))" "role")"
-							[ -d "$ROOT/roles/$role/skills" ] || { say "no role named $role, skipped"; continue; }
-							take "$entry" "$ROOT/roles/$role/skills/$name" || continue
-							;;
-					esac
-					log_change "$entry" "device->repo" "added"
-					;;
-				i)
-					mkdir -p "$STATE"
-					printf '%s\n' "$entry" >>"$IGNORE"
-					log_change "$entry" "none" "ignored on this device"
-					;;
-			esac
-		done
-	done
-}
-
-commit_local() { # commit_local <repo>
-	local REPO="$1" files file answer msg parts
-	files="$(git -C "$REPO" status --porcelain --no-renames --untracked-files=all | cut -c4-)"
-	[ -n "$files" ] || return 0
-	echo
-	say "files changed in $(basename "$REPO") on this device:"
-	git -C "$REPO" status --short
-	answer="$(ask "Commit all, review each, or skip?" "c/r/s")"
-	case "$answer" in
-		c) git -C "$REPO" add -A ;;
-		r)
-			# One path per line, so a space in a path stays. fd 3 keeps stdin free for ask.
-			while IFS= read -r file <&3; do
-				git -C "$REPO" --no-pager diff --stat -- "$file" 2>/dev/null || true
-				case "$(ask "$file: commit, undo, or skip?" "c/u/s")" in
-					c) git -C "$REPO" add -- "$file" ;;
-					u)
-						[ "$(ask "Undo deletes your edit to $file. Sure?" "y/n")" = y ] || continue
-						git -C "$REPO" restore -- "$file" 2>/dev/null || { mkdir -p "$STATE/backup"; mv "$REPO/$file" "$STATE/backup/"; }
-						log_change "$REPO/$file" "repo->device" "undid local edit"
-						;;
-				esac
-			done 3<<<"$files"
-			;;
-		*) return 0 ;;
-	esac
-	files="$(git -C "$REPO" diff --cached --name-only)"
-	[ -n "$files" ] || return 0
-	parts="$(while IFS= read -r file; do part_of "$file"; done <<<"$files" | sort -u | tr '\n' ' ')"
-	msg="Sync $(hostname -s): ${parts% }"
-	git -C "$REPO" commit -q -m "$msg"
-	while IFS= read -r file; do log_change "$REPO/$file" "device->repo" "committed"; done <<<"$files"
-}
-
-pull_push() { # pull_push <repo>
-	local before file
-	git -C "$1" remote | grep -q . || return 0
-	before="$(git -C "$1" rev-parse HEAD)"
-	git -C "$1" pull -q --rebase --autostash
-	git -C "$1" diff --name-only "$before" HEAD | while IFS= read -r file; do
-		log_change "$1/$file" "repo->device" "pulled"
-	done
-	git -C "$1" push -q
-}
-
-cmd_sync() {
-	unpack claude "$HOME/.claude/settings.json" ask
-	unpack codex "$HOME/.codex/config.toml" ask
-	harvest_domains
-	check_new
-	# A home with no git has nothing to commit or pull.
-	if is_git; then
-		commit_local "$REPO"
-		pull_push "$REPO"
-	fi
-	cmd_link
-	say "in sync"
 }
 
 # --- check --------------------------------------------------------------
@@ -808,7 +693,7 @@ cmd_check() {
 	done
 	# The Agent Plugins mcp.json is the one MCP file that Claude, Codex, and other hosts all read.
 	# A stdio server runs a command from PATH, such as npx, with no plugin paths: Claude and Codex
-	# do not expand PLUGIN_ROOT, and whystack use copies servers out of the plugin folder.
+	# do not expand PLUGIN_ROOT, and whystack mode copies servers out of the plugin folder.
 	# SSE is left out because Codex has no SSE transport. Names follow the Claude name rule, and Claude
 	# reserves __proto__. The URL needs a host and no #fragment, per the Agent Plugins contract.
 	# Node rejects a NUL byte in a spawn argument or env, so no string may hold one. The URL host and
@@ -908,14 +793,17 @@ cmd_check() {
 
 # --- use ----------------------------------------------------------------
 
-role_config() { # role_config <role or sub-role>: the merged config as JSON. Later files win; lists replace.
-	local file role
+role_config() { # role_config <role or sub-role> [project config]: the merged config as JSON. Later files win; lists replace.
+	# The order is core < role < sub-role < project, so the project wins. core has no config of its own.
+	local file role project="${2:-}" files
 	file="$(ls "$ROOT"/roles/*/config/"$1".toml 2>/dev/null | head -n 1)"
 	[ -n "$file" ] || { say "no config named $1 in roles/*/config"; return 1; }
 	role="$(basename "$(dirname "$(dirname "$file")")")"
+	files="\"$ROOT/roles/$role/config/$role.toml\" \"$file\""
+	[ -z "$project" ] || [ ! -f "$project" ] || files="$files \"$project\""
 	chezmoi execute-template "{{ \$c := dict }}
-{{- range list \"$ROOT/roles/$role/config/$role.toml\" \"$file\" }}{{ \$c = mergeOverwrite \$c (include . | fromToml) }}{{ end }}
-{{- toJson (set \$c \"role\" \"$role\") }}"
+{{- range list $files }}{{ \$c = mergeOverwrite \$c (include . | fromToml) }}{{ end }}
+{{- toJson (set (unset \$c \"mode\") \"role\" \"$role\") }}"
 }
 
 role_mcp() { # role_mcp <role> [tools]: the servers of core, the role, and these tools (default: every tool of the role)
@@ -930,12 +818,22 @@ toml_json() { # toml_json <file>: TOML as JSON with Python, as CI has no chezmoi
 
 # A mode or profile picks by name from what its role offers. A list it leaves out means everything.
 # mcp: servers of core, the role, and its tools. tools: the role's tool plugins. plugins: the list in config/<role>.toml.
-role_pick() { # role_pick <mode> <config JSON>: {role, plugins, offPlugins, mcp} as JSON
+role_pick() { # role_pick <mode> <config JSON> [project config]: {role, plugins, offPlugins, mcp} as JSON
 	# The mode loads as plugins: the role, its inherit list, and the plugins key. Core is on the computer,
 	# so only the core MCP servers go into the project. The role and tool servers come with their plugins.
-	local name="$1" cfg="$2" role plugins market offer_plugins
+	local name="$1" cfg="$2" project="${3:-}" role plugins market offer_plugins entry
 	role="$(printf '%s' "$cfg" | jq -r .role)"
 	plugins="$(mode_plugins "$name")" || return 1
+	# The project inherit list adds to the mode, as a sub-role does.
+	if [ -n "$project" ] && [ -f "$project" ]; then
+		for entry in $(toml_json "$project" | jq -r '.inherit // [] | .[]'); do
+			if [ -n "$(config_of "$entry")" ]; then plugins="$plugins
+$(mode_plugins "$entry")" || return 1
+			else plugins="$plugins
+$entry"; fi
+		done
+		plugins="$(printf '%s\n' "$plugins" | awk 'NF && !seen[$0]++')"
+	fi
 	market="$(jq -r .name "$REPO/.claude-plugin/marketplace.json")"
 	offer_plugins="$(toml_json "$ROOT/roles/$role/config/$role.toml" | jq -c '.plugins // []')"
 	printf '%s' "$cfg" | jq -c --arg role "$role" --arg list "$plugins" --arg market "$market" --arg p "./$PREFIX" \
@@ -952,7 +850,7 @@ role_pick() { # role_pick <mode> <config JSON>: {role, plugins, offPlugins, mcp}
 		--argjson cfg "$cfg" --argjson cfg_tools "$(printf '%s' "$cfg" | jq -c '.tools // null')"
 }
 
-# whystack use writes keys into files that the agents and whystack-ui change too. It keeps the old value of
+# whystack mode writes keys into files that the agents and whystack-ui change too. It keeps the old value of
 # each key that it writes, so unuse puts back only those keys, and every other key stays.
 key_paths() { # key_paths <json>: the path of each value that is not a table, as a JSON list
 	printf '%s' "$1" | jq -c '[paths(type != "object")] | map(select(all(.[]; type == "string")))'
@@ -968,33 +866,83 @@ put_back() { # put_back <file as JSON> <old>: the file with each old value back,
 		reduce $old[] as $b ($f; (if $b.had then setpath($b.path; $b.value) else delpaths([$b.path]) end) | prune($b.path))'
 }
 
-cmd_use() {
-	local name="${1:-}" dir="${2:-.}" state cfg mcp tracked
+cmd_mode() { # mode <role or sub-role> [folder]: the mode of a project, picked in <project>/.whystack/config.toml
+	local name="" dir="." yes="" state cfg mcp project top
+	while [ $# -gt 0 ]; do
+		case "$1" in
+			--yes) yes=1; shift ;;
+			-*) say "unknown option $1"; exit 2 ;;
+			*) if [ -z "$name" ]; then name="$1"; else dir="$1"; fi; shift ;;
+		esac
+	done
+	# whystack mode <folder> shows the mode of that folder.
+	if [ -n "$name" ] && [ "$dir" = . ] && [ -d "$name" ] && [ -z "$(config_of "$name")" ]; then dir="$name" name=""; fi
 	dir="$(cd "$dir" && pwd -P)"
-	git -C "$dir" rev-parse --git-dir >/dev/null 2>&1 || { say "$dir is not a git repo"; exit 1; }
+	# One mode per repo, at the top folder of git.
+	top="$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null)" || { say "$(short "$dir") is not in a git repo"; exit 1; }
+	dir="$top"
+	dir="$(cd "$dir" && pwd -P)"
 	state="$(project_state "$dir")"
+	project="$dir/.whystack/config.toml"
 	if [ -z "$name" ]; then
-		[ -f "$state/name" ] && say "$(short "$dir") uses $(cat "$state/name")" || say "$(short "$dir") uses no role"
+		local picked=""
+		[ -f "$project" ] && picked="$(toml_json "$project" | jq -r '.mode // ""')"
+		if [ -f "$state/name" ]; then say "$(short "$dir") uses the mode $(cat "$state/name")"
+		else say "$(short "$dir") uses no mode"; fi
+		[ -z "$picked" ] || [ "$picked" = "$(cat "$state/name" 2>/dev/null)" ] ||
+			say "$(short "$project") picks $picked. Apply it with: whystack mode $picked $(short "$dir")"
 		return 0
 	fi
-	unuse "$dir" "$state"
-	[ "$name" = none ] && { say "removed the role from $(short "$dir")"; return 0; }
+	[ "$name" = none ] || [ -n "$(config_of "$name")" ] || { say "no mode named $name. The modes: $(ls "$ROOT"/roles/*/config/*.toml 2>/dev/null | xargs -n 1 basename | sed 's/\.toml$//' | paste -sd ' ' -)"; exit 1; }
+	if [ "$name" = none ]; then
+		unuse "$dir" "$state"
+		unhide "$dir"
+		set_mode "$project" none
+		say "removed the mode from $(short "$dir"). Start a new agent session there"
+		return 0
+	fi
+	# A project file can come from someone else's repo, and it can set any Claude or Codex key.
+	# So whystack lists its keys, and asks before it applies a file that git tracks and this computer has not seen.
+	if [ -f "$project" ]; then
+		local own_keys sum
+		own_keys="$(toml_json "$project" | jq -r 'del(.mode) | [paths(type != "object")] | map(select(all(.[]; type == "string")) | join(".")) | unique | join(", ")')" ||
+			{ say "$(short "$project") is not valid TOML"; exit 1; }
+		if [ -n "$own_keys" ]; then
+			say "$(short "$project") changes the mode with: $own_keys"
+			sum="$(shasum <"$project" 2>/dev/null || sha256sum <"$project")"
+			if [ -n "$(git -C "$dir" ls-files .whystack/config.toml)" ] && [ "$(cat "$state/approved" 2>/dev/null)" != "$sum" ] && [ -z "$yes" ]; then
+				[ -t 0 ] || { say "git tracks this file, so it can come from someone else. Read it, then run again with --yes"; exit 1; }
+				case "$(ask "Apply these keys from the repo?" "y/N")" in y | Y) ;; *) say "stopped. Nothing changed"; exit 1 ;; esac
+			fi
+		fi
+	fi
 
-	cfg="$(role_config "$name")"
+	# Read the new mode first, so a mode that fails leaves the old one in place.
+	cfg="$(role_config "$name" "$project")" || exit 1
 	# The plugins come from link. Without it, the agents have nothing to turn on.
 	[ -f "$STATE/plugins/$(jq -r .name "$REPO/.claude-plugin/marketplace.json").$(role_plugin "$(printf '%s' "$cfg" | jq -r .role)")" ] ||
 		say "warning: run whystack link first, so Claude and Codex have the plugins of this mode"
 	local pick
-	pick="$(role_pick "$name" "$cfg")" || exit 1
+	pick="$(role_pick "$name" "$cfg" "$project")" || exit 1
+	local unknown
+	unknown="$(printf '%s' "$pick" | jq -r --slurpfile m "$REPO/.claude-plugin/marketplace.json" --arg mk "$(jq -r .name "$REPO/.claude-plugin/marketplace.json")" \
+		'[.plugins[] | select(endswith("@" + $mk)) | rtrimstr("@" + $mk) | select(IN($m[0].plugins[].name) | not)] | join(" ")')"
+	[ -z "$unknown" ] || say "warning: these names in inherit are no plugin in the stack: $unknown"
 	mcp="$(printf '%s' "$pick" | jq -c .mcp)"
+	# A clean switch: unuse takes out the keys of the old mode, and keeps the keys that are the user's own.
+	unuse "$dir" "$state"
+	unhide "$dir"
+	set_mode "$project" "$name"
 	mkdir -p "$state" "$dir/.claude"
 	printf '%s\n' "$dir" >"$state/dir"
 
-	# The sandbox allows the stack domains, the role domains, and the project domains.
-	local domains project='{}'
-	[ -f "$dir/.agents/stack.toml" ] && project="$(as_json "$dir/.agents/stack.toml")"
-	domains="$(jq -cn --argjson s "$(as_json "$STACK")" --argjson c "$cfg" --argjson p "$project" \
-		'[$s, $c, $p | .network.allow // [] | .[]] | unique')"
+	# The sandbox allows the stack domains, the mode domains, and the project domains. These lists add up.
+	local domains own='{}' old='{}'
+	[ -f "$project" ] && own="$(toml_json "$project")"
+	# An older whystack kept the project domains in .agents/stack.toml.
+	[ -f "$dir/.agents/stack.toml" ] && old="$(as_json "$dir/.agents/stack.toml")"
+	domains="$(jq -cn --argjson s "$(as_json "$STACK")" --argjson c "$(role_config "$name")" --argjson p "$own" --argjson o "$old" \
+		'[$s, $c, $p, $o | .network.allow // [] | .[]] | unique')"
 
 	# Claude and whystack-ui also write settings.local.json, so set our keys in it and keep their old values for unuse.
 	local settings="$dir/.claude/settings.local.json" keys
@@ -1023,9 +971,8 @@ cmd_use() {
 		* (if $d == [] then {} else {features: {network_proxy: ($proxy + {enabled: true, domains: ($d | map({key: ., value: "allow"}) | from_entries)})}} end)
 		* (($pick.plugins | map({key: ., value: {enabled: true}})) + ($pick.offPlugins | map({key: ., value: {enabled: false}}))
 			| if . == [] then {} else {plugins: from_entries} end)')"
-	tracked="$(git -C "$dir" ls-files .codex/config.toml)"
-	[ -n "$tracked" ] && [ "$codex" != "{}" ] && say "the repo tracks .codex/config.toml, so Codex does not get the role's config"
-	if [ -z "$tracked" ] && [ "$codex" != "{}" ]; then
+	# whystack hides nothing, so it writes the file whether git tracks it or not.
+	if [ "$codex" != "{}" ]; then
 		local file="$dir/.codex/config.toml" have='{}'
 		mkdir -p "$dir/.codex"
 		[ -f "$file" ] && have="$(as_json "$file")"
@@ -1037,15 +984,54 @@ cmd_use() {
 		trust_codex "$dir"
 	fi
 
-	local exclude="$(git -C "$dir" rev-parse --git-path info/exclude)"
-	case "$exclude" in /*) ;; *) exclude="$dir/$exclude" ;; esac
-	mkdir -p "$(dirname "$exclude")"
-	for line in .claude/settings.local.json .codex/; do
-		grep -qxF "$line" "$exclude" 2>/dev/null || echo "$line" >>"$exclude"
-	done
 	echo "$name" >"$state/name"
-	say "$(short "$dir") now uses $name. Start a new agent session there. Load the role with /$name or \$$name."
+	[ ! -f "$project" ] || { shasum <"$project" 2>/dev/null || sha256sum <"$project"; } >"$state/approved"
+	say "$(short "$dir") now uses the mode $name. Start a new agent session there: Claude and Codex read the mode when a session starts."
+	say "$(short "$project") holds the pick. Commit it, or leave it out of git: that is your call."
 	return 0
+}
+
+set_mode() { # set_mode <project config> <name or none>: write the mode line, and keep the rest of the file as it is
+	local file="$1" name="$2"
+	mkdir -p "$(dirname "$file")"
+	[ -f "$file" ] || printf '# whystack project config. mode picks the mode of this repo. Other keys change the mode for this repo only.\n' >"$file"
+	python3 - "$file" "$name" <<'PY'
+import re, sys, pathlib
+path, name = pathlib.Path(sys.argv[1]), sys.argv[2]
+lines = path.read_text().splitlines(keepends=True)
+top = next((i for i, l in enumerate(lines) if l.lstrip().startswith("[")), len(lines))
+at = next((i for i in range(top) if re.match(r"\s*mode\s*=", lines[i])), None)
+new = None if name == "none" else f'mode = "{name}"\n'
+if at is not None:
+    lines[at:at + 1] = [new] if new else []
+elif new:
+    head = 0
+    while head < top and lines[head].lstrip().startswith("#"):
+        head += 1
+    lines.insert(head, new)
+text = "".join(lines)
+# A file with only comments left goes away, so none leaves the repo as it was.
+if all(not l.strip() or l.lstrip().startswith("#") for l in text.splitlines()):
+    path.unlink()
+    try:
+        path.parent.rmdir()
+    except OSError:
+        pass
+else:
+    path.write_text(text)
+PY
+}
+
+unhide() { # unhide <dir>: an older whystack hid the agent files from git. Now git sees them, and the user decides.
+	local exclude line
+	exclude="$(git -C "$1" rev-parse --git-path info/exclude)"
+	case "$exclude" in /*) ;; *) exclude="$1/$exclude" ;; esac
+	[ -f "$exclude" ] || return 0
+	for line in .claude/settings.local.json .codex/; do
+		grep -qxF "$line" "$exclude" || continue
+		grep -vxF "$line" "$exclude" >"$exclude.new" || true
+		mv "$exclude.new" "$exclude"
+	done
 }
 
 trust_codex() { # trust_codex <dir>: Codex reads a project .codex/config.toml only in a trusted project
@@ -1054,20 +1040,45 @@ trust_codex() { # trust_codex <dir>: Codex reads a project .codex/config.toml on
 	[ "$(printf '%s' "$cfg" | jq -r --arg d "$1" '.projects[$d].trust_level // ""')" = trusted ] && return 0
 	as_toml "$(printf '%s' "$cfg" | jq -c --arg d "$1" '.projects[$d].trust_level = "trusted"')" >"$home.new" && mv "$home.new" "$home"
 	log_change "$home" "none" "trusted $(short "$1") for Codex"
+	# Codex reads a project config only in a trusted project, so show what changed.
+	say "Codex reads .codex/config.toml only in a trusted project, so whystack added this to ~/.codex/config.toml:"
+	printf '  [projects."%s"]\n  trust_level = "trusted"\n' "$1"
 }
 
-project_allow() { # project_allow <dir> <domain>...: add domains to <dir>/.agents/stack.toml. Fails when none is new.
-	local dir="$1" file="$1/.agents/stack.toml" have='{}' new
+project_allow() { # project_allow <dir> <domain>...: add domains to <dir>/.whystack/config.toml. Fails when none is new.
+	local file="$1/.whystack/config.toml"
 	shift
-	[ -f "$file" ] && have="$(as_json "$file")"
-	new="$(printf '%s' "$have" | jq -c --args '.network.allow = ((.network.allow // []) + ($ARGS.positional - (.network.allow // [])) | unique)' "$@")"
-	[ "$(printf '%s' "$have" | jq -S .)" = "$(printf '%s' "$new" | jq -S .)" ] && return 1
-	mkdir -p "$dir/.agents"
-	{
-		echo "# whystack project stack. whystack use unpacks it for each agent harness. Commit it."
-		echo "# [network] allow: the domains that agent shell commands in this project can reach."
-		as_toml "$new"
-	} >"$file.new" && mv "$file.new" "$file"
+	mkdir -p "$(dirname "$file")"
+	[ -f "$file" ] || printf '# whystack project config. mode picks the mode of this repo. Other keys change the mode for this repo only.\n' >"$file"
+	# Edit the text, so the comments and the order of the file stay.
+	python3 - "$file" "$@" <<'PY'
+import json, re, sys, tomllib, pathlib
+path, new = pathlib.Path(sys.argv[1]), sys.argv[2:]
+text = path.read_text()
+try:
+    have = tomllib.loads(text).get("network", {}).get("allow", [])
+except tomllib.TOMLDecodeError as e:
+    print(f"whystack: {path} is not valid TOML: {e}", file=sys.stderr)
+    sys.exit(2)
+if re.search(r"(?m)^\s*network\s*[.=]", text) and not re.search(r"(?m)^\[network\]\s*$", text):
+    print(f"whystack: {path} sets network with a dotted key. Add the domain to that list yourself.", file=sys.stderr)
+    sys.exit(2)
+add = [d for d in new if d not in have]
+if not add:
+    sys.exit(1)
+both = sorted(set(have + add))
+line = "allow = " + json.dumps(both) + "\n"
+m = re.search(r"(?m)^\[network\]\s*$", text)
+if not m:
+    path.write_text(text + ("" if text.endswith("\n") else "\n") + "\n[network]\n# The domains that agent shell commands in this repo can reach.\n" + line)
+    sys.exit(0)
+body_end = re.search(r"(?m)^\[", text[m.end():])
+end = m.end() + body_end.start() if body_end else len(text)
+body = text[m.end():end]
+k = re.search(r"(?ms)^allow\s*=\s*\[.*?\]\s*\n?", body)
+body = body[:k.start()] + line + body[k.end():] if k else body.rstrip("\n") + "\n" + line
+path.write_text(text[:m.end()] + body + text[end:])
+PY
 }
 
 cmd_allow() { # allow <domain> [dir]: let agent shell commands in a project reach a domain
@@ -1075,17 +1086,27 @@ cmd_allow() { # allow <domain> [dir]: let agent shell commands in a project reac
 	printf '%s' "$domain" | grep -qE '^(\*\.)?[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*(:[0-9]{1,5})?$' ||
 		{ say "not a domain: $domain"; exit 2; }
 	dir="$(cd "$dir" && pwd -P)"
-	project_allow "$dir" "$domain" || { say "$(short "$dir") allows $domain already"; return 0; }
-	log_change "$dir/.agents/stack.toml" "none" "allowed $domain"
-	local state="$(project_state "$dir")"
+	local top
+	top="$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null)" || { say "$(short "$dir") is not in a git repo"; exit 1; }
+	dir="$top"
+	local code=0 state before
+	state="$(project_state "$dir")"
+	before="$( { shasum <"$dir/.whystack/config.toml" || sha256sum <"$dir/.whystack/config.toml"; } 2>/dev/null)"
+	project_allow "$dir" "$domain" || code=$?
+	# An approved file stays approved after this edit, since the user asked for it.
+	[ "$code" != 0 ] || [ "$(cat "$state/approved" 2>/dev/null)" != "$before" ] ||
+		{ shasum <"$dir/.whystack/config.toml" 2>/dev/null || sha256sum <"$dir/.whystack/config.toml"; } >"$state/approved"
+	[ "$code" = 1 ] && { say "$(short "$dir") allows $domain already"; return 0; }
+	[ "$code" = 0 ] || exit 1
+	log_change "$dir/.whystack/config.toml" "none" "allowed $domain"
 	if [ -f "$state/name" ]; then
-		cmd_use "$(cat "$state/name")" "$dir"
+		cmd_mode "$(cat "$state/name")" "$dir"
 	else
-		say "added $domain to $(short "$dir")/.agents/stack.toml. Run whystack use <role> there to apply it."
+		say "added $domain to $(short "$dir")/.whystack/config.toml. Run whystack mode <name> there to apply it."
 	fi
 }
 
-unuse() { # unuse <dir> <state dir>: undo what the last whystack use wrote
+unuse() { # unuse <dir> <state dir>: undo what the last whystack mode wrote
 	local dir="$1" state="$2" settings="$1/.claude/settings.local.json" codex="$1/.codex/config.toml" server left
 	[ -f "$state/name" ] || return 0
 	if [ -f "$state/claude-old" ] && [ -f "$settings" ]; then
@@ -1133,7 +1154,7 @@ cmd_status() {
 	is_git || { say "$(short "$REPO") is not a git repo, so whystack has no changes to count"; return 0; }
 	n="$(git -C "$REPO" status --porcelain | wc -l | tr -d ' ')"
 	[ "$n" = 0 ] && { [ "${1:-}" = --quiet ] || say "no local changes"; return 0; }
-	say "$n files changed on this device. Run: whystack sync"
+	say "$n files changed in $(short "$REPO"). Commit them with git when you are ready"
 }
 
 cmd_log() {
@@ -1149,32 +1170,34 @@ usage() {
 	cat <<'EOF'
 Usage: whystack <command>
 
-  sync           Check this device for changes to whystack, commit them, pull, push, and link again.
   status         Count the files changed in whystack. --quiet prints nothing when clean.
   log [part]     Show the changelog of this device. Parts: agents stack skills styles claude codex mods.
   check          Check skills, links, role configs, agents/stack.toml, MCP files, and both marketplaces.
   deps           Write the dependencies of each role in .claude-plugin/marketplace.json from inherit in its config.
-  use <role> [dir]  Apply a mode (config/<role>.toml) or a profile (config/<profile>.toml) to a git repo.
-                 "none" removes it. No role prints the current one.
-  allow <domain> [dir]  Let agent shell commands in a project reach a domain. It adds the domain to .agents/stack.toml.
+  mode <name> [folder] [--yes]  Pick the mode of a git repo: a role, or a sub-role such as software-engineer. It writes
+                 .whystack/config.toml at the top of the repo and sets up Claude and Codex there. "none" removes it.
+                 No name prints the current mode. Start a new agent session after a switch. use is the old name.
+  allow <domain> [folder]  Let agent shell commands in a repo reach a domain. It adds the domain to .whystack/config.toml.
   stats          Count how often agents loaded each skill in the last 30 days.
   init [--default | --empty | --from <git URL or folder>] [folder]
                  Make a stack. --default copies the default stack. --empty makes roles/core, tools/, agents/, and both
                  marketplaces. --from clones a stack, or links the home to a stack folder. The default folder is ~/.whystack.
   ui [options]   Open whystack-ui, the page that shows and edits the stack. In a clone, it builds whystack-ui once.
   link           Link the agent files, the core skills and the skills of the tools that core uses, and unpack agents/stack.toml.
-                 A role is never linked to the computer. Pick one per project with whystack use.
+                 A role is never linked to the computer. Pick one per project with whystack mode.
                  --dry-run shows what the unpack changes and writes nothing.
 EOF
 }
 
 case "${1:-}" in
-	sync) cmd_sync ;;
+	sync) say "whystack sync is gone. The home is a plain folder: keep it in git yourself, then run whystack link"; exit 2 ;;
 	status) shift; cmd_status "$@" ;;
 	log) shift; cmd_log "$@" ;;
 	check) cmd_check ;;
 	deps) cmd_deps ;;
-	use) shift; cmd_use "$@" ;;
+	mode) shift; cmd_mode "$@" ;;
+	# use is the old name. It stays for one release.
+	use) shift; say "whystack use is now whystack mode. use goes away in the next release" >&2; cmd_mode "$@" ;;
 	allow) shift; cmd_allow "$@" ;;
 	stats) cmd_stats ;;
 	link) shift; cmd_link "$@" ;;

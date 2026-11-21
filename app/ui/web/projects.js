@@ -142,7 +142,7 @@ function treeNodes(node, depth, open, opened = null, base = "") {
   ];
 }
 
-// whystack use writes these files, so it can overwrite an edit.
+// whystack mode writes these files, so it can overwrite an edit.
 const USE_FILES = [".claude/settings.local.json", ".codex/config.toml"];
 
 // The new files that the page offers, with their first text.
@@ -216,7 +216,7 @@ function fileEditor(dir, file, reload) {
   const [ask, confirm, deleteStatus] = deleteControls(dir, file, () => reload(null));
   return [
     el("div", { className: "explorer-path" }, el("span", {}, file.path), el("span", { className: "button-row" }, save, ask)),
-    USE_FILES.includes(file.path) ? el("p", { className: "warn small-text explorer-note" }, "whystack use writes this file. Change the role config instead, or the next whystack use overwrites the edit.") : null,
+    USE_FILES.includes(file.path) ? el("p", { className: "warn small-text explorer-note" }, "whystack mode writes this file. Change .whystack/config.toml instead, or the next whystack mode overwrites the edit.") : null,
     confirm, deleteStatus, area, status,
   ].filter(Boolean);
 }

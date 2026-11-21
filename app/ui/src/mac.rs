@@ -1,4 +1,4 @@
-//! This computer: the links that `whystack link` made, the agent CLIs it needs, and the projects that `whystack use` set up.
+//! This computer: the links that `whystack link` made, the agent CLIs it needs, and the projects that `whystack mode` set up.
 
 use crate::repo;
 use crate::setup::{home, root, short, stack};
@@ -217,7 +217,7 @@ struct Project {
     state: PathBuf,
 }
 
-/// The projects that `whystack use` set up. Older state folders have no dir file, so the path comes from the folder name.
+/// The projects that `whystack mode` set up. Older state folders have no dir file, so the path comes from the folder name.
 fn projects() -> Result<Vec<Project>, String> {
     let Ok(entries) = fs::read_dir(projects_dir()?) else {
         return Ok(Vec::new());
@@ -247,7 +247,7 @@ fn projects() -> Result<Vec<Project>, String> {
     Ok(list)
 }
 
-/// Each role and sub-role that `whystack use` takes: the name of each config file.
+/// Each role and sub-role that `whystack mode` takes: the name of each config file.
 pub fn use_names() -> Result<Vec<String>, String> {
     let mut names = BTreeSet::new();
     for role in fs::read_dir(stack()?.join("roles"))
@@ -295,7 +295,7 @@ pub fn projects_json() -> Result<String, String> {
     Ok(json!({ "projects": list, "roles": use_names()? }).to_string())
 }
 
-/// Runs `whystack use <role> <dir>` for a project that whystack already knows, with a role that the repo has.
+/// Runs `whystack mode <name> <dir>` for a project that whystack already knows, with a role that the repo has.
 pub fn use_json(body: &str) -> Result<String, String> {
     let value: Value = serde_json::from_str(body).map_err(|e| format!("not valid JSON: {e}"))?;
     let dir = value["dir"].as_str().ok_or("dir is missing")?;
@@ -305,7 +305,7 @@ pub fn use_json(body: &str) -> Result<String, String> {
         return Err(format!("no role or sub-role named {role}"));
     }
     let full = project.display().to_string();
-    repo::whystack(&["use", role, &full])
+    repo::whystack(&["mode", role, &full])
 }
 
 /// The full path of a project that whystack already knows, from the short path that the page shows.

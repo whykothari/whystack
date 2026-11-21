@@ -72,7 +72,7 @@ function showSkill(skill) {
 function showConfigs(role) {
   openInspector(
     `${role.name} config`,
-    el("p", { className: "muted" }, "whystack use merges the role file with one sub-role file. Keys in the sub-role file win. Lists replace."),
+    el("p", { className: "muted" }, "whystack mode merges the role file, one sub-role file, and the project's .whystack/config.toml. The later file wins. Lists replace, except inherit, which adds up."),
     ...role.configs.flatMap((config) => [el("h4", {}, `${config.name}.toml`), pre(config.text || "(empty)")]),
   );
 }

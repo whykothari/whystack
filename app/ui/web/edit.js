@@ -339,7 +339,7 @@ export function rolePage(name, model, refresh) {
           placeholder: "When to use this profile",
           button: "Make the profile",
           post: (name, description) => ["api/stack/profile", { role: role.name, name, description }],
-          done: (name) => [`Made the profile ${name}. Apply it with whystack use ${name}.`, null],
+          done: (name) => [`Made the profile ${name}. Apply it with whystack mode ${name}.`, null],
           refresh,
         }))),
     applyBar(),

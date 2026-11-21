@@ -264,7 +264,6 @@ export function macArea(rerender) {
       missingTools.length ? el("p", { className: "meta" }, `Install ${missingTools.join(", ")} to use every whystack command.`) : null,
       el("h2", {}, "Commands"),
       commandList(reload),
-      el("p", { className: "meta" }, "whystack sync asks questions, so it runs in a terminal only."),
       el("div", { className: "button-row gap" }, again(mac, rerender)),
     ];
   }, rerender);
@@ -282,10 +281,10 @@ function projectCard(project, index) {
 }
 
 export function projectsArea(rerender) {
-  return asyncArea(projects, "Projects", "Repos that use a role through whystack use. Click one to see what it loads and to change its role.", (data) => [
+  return asyncArea(projects, "Projects", "Repos with a mode from whystack mode. Click one to see what it loads and to change its mode.", (data) => [
     data.projects.length
       ? el("div", { className: "grid" }, ...data.projects.map(projectCard))
-      : el("p", {}, "No repo uses a role yet. Run whystack use <role> in one of the workspace projects below, then read again."),
+      : el("p", {}, "No repo has a mode yet. Run whystack mode <name> in one of the workspace projects below, then read again."),
     el("div", { className: "button-row gap" }, again(projects, rerender)),
   ], rerender);
 }
@@ -296,12 +295,12 @@ function roleOf(model, name) {
 }
 
 function changeRole(project, role, rerender) {
-  const run = el("button", { type: "button", className: "primary" }, `Run whystack use ${role}`);
+  const run = el("button", { type: "button", className: "primary" }, `Run whystack mode ${role}`);
   run.onclick = async () => {
-    openInspector("Change role", el("p", { className: "muted" }, `Running whystack use ${role}.`));
+    openInspector("Change role", el("p", { className: "muted" }, `Running whystack mode ${role}.`));
     try {
       const result = await postJson("api/use", { dir: project.dir, role });
-      openInspector("Change role", el("p", { className: result.ok ? "" : "warn" }, result.ok ? "Done. Start a new agent session in the project." : "whystack use failed."), pre(result.output || "(no output)"));
+      openInspector("Change role", el("p", { className: result.ok ? "" : "warn" }, result.ok ? "Done. Start a new agent session in the project." : "whystack mode failed."), pre(result.output || "(no output)"));
     } catch (error) {
       openInspector("Change role", el("p", { className: "warn" }, error.message));
     }
@@ -314,7 +313,7 @@ function changeRole(project, role, rerender) {
     field("Now", project.role),
     field("New", role),
     el("p", { className: "warn" }, role === "none"
-      ? "This removes what whystack use wrote: the Claude keys, the MCP servers, and the Codex config of the project."
+      ? "This removes what whystack mode wrote: the Claude keys, the MCP servers, and the Codex config of the project."
       : "This writes .claude/settings.local.json and .codex/config.toml in the project, and adds MCP servers to Claude."),
     run,
   );
@@ -335,8 +334,8 @@ export function projectPage(index, model, rerender) {
       el("div", { className: "badges" }, badge(project.role), project.exists ? null : badge("not on this computer", "warning"), project.guessed ? badge("path guessed", "warning") : null),
       el("h2", {}, "Role"),
       el("div", { className: "button-row" }, select, apply),
-      el("p", { className: "meta" }, "The page changes a role only through whystack use, as the Terminal does."),
-      el("h2", {}, "What whystack use wrote"),
+      el("p", { className: "meta" }, "The page changes a mode only through whystack mode, as the Terminal does."),
+      el("h2", {}, "What whystack mode wrote"),
       field("Claude keys", project.claudeKeys.length ? project.claudeKeys.join(", ") : "none"),
       field("MCP servers", project.mcp.length ? project.mcp.join(", ") : "none"),
       field("Codex config", project.codex ? ".codex/config.toml" : "none"),

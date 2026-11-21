@@ -7,8 +7,7 @@ function actions(model) {
   return [
     { icon: "check", title: "Run check", run: () => openCheck(true) },
     { icon: "link", title: "Link core to this computer", line: "Link the agent files and the core skills. A role is never linked to the computer.", command: "whystack link" },
-    { icon: "use", title: "Use a role in a project", line: "Apply a role or sub-role config to a git repo. \"none\" removes it.", command: "whystack use <role> <dir>" },
-    { icon: "sync", title: "Sync this computer", line: "Find whystack changes on this computer, commit them, pull, push, and link again.", command: "whystack sync", warning: "This commits and pushes." },
+    { icon: "use", title: "Pick the mode of a project", line: "Pick a role or sub-role for a git repo. It writes .whystack/config.toml there. \"none\" removes it.", command: "whystack mode <name> <folder>" },
   ];
 }
 
@@ -30,8 +29,8 @@ const FLOW = [
   ["Repo", "Roles, skills, and agent config"],
   ["whystack link", null],
   ["This computer", "~/.agents, ~/.claude, ~/.codex"],
-  ["whystack use", null],
-  ["Projects", "Local config that git never sees"],
+  ["whystack mode", null],
+  ["Projects", ".whystack/config.toml and the agent files, which you commit or not"],
 ];
 
 function showAction(action) {

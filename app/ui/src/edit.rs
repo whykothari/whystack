@@ -682,7 +682,7 @@ fn write_new(file: &Path, text: &str) -> Result<(), String> {
 
 fn mode_config(name: &str) -> String {
     format!(
-        "# The {name} mode. whystack use {name} applies it to a project.\n\
+        "# The {name} mode. whystack mode {name} applies it to a project.\n\
          # A profile in config/<profile>.toml overrides this file. Lists replace, except inherit, which adds up.\n\
          \n\
          # The plugins that this mode turns on with the role: tools, and other roles or sub-roles.\n\
@@ -700,7 +700,7 @@ fn mode_config(name: &str) -> String {
 
 fn profile_config(role: &str, name: &str) -> String {
     format!(
-        "# The {name} profile of the {role} mode. whystack use {name} applies it to a project.\n\
+        "# The {name} profile of the {role} mode. whystack mode {name} applies it to a project.\n\
          # It overrides config/{role}.toml, and lists replace.\n\
          \n\
          # mcp = []     # a part of the MCP servers that the {role} mode has, by name\n\

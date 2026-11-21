@@ -23,7 +23,7 @@ flowchart LR
   end
   app -- "manages" --> stack
   cli -- "whystack link" --> mac["This computer<br/>~/.agents  ~/.claude  ~/.codex"]
-  cli -- "whystack use engineering" --> project["A project<br/>local config, git never sees it"]
+  cli -- "whystack mode engineering" --> project["A project<br/>.whystack/config.toml and agent files"]
 ```
 
 ## Get started
@@ -33,11 +33,11 @@ flowchart LR
 | Use the skills in any agent | `npx skills add whykothari/whystack` |
 | Install one role as a Claude plugin | `/plugin marketplace add whykothari/whystack`, then `/plugin install marketing@whystack` |
 | Install one role as a Codex plugin | `codex plugin marketplace add whykothari/whystack`, then `codex plugin add marketing@whystack` and `codex plugin add whystack@whystack` |
-| Link core into your computer | Run `whystack link`. The computer gets core only. Pick a role per project with `whystack use <role> <folder>`. |
+| Link core into your computer | Run `whystack link`. The computer gets core only. Pick a mode per project with `whystack mode <name> <folder>`. |
 | See and manage the stack in a page | Run `whystack ui`. See [whystack-ui](#whystack-ui). |
 | Start a stack of your own | Run `whystack init`, or answer "Use the default stack?" when whystack-ui first runs. See [A stack of your own](#a-stack-of-your-own). |
 
-`whystack link` adds the stack as a marketplace in Claude and Codex, and installs each role and tool plugin turned off. `whystack use` turns on the plugins of one mode in one project: the role and its `inherit` list. Core is not a plugin there, as the computer links it. In another agent, install `stack/roles/core`, the role folder, and the folder of each tool that the role uses. Each is an Agent Plugins package.
+`whystack link` adds the stack as a marketplace in Claude and Codex, and installs each role and tool plugin turned off. `whystack mode` turns on the plugins of one mode in one project: the role and its `inherit` list. Core is not a plugin there, as the computer links it. In another agent, install `stack/roles/core`, the role folder, and the folder of each tool that the role uses. Each is an Agent Plugins package.
 
 The computer links core only. Roles come per project. Do not also install the core plugin for your user, so no skill shows twice.
 
@@ -90,10 +90,10 @@ A tool holds the skills and MCP servers for one outside program or service. Each
 | Where | Do this |
 | --- | --- |
 | Any session | Ask in plain words, or call a sub-role with a task: `/copywriter headline` in Claude, `$copywriter headline` in Codex. |
-| A project | In the repo, run `whystack use software-engineer`, then start a new session there. |
-| Stop | `whystack use none` |
+| A project | In the repo, run `whystack mode software-engineer`, then start a new session there. |
+| Stop | `whystack mode none` |
 
-Each role is a group of skills, and `config/<role>.toml` is its mode. A sub-role adds a profile in that mode: `config/<sub-role>.toml` and a skill of the same name. `whystack use` merges the role file and the profile file into `.claude/settings.local.json` and `.codex/config.toml`. The profile wins, and lists replace. It lists both files in `.git/info/exclude`, so git never sees them.
+Each role is a group of skills, and `config/<role>.toml` is its mode. A sub-role adds a profile in that mode: `config/<sub-role>.toml` and a skill of the same name. `whystack mode` merges core, the role file, the profile file, and the project's `.whystack/config.toml` into `.claude/settings.local.json` and `.codex/config.toml`, at the top folder of the repo. The project wins. Lists replace, except `inherit` and `[network] allow`, which add up. `.whystack/config.toml` holds the mode pick and the project's own changes. whystack hides none of these files from git: you decide what to commit. A switch takes out the keys of the old mode and keeps your own. Start a new agent session after a switch.
 
 A mode or profile can pick by name what it gets. A list that it leaves out means everything that the role offers. `whystack check` fails on a name that the role does not offer.
 
@@ -114,17 +114,16 @@ The plugins that the role file lists and the profile leaves out are off in the p
 
 `stack/agents/stack.toml` is one config for every agent harness. `whystack link` unpacks it into `~/.claude/settings.json` and `~/.codex/config.toml`. It sets only its own keys, so each computer keeps its model, permissions, projects, and env.
 
-Agent shell commands run in a sandbox and reach only the listed domains. A role adds domains in its config. A project adds them in its own `.agents/stack.toml`, which it commits. `whystack allow <domain>` adds one. `whystack sync` copies each domain that you allowed in Claude into the project file.
+Agent shell commands run in a sandbox and reach only the listed domains. A role adds domains in its config. A project adds them in `[network] allow` in its `.whystack/config.toml`. `whystack allow <domain>` adds one.
 
 ## Commands
 
 | Command | What it does |
 | --- | --- |
 | `whystack link` | Link the agent files, and the core skills and their tools, into this computer. A role is never linked to the computer. Unpack `stack.toml`. `--dry-run` writes nothing. |
-| `whystack use <role> [dir]` | Apply a role or sub-role config to a project. `none` removes it. |
+| `whystack mode <name> [folder]` | Pick the mode of a repo. `none` removes it. No name shows the mode. `whystack use` is the old name, for one release. |
 | `whystack allow <domain> [dir]` | Let agent shell commands in a project reach a domain. |
 | `whystack check` | Check every skill, config, link, and marketplace. CI runs it on each push. |
-| `whystack sync` | Commit the stack changes on this computer, pull, push, and link again. |
 | `whystack status`, `whystack log` | Count local changes. Show the changelog of this computer. |
 | `whystack stats` | Count how often agents loaded each skill in the last 30 days. |
 | `whystack init [--default \| --empty \| --from <git URL or folder>] [folder]` | Make a stack, by default `~/.whystack`. See [A stack of your own](#a-stack-of-your-own). |
@@ -207,7 +206,7 @@ whystack/
 | Add a tool | Copy the shape of `stack/tools/pen-design`. Add it to both marketplaces, and to `inherit` in the config of each role that uses it. Then run `whystack deps`. |
 | Add an MCP server | Add it to the `mcp.json` of the tool, the role, or `stack/roles/core` when every role uses it. Use type `stdio` with a command from PATH, such as `npx`, or type `streamable-http`. Put no secrets in it. |
 | Change a harness setting | Edit `stack/agents/stack.toml`. Run `whystack link`. |
-| Let agents reach a domain | In the project, run `whystack allow <domain>`. Commit `.agents/stack.toml`. |
+| Let agents reach a domain | In the project, run `whystack allow <domain>`. It goes into `.whystack/config.toml`. |
 | Test a new model | Run `/eval`. The candidates stay blind, and a judge from another model family scores them. |
 
 ## Licence
