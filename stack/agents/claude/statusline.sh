@@ -3,7 +3,21 @@
 
 input=$(cat)
 
-cwd=$(echo "$input" | jq -r '.workspace.current_dir // .cwd // ""')
+# One jq call reads every field, because the status line redraws often.
+# The fields are joined with the unit separator: a tab would let read merge empty fields.
+IFS=$'\x1f' read -r cwd model output_style remaining used_tokens window_size rate_5h rate_7d cost < <(
+  printf '%s' "$input" | jq -r '[
+    (.workspace.current_dir // .cwd // ""),
+    (.model.display_name // ""),
+    (.output_style.name // ""),
+    (.context_window.remaining_percentage // ""),
+    (.context_window.total_input_tokens // ""),
+    (.context_window.context_window_size // ""),
+    (.rate_limits.five_hour.used_percentage // ""),
+    (.rate_limits.seven_day.used_percentage // ""),
+    (.cost.total_cost_usd // 0)
+  ] | map(tostring) | join("\u001f")'
+)
 dir=$(basename "$cwd")
 
 # Git branch (skip optional locks)
@@ -19,15 +33,6 @@ if [ -n "$git_branch" ]; then
     git_dirty=1
   fi
 fi
-
-model=$(echo "$input" | jq -r '.model.display_name // ""')
-output_style=$(echo "$input" | jq -r '.output_style.name // empty')
-remaining=$(echo "$input" | jq -r '.context_window.remaining_percentage // empty')
-used_tokens=$(echo "$input" | jq -r '.context_window.total_input_tokens // empty')
-window_size=$(echo "$input" | jq -r '.context_window.context_window_size // empty')
-rate_5h=$(echo "$input" | jq -r '.rate_limits.five_hour.used_percentage // empty')
-rate_7d=$(echo "$input" | jq -r '.rate_limits.seven_day.used_percentage // empty')
-cost=$(echo "$input" | jq -r '.cost.total_cost_usd // 0')
 
 GREEN='\033[1;32m'
 CYAN='\033[0;36m'

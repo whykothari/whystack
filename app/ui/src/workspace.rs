@@ -89,7 +89,8 @@ fn store(list: &[PathBuf]) -> Result<(), String> {
         fs::create_dir_all(dir).map_err(|e| format!("cannot make {}: {e}", dir.display()))?;
     }
     let text: String = list.iter().map(|p| format!("{}\n", short(p))).collect();
-    fs::write(&file, text).map_err(|e| format!("cannot write {}: {e}", file.display()))
+    crate::atomic::write(&file, text, None)
+        .map_err(|e| format!("cannot write {}: {e}", file.display()))
 }
 
 fn is_empty_dir(dir: &Path) -> bool {
@@ -443,7 +444,7 @@ pub fn write_json(body: &str) -> Result<String, String> {
     if let Some(parent) = full.parent() {
         fs::create_dir_all(parent).map_err(|e| format!("cannot make the folder of {path}: {e}"))?;
     }
-    fs::write(&full, text).map_err(|e| format!("cannot write {path}: {e}"))?;
+    crate::atomic::write(&full, text, None).map_err(|e| format!("cannot write {path}: {e}"))?;
     Ok(json!({ "ok": true, "path": path }).to_string())
 }
 

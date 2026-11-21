@@ -1,6 +1,7 @@
 //! whystack-ui: a local page to review and manage the whystack setup.
 
 mod acp;
+mod atomic;
 mod edit;
 mod limits;
 mod mac;

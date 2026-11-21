@@ -330,16 +330,7 @@ fn save_catalog(all: &Map<String, Value>) {
     if let Some(dir) = file.parent() {
         let _ = fs::create_dir_all(dir);
     }
-    let temp = file.with_extension("json.new");
-    if fs::write(&temp, Value::Object(all.clone()).to_string()).is_err() {
-        return;
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = fs::set_permissions(&temp, fs::Permissions::from_mode(0o600));
-    }
-    let _ = fs::rename(&temp, &file);
+    let _ = crate::atomic::write(&file, Value::Object(all.clone()).to_string(), Some(0o600));
 }
 
 /// The server to turn on in `agent`: its own last copy first, then the stack, then the copy of another agent.

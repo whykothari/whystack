@@ -87,7 +87,7 @@ pub fn check_syntax(path: &str, text: &str) -> Result<(), String> {
 fn save(full: &Path, path: &str, text: &str) -> Result<(), String> {
     check_syntax(path, text)?;
     not_a_link(full)?;
-    fs::write(full, text).map_err(|e| format!("cannot write {path}: {e}"))
+    crate::atomic::write(full, text, None).map_err(|e| format!("cannot write {path}: {e}"))
 }
 
 /// Saves the text of one stack file. A new file goes only into a folder that exists.

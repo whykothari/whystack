@@ -385,12 +385,7 @@ fn edit_toml(
     }
     let dir = path.parent().ok_or("the file has no folder")?;
     fs::create_dir_all(dir).map_err(|e| format!("cannot make {}: {e}", short(dir)))?;
-    let temp = path.with_extension("toml.new");
-    fs::write(&temp, &new).map_err(|e| format!("cannot write {}: {e}", short(&temp)))?;
-    if let Ok(meta) = fs::metadata(path) {
-        let _ = fs::set_permissions(&temp, meta.permissions());
-    }
-    fs::rename(&temp, path).map_err(|e| format!("cannot save {}: {e}", short(path)))
+    crate::atomic::write(path, &new, None).map_err(|e| format!("cannot save {}: {e}", short(path)))
 }
 
 /// Removes a plugin from settings.local.json of a project, so the project follows this computer again.

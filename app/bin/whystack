@@ -4,7 +4,14 @@
 set -euo pipefail
 
 self="${BASH_SOURCE[0]}"
-[ -L "$self" ] && self="$(readlink "$self")"
+# Follow each link hop. A relative link target is relative to the folder of the link.
+while [ -L "$self" ]; do
+	link="$(readlink "$self")"
+	case "$link" in
+		/*) self="$link" ;;
+		*) self="$(dirname "$self")/$link" ;;
+	esac
+done
 BIN="$(cd "$(dirname "$self")" && pwd -P)/$(basename "$self")"
 say() { printf 'whystack: %s\n' "$*"; }
 
@@ -115,7 +122,7 @@ cmd_link() {
 	local roles="" dry=""
 	while [ $# -gt 0 ]; do
 		case "$1" in
-			--roles) roles="$2"; shift 2 ;;
+			--roles) [ $# -ge 2 ] || { say "--roles needs a list of roles"; exit 2; }; roles="$2"; shift 2 ;;
 			--dry-run) dry=1; shift ;;
 			*) say "unknown option $1"; exit 2 ;;
 		esac
@@ -314,7 +321,8 @@ unpack() { # unpack <claude|codex> <device file> <write|dry|ask>: merge the stac
 
 as_json() { # as_json <file>: JSON or TOML file as JSON
 	case "$1" in
-		*.toml) chezmoi execute-template "{{ include \"$1\" | fromToml | toJson }}" ;;
+		# Stdin keeps a quote or backslash in the path out of the template.
+		*.toml) chezmoi execute-template --with-stdin '{{ .chezmoi.stdin | fromToml | toJson }}' <"$1" ;;
 		*) cat "$1" ;;
 	esac
 }
@@ -389,7 +397,8 @@ commit_local() { # commit_local <repo>
 	case "$answer" in
 		c) git -C "$REPO" add -A ;;
 		r)
-			for file in $files; do
+			# One path per line, so a space in a path stays. fd 3 keeps stdin free for ask.
+			while IFS= read -r file <&3; do
 				git -C "$REPO" --no-pager diff --stat -- "$file" 2>/dev/null || true
 				case "$(ask "$file: commit, undo, or skip?" "c/u/s")" in
 					c) git -C "$REPO" add -- "$file" ;;
@@ -399,16 +408,16 @@ commit_local() { # commit_local <repo>
 						log_change "$REPO/$file" "repo->device" "undid local edit"
 						;;
 				esac
-			done
+			done 3<<<"$files"
 			;;
 		*) return 0 ;;
 	esac
 	files="$(git -C "$REPO" diff --cached --name-only)"
 	[ -n "$files" ] || return 0
-	parts="$(for file in $files; do part_of "$file"; done | sort -u | tr '\n' ' ')"
+	parts="$(while IFS= read -r file; do part_of "$file"; done <<<"$files" | sort -u | tr '\n' ' ')"
 	msg="Sync $(hostname -s): ${parts% }"
 	git -C "$REPO" commit -q -m "$msg"
-	for file in $files; do log_change "$REPO/$file" "device->repo" "committed"; done
+	while IFS= read -r file; do log_change "$REPO/$file" "device->repo" "committed"; done <<<"$files"
 }
 
 pull_push() { # pull_push <repo>
@@ -416,7 +425,7 @@ pull_push() { # pull_push <repo>
 	git -C "$1" remote | grep -q . || return 0
 	before="$(git -C "$1" rev-parse HEAD)"
 	git -C "$1" pull -q --rebase --autostash
-	for file in $(git -C "$1" diff --name-only "$before" HEAD); do
+	git -C "$1" diff --name-only "$before" HEAD | while IFS= read -r file; do
 		log_change "$1/$file" "repo->device" "pulled"
 	done
 	git -C "$1" push -q
@@ -727,7 +736,9 @@ cmd_use() {
 		mkdir -p "$dir/.codex"
 		[ -f "$file" ] && have="$(as_json "$file")"
 		keep_old "$have" "$(key_paths "$codex")" >"$state/codex-old"
-		as_toml "$(jq -cn --argjson a "$have" --argjson b "$codex" '$a * $b')" >"$file"
+		# Write a temp file first, so a failed conversion leaves the old config whole.
+		as_toml "$(jq -cn --argjson a "$have" --argjson b "$codex" '$a * $b')" >"$file.new"
+		mv "$file.new" "$file"
 		echo yes >"$state/codex-file"
 		trust_codex "$dir"
 	fi
