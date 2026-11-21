@@ -18,6 +18,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: /bin/bash -n app/bin/whystack && /bin/bash app/bin/whystack check
+      # whystack mode merges the configs with chezmoi. The test uses stand-in claude and codex commands.
+      - run: brew install chezmoi
+      - run: /bin/bash app/tests/cli.sh
   # The Rust tests run on Linux, where minutes cost less. release.yml runs them again on each target before a release.
   test:
     if: ${{ !github.event.pull_request.draft }}

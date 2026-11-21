@@ -787,6 +787,13 @@ cmd_check() {
 		fail "its role and tool plugins must match .claude-plugin/marketplace.json"
 	[ "$(jq '.plugins | length' "$file")" = "$(jq -r --arg p "./$PREFIX" "$roles_in" "$file" | wc -l | tr -d ' ')" ] ||
 		fail "list only role and tool plugins; Codex cannot run the mods"
+	# The docs name the commands of today: whystack mode, not use, and no sync or link --roles.
+	local doc
+	for doc in $(md_files | grep -v '^reports/\|^research_notes/' | grep -v node_modules); do
+		file="$REPO/$doc"
+		[ -f "$file" ] || continue
+		grep -qE 'whystack (use|sync) [a-z<]|link --roles' "$file" && fail "names a command that is gone: whystack use, whystack sync, or link --roles"
+	done
 	[ "$bad" = 0 ] && say "all skills, links, configs, the stack, MCP files, and marketplaces pass"
 	return "$bad"
 }

@@ -21,7 +21,7 @@ Both files are in the public repo `whykothari/whystack`. Put no customer data, p
 
 ### 0. Read what exists
 
-Read `~/.agents/AGENTS.md` and the `why-mode` skill. `~/.agents/AGENTS.md` links to `agents/AGENTS.md` in the whystack clone, so `readlink ~/.agents/AGENTS.md` gives the clone path. In the clone, find the date of the last edit with `git log -1 --format=%cI -- agents/AGENTS.md roles/engineering/skills/why-mode`. Mine only sessions after that date, unless I ask for a full pass.
+Read `~/.agents/AGENTS.md` and the `why-mode` skill. `~/.agents/AGENTS.md` links to `agents/AGENTS.md` in the stack, so `readlink ~/.agents/AGENTS.md` gives the stack path. The stack is the whystack home, `~/.whystack`, or an older clone. Find the date of the last edit of that file and of the `why-mode` skill: with `git log -1 --format=%cI -- <files>` when the stack is in git, else with `stat -f %Sm`. Mine only sessions after that date, unless I ask for a full pass.
 
 ### 1. Mine my sessions
 

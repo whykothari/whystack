@@ -91,9 +91,13 @@ A tool holds the skills and MCP servers for one outside program or service. Each
 | --- | --- |
 | Any session | Ask in plain words, or call a sub-role with a task: `/copywriter headline` in Claude, `$copywriter headline` in Codex. |
 | A project | In the repo, run `whystack mode software-engineer`, then start a new session there. |
+| A project, from Claude | Run `/mode software-engineer` in a session. The whystack-ui mod adds `/mode`. It runs `whystack mode` in the folder of the session. `/mode` alone shows the mode. |
+| A project, from the page | Open the project in whystack-ui and pick a mode. |
 | Stop | `whystack mode none` |
 
-Each role is a group of skills, and `config/<role>.toml` is its mode. A sub-role adds a profile in that mode: `config/<sub-role>.toml` and a skill of the same name. `whystack mode` merges core, the role file, the profile file, and the project's `.whystack/config.toml` into `.claude/settings.local.json` and `.codex/config.toml`, at the top folder of the repo. The project wins. Lists replace, except `inherit` and `[network] allow`, which add up. `.whystack/config.toml` holds the mode pick and the project's own changes. whystack hides none of these files from git: you decide what to commit. A switch takes out the keys of the old mode and keeps your own. Start a new agent session after a switch.
+Each role is a group of skills, and `config/<role>.toml` is its mode. A sub-role adds a profile in that mode: `config/<sub-role>.toml` and a skill of the same name. `whystack mode` merges core, the role file, the profile file, and the project's `.whystack/config.toml` into `.claude/settings.local.json` and `.codex/config.toml`, at the top folder of the repo. The project wins. Lists replace, except `inherit` and `[network] allow`, which add up. `.whystack/config.toml` holds the mode pick and the project's own changes. whystack hides none of these files from git: you decide what to commit. A switch takes out the keys of the old mode and keeps your own. Start a new agent session after a switch. The Claude status line shows the mode of the repo, and an arrow to a pick in `.whystack/config.toml` that is not applied yet.
+
+`.whystack/config.toml` can change any Claude or Codex key, and a file that git tracks can come from someone else. So `whystack mode` lists the keys of the file other than `mode`, and asks before it applies a tracked file that this computer has not seen. With no terminal, it stops: read the file, then run `whystack mode <name> --yes`, `/mode <name> --yes`, or click "I read the file. Apply it" in whystack-ui.
 
 A mode or profile can pick by name what it gets. A list that it leaves out means everything that the role offers. `whystack check` fails on a name that the role does not offer.
 
@@ -166,6 +170,18 @@ To run it from a clone: `cargo run --release --manifest-path app/ui/Cargo.toml`.
 A `v*` tag builds the release for macOS and Linux. Each push to main deploys the hosted page.
 
 ## Layout
+
+Your whystack home, `~/.whystack` (`$WHYSTACK_HOME` overrides it), starts as a plain folder with no git, with the default stack or an empty one. Keep it in git yourself if you want to. A home made from your own stack, with `whystack init --from`, is a link to that stack or a clone of it.
+
+```
+~/.whystack/
+  roles/ tools/ agents/ mods/   the stack, as in stack/ below
+  .claude-plugin/ .agents/      the marketplaces of the home, named whystack-home
+  state/                        machine files: plugin hashes, the changelog, whystack-ui data, workspaces
+  projects/<path>/              what whystack mode needs to undo the mode of each project
+```
+
+This repo:
 
 ```
 whystack/
