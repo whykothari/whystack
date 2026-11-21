@@ -615,7 +615,8 @@ pub fn install_json(body: &str) -> Result<String, String> {
         }
     }
     let mut command = Command::new("/bin/bash");
-    command.args(["-c", line]).env("PATH", search_path());
+    // pipefail: a failed download in `curl ... | bash` fails the job.
+    command.args(["-o", "pipefail", "-c", line]).env("PATH", search_path());
     set_job(&job, "running", String::new());
     thread::spawn(move || {
         let (state, output) = match run_capped_all(&mut command, UPDATE_LIMIT) {

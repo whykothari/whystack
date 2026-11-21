@@ -191,7 +191,6 @@ else
 	STATE="${XDG_STATE_HOME:-$HOME/.local/state}/whystack" PROJECTS="${XDG_STATE_HOME:-$HOME/.local/state}/whystack/use"
 fi
 CHANGELOG="$STATE/changelog"
-WATCHED="$HOME/.agents/skills $HOME/.claude/skills $HOME/.claude/output-styles"
 
 ask() { # ask <question> <answers, for example "a/i/s">
 	local reply
@@ -228,6 +227,15 @@ md_files() { # the Markdown files of the stack, relative to it: git's list, or e
 	else
 		(cd "$REPO" && find . \( -name node_modules -o -path ./state -o -path ./projects -o -name '.?*' \) -prune -o -name '*.md' -print | sed 's|^\./||')
 	fi
+}
+
+no_links() { # no_links <repo>: stop when a file or folder that whystack mode writes in the repo is a symbolic link
+	# A link could point outside the repo, such as .codex to ~/.codex, so a write there would change another config.
+	local rel
+	for rel in .whystack .whystack/config.toml .whystack/config.toml.new .claude .claude/settings.local.json .claude/settings.local.json.new \
+		.codex .codex/config.toml .codex/config.toml.new .git/info/exclude; do
+		[ ! -L "$1/$rel" ] || { say "$(short "$1")/$rel is a symbolic link, so whystack writes nothing there. Nothing changed"; exit 1; }
+	done
 }
 
 project_state() { # project_state <dir>: the folder where whystack keeps what it needs to undo a project's mode
@@ -292,8 +300,11 @@ cmd_link() {
 	for style in "$ROOT"/agents/styles/*.md; do
 		add "$style" "$HOME/.claude/output-styles/$(basename "$style")"
 	done
-	while IFS= read -r skill; do
-		[ -n "$skill" ] || continue
+	# One item per line, so a path with a space stays whole. No temp file, unlike a heredoc.
+	_ifs="$IFS" IFS='
+'
+	for skill in $(role_skills "$roles"); do
+		IFS="$_ifs"
 		name="$(basename "$skill")"
 		case "$want" in *"|$HOME/.agents/skills/$name|"*)
 			say "two skills are named $name"; exit 1 ;;
@@ -301,16 +312,16 @@ cmd_link() {
 		# Most agents read ~/.agents/skills. Claude reads ~/.claude/skills.
 		add "$skill" "$HOME/.agents/skills/$name"
 		add "$skill" "$HOME/.claude/skills/$name"
-	done <<EOF
-$(role_skills "$roles")
-EOF
+	done
+	IFS="$_ifs"
 	add "$ROOT/agents/claude/statusline.sh" "$HOME/.claude/statusline.sh"
 	add "$ROOT/agents/claude/keybindings.json" "$HOME/.claude/keybindings.json"
 	add "$ROOT/agents/claude/hooks/privacy-guard.py" "$HOME/.claude/hooks/privacy-guard.py"
 	add "$BIN" "$HOME/.local/bin/whystack"
 	unpack claude "$HOME/.claude/settings.json" write
 	unpack codex "$HOME/.codex/config.toml" write
-	register_plugins
+	local plugins_ok=1
+	register_plugins || plugins_ok=""
 	[ ! -e "$ROOT/agents/claude/hooks/privacy-guard.py" ] || [ -f "$HOME/.claude/hooks/private-terms.txt" ] ||
 		say "add your private terms to ~/.claude/hooks/private-terms.txt, one per line, so the privacy guard can find them"
 
@@ -324,7 +335,7 @@ EOF
 		[ -n "$root" ] && [ -d "$root" ] || continue
 		roots="$roots$root/|$(cd "$root" && pwd -P)/|"
 	done
-	for dir in $WATCHED "$HOME/.codex/skills"; do
+	for dir in "$HOME/.agents/skills" "$HOME/.claude/skills" "$HOME/.claude/output-styles" "$HOME/.codex/skills"; do
 		[ -d "$dir" ] || continue
 		for entry in "$dir"/*; do
 			[ -L "$entry" ] || continue
@@ -341,6 +352,7 @@ EOF
 		done
 	done
 	[ "$removed" -eq 0 ] || say "removed $removed links that whystack no longer wants, such as role skills. This computer holds core only"
+	[ -n "$plugins_ok" ] || exit 1
 }
 
 plugin_hash() { # plugin_hash <folder>: one hash of every file in a plugin folder, to see when it changed
@@ -386,9 +398,11 @@ register_plugins() { # add the stack as a marketplace in Claude and Codex, and i
 		done
 		file="$HOME/.claude/settings.json"
 		[ -f "$file" ] || echo '{}' >"$file"
-		[ -n "$claude_skip" ] || jq --arg list "$list" --arg m "$market" '.enabledPlugins = ((.enabledPlugins // {})
-			+ ($list | split("\n") | map(select(. != "")) | map({key: "\(.)@\($m)", value: false}) | from_entries))' \
-			"$file" >"$file.new" && mv "$file.new" "$file"
+		if [ -z "$claude_skip" ]; then
+			jq --arg list "$list" --arg m "$market" '.enabledPlugins = ((.enabledPlugins // {})
+				+ ($list | split("\n") | map(select(. != "")) | map({key: "\(.)@\($m)", value: false}) | from_entries))' \
+				"$file" >"$file.new" && mv "$file.new" "$file"
+		fi
 	fi
 	if command -v codex >/dev/null; then
 		# codex plugin marketplace list prints a table: the name, then the root folder.
@@ -421,6 +435,9 @@ register_plugins() { # add the stack as a marketplace in Claude and Codex, and i
 		case " $failed " in *" $plugin "*) rm -f "$hashes/$market.$plugin.new" ;; *) mv "$hashes/$market.$plugin.new" "$hashes/$market.$plugin" ;; esac
 	done
 	[ -z "$changed" ] || say "installed the plugins that changed:$changed"
+	# link goes on with its other steps, then fails, so a caller such as migrate does not apply modes with missing plugins.
+	[ -z "$claude_skip$codex_skip" ] || return 1
+	[ -z "$(printf '%s' "$failed" | tr -d ' ')" ] || { say "these plugins failed to install:$failed. Run whystack link again"; return 1; }
 }
 
 md_links() { # md_links <file>: the local link targets in a markdown file, one per line, with no #fragment
@@ -590,6 +607,8 @@ unpack() { # unpack <claude|codex> <device file> <write|dry|ask>: merge the stac
 	local harness="$1" device="$2" mode="$3" prefs have want owned union
 	prefs="$(stack_prefs "$harness")"
 	owned="$(owned_keys "$harness")" union="$(union_keys "$harness")"
+	# A hook list of the stack, such as the privacy guard in PreToolUse, adds to the hooks of the device and never replaces them.
+	union="$(printf '%s' "$prefs" | jq -c --argjson u "$union" '$u + [(.hooks // {}) | keys[] | ["hooks", .]]')"
 	if [ -f "$device" ]; then have="$(as_json "$device" | jq -S .)"; else have='{}'; fi
 	want="$(printf '%s' "$have" | jq -S --argjson p "$prefs" --argjson owned "$owned" --argjson union "$union" "$merge_jq")"
 	[ "$have" = "$want" ] && return 0
@@ -635,9 +654,16 @@ frontmatter() { # frontmatter <SKILL.md> <key>: the value of a one-line key in t
 
 cmd_check() {
 	local bad=0 seen="" skill file name desc link claude codex
+	# The check reads some lists through /dev/fd. Where a sandbox blocks that, it stops, so a skipped check never passes.
+	local probe=""
+	{ read -r probe < <(echo ok); } 2>/dev/null || true
+	[ "$probe" = ok ] || { say "whystack check cannot read its lists here: /dev/fd is blocked. Nothing was checked"; return 1; }
 	fail() { say "$(short "$file"): $1"; bad=1; }
-	while IFS= read -r skill; do
-		[ -n "$skill" ] || continue
+	# One item per line, so a path with a space stays whole. No temp file, unlike a heredoc.
+	_ifs="$IFS" IFS='
+'
+	for skill in $(all_skills); do
+		IFS="$_ifs"
 		file="$skill/SKILL.md"
 		name="$(frontmatter "$file" name)"
 		desc="$(frontmatter "$file" description)"
@@ -651,12 +677,14 @@ cmd_check() {
 		[ "$(frontmatter "$file" disable-model-invocation)" = true ] && claude=invoke-only
 		grep -qE '^ *allow_implicit_invocation: *false' "$skill/agents/openai.yaml" 2>/dev/null && codex=invoke-only
 		[ "$claude" = "$codex" ] || fail "Claude loads it $claude, Codex $codex; set both disable-model-invocation and agents/openai.yaml"
-	done <<EOF
-$(all_skills)
-EOF
+	done
+	IFS="$_ifs"
 	# A skill must stand alone, because npx skills add copies one folder, so its links stay inside it.
-	while IFS= read -r skill; do
-		[ -n "$skill" ] || continue
+	# One item per line, so a path with a space stays whole. No temp file, unlike a heredoc.
+	_ifs="$IFS" IFS='
+'
+	for skill in $(all_skills); do
+		IFS="$_ifs"
 		while IFS= read -r file; do
 			[ -r "$file" ] || { fail "cannot read it"; continue; }
 			while IFS= read -r link; do
@@ -666,9 +694,8 @@ EOF
 				esac
 			done < <(md_links "$file")
 		done < <(find "$skill" -name '*.md')
-	done <<EOF
-$(all_skills)
-EOF
+	done
+	IFS="$_ifs"
 	while IFS= read -r file; do
 		file="$REPO/$file"
 		[ -r "$file" ] || { fail "cannot read it"; continue; }
@@ -822,14 +849,16 @@ EOF
 		fail "list only role and tool plugins; Codex cannot run the mods"
 	# The docs name the commands of today: whystack mode, not use, and no sync or link --roles.
 	local doc
-	while IFS= read -r doc; do
-		[ -n "$doc" ] || continue
+	# One item per line, so a path with a space stays whole. No temp file, unlike a heredoc.
+	_ifs="$IFS" IFS='
+'
+	for doc in $(md_files | grep -v '^reports/\|^research_notes/' | grep -v node_modules); do
+		IFS="$_ifs"
 		file="$REPO/$doc"
 		[ -f "$file" ] || continue
 		grep -qE 'whystack (use|sync) [a-z<]|link --roles' "$file" && fail "names a command that is gone: whystack use, whystack sync, or link --roles"
-	done <<EOF
-$(md_files | grep -v '^reports/\|^research_notes/' | grep -v node_modules)
-EOF
+	done
+	IFS="$_ifs"
 	[ "$bad" = 0 ] && say "all skills, links, configs, the stack, MCP files, and marketplaces pass"
 	return "$bad"
 }
@@ -842,11 +871,23 @@ role_config() { # role_config <role or sub-role> [project config]: the merged co
 	file="$(ls "$ROOT"/roles/*/config/"$1".toml 2>/dev/null | head -n 1)"
 	[ -n "$file" ] || { say "no config named $1 in roles/*/config"; return 1; }
 	role="$(basename "$(dirname "$(dirname "$file")")")"
-	files="\"$ROOT/roles/$role/config/$role.toml\" \"$file\""
-	[ -z "$project" ] || [ ! -f "$project" ] || files="$files \"$project\""
-	chezmoi execute-template "{{ \$c := dict }}
-{{- range list $files }}{{ \$c = mergeOverwrite \$c (include . | fromToml) }}{{ end }}
-{{- toJson (set (unset \$c \"mode\") \"role\" \"$role\") }}"
+	# Python merges the files, so no path goes into a template: a folder name with a quote stays safe.
+	set -- "$ROOT/roles/$role/config/$role.toml" "$file"
+	[ -z "$project" ] || [ ! -f "$project" ] || set -- "$@" "$project"
+	python3 -c 'import json, sys, tomllib
+def merge(a, b):
+    # Tables merge, and every other value of a later file replaces the earlier one, lists too.
+    for k, v in b.items():
+        a[k] = merge(a[k], v) if isinstance(v, dict) and isinstance(a.get(k), dict) else v
+    return a
+c = {}
+for path in sys.argv[2:]:
+    with open(path, "rb") as f:
+        c = merge(c, tomllib.load(f))
+c.pop("mode", None)
+c["role"] = sys.argv[1]
+print(json.dumps(c))
+' "$role" "$@"
 }
 
 role_mcp() { # role_mcp <role> [tools]: the servers of core, the role, and these tools (default: every tool of the role)
@@ -908,7 +949,7 @@ put_back() { # put_back <file as JSON> <old>: the file with each old value back,
 }
 
 cmd_mode() { # mode <role or sub-role> [folder]: the mode of a project, picked in <project>/.whystack/config.toml
-	local name="" dir="." yes="" state cfg mcp project top
+	local name="" dir="." yes="" state cfg mcp project top asks=""
 	while [ $# -gt 0 ]; do
 		case "$1" in
 			--yes) yes=1; shift ;;
@@ -940,6 +981,7 @@ cmd_mode() { # mode <role or sub-role> [folder]: the mode of a project, picked i
 		return 0
 	fi
 	[ "$name" = none ] || [ -n "$(config_of "$name")" ] || { say "no mode named $name. The modes: $(ls "$ROOT"/roles/*/config/*.toml 2>/dev/null | xargs -n 1 basename | sed 's/\.toml$//' | paste -sd ' ' -)"; exit 1; }
+	no_links "$dir"
 	if [ "$name" = none ]; then
 		unuse "$dir" "$state"
 		unhide "$dir"
@@ -957,8 +999,8 @@ cmd_mode() { # mode <role or sub-role> [folder]: the mode of a project, picked i
 			say "$(short "$project") changes the mode with: $own_keys"
 			sum="$(shasum <"$project" 2>/dev/null || sha256sum <"$project")"
 			if [ -n "$(git -C "$dir" ls-files .whystack/config.toml)" ] && [ "$(cat "$state/approved" 2>/dev/null)" != "$sum" ] && [ -z "$yes" ]; then
-				[ -t 0 ] || { say "git tracks this file, so it can come from someone else. Read it, then run again with --yes"; exit 1; }
-				case "$(ask "Apply these keys from the repo?" "y/N")" in y | Y) ;; *) say "stopped. Nothing changed"; exit 1 ;; esac
+				say "git tracks this file, so it can come from someone else"
+				asks="$asks project"
 			fi
 		fi
 	fi
@@ -971,9 +1013,18 @@ cmd_mode() { # mode <role or sub-role> [folder]: the mode of a project, picked i
 			{ say "~/.codex/config.toml is not valid TOML, so nothing changed"; exit 1; }
 	fi
 	if [ -z "$codex_trust" ] && [ -n "$(git -C "$dir" ls-files .codex/config.toml)" ] && [ -z "$yes" ]; then
-		say "git tracks .codex/config.toml, so it can come from someone else. Codex reads it only when it trusts the repo, and then it reads all of it: $(as_json "$codex_file" 2>/dev/null | jq -r '[paths(type != "object")] | map(select(all(.[]; type == "string")) | join(".")) | unique | join(", ")')"
-		[ -t 0 ] || { say "read the file, then run again with --yes, so whystack trusts the repo in Codex"; exit 1; }
-		case "$(ask "Trust this repo in Codex?" "y/N")" in y | Y) ;; *) say "stopped. Nothing changed"; exit 1 ;; esac
+		say "git tracks .codex/config.toml, so it can come from someone else. Codex reads it only when whystack trusts the repo, and then it reads all of it: $(as_json "$codex_file" 2>/dev/null | jq -r '[paths(type != "object")] | map(select(all(.[]; type == "string")) | join(".")) | unique | join(", ")')"
+		asks="$asks codex"
+	fi
+	# One --yes approves each file named above. With a terminal, whystack asks for each one.
+	if [ -n "$asks" ]; then
+		[ -t 0 ] || { say "read each file named above, then run again with --yes"; exit 1; }
+		case " $asks " in *" project "*)
+			case "$(ask "Apply the keys of .whystack/config.toml from the repo?" "y/N")" in y | Y) ;; *) say "stopped. Nothing changed"; exit 1 ;; esac ;;
+		esac
+		case " $asks " in *" codex "*)
+			case "$(ask "Trust this repo in Codex, so it reads .codex/config.toml?" "y/N")" in y | Y) ;; *) say "stopped. Nothing changed"; exit 1 ;; esac ;;
+		esac
 	fi
 	# A file that whystack cannot read stops the switch before it changes anything.
 	[ ! -f "$codex_file" ] || as_json "$codex_file" >/dev/null 2>&1 || { say "$(short "$codex_file") is not valid TOML, so nothing changed"; exit 1; }
@@ -1164,7 +1215,7 @@ cmd_migrate() { # migrate [--yes]: move an older whystack setup into the whystac
 	# The older setup kept the stack in a clone, and the machine files in ~/.local/state/whystack.
 	if [ -d "$HOME_DIR/roles" ]; then
 		home_real="$(cd "$HOME_DIR" && pwd -P)"
-		[ -d "$old_state" ] || [ -f "$HOME/.config/whystack/workspaces" ] || { say "$(short "$HOME_DIR") is your home, and no older state is left. Nothing to migrate"; return 0; }
+		[ -d "$old_state" ] || [ -f "$HOME/.config/whystack/workspaces" ] || [ -s "$home_real/state/migrate-pending" ] || { say "$(short "$HOME_DIR") is your home, and no older state is left. Nothing to migrate"; return 0; }
 	elif [ -e "$HOME_DIR" ] && [ -n "$(ls -A "$HOME_DIR/" 2>/dev/null)" ]; then
 		say "$(short "$HOME_DIR") is an older whystack clone, not a home. Move it to another folder, point ~/.config/whystack/repo at it, then run whystack migrate again"
 		exit 1
@@ -1257,15 +1308,24 @@ cmd_migrate() { # migrate [--yes]: move an older whystack setup into the whystac
 		else mv "$HOME/.config/whystack/workspaces" "$home_real/state/workspaces"; fi
 	fi
 
+	# The projects whose mode is still to apply again stay in a file, so a migrate that stops can go on next time.
+	local pending="$home_real/state/migrate-pending"
+	[ -z "$moved" ] || printf '%s' "$moved" >>"$pending"
+	moved="$(cat "$pending" 2>/dev/null | awk 'NF && !seen[$0]++' || true)"
+
 	# From here on, the whystack command finds the home. A new process reads it.
 	"$BIN" link || { say "whystack link failed, so migrate stops here. The state is in $(short "$home_real") already. Fix the error, then run whystack migrate again"; exit 1; }
 	local errors=0
+	done_dir() { grep -vxF -- "$1" "$pending" >"$pending.new" || true; mv "$pending.new" "$pending"; }
 
 	# An older whystack kept the project domains in .agents/stack.toml. They go into .whystack/config.toml.
 	# Then whystack mode undoes what the older mode wrote and applies the mode with the plugins of the home.
-	while IFS= read -r dir; do
-		[ -n "$dir" ] || continue
-		if [ ! -d "$dir" ]; then say "$(short "$dir") is not on this computer, so its mode is not applied again"; continue; fi
+	# One item per line, so a path with a space stays whole. No temp file, unlike a heredoc.
+	_ifs="$IFS" IFS='
+'
+	for dir in $moved; do
+		IFS="$_ifs"
+		if [ ! -d "$dir" ]; then say "$(short "$dir") is not on this computer, so its mode is not applied again"; done_dir "$dir"; continue; fi
 		name="$(cat "$(PROJECTS="$home_real/projects" project_state "$dir")/name")"
 		if [ -f "$dir/.agents/stack.toml" ]; then
 			local domains
@@ -1275,10 +1335,11 @@ cmd_migrate() { # migrate [--yes]: move an older whystack setup into the whystac
 				say "cannot copy the domains of $(short "$dir")/.agents/stack.toml"
 			say "$(short "$dir")/.agents/stack.toml is old. Its domains are in .whystack/config.toml now, so you can delete it"
 		fi
-		"$BIN" mode "$name" "$dir" </dev/null || { say "whystack mode $name $(short "$dir") failed. Run it again in a terminal"; errors=$((errors + 1)); }
-	done <<EOF
-$moved
-EOF
+		if "$BIN" mode "$name" "$dir" </dev/null; then done_dir "$dir"
+		else say "whystack mode $name $(short "$dir") failed. Fix it, then run whystack migrate again"; errors=$((errors + 1)); fi
+	done
+	IFS="$_ifs"
+	[ -s "$pending" ] || rm -f "$pending"
 	[ ! -f "$HOME/.config/whystack/repo" ] ||
 		say "whystack now uses $(short "$HOME_DIR") and skips ~/.config/whystack/repo. You can delete that file"
 	# A clone was the marketplace named whystack. Its plugins stay installed and off until you remove it.
@@ -1301,12 +1362,13 @@ cmd_allow() { # allow <domain> [dir]: let agent shell commands in a project reac
 	top="$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null)" || { say "$(short "$dir") is not in a git repo"; exit 1; }
 	dir="$top"
 	local code=0 state before
+	no_links "$dir"
 	state="$(project_state "$dir")"
 	# A new repo has no config file yet, so there is no checksum before the edit.
 	before="$( { shasum <"$dir/.whystack/config.toml" || sha256sum <"$dir/.whystack/config.toml"; } 2>/dev/null || true)"
 	project_allow "$dir" "$domain" || code=$?
 	# An approved file stays approved after this edit, since the user asked for it.
-	[ "$code" != 0 ] || [ "$(cat "$state/approved" 2>/dev/null)" != "$before" ] ||
+	[ "$code" != 0 ] || [ ! -f "$state/approved" ] || [ "$(cat "$state/approved")" != "$before" ] ||
 		{ shasum <"$dir/.whystack/config.toml" 2>/dev/null || sha256sum <"$dir/.whystack/config.toml"; } >"$state/approved"
 	[ "$code" = 1 ] && { say "$(short "$dir") allows $domain already"; return 0; }
 	[ "$code" = 0 ] || exit 1
@@ -1349,17 +1411,19 @@ unuse() { # unuse <dir> <state dir>: undo what the last whystack mode wrote
 
 cmd_stats() { # how often agents loaded each skill in the last 30 days
 	local skill name claude codex
-	while IFS= read -r skill; do
-		[ -n "$skill" ] || continue
+	# One item per line, so a path with a space stays whole. No temp file, unlike a heredoc.
+	_ifs="$IFS" IFS='
+'
+	for skill in $(all_skills); do
+		IFS="$_ifs"
 		name="$(basename "$skill")"
 		claude="$(find "$HOME/.claude/projects" -name '*.jsonl' -mtime -30 -print0 2>/dev/null |
 			xargs -0 grep -ohE "\"skill\":\"$name\"|<command-name>/$name</command-name>" 2>/dev/null | wc -l | tr -d ' ')"
 		codex="$(find "$HOME/.codex/sessions" -name '*.jsonl' -mtime -30 -print0 2>/dev/null |
 			xargs -0 grep -ohE "skills/$name/SKILL.md" 2>/dev/null | wc -l | tr -d ' ')"
 		printf '%s\t%s\t%s\n' "$name" "$claude" "$codex"
-	done <<EOF | sort -t "$(printf '\t')" -k2,2nr | { printf 'skill\tclaude\tcodex\n'; cat; } | column -t -s "$(printf '\t')"
-$(all_skills)
-EOF
+	done | sort -t "$(printf '\t')" -k2,2nr | { printf 'skill\tclaude\tcodex\n'; cat; } | column -t -s "$(printf '\t')"
+	IFS="$_ifs"
 }
 
 # --- status and log -----------------------------------------------------

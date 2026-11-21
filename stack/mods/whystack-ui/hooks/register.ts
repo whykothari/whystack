@@ -1,12 +1,13 @@
 import type { Register } from 'claude-code'
 
-// whystack-ui listens on this address unless you start it with --port.
+// whystack-ui listens on this address unless you start it with --port. The page uses 127.0.0.1, the address
+// that whystack-ui always listens on, so localhost cannot send the request to another program on ::1.
 const PORT = '4747'
-const PAGE = `http://localhost:${PORT}/`
+const PAGE = `http://127.0.0.1:${PORT}/`
 
 // Opens the page in the default browser: `open` on macOS, `xdg-open` on Linux.
 // The API of whystack-ui needs the secret of its start. whystack-ui keeps it in a page that only you can read,
-// ui-open-<port>.html in the whystack state folder, and that page signs the browser in. The state folder is
+// ui-open-<port>.html in the whystack state folder. That page opens whystack-ui with the secret in the fragment. The state folder is
 // state/ in the whystack home, else $XDG_STATE_HOME/whystack or ~/.local/state/whystack, as whystack-ui finds it.
 // The secret never goes in an argument, which other accounts on the computer can see.
 const OPEN = [

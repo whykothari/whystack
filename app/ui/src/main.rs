@@ -30,13 +30,18 @@ use std::time::{Duration, UNIX_EPOCH};
 const DEFAULT_PORT: u16 = 4747;
 static PORT: OnceLock<u16> = OnceLock::new();
 static WATCH: OnceLock<bool> = OnceLock::new();
-/// The secret of this start. Every /api request must carry it in the page cookie, so another account on this
-/// computer cannot call the API: it cannot read the 0600 file that holds the secret.
+/// The secret of this start. Every /api request must carry it in the X-Whystack-Token header, so another account on
+/// this computer cannot call the API: it cannot read the 0600 file that holds the secret. The page keeps it in
+/// localStorage, which belongs to its own origin, port included, so no other service on localhost gets it.
 static TOKEN: OnceLock<String> = OnceLock::new();
+/// True when the server also listens on ::1. Without it, a request to [::1] is not ours.
+static IPV6: OnceLock<bool> = OnceLock::new();
+/// The sign-in link uses the address that the server surely listens on. localhost can go to ::1, where
+/// another program can listen when this one could not.
+const LOOPBACK: &str = "127.0.0.1";
 
 const TEXT: &str = "text/plain; charset=utf-8";
 const JSON: &str = "application/json; charset=utf-8";
-const HTML: &str = "text/html; charset=utf-8";
 const MAX_BODY: usize = 4 * 1024;
 
 /// The hosted page shows this branch. A static host runs no server, so the export writes its data to files.
@@ -49,10 +54,11 @@ macro_rules! page {
 }
 
 /// Each page: its URL path, its file in ui/web/, and the copy built into the binary.
-const PAGES: [(&str, &str, &str); 21] = [
+const PAGES: [(&str, &str, &str); 22] = [
     page!("/", "index.html"),
     page!("/app.css", "app.css"),
     page!("/app.js", "app.js"),
+    page!("/auth.js", "auth.js"),
     page!("/check.js", "check.js"),
     page!("/dom.js", "dom.js"),
     page!("/edit.js", "edit.js"),
@@ -126,21 +132,24 @@ fn main() {
         std::process::exit(1);
     });
     TOKEN.set(token).expect("the token is set once");
-    let ipv4 = TcpListener::bind(("127.0.0.1", port)).unwrap_or_else(|e| {
+    let ipv4 = TcpListener::bind((LOOPBACK, port)).unwrap_or_else(|e| {
         eprintln!(
-            "whystack-ui: cannot listen on localhost:{port}: {e}. Stop the other copy, or use --port."
+            "whystack-ui: cannot listen on {LOOPBACK}:{port}: {e}. Stop the other copy, or use --port."
         );
         std::process::exit(1);
     });
     // The OS can send localhost to ::1 first. A computer with IPv6 off has no ::1, and IPv4 alone still works there.
-    if let Ok(ipv6) = TcpListener::bind(("::1", port)) {
+    // The page and its sign-in link use 127.0.0.1, so a program on ::1 never gets the secret.
+    let ipv6 = TcpListener::bind(("::1", port)).ok();
+    IPV6.set(ipv6.is_some()).expect("ipv6 is set once");
+    if let Some(ipv6) = ipv6 {
         thread::spawn(move || serve(ipv6));
     }
     let opener_file = save_token().unwrap_or_else(|e| {
         eprintln!("whystack-ui: {e}");
         std::process::exit(1);
     });
-    let url = format!("http://localhost:{port}/");
+    let url = format!("http://{LOOPBACK}:{port}/");
     let watching = if watch {
         ", watching ui/web: pages reload when it changes"
     } else {
@@ -204,11 +213,6 @@ fn port() -> u16 {
     PORT.get().copied().unwrap_or(DEFAULT_PORT)
 }
 
-/// The cookie of this port. Cookies do not keep ports apart, so the name does.
-fn cookie_name() -> String {
-    format!("whystack-ui-{}", port())
-}
-
 /// Writes the secret to ui-token-<port> in the state folder, and a page that signs the browser in to
 /// ui-open-<port>.html, both 0600. The start opens that page, and /whystack in Claude Code does too.
 /// First run moves the state folder into the new whystack home, so it calls this again. Returns the page file.
@@ -217,7 +221,8 @@ pub fn save_token() -> Result<PathBuf, String> {
     let dir = mac::state_dir()?;
     std::fs::create_dir_all(&dir)
         .map_err(|e| format!("cannot make {}: {e}", setup::short(&dir)))?;
-    let url = format!("http://localhost:{}/?token={token}", port());
+    // The secret goes in the fragment, which the browser never sends. auth.js keeps it and takes it off the URL.
+    let url = format!("http://{LOOPBACK}:{}/#token={token}", port());
     let page = format!(
         "<!doctype html>\n<meta charset=\"utf-8\">\n<meta http-equiv=\"refresh\" content=\"0;url={url}\">\n\
          <title>whystack</title>\n<p><a href=\"{url}\">Open whystack-ui</a></p>\n"
@@ -241,35 +246,6 @@ fn same_secret(given: &str, token: &str) -> bool {
             .zip(token.bytes())
             .fold(0u8, |acc, (a, b)| acc | (a ^ b))
             == 0
-}
-
-/// The value of our cookie in a Cookie header.
-fn cookie_value<'a>(header: &'a str, name: &str) -> Option<&'a str> {
-    header
-        .split(';')
-        .filter_map(|pair| pair.trim().split_once('='))
-        .find(|(k, _)| *k == name)
-        .map(|(_, v)| v)
-}
-
-/// Shown at / to a browser with no secret, such as a new tab at localhost:4747.
-fn locked_page() -> String {
-    let file = mac::state_dir()
-        .map(|dir| setup::short(&dir.join(format!("ui-open-{}.html", port()))))
-        .unwrap_or_default();
-    format!(
-        "<!doctype html>\n<meta charset=\"utf-8\">\n<title>whystack</title>\n\
-         <p>This browser is not signed in to whystack-ui.</p>\n\
-         <p>Run <code>whystack ui</code>, or /whystack in Claude Code. Or open <code>{file}</code>.</p>\n"
-    )
-}
-
-/// Sets the cookie and goes on to /. A page goes on, not a redirect: the browser can come from a file page or
-/// another app, and a SameSite=Strict cookie is sent only when the next step starts on this page.
-fn signed_in_page() -> String {
-    "<!doctype html>\n<meta charset=\"utf-8\">\n<meta http-equiv=\"refresh\" content=\"0;url=/\">\n\
-     <title>whystack</title>\n<p><a href=\"/\">Open whystack-ui</a></p>\n"
-        .to_string()
 }
 
 /// Writes the hosted page: each page file, and the data of main that the local page asks the server for.
@@ -319,7 +295,7 @@ fn handle(stream: TcpStream) -> std::io::Result<()> {
     }
     let mut host = String::new();
     let mut origin = String::new();
-    let mut cookie = String::new();
+    let mut given = String::new();
     let mut length = 0;
     loop {
         let mut line = String::new();
@@ -331,8 +307,8 @@ fn handle(stream: TcpStream) -> std::io::Result<()> {
                 host = value.trim().to_string();
             } else if name.eq_ignore_ascii_case("origin") {
                 origin = value.trim().to_string();
-            } else if name.eq_ignore_ascii_case("cookie") {
-                cookie = value.trim().to_string();
+            } else if name.eq_ignore_ascii_case("x-whystack-token") {
+                given = value.trim().to_string();
             } else if name.eq_ignore_ascii_case("content-length") {
                 length = value.trim().parse().unwrap_or(usize::MAX);
             }
@@ -346,13 +322,13 @@ fn handle(stream: TcpStream) -> std::io::Result<()> {
 
     // Another site can point its own name at 127.0.0.1. Some requests run whystack commands, so only our own host names get an answer.
     let port = port();
-    let own_host = ["localhost", "127.0.0.1", "[::1]"]
+    let ipv6 = IPV6.get().copied().unwrap_or(false);
+    let own_host = ["localhost", LOOPBACK, "[::1]"]
         .iter()
+        .filter(|name| ipv6 || **name != "[::1]")
         .any(|name| host == format!("{name}:{port}"));
     let token = TOKEN.get().map(String::as_str).unwrap_or("");
-    let signed_in = !token.is_empty()
-        && cookie_value(&cookie, &cookie_name()).is_some_and(|v| same_secret(v, token));
-    let mut set_cookie = None;
+    let signed_in = !token.is_empty() && same_secret(&given, token);
     let (status, content_type, body) = if !own_host {
         (
             "403 Forbidden",
@@ -367,18 +343,6 @@ fn handle(stream: TcpStream) -> std::io::Result<()> {
                 "This browser is not signed in to whystack-ui. Open it again with whystack ui.",
             ),
         )
-    } else if method == "GET" && path == "/" && param(query, "token").is_some() {
-        if param(query, "token").is_some_and(|t| !token.is_empty() && same_secret(&t, token)) {
-            set_cookie = Some(format!(
-                "{}={token}; Path=/; HttpOnly; SameSite=Strict",
-                cookie_name()
-            ));
-            ("200 OK", HTML, signed_in_page())
-        } else {
-            ("403 Forbidden", HTML, locked_page())
-        }
-    } else if method == "GET" && path == "/" && !signed_in {
-        ("401 Unauthorized", HTML, locked_page())
     } else if method == "POST" {
         // A form on another site can still post here with our host name, but the browser then sends that site's origin.
         if origin != format!("http://{host}") {
@@ -404,14 +368,8 @@ fn handle(stream: TcpStream) -> std::io::Result<()> {
         FONTS.iter().find(|(p, _, _)| method == "GET" && *p == path)
     {
         return match font_bytes(file, built_in) {
-            Ok(bytes) => send(&stream, "200 OK", "font/woff2", &bytes, None),
-            Err(e) => send(
-                &stream,
-                "500 Internal Server Error",
-                TEXT,
-                e.as_bytes(),
-                None,
-            ),
+            Ok(bytes) => send(&stream, "200 OK", "font/woff2", &bytes),
+            Err(e) => send(&stream, "500 Internal Server Error", TEXT, e.as_bytes()),
         };
     } else if method != "GET" {
         (
@@ -423,30 +381,15 @@ fn handle(stream: TcpStream) -> std::io::Result<()> {
         route(path, query)
     };
 
-    send(
-        &stream,
-        status,
-        content_type,
-        body.as_bytes(),
-        set_cookie.as_deref(),
-    )
+    send(&stream, status, content_type, body.as_bytes())
 }
 
-fn send(
-    stream: &TcpStream,
-    status: &str,
-    content_type: &str,
-    body: &[u8],
-    cookie: Option<&str>,
-) -> std::io::Result<()> {
+fn send(stream: &TcpStream, status: &str, content_type: &str, body: &[u8]) -> std::io::Result<()> {
     let mut out = stream;
-    let cookie = cookie
-        .map(|c| format!("Set-Cookie: {c}\r\nReferrer-Policy: no-referrer\r\n"))
-        .unwrap_or_default();
     write!(
         out,
-        "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\n{cookie}\
-         Cache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n",
+        "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\n\
+         Referrer-Policy: no-referrer\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n",
         body.len()
     )?;
     out.write_all(body)
@@ -492,6 +435,10 @@ fn route(path: &str, query: &str) -> (&'static str, &'static str, String) {
         "/api/tokens" => tokens::tokens_json(get("fresh").is_some()),
         "/api/providers" => providers::providers_json(get("fresh").is_some()),
         "/api/stack/hooks" => edit::hooks_json(),
+        "/api/stack/skill/copy" => edit::skill_copy_json(
+            &get("owner").unwrap_or_default(),
+            &get("name").unwrap_or_default(),
+        ),
         "/api/workspaces" => workspace::workspaces_json(),
         "/api/project/tree" => workspace::tree_json(&get("dir").unwrap_or_default()),
         "/api/project/file" => workspace::file_json(

@@ -16,9 +16,9 @@ test('opens the page when whystack-ui runs', async ($, on) => {
 
   const { text } = await $.command.run(RUN)
 
-  expect(text).toBe('Opened whystack-ui at http://localhost:4747/')
+  expect(text).toBe('Opened whystack-ui at http://127.0.0.1:4747/')
   expect(ran.length).toBe(1)
-  expect(ran[0]?.at(-1)).toBe('http://localhost:4747/')
+  expect(ran[0]?.at(-1)).toBe('http://127.0.0.1:4747/')
 })
 
 test('/mode runs whystack mode with the mode', async ($, on) => {

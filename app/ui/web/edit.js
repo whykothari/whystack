@@ -506,13 +506,19 @@ function offToggles(skill, model, refresh) {
 
 function deleteSkill(skill, refresh) {
   const status = message();
-  const confirm = el("div", { className: "confirm", hidden: true },
-    el("p", {}, `Delete ${skill.name}? This removes ${skill.folder} from the working tree. git keeps the last committed copy.`));
+  const warning = el("p", {}, `Delete ${skill.name}? This deletes the folder ${skill.folder} with all its files.`);
+  const confirm = el("div", { className: "confirm", hidden: true }, warning);
   const yes = el("button", { type: "button", className: "danger" }, `Delete ${skill.name}`);
   const no = el("button", { type: "button" }, "Keep it");
   const ask = el("button", { type: "button" }, "Delete skill");
   confirm.append(el("div", { className: "button-row" }, yes, no));
-  ask.onclick = () => {
+  // The server says if git has a committed copy. The default whystack home has no git, so nothing keeps one.
+  ask.onclick = async () => {
+    const copy = await getJson(`api/stack/skill/copy?owner=${encodeURIComponent(skill.owner)}&name=${encodeURIComponent(skill.name)}`)
+      .then((data) => data.committed).catch(() => false);
+    warning.textContent = `Delete ${skill.name}? This deletes the folder ${skill.folder} with all its files. ${copy
+      ? "git keeps the last committed copy. Changes since that commit are lost."
+      : "No copy of it is kept, so this cannot be undone."}`;
     confirm.hidden = false;
     no.focus();
   };

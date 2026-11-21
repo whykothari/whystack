@@ -166,6 +166,28 @@ expect "link in a HOME with a space" "$whystack" link
 [ -L "$HOME/.agents/skills/unslop" ] && pass "link adds core skills from a path with a space" || fail "link adds core skills from a path with a space"
 expect "check in a HOME with a space" "$whystack" check
 
+# A link in a project folder that whystack writes stops the switch, so a repo cannot point a write elsewhere.
+l="$work/linked"
+new_repo "$l"
+mkdir -p "$work/elsewhere"
+ln -s "$work/elsewhere" "$l/.claude"
+refuse "a linked .claude folder stops mode" "$whystack" mode engineering "$l"
+[ ! -e "$work/elsewhere/settings.local.json" ] && pass "no write goes through the link" || fail "no write goes through the link"
+refuse "a linked .claude folder stops allow" "$whystack" allow x.example "$l"
+
+# Two tracked files: one --yes approves both, and with no terminal whystack names both first.
+t="$work/two-tracked"
+new_repo "$t"
+mkdir -p "$t/.codex" "$t/.whystack"
+printf 'model = "x"\n' >"$t/.codex/config.toml"
+printf 'mode = "engineering"\n\n[claude]\nmodel = "y"\n' >"$t/.whystack/config.toml"
+git -C "$t" add .codex/config.toml .whystack/config.toml
+git -C "$t" commit -qm two
+"$whystack" mode design "$t" </dev/null >"$work/out" 2>&1 && fail "two tracked files need --yes" || pass "two tracked files need --yes"
+has "$work/out" ".codex/config.toml" && has "$work/out" "git tracks this file" && pass "whystack names both files" || fail "whystack names both files"
+expect "one --yes approves both" "$whystack" mode --yes design "$t" </dev/null
+has "$HOME/.codex/config.toml" "$t" && pass "Codex trusts the repo after one --yes" || fail "Codex trusts the repo after one --yes"
+
 # --- Migrate ----------------------------------------------------------------
 # An older setup: the stack in a clone, the state in ~/.local/state/whystack, with a project state that has no dir file.
 fresh old

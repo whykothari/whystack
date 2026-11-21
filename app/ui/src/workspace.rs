@@ -209,6 +209,23 @@ pub(crate) fn allowed(dir: &str) -> Result<PathBuf, String> {
     }
 }
 
+/// A git repo in a listed workspace. `whystack mode` can give it its first mode, before whystack knows it.
+pub(crate) fn workspace_repo(dir: &str) -> Result<PathBuf, String> {
+    let full =
+        fs::canonicalize(expand(dir)?).map_err(|_| format!("{dir} is not on this computer"))?;
+    let in_workspace = saved()?
+        .iter()
+        .filter_map(|w| fs::canonicalize(w).ok())
+        .any(|w| full.parent() == Some(w.as_path()));
+    if !in_workspace {
+        return Err(format!("{dir} is not a project in a workspace"));
+    }
+    if !full.join(".git").exists() {
+        return Err(format!("{dir} is not a git repo"));
+    }
+    Ok(full)
+}
+
 /// A file name that can hold a secret. The explorer never lists it.
 fn looks_secret(name: &str) -> bool {
     let name = name.to_ascii_lowercase();

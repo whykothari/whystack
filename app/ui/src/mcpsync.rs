@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// The agents whose servers the page can turn on and off.
 pub const AGENTS: [&str; 2] = ["claude", "codex"];
@@ -36,9 +36,6 @@ static STORED: Mutex<Option<HashMap<String, String>>> = Mutex::new(None);
 
 /// Set when a save to the Keychain failed in this run.
 static NO_KEYCHAIN: AtomicBool = AtomicBool::new(false);
-
-/// With no Keychain, turning off a server with secrets needs a second click, after the page says the secret goes.
-static CONFIRM: Mutex<Option<(String, String, Instant)>> = Mutex::new(None);
 
 pub fn keep_codex(list: Vec<Value>) {
     *CODEX.lock().unwrap_or_else(|p| p.into_inner()) = Some(list);
@@ -349,8 +346,9 @@ fn catalog() -> Map<String, Value> {
         .unwrap_or_default()
 }
 
-/// The secret values of a server: each header and env value that is text and not a ${VAR}, by field.
-/// The copy keeps the key with an empty value. A server that Claude had also has them in its definition.
+/// The secret values of a server: each header and env value that is text and not a ${VAR}, by field, and the
+/// whole argument list and a URL with a query. The copy keeps each header and env key with an empty value, no
+/// arguments, and the URL without its query. A server that Claude had also has them in its definition.
 fn take_secrets(server: &mut Server) -> Map<String, Value> {
     let mut found = Map::new();
     let mut take = |map: &mut Map<String, Value>| {
@@ -369,6 +367,22 @@ fn take_secrets(server: &mut Server) -> Map<String, Value> {
                 entry[key] = json!(text);
                 *value = json!("");
             }
+        }
+        // An argument such as --api-key x can hold a secret, and the page cannot tell which one does.
+        if let Some(args) = map
+            .get_mut("args")
+            .filter(|a| a.as_array().is_some_and(|a| !a.is_empty()))
+        {
+            found.insert("args".into(), args.clone());
+            *args = json!([]);
+        }
+        // A URL query, such as ?key=x, can hold one too. The copy keeps the URL up to it.
+        if let Some(url) = map.get_mut("url")
+            && let Some(text) = url.as_str().map(str::to_string)
+            && let Some(cut) = text.find(['?', '#'])
+        {
+            found.insert("url".into(), json!(text));
+            *url = json!(&text[..cut]);
         }
     };
     take(server);
@@ -398,6 +412,10 @@ fn redact(agent: &str, name: &str, mut server: Server, before: Option<&Value>) -
     let names: Map<String, Value> = found
         .iter()
         .map(|(field, values)| {
+            if !values.is_object() {
+                // The whole field is a secret: the arguments, or the URL.
+                return (field.clone(), json!(true));
+            }
             let keys: Vec<&String> = values
                 .as_object()
                 .into_iter()
@@ -433,7 +451,7 @@ fn restore(from: &str, name: &str, mut server: Server) -> Result<Server, String>
     let kept = server.remove("kept") == Some(json!(true));
     let lost = || {
         format!(
-            "the page kept no copy of the secrets of {name}, such as its headers or env values; add it again in {from}"
+            "the page kept no copy of the secrets of {name}, such as its headers, env values, or arguments; add it again in {from}"
         )
     };
     if !kept {
@@ -444,6 +462,12 @@ fn restore(from: &str, name: &str, mut server: Server) -> Result<Server, String>
         .ok_or_else(lost)?;
     let fill = |map: &mut Map<String, Value>| {
         for (field, keys) in names.as_object().into_iter().flatten() {
+            if keys == &json!(true) {
+                if let (Some(value), Some(slot)) = (values.get(field), map.get_mut(field)) {
+                    *slot = value.clone();
+                }
+                continue;
+            }
             for key in keys
                 .as_array()
                 .into_iter()
@@ -512,12 +536,32 @@ fn is_local_host(host: &str) -> bool {
 }
 
 /// Saves the copy. It holds no secret values, and only you can read the file.
-fn save_catalog(all: &Map<String, Value>) {
-    let Ok(file) = catalog_file() else { return };
+/// True when the copy is on disk. The page offers no off switch without it.
+fn save_catalog(all: &Map<String, Value>) -> bool {
+    let Ok(file) = catalog_file() else {
+        return false;
+    };
     if let Some(dir) = file.parent() {
         let _ = fs::create_dir_all(dir);
     }
-    let _ = crate::atomic::write(&file, Value::Object(all.clone()).to_string(), Some(0o600));
+    crate::atomic::write(&file, Value::Object(all.clone()).to_string(), Some(0o600)).is_ok()
+}
+
+/// Why the page offers no off switch for a server that an agent has, if it cannot add the server back from
+/// its saved copy: no copy, a copy with no secrets, a server that the page cannot add to that agent, or a
+/// server that an app runs.
+fn off_blocker(agent: &str, name: &str, copy: Option<&Value>) -> Option<String> {
+    let Some(copy) = copy.and_then(Value::as_object) else {
+        return Some(
+            "the page could not save a copy of it, so it could not turn it on again".into(),
+        );
+    };
+    if app_managed(copy) {
+        return Some("an app on this computer runs it, so turn it off in that app".into());
+    }
+    can_add(agent, name, copy)
+        .err()
+        .map(|why| format!("the page could not turn it on again: {why}"))
 }
 
 /// The server to turn on in `agent`: its own last copy first, then the stack, then the copy of another agent.
@@ -553,13 +597,14 @@ fn source_for(
 
 /// Whether the page can turn this server on in `agent`, and why not.
 fn can_add(agent: &str, name: &str, server: &Server) -> Result<(), String> {
-    if lost_secrets(server) {
-        return Err("the page kept no copy of its secrets".into());
-    }
     match agent {
         "claude" => to_claude(server).map(|_| ()),
         _ => to_codex(name, server).map(|_| ()),
+    }?;
+    if lost_secrets(server) {
+        return Err("the page kept no copy of its secrets".into());
     }
+    Ok(())
 }
 
 /// Adds the switches to the rows of the user page. Each agent in `present` gets a switch on each server that
@@ -623,7 +668,7 @@ pub fn add_switches(servers: &mut Vec<(String, Map<String, Value>)>, present: &[
             }
         }
     }
-    save_catalog(&all);
+    let saved = save_catalog(&all);
     // Every server that the page knows: the rows, the saved copies, and the stack.
     let mut names: Vec<String> = servers.iter().map(|(n, _)| n.clone()).collect();
     for agent in AGENTS.iter().chain(&READ_ONLY) {
@@ -677,16 +722,22 @@ pub fn add_switches(servers: &mut Vec<(String, Map<String, Value>)>, present: &[
                 let on = server.get("enabled") != Some(&json!(false));
                 cell["switch"] = json!(true);
                 cell["on"] = json!(on);
-                if !on {
-                    match can_add(agent, &name, server) {
-                        Ok(()) => {}
-                        Err(why) => {
-                            cell["switch"] = json!(false);
-                            cell["why"] = json!(why);
-                        }
+                let blocked = if on {
+                    // Off removes the server, so it is offered only when the saved copy can bring it back.
+                    let copy = all.get(*agent).and_then(|m| m.get(&name)).filter(|_| saved);
+                    off_blocker(agent, &name, copy)
+                } else {
+                    can_add(agent, &name, server).err()
+                };
+                match blocked {
+                    Some(why) => {
+                        cell["switch"] = json!(false);
+                        cell["why"] = json!(why);
+                    }
+                    None => {
+                        switches.insert((agent.to_string(), name.clone()));
                     }
                 }
-                switches.insert((agent.to_string(), name.clone()));
                 continue;
             }
             if cell["state"] != "off" {
@@ -788,28 +839,6 @@ fn match_connectors(
     }
 }
 
-/// True when turning this server off loses nothing, or when the user asked twice within two minutes.
-fn confirmed_off(agent: &str, name: &str, all: &Map<String, Value>) -> bool {
-    let lost = all
-        .get(agent)
-        .and_then(|m| m.get(name))
-        .and_then(Value::as_object)
-        .is_some_and(lost_secrets);
-    if !lost {
-        return true;
-    }
-    let mut confirm = CONFIRM.lock().unwrap_or_else(|p| p.into_inner());
-    let again = confirm.as_ref().is_some_and(|(a, n, at)| {
-        a == agent && n == name && at.elapsed() < Duration::from_secs(120)
-    });
-    *confirm = if again {
-        None
-    } else {
-        Some((agent.to_string(), name.to_string(), Instant::now()))
-    };
-    again
-}
-
 /// Turns one server on or off in one agent, through that agent's CLI. Its output can hold env values, so the
 /// page gets only whether it worked.
 pub fn toggle_json(body: &str) -> Result<String, String> {
@@ -864,11 +893,9 @@ pub fn toggle_json(body: &str) -> Result<String, String> {
         } else {
             to_codex(&name, &server)?
         }
-    } else if !confirmed_off(&agent, &name, &all) {
-        return Err(format!(
-            "No Keychain took the secrets of {name}, such as its headers or env values, so the page cannot keep them. \
-             Turning it off removes them, and you add them by hand to turn it on again. Turn it off again to go on."
-        ));
+    } else if let Some(why) = off_blocker(&agent, &name, all.get(&agent).and_then(|m| m.get(&name)))
+    {
+        return Err(format!("The page does not turn {name} off: {why}."));
     } else if agent == "claude" {
         vec![
             "mcp".into(),
@@ -1017,6 +1044,41 @@ mod tests {
         copy.insert("kept".into(), json!(false));
         assert!(can_add("claude", "a", &copy).is_err());
         assert!(restore("claude", "a", copy).is_err());
+    }
+
+    #[test]
+    fn keeps_arguments_and_url_queries_out_of_the_copy() {
+        let mut copy =
+            from_claude_own(&json!({ "command": "npx", "args": ["x-mcp", "--api-key", "k1"] }))
+                .unwrap();
+        let found = take_secrets(&mut copy);
+        assert_eq!(found["args"], json!(["x-mcp", "--api-key", "k1"]));
+        assert_eq!(copy["args"], json!([]));
+        assert_eq!(copy["definition"]["args"], json!([]));
+        let mut remote =
+            from_claude_own(&json!({ "type": "http", "url": "https://a.example/mcp?key=k2" }))
+                .unwrap();
+        let found = take_secrets(&mut remote);
+        assert_eq!(found["url"], "https://a.example/mcp?key=k2");
+        assert_eq!(remote["url"], "https://a.example/mcp");
+        assert!(!Value::Object(remote).to_string().contains("k2"));
+    }
+
+    #[test]
+    fn offers_off_only_when_the_page_can_add_it_back() {
+        let plain = json!({ "type": "stdio", "command": "npx" });
+        assert!(off_blocker("claude", "a", Some(&plain)).is_none());
+        assert!(off_blocker("claude", "a", None).is_some());
+        let pencil = json!({ "type": "http", "url": "http://localhost:3845/mcp" });
+        assert!(off_blocker("claude", "a", Some(&pencil)).is_some());
+        let cwd = json!({ "type": "stdio", "command": "x", "cwd": "/a" });
+        assert!(off_blocker("codex", "a", Some(&cwd)).is_some());
+        let header =
+            json!({ "type": "http", "url": "https://a.example", "headers": { "X-Key": "" } });
+        assert!(off_blocker("codex", "a", Some(&header)).is_some());
+        let lost =
+            json!({ "type": "stdio", "command": "x", "secrets": { "args": true }, "kept": false });
+        assert!(off_blocker("claude", "a", Some(&lost)).is_some());
     }
 
     #[test]

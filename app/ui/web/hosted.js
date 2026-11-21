@@ -22,7 +22,7 @@ const INSTALLERS = [
 
 const STEPS = [
   ["Install the app", "Pick one. curl adds the whystack-ui and whystack commands. It works on macOS and Linux, on Arm and Intel chips. To use a stack of your own, add -s -- --stack <git URL> after bash."],
-  ["Open the local app", "Run whystack ui. It opens a page on this computer, at localhost:4747."],
+  ["Open the local app", "Run whystack ui. It opens a page on this computer, at 127.0.0.1:4747."],
   ["Pick a stack", "The app asks \"Use the default stack?\": yes copies it into ~/.whystack, no starts empty, or you use your own stack."],
   ["Pick a mode per project", "Run whystack link once to give this computer the core skills. Then pick a mode in each project: whystack mode engineering ~/my-project."],
 ];

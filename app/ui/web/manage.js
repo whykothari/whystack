@@ -299,13 +299,18 @@ function changeRole(project, role, rerender, yes = false) {
   run.onclick = async () => {
     openInspector("Change mode", el("p", { className: "muted" }, `Running whystack mode ${role}.`));
     try {
-      const result = await postJson("api/use", { dir: project.dir, role, yes });
-      // whystack stops when git tracks .whystack/config.toml and the file changes other keys. The person reads the file, then applies it.
-      const asks = !result.ok && !yes && /--yes/.test(result.output || "");
-      const again = el("button", { type: "button" }, "I read the file. Apply it");
-      again.onclick = () => changeRole(project, role, rerender, true);
+      const result = await postJson("api/use", { dir: project.dir, role, yes: Boolean(yes) });
+      // whystack stops when git tracks a file that can come from someone else: .whystack/config.toml with keys
+      // other than mode, or .codex/config.toml, which Codex reads once whystack trusts the repo. The person reads it, then applies it.
+      const output = result.output || "";
+      const asks = !result.ok && !yes && /--yes/.test(output);
+      const files = [/\.whystack\/config\.toml/.test(output) && /changes the mode with/.test(output) ? ".whystack/config.toml" : null,
+        /\.codex\/config\.toml/.test(output) && /trusts? the repo/.test(output) ? ".codex/config.toml" : null].filter(Boolean);
+      const again = el("button", { type: "button" }, `I read ${files.join(" and ") || "the files"}. Apply it`);
+      again.onclick = () => changeRole(project, role, rerender, files);
       openInspector("Change mode",
-        el("p", { className: result.ok ? "" : "warn" }, result.ok ? "Done. Start a new agent session in the project." : asks ? "The repo file changes more than the mode. Read .whystack/config.toml in the project first." : "whystack mode failed."),
+        el("p", { className: result.ok ? "" : "warn" }, result.ok ? "Done. Start a new agent session in the project."
+          : asks ? `git tracks ${files.join(" and ") || "a file that whystack names below"}, so it can come from someone else. Read it in the project first.` : "whystack mode failed."),
         pre(result.output || "(no output)"),
         asks ? again : null);
     } catch (error) {
@@ -322,7 +327,11 @@ function changeRole(project, role, rerender, yes = false) {
     el("p", { className: "warn" }, role === "none"
       ? "This removes what whystack mode wrote: the Claude keys, the MCP servers, and the Codex config of the project."
       : "This writes the pick in .whystack/config.toml, writes .claude/settings.local.json and .codex/config.toml in the project, and adds MCP servers to Claude."),
-    yes ? el("p", { className: "warn" }, "With --yes, whystack applies every key in .whystack/config.toml of the repo.") : null,
+    yes ? el("p", { className: "warn" }, [
+      "With --yes, whystack applies the file that git tracks.",
+      Array.isArray(yes) && yes.includes(".whystack/config.toml") ? "It applies every key in .whystack/config.toml." : "",
+      Array.isArray(yes) && yes.includes(".codex/config.toml") ? "It trusts the repo in Codex, so Codex reads every key in .codex/config.toml." : "",
+    ].filter(Boolean).join(" ")) : null,
     run,
   );
 }

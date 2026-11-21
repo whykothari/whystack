@@ -1,6 +1,6 @@
 // Workspaces: folders that hold projects. A project page has an explorer, as in VS Code, with only the agent setup files.
 
-import { el, icon, badge, getJson, postJson, toast } from "./dom.js";
+import { el, icon, badge, getJson, postJson, toast, pre } from "./dom.js";
 import { projectTools } from "./toolswitch.js";
 import { message, say, saveKey, draftArea, dropDraft, saveWhenChanged, savedAs, toDisk } from "./edit.js";
 
@@ -420,11 +420,56 @@ export function explorer(dir) {
   return el("div", { className: "explorer" }, tree, viewer, reading);
 }
 
+// The mode of a workspace project. A project with a mode links to its project page, where the mode changes.
+// A git repo with no mode yet gets a picker, which runs whystack mode through the same api/use as that page.
+function modeSection(dir) {
+  const holder = el("div", {}, el("p", { className: "muted" }, "Reading the mode."));
+  const status = el("p", { role: "status" });
+  const show = (...nodes) => holder.replaceChildren(...nodes, status);
+  const run = async (role, yes) => {
+    status.textContent = `Running whystack mode ${role}.`;
+    try {
+      const result = await postJson("api/use", { dir, role, yes });
+      // whystack stops when git tracks .whystack/config.toml and the file changes other keys. The person reads it first.
+      const asks = !result.ok && !yes && /--yes/.test(result.output || "");
+      const again = el("button", { type: "button" }, "I read the file. Apply it");
+      again.onclick = () => run(role, true);
+      status.textContent = result.ok ? `Done: the project uses ${role}. Start a new agent session in it.` : asks
+        ? "The repo file changes more than the mode. Read .whystack/config.toml in the project first."
+        : "whystack mode failed.";
+      show(pre(result.output || "(no output)"), asks ? again : el("a", { href: "#/projects" }, "Back to Projects"));
+    } catch (error) {
+      status.textContent = error.message;
+    }
+  };
+  Promise.all([getJson("api/projects"), getJson("api/workspaces")])
+    .then(([data, spaces]) => {
+      const index = data.projects.findIndex((p) => p.dir === dir);
+      if (index >= 0) {
+        const project = data.projects[index];
+        return show(el("p", {}, `This project uses the mode ${project.role}. `, el("a", { href: `#/projects/${index}` }, "Change it on its project page")));
+      }
+      const git = spaces.workspaces.some((w) => w.projects.some((p) => p.dir === dir && p.git));
+      if (!git) return show(el("p", { className: "muted" }, "This folder is not a git repo, so whystack mode cannot set it up."));
+      const modes = data.roles.filter((r) => r !== "none");
+      const select = el("select", { ariaLabel: "Mode" }, ...modes.map((m) => el("option", { value: m }, m)));
+      const apply = el("button", { type: "button", className: "primary" }, "Set mode");
+      apply.onclick = () => run(select.value, false);
+      show(
+        el("p", { className: "muted" }, "This repo has no mode yet. Pick one: whystack mode writes the pick in .whystack/config.toml, writes .claude/settings.local.json and .codex/config.toml in the project, and adds MCP servers to Claude."),
+        el("div", { className: "button-row" }, select, apply),
+      );
+    })
+    .catch((error) => show(el("p", { className: "warn" }, `Cannot read the mode: ${error.message}`)));
+  return [el("h2", {}, "Mode"), holder];
+}
+
 export function projectAtPage(dir) {
   const name = dir.split("/").filter(Boolean).at(-1) ?? dir;
   return [
     el("h1", {}, name),
     el("p", { className: "muted" }, dir),
+    ...modeSection(dir),
     ...projectTools(dir),
     el("h2", {}, "Agent setup"),
     el("p", { className: "muted small-text" }, "Only the files that set up agents: AGENTS.md, CLAUDE.md, .mcp.json, and the .claude, .codex, .agents, .cursor, and .gemini folders. Edit, make, or delete them here. The page never shows a file that looks like a secret. In the list, the arrow keys move between files and open or close folders."),

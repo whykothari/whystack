@@ -204,7 +204,23 @@ pub fn new_skill_json(body: &str) -> Result<String, String> {
     Ok(json!({ "ok": true, "path": format!("{owner}/skills/{name}/SKILL.md") }).to_string())
 }
 
-/// Deletes one skill folder. git keeps the last committed copy.
+/// Whether git has a committed copy of a skill folder, so the page can say what a delete loses.
+/// A stack with no git, such as the default whystack home, has none.
+pub fn skill_copy_json(owner: &str, name: &str) -> Result<String, String> {
+    check_name(name)?;
+    let folder = owner_dir(owner)?.join("skills").join(name);
+    let rel = folder
+        .strip_prefix(root()?)
+        .map_err(|_| "the skill is not in the stack".to_string())?
+        .to_string_lossy()
+        .into_owned();
+    let committed = crate::repo::is_git()
+        && crate::repo::git(&["ls-tree", "--name-only", "HEAD", "--", &rel])
+            .is_ok_and(|out| !crate::repo::lines(&out).is_empty());
+    Ok(json!({ "committed": committed }).to_string())
+}
+
+/// Deletes one skill folder, with all its files. git keeps the last committed copy, if there is one.
 pub fn delete_skill_json(body: &str) -> Result<String, String> {
     let value = parse(body)?;
     let owner = text_of(&value, "owner")?;
@@ -724,7 +740,6 @@ fn mode_config(name: &str) -> String {
          inherit = []\n\
          \n\
          # mcp = []     # the core MCP servers of this mode, by name. No list: every one. The role and its tools bring their own.\n\
-         # tools = []   # the tools of this mode, by name. No list: every tool that the role uses.\n\
          # plugins = [] # outside plugins that this mode turns on, such as \"name@marketplace\".\n\
          \n\
          # [network]\n\
@@ -738,7 +753,6 @@ fn profile_config(role: &str, name: &str) -> String {
          # It overrides config/{role}.toml, and lists replace.\n\
          \n\
          # mcp = []     # a part of the MCP servers that the {role} mode has, by name\n\
-         # tools = []   # a part of the tools that the {role} role uses, by name\n\
          # plugins = [] # a part of the plugins in config/{role}.toml\n"
     )
 }
