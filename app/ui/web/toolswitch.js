@@ -123,9 +123,10 @@ export function projectTools(dir) {
       el("option", { value: "on", selected: value === "on", disabled: !info.added && value !== "on" }, info.added ? "On" : "On (add it first)"),
       el("option", { value: "off", selected: value === "off" }, "Off"));
     select.dataset.focusKey = `${row.name}:${agent}`;
-    if (agent === "codex" && data.agents.codex.tracked) {
-      select.disabled = true;
-      select.title = "The repo tracks .codex/config.toml.";
+    // Codex ignores the settings of a project that you do not trust. Follow stays open, so you can clear a setting.
+    if (agent === "codex" && !data.agents.codex.trusted) {
+      for (const option of select.options) if (option.value !== "follow" && option.value !== value) option.disabled = true;
+      select.title = "Trust this project in Codex first.";
     }
     select.onchange = async () => {
       const next = select.value;
@@ -148,9 +149,25 @@ export function projectTools(dir) {
   const draw = (data) => {
     const agents = AGENTS.filter((a) => data.agents[a]?.found);
     const notes = [];
+    let trust = null;
     if (agents.includes("codex")) {
-      if (data.agents.codex.tracked) notes.push("The repo tracks .codex/config.toml, so the page does not change Codex here.");
-      else if (!data.agents.codex.trusted) notes.push("Codex reads the settings of a project only when you trust the project. A Codex setting here trusts it.");
+      if (data.agents.codex.tracked) notes.push("The repo tracks .codex/config.toml. A Codex change here shows in git, and you decide whether to commit it.");
+      if (!data.agents.codex.trusted) {
+        notes.push("Codex reads the settings of a project only when you trust the project. Trust lets the project's Codex settings, hooks, and MCP servers run.");
+        trust = el("button", { type: "button" }, "Trust this project in Codex");
+        trust.onclick = async () => {
+          trust.disabled = true;
+          status.textContent = "Trusting the project in Codex.";
+          try {
+            await change({ dir, agent: "codex", what: "trust" });
+            status.textContent = "Codex trusts this project.";
+          } catch (error) {
+            status.textContent = "";
+            failed("Codex trust", error);
+          }
+          await load(true);
+        };
+      }
     }
     holder.replaceChildren(
       data.tools.length && agents.length
@@ -166,7 +183,8 @@ export function projectTools(dir) {
               return node;
             }))))
         : el("p", { className: "muted" }, agents.length ? "The stack has no tool plugins." : "Neither Claude nor Codex is on this computer."),
-      ...notes.map((n) => el("p", { className: "meta" }, n)));
+      ...notes.map((n) => el("p", { className: "meta" }, n)),
+      ...(trust ? [trust] : []));
   };
 
   const load = async (fresh = false) => {

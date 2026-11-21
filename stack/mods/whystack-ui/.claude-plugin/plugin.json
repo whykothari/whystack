@@ -1,0 +1,14 @@
+{
+  "name": "whystack-ui",
+  "version": "0.1.0",
+  "description": "Adds /whystack to Claude Code. It opens whystack-ui in your browser, and starts it first when it is not running.",
+  "author": {
+    "name": "Yash Kothari"
+  },
+  "keywords": [
+    "mods",
+    "whystack"
+  ],
+  "repository": "https://github.com/whykothari/whystack",
+  "license": "MIT"
+}

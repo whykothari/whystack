@@ -416,17 +416,44 @@ fn clear_claude_project(dir: &Path, id: &str) -> Result<(), String> {
     crate::providers::save(&path, &text)
 }
 
-/// POST /api/plugins/set {dir, agent, tool, what, on}. what: "mac", "every", or "project".
+/// Trusts a project in Codex, because Codex reads the config of a project only when you trust it.
+/// The page does this only when you click its Trust button.
+fn trust_codex_project(home: &Path, dir: &Path) -> Result<(), String> {
+    if codex_trusted(home, dir) {
+        return Ok(());
+    }
+    let path = dir.to_string_lossy();
+    edit_toml(
+        &codex_config(home),
+        "projects",
+        &path,
+        "trust_level",
+        Some(json!("trusted")),
+    )
+}
+
+/// POST /api/plugins/set {dir, agent, tool, what, on}. what: "mac", "every", "project", or "trust".
 /// on: true or false, and null for a project that follows this computer again.
+/// "trust" needs only dir and agent "codex": it trusts the project in Codex.
 pub fn set_json(body: &str) -> Result<String, String> {
     let value: Value = serde_json::from_str(body).map_err(|e| format!("not valid JSON: {e}"))?;
     let agent = value["agent"].as_str().ok_or("agent is missing")?;
-    let tool = value["tool"].as_str().ok_or("tool is missing")?;
     let what = value["what"].as_str().ok_or("what is missing")?;
-    let on = value["on"].as_bool();
     if !AGENTS.contains(&agent) {
         return Err(format!("the page cannot change plugins in {agent}"));
     }
+    if what == "trust" {
+        if agent != "codex" {
+            return Err("only Codex has project trust on this page".into());
+        }
+        let dir =
+            resolve(value["dir"].as_str().unwrap_or_default())?.ok_or("pick a project to trust")?;
+        let home = home().ok_or("cannot find your home folder")?;
+        trust_codex_project(&home, &dir)?;
+        return Ok(json!({ "ok": true }).to_string());
+    }
+    let tool = value["tool"].as_str().ok_or("tool is missing")?;
+    let on = value["on"].as_bool();
     let m = market()?;
     if !m.tools.iter().any(|t| t == tool) {
         return Err(format!("{tool} is not a tool plugin in the marketplace"));
@@ -491,9 +518,15 @@ pub fn set_json(body: &str) -> Result<String, String> {
                     None => clear_claude_project(&dir, &id)?,
                 }
             } else {
-                if codex_tracked(&dir) {
-                    return Err("the project repo tracks .codex/config.toml, so the page does not change it".into());
+                // Codex ignores the config of a project that you do not trust, so a setting would do nothing.
+                // The page asks you to trust the project first, and never trusts it for you.
+                if on.is_some() && !codex_trusted(&home, &dir) {
+                    return Err(
+                        "trust this project in Codex first, with the Trust button on this page"
+                            .into(),
+                    );
                 }
+                // A tracked .codex/config.toml is your own repo file: the change shows in git, and you decide to commit it.
                 edit_toml(
                     &dir.join(".codex/config.toml"),
                     "plugins",
@@ -501,17 +534,6 @@ pub fn set_json(body: &str) -> Result<String, String> {
                     "enabled",
                     on.map(|b| json!(b)),
                 )?;
-                // Codex reads the config of a project only when you trust the project.
-                if on.is_some() && !codex_trusted(&home, &dir) {
-                    let path = dir.to_string_lossy();
-                    edit_toml(
-                        &config,
-                        "projects",
-                        &path,
-                        "trust_level",
-                        Some(json!("trusted")),
-                    )?;
-                }
             }
         }
         _ => return Err(format!("unknown setting {what}")),
