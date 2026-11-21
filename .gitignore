@@ -41,3 +41,5 @@ scratch/
 
 # Claude Code writes editor types here when it loads a mod.
 stack/mods/*/.claude-plugin/types/
+# Claude Code keeps a note of its own writes here.
+**/.claude/.cc-writes

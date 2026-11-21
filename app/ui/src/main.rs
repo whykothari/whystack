@@ -183,6 +183,7 @@ fn serve(listener: TcpListener) {
 
 fn handle(stream: TcpStream) -> std::io::Result<()> {
     stream.set_read_timeout(Some(Duration::from_secs(5)))?;
+    // The 16 KiB cap is for the request line and headers. The body gets its own cap below.
     let mut reader = BufReader::new((&stream).take(16 * 1024));
     let mut request_line = String::new();
     if reader.read_line(&mut request_line)? == 0 {
@@ -239,6 +240,8 @@ fn handle(stream: TcpStream) -> std::io::Result<()> {
             )
         } else {
             let mut body = vec![0; length];
+            // Some body bytes can already be in the buffer. A limit of length bytes covers the rest.
+            reader.get_mut().set_limit(length as u64);
             reader.read_exact(&mut body)?;
             post(path, &String::from_utf8_lossy(&body))
         }
@@ -364,9 +367,9 @@ fn post(path: &str, body: &str) -> (&'static str, &'static str, String) {
     })
 }
 
-/// A stack edit can send a whole file. Every other request stays small.
+/// A stack edit or a project file save can send a whole file. Every other request stays small.
 fn body_limit(path: &str) -> usize {
-    if path.starts_with("/api/stack/") {
+    if path.starts_with("/api/stack/") || path == "/api/project/write" {
         edit::MAX_FILE
     } else {
         MAX_BODY

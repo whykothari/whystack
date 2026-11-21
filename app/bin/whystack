@@ -487,6 +487,11 @@ cmd_check() {
 			[ -d "$ROOT/roles/$role/skills/$cfg_name" ] || fail "no skill $cfg_name in role $role"
 		done
 	done
+	# The TOML checks need tomllib, from Python 3.11. macOS ships an older python3.
+	if ! python3 -c 'import tomllib' 2>/dev/null; then
+		say "whystack check needs Python 3.11 or later to read TOML. python3 here is $(python3 --version 2>&1 || echo missing)."
+		return 1
+	fi
 	# A mode or profile picks MCP servers, tools, and plugins by name. Each name must be one that its role offers.
 	local offer_tools offer_servers offer_plugins picked
 	for role in $(ls "$ROOT/roles" | grep -vx core); do
