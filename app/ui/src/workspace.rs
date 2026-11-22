@@ -80,28 +80,49 @@ fn expand(path: &str) -> Result<PathBuf, String> {
     Ok(full)
 }
 
-/// The saved workspaces. Only a missing list starts empty. Any other read error stops the request, so a change
+/// The saved list as text. Only a missing list starts empty. Any other read error stops the request, so a change
 /// never saves a short list over one that the page could not read.
-fn saved() -> Result<Vec<PathBuf>, String> {
-    let text = match fs::read_to_string(list_file()?) {
-        Ok(text) => text,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
-        Err(e) => return Err(format!("cannot read the list of workspaces: {e}")),
-    };
-    Ok(text
-        .lines()
-        .filter(|l| !l.trim().is_empty())
-        .filter_map(|l| expand(l).ok())
-        .collect())
+fn list_text() -> Result<String, String> {
+    match fs::read_to_string(list_file()?) {
+        Ok(text) => Ok(text),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
+        Err(e) => Err(format!("cannot read the list of workspaces: {e}")),
+    }
 }
 
-fn store(list: &[PathBuf]) -> Result<(), String> {
+/// The workspaces in the list, and the lines that are no full path, such as a path that you typed by hand.
+/// A change writes those lines back as they are, so it never drops a line that the page cannot read.
+fn parse(text: &str) -> (Vec<PathBuf>, Vec<String>) {
+    let (mut list, mut kept) = (Vec::new(), Vec::new());
+    for line in text.lines().filter(|l| !l.trim().is_empty()) {
+        match expand(line) {
+            Ok(path) => list.push(path),
+            Err(_) => kept.push(line.to_string()),
+        }
+    }
+    (list, kept)
+}
+
+/// The saved workspaces that the page can read.
+fn saved() -> Result<Vec<PathBuf>, String> {
+    Ok(parse(&list_text()?).0)
+}
+
+/// The text of the list: the workspaces, then the kept lines.
+fn joined(list: &[PathBuf], kept: &[String]) -> String {
+    list.iter()
+        .map(|p| short(p))
+        .chain(kept.iter().cloned())
+        .map(|l| format!("{l}\n"))
+        .collect()
+}
+
+fn store(list: &[PathBuf], kept: &[String]) -> Result<(), String> {
     let file = list_file()?;
     if let Some(dir) = file.parent() {
         fs::create_dir_all(dir).map_err(|e| format!("cannot make {}: {e}", dir.display()))?;
     }
-    let text: String = list.iter().map(|p| format!("{}\n", short(p))).collect();
-    crate::atomic::write(&file, text, None)
+    crate::atomic::write(&file, joined(list, kept), None)
         .map_err(|e| format!("cannot write {}: {e}", file.display()))
 }
 
@@ -190,10 +211,10 @@ pub fn add_json(body: &str) -> Result<String, String> {
     if home().is_some_and(|h| fs::canonicalize(h).is_ok_and(|h| h == path)) {
         return Err("pick a folder that holds projects, not your home folder".to_string());
     }
-    let mut list = saved()?;
+    let (mut list, kept) = parse(&list_text()?);
     if !list.contains(&path) {
         list.push(path);
-        store(&list)?;
+        store(&list, &kept)?;
     }
     workspaces_json()
 }
@@ -201,9 +222,9 @@ pub fn add_json(body: &str) -> Result<String, String> {
 pub fn remove_json(body: &str) -> Result<String, String> {
     let path = path_of(body)?;
     let _lock = list_lock();
-    let mut list = saved()?;
+    let (mut list, kept) = parse(&list_text()?);
     drop_folder(&mut list, &path);
-    store(&list)?;
+    store(&list, &kept)?;
     workspaces_json()
 }
 
@@ -603,6 +624,16 @@ pub fn file_json(dir: &str, path: &str) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn keeps_a_line_that_is_no_full_path() {
+        let (mut list, kept) = parse("relative/folder\n\n/work/a\n");
+        assert_eq!(list, vec![PathBuf::from("/work/a")]);
+        assert_eq!(kept, vec!["relative/folder".to_string()]);
+        list.push(PathBuf::from("/work/b"));
+        assert_eq!(parse(&joined(&list, &kept)), (list.clone(), kept.clone()));
+        assert!(joined(&list, &kept).contains("relative/folder\n"));
+    }
 
     #[test]
     fn removes_only_the_one_missing_folder() {
