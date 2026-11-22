@@ -1,0 +1,27 @@
+name: Bug report
+description: Something in whystack or whystack-ui does not work as it should.
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what you saw.
+    validations:
+      required: true
+  - type: input
+    id: where
+    attributes:
+      label: Command or page
+      placeholder: whystack link, or the This computer page
+  - type: textarea
+    id: output
+    attributes:
+      label: Output
+      description: The error text, or the output of whystack check. Remove names and private paths first.
+      render: text
+  - type: input
+    id: system
+    attributes:
+      label: System and chip
+      placeholder: macOS 26.1 on Apple Silicon, or Ubuntu 24.04 on Intel

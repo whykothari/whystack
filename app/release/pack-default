@@ -1,0 +1,42 @@
+#!/bin/bash
+# pack-default <repo> <out>: copy the default stack of this repo into <out>, in the shape of a whystack home.
+# stack/ becomes the top: roles/, tools/, agents/, and mods/. Only files that git tracks go in.
+# The marketplaces drop the stack/ prefix from each path, and take the name whystack-home.
+# Each <plugin>@whystack name in the files becomes <plugin>@whystack-home, so it names the user's own marketplace.
+# The release packs <out> with the whystack command. Onboarding copies it into ~/.whystack.
+# It needs git, jq, and perl. Written for the bash 3.2 that macOS ships.
+set -euo pipefail
+
+repo="${1:?usage: pack-default <repo> <out>}"
+out="${2:?usage: pack-default <repo> <out>}"
+repo="$(cd "$repo" && pwd -P)"
+[ -d "$repo/stack/roles" ] || { echo "pack-default: $repo has no stack/roles" >&2; exit 1; }
+[ ! -e "$out" ] || [ -z "$(ls -A "$out" 2>/dev/null)" ] || { echo "pack-default: $out is not empty" >&2; exit 1; }
+mkdir -p "$out"
+out="$(cd "$out" && pwd -P)"
+
+# Copy each tracked file under stack/, with its folders, and keep the file mode, such as a script's x bit.
+git -C "$repo" ls-files -z stack | while IFS= read -r -d '' file; do
+	mkdir -p "$out/$(dirname "${file#stack/}")"
+	cp -p "$repo/$file" "$out/${file#stack/}"
+done
+
+name=whystack-home
+mkdir -p "$out/.claude-plugin" "$out/.agents/plugins"
+# A source can also be an object, such as a GitHub repo. Only a path string loses its prefix.
+jq --arg name "$name" '.name = $name | del(.renames) | .owner = {name: "whystack"}
+	| .description = "Your whystack home: roles, tools, and mods"
+	| .plugins |= map(.source |= (if type == "string" then sub("^\\./stack/"; "./") else . end))' \
+	"$repo/.claude-plugin/marketplace.json" >"$out/.claude-plugin/marketplace.json"
+jq --arg name "$name" '.name = $name | .interface.displayName = $name
+	| .plugins |= map(if (.source.path | type) == "string" then .source.path |= sub("^\\./stack/"; "./") else . end)' \
+	"$repo/.agents/plugins/marketplace.json" >"$out/.agents/plugins/marketplace.json"
+
+skeleton="$repo/app/skeleton"
+sed "s/__NAME__/$name/g" "$skeleton/README.md" >"$out/README.md"
+cp "$skeleton/.gitignore" "$out/.gitignore"
+
+# The user's marketplace is the home, not the whystack repo on GitHub.
+find "$out/agents/stack.toml" "$out/mods" -name node_modules -prune -o \( -name stack.toml -o -name '*.md' \) -type f -print | while IFS= read -r file; do
+	perl -pi -e 's/\@whystack(?![-\w])/\@whystack-home/g; s{marketplace add whykothari/whystack}{marketplace add ~/.whystack}g; s/your whystack clone/your whystack home/g' "$file"
+done

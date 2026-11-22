@@ -1,0 +1,12 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "google-docs",
+  "version": "0.1.0",
+  "description": "The Google Docs tool: read and edit documents.",
+  "author": {
+    "name": "whykothari",
+    "url": "https://github.com/whykothari"
+  },
+  "repository": "https://github.com/whykothari/whystack",
+  "license": "MIT"
+}

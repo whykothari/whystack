@@ -1,0 +1,12 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "context7",
+  "version": "0.1.0",
+  "description": "The Context7 tool: current docs for code libraries.",
+  "author": {
+    "name": "whykothari",
+    "url": "https://github.com/whykothari"
+  },
+  "repository": "https://github.com/whykothari/whystack",
+  "license": "MIT"
+}

@@ -1,0 +1,22 @@
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: /app/ui
+    schedule:
+      interval: weekly
+    # A new version waits two weeks, so that others find a bad release first. Security updates do not wait.
+    cooldown:
+      default-days: 14
+    # One pull request a week for all crates, because each pull request uses CI minutes.
+    groups:
+      crates:
+        patterns: ["*"]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 14
+    groups:
+      actions:
+        patterns: ["*"]

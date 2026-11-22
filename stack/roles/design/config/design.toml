@@ -1,0 +1,5 @@
+# The design role. A sub-role file overrides each key it sets. Lists replace, except inherit, which adds up.
+
+# The plugins that this mode turns on with the role: tools, and other roles or sub-roles.
+# whystack writes them as the dependencies of the role in .claude-plugin/marketplace.json.
+inherit = ["pen-design", "blender", "canva", "excalidraw", "figma", "gmail", "google-calendar", "google-docs", "google-drive", "google-slides", "granola", "higgsfield", "lucid", "sketchup", "slack", "tldraw"]

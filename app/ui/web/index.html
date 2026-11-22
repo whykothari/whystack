@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'">
+<title>whystack</title>
+<link rel="stylesheet" href="app.css">
+<script src="auth.js"></script>
+</head>
+<body>
+<button type="button" class="skip" id="skip">Skip to the page</button>
+<div class="app">
+  <nav class="sidebar" aria-label="Areas">
+    <div class="side-head">
+      <button type="button" class="brand" id="brand" title="About whystack">whystack</button>
+    </div>
+    <button type="button" class="goto" id="palette-open" aria-label="Go to" aria-keyshortcuts="Meta+K Control+K"><span data-icon="search"></span><span class="goto-label">Go to</span><kbd>⌘K</kbd></button>
+    <button type="button" class="nav-toggle" id="nav-toggle" aria-expanded="false" aria-controls="nav">Pages</button>
+    <div class="nav" id="nav"></div>
+    <div class="side-foot" id="side-foot" hidden>
+      <div class="update-pill" id="update-pill" hidden></div>
+      <div class="side-foot-row">
+        <button type="button" class="icon-button" id="usage-open" aria-label="Usage" aria-haspopup="dialog" title="Usage"></button>
+        <button type="button" class="icon-button update-button" id="update-check" aria-label="Check for updates" title="Check for updates"></button>
+      </div>
+    </div>
+  </nav>
+  <div class="resizer" data-resize="sidebar" role="separator" aria-orientation="vertical" aria-label="Resize the sidebar" tabindex="0"></div>
+  <div class="workspace">
+    <main id="main" tabindex="-1">
+      <nav class="crumbs" id="crumbs" aria-label="Where you are"></nav>
+      <div id="view"></div>
+    </main>
+    <footer class="statusbar">
+      <button type="button" class="status-item end" id="check" title="Run whystack check" hidden><span data-icon="check"></span>Check</button>
+    </footer>
+  </div>
+  <div class="resizer" data-resize="inspector" role="separator" aria-orientation="vertical" aria-label="Resize the inspector" tabindex="0"></div>
+  <aside class="inspector" id="inspector" aria-labelledby="inspector-title" hidden>
+    <div class="inspector-head">
+      <h2 id="inspector-title" tabindex="-1"></h2>
+      <button type="button" class="icon-button" id="inspector-close" aria-label="Close the inspector" title="Close (Esc)"><span data-icon="close"></span></button>
+    </div>
+    <div id="inspector-body"></div>
+  </aside>
+</div>
+<p class="toast" id="toast" role="status"></p>
+<p class="visually-hidden" id="announce" role="status"></p>
+<dialog class="palette" id="palette" aria-label="Go to">
+  <p class="toast" role="status"></p>
+  <input id="palette-input" type="text" role="combobox" aria-label="Go to a page, role, skill, or tool, or type move to reorder the sidebar" aria-expanded="true" aria-controls="palette-list" aria-autocomplete="list" placeholder="Go to a page, role, skill, or tool, or type move" autocomplete="off" spellcheck="false">
+  <ul id="palette-list" role="listbox" aria-label="Matches"></ul>
+  <p id="palette-status" class="visually-hidden" role="status"></p>
+  <p class="palette-help muted"><kbd>↑</kbd> <kbd>↓</kbd> to move, <kbd>Enter</kbd> to open or run, <kbd>Esc</kbd> to close</p>
+</dialog>
+<script type="module" src="app.js"></script>
+</body>
+</html>

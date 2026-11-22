@@ -1,0 +1,15 @@
+{
+  "name": "__NAME__",
+  "owner": {
+    "name": "__NAME__"
+  },
+  "plugins": [
+    {
+      "name": "core",
+      "source": "./roles/core",
+      "description": "The skills that every mode gets.",
+      "strict": false,
+      "mcpServers": "./mcp.json"
+    }
+  ]
+}

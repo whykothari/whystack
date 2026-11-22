@@ -1,0 +1,181 @@
+# One config for every agent harness. whystack link unpacks it into
+# ~/.claude/settings.json and ~/.codex/config.toml. It sets only these keys.
+# Each Mac keeps its own other keys, such as model, permissions, projects, and env.
+# The generic sections come first. [claude] and [codex] hold the keys that only one harness has.
+
+[ui]
+theme = "auto" # auto, light, or dark
+reduced_motion = true
+turn_duration = true
+
+[worktree]
+base = "head" # head: start from local HEAD. fresh: start from the remote default branch.
+keep = 2
+
+[memory]
+auto = false
+
+[usage]
+auto_continue = true
+
+[remote_control]
+at_startup = true
+awake_on_power = true
+
+[privacy]
+# false: send no optional data to Anthropic or OpenAI, such as telemetry, error reports, feedback, and surveys.
+share = false
+
+[network]
+# Agent shell commands run in a sandbox and reach only these domains.
+# A role adds domains in roles/<role>/config, and a project in its .whystack/config.toml.
+allow = []
+local = true # localhost and local ports
+# gh reads ~/.config/gh at start, so a block there stops every gh command.
+deny_read = ["~/.ssh", "~/.aws", "~/.gnupg", "~/Library/Keychains"]
+require_sandbox = false # false: run without the sandbox when it cannot start
+unsandboxed_retry = true # true: ask before a command runs outside the sandbox
+web_search = "cached" # Codex only: disabled, cached, indexed, or live
+
+[skills]
+# Skills that every harness turns off. [claude.skills] and [codex.skills] add their own.
+off = [
+  "dispatching-parallel-agents",
+  "executing-plans",
+  "find-skills",
+  "finishing-a-development-branch",
+  "improve-codebase-architecture",
+  "receiving-code-review",
+  "requesting-code-review",
+  "subagent-driven-development",
+  "systematic-debugging",
+  "test-driven-development",
+  "using-git-worktrees",
+  "using-superpowers",
+  "verification-before-completion",
+  "writing-plans",
+  "writing-skills",
+]
+
+[claude]
+outputStyle = "ASD-STE-100"
+skipWorkflowUsageWarning = true
+
+[claude.skills]
+off = []
+
+[claude.statusLine]
+type = "command"
+command = "bash ~/.claude/statusline.sh"
+
+[claude.autoMode]
+# Agents never edit shell config files on their own. The device keeps its other rules.
+soft_deny = [
+  "$defaults",
+  "Edit(~/.zshrc)",
+  "Edit(~/.zprofile)",
+  "Edit(~/.zshenv)",
+  "Edit(~/.bashrc)",
+  "Edit(~/.bash_profile)",
+  "Write(~/.zshrc)",
+  "Write(~/.zprofile)",
+  "Write(~/.zshenv)",
+  "Write(~/.bashrc)",
+  "Write(~/.bash_profile)",
+  "Bash(*.zshrc*)",
+  "Bash(*.zprofile*)",
+  "Bash(*.zshenv*)",
+  "Bash(*.bashrc*)",
+  "Bash(*.bash_profile*)",
+]
+
+[[claude.hooks.PreToolUse]]
+matcher = "WebSearch|WebFetch|Bash|mcp__.*"
+
+[[claude.hooks.PreToolUse.hooks]]
+type = "command"
+command = "python3 ~/.claude/hooks/privacy-guard.py"
+timeout = 10
+onFailure = "block"
+
+[claude.enabledPlugins]
+"blast-radius@whystack" = false
+"brain-dump@whystack" = false
+"cache-tax@whystack" = false
+"canva@claude-plugins-official" = true
+"cc-plugin-telemetry@builtin" = false
+"cc-plugin-you-should-know@builtin" = true
+"codex@openai-codex" = true
+"decision-tree@whystack" = false
+"diagram-pane@whystack" = false
+"filetree@whystack" = false
+"helper-desk@whystack" = false
+"humanizer@humanizer" = true
+"pstack@cursor-plugins" = true
+"replay-theater@whystack" = false
+
+[claude.extraKnownMarketplaces.cursor-plugins.source]
+source = "github"
+repo = "cursor/plugins"
+
+[claude.extraKnownMarketplaces.humanizer.source]
+source = "github"
+repo = "blader/humanizer"
+
+[claude.extraKnownMarketplaces.openai-codex.source]
+source = "github"
+repo = "openai/codex-plugin-cc"
+
+[claude.extraKnownMarketplaces.shopify-ai-toolkit.source]
+source = "github"
+repo = "Shopify/shopify-ai-toolkit"
+
+[codex]
+personality = "friendly"
+
+[codex.skills]
+off = ["gmail:gmail"]
+
+[codex.desktop]
+conversationDetailMode = "STEPS_COMMANDS"
+external-agent-import-sync-enabled = true
+followUpQueueMode = "steer"
+notifications-turn-mode = "always"
+preventSleepWhileRunning = true
+show-context-window-usage = true
+
+[codex.desktop.open-in-target-preferences]
+global = "ghostty"
+
+[codex.features]
+local_thread_store_compression = true
+
+[codex.plugins]
+"browser@openai-bundled".enabled = true
+"code-review@openai-bundled".enabled = true
+"codex-app-tools@openai-bundled".enabled = true
+"computer-use@openai-bundled".enabled = false
+"cowork-plugin-management@claude-cowork".enabled = false
+"design@claude-cowork".enabled = true
+"documents@openai-primary-runtime".enabled = true
+"engineering@claude-cowork".enabled = true
+"finance@claude-cowork".enabled = false
+"frontend-design@claude-plugins-official".enabled = true
+"gmail@openai-curated".enabled = true
+"google-calendar@openai-curated".enabled = false
+"legal@claude-cowork".enabled = true
+"marketing@claude-cowork".enabled = true
+"operations@claude-cowork".enabled = false
+"pdf-viewer@claude-cowork".enabled = true
+"pdf@openai-primary-runtime".enabled = true
+"presentations@openai-primary-runtime".enabled = true
+"product-management@claude-cowork".enabled = false
+"productivity@claude-cowork".enabled = true
+"sales@claude-cowork".enabled = false
+"shopify-plugin@shopify-ai-toolkit".enabled = true
+"slack@openai-curated".enabled = false
+"small-business@claude-cowork".enabled = false
+"spreadsheets@openai-primary-runtime".enabled = true
+"template-creator@openai-primary-runtime".enabled = true
+"unified-computer-use@openai-bundled".enabled = true
+"visualize@openai-bundled".enabled = true
