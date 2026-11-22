@@ -1,6 +1,6 @@
 // Update everything, as in T3 Code: the update button opens a dialog at once, checks under it, and asks first.
 // After Update, the button shows the run, such as "Updating 1 of 3", and a click on it lists each item.
-// The items update one at a time, as Homebrew lets only one install run at once.
+// The items update at the same time, except Homebrew items, which run one at a time.
 
 import { el, icon, getJson, postJson, toast, returnTo } from "./dom.js";
 
@@ -10,6 +10,7 @@ const listeners = new Set();
 export const currentRun = () => run;
 export function onRun(listener) {
   listeners.add(listener);
+  return () => listeners.delete(listener);
 }
 const emit = () => listeners.forEach((listener) => listener(run));
 
@@ -66,7 +67,12 @@ async function go(items, onDone) {
   // The count and the bar follow the items of this run only, so a Retry of one item shows "1/1".
   run.batch = items;
   emit();
-  for (const item of items) await updateOne(item);
+  // The items update at the same time, as in T3 Code. Homebrew runs one install at a time, so its items share one lane.
+  const brew = items.filter((i) => /^brew /.test(i.command ?? ""));
+  await Promise.all([
+    (async () => { for (const item of brew) await updateOne(item); })(),
+    ...items.filter((i) => !brew.includes(i)).map(updateOne),
+  ]);
   run.finished = true;
   emit();
   const failed = items.filter((i) => i.status === "failed").length;
@@ -76,11 +82,9 @@ async function go(items, onDone) {
 
 function start(items, onDone) {
   run = {
-    items: items.map((i) => ({ id: i.id, name: i.name, from: i.installed, to: i.latest, status: "waiting", startedAt: null, failure: null })),
+    items: items.map((i) => ({ id: i.id, name: i.name, from: i.installed, to: i.latest, command: i.command, status: "waiting", startedAt: null, failure: null })),
     finished: false,
   };
-  // The dialog closes at once, so a short note says where the progress went.
-  toast(`Updating ${plural(items.length, ...kindWords(items))}. The update button shows the progress.`);
   go(run.items, onDone);
 }
 
@@ -249,10 +253,21 @@ const line = (name, tag, version, how, url, { lead = false, hand = false, getUrl
   // The download link is the next step of a by-hand row, so it sits under how the row updates.
   cell(el("span", { className: "muted" }, how), command ? el("code", { className: "update-command" }, command) : "", copy && command ? copyButton(fullName(name, tag), command, key) : "", getUrl ? getLink(fullName(name, tag), getUrl, key) : "",
     // A ready row can update on its own, as the Providers page does.
-    onUpdate ? el("button", { type: "button", className: "small update-row", ariaLabel: `Update ${fullName(name, tag)}`, dataset: { focusKey: `update:${key}` }, onclick: onUpdate }, "Update") : ""),
+    onUpdate ? rowButton(fullName(name, tag), key, onUpdate) : ""),
   // A row with a new version links to what is new in it. Other rows keep a quiet changelog link.
   // A row with no changelog says so to a screen reader, so the cell is not read as blank.
   cell(changelogLink(fullName(name, tag), url, key, news, strong) || el("span", { className: "visually-hidden" }, "No changelog")));
+
+// The Update button of a ready row. During a run it shows the state of its item, with a spinner while it runs.
+function rowButton(name, key, onUpdate) {
+  const item = run?.items.find((i) => i.id === key);
+  const busy = item && (item.status === "running" || item.status === "waiting");
+  const text = !item ? "Update" : busy ? (item.status === "running" ? `Updating ${elapsed(Date.now() - item.startedAt)}` : "Waiting") : item.status === "done" ? "Updated" : "Retry";
+  const button = el("button", { type: "button", className: `small update-row${busy ? " spinning" : ""}`, ariaLabel: `${text.replace(/ \d.*$/, "")} ${name}`, dataset: { focusKey: `update:${key}` }, disabled: Boolean(busy) || item?.status === "done", onclick: onUpdate },
+    busy ? icon("sync") : item?.status === "done" ? icon("check") : item?.status === "failed" ? icon("warn") : "", text);
+  if (busy) button.ariaBusy = "true";
+  return button;
+}
 
 // What changes: the old version, an arrow, and the new version in bold.
 const change = (i) => el("span", { className: "mono update-change" },
@@ -405,10 +420,10 @@ export function openUpdates(known, check, onDone, knownAt = null) {
   // A shadow over the footer says that more rows sit below the fold of the box.
   const stale = () => Boolean(at) && Date.now() - at > 10 * 60000;
   // Update on one ready row runs that item alone. An old list checks again first, as Update all does.
+  // The dialog stays open during a run, and each row shows its progress. A new run waits for the one that runs.
   const updateRow = (item) => {
-    if (phase !== "ready") return;
+    if (phase !== "ready" || (run && !run.finished)) return;
     if (stale()) { recheck(); return; }
-    dialog.close();
     start([item], onDone);
   };
   const shade = () => foot.classList.toggle("more-below", body.scrollTop + body.clientHeight < body.scrollHeight - 1);
@@ -591,6 +606,13 @@ export function openUpdates(known, check, onDone, knownAt = null) {
     if (off) confirm.setAttribute("aria-describedby", "update-note"); else confirm.removeAttribute("aria-describedby");
     // The off button keeps its label, as the title and the mark already say that a check runs.
     confirm.textContent = ready.length > 1 ? "Update all" : ready.length ? `Update ${label(ready[0])}` : "Update";
+    // During a run the button shows the count and a spinner, and a press does nothing.
+    const busyRun = run && !run.finished ? runLabel() : null;
+    confirm.classList.toggle("spinning", Boolean(busyRun));
+    if (busyRun) {
+      confirm.replaceChildren(icon("sync"), ` Updating, ${busyRun.done} of ${busyRun.total} done`);
+      confirm.setAttribute("aria-disabled", "true");
+    }
     // Close, not Cancel, while the check runs: it closes the dialog and does not stop the check.
     cancel.textContent = confirm.hidden || off ? "Close" : "Cancel";
     confirm.onclick = () => {
@@ -626,7 +648,7 @@ export function openUpdates(known, check, onDone, knownAt = null) {
       }
       // An old list checks again first, so Update never runs on old targets. The focus stays on Update.
       if (stale()) { pressed = true; staleCheck = true; recheck(); return; }
-      dialog.close();
+      if (run && !run.finished) return;
       start(ready, onDone);
     };
   }
@@ -634,11 +656,12 @@ export function openUpdates(known, check, onDone, knownAt = null) {
   // A check that starts by itself stays quiet, and speaks again only when the result changes or fails.
   // The spoken result and the version pairs, so a new target version is said even when the names stay the same.
   const heard = () => `${spoken(sort(data))}|${(data?.items ?? []).map((i) => `${i.id}:${i.installed}:${i.latest}:${i.outdated}`).join()}`;
-  function recheck(auto = false) {
+  // A check after a run expects new versions, so it does not say that the list changed.
+  function recheck(auto = false, afterRun = false) {
     const before = data ? heard() : "";
     const targets = new Map((data?.items ?? []).map((i) => [i.id, i.latest]));
     // Only a list that Update could already run counts, so the first check after open does not say "changed".
-    const readyWas = data && phase === "ready" ? readySig() : null;
+    const readyWas = data && phase === "ready" && !afterRun ? readySig() : null;
     changed = false;
     pressNote = "";
     afterPress = false;
@@ -750,7 +773,17 @@ export function openUpdates(known, check, onDone, knownAt = null) {
     const age = sub.querySelector(".update-age");
     if (age && at) age.textContent = ` The list is from ${recent() ? "less than a minute ago" : ago(at)}.`;
   }, 60000);
+  // Each change of the run redraws the rows. When the run ends, the dialog checks again to show the new versions.
+  let wasRunning = Boolean(run && !run.finished);
+  const stopRun = onRun(() => {
+    if (!open) return;
+    const running = Boolean(run && !run.finished);
+    if (wasRunning && !running) recheck(false, true);
+    else fill(false);
+    wasRunning = running;
+  });
   dialog.addEventListener("close", () => {
+    stopRun();
     window.removeEventListener("pointerdown", elsewhere, true);
     window.removeEventListener("keydown", elsewhere, true);
     clearInterval(tick);
@@ -813,9 +846,10 @@ export function runLabel() {
   const ended = items.filter((i) => i.status === "done" || i.status === "failed").length;
   const now = items.find((i) => i.status === "running");
   const at = Math.min(ended + 1, total);
+  const running = items.filter((i) => i.status === "running").length;
   return {
-    short: now ? `${at}/${total} ${now.name}` : `Updating ${at} of ${total}`,
-    long: `Updating ${at} of ${total}${now ? `: ${now.name}` : ""}. Show each update`,
+    short: running > 1 ? `${ended}/${total} done` : now ? `${at}/${total} ${now.name}` : `Updating ${at} of ${total}`,
+    long: running > 1 ? `Updating ${total}, ${ended} done. Show each update` : `Updating ${at} of ${total}${now ? `: ${now.name}` : ""}. Show each update`,
     icon: "sync", busy: true, done: ended, total, compact: `${at}/${total}`,
     say: now ? `Updating ${now.name}, ${at} of ${total}.` : "", sayKey: now?.id ?? "",
   };
