@@ -1,7 +1,7 @@
 // The manage view: the links of this computer and tools, the projects that use a role, skill usage, commands, and the first-run setup.
 
 import { el, icon, badge, pre, field, getJson, postJson, openInspector, closeInspector, focusLost, toast, keepFocus, announce } from "./dom.js";
-import { explorer, saveWorkspaces } from "./projects.js";
+import { explorer, saveWorkspaces, approvalFiles } from "./projects.js";
 
 const STATE = {
   ok: ["ok", "on"],
@@ -303,11 +303,9 @@ function changeRole(project, role, rerender, yes = false) {
       // whystack stops when git tracks a file that can come from someone else: .whystack/config.toml with keys
       // other than mode, or .codex/config.toml, which Codex reads once whystack trusts the repo. The person reads it, then applies it.
       const output = result.output || "";
-      const asks = !result.ok && !yes && /--yes/.test(output);
-      // whystack names each file that needs a yes: "git tracks this file" after the .whystack/config.toml line, and
-      // "git tracks <each .codex/config.toml>, so" for Codex. Only those files are named.
-      const files = [/git tracks this file/.test(output) ? ".whystack/config.toml" : null,
-        ...[...output.matchAll(/git tracks ((?:\S*\.codex\/config\.toml ?)+), so/g)].flatMap((m) => m[1].trim().split(/\s+/))].filter(Boolean);
+      // whystack prints "whystack: approve: <path>" for each file that needs a yes. Only those files are named.
+      const files = approvalFiles(output);
+      const asks = !result.ok && !yes && (files.length > 0 || /--yes/.test(output));
       const again = el("button", { type: "button" }, `I read ${files.join(" and ") || "the files"}. Apply it`);
       again.onclick = () => changeRole(project, role, rerender, files);
       openInspector("Change mode",
@@ -334,7 +332,7 @@ function changeRole(project, role, rerender, yes = false) {
       : "This writes the pick in .whystack/config.toml, writes .claude/settings.local.json and .codex/config.toml in the project, and adds MCP servers to Claude."),
     yes ? el("p", { className: "warn" }, [
       "With --yes, whystack applies the file that git tracks.",
-      Array.isArray(yes) && yes.includes(".whystack/config.toml") ? "It applies every key in .whystack/config.toml." : "",
+      Array.isArray(yes) && yes.some((f) => f.endsWith(".whystack/config.toml")) ? `It applies every key in ${yes.filter((f) => f.endsWith(".whystack/config.toml")).join(" and ")}.` : "",
       Array.isArray(yes) && yes.some((f) => f.endsWith(".codex/config.toml")) ? `It trusts the repo in Codex, so Codex reads every key in ${yes.filter((f) => f.endsWith(".codex/config.toml")).join(" and ")}.` : "",
     ].filter(Boolean).join(" ")) : null,
     run,

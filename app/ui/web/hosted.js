@@ -17,7 +17,6 @@ function copyBlock(command) {
 const INSTALLERS = [
   ["curl", "curl -fsSL https://toolkit.whykothari.com/whystack/install.sh | bash"],
   ["npm", "npm install --global whystack"],
-  ["brew", "brew install whykothari/tap/whystack"],
 ];
 
 const STEPS = [

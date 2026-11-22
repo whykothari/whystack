@@ -258,6 +258,18 @@ chmod 600 "$k/.codex/config.toml"
 [ "$(stat -c %a "$k/.codex/config.toml" 2>/dev/null || stat -f %Lp "$k/.codex/config.toml")" = 600 ] &&
 	pass "mode keeps a 0600 Codex file at 0600" || fail "mode keeps a 0600 Codex file at 0600"
 
+# mode none keeps a project file of the user with only comments.
+h2="$work/comment-only"
+new_repo "$h2"
+mkdir -p "$h2/.whystack"
+printf '# my notes\n' >"$h2/.whystack/config.toml"
+expect "mode none in a repo with a comment-only file" "$whystack" mode none "$h2"
+has "$h2/.whystack/config.toml" "# my notes" && pass "mode none keeps the comments of the user" || fail "mode none keeps the comments of the user"
+
+# Each file that --yes approves gets its own approve line.
+"$whystack" mode engineering "$r" </dev/null >"$work/out" 2>&1 || true
+has "$work/out" "approve: .codex/rules/x.rules" && pass "whystack names each file to approve" || fail "whystack names each file to approve"
+
 # --- Migrate ----------------------------------------------------------------
 # An older setup: the stack in a clone, the state in ~/.local/state/whystack, with a project state that has no dir file.
 fresh old

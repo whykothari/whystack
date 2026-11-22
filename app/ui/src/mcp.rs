@@ -137,7 +137,7 @@ fn parse_claude(text: &str) -> Rows {
                 .trim_end_matches("(SSE)")
                 .trim();
             if remote && target.starts_with("https://") {
-                value["url"] = json!(bare_url(target));
+                value["url"] = json!(shown_url(target));
             }
             Some((name.trim().to_string(), value))
         })
@@ -158,9 +158,31 @@ pub(crate) fn clean_url(url: &str) -> String {
     }
 }
 
-/// A clean URL with no slash at the end.
-pub(crate) fn bare_url(url: &str) -> String {
-    clean_url(url).trim_end_matches('/').to_string()
+/// The paths that a URL may keep on disk and on the page. Any other path can hold a key, such as
+/// /mcp/<token>, so a URL with one keeps only its scheme and host.
+const PLAIN_PATHS: [&str; 7] = [
+    "", "/mcp", "/sse", "/mcp/sse", "/v1/mcp", "/v1/sse", "/mcp/v1",
+];
+
+/// The form of a URL that may go on disk or to the page: the whole URL when it has no user-info, query, or
+/// fragment and its path is one of PLAIN_PATHS, else only its scheme and host. The whole URL goes to the Keychain.
+pub(crate) fn disk_url(url: &str) -> String {
+    let clean = clean_url(url);
+    let (scheme, rest) = clean.split_once("://").unwrap_or(("", clean.as_str()));
+    let (host, path) = rest.split_at(rest.find('/').unwrap_or(rest.len()));
+    if clean == url && PLAIN_PATHS.contains(&path.trim_end_matches('/')) {
+        return url.to_string();
+    }
+    if scheme.is_empty() {
+        host.to_string()
+    } else {
+        format!("{scheme}://{host}")
+    }
+}
+
+/// The disk form of a URL with no slash at the end, as the page shows and matches it.
+pub(crate) fn shown_url(url: &str) -> String {
+    disk_url(url).trim_end_matches('/').to_string()
 }
 
 /// A server in the Codex settings, from `codex mcp list --json`.
@@ -734,11 +756,12 @@ mod tests {
             with_url(row("needs_login", true), "https://mcp.figma.com/mcp")
         );
         assert_eq!(
-            bare_url("https://a.example/mcp/?key=1#x"),
-            "https://a.example/mcp"
+            shown_url("https://a.example/mcp/?key=1#x"),
+            "https://a.example"
         );
+        assert_eq!(shown_url("https://a.example/mcp/"), "https://a.example/mcp");
         assert_eq!(
-            bare_url("https://me:pw@a.example:8443/mcp?key=1"),
+            clean_url("https://me:pw@a.example:8443/mcp?key=1"),
             "https://a.example:8443/mcp"
         );
         assert_eq!(clean_url("https://a.example/a@b"), "https://a.example/a@b");

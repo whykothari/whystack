@@ -35,6 +35,10 @@ const SECRETS: &str = "whystack-ui-mcp-secrets";
 static STORED: Mutex<Option<HashMap<String, String>>> = Mutex::new(None);
 
 /// Set when a save to the Keychain failed in this run.
+/// Held by each change to the saved copies and to the agent settings, so two tabs that change servers at
+/// once cannot drop each other's change.
+static TOGGLE: Mutex<()> = Mutex::new(());
+
 static NO_KEYCHAIN: AtomicBool = AtomicBool::new(false);
 
 pub fn keep_codex(list: Vec<Value>) {
@@ -377,12 +381,12 @@ fn take_secrets(server: &mut Server) -> Map<String, Value> {
             *args = json!([]);
         }
         // A URL can hold one in its query (?key=x), its user-info (user:password@), or its path
-        // (/mcp/<token>). A URL with any of them goes whole to the Keychain, and the copy keeps its scheme and
-        // host, which is all that the page reads from it.
+        // (/mcp/<token>). A URL with any of them, or with a path that is not a plain one such as /mcp, goes
+        // whole to the Keychain, and the copy keeps its scheme and host, which is all that the page reads from it.
         if let Some(url) = map.get_mut("url")
             && let Some(text) = url.as_str().map(str::to_string)
         {
-            let kept = disk_url(&text);
+            let kept = crate::mcp::disk_url(&text);
             if kept != text {
                 found.insert("url".into(), json!(text));
                 *url = json!(kept);
@@ -410,25 +414,6 @@ fn only_reference(text: &str) -> bool {
                 .chars()
                 .all(|c| c.is_ascii_alphanumeric() || "_:.-".contains(c))
     })
-}
-
-/// The URL that the copy on disk keeps: the whole URL when it is plain, else only its scheme and host.
-/// Plain: no user-info, query, or fragment, and each path segment short lowercase words, such as /mcp or /v1/sse.
-fn disk_url(url: &str) -> String {
-    let clean = crate::mcp::clean_url(url);
-    let (scheme, rest) = clean.split_once("://").unwrap_or(("", clean.as_str()));
-    let (host, path) = rest.split_at(rest.find('/').unwrap_or(rest.len()));
-    let plain = |segment: &str| {
-        segment.len() <= 20
-            && segment.chars().filter(char::is_ascii_digit).count() < 6
-            && segment
-                .chars()
-                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || "-_.".contains(c))
-    };
-    if clean == url && path.split('/').all(plain) {
-        return url.to_string();
-    }
-    format!("{scheme}://{host}")
 }
 
 /// The copy of a server to save: its secrets go to the Keychain, and the copy says which keys had one.
@@ -720,6 +705,7 @@ fn can_add(agent: &str, name: &str, server: &Server) -> Result<(), String> {
 /// `servers` holds one row per server name, with one entry per agent.
 pub fn add_switches(servers: &mut Vec<(String, Map<String, Value>)>, present: &[&str]) {
     let Some(home) = home() else { return };
+    let lock = TOGGLE.lock().unwrap_or_else(|p| p.into_inner());
     let mut all = catalog();
     let stacked = stack_servers();
     // The servers of the tool plugins that each agent has added. The plugin switches on the Tools page turn
@@ -741,7 +727,12 @@ pub fn add_switches(servers: &mut Vec<(String, Map<String, Value>)>, present: &[
     for agent in AGENTS.iter().filter(|a| present.contains(a)) {
         let mut mine = own(agent, &home);
         if *agent == "codex" {
-            mine.retain(|name, _| !codex_plugins.contains(name));
+            // A plugin server and a server of your own can share a name. The server is yours when
+            // ~/.codex/config.toml has its table and the live definition is the one in that table.
+            let tables = codex_tables(&home);
+            mine.retain(|name, server| {
+                !codex_plugins.contains(name) || codex_owns(tables.get(name), server)
+            });
         }
         let saved = all.entry(agent.to_string()).or_insert_with(|| json!({}));
         if let Some(saved) = saved.as_object_mut() {
@@ -777,6 +768,7 @@ pub fn add_switches(servers: &mut Vec<(String, Map<String, Value>)>, present: &[
         }
     }
     let saved = save_catalog(&all);
+    drop(lock);
     // Every server that the page knows: the rows, the saved copies, and the stack.
     let mut names: Vec<String> = servers.iter().map(|(n, _)| n.clone()).collect();
     for agent in AGENTS.iter().chain(&READ_ONLY) {
@@ -907,7 +899,7 @@ fn match_connectors(
         .iter()
         .filter_map(|(name, server, from)| {
             let url = server.get("url").and_then(Value::as_str)?;
-            Some((name.as_str(), crate::mcp::bare_url(url), from.as_str()))
+            Some((name.as_str(), crate::mcp::shown_url(url), from.as_str()))
         })
         .collect();
     let claude_urls: Vec<(String, String)> = servers
@@ -981,6 +973,7 @@ pub fn toggle_json(body: &str) -> Result<String, String> {
         ));
     }
     let home = home().ok_or("cannot find your home folder")?;
+    let _lock = TOGGLE.lock().unwrap_or_else(|p| p.into_inner());
     let all = catalog();
     let live = own(&agent, &home);
     let mine = live.get(&name).and_then(Value::as_object);
@@ -1114,7 +1107,8 @@ fn codex_config(home: &Path) -> PathBuf {
 /// Turns a Codex server on or off with its `enabled` key in ~/.codex/config.toml. Every other key stays.
 fn codex_enable(home: &Path, name: &str, on: bool) -> Result<(), String> {
     let path = codex_config(home);
-    let text = fs::read_to_string(&path).unwrap_or_default();
+    let _lock = crate::toolplugins::config_lock();
+    let text = crate::toolplugins::read_config(&path)?;
     let parsed: toml::Table = toml::from_str(&text)
         .map_err(|e| format!("~/.codex/config.toml is not valid TOML: {e}"))?;
     let has = parsed
@@ -1127,7 +1121,29 @@ fn codex_enable(home: &Path, name: &str, on: bool) -> Result<(), String> {
         ));
     }
     let value = (!on).then_some(json!(false));
-    crate::toolplugins::edit_toml(&path, "mcp_servers", name, "enabled", value)
+    crate::toolplugins::edit_toml_locked(&path, "mcp_servers", name, "enabled", value)
+}
+
+/// The [mcp_servers] tables of ~/.codex/config.toml.
+fn codex_tables(home: &Path) -> toml::Table {
+    fs::read_to_string(codex_config(home))
+        .ok()
+        .and_then(|t| toml::from_str::<toml::Table>(&t).ok())
+        .and_then(|mut t| t.remove("mcp_servers"))
+        .and_then(|v| v.try_into().ok())
+        .unwrap_or_default()
+}
+
+/// Whether the live Codex server comes from this table of your own: the same URL or the same command.
+fn codex_owns(table: Option<&toml::Value>, live: &Value) -> bool {
+    let Some(table) = table.and_then(toml::Value::as_table) else {
+        return false;
+    };
+    let same = |key: &str| {
+        let mine = table.get(key).and_then(toml::Value::as_str);
+        mine.is_some() && mine == live[key].as_str()
+    };
+    same("url") || same("command")
 }
 
 /// The TOML table of a server for ~/.codex/config.toml, from the same checks as `codex mcp add`.
@@ -1178,8 +1194,9 @@ fn codex_table(name: &str, server: &Server) -> Result<String, String> {
 /// file still reads.
 fn codex_add(home: &Path, name: &str, server: &Server) -> Result<(), String> {
     let path = codex_config(home);
-    let old = fs::read_to_string(&path).unwrap_or_default();
     let table = codex_table(name, server)?;
+    let _lock = crate::toolplugins::config_lock();
+    let old = crate::toolplugins::read_config(&path)?;
     let mut new = old.trim_end().to_string();
     if !new.is_empty() {
         new.push_str("\n\n");
@@ -1378,7 +1395,22 @@ mod tests {
     }
 
     #[test]
+    fn tells_a_plugin_server_from_your_own() {
+        let tables: toml::Table =
+            toml::from_str("[figma]\nurl = \"https://my.example/mcp\"\n").unwrap();
+        let mine = json!({ "type": "http", "url": "https://my.example/mcp" });
+        let plugin = json!({ "type": "http", "url": "https://mcp.figma.com/mcp" });
+        assert!(codex_owns(tables.get("figma"), &mine));
+        assert!(!codex_owns(tables.get("figma"), &plugin));
+        assert!(!codex_owns(None, &mine));
+    }
+
+    #[test]
     fn moves_a_url_with_a_token_in_its_path() {
+        use crate::mcp::disk_url;
+        assert_eq!(disk_url("https://a.example/team"), "https://a.example");
+        assert_eq!(disk_url("https://a.example/mcp/"), "https://a.example/mcp/");
+        assert_eq!(disk_url("https://a.example"), "https://a.example");
         assert_eq!(disk_url("https://a.example/mcp"), "https://a.example/mcp");
         assert_eq!(
             disk_url("https://a.example/v1/sse"),

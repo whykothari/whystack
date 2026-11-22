@@ -420,6 +420,16 @@ export function explorer(dir) {
   return el("div", { className: "explorer" }, tree, viewer, reading);
 }
 
+// The files that whystack mode needs a yes for. whystack prints "whystack: approve: <path>" for each one. An older
+// whystack names them only in its text: "git tracks this file" after the .whystack/config.toml line, and
+// "git tracks <each .codex/config.toml>, so" for Codex.
+export function approvalFiles(output) {
+  const listed = output.split("\n").map((line) => line.match(/^whystack: approve: (.+)$/)?.[1].trim()).filter(Boolean);
+  if (listed.length) return [...new Set(listed)];
+  return [/git tracks this file/.test(output) ? ".whystack/config.toml" : null,
+    ...[...output.matchAll(/git tracks ((?:\S*\.codex\/config\.toml ?)+), so/g)].flatMap((m) => m[1].trim().split(/\s+/))].filter(Boolean);
+}
+
 // The mode of a workspace project. A project with a mode links to its project page, where the mode changes.
 // A git repo with no mode yet gets a picker, which runs whystack mode through the same api/use as that page.
 function modeSection(dir) {
@@ -430,12 +440,10 @@ function modeSection(dir) {
     status.textContent = `Running whystack mode ${role}.`;
     try {
       const result = await postJson("api/use", { dir, role, yes });
-      // whystack stops when git tracks a file that can come from someone else, and names each one: "git tracks this
-      // file" after the .whystack/config.toml line, and "git tracks <each .codex/config.toml>, so" for Codex.
+      // whystack stops when git tracks a file that can come from someone else, and names each one.
       const output = result.output || "";
-      const asks = !result.ok && !yes && /--yes/.test(output);
-      const files = [/git tracks this file/.test(output) ? ".whystack/config.toml" : null,
-        ...[...output.matchAll(/git tracks ((?:\S*\.codex\/config\.toml ?)+), so/g)].flatMap((m) => m[1].trim().split(/\s+/))].filter(Boolean);
+      const files = approvalFiles(output);
+      const asks = !result.ok && !yes && (files.length > 0 || /--yes/.test(output));
       const named = files.join(" and ") || "the files that whystack names below";
       const again = el("button", { type: "button" }, `I read ${named}. Apply it`);
       again.onclick = () => run(role, true);

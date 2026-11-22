@@ -103,8 +103,15 @@ fn skill_folders(role: &Path) -> Vec<PathBuf> {
 pub fn mac_json() -> Result<String, String> {
     let (root, stack) = (root()?, stack()?);
     let home = home_dir()?;
+    // A stack can leave out a file, such as the status line or the privacy guard. whystack link then makes no
+    // link for it, so the page expects none. A file of your own in that place is yours. An old link to the
+    // file that is gone still shows, as broken.
     let mut links: Vec<Value> = LINKS
         .iter()
+        .filter(|(place, target)| {
+            let want = stack.join(target);
+            want.exists() || fs::read_link(home.join(place)).is_ok_and(|t| t == want)
+        })
         .map(|(place, target)| link_row(&home.join(place), &stack.join(target)))
         .collect();
     // The whystack repo links its own command. A stack repo of its own uses the installed one.

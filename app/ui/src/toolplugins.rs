@@ -300,6 +300,86 @@ fn ensure_market(agent: &str, home: &Path, m: &Market, repo: &Path) -> Result<()
 
 // --- TOML lines ---------------------------------------------------------------
 
+/// The text of a config file. A missing file is empty; any other read error, such as text that is not
+/// UTF-8, stops the edit, so the page never writes over a file that it could not read.
+pub(crate) fn read_config(path: &Path) -> Result<String, String> {
+    match fs::read_to_string(path) {
+        Ok(text) => Ok(text),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
+        Err(e) => Err(format!("cannot read {}: {e}", short(path))),
+    }
+}
+
+/// The keys of a header line such as `[a.b]`, `[ a . "b" ] # note`, or `['a'.b]`, each unquoted.
+/// None for a line that is not a table header, such as an array table `[[a]]`.
+pub(crate) fn header_of(line: &str) -> Option<Vec<String>> {
+    let rest = line.trim_start().strip_prefix('[')?;
+    if rest.starts_with('[') {
+        return None;
+    }
+    let mut keys = Vec::new();
+    let mut key = String::new();
+    let mut chars = rest.chars();
+    let mut quoted = false;
+    loop {
+        let c = chars.next()?;
+        match c {
+            '"' | '\'' => {
+                if quoted || !key.trim().is_empty() {
+                    return None;
+                }
+                let mut escaped = false;
+                loop {
+                    let q = chars.next()?;
+                    if c == '"' && !escaped && q == '\\' {
+                        escaped = true;
+                        continue;
+                    }
+                    if q == c && !escaped {
+                        break;
+                    }
+                    if escaped && !matches!(q, '"' | '\\') {
+                        return None;
+                    }
+                    escaped = false;
+                    key.push(q);
+                }
+                quoted = true;
+            }
+            '.' | ']' => {
+                let k = if quoted {
+                    key.clone()
+                } else {
+                    key.trim().to_string()
+                };
+                let bare = k
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
+                if k.is_empty() && !quoted || !quoted && !bare {
+                    return None;
+                }
+                keys.push(k);
+                key.clear();
+                quoted = false;
+                if c == ']' {
+                    break;
+                }
+            }
+            c if quoted => {
+                if !c.is_whitespace() {
+                    return None;
+                }
+            }
+            c => key.push(c),
+        }
+    }
+    let tail = chars.as_str().trim_start();
+    if !(tail.is_empty() || tail.starts_with('#')) {
+        return None;
+    }
+    Some(keys)
+}
+
 /// A TOML key in quotes, for a table name such as plugins."figma@whystack".
 fn quoted(key: &str) -> Result<String, String> {
     if key.contains(['"', '\\', '\n']) {
@@ -313,7 +393,8 @@ fn quoted(key: &str) -> Result<String, String> {
 fn set_line(text: &str, header: &str, key: &str, value: Option<&str>) -> String {
     let mut lines: Vec<String> = text.lines().map(str::to_string).collect();
     let head = format!("[{header}]");
-    let Some(start) = lines.iter().position(|l| l.trim() == head) else {
+    let want = header_of(&head);
+    let Some(start) = lines.iter().position(|l| header_of(l) == want) else {
         let Some(value) = value else {
             return text.to_string();
         };
@@ -360,6 +441,13 @@ fn set_line(text: &str, header: &str, key: &str, value: Option<&str>) -> String 
     out
 }
 
+/// Held by each edit of an agent config file, so two edits at once cannot drop each other's change.
+static CONFIG: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+pub(crate) fn config_lock() -> std::sync::MutexGuard<'static, ()> {
+    CONFIG.lock().unwrap_or_else(|p| p.into_inner())
+}
+
 /// Edits one key in a TOML file, checks that the new text reads back with the new value, and saves it with
 /// the permissions of the old file.
 pub(crate) fn edit_toml(
@@ -369,13 +457,26 @@ pub(crate) fn edit_toml(
     key: &str,
     value: Option<Value>,
 ) -> Result<(), String> {
-    let old = fs::read_to_string(path).unwrap_or_default();
+    let _lock = config_lock();
+    edit_toml_locked(path, table, name, key, value)
+}
+
+/// edit_toml, for a caller that already holds config_lock.
+pub(crate) fn edit_toml_locked(
+    path: &Path,
+    table: &str,
+    name: &str,
+    key: &str,
+    value: Option<Value>,
+) -> Result<(), String> {
+    let old = read_config(path)?;
     // A table that the file names with a bare key, such as [mcp_servers.figma], keeps that header.
     let bare = format!("{table}.{name}");
     let is_bare = name
         .chars()
         .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
-    let header = if is_bare && old.lines().any(|l| l.trim() == format!("[{bare}]")) {
+    let keys: Vec<String> = table.split('.').chain([name]).map(str::to_string).collect();
+    let header = if is_bare && old.lines().any(|l| header_of(l).as_ref() == Some(&keys)) {
         bare
     } else {
         format!("{table}.{}", quoted(name)?)
@@ -417,7 +518,8 @@ fn clear_claude_project(dir: &Path, id: &str) -> Result<(), String> {
         object.remove("enabledPlugins");
     }
     let text = serde_json::to_string_pretty(&value).map_err(|e| e.to_string())? + "\n";
-    crate::providers::save(&path, &text)
+    crate::atomic::write(&path, &text, None)
+        .map_err(|e| format!("cannot save {}: {e}", short(&path)))
 }
 
 /// Trusts a project in Codex, because Codex reads the config of a project only when you trust it.
@@ -583,6 +685,44 @@ mod tests {
         // A key with a longer name is not the key.
         let long = set_line("[t]\nenabled_x = 1\n", "t", "enabled", Some("true"));
         assert_eq!(long, "[t]\nenabled = true\nenabled_x = 1\n");
+    }
+
+    #[test]
+    fn finds_a_header_in_any_form() {
+        let want = Some(vec!["mcp_servers".to_string(), "team".to_string()]);
+        for line in [
+            "[mcp_servers.team]",
+            "[mcp_servers.team] # mine",
+            "  [ mcp_servers . team ]  ",
+            "[mcp_servers.\"team\"]",
+            "['mcp_servers'.'team']#x",
+        ] {
+            assert_eq!(header_of(line), want, "{line}");
+        }
+        assert_eq!(header_of("[[mcp_servers.team]]"), None);
+        assert_eq!(header_of("[mcp_servers.team] x = 1"), None);
+        assert_eq!(
+            header_of("[projects.\"/a/b.c\"]"),
+            Some(vec!["projects".to_string(), "/a/b.c".to_string()])
+        );
+        let text = "[mcp_servers.team] # mine\nurl = \"https://a.example\"\n";
+        let off = set_line(text, "mcp_servers.\"team\"", "enabled", Some("false"));
+        assert_eq!(
+            off,
+            "[mcp_servers.team] # mine\nenabled = false\nurl = \"https://a.example\"\n"
+        );
+    }
+
+    #[test]
+    fn refuses_a_file_that_it_cannot_read() {
+        let dir = std::env::temp_dir().join(format!("whystack-read-{}", std::process::id()));
+        let _ = fs::create_dir_all(&dir);
+        let file = dir.join("config.toml");
+        assert_eq!(read_config(&file).unwrap(), "");
+        fs::write(&file, b"a = \"\xff\"\n").unwrap();
+        assert!(edit_toml(&file, "t", "x", "enabled", Some(json!(true))).is_err());
+        assert_eq!(fs::read(&file).unwrap(), b"a = \"\xff\"\n");
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

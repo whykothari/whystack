@@ -877,13 +877,14 @@ cmd_check() {
 # --- use ----------------------------------------------------------------
 
 role_config() { # role_config <role or sub-role> [project config]: the merged config as JSON. Later files win; lists replace.
-	# The order is core < role < sub-role < project, so the project wins. core has no config of its own.
+	# The order is core < role < sub-role < project, so the project wins.
 	local file role project="${2:-}" files
 	file="$(ls "$ROOT"/roles/*/config/"$1".toml 2>/dev/null | head -n 1)"
 	[ -n "$file" ] || { say "no config named $1 in roles/*/config"; return 1; }
 	role="$(basename "$(dirname "$(dirname "$file")")")"
 	# Python merges the files, so no path goes into a template: a folder name with a quote stays safe.
 	set -- "$ROOT/roles/$role/config/$role.toml" "$file"
+	[ ! -f "$ROOT/roles/core/config/core.toml" ] || set -- "$ROOT/roles/core/config/core.toml" "$@"
 	[ -z "$project" ] || [ ! -f "$project" ] || set -- "$@" "$project"
 	python3 -c 'import json, sys, tomllib
 def merge(a, b):
@@ -1013,6 +1014,7 @@ cmd_mode() { # mode <role or sub-role> [folder]: the mode of a project, picked i
 			sum="$(shasum <"$project" 2>/dev/null || sha256sum <"$project")"
 			if [ -n "$(git -C "$dir" ls-files .whystack/config.toml)" ] && [ "$(cat "$state/approved" 2>/dev/null)" != "$sum" ] && [ -z "$yes" ]; then
 				say "git tracks this file, so it can come from someone else"
+				say "approve: .whystack/config.toml"
 				asks="$asks project"
 			fi
 		fi
@@ -1031,6 +1033,8 @@ cmd_mode() { # mode <role or sub-role> [folder]: the mode of a project, picked i
 	tracked_codex="$(git -C "$dir" ls-files -- ':(glob)**/.codex/**' | paste -sd ' ' -)"
 	if [ -z "$codex_trust" ] && [ -n "$tracked_codex" ] && [ -z "$yes" ]; then
 		say "git tracks $tracked_codex, so it can come from someone else. Codex reads these files only when whystack trusts the repo, and then it uses all of them"
+		# One line per file, so whystack-ui can name each file that --yes approves.
+		git -C "$dir" ls-files -- ':(glob)**/.codex/**' | while IFS= read -r f; do say "approve: $f"; done
 		asks="$asks codex"
 	fi
 	# One --yes approves each file named above. With a terminal, whystack asks for each one.
@@ -1064,7 +1068,9 @@ cmd_mode() { # mode <role or sub-role> [folder]: the mode of a project, picked i
 	set_mode "$project" "$name" || exit 1
 	unuse "$dir" "$state" || exit 1
 	unhide "$dir"
+	# The undo files keep old values, such as a token from a private config, so only the owner can read them.
 	mkdir -p "$state" "$dir/.claude"
+	chmod 700 "$state"
 	printf '%s\n' "$dir" >"$state/dir"
 	# The name goes first, so a switch that stops half way can still be undone with whystack mode none.
 	echo "$name" >"$state/name"
@@ -1181,8 +1187,10 @@ if new:
 if got != want:
     print(f"whystack: whystack cannot set the mode in {path} safely. Set mode = \"{name}\" at its top yourself.", file=sys.stderr)
     sys.exit(2)
-# A file with only comments left goes away, so none leaves the repo as it was.
-if all(not l.strip() or l.lstrip().startswith("#") for l in text.splitlines()):
+# A file with only the comment that whystack writes left goes away, so none leaves the repo as it was.
+# A file with other comments is the user's, so it stays.
+HEAD = "# whystack project config. mode picks the mode of this repo. Other keys change the mode for this repo only."
+if all(not l.strip() or l.strip() == HEAD for l in text.splitlines()):
     path.unlink()
     try:
         path.parent.rmdir()
@@ -1271,9 +1279,10 @@ cmd_migrate() { # migrate [--yes]: move an older whystack setup into the whystac
 	old_state="${XDG_STATE_HOME:-$HOME/.local/state}/whystack"
 	old_repo="$REPO"
 	# The older setup kept the stack in a clone, and the machine files in ~/.local/state/whystack.
-	if [ -d "$HOME_DIR/roles" ]; then
+	# An older clone of whystack can sit at the home path with roles/ at its top, but it has bin/whystack too.
+	if [ -d "$HOME_DIR/roles" ] && [ ! -f "$HOME_DIR/bin/whystack" ] && [ ! -f "$HOME_DIR/app/bin/whystack" ]; then
 		home_real="$(cd "$HOME_DIR" && pwd -P)"
-		[ -d "$old_state" ] || [ -f "$HOME/.config/whystack/workspaces" ] || [ -s "$home_real/state/migrate-pending" ] || { say "$(short "$HOME_DIR") is your home, and no older state is left. Nothing to migrate"; return 0; }
+		[ -d "$old_state" ] || [ -f "$HOME/.config/whystack/workspaces" ] || [ -s "$home_real/state/migrate-pending" ] || [ -f "$home_real/state/migrate-link" ] || { say "$(short "$HOME_DIR") is your home, and no older state is left. Nothing to migrate"; return 0; }
 	elif [ -e "$HOME_DIR" ] && [ -n "$(ls -A "$HOME_DIR/" 2>/dev/null)" ]; then
 		say "$(short "$HOME_DIR") is an older whystack clone, not a home. Move it to another folder, point ~/.config/whystack/repo at it, then run whystack migrate again"
 		exit 1
@@ -1387,7 +1396,10 @@ print(found.pop() if len(found) == 1 else "")' "$(basename "$st")")"
 	moved="$(cat "$pending" 2>/dev/null | awk 'NF && !seen[$0]++' || true)"
 
 	# From here on, the whystack command finds the home. A new process reads it.
+	# A marker stays until link works, so a migrate that stops here runs link again next time.
+	: >"$home_real/state/migrate-link"
 	"$BIN" link || { say "whystack link failed, so migrate stops here. The state is in $(short "$home_real") already. Fix the error, then run whystack migrate again"; exit 1; }
+	rm -f "$home_real/state/migrate-link"
 	local errors=0
 	done_dir() { grep -vxF -- "$1" "$pending" >"$pending.new" || true; mv "$pending.new" "$pending"; }
 
