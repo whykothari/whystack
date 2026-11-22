@@ -119,6 +119,8 @@ const NO_INSTALLER = "installer not known";
 
 function via(i) {
   // The group says "by hand", so the row says only where.
+  // A row that whystack can update names the installer, even when the item also updates itself.
+  if (i.outdated && i.command) return `with ${i.source}`;
   // An item that updates itself gets the new version when it restarts, so the row says that and not a download.
   if (i.outdated && !i.command && selfUpdating(i)) return i.kind === "app" ? "restart the app" : "restart it";
   if (i.outdated && !i.command) return i.site ? "from its site" : i.kind === "app" ? "in the app" : "with its installer";
@@ -578,7 +580,7 @@ export function openUpdates(known, check, onDone, knownAt = null) {
     confirm.setAttribute("aria-disabled", String(off));
     if (off) confirm.setAttribute("aria-describedby", "update-note"); else confirm.removeAttribute("aria-describedby");
     // The off button keeps its label, as the title and the mark already say that a check runs.
-    confirm.textContent = ready.length ? `Update ${plural(ready.length, ...kindWords(ready))}` : "Update";
+    confirm.textContent = ready.length > 1 ? "Update all" : ready.length ? `Update ${label(ready[0])}` : "Update";
     // Close, not Cancel, while the check runs: it closes the dialog and does not stop the check.
     cancel.textContent = confirm.hidden || off ? "Close" : "Cancel";
     confirm.onclick = () => {

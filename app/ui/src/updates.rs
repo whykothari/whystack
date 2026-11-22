@@ -39,6 +39,8 @@ enum Source {
     System,
     /// An app with no Homebrew cask: it updates itself.
     SelfApp,
+    /// An app from the maker's site that has a Homebrew cask. Update installs the cask over it.
+    SiteCask(String),
     Unknown,
 }
 
@@ -242,7 +244,7 @@ fn muse_latest() -> Option<String> {
 }
 
 /// The CLIs and apps of each provider. Each real path counts once.
-fn items(home: &Path, casks: &HashMap<String, String>) -> Vec<Item> {
+fn items(home: &Path, casks: &HashMap<String, (String, bool)>) -> Vec<Item> {
     let mut list: Vec<Item> = Vec::new();
     let mut add = |id: String, name: String, kind: &'static str, path: PathBuf| {
         let real = fs::canonicalize(&path).unwrap_or(path);
@@ -256,7 +258,13 @@ fn items(home: &Path, casks: &HashMap<String, String>) -> Vec<Item> {
                 .unwrap_or_default();
             casks
                 .get(&file)
-                .map(|token| Source::Cask(token.clone()))
+                .map(|(token, installed)| {
+                    if *installed {
+                        Source::Cask(token.clone())
+                    } else {
+                        Source::SiteCask(token.clone())
+                    }
+                })
                 .unwrap_or(Source::SelfApp)
         } else if id == "muse" && muse_launcher(&real) {
             Source::MuseLauncher
@@ -429,19 +437,18 @@ fn at_least(latest: Option<String>, installed: &Option<String>) -> Option<String
 
 /// The app file of each installed cask, such as "Ghostty.app" to "ghostty".
 /// A cask that is not installed only gives a newest version. It does not make Homebrew the installer.
-fn cask_apps(info: &Value) -> HashMap<String, String> {
+/// The second value says whether Homebrew installed the cask.
+fn cask_apps(info: &Value) -> HashMap<String, (String, bool)> {
     let mut map = HashMap::new();
     for cask in info["casks"].as_array().into_iter().flatten() {
         let Some(token) = cask["token"].as_str() else {
             continue;
         };
-        if cask["installed"].is_null() {
-            continue;
-        }
+        let installed = !cask["installed"].is_null();
         for artifact in cask["artifacts"].as_array().into_iter().flatten() {
             for app in artifact["app"].as_array().into_iter().flatten() {
                 if let Some(app) = app.as_str() {
-                    map.insert(app.to_string(), token.to_string());
+                    map.insert(app.to_string(), (token.to_string(), installed));
                 }
             }
         }
@@ -541,8 +548,14 @@ fn update_command(item: &Item) -> Option<(Command, String)> {
         }
         Source::Cask(token) => {
             let mut c = Command::new(find_bin("brew")?);
-            c.args(["upgrade", "--cask", token]);
-            Some((c, format!("brew upgrade --cask {token}")))
+            // --greedy also updates a cask that updates itself, which brew upgrade skips by default.
+            c.args(["upgrade", "--cask", "--greedy", token]);
+            Some((c, format!("brew upgrade --cask --greedy {token}")))
+        }
+        Source::SiteCask(token) => {
+            let mut c = Command::new(find_bin("brew")?);
+            c.args(["install", "--cask", "--force", token]);
+            Some((c, format!("brew install --cask --force {token}")))
         }
         Source::Npm(prefix, package) => {
             let mut c = npm_command(prefix);
@@ -589,6 +602,7 @@ fn source_name(source: &Source) -> &'static str {
         Source::SelfCli(_) => "its own updater",
         Source::System => "macOS",
         Source::SelfApp => "the app",
+        Source::SiteCask(_) => "Homebrew cask",
         Source::Unknown => "unknown",
     }
 }
@@ -597,6 +611,9 @@ fn note(source: &Source) -> Option<&'static str> {
     match source {
         Source::System => Some("The system updates this."),
         Source::SelfApp => Some("The app updates itself."),
+        Source::SiteCask(_) => Some(
+            "Update installs the Homebrew cask over the app from the maker's site. Later updates also run through Homebrew.",
+        ),
         Source::Unknown => {
             Some("whystack cannot tell how this was installed, so it does not update it.")
         }
@@ -661,6 +678,7 @@ pub fn updates_json() -> Result<String, String> {
                             "outdated": outdated,
                             "changelog": changelog(item),
                             "site": site(item),
+                            "command": update_command(item).map(|(_, text)| text),
                             "note": "It updates itself, so Homebrew does not know its version.",
                         });
                     }
@@ -679,7 +697,7 @@ pub fn updates_json() -> Result<String, String> {
                                 .and_then(|p| npm_latest(p, "@anthropic-ai/claude-code")),
                         ),
                         Source::MuseLauncher => (muse_installed(&item.path), muse_latest()),
-                        Source::SelfApp => {
+                        Source::SelfApp | Source::SiteCask(_) => {
                             let installed = app_version(&item.path);
                             (
                                 installed.clone(),
