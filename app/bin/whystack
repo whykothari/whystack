@@ -368,7 +368,11 @@ cmd_link() {
 plugin_hash() { # plugin_hash <folder>: one hash of every file in a plugin folder, to see when it changed
 	local sum=shasum
 	command -v shasum >/dev/null || sum=sha256sum
-	(cd "$1" && find . -name node_modules -prune -o -type f -print | LC_ALL=C sort | while IFS= read -r f; do $sum "$f"; done | $sum | cut -c1-40)
+	(cd "$1" && find . -name node_modules -prune -o -type f -print | LC_ALL=C sort | while IFS= read -r f; do
+		# The x bit is part of the hash, so a hook that becomes executable installs again.
+		if [ -x "$f" ]; then printf 'x '; else printf -- '- '; fi
+		$sum "$f"
+	done | $sum | cut -c1-40)
 }
 
 register_plugins() { # add the stack as a marketplace in Claude and Codex, and install its role and tool plugins turned off
@@ -549,13 +553,33 @@ want_deps() { # want_deps: {role plugin: [dependencies]} from the inherit lists 
 	printf '%s' "$out"
 }
 
+stack_lock() { # stack_lock: wait for other writers of the stack marketplaces, such as whystack-ui, then hold the lock
+	# whystack-ui holds the lock while it runs whystack, and sets WHYSTACK_LOCKED=1, so the child does not wait for it.
+	[ "${WHYSTACK_LOCKED:-}" = 1 ] && return 0
+	local lock="$REPO/.whystack.lock" pid tries=0
+	until mkdir "$lock" 2>/dev/null; do
+		pid="$(cat "$lock/pid" 2>/dev/null || true)"
+		# A lock whose process ended is old, so whystack takes it out.
+		if [ -n "$pid" ] && ! kill -0 "$pid" 2>/dev/null; then rm -f "$lock/pid"; rmdir "$lock" 2>/dev/null || true; continue; fi
+		tries=$((tries + 1))
+		[ "$tries" -lt 300 ] || { say "another whystack holds $(short "$lock"). Wait for it. If no whystack runs, remove that folder"; exit 1; }
+		sleep 0.1
+	done
+	echo $$ >"$lock/pid"
+	STACK_LOCK="$lock"
+	trap 'rm -f "$STACK_LOCK/pid"; rmdir "$STACK_LOCK" 2>/dev/null || true' EXIT
+	export WHYSTACK_LOCKED=1
+}
+
 cmd_deps() { # deps: write the dependencies of each role plugin in the Claude marketplace from the inherit lists
 	local file="$REPO/.claude-plugin/marketplace.json" want
+	stack_lock
 	want="$(want_deps)" || exit 1
 	local unknown
 	unknown="$(jq -r --argjson w "$want" '[.plugins[].name] as $n | [$w[][]] | unique | map(select(IN($n[]) | not)) | join(" ")' "$file")"
 	[ -z "$unknown" ] || { say "inherit names that are no plugin in $(short "$file"): $unknown"; exit 1; }
-	jq --argjson w "$want" '.plugins |= map(if $w[.name] then (if $w[.name] == [] then del(.dependencies) else .dependencies = $w[.name] end) else . end)' \
+	# new_file takes out a link at <file>.new, so the write never goes outside the stack.
+	new_file "$file" && jq --argjson w "$want" '.plugins |= map(if $w[.name] then (if $w[.name] == [] then del(.dependencies) else .dependencies = $w[.name] end) else . end)' \
 		"$file" >"$file.new" && mv "$file.new" "$file" ||
 		{ say "cannot write $(short "$file"), so the dependencies did not change"; exit 1; }
 	say "wrote the dependencies of each role in $(short "$file") from its inherit list"
@@ -1023,9 +1047,10 @@ cmd_mode() { # mode <role or sub-role> [folder]: the mode of a project, picked i
 	no_links "$dir"
 	if [ "$name" = none ]; then
 		# Check each file first, so a file that whystack cannot read or edit changes nothing.
+		# The undo goes before the pick, so an undo that stops keeps the old pick and its state for a retry.
 		[ ! -f "$state/name" ] || undo_ready "$dir" "$state" || exit 1
-		set_mode "$project" none || exit 1
 		unuse "$dir" "$state" || exit 1
+		set_mode "$project" none || exit 1
 		unhide "$dir"
 		say "removed the mode from $(short "$dir"). Start a new agent session there"
 		return 0
@@ -1095,10 +1120,10 @@ cmd_mode() { # mode <role or sub-role> [folder]: the mode of a project, picked i
 	[ -z "$unknown" ] || say "warning: these names in inherit are no plugin in the stack: $unknown"
 	mcp="$(printf '%s' "$pick" | jq -c .mcp)"
 	# A clean switch: unuse takes out the keys of the old mode, and keeps the keys that are the user's own.
-	# The undo check goes first, so a switch that cannot undo the old mode changes no file.
+	# The undo goes first, so a switch that cannot undo the old mode keeps the old pick and its state for a retry.
 	[ ! -f "$state/name" ] || undo_ready "$dir" "$state" || exit 1
-	set_mode "$project" "$name" || exit 1
 	unuse "$dir" "$state" || exit 1
+	set_mode "$project" "$name" || exit 1
 	unhide "$dir"
 	# The undo files keep old values, such as a token from a private config, so only the owner can read them.
 	mkdir -p "$state" "$dir/.claude"
@@ -1594,7 +1619,8 @@ unuse() { # unuse <dir> <state dir>: undo what the last whystack mode wrote
 		while read -r server; do
 			[ -n "$server" ] || continue
 			(cd "$dir" && claude mcp remove --scope local "$server" >/dev/null 2>&1) && continue
-			if [ -f "$HOME/.claude.json" ] && jq -e --arg d "$dir" --arg s "$server" '.projects[$d].mcpServers[$s] != null' "$HOME/.claude.json" >/dev/null 2>&1; then
+			# Only a readable ~/.claude.json without the server shows that it is gone. Any other case keeps it for a retry.
+			if [ -f "$HOME/.claude.json" ] && ! jq -e --arg d "$dir" --arg s "$server" '.projects[$d].mcpServers[$s] == null' "$HOME/.claude.json" >/dev/null 2>&1; then
 				mcp_left="$mcp_left$server
 "
 			fi

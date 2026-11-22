@@ -342,7 +342,12 @@ fn stack_servers() -> Vec<(String, Server, String)> {
         let mut dirs: Vec<PathBuf> = dirs.flatten().map(|d| d.path()).collect();
         dirs.sort();
         for dir in dirs {
-            let text = fs::read_to_string(dir.join("mcp.json")).unwrap_or_default();
+            // A linked folder can lead out of the stack, so only a plain file in the stack is read.
+            let file = dir.join("mcp.json");
+            if !crate::repo::is_plain_file(&root, &file) {
+                continue;
+            }
+            let text = fs::read_to_string(&file).unwrap_or_default();
             let value: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
             let from = format!(
                 "{group}/{}",
@@ -399,6 +404,14 @@ fn take_secrets(server: &mut Server) -> Map<String, Value> {
                 entry[key] = json!(text);
                 *value = json!("");
             }
+        }
+        // Claude runs headersHelper to make the headers, and it can hold a key inline, so it is a secret whole.
+        if let Some(helper) = map
+            .get_mut("headersHelper")
+            .filter(|h| h.as_str().is_some_and(|t| !t.is_empty()))
+        {
+            found.insert("headersHelper".into(), helper.clone());
+            *helper = json!("");
         }
         // An argument such as --api-key x can hold a secret, and the page cannot tell which one does.
         if let Some(args) = map
@@ -650,23 +663,37 @@ fn restore(from: &str, name: &str, mut server: Server) -> Result<Server, String>
     Ok(server)
 }
 
-/// Whether the Keychain holds now every secret that a copy marks, read from the Keychain itself and not the
-/// cache. A copy with no marks needs nothing.
-fn keychain_holds(agent: &str, name: &str, copy: &Value) -> bool {
-    let Some(marks) = copy.get("secrets").and_then(Value::as_object) else {
+/// Whether the Keychain holds now the secrets of the live definition, with the same values, read from the
+/// Keychain itself and not the cache. A different or missing value is written again once and read back.
+/// A live server with no secrets needs nothing.
+fn keychain_holds(agent: &str, name: &str, live: &Server) -> bool {
+    let want = take_secrets(&mut live.clone());
+    if want.is_empty() {
         return true;
+    }
+    let account = format!("{agent}/{name}");
+    let read = || {
+        crate::keychain::get(SECRETS, &account)
+            .and_then(|text| serde_json::from_str::<Value>(&text).ok())
     };
-    let Some(item) = crate::keychain::get(SECRETS, &format!("{agent}/{name}"))
-        .and_then(|text| serde_json::from_str::<Value>(&text).ok())
-    else {
-        return false;
-    };
-    marks.iter().all(|(field, mark)| match mark {
-        Value::Array(keys) => keys
+    if read().is_some_and(|item| holds(&item, &want)) {
+        return true;
+    }
+    let mut item = read()
+        .and_then(|v| v.as_object().cloned())
+        .unwrap_or_default();
+    item = join_secrets(item, want.clone());
+    crate::keychain::set(SECRETS, &account, &Value::Object(item).to_string()).is_ok()
+        && read().is_some_and(|item| holds(&item, &want))
+}
+
+/// Whether a Keychain item has each value of `want`, the same: each key of headers and env, and each whole field.
+fn holds(item: &Value, want: &Map<String, Value>) -> bool {
+    want.iter().all(|(field, value)| match value.as_object() {
+        Some(values) => values
             .iter()
-            .filter_map(Value::as_str)
-            .all(|k| item[field.as_str()].get(k).is_some()),
-        _ => item.get(field).is_some(),
+            .all(|(k, v)| item[field.as_str()].get(k) == Some(v)),
+        None => item.get(field) == Some(value),
     })
 }
 
@@ -761,28 +788,25 @@ fn off_blocker(agent: &str, name: &str, live: &Server, copy: Option<&Value>) -> 
     }
     // A server with secrets comes back only through claude mcp add-json on stdin, as the page never puts
     // secrets in arguments. That has to work now, or off would lose the server.
-    if copy.contains_key("secrets")
-        && let Err(why) = claude_stdin()
-    {
-        return Some(format!(
-            "it has secrets, and the page could not turn it on again: {why}"
-        ));
+    // On, the page gives the definition on stdin, or in the arguments when argv_risk allows it. Off runs the
+    // same check, so the page never turns off a server that it could not turn on again now.
+    if let Err(why) = claude_stdin() {
+        let risk = match to_claude(copy) {
+            Ok(definition) => argv_risk(&definition),
+            Err(e) => Some(e),
+        };
+        if copy.contains_key("secrets") || risk.is_some() {
+            return Some(format!(
+                "the page could not turn it on again here, as it needs stdin: {why}"
+            ));
+        }
     }
     None
 }
 
-/// The header names, in lowercase, that sign a server in by themselves. Only these exact names count: a header
-/// such as X-Trace-Token is not a sign-in, and counting it would let off delete an OAuth sign-in.
-const AUTH_HEADERS: [&str; 8] = [
-    "authorization",
-    "x-api-key",
-    "api-key",
-    "apikey",
-    "x-auth-token",
-    "x-access-token",
-    "private-token",
-    "x-goog-api-key",
-];
+/// The header names, in lowercase, that show a server signs in with a header and not with OAuth. Only
+/// Authorization counts: an X-API-Key can be the key of a gateway in front of an OAuth server.
+const AUTH_HEADERS: [&str; 1] = ["authorization"];
 
 /// Whether Claude may keep a sign-in for a server: a remote server that does not sign in with a header of its
 /// own, such as Authorization or an API key. claude mcp remove deletes that sign-in, also one with a client that
@@ -1218,6 +1242,7 @@ pub fn toggle_json(body: &str) -> Result<String, String> {
                  and the page never puts its secrets in arguments. Start whystack ui from a terminal, then turn it on again."
             ));
         } else if let Some(why) = argv_risk(&to_claude(&server)?) {
+            let why = why.as_str();
             return Err(format!(
                 "claude mcp add-json did not take the definition of {name} on stdin, and the page does not put it in arguments, \
                  which other accounts can see, because {why}. Start whystack ui from a terminal, then turn it on again."
@@ -1251,7 +1276,7 @@ pub fn toggle_json(body: &str) -> Result<String, String> {
             return Err(format!("The page does not turn {name} off: {why}."));
         }
         // The Keychain item can be gone since the page saved it, so it is read back now, past the cache.
-        if !keychain_holds(&agent, &name, &copy) {
+        if !keychain_holds(&agent, &name, server) {
             return Err(format!(
                 "The page does not turn {name} off: the Keychain does not hold its secrets now, so the page could not turn it on again."
             ));
@@ -1269,24 +1294,31 @@ pub fn toggle_json(body: &str) -> Result<String, String> {
 }
 
 /// Why a Claude definition cannot go in the arguments of a process. A copy saved before the page kept secrets
-/// apart has no marks, so any env, header, or argument, or a URL with more than a plain path, can be a secret.
-fn argv_risk(definition: &Value) -> Option<&'static str> {
-    let has = |key: &str| match &definition[key] {
-        Value::Object(m) => !m.is_empty(),
-        Value::Array(a) => !a.is_empty(),
-        Value::Null => false,
-        _ => true,
+/// apart has no marks, so the arguments take only a definition with known safe fields: its type, a URL in its
+/// disk form, or a command with no arguments. Any other field, such as env, headers, or headersHelper, can hold
+/// a secret.
+fn argv_risk(definition: &Value) -> Option<String> {
+    let Some(fields) = definition.as_object() else {
+        return Some("the definition is not an object".into());
     };
-    if has("env") || has("headers") {
-        return Some("it has env values or headers");
-    }
-    if has("args") {
-        return Some("it has arguments");
-    }
-    if let Some(url) = definition["url"].as_str()
-        && crate::mcp::disk_url(url) != url
-    {
-        return Some("its URL can hold a key");
+    let empty = |v: &Value| match v {
+        Value::Object(m) => m.is_empty(),
+        Value::Array(a) => a.is_empty(),
+        Value::Null => true,
+        _ => false,
+    };
+    for (key, value) in fields {
+        match key.as_str() {
+            "type" => {}
+            "url" => {
+                if value.as_str().is_none_or(|u| crate::mcp::disk_url(u) != u) {
+                    return Some("its URL can hold a key".into());
+                }
+            }
+            "command" if value.is_string() => {}
+            "args" | "env" | "headers" if empty(value) => {}
+            other => return Some(format!("it has {other}, which can hold a secret")),
+        }
     }
     None
 }
@@ -1312,12 +1344,20 @@ fn server_to_add(
 /// only success comes back.
 fn run_with_input(command: &mut Command, input: &str) -> Result<bool, String> {
     use std::io::Write;
+    // The command runs in a process group of its own, and the whole group goes when it ends, so no process
+    // that it started keeps the pipe, and the secrets in the writer, alive.
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        command.process_group(0);
+    }
     let mut child = command
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
         .map_err(|e| format!("cannot start the command: {e}"))?;
+    let group = child.id();
     // The input goes in from its own thread, so a command that stops reading cannot hold up the time limit.
     // A command that ends or is killed closes the pipe, which ends the thread.
     let start = Instant::now();
@@ -1328,7 +1368,8 @@ fn run_with_input(command: &mut Command, input: &str) -> Result<bool, String> {
     loop {
         match child.try_wait() {
             Ok(Some(status)) => {
-                // A process that the command started can keep the pipe open, so the writer is joined only
+                crate::keychain::kill_group(group);
+                // A process that left the group can still keep the pipe open, so the writer is joined only
                 // when it is done. Otherwise it is left to end on its own.
                 let wrote = match writer {
                     Some(w) if w.is_finished() => w.join().unwrap_or(Ok(())),
@@ -1347,6 +1388,7 @@ fn run_with_input(command: &mut Command, input: &str) -> Result<bool, String> {
             _ => {
                 let _ = child.kill();
                 let _ = child.wait();
+                crate::keychain::kill_group(group);
                 return Err("the command took too long".into());
             }
         }
@@ -1678,7 +1720,8 @@ mod tests {
         let key = server(
             json!({ "type": "sse", "url": "https://a.example/sse", "headers": { "X-API-Key": "" } }),
         );
-        assert!(!may_be_signed_in(&key));
+        // A gateway key can stand in front of an OAuth server, so only Authorization counts.
+        assert!(may_be_signed_in(&key));
         for name in [
             "X-Auth-Region",
             "X-Author",
@@ -1686,16 +1729,13 @@ mod tests {
             "X-Trace-Token",
             "X-Correlation-Token",
             "Proxy-Authorization",
+            "PRIVATE-TOKEN",
         ] {
             let other = server(
                 json!({ "type": "http", "url": "https://a.example/mcp", "headers": { name: "x" } }),
             );
             assert!(may_be_signed_in(&other), "{name}");
         }
-        let gitlab = server(
-            json!({ "type": "http", "url": "https://a.example/mcp", "headers": { "PRIVATE-TOKEN": "" } }),
-        );
-        assert!(!may_be_signed_in(&gitlab));
         let stdio = server(json!({ "type": "stdio", "command": "x" }));
         assert!(!may_be_signed_in(&stdio));
     }
@@ -1727,27 +1767,49 @@ mod tests {
             argv_risk(&json!({ "type": "stdio", "command": "x", "args": [], "env": {} })),
             None
         );
+        assert!(
+            argv_risk(&json!({ "type": "http", "url": "https://a.example/mcp", "headersHelper": "echo k" }))
+                .is_some()
+        );
+        assert!(
+            argv_risk(&json!({ "type": "http", "url": "https://a.example/mcp", "oauth": {} }))
+                .is_some()
+        );
+        let mut helper = server(
+            json!({ "type": "http", "url": "https://a.example/mcp", "headersHelper": "printf 'Authorization: k'" }),
+        );
+        assert_eq!(
+            take_secrets(&mut helper)["headersHelper"],
+            "printf 'Authorization: k'"
+        );
+        assert_eq!(helper["headersHelper"], "");
     }
 
     #[test]
     fn checks_the_keychain_item_before_off() {
-        let copy = json!({ "secrets": { "env": ["K"], "args": true }, "kept": true });
-        assert!(!keychain_holds("test-agent", "held", &copy));
+        let live =
+            server(json!({ "type": "stdio", "command": "x", "args": ["a"], "env": { "K": "1" } }));
+        // A different value is written again and read back, so the item then holds the live values.
         crate::keychain::set(
             SECRETS,
             "test-agent/held",
-            &json!({ "env": { "K": "1" } }).to_string(),
+            &json!({ "env": { "K": "old" }, "args": ["a"] }).to_string(),
         )
         .unwrap();
-        assert!(!keychain_holds("test-agent", "held", &copy));
-        crate::keychain::set(
-            SECRETS,
-            "test-agent/held",
-            &json!({ "env": { "K": "1" }, "args": ["a"] }).to_string(),
-        )
-        .unwrap();
-        assert!(keychain_holds("test-agent", "held", &copy));
-        assert!(keychain_holds("test-agent", "none", &json!({})));
+        assert!(keychain_holds("test-agent", "held", &live));
+        let item: Value =
+            serde_json::from_str(&crate::keychain::get(SECRETS, "test-agent/held").unwrap())
+                .unwrap();
+        assert_eq!(item["env"]["K"], "1");
+        let want = take_secrets(&mut live.clone());
+        assert!(holds(&item, &want));
+        assert!(!holds(
+            &json!({ "env": { "K": "2" }, "args": ["a"] }),
+            &want
+        ));
+        assert!(!holds(&json!({ "env": { "K": "1" } }), &want));
+        let plain = server(json!({ "type": "http", "url": "https://a.example/mcp" }));
+        assert!(keychain_holds("test-agent", "none", &plain));
     }
 
     #[test]

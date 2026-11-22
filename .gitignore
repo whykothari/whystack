@@ -43,3 +43,5 @@ scratch/
 stack/mods/*/.claude-plugin/types/
 # Claude Code keeps a note of its own writes here.
 **/.claude/.cc-writes
+# whystack and whystack-ui hold this lock while they write the marketplaces.
+.whystack.lock/

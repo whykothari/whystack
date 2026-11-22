@@ -1,3 +1,5 @@
 # whystack keeps machine files here. They differ on each computer, so git leaves them out.
 state/
 projects/
+# whystack and whystack-ui hold this lock while they write the marketplaces.
+.whystack.lock/

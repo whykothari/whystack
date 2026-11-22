@@ -42,7 +42,13 @@ fn run(args: &[&str], input: &str) -> Option<(bool, String)> {
     if !available() {
         return None;
     }
-    let mut child = Command::new(SECURITY)
+    let mut command = Command::new(SECURITY);
+    // security runs in a process group of its own, and the whole group goes when it ends or takes too long.
+    {
+        use std::os::unix::process::CommandExt;
+        command.process_group(0);
+    }
+    let mut child = command
         .args(args)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -63,6 +69,7 @@ fn run(args: &[&str], input: &str) -> Option<(bool, String)> {
         text
     });
     let start = Instant::now();
+    let group = child.id();
     let status = loop {
         match child.try_wait() {
             Ok(Some(status)) => break status,
@@ -70,11 +77,23 @@ fn run(args: &[&str], input: &str) -> Option<(bool, String)> {
             _ => {
                 let _ = child.kill();
                 let _ = child.wait();
+                kill_group(group);
                 return None;
             }
         }
     };
+    kill_group(group);
     Some((status.success(), reader.join().unwrap_or_default()))
+}
+
+/// Kills each process left in the process group of a child that ran with process_group(0), so none of them
+/// keeps a pipe open. A group with no process left gives an error, which does not matter.
+pub fn kill_group(group: u32) {
+    let _ = Command::new("/bin/kill")
+        .args(["-KILL", "--", &format!("-{group}")])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
 }
 
 /// Tests never reach the real Keychain: each item lives in this map for the run of the tests.
@@ -99,7 +118,7 @@ pub enum SetError {
     Failed,
 }
 
-/// The longest line that `security -i` reads, with its newline.
+/// The size of the line buffer of `security -i`. A line must be shorter, with its newline.
 const MAX_LINE: usize = 4096;
 
 /// The `security -i` line that saves a secret. The item holds the secret as hex text, given with -w as one word
@@ -112,7 +131,8 @@ fn set_line(service: &str, account: &str, secret: &str) -> Result<String, SetErr
         word(account),
         hex(secret.as_bytes())
     );
-    if line.len() > MAX_LINE {
+    // security -i reads at most MAX_LINE - 1 bytes of a line, the newline included.
+    if line.len() >= MAX_LINE {
         return Err(SetError::TooLong);
     }
     Ok(line)

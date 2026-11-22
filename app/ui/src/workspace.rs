@@ -80,8 +80,14 @@ fn expand(path: &str) -> Result<PathBuf, String> {
     Ok(full)
 }
 
+/// The saved workspaces. Only a missing list starts empty. Any other read error stops the request, so a change
+/// never saves a short list over one that the page could not read.
 fn saved() -> Result<Vec<PathBuf>, String> {
-    let text = fs::read_to_string(list_file()?).unwrap_or_default();
+    let text = match fs::read_to_string(list_file()?) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(e) => return Err(format!("cannot read the list of workspaces: {e}")),
+    };
     Ok(text
         .lines()
         .filter(|l| !l.trim().is_empty())

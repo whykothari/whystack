@@ -129,7 +129,7 @@ fn save(full: &Path, path: &str, text: &str) -> Result<(), String> {
 /// Saves the text of one stack file. A new file goes only into a folder that exists.
 pub fn write_json(body: &str) -> Result<String, String> {
     let value = parse(body)?;
-    let _lock = stack_lock();
+    let _lock = stack_lock()?;
     let path = text_of(&value, "path")?;
     let text = text_of(&value, "text")?;
     let full = stack_path(path)?;
@@ -171,7 +171,7 @@ fn yaml_quote(text: &str) -> String {
 /// Makes a skill folder with a SKILL.md. A call-only skill also gets the Codex file that says so.
 pub fn new_skill_json(body: &str) -> Result<String, String> {
     let value = parse(body)?;
-    let _lock = stack_lock();
+    let _lock = stack_lock()?;
     let owner = text_of(&value, "owner")?;
     let name = text_of(&value, "name")?;
     let description = text_of(&value, "description")?.trim();
@@ -225,7 +225,7 @@ pub fn skill_copy_json(owner: &str, name: &str) -> Result<String, String> {
 /// Deletes one skill folder, with all its files. git keeps the last committed copy, if there is one.
 pub fn delete_skill_json(body: &str) -> Result<String, String> {
     let value = parse(body)?;
-    let _lock = stack_lock();
+    let _lock = stack_lock()?;
     let owner = text_of(&value, "owner")?;
     let name = text_of(&value, "name")?;
     check_name(name)?;
@@ -372,7 +372,7 @@ fn stack_file() -> Result<(PathBuf, String), String> {
 /// Turns one skill off or on in [skills], [claude.skills], or [codex.skills].
 pub fn skill_off_json(body: &str) -> Result<String, String> {
     let value = parse(body)?;
-    let _lock = stack_lock();
+    let _lock = stack_lock()?;
     let name = text_of(&value, "name")?;
     let table = text_of(&value, "table")?;
     let off = value["off"].as_bool().ok_or("off is missing")?;
@@ -446,7 +446,7 @@ pub fn hooks_json() -> Result<String, String> {
 /// Replaces the hook tables of one harness. Each table in the new text must belong to that harness.
 pub fn set_hooks_json(body: &str) -> Result<String, String> {
     let value = parse(body)?;
-    let _lock = stack_lock();
+    let _lock = stack_lock()?;
     let prefix = text_of(&value, "block")?;
     let new_part = text_of(&value, "text")?.trim_end();
     if !BLOCKS.contains(&prefix) {
@@ -633,7 +633,7 @@ fn source_of(kind: &str, name: &str) -> Result<String, String> {
 /// whystack deps then writes the marketplace dependencies from it, so the page and the command agree.
 pub fn role_tools_json(body: &str) -> Result<String, String> {
     let value = parse(body)?;
-    let lock = stack_lock();
+    let lock = stack_lock()?;
     let role = text_of(&value, "role")?;
     check_name(role)?;
     let wanted: Vec<String> = value["tools"]
@@ -691,16 +691,26 @@ pub fn role_tools_json(body: &str) -> Result<String, String> {
         }
     };
     save(&full, &path, &new_text)?;
-    // whystack deps takes the same lock, so this request lets it go first.
-    drop(lock);
-    let out: Value =
-        serde_json::from_str(&crate::repo::whystack(&["deps"])?).map_err(|e| e.to_string())?;
-    if out["ok"] != true {
-        return Err(out["output"]
-            .as_str()
-            .unwrap_or("whystack deps failed")
-            .to_string());
+    // whystack deps runs under the same lock, so nothing else writes the stack in between. When it fails, the
+    // config gets its old text back, byte for byte, and the page gets the error.
+    let deps = crate::repo::whystack_held(&lock, &["deps"]).and_then(|out| {
+        let out: Value = serde_json::from_str(&out).map_err(|e| e.to_string())?;
+        if out["ok"] == true {
+            Ok(())
+        } else {
+            Err(out["output"]
+                .as_str()
+                .unwrap_or("whystack deps failed")
+                .to_string())
+        }
+    });
+    if let Err(e) = deps {
+        return Err(match crate::atomic::write(&full, &text, None) {
+            Ok(()) => format!("{e}. The page put {path} back as it was"),
+            Err(w) => format!("{e}. The page could not put {path} back: {w}"),
+        });
     }
+    drop(lock);
     Ok(json!({ "ok": true, "inherit": list }).to_string())
 }
 
@@ -766,7 +776,7 @@ fn append_plugin(path: &str, entry: &str) -> Result<(), String> {
 /// Makes a tool folder with a plugin manifest, an empty MCP file, and one skill, and adds it to both marketplaces.
 pub fn new_tool_json(body: &str) -> Result<String, String> {
     let value = parse(body)?;
-    let _lock = stack_lock();
+    let _lock = stack_lock()?;
     let name = text_of(&value, "name")?;
     let description = text_of(&value, "description")?.trim();
     check_name(name)?;
@@ -819,7 +829,7 @@ pub fn new_tool_json(body: &str) -> Result<String, String> {
 /// The one lock of every writer of the stack: each edit here, and each whystack command, such as whystack deps,
 /// which writes the marketplaces. A new role, tool, or profile holds it for the whole request: the name checks,
 /// the folder, and both marketplaces.
-fn stack_lock() -> std::sync::MutexGuard<'static, ()> {
+fn stack_lock() -> Result<crate::repo::RunLock, String> {
     crate::repo::one_at_a_time()
 }
 
@@ -915,7 +925,7 @@ fn profile_config(role: &str, name: &str) -> String {
 /// Makes a role: a mode with its own skill, config, plugin manifest, and MCP file, in both marketplaces.
 pub fn new_role_json(body: &str) -> Result<String, String> {
     let value = parse(body)?;
-    let _lock = stack_lock();
+    let _lock = stack_lock()?;
     let name = text_of(&value, "name")?;
     let description = text_of(&value, "description")?.trim();
     check_name(name)?;
@@ -970,7 +980,7 @@ pub fn new_role_json(body: &str) -> Result<String, String> {
 /// Makes a profile in a role: config/<name>.toml and a skill of the same name that loads only when called.
 pub fn new_profile_json(body: &str) -> Result<String, String> {
     let value = parse(body)?;
-    let _lock = stack_lock();
+    let _lock = stack_lock()?;
     let role = text_of(&value, "role")?;
     let name = text_of(&value, "name")?;
     let description = text_of(&value, "description")?.trim();

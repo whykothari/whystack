@@ -298,10 +298,13 @@ q="$work/codex-ro"
 new_repo "$q"
 expect "mode for the read-only test" "$whystack" mode engineering "$q"
 chmod 555 "$HOME/.codex"
-refuse "mode none with a read-only ~/.codex stops" "$whystack" mode none "$q"
-refuse "a switch with a read-only ~/.codex stops" "$whystack" mode design "$q"
+# root can write a 555 folder, so this case runs only when the folder is read-only for the test account.
+if [ ! -w "$HOME/.codex" ]; then
+	refuse "mode none with a read-only ~/.codex stops" "$whystack" mode none "$q"
+	refuse "a switch with a read-only ~/.codex stops" "$whystack" mode design "$q"
+	has "$q/.whystack/config.toml" 'mode = "engineering"' && pass "a stopped undo keeps the pick" || fail "a stopped undo keeps the pick"
+fi
 chmod 755 "$HOME/.codex"
-has "$q/.whystack/config.toml" 'mode = "engineering"' && pass "a stopped undo keeps the pick" || fail "a stopped undo keeps the pick"
 expect "mode none after the fix" "$whystack" mode none "$q"
 
 # A server that Claude does not take out keeps the state, so mode none can try again.
@@ -315,6 +318,12 @@ cp "$work/bin/claude" "$work/claude.ok"
 printf '#!/bin/bash\ncase "$*" in *"mcp remove"*) exit 1 ;; *"list --json"*) echo "[]" ;; esac\nexit 0\n' >"$work/bin/claude"
 refuse "mode none stops when Claude keeps a server" "$whystack" mode none "$m"
 has "$mst/claude-mcp" stuck && pass "the state keeps the server to take out" || fail "the state keeps the server to take out"
+has "$m/.whystack/config.toml" 'mode = "engineering"' && pass "a stopped mode none keeps the pick" || fail "a stopped mode none keeps the pick"
+refuse "a switch stops when Claude keeps a server" "$whystack" mode design "$m"
+has "$m/.whystack/config.toml" 'mode = "engineering"' && pass "a stopped switch keeps the pick" || fail "a stopped switch keeps the pick"
+echo '{' >"$HOME/.claude.json"
+refuse "mode none stops when ~/.claude.json is not valid" "$whystack" mode none "$m"
+has "$mst/claude-mcp" stuck && pass "a bad ~/.claude.json keeps the state" || fail "a bad ~/.claude.json keeps the state"
 cp "$work/claude.ok" "$work/bin/claude"
 rm -f "$HOME/.claude.json"
 expect "mode none after Claude takes it out" "$whystack" mode none "$m"
@@ -323,6 +332,13 @@ expect "mode none after Claude takes it out" "$whystack" mode none "$m"
 mkdir "$HOME/.whystack/.claude-plugin/marketplace.json.new"
 refuse "deps stops on a failed write" "$whystack" deps
 rmdir "$HOME/.whystack/.claude-plugin/marketplace.json.new"
+# deps never writes through a link at marketplace.json.new.
+echo keep >"$work/outside"
+ln -s "$work/outside" "$HOME/.whystack/.claude-plugin/marketplace.json.new"
+expect "deps with a link in the way" "$whystack" deps
+has "$work/outside" keep && pass "deps leaves the link target alone" || fail "deps leaves the link target alone"
+[ ! -L "$HOME/.whystack/.claude-plugin/marketplace.json" ] && pass "the marketplace stays a file" || fail "the marketplace stays a file"
+[ ! -e "$HOME/.whystack/.whystack.lock" ] && pass "deps lets go of the lock" || fail "deps lets go of the lock"
 
 # A new settings file is private.
 v="$work/new-private"
