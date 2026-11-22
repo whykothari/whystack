@@ -119,6 +119,8 @@ const NO_INSTALLER = "installer not known";
 
 function via(i) {
   // The group says "by hand", so the row says only where.
+  // A row that whystack can update names the installer, even when the item also updates itself.
+  if (i.outdated && i.command) return `with ${i.source}`;
   // An item that updates itself gets the new version when it restarts, so the row says that and not a download.
   if (i.outdated && !i.command && selfUpdating(i)) return i.kind === "app" ? "restart the app" : "restart it";
   if (i.outdated && !i.command) return i.site ? "from its site" : i.kind === "app" ? "in the app" : "with its installer";
@@ -240,12 +242,14 @@ function getLink(name, url, key) {
 }
 
 // A row with an update also shows the command it runs, so you see what changes on the computer.
-const line = (name, tag, version, how, url, { lead = false, hand = false, getUrl = null, key = name, command = null, copy = false, news = false, strong = false, groupName = "" } = {}) => el("div", { className: `update-line${lead ? " act" : ""}${hand ? " hand" : ""}`, role: "row" },
+const line = (name, tag, version, how, url, { lead = false, hand = false, getUrl = null, key = name, command = null, copy = false, news = false, strong = false, groupName = "", onUpdate = null } = {}) => el("div", { className: `update-line${lead ? " act" : ""}${hand ? " hand" : ""}`, role: "row" },
   // The group name is in each row header too, so a screen reader names it on each row.
   nameCell(el("span", { className: "update-name" }, name), tag && fullName(name, tag) !== name ? chip(tag) : "", groupName ? el("span", { className: "visually-hidden" }, `, ${groupName}`) : ""),
   cell(version),
   // The download link is the next step of a by-hand row, so it sits under how the row updates.
-  cell(el("span", { className: "muted" }, how), command ? el("code", { className: "update-command" }, command) : "", copy && command ? copyButton(fullName(name, tag), command, key) : "", getUrl ? getLink(fullName(name, tag), getUrl, key) : ""),
+  cell(el("span", { className: "muted" }, how), command ? el("code", { className: "update-command" }, command) : "", copy && command ? copyButton(fullName(name, tag), command, key) : "", getUrl ? getLink(fullName(name, tag), getUrl, key) : "",
+    // A ready row can update on its own, as the Providers page does.
+    onUpdate ? el("button", { type: "button", className: "small update-row", ariaLabel: `Update ${fullName(name, tag)}`, dataset: { focusKey: `update:${key}` }, onclick: onUpdate }, "Update") : ""),
   // A row with a new version links to what is new in it. Other rows keep a quiet changelog link.
   // A row with no changelog says so to a screen reader, so the cell is not read as blank.
   cell(changelogLink(fullName(name, tag), url, key, news, strong) || el("span", { className: "visually-hidden" }, "No changelog")));
@@ -280,10 +284,10 @@ function foldRow(count, what, open, toggle, rows) {
 
 // One table for all: what to act on first, then what the check could not read, then every other
 // provider CLI and app by state, and whystack last. Each group has the name and count of the line under the title.
-function versionTable(data, parts, fresh, folded, toggle) {
+function versionTable(data, parts, fresh, folded, toggle, updateRow = null) {
   const readyName = fresh ? "Ready to update" : "Available at the last check";
   const handName = fresh ? "Update by hand" : "By hand at the last check";
-  const act = (i) => line(i.name, kind(i), change(i), via(i), i.changelog, { lead: fresh, key: i.id, command: i.command, news: true, groupName: readyName });
+  const act = (i) => line(i.name, kind(i), change(i), via(i), i.changelog, { lead: fresh, key: i.id, command: i.command, news: true, groupName: readyName, onUpdate: fresh && updateRow ? () => updateRow(i) : null });
   const hand = (i) => line(i.name, kind(i), change(i), via(i), i.changelog, { lead: fresh, hand: true, getUrl: selfUpdating(i) ? null : i.site, key: i.id, news: true, groupName: handName });
   // A row the check could not read says so under how it updates, and links to the download page when there is one.
   const fold = parts.ready.length + parts.byHand.length > 0;
@@ -400,6 +404,13 @@ export function openUpdates(known, check, onDone, knownAt = null) {
   // The check runs again each time the list or the window changes size.
   // A shadow over the footer says that more rows sit below the fold of the box.
   const stale = () => Boolean(at) && Date.now() - at > 10 * 60000;
+  // Update on one ready row runs that item alone. An old list checks again first, as Update all does.
+  const updateRow = (item) => {
+    if (phase !== "ready") return;
+    if (stale()) { recheck(); return; }
+    dialog.close();
+    start([item], onDone);
+  };
   const shade = () => foot.classList.toggle("more-below", body.scrollTop + body.clientHeight < body.scrollHeight - 1);
   body.addEventListener("scroll", shade, { passive: true });
   const scrollWatch = new ResizeObserver(() => {
@@ -505,24 +516,25 @@ export function openUpdates(known, check, onDone, knownAt = null) {
     // A redraw keeps the scroll position, so a refresh does not move the list.
     const scroll = body.scrollTop;
     const view = data
-      ? versionTable(data, parts, phase === "ready", folded, () => {
-        folded = !folded;
-        // The open fold shows its first row, so the rows do not open out of sight.
-        // On a short screen the fold button stays in view, so the focus does not go out of sight.
-        if (!folded) requestAnimationFrame(() => {
-          const row = content.querySelector("#update-rest-0 + .update-line") ?? content.querySelector("#update-rest-0");
-          const fold = content.querySelector('[data-focus-key="fold"]');
-          if (!row || !fold) return;
-          // The sticky column names cover the top of the list, so their room does not count.
-          const head = content.querySelector(".update-line.head");
-          const room = body.clientHeight - (head && getComputedStyle(head).position === "sticky" ? 48 : 0);
-          const fits = row.getBoundingClientRect().bottom - fold.getBoundingClientRect().top <= room;
-          (fits ? row : fold).scrollIntoView({ block: fits ? "nearest" : "start" });
-        });
-        // A fold changes no result, so the status line stays quiet.
-        fill(false);
-      })
+      ? versionTable(data, parts, phase === "ready", folded, toggleFold, updateRow)
       : checking ? placeholder() : el("p", { className: "update-empty" }, `No list yet. ${hint(failure) || "Check again to load it."}`);
+    function toggleFold() {
+      folded = !folded;
+      // The open fold shows its first row, so the rows do not open out of sight.
+      // On a short screen the fold button stays in view, so the focus does not go out of sight.
+      if (!folded) requestAnimationFrame(() => {
+        const row = content.querySelector("#update-rest-0 + .update-line") ?? content.querySelector("#update-rest-0");
+        const fold = content.querySelector('[data-focus-key="fold"]');
+        if (!row || !fold) return;
+        // The sticky column names cover the top of the list, so their room does not count.
+        const head = content.querySelector(".update-line.head");
+        const room = body.clientHeight - (head && getComputedStyle(head).position === "sticky" ? 48 : 0);
+        const fits = row.getBoundingClientRect().bottom - fold.getBoundingClientRect().top <= room;
+        (fits ? row : fold).scrollIntoView({ block: fits ? "nearest" : "start" });
+      });
+      // A fold changes no result, so the status line stays quiet.
+      fill(false);
+    }
     // A list that did not change stays in place, so a text selection or a copy in progress survives the refresh.
     // The handlers in the table are the fold toggle and Copy command, and the old ones do the same thing.
     if (content.childElementCount !== 1 || content.firstElementChild.outerHTML !== view.outerHTML) content.replaceChildren(view);
@@ -578,7 +590,7 @@ export function openUpdates(known, check, onDone, knownAt = null) {
     confirm.setAttribute("aria-disabled", String(off));
     if (off) confirm.setAttribute("aria-describedby", "update-note"); else confirm.removeAttribute("aria-describedby");
     // The off button keeps its label, as the title and the mark already say that a check runs.
-    confirm.textContent = ready.length ? `Update ${plural(ready.length, ...kindWords(ready))}` : "Update";
+    confirm.textContent = ready.length > 1 ? "Update all" : ready.length ? `Update ${label(ready[0])}` : "Update";
     // Close, not Cancel, while the check runs: it closes the dialog and does not stop the check.
     cancel.textContent = confirm.hidden || off ? "Close" : "Cancel";
     confirm.onclick = () => {

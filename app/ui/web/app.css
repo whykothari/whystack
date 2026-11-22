@@ -1029,6 +1029,7 @@ dialog > .toast:empty { height: 0; margin: 0; padding: 0; overflow: hidden; }
 .run-retry { justify-self: start; margin-top: 2px; }
 .run-item-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 2px; }
 .run-item-actions .run-retry { margin-top: 0; }
+.update-line .update-row { justify-self: start; margin-top: 4px; }
 /* A touch screen gets 44 px targets: the list buttons grow, and the update button gets a larger hit area than it shows. */
 @media (pointer: coarse) {
   .update-pop button { min-height: 44px; }
