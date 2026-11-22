@@ -244,7 +244,8 @@ new_file() { # new_file <file>: make an empty <file>.new with the mode of <file>
 	(umask 077 && : >"$1.new")
 	# GNU stat reads -f as a file system query, so the GNU form goes first, and BSD stat refuses -c.
 	if [ -f "$1" ]; then chmod "$(stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1")" "$1.new"
-	else chmod "$(printf '%o' $((0666 & ~0$(umask))))" "$1.new"; fi
+	# A new agent config can get a token from the project file, so only the owner can read it.
+	else chmod 600 "$1.new"; fi
 }
 
 project_state() { # project_state <dir>: the folder where whystack keeps what it needs to undo a project's mode
@@ -670,6 +671,10 @@ cmd_check() {
 	{ read -r probe < <(echo ok); } 2>/dev/null || true
 	[ "$probe" = ok ] || { say "whystack check cannot read its lists here: /dev/fd is blocked. Nothing was checked"; return 1; }
 	fail() { say "$(short "$file"): $1"; bad=1; }
+	# whystack names each plugin <plugin>@<marketplace> for both agents, so the two marketplaces need one name.
+	file="$REPO/.agents/plugins/marketplace.json"
+	[ ! -f "$file" ] || [ "$(jq -r .name "$file")" = "$(jq -r .name "$REPO/.claude-plugin/marketplace.json")" ] ||
+		fail "the name differs from the name in .claude-plugin/marketplace.json. Give both marketplaces one name"
 	# One item per line, so a path with a space stays whole. No temp file, unlike a heredoc.
 	_ifs="$IFS" IFS='
 '
@@ -1014,8 +1019,10 @@ cmd_mode() { # mode <role or sub-role> [folder]: the mode of a project, picked i
 		if [ -n "$own_keys" ]; then
 			say "$(short "$project") changes the mode with: $own_keys"
 			sum="$(shasum <"$project" 2>/dev/null || sha256sum <"$project")"
-			if [ -n "$(git -C "$dir" ls-files .whystack/config.toml)" ] && [ "$(cat "$state/approved" 2>/dev/null)" != "$sum" ] && [ -z "$yes" ]; then
-				say "git tracks this file, so it can come from someone else"
+			# A setup script of the repo can write the file too, so each file that this computer has not approved counts,
+			# whether git tracks it or not. A file that whystack allow or migrate wrote is approved already.
+			if [ "$(cat "$state/approved" 2>/dev/null)" != "$sum" ] && [ -z "$yes" ]; then
+				say "this computer has not approved the file, and it can come from someone else"
 				say "approve: .whystack/config.toml"
 				asks="$asks project"
 			fi
@@ -1097,7 +1104,7 @@ cmd_mode() { # mode <role or sub-role> [folder]: the mode of a project, picked i
 		* (if $d == [] then {} else {sandbox: {network: {allowedDomains: $d}}} end)
 		* (($pick.plugins | map({key: ., value: true})) + ($pick.offPlugins | map({key: ., value: false}))
 			| if . == [] then {} else {enabledPlugins: from_entries} end)')"
-	[ -f "$settings" ] || echo '{}' >"$settings"
+	[ -f "$settings" ] || (umask 077 && echo '{}' >"$settings")
 	keep_old "$(cat "$settings")" "$(key_paths "$keys")" >"$state/claude-old"
 	new_file "$settings"
 	jq --slurpfile k <(printf '%s' "$keys") '. * $k[0]' "$settings" >"$settings.new" && mv "$settings.new" "$settings"
@@ -1147,7 +1154,7 @@ cmd_mode() { # mode <role or sub-role> [folder]: the mode of a project, picked i
 		if [ "$codex_trust" = untrusted ]; then
 			say "Codex marks $(short "$dir") untrusted, so it does not read .codex/config.toml. whystack keeps that choice: change it in ~/.codex/config.toml"
 		else
-			trust_codex "$dir"
+			trust_codex "$dir" "$state"
 		fi
 	fi
 
@@ -1216,12 +1223,14 @@ unhide() { # unhide <dir>: an older whystack hid the agent files from git. Now g
 	done
 }
 
-trust_codex() { # trust_codex <dir>: Codex reads a project .codex/config.toml only in a trusted project
+trust_codex() { # trust_codex <dir> [state dir]: Codex reads a project .codex/config.toml only in a trusted project
 	local home="$HOME/.codex/config.toml" cfg='{}'
 	[ -f "$home" ] && cfg="$(as_json "$home")"
 	[ "$(printf '%s' "$cfg" | jq -r --arg d "$1" '.projects[$d].trust_level // ""')" = trusted ] && return 0
 	new_file "$home"
 	as_toml "$(printf '%s' "$cfg" | jq -c --arg d "$1" '.projects[$d].trust_level = "trusted"')" >"$home.new" && mv "$home.new" "$home"
+	# whystack added the trust, so mode none takes it out again.
+	[ -z "${2:-}" ] || : >"$2/codex-trust"
 	log_change "$home" "none" "trusted $(short "$1") for Codex"
 	# Codex reads a project config only in a trusted project, so show what changed.
 	say "Codex reads .codex/config.toml only in a trusted project, so whystack added this to ~/.codex/config.toml:"
@@ -1431,9 +1440,23 @@ print(found.pop() if len(found) == 1 else "")' "$(basename "$st")")"
 				errors=$((errors + 1))
 				continue
 			fi
+			# migrate wrote these keys itself, after the user said yes, so the file is approved.
+			if [ "$code" = 0 ]; then
+				local new_st
+				new_st="$(PROJECTS="$home_real/projects" project_state "$top")"
+				mkdir -p "$new_st" && chmod 700 "$new_st"
+				{ shasum <"$top/.whystack/config.toml" 2>/dev/null || sha256sum <"$top/.whystack/config.toml"; } >"$new_st/approved"
+			fi
 			say "$(short "$dir")/.agents/stack.toml is old. Its domains are in .whystack/config.toml now, so you can delete it"
 		fi
-		if "$BIN" mode "$name" "$top" </dev/null; then
+		# The older whystack wrote .codex/config.toml itself. When that is the only Codex file, migrate approves it.
+		# Any other Codex file stops this project, so the user reads it first.
+		local approve=""
+		if { [ -f "$old_st/codex-file" ] || [ -f "$old_st/codex-old" ]; } &&
+			[ "$(git -C "$top" ls-files -co -- ':(glob)**/.codex/**' | paste -sd ' ' -)" = ".codex/config.toml" ]; then
+			approve=--yes
+		fi
+		if "$BIN" mode $approve "$name" "$top" </dev/null; then
 			# An older whystack set a mode in the folder where it ran. A mode now goes at the top of the repo,
 			# so whystack undoes the old mode in the sub-folder after the new one works. Until then the state stays for a retry.
 			if [ "$dir" != "$top" ] && [ -d "$old_st" ]; then
@@ -1479,8 +1502,11 @@ cmd_allow() { # allow <domain> [dir]: let agent shell commands in a project reac
 	before="$( { shasum <"$dir/.whystack/config.toml" || sha256sum <"$dir/.whystack/config.toml"; } 2>/dev/null || true)"
 	project_allow "$dir" "$domain" || code=$?
 	# An approved file stays approved after this edit, since the user asked for it.
-	[ "$code" != 0 ] || [ ! -f "$state/approved" ] || [ "$(cat "$state/approved")" != "$before" ] ||
+	# A file that allow made is approved too. A file that was there and not approved stays not approved.
+	if [ "$code" = 0 ] && { [ -z "$before" ] || [ "$(cat "$state/approved" 2>/dev/null)" = "$before" ]; }; then
+		mkdir -p "$state" && chmod 700 "$state"
 		{ shasum <"$dir/.whystack/config.toml" 2>/dev/null || sha256sum <"$dir/.whystack/config.toml"; } >"$state/approved"
+	fi
 	[ "$code" = 3 ] && { say "$(short "$dir") allows $domain already"; return 0; }
 	[ "$code" = 0 ] || exit 1
 	log_change "$dir/.whystack/config.toml" "none" "allowed $domain"
@@ -1492,7 +1518,11 @@ cmd_allow() { # allow <domain> [dir]: let agent shell commands in a project reac
 }
 
 undo_ready() { # undo_ready <dir>: fail when unuse cannot read a file that it must change
-	local settings="$1/.claude/settings.local.json" codex="$1/.codex/config.toml"
+	local settings="$1/.claude/settings.local.json" codex="$1/.codex/config.toml" f
+	# unuse writes each file through <file>.new, so a folder or other non-file there stops the undo before any change.
+	for f in "$settings.new" "$codex.new"; do
+		[ ! -e "$f" ] || [ -f "$f" ] || { say "$(short "$f") is in the way, so whystack cannot undo the mode. Remove it, then run again"; return 1; }
+	done
 	# A file that whystack cannot read stops the undo, and the state stays, so a later run can still undo the mode.
 	[ ! -f "$settings" ] || jq empty "$settings" 2>/dev/null ||
 		{ say "$(short "$settings") is not valid JSON, so whystack cannot undo the mode. Fix the file, then run again"; return 1; }
@@ -1510,8 +1540,8 @@ unuse() { # unuse <dir> <state dir>: undo what the last whystack mode wrote
 	elif [ -f "$state/claude-keys" ] && [ -f "$settings" ]; then
 		# State from an older whystack: it kept whole top-level keys.
 		new_file "$settings"
-		jq --argjson k "$(cat "$state/claude-keys")" --argjson old "$(cat "$state/claude-before" 2>/dev/null || echo '{}')" \
-			'delpaths([$k[] | [.]]) + $old' "$settings" >"$settings.new" && mv "$settings.new" "$settings" || return 1
+		jq --argjson k "$(cat "$state/claude-keys")" --slurpfile old <(cat "$state/claude-before" 2>/dev/null || echo '{}') \
+			'delpaths([$k[] | [.]]) + $old[0]' "$settings" >"$settings.new" && mv "$settings.new" "$settings" || return 1
 	fi
 	if [ -f "$state/claude-mcp" ]; then
 		while read -r server; do
@@ -1526,6 +1556,16 @@ unuse() { # unuse <dir> <state dir>: undo what the last whystack mode wrote
 		# State from an older whystack: it kept a copy of the whole file.
 		if [ -f "$state/codex-before.toml" ]; then mv "$state/codex-before.toml" "$dir/.codex/config.toml"
 		else rm -f "$dir/.codex/config.toml"; rmdir "$dir/.codex" 2>/dev/null || true; fi
+	fi
+	# Take out the Codex trust that whystack added, unless the user changed it since.
+	if [ -f "$state/codex-trust" ] && [ -f "$HOME/.codex/config.toml" ]; then
+		local home_cfg
+		home_cfg="$(as_json "$HOME/.codex/config.toml")" || return 1
+		if [ "$(printf '%s' "$home_cfg" | jq -c --arg d "$dir" '.projects[$d]')" = '{"trust_level":"trusted"}' ]; then
+			new_file "$HOME/.codex/config.toml"
+			as_toml "$(printf '%s' "$home_cfg" | jq -c --arg d "$dir" 'del(.projects[$d]) | if .projects == {} then del(.projects) else . end')" >"$HOME/.codex/config.toml.new" &&
+				mv "$HOME/.codex/config.toml.new" "$HOME/.codex/config.toml" || return 1
+		fi
 	fi
 	rm -rf "$state"
 }

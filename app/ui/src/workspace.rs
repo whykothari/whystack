@@ -226,12 +226,14 @@ pub(crate) fn workspace_repo(dir: &str) -> Result<PathBuf, String> {
     Ok(full)
 }
 
-/// A file name that can hold a secret. The explorer never lists it.
+/// A file name that can hold a secret, such as .env.local, credentials.json, or auth.json, where Codex keeps
+/// its sign-in. The explorer never lists or reads it.
 fn looks_secret(name: &str) -> bool {
     let name = name.to_ascii_lowercase();
     ["credential", "token", "secret", "password", ".env"]
         .iter()
         .any(|word| name.contains(word))
+        || name == "auth.json"
         || [".key", ".pem", ".p12"]
             .iter()
             .any(|end| name.ends_with(end))
@@ -302,14 +304,15 @@ fn nested_walk(root: &Path, dir: &Path, depth: usize, out: &mut Vec<String>) {
 
 /// Every agent setup file of a project, as paths from the project folder.
 fn setup_files(root: &Path) -> Vec<String> {
+    // A folder on the way, such as .github, can be a link out of the project. Nothing is listed through it.
     let mut out: Vec<String> = TOP_FILES
         .iter()
-        .filter(|f| root.join(f).is_file())
+        .filter(|f| root.join(f).is_file() && inside(root, &root.join(f)).is_ok())
         .map(|f| f.to_string())
         .collect();
     for dir in SETUP_DIRS {
         let full = root.join(dir);
-        if is_dir_not_link(&full) {
+        if is_dir_not_link(&full) && inside(root, &full.join("x")).is_ok() {
             // The depth counts the folder parts, so a two-part folder such as .github/prompts stops at the same path length.
             walk(root, &full, dir.split('/').count(), &mut out);
         }
@@ -539,6 +542,12 @@ pub fn file_json(dir: &str, path: &str) -> Result<String, String> {
     if !setup_files(&root).iter().any(|p| p == path) {
         return Err(format!("{path} is not an agent setup file of this project"));
     }
+    let name = path.rsplit('/').next().unwrap_or(path);
+    if looks_secret(name) {
+        return Err(format!(
+            "{path} can hold a secret, so the page does not read it"
+        ));
+    }
     let full = root.join(path);
     // A folder on the way can be a link. One that stays in the project is read, but not edited. One that
     // leaves it is not followed at all, so the page shows nothing from outside the project.
@@ -584,6 +593,22 @@ mod tests {
         assert!(inside(&root, &root.join(".claude/settings.json")).is_err());
         assert!(inside(&root, &root.join(".codex/config.toml")).is_ok());
         assert!(inside(&root, &root.join("CLAUDE.md")).is_ok());
+        for name in ["auth.json", ".env", ".env.local", "my-credentials.json"] {
+            assert!(looks_secret(name), "{name}");
+        }
+        assert!(!looks_secret("config.toml"));
+        std::os::unix::fs::symlink(&out, root.join(".github")).unwrap();
+        fs::create_dir_all(out.join("prompts")).unwrap();
+        fs::write(out.join("prompts/a.md"), "x").unwrap();
+        fs::write(out.join("copilot-instructions.md"), "x").unwrap();
+        fs::write(out.join("settings.json"), "{}").unwrap();
+        let listed = setup_files(&root);
+        assert!(
+            listed
+                .iter()
+                .all(|p| !p.starts_with(".github") && !p.starts_with(".claude")),
+            "{listed:?}"
+        );
         let _ = fs::remove_dir_all(&base);
     }
 

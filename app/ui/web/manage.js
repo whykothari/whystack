@@ -300,7 +300,7 @@ function changeRole(project, role, rerender, yes = false) {
     openInspector("Change mode", el("p", { className: "muted" }, `Running whystack mode ${role}.`));
     try {
       const result = await postJson("api/use", { dir: project.dir, role, yes: Boolean(yes) });
-      // whystack stops when git tracks a file that can come from someone else: .whystack/config.toml with keys
+      // whystack stops when the repo has a file that can come from someone else: .whystack/config.toml with keys
       // other than mode, or .codex/config.toml, which Codex reads once whystack trusts the repo. The person reads it, then applies it.
       const output = result.output || "";
       // whystack prints "whystack: approve: <path>" for each file that needs a yes. Only those files are named.
@@ -310,7 +310,7 @@ function changeRole(project, role, rerender, yes = false) {
       again.onclick = () => changeRole(project, role, rerender, files);
       openInspector("Change mode",
         el("p", { className: result.ok ? "" : "warn" }, result.ok ? "Done. Start a new agent session in the project."
-          : asks ? `git tracks ${files.join(" and ") || "a file that whystack names below"}, so it can come from someone else. Read it in the project first.` : "whystack mode failed."),
+          : asks ? `The repo has ${files.join(" and ") || "a file that whystack names below"}, so it can come from someone else. Read it in the project first.` : "whystack mode failed."),
         pre(result.output || "(no output)"),
         asks ? again : null);
       projects.forget();
@@ -331,7 +331,7 @@ function changeRole(project, role, rerender, yes = false) {
       ? "This removes what whystack mode wrote: the Claude keys, the MCP servers, and the Codex config of the project."
       : "This writes the pick in .whystack/config.toml, writes .claude/settings.local.json and .codex/config.toml in the project, and adds MCP servers to Claude."),
     yes ? el("p", { className: "warn" }, [
-      "With --yes, whystack applies the file that git tracks.",
+      "With --yes, whystack applies the file that the repo has.",
       Array.isArray(yes) && yes.some((f) => f.endsWith(".whystack/config.toml")) ? `It applies every key in ${yes.filter((f) => f.endsWith(".whystack/config.toml")).join(" and ")}.` : "",
       Array.isArray(yes) && yes.some((f) => f.endsWith(".codex/config.toml")) ? `It trusts the repo in Codex, so Codex reads every key in ${yes.filter((f) => f.endsWith(".codex/config.toml")).join(" and ")}.` : "",
     ].filter(Boolean).join(" ")) : null,

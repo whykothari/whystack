@@ -183,10 +183,20 @@ pub(crate) fn disk_url(url: &str) -> String {
     }
 }
 
-/// A URL with its whole path but no user-info, query, fragment, or slash at the end, to compare two servers.
-/// It can hold a key in its path, so it never goes to the page or to disk.
+/// A URL with its whole path and query, to compare two servers: /mcp?tenant=a is not /mcp?tenant=b. Only the
+/// user-info, the fragment, and a slash at the end of the path go. It can hold a key, so it never goes to the
+/// page or to disk.
 pub(crate) fn endpoint(url: &str) -> String {
-    clean_url(url).trim_end_matches('/').to_string()
+    let url = url.split('#').next().unwrap_or(url);
+    let (base, query) = url
+        .split_once('?')
+        .map_or((url, None), |(b, q)| (b, Some(q)));
+    let base = clean_url(base);
+    let base = base.trim_end_matches('/');
+    match query {
+        Some(q) if !q.is_empty() => format!("{base}?{q}"),
+        _ => base.to_string(),
+    }
 }
 
 /// The disk form of a URL with no slash at the end, as the page shows and matches it.
@@ -773,6 +783,15 @@ mod tests {
             "https://a.example"
         );
         assert_eq!(shown_url("https://a.example/mcp/"), "https://a.example/mcp");
+        assert_eq!(
+            endpoint("https://u:p@a.example/mcp/?tenant=a#x"),
+            "https://a.example/mcp?tenant=a"
+        );
+        assert_ne!(
+            endpoint("https://a.example/mcp?tenant=a"),
+            endpoint("https://a.example/mcp?tenant=b")
+        );
+        assert_eq!(endpoint("https://a.example/mcp/"), "https://a.example/mcp");
         assert_eq!(
             clean_url("https://me:pw@a.example:8443/mcp?key=1"),
             "https://a.example:8443/mcp"

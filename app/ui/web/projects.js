@@ -440,7 +440,7 @@ function modeSection(dir) {
     status.textContent = `Running whystack mode ${role}.`;
     try {
       const result = await postJson("api/use", { dir, role, yes });
-      // whystack stops when git tracks a file that can come from someone else, and names each one.
+      // whystack stops when the repo has a file that can come from someone else, and names each one.
       const output = result.output || "";
       const files = approvalFiles(output);
       const asks = !result.ok && !yes && (files.length > 0 || /--yes/.test(output));
@@ -448,7 +448,7 @@ function modeSection(dir) {
       const again = el("button", { type: "button" }, `I read ${named}. Apply it`);
       again.onclick = () => run(role, true);
       status.textContent = result.ok ? `Done: the project uses ${role}. Start a new agent session in it.` : asks
-        ? `git tracks ${named}, so it can come from someone else. Read it in the project first.`
+        ? `The repo has ${named}, so it can come from someone else. Read it in the project first.`
         : "whystack mode failed.";
       show(pre(result.output || "(no output)"), asks ? again : el("a", { href: "#/projects" }, "Back to Projects"));
     } catch (error) {

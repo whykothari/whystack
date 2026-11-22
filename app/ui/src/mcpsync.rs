@@ -427,8 +427,43 @@ fn only_reference(text: &str) -> bool {
 /// The copy of a server to save: its secrets go to the Keychain, and the copy says which keys had one.
 /// "kept": false says that no Keychain took them, so turning the server on again needs them added by hand.
 fn redact(agent: &str, name: &str, mut server: Server, before: Option<&Value>) -> Server {
-    let found = take_secrets(&mut server);
+    let mut found = take_secrets(&mut server);
     let account = format!("{agent}/{name}");
+    // A copy that is already redacted has its old secrets in the Keychain. A secret found in it now, such as a
+    // value that an older page left on disk, joins that item: the item never loses a field that the copy marks.
+    let old_marks = server.get("secrets").cloned();
+    if let Some(marks) = old_marks.as_ref().filter(|_| !found.is_empty()) {
+        let old = (server.get("kept") == Some(&json!(true)))
+            .then(|| {
+                let cached = STORED
+                    .lock()
+                    .unwrap_or_else(|p| p.into_inner())
+                    .as_ref()
+                    .and_then(|s| s.get(&account).cloned());
+                cached.or_else(|| crate::keychain::get(SECRETS, &account))
+            })
+            .flatten()
+            .and_then(|text| serde_json::from_str::<Map<String, Value>>(&text).ok());
+        let Some(old) = old else {
+            // The old secrets cannot be read, so a new item would replace them. The copy keeps its marks and
+            // the new ones, and says that the Keychain does not hold them all.
+            let mut all = marks.as_object().cloned().unwrap_or_default();
+            merge_marks(&mut all, &marks_of(&found));
+            server.insert("secrets".into(), Value::Object(all));
+            server.insert("kept".into(), json!(false));
+            return server;
+        };
+        let mut merged = old;
+        for (field, value) in std::mem::take(&mut found) {
+            match (merged.get_mut(&field).and_then(Value::as_object_mut), value) {
+                (Some(slot), Value::Object(values)) => slot.extend(values),
+                (_, value) => {
+                    merged.insert(field, value);
+                }
+            }
+        }
+        found = merged;
+    }
     if found.is_empty() {
         // A copy that is already redacted keeps its marks. A live server with no secrets drops an old item.
         if !server.contains_key("secrets")
@@ -441,21 +476,12 @@ fn redact(agent: &str, name: &str, mut server: Server, before: Option<&Value>) -
         }
         return server;
     }
-    let names: Map<String, Value> = found
-        .iter()
-        .map(|(field, values)| {
-            if !values.is_object() {
-                // The whole field is a secret: the arguments, or the URL.
-                return (field.clone(), json!(true));
-            }
-            let keys: Vec<&String> = values
-                .as_object()
-                .into_iter()
-                .flat_map(|m| m.keys())
-                .collect();
-            (field.clone(), json!(keys))
-        })
-        .collect();
+    let mut names = marks_of(&found);
+    if let Some(marks) = old_marks.as_ref().and_then(Value::as_object) {
+        let mut all = marks.clone();
+        merge_marks(&mut all, &names);
+        names = all;
+    }
     let secret = Value::Object(found).to_string();
     let mut stored = STORED.lock().unwrap_or_else(|p| p.into_inner());
     let stored = stored.get_or_insert_with(HashMap::new);
@@ -473,6 +499,34 @@ fn redact(agent: &str, name: &str, mut server: Server, before: Option<&Value>) -
     server.insert("secrets".into(), Value::Object(names));
     server.insert("kept".into(), json!(kept));
     server
+}
+
+/// The marks of found secrets: true for a field that is a secret as a whole, such as the arguments or the URL,
+/// else the list of its secret keys.
+fn marks_of(found: &Map<String, Value>) -> Map<String, Value> {
+    found
+        .iter()
+        .map(|(field, values)| match values.as_object() {
+            Some(m) => (field.clone(), json!(m.keys().collect::<Vec<_>>())),
+            None => (field.clone(), json!(true)),
+        })
+        .collect()
+}
+
+/// Adds the marks in `new` to `all`. A whole field stays whole, and key lists join.
+fn merge_marks(all: &mut Map<String, Value>, new: &Map<String, Value>) {
+    for (field, mark) in new {
+        let joined = match (all.get(field), mark) {
+            (Some(Value::Bool(true)), _) | (_, Value::Bool(true)) => json!(true),
+            (Some(Value::Array(a)), Value::Array(b)) => {
+                let mut keys = a.clone();
+                keys.extend(b.iter().filter(|k| !a.contains(k)).cloned());
+                Value::Array(keys)
+            }
+            _ => mark.clone(),
+        };
+        all.insert(field.clone(), joined);
+    }
 }
 
 /// A saved copy with its secret values back from the Keychain, ready to add. `from` is the agent it came from.
@@ -592,6 +646,9 @@ fn off_blocker(agent: &str, name: &str, live: &Server, copy: Option<&Value>) -> 
     }
     // claude mcp remove also deletes the sign-in that Claude keeps for the server, with the secret of an
     // OAuth client of its own. The page cannot give that back, so it leaves such a server on.
+    if may_be_signed_in(live) {
+        return Some("Claude may keep a sign-in for it, and claude mcp remove deletes that sign-in, so you would have to sign in again. Remove it with claude mcp remove if you mean to".into());
+    }
     if live
         .get("definition")
         .is_some_and(|d| d["oauth"]["clientId"].is_string())
@@ -621,23 +678,28 @@ fn off_blocker(agent: &str, name: &str, live: &Server, copy: Option<&Value>) -> 
     None
 }
 
-const SIGNED_IN: &str = "Claude may keep a sign-in for it, and claude mcp remove deletes that sign-in, so you would have to sign in again. Remove it with claude mcp remove if you mean to";
-
-/// Whether Claude may keep a sign-in for a remote server: it is connected and sends no Authorization header
-/// of its own, so it may have signed in with OAuth, also with a client that registered itself. The page
-/// cannot read that sign-in, and the switch has no confirm step, so off stays closed for such a server.
-fn may_be_signed_in(cell: &Value, live: &Server) -> bool {
+/// Whether Claude may keep a sign-in for a server: a remote server that does not sign in with a header of its
+/// own, such as Authorization or an API key. claude mcp remove deletes that sign-in, also one with a client that
+/// registered itself, and the page cannot read it or give it back. Its status says nothing about it.
+fn may_be_signed_in(live: &Server) -> bool {
     let remote = matches!(
         live.get("type").and_then(Value::as_str),
         Some("http" | "sse")
     );
-    let header = |v: Option<&Value>| {
-        v.and_then(Value::as_object)
-            .is_some_and(|h| h.keys().any(|k| k.eq_ignore_ascii_case("authorization")))
+    let header_auth = |v: Option<&Value>| {
+        v.and_then(Value::as_object).is_some_and(|h| {
+            h.keys().any(|k| {
+                let k = k.to_ascii_lowercase();
+                k == "authorization"
+                    || ["api-key", "apikey", "api_key", "token", "auth"]
+                        .iter()
+                        .any(|w| k.contains(w))
+            })
+        })
     };
-    let own_auth = header(live.get("headers"))
-        || header(live.get("definition").and_then(|d| d.get("headers")));
-    remote && cell["state"] == "ok" && !own_auth
+    let own_auth = header_auth(live.get("headers"))
+        || header_auth(live.get("definition").and_then(|d| d.get("headers")));
+    remote && !own_auth
 }
 
 /// The first claude version whose mcp add-json reads the JSON from stdin.
@@ -854,10 +916,7 @@ pub fn add_switches(servers: &mut Vec<(String, Map<String, Value>)>, present: &[
                 let blocked = if on {
                     // Claude removes the server, so off is offered only when the saved copy can bring it back.
                     let copy = all.get(*agent).and_then(|m| m.get(&name)).filter(|_| saved);
-                    off_blocker(agent, &name, server, copy).or_else(|| {
-                        (*agent == "claude" && may_be_signed_in(cell, server))
-                            .then(|| SIGNED_IN.to_string())
-                    })
+                    off_blocker(agent, &name, server, copy)
                 } else if *agent == "codex" {
                     // Codex turns it on again with its own enabled key.
                     None
@@ -1449,14 +1508,48 @@ mod tests {
     #[test]
     fn keeps_a_signed_in_server_on() {
         let live = server(json!({ "type": "http", "url": "https://a.example/mcp" }));
-        assert!(may_be_signed_in(&json!({ "state": "ok" }), &live));
-        assert!(!may_be_signed_in(&json!({ "state": "needs_login" }), &live));
+        assert!(may_be_signed_in(&live));
+        assert!(off_blocker("claude", "a", &live, None).is_some_and(|w| w.contains("sign-in")));
         let token = server(
             json!({ "type": "http", "url": "https://a.example/mcp", "headers": { "Authorization": "Bearer ${T}" } }),
         );
-        assert!(!may_be_signed_in(&json!({ "state": "ok" }), &token));
+        assert!(!may_be_signed_in(&token));
+        let key = server(
+            json!({ "type": "sse", "url": "https://a.example/sse", "headers": { "X-API-Key": "" } }),
+        );
+        assert!(!may_be_signed_in(&key));
         let stdio = server(json!({ "type": "stdio", "command": "x" }));
-        assert!(!may_be_signed_in(&json!({ "state": "ok" }), &stdio));
+        assert!(!may_be_signed_in(&stdio));
+    }
+
+    #[test]
+    fn joins_a_new_secret_to_the_saved_item() {
+        let account = "test-agent/joined".to_string();
+        STORED
+            .lock()
+            .unwrap()
+            .get_or_insert_with(HashMap::new)
+            .insert(account, json!({ "args": ["--key", "k1"] }).to_string());
+        let copy = server(json!({
+            "type": "stdio", "command": "x", "args": [], "env": { "K": "${A:-fallback}" },
+            "secrets": { "args": true }, "kept": true
+        }));
+        let out = redact("test-agent", "joined", copy, None);
+        assert_eq!(out["secrets"]["args"], true);
+        assert_eq!(out["secrets"]["env"], json!(["K"]));
+        assert_eq!(out["env"]["K"], "");
+        if out["kept"] == json!(true) {
+            let item = STORED
+                .lock()
+                .unwrap()
+                .as_ref()
+                .unwrap()
+                .get("test-agent/joined")
+                .cloned();
+            let item: Value = serde_json::from_str(&item.unwrap()).unwrap();
+            assert_eq!(item["args"], json!(["--key", "k1"]));
+            assert_eq!(item["env"]["K"], "${A:-fallback}");
+        }
     }
 
     #[test]

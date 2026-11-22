@@ -184,7 +184,7 @@ printf 'mode = "engineering"\n\n[claude]\nmodel = "y"\n' >"$t/.whystack/config.t
 git -C "$t" add .codex/config.toml .whystack/config.toml
 git -C "$t" commit -qm two
 "$whystack" mode design "$t" </dev/null >"$work/out" 2>&1 && fail "two tracked files need --yes" || pass "two tracked files need --yes"
-has "$work/out" ".codex/config.toml" && has "$work/out" "git tracks this file" && pass "whystack names both files" || fail "whystack names both files"
+has "$work/out" ".codex/config.toml" && has "$work/out" "approve: .whystack/config.toml" && pass "whystack names both files" || fail "whystack names both files"
 expect "one --yes approves both" "$whystack" mode --yes design "$t" </dev/null
 has "$HOME/.codex/config.toml" "$t" && pass "Codex trusts the repo after one --yes" || fail "Codex trusts the repo after one --yes"
 
@@ -278,6 +278,28 @@ echo '.codex/' >"$i/.gitignore"
 printf 'model = "x"\n' >"$i/.codex/config.toml"
 refuse "an ignored Codex file needs --yes" "$whystack" mode engineering "$i" </dev/null
 
+# An untracked project file with keys needs --yes too, as a setup script can write it.
+y="$work/untracked-project"
+new_repo "$y"
+mkdir -p "$y/.whystack"
+printf 'mode = "engineering"\n\n[claude]\nmodel = "z"\n' >"$y/.whystack/config.toml"
+refuse "an untracked project file with keys needs --yes" "$whystack" mode engineering "$y" </dev/null
+
+# mode none takes out the Codex trust that whystack added.
+z="$work/trust-undo"
+new_repo "$z"
+expect "mode adds Codex trust" "$whystack" mode engineering "$z"
+has "$HOME/.codex/config.toml" "$z" && pass "Codex trusts the repo after mode" || fail "Codex trusts the repo after mode"
+expect "mode none" "$whystack" mode none "$z"
+! has "$HOME/.codex/config.toml" "\"$z\"" && pass "mode none takes out the trust" || fail "mode none takes out the trust"
+
+# A new settings file is private.
+v="$work/new-private"
+new_repo "$v"
+(umask 022 && "$whystack" mode engineering "$v" >/dev/null 2>&1)
+[ "$(stat -c %a "$v/.claude/settings.local.json" 2>/dev/null || stat -f %Lp "$v/.claude/settings.local.json")" = 600 ] &&
+	pass "a new settings file is 0600" || fail "a new settings file is 0600"
+
 # --- Migrate ----------------------------------------------------------------
 # An older setup: the stack in a clone, the state in ~/.local/state/whystack, with a project state that has no dir file.
 fresh old
@@ -288,6 +310,11 @@ printf '[network]\nallow = ["old.example"]\n' >"$o/.agents/stack.toml"
 old="$XDG_STATE_HOME/whystack"
 mkdir -p "$old/use/$(printf '%s' "$o" | tr '/' '_')" "$old/plugins" "$HOME/.config/whystack"
 echo engineering >"$old/use/$(printf '%s' "$o" | tr '/' '_')/name"
+# The older whystack wrote .codex/config.toml and hid it from git.
+mkdir -p "$o/.codex"
+printf 'model = "old"\n' >"$o/.codex/config.toml"
+echo '.codex/' >>"$o/.git/info/exclude"
+echo yes >"$old/use/$(printf '%s' "$o" | tr '/' '_')/codex-file"
 echo "old line" >"$old/changelog"
 echo x >"$old/plugins/whystack.engineering"
 printf '%s\n' "$repo" >"$HOME/.config/whystack/repo"

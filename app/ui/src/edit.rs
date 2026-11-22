@@ -498,6 +498,38 @@ fn top_file(path: &str) -> Result<(PathBuf, String), String> {
     Ok((full, text))
 }
 
+/// A role and a tool are plugins with one name space, so a new one needs a name that is free in both
+/// marketplaces before any file is made.
+fn plugin_name_free(name: &str) -> Result<(), String> {
+    for path in [CLAUDE_MARKETPLACE, CODEX_MARKETPLACE] {
+        if plugin_names(path)?.iter().any(|n| n == name) {
+            return Err(format!("{path} already has a plugin named {name}"));
+        }
+    }
+    Ok(())
+}
+
+/// A mode is a role or a profile, and whystack mode finds it by name in every role. A new one needs a name
+/// that no role and no profile of any role has.
+fn mode_name_free(name: &str) -> Result<(), String> {
+    let roles = stack()?.join("roles");
+    for entry in fs::read_dir(&roles).into_iter().flatten().flatten() {
+        let role = entry.file_name().to_string_lossy().into_owned();
+        if role == name {
+            return Err(format!("a role named {name} already exists"));
+        }
+        if entry
+            .path()
+            .join("config")
+            .join(format!("{name}.toml"))
+            .exists()
+        {
+            return Err(format!("the role {role} already has a mode named {name}"));
+        }
+    }
+    Ok(())
+}
+
 /// The name of each plugin in a marketplace, roles and tools alike.
 fn plugin_names(path: &str) -> Result<Vec<String>, String> {
     let (_, text) = top_file(path)?;
@@ -720,13 +752,7 @@ pub fn new_tool_json(body: &str) -> Result<String, String> {
     if dir.exists() {
         return Err(format!("a tool named {name} already exists"));
     }
-    // A role and a tool are plugins with one name space, so the name must be free in both marketplaces
-    // before any file is made.
-    for path in [CLAUDE_MARKETPLACE, CODEX_MARKETPLACE] {
-        if plugin_names(path)?.iter().any(|n| n == name) {
-            return Err(format!("{path} already has a plugin named {name}"));
-        }
-    }
+    plugin_name_free(name)?;
     let source = source_of("tools", name)?;
     let desc = Value::String(description.to_string());
     let plugin = json!({ "name": name, "description": description, "version": "0.1.0" });
@@ -738,9 +764,14 @@ pub fn new_tool_json(body: &str) -> Result<String, String> {
     write_file(
         &dir.join("skills").join(name).join("SKILL.md"),
         &format!(
-            "---\nname: {name}\ndescription: {}\n---\n\n# {name}\n\nSay how agents use {name}.\n",
+            "---\nname: {name}\ndescription: {}\ndisable-model-invocation: true\n---\n\n# {name}\n\nSay how agents use {name}.\n",
             yaml_quote(description)
         ),
+    )?;
+    // A tool skill loads only when called, like every skill that is not a role skill.
+    write_file(
+        &dir.join("skills").join(name).join("agents/openai.yaml"),
+        "policy:\n  allow_implicit_invocation: false\n",
     )?;
     let claude = format!(
         "    {{\n      \"name\": {},\n      \"source\": {},\n      \"description\": {desc},\n      \"strict\": false,\n      \"mcpServers\": \"./mcp.json\"\n    }}",
@@ -804,6 +835,8 @@ pub fn new_role_json(body: &str) -> Result<String, String> {
     if dir.exists() {
         return Err(format!("a role named {name} already exists"));
     }
+    mode_name_free(name)?;
+    plugin_name_free(name)?;
     let source = source_of("roles", name)?;
     let pretty = |v: &Value| serde_json::to_string_pretty(v).unwrap_or_default() + "\n";
     let plugin = json!({
@@ -860,6 +893,8 @@ pub fn new_profile_json(body: &str) -> Result<String, String> {
     if config.exists() {
         return Err(format!("{role} already has a profile named {name}"));
     }
+    // whystack mode finds a mode by its name in every role, so the name must be free in all of them.
+    mode_name_free(name)?;
     let skill = dir.join("skills").join(name);
     if !skill.join("SKILL.md").is_file() {
         write_new(
