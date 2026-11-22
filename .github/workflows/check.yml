@@ -13,15 +13,16 @@ concurrency:
 jobs:
   check:
     if: ${{ !github.event.pull_request.draft }}
-    # app/bin/whystack must run on the bash 3.2 that macOS ships.
-    runs-on: macos-latest
+    # The checks run on Linux, where minutes cost less. app/bin/whystack must also run on the bash 3.2 that macOS ships,
+    # so run app/bin/whystack check and app/tests/cli.sh on a Mac before you push.
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: /bin/bash -n app/bin/whystack && /bin/bash app/bin/whystack check
+      - run: bash -n app/bin/whystack && bash app/bin/whystack check
       # whystack mode merges the configs with chezmoi. The test uses stand-in claude and codex commands.
-      - run: brew install chezmoi
-      - run: /bin/bash app/tests/cli.sh
-  # The Rust tests run on Linux, where minutes cost less. release.yml runs them again on each target before a release.
+      - run: /home/linuxbrew/.linuxbrew/bin/brew install chezmoi && echo /home/linuxbrew/.linuxbrew/bin >>"$GITHUB_PATH"
+      - run: bash app/tests/cli.sh
+  # release.yml runs the Rust tests again on each target before a release.
   test:
     if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
