@@ -137,7 +137,10 @@ fn parse_claude(text: &str) -> Rows {
                 .trim_end_matches("(SSE)")
                 .trim();
             if remote && target.starts_with("https://") {
+                // The page gets only the disk form of the URL. The endpoint, with its whole path, stays in
+                // memory to tell two servers on one host apart, and leaves before the answer goes out.
                 value["url"] = json!(shown_url(target));
+                value["endpoint"] = json!(endpoint(target));
             }
             Some((name.trim().to_string(), value))
         })
@@ -178,6 +181,12 @@ pub(crate) fn disk_url(url: &str) -> String {
     } else {
         format!("{scheme}://{host}")
     }
+}
+
+/// A URL with its whole path but no user-info, query, fragment, or slash at the end, to compare two servers.
+/// It can hold a key in its path, so it never goes to the page or to disk.
+pub(crate) fn endpoint(url: &str) -> String {
+    clean_url(url).trim_end_matches('/').to_string()
 }
 
 /// The disk form of a URL with no slash at the end, as the page shows and matches it.
@@ -640,6 +649,9 @@ pub fn status_json(dir: &str) -> Result<String, String> {
     let servers: Vec<Value> = servers
         .into_iter()
         .map(|(name, mut agents)| {
+            for cell in agents.values_mut().filter_map(Value::as_object_mut) {
+                cell.remove("endpoint");
+            }
             agents.insert("name".to_string(), json!(name));
             Value::Object(agents)
         })
@@ -740,6 +752,7 @@ mod tests {
         );
         let with_url = |mut value: Value, url: &str| {
             value["url"] = json!(url);
+            value["endpoint"] = json!(url);
             value
         };
         assert_eq!(

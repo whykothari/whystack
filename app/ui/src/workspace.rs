@@ -427,6 +427,21 @@ pub(crate) fn no_links_between(root: &Path, full: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// Ok when the folder of the file, with each link on the way followed, is in the project.
+fn inside(root: &Path, full: &Path) -> Result<(), String> {
+    let real_root = fs::canonicalize(root).map_err(|e| e.to_string())?;
+    let parent = full.parent().ok_or("the file has no folder")?;
+    let real = fs::canonicalize(parent).map_err(|e| e.to_string())?;
+    if real.starts_with(&real_root) {
+        Ok(())
+    } else {
+        Err(
+            "a folder on its path is a link that leaves the project, so the page does not read it"
+                .into(),
+        )
+    }
+}
+
 /// Saves one setup file of a project, or makes a new one when "new" is true. TOML and JSON must parse.
 pub fn write_json(body: &str) -> Result<String, String> {
     let value: Value = serde_json::from_str(body).map_err(|e| format!("not valid JSON: {e}"))?;
@@ -525,6 +540,9 @@ pub fn file_json(dir: &str, path: &str) -> Result<String, String> {
         return Err(format!("{path} is not an agent setup file of this project"));
     }
     let full = root.join(path);
+    // A folder on the way can be a link. One that stays in the project is read, but not edited. One that
+    // leaves it is not followed at all, so the page shows nothing from outside the project.
+    inside(&root, &full).map_err(|e| format!("{path}: {e}"))?;
     let meta = fs::symlink_metadata(&full).map_err(|e| e.to_string())?;
     if meta.file_type().is_symlink() {
         let target = fs::read_link(&full).map_err(|e| e.to_string())?;
@@ -553,6 +571,21 @@ pub fn file_json(dir: &str, path: &str) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn does_not_read_through_a_link_out_of_the_project() {
+        let base = std::env::temp_dir().join(format!("whystack-in-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let (root, out) = (base.join("repo"), base.join("out"));
+        fs::create_dir_all(root.join("docs")).unwrap();
+        fs::create_dir_all(&out).unwrap();
+        std::os::unix::fs::symlink(&out, root.join(".claude")).unwrap();
+        std::os::unix::fs::symlink(root.join("docs"), root.join(".codex")).unwrap();
+        assert!(inside(&root, &root.join(".claude/settings.json")).is_err());
+        assert!(inside(&root, &root.join(".codex/config.toml")).is_ok());
+        assert!(inside(&root, &root.join("CLAUDE.md")).is_ok());
+        let _ = fs::remove_dir_all(&base);
+    }
 
     #[test]
     fn ignored_nested_file_is_found() {

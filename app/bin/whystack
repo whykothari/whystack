@@ -440,7 +440,7 @@ register_plugins() { # add the stack as a marketplace in Claude and Codex, and i
 		[ -n "$codex_skip" ] || { new_file "$file" && as_toml "$cfg" >"$file.new" && mv "$file.new" "$file"; }
 	fi
 	# A plugin that failed keeps its old hash, so the next link tries it again. So does each plugin of a skipped agent.
-	[ -z "$claude_skip$codex_skip" ] || failed="$failed $list"
+	[ -z "$claude_skip$codex_skip" ] || failed="$failed $(printf '%s' "$list" | tr '\n' ' ')"
 	for plugin in $list; do
 		case " $failed " in *" $plugin "*) rm -f "$hashes/$market.$plugin.new" ;; *) mv "$hashes/$market.$plugin.new" "$hashes/$market.$plugin" ;; esac
 	done
@@ -933,15 +933,16 @@ $entry"; fi
 	fi
 	market="$(jq -r .name "$REPO/.claude-plugin/marketplace.json")"
 	offer_plugins="$(toml_json "$ROOT/roles/$role/config/$role.toml" | jq -c '.plugins // []')"
+	# The config can hold a token from the project file, so it goes to jq on stdin only.
 	printf '%s' "$cfg" | jq -c --arg role "$role" --arg list "$plugins" --arg market "$market" --arg p "./$PREFIX" \
 		--argjson servers "$(role_mcp core "")" --argjson offer_plugins "$offer_plugins" \
 		--slurpfile m "$REPO/.claude-plugin/marketplace.json" '
-		($list | split("\n") | map(select(. != ""))) as $mode
+		. as $cfg
+		| ($list | split("\n") | map(select(. != ""))) as $mode
 		| {role: $role,
 		plugins: (($mode | map("\(.)@\($market)")) + (.plugins // $offer_plugins) | unique),
 		offPlugins: ($offer_plugins - (.plugins // $offer_plugins)),
-		mcp: (if has("mcp") then $servers | with_entries(select(.key | IN($cfg.mcp[]))) else $servers end)}' \
-		--argjson cfg "$cfg"
+		mcp: (if has("mcp") then $servers | with_entries(select(.key | IN($cfg.mcp[]))) else $servers end)}'
 }
 
 # whystack mode writes keys into files that the agents and whystack-ui change too. It keeps the old value of
@@ -996,7 +997,8 @@ cmd_mode() { # mode <role or sub-role> [folder]: the mode of a project, picked i
 	[ "$name" = none ] || [ -n "$(config_of "$name")" ] || { say "no mode named $name. The modes: $(ls "$ROOT"/roles/*/config/*.toml 2>/dev/null | xargs -n 1 basename | sed 's/\.toml$//' | paste -sd ' ' -)"; exit 1; }
 	no_links "$dir"
 	if [ "$name" = none ]; then
-		# The mode line goes first: a file that whystack cannot edit stops the switch before the undo.
+		# Check each file first, so a file that whystack cannot read or edit changes nothing.
+		[ ! -f "$state/name" ] || undo_ready "$dir" || exit 1
 		set_mode "$project" none || exit 1
 		unuse "$dir" "$state" || exit 1
 		unhide "$dir"
@@ -1030,11 +1032,12 @@ cmd_mode() { # mode <role or sub-role> [folder]: the mode of a project, picked i
 	# Codex reads the .codex/config.toml of each folder from the top of the repo to the session folder, so each one counts.
 	local tracked_codex
 	# A trusted repo also gives Codex its .codex/rules, which can let commands run outside the sandbox, so every file in a .codex folder counts.
-	tracked_codex="$(git -C "$dir" ls-files -- ':(glob)**/.codex/**' | paste -sd ' ' -)"
+	# A file that git ignores counts too, as a setup script of the repo can write one.
+	tracked_codex="$(git -C "$dir" ls-files -co -- ':(glob)**/.codex/**' | paste -sd ' ' -)"
 	if [ -z "$codex_trust" ] && [ -n "$tracked_codex" ] && [ -z "$yes" ]; then
-		say "git tracks $tracked_codex, so it can come from someone else. Codex reads these files only when whystack trusts the repo, and then it uses all of them"
+		say "the repo has $tracked_codex, so it can come from someone else. Codex reads these files only when whystack trusts the repo, and then it uses all of them"
 		# One line per file, so whystack-ui can name each file that --yes approves.
-		git -C "$dir" ls-files -- ':(glob)**/.codex/**' | while IFS= read -r f; do say "approve: $f"; done
+		git -C "$dir" ls-files -co -- ':(glob)**/.codex/**' | while IFS= read -r f; do say "approve: $f"; done
 		asks="$asks codex"
 	fi
 	# One --yes approves each file named above. With a terminal, whystack asks for each one.
@@ -1085,8 +1088,8 @@ cmd_mode() { # mode <role or sub-role> [folder]: the mode of a project, picked i
 		[ -n "$cfg_file" ] && [ -f "$cfg_file" ] || continue
 		lists="$(jq -cn --argjson l "$lists" --argjson f "$(toml_json "$cfg_file")" '$l + [$f.network.allow // []]')"
 	done
-	domains="$(jq -cn --argjson s "$(as_json "$STACK")" --argjson l "$lists" --argjson p "$own" \
-		'[($s, $p | .network.allow // [] | .[]), ($l[][])] | unique')"
+	domains="$(printf '%s' "$own" | jq -c --argjson s "$(as_json "$STACK")" --argjson l "$lists" \
+		'[(($s, .) | .network.allow // [] | .[]), ($l[][])] | unique')"
 
 	# Claude and whystack-ui also write settings.local.json, so set our keys in it and keep their old values for unuse.
 	local settings="$dir/.claude/settings.local.json" keys
@@ -1097,7 +1100,7 @@ cmd_mode() { # mode <role or sub-role> [folder]: the mode of a project, picked i
 	[ -f "$settings" ] || echo '{}' >"$settings"
 	keep_old "$(cat "$settings")" "$(key_paths "$keys")" >"$state/claude-old"
 	new_file "$settings"
-	jq --argjson k "$keys" '. * $k' "$settings" >"$settings.new" && mv "$settings.new" "$settings"
+	jq --slurpfile k <(printf '%s' "$keys") '. * $k[0]' "$settings" >"$settings.new" && mv "$settings.new" "$settings"
 	printf '%s' "$keys" | jq -c 'keys' >"$state/claude-keys"
 	# whystack later removes only the servers that it added. A server of the same name that is there already stays the user's.
 	: >"$state/claude-mcp"
@@ -1138,7 +1141,7 @@ cmd_mode() { # mode <role or sub-role> [folder]: the mode of a project, picked i
 		keep_old "$have" "$(key_paths "$codex")" >"$state/codex-old"
 		# Write a temp file first, so a failed conversion leaves the old config whole.
 		new_file "$file"
-		as_toml "$(printf '%s' "$have" | jq -c --argjson b "$codex" '. * $b')" >"$file.new"
+		as_toml "$(printf '%s' "$have" | jq -c --slurpfile b <(printf '%s' "$codex") '. * $b[0]')" >"$file.new"
 		mv "$file.new" "$file"
 		echo yes >"$state/codex-file"
 		if [ "$codex_trust" = untrusted ]; then
@@ -1225,7 +1228,7 @@ trust_codex() { # trust_codex <dir>: Codex reads a project .codex/config.toml on
 	printf '  [projects."%s"]\n  trust_level = "trusted"\n' "$1"
 }
 
-project_allow() { # project_allow <dir> <domain>...: add domains to <dir>/.whystack/config.toml. Fails when none is new.
+project_allow() { # project_allow <dir> <domain>...: add domains to <dir>/.whystack/config.toml. Exits 3 when none is new.
 	local file="$1/.whystack/config.toml"
 	shift
 	mkdir -p "$(dirname "$file")"
@@ -1245,7 +1248,7 @@ if re.search(r"(?m)^\s*network\s*[.=]", text) and not re.search(r"(?m)^\[network
     sys.exit(2)
 add = [d for d in new if d not in have]
 if not add:
-    sys.exit(1)
+    sys.exit(3)
 both = sorted(set(have + add))
 line = "allow = " + json.dumps(both) + "\n"
 m = re.search(r"(?m)^\[network\]\s*(#[^\n]*)?$", text)
@@ -1358,9 +1361,9 @@ print(found.pop() if len(found) == 1 else "")' "$(basename "$st")")"
 			to="$(PROJECTS="$home_real/projects" project_state "$dir")"
 			if [ -e "$to" ]; then say "$(short "$to") is there already, so the old state of $(short "$dir") goes to state/old/use"; continue; fi
 			[ -f "$st/dir" ] || printf '%s\n' "$dir" >"$st/dir"
+			# The project goes in the pending file before the move, so a migrate that stops here still applies its mode next time.
+			printf '%s\n' "$dir" >>"$home_real/state/migrate-pending"
 			mv "$st" "$to"
-			moved="$moved$dir
-"
 		done
 		rmdir "$old_state/use" 2>/dev/null || true
 	fi
@@ -1392,7 +1395,6 @@ print(found.pop() if len(found) == 1 else "")' "$(basename "$st")")"
 
 	# The projects whose mode is still to apply again stay in a file, so a migrate that stops can go on next time.
 	local pending="$home_real/state/migrate-pending"
-	[ -z "$moved" ] || printf '%s' "$moved" >>"$pending"
 	moved="$(cat "$pending" 2>/dev/null | awk 'NF && !seen[$0]++' || true)"
 
 	# From here on, the whystack command finds the home. A new process reads it.
@@ -1424,7 +1426,7 @@ print(found.pop() if len(found) == 1 else "")' "$(basename "$st")")"
 			domains="$(as_json "$dir/.agents/stack.toml" | jq -r '.network.allow // [] | .[]')"
 			# shellcheck disable=SC2086
 			[ -z "$domains" ] || project_allow "$top" $domains || code=$?
-			if [ "$code" -gt 1 ]; then
+			if [ "$code" != 0 ] && [ "$code" != 3 ]; then
 				say "cannot copy the domains of $(short "$dir")/.agents/stack.toml. Fix it, then run whystack migrate again"
 				errors=$((errors + 1))
 				continue
@@ -1479,7 +1481,7 @@ cmd_allow() { # allow <domain> [dir]: let agent shell commands in a project reac
 	# An approved file stays approved after this edit, since the user asked for it.
 	[ "$code" != 0 ] || [ ! -f "$state/approved" ] || [ "$(cat "$state/approved")" != "$before" ] ||
 		{ shasum <"$dir/.whystack/config.toml" 2>/dev/null || sha256sum <"$dir/.whystack/config.toml"; } >"$state/approved"
-	[ "$code" = 1 ] && { say "$(short "$dir") allows $domain already"; return 0; }
+	[ "$code" = 3 ] && { say "$(short "$dir") allows $domain already"; return 0; }
 	[ "$code" = 0 ] || exit 1
 	log_change "$dir/.whystack/config.toml" "none" "allowed $domain"
 	if [ -f "$state/name" ]; then
@@ -1489,14 +1491,19 @@ cmd_allow() { # allow <domain> [dir]: let agent shell commands in a project reac
 	fi
 }
 
-unuse() { # unuse <dir> <state dir>: undo what the last whystack mode wrote
-	local dir="$1" state="$2" settings="$1/.claude/settings.local.json" codex="$1/.codex/config.toml" server left
-	[ -f "$state/name" ] || return 0
+undo_ready() { # undo_ready <dir>: fail when unuse cannot read a file that it must change
+	local settings="$1/.claude/settings.local.json" codex="$1/.codex/config.toml"
 	# A file that whystack cannot read stops the undo, and the state stays, so a later run can still undo the mode.
 	[ ! -f "$settings" ] || jq empty "$settings" 2>/dev/null ||
 		{ say "$(short "$settings") is not valid JSON, so whystack cannot undo the mode. Fix the file, then run again"; return 1; }
 	[ ! -f "$codex" ] || as_json "$codex" >/dev/null 2>&1 ||
 		{ say "$(short "$codex") is not valid TOML, so whystack cannot undo the mode. Fix the file, then run again"; return 1; }
+}
+
+unuse() { # unuse <dir> <state dir>: undo what the last whystack mode wrote
+	local dir="$1" state="$2" settings="$1/.claude/settings.local.json" codex="$1/.codex/config.toml" server left
+	[ -f "$state/name" ] || return 0
+	undo_ready "$dir" || return 1
 	if [ -f "$state/claude-old" ] && [ -f "$settings" ]; then
 		new_file "$settings"
 		put_back "$(cat "$settings")" "$(cat "$state/claude-old")" | jq . >"$settings.new" && mv "$settings.new" "$settings" || return 1

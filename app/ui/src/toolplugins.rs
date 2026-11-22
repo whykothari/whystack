@@ -150,6 +150,15 @@ fn read_codex(home: &Path, m: &Market, repo: &Path) -> Agent {
 /// The tool plugins that an agent has added to this computer, by tool name. The MCP check uses it to tell a
 /// plugin server from a server in the agent's own settings.
 pub fn added_tools(agent: &str) -> HashSet<String> {
+    tools_where(agent, false)
+}
+
+/// The tool plugins that an agent has added and that are on for this computer, by tool name.
+pub fn enabled_tools(agent: &str) -> HashSet<String> {
+    tools_where(agent, true)
+}
+
+fn tools_where(agent: &str, enabled: bool) -> HashSet<String> {
     let (Some(home), Ok(m), Ok(repo)) = (home(), market(), root()) else {
         return HashSet::new();
     };
@@ -161,7 +170,10 @@ pub fn added_tools(agent: &str) -> HashSet<String> {
     let suffix = format!("@{}", m.name);
     m.tools
         .into_iter()
-        .filter(|t| state.added.contains(&format!("{t}{suffix}")))
+        .filter(|t| {
+            let id = format!("{t}{suffix}");
+            state.added.contains(&id) && (!enabled || state.every.get(&id) != Some(&json!(false)))
+        })
         .collect()
 }
 
@@ -495,7 +507,9 @@ pub(crate) fn edit_toml_locked(
     }
     let dir = path.parent().ok_or("the file has no folder")?;
     fs::create_dir_all(dir).map_err(|e| format!("cannot make {}: {e}", short(dir)))?;
-    crate::atomic::write(path, &new, None).map_err(|e| format!("cannot save {}: {e}", short(path)))
+    // A new config file is closed to other accounts. An old one keeps its mode.
+    let mode = (!path.exists()).then_some(0o600);
+    crate::atomic::write(path, &new, mode).map_err(|e| format!("cannot save {}: {e}", short(path)))
 }
 
 /// Removes a plugin from settings.local.json of a project, so the project follows this computer again.

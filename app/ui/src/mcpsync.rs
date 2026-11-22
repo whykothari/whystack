@@ -408,11 +408,19 @@ fn only_reference(text: &str) -> bool {
         .unwrap_or(text)
         .strip_prefix("${")
         .and_then(|rest| rest.strip_suffix('}'));
-    inner.is_some_and(|name| {
-        !name.is_empty()
-            && name
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || "_:.-".contains(c))
+    let plain = |name: &str| {
+        name.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
+            && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+    };
+    // ${input:x} asks for the value in the editor. A fallback such as ${KEY:-text} holds text, so it is a secret.
+    inner.is_some_and(|name| match name.strip_prefix("input:") {
+        Some(id) => {
+            !id.is_empty()
+                && id
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || "_.-".contains(c))
+        }
+        None => plain(name),
     })
 }
 
@@ -613,6 +621,25 @@ fn off_blocker(agent: &str, name: &str, live: &Server, copy: Option<&Value>) -> 
     None
 }
 
+const SIGNED_IN: &str = "Claude may keep a sign-in for it, and claude mcp remove deletes that sign-in, so you would have to sign in again. Remove it with claude mcp remove if you mean to";
+
+/// Whether Claude may keep a sign-in for a remote server: it is connected and sends no Authorization header
+/// of its own, so it may have signed in with OAuth, also with a client that registered itself. The page
+/// cannot read that sign-in, and the switch has no confirm step, so off stays closed for such a server.
+fn may_be_signed_in(cell: &Value, live: &Server) -> bool {
+    let remote = matches!(
+        live.get("type").and_then(Value::as_str),
+        Some("http" | "sse")
+    );
+    let header = |v: Option<&Value>| {
+        v.and_then(Value::as_object)
+            .is_some_and(|h| h.keys().any(|k| k.eq_ignore_ascii_case("authorization")))
+    };
+    let own_auth = header(live.get("headers"))
+        || header(live.get("definition").and_then(|d| d.get("headers")));
+    remote && cell["state"] == "ok" && !own_auth
+}
+
 /// The first claude version whose mcp add-json reads the JSON from stdin.
 const CLAUDE_STDIN: [u64; 3] = [2, 1, 327];
 
@@ -710,8 +737,9 @@ pub fn add_switches(servers: &mut Vec<(String, Map<String, Value>)>, present: &[
     let stacked = stack_servers();
     // The servers of the tool plugins that each agent has added. The plugin switches on the Tools page turn
     // them on and off, so they get no switch here. Codex lists them with its own servers, by server name.
+    // A disabled plugin serves nothing, so only the plugins that are on count.
     let plugin_servers = |agent: &str| -> HashSet<String> {
-        let tools = crate::toolplugins::added_tools(agent);
+        let tools = crate::toolplugins::enabled_tools(agent);
         stacked
             .iter()
             .filter(|(_, _, from)| {
@@ -806,7 +834,8 @@ pub fn add_switches(servers: &mut Vec<(String, Map<String, Value>)>, present: &[
         for (agent, mine) in &owned {
             let plugin = match *agent {
                 "claude" => claude_plugin.is_some(),
-                _ => codex_plugins.contains(&name),
+                // A server of your own with the same name is yours, and keeps its switch.
+                _ => codex_plugins.contains(&name) && !mine.contains_key(&name),
             };
             if plugin {
                 if let Some(cell) = row.get_mut(*agent).and_then(Value::as_object_mut) {
@@ -825,7 +854,10 @@ pub fn add_switches(servers: &mut Vec<(String, Map<String, Value>)>, present: &[
                 let blocked = if on {
                     // Claude removes the server, so off is offered only when the saved copy can bring it back.
                     let copy = all.get(*agent).and_then(|m| m.get(&name)).filter(|_| saved);
-                    off_blocker(agent, &name, server, copy)
+                    off_blocker(agent, &name, server, copy).or_else(|| {
+                        (*agent == "claude" && may_be_signed_in(cell, server))
+                            .then(|| SIGNED_IN.to_string())
+                    })
                 } else if *agent == "codex" {
                     // Codex turns it on again with its own enabled key.
                     None
@@ -899,13 +931,14 @@ fn match_connectors(
         .iter()
         .filter_map(|(name, server, from)| {
             let url = server.get("url").and_then(Value::as_str)?;
-            Some((name.as_str(), crate::mcp::shown_url(url), from.as_str()))
+            Some((name.as_str(), crate::mcp::endpoint(url), from.as_str()))
         })
         .collect();
     let claude_urls: Vec<(String, String)> = servers
         .iter()
         .filter_map(|(name, row)| {
-            let url = row.get("claude")?.get("url")?.as_str()?;
+            // The whole endpoint, as two servers on one host can differ only in the path.
+            let url = row.get("claude")?.get("endpoint")?.as_str()?;
             Some((name.clone(), url.to_string()))
         })
         .collect();
@@ -1216,7 +1249,9 @@ fn codex_add(home: &Path, name: &str, server: &Server) -> Result<(), String> {
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir).map_err(|e| format!("cannot make ~/.codex: {e}"))?;
     }
-    crate::atomic::write(&path, &new, None)
+    // A new config can get secrets, so only you can read it. An old one keeps its mode.
+    let mode = (!path.exists()).then_some(0o600);
+    crate::atomic::write(&path, &new, mode)
         .map_err(|e| format!("cannot save ~/.codex/config.toml: {e}"))
 }
 
@@ -1290,7 +1325,7 @@ mod tests {
             (
                 "claude.ai Figma".to_string(),
                 server(
-                    json!({ "claude": { "state": "needs_login", "url": "https://mcp.figma.com/mcp" } }),
+                    json!({ "claude": { "state": "needs_login", "url": "https://mcp.figma.com/mcp", "endpoint": "https://mcp.figma.com/mcp" } }),
                 ),
             ),
             (
@@ -1307,6 +1342,20 @@ mod tests {
             "Claude has it as claude.ai Figma"
         );
         assert!(switches.is_empty());
+        // Two servers on one host with other paths are two servers, though the page shows only the host.
+        let stacked = vec![(
+            "team-a".to_string(),
+            server(json!({ "type": "http", "url": "https://a.example/team-a/mcp" })),
+            "tools/team-a".to_string(),
+        )];
+        let mut servers = vec![(
+            "team-b".to_string(),
+            server(
+                json!({ "claude": { "state": "ok", "url": "https://a.example", "endpoint": "https://a.example/team-b/mcp" } }),
+            ),
+        )];
+        match_connectors(&mut servers, &stacked, &[], &mut HashSet::new());
+        assert!(servers[0].1.get("stack").is_none());
     }
 
     #[test]
@@ -1389,9 +1438,25 @@ mod tests {
         assert!(!only_reference("${TENANT}-sk-live-123"));
         assert!(!only_reference("Bearer ${A} x"));
         assert!(!only_reference("${A:-secret default}"));
+        assert!(!only_reference("Bearer ${API_KEY:-saved-token}"));
+        assert!(!only_reference("${1A}"));
+        assert!(only_reference("${_A1}"));
         let mut mixed =
             server(json!({ "type": "stdio", "command": "x", "env": { "K": "${T}:sk123" } }));
         assert_eq!(take_secrets(&mut mixed)["env"]["K"], "${T}:sk123");
+    }
+
+    #[test]
+    fn keeps_a_signed_in_server_on() {
+        let live = server(json!({ "type": "http", "url": "https://a.example/mcp" }));
+        assert!(may_be_signed_in(&json!({ "state": "ok" }), &live));
+        assert!(!may_be_signed_in(&json!({ "state": "needs_login" }), &live));
+        let token = server(
+            json!({ "type": "http", "url": "https://a.example/mcp", "headers": { "Authorization": "Bearer ${T}" } }),
+        );
+        assert!(!may_be_signed_in(&json!({ "state": "ok" }), &token));
+        let stdio = server(json!({ "type": "stdio", "command": "x" }));
+        assert!(!may_be_signed_in(&json!({ "state": "ok" }), &stdio));
     }
 
     #[test]

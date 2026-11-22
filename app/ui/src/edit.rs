@@ -498,6 +498,20 @@ fn top_file(path: &str) -> Result<(PathBuf, String), String> {
     Ok((full, text))
 }
 
+/// The name of each plugin in a marketplace, roles and tools alike.
+fn plugin_names(path: &str) -> Result<Vec<String>, String> {
+    let (_, text) = top_file(path)?;
+    let value: Value =
+        serde_json::from_str(&text).map_err(|e| format!("{path} is not valid JSON: {e}"))?;
+    let list = value["plugins"]
+        .as_array()
+        .ok_or_else(|| format!("{path} has no plugins list"))?;
+    Ok(list
+        .iter()
+        .filter_map(|p| p["name"].as_str().map(str::to_string))
+        .collect())
+}
+
 /// The byte range of each object in the "plugins" list of a marketplace.
 fn plugin_spans(text: &str) -> Result<(Vec<(usize, usize)>, usize), String> {
     let key = text
@@ -705,6 +719,13 @@ pub fn new_tool_json(body: &str) -> Result<String, String> {
     let dir = stack()?.join("tools").join(name);
     if dir.exists() {
         return Err(format!("a tool named {name} already exists"));
+    }
+    // A role and a tool are plugins with one name space, so the name must be free in both marketplaces
+    // before any file is made.
+    for path in [CLAUDE_MARKETPLACE, CODEX_MARKETPLACE] {
+        if plugin_names(path)?.iter().any(|n| n == name) {
+            return Err(format!("{path} already has a plugin named {name}"));
+        }
     }
     let source = source_of("tools", name)?;
     let desc = Value::String(description.to_string());

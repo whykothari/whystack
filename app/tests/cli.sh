@@ -254,7 +254,7 @@ new_repo "$k"
 mkdir -p "$k/.codex"
 printf 'model = "x"\n' >"$k/.codex/config.toml"
 chmod 600 "$k/.codex/config.toml"
-(umask 022 && "$whystack" mode engineering "$k" >/dev/null 2>&1)
+(umask 022 && "$whystack" mode --yes engineering "$k" >/dev/null 2>&1)
 [ "$(stat -c %a "$k/.codex/config.toml" 2>/dev/null || stat -f %Lp "$k/.codex/config.toml")" = 600 ] &&
 	pass "mode keeps a 0600 Codex file at 0600" || fail "mode keeps a 0600 Codex file at 0600"
 
@@ -269,6 +269,14 @@ has "$h2/.whystack/config.toml" "# my notes" && pass "mode none keeps the commen
 # Each file that --yes approves gets its own approve line.
 "$whystack" mode engineering "$r" </dev/null >"$work/out" 2>&1 || true
 has "$work/out" "approve: .codex/rules/x.rules" && pass "whystack names each file to approve" || fail "whystack names each file to approve"
+
+# A .codex file that git ignores also needs --yes before whystack trusts the repo.
+i="$work/ignored-codex"
+new_repo "$i"
+mkdir -p "$i/.codex"
+echo '.codex/' >"$i/.gitignore"
+printf 'model = "x"\n' >"$i/.codex/config.toml"
+refuse "an ignored Codex file needs --yes" "$whystack" mode engineering "$i" </dev/null
 
 # --- Migrate ----------------------------------------------------------------
 # An older setup: the stack in a clone, the state in ~/.local/state/whystack, with a project state that has no dir file.
