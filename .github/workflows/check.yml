@@ -16,7 +16,7 @@ jobs:
     # app/bin/whystack must run on the bash 3.2 that macOS ships.
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: /bin/bash -n app/bin/whystack && /bin/bash app/bin/whystack check
       # whystack mode merges the configs with chezmoi. The test uses stand-in claude and codex commands.
       - run: brew install chezmoi
@@ -26,14 +26,14 @@ jobs:
     if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: cargo test --locked --manifest-path app/ui/Cargo.toml
   deps:
     if: ${{ !github.event.pull_request.draft }}
     # The cargo-deny action runs in a Linux container, and Linux minutes cost a tenth of macOS minutes.
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       # Pinned to a commit, because someone can move a tag. v2.1.1 bundles cargo-deny 0.20.2.
       - uses: EmbarkStudios/cargo-deny-action@3c6349835b2b7b196a839186cb8b78e02f7b5f25 # v2.1.1
         with:

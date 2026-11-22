@@ -17,7 +17,7 @@ jobs:
           - { runner: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl, test: true }
     runs-on: ${{ matrix.runner }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y musl-tools
       - run: rustup target add ${{ matrix.target }}
@@ -25,7 +25,7 @@ jobs:
         run: cargo test --locked --manifest-path app/ui/Cargo.toml --target ${{ matrix.target }}
       - run: cargo build --release --locked --manifest-path app/ui/Cargo.toml --target ${{ matrix.target }}
       - run: tar -czf "whystack-ui-${{ matrix.target }}.tar.gz" -C "app/ui/target/${{ matrix.target }}/release" whystack-ui
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.target }}
           path: whystack-ui-${{ matrix.target }}.tar.gz
@@ -33,10 +33,10 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           path: src
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           merge-multiple: true
       # The whystack command, the skeleton that whystack init copies, and the default stack that onboarding offers.
