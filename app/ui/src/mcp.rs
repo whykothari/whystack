@@ -144,10 +144,23 @@ fn parse_claude(text: &str) -> Rows {
         .collect()
 }
 
-/// A URL with no query and no fragment, which can hold a key, and with no slash at the end.
-pub(crate) fn bare_url(url: &str) -> String {
+/// A URL with no user-info (user:password@), no query, and no fragment, as each can hold a key.
+pub(crate) fn clean_url(url: &str) -> String {
     let end = url.find(['?', '#']).unwrap_or(url.len());
-    url[..end].trim_end_matches('/').to_string()
+    let url = &url[..end];
+    let (scheme, rest) = url.split_once("://").map_or(("", url), |(s, r)| (s, r));
+    let (authority, path) = rest.split_at(rest.find('/').unwrap_or(rest.len()));
+    let host = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
+    if scheme.is_empty() {
+        format!("{host}{path}")
+    } else {
+        format!("{scheme}://{host}{path}")
+    }
+}
+
+/// A clean URL with no slash at the end.
+pub(crate) fn bare_url(url: &str) -> String {
+    clean_url(url).trim_end_matches('/').to_string()
 }
 
 /// A server in the Codex settings, from `codex mcp list --json`.
@@ -724,6 +737,11 @@ mod tests {
             bare_url("https://a.example/mcp/?key=1#x"),
             "https://a.example/mcp"
         );
+        assert_eq!(
+            bare_url("https://me:pw@a.example:8443/mcp?key=1"),
+            "https://a.example:8443/mcp"
+        );
+        assert_eq!(clean_url("https://a.example/a@b"), "https://a.example/a@b");
     }
 
     #[test]

@@ -410,7 +410,7 @@ fn writable(path: &str) -> Result<(), String> {
 }
 
 /// Refuses a link on the way from the project folder to the file, so a write never leaves the project.
-fn no_links_between(root: &Path, full: &Path) -> Result<(), String> {
+pub(crate) fn no_links_between(root: &Path, full: &Path) -> Result<(), String> {
     let rel = full
         .strip_prefix(root)
         .map_err(|_| "the file is not in the project".to_string())?;

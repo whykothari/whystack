@@ -331,7 +331,7 @@ export function rolePage(name, model, refresh) {
     ...(role.name === "core"
       ? section("Mode", el("p", {}, "core is not a mode of its own. Every mode gets its skills and MCP servers."))
       : section("Mode and profiles",
-        el("p", { className: "muted" }, `config/${role.name}.toml is the mode. A profile in config/<profile>.toml overrides it, and lists replace. A profile can pick MCP servers, tools, and plugins by name.`),
+        el("p", { className: "muted" }, `config/${role.name}.toml is the mode. A profile in config/<profile>.toml overrides it, and lists replace. A profile can pick MCP servers and plugins by name, and add tools through inherit.`),
         el("div", {}, ...role.configs.map((c) => editor(c.path, c.text, refresh))),
         el("h3", {}, "New profile"),
         makeForm({

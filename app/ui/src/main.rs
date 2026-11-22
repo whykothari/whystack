@@ -127,7 +127,7 @@ fn main() {
     }
     PORT.set(port).expect("the port is set once");
     WATCH.set(watch).expect("watch is set once");
-    let token = new_token(watch).unwrap_or_else(|e| {
+    let token = new_token().unwrap_or_else(|e| {
         eprintln!("whystack-ui: {e}");
         std::process::exit(1);
     });
@@ -173,36 +173,14 @@ fn main() {
     serve(ipv4);
 }
 
-/// The secret: 32 random bytes as hex. With --watch, the secret of the last start stays, so the open page keeps
-/// working when bacon restarts the server. It stays only from a file that only this account can read.
-fn new_token(watch: bool) -> Result<String, String> {
-    if watch
-        && let Some(old) = mac::state_dir()
-            .ok()
-            .and_then(|dir| read_private(&dir.join(token_name())))
-    {
-        return Ok(old);
-    }
+/// The secret: 32 random bytes as hex, new at each start, also with --watch. A program that takes the port
+/// while the server is down can get the secret that an open page sends, and the next start makes it useless.
+fn new_token() -> Result<String, String> {
     let mut bytes = [0u8; 32];
     std::fs::File::open("/dev/urandom")
         .and_then(|mut f| f.read_exact(&mut bytes))
         .map_err(|e| format!("cannot read /dev/urandom for the page secret: {e}"))?;
     Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
-}
-
-/// The text of a file that only this account can read, if it is a secret.
-fn read_private(file: &Path) -> Option<String> {
-    let meta = std::fs::symlink_metadata(file).ok()?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        if !meta.is_file() || meta.permissions().mode() & 0o077 != 0 {
-            return None;
-        }
-    }
-    let text = std::fs::read_to_string(file).ok()?;
-    let text = text.trim();
-    (text.len() == 64 && text.bytes().all(|b| b.is_ascii_hexdigit())).then(|| text.to_string())
 }
 
 fn token_name() -> String {

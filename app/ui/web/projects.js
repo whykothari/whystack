@@ -430,12 +430,17 @@ function modeSection(dir) {
     status.textContent = `Running whystack mode ${role}.`;
     try {
       const result = await postJson("api/use", { dir, role, yes });
-      // whystack stops when git tracks .whystack/config.toml and the file changes other keys. The person reads it first.
-      const asks = !result.ok && !yes && /--yes/.test(result.output || "");
-      const again = el("button", { type: "button" }, "I read the file. Apply it");
+      // whystack stops when git tracks a file that can come from someone else, and names each one: "git tracks this
+      // file" after the .whystack/config.toml line, and "git tracks <each .codex/config.toml>, so" for Codex.
+      const output = result.output || "";
+      const asks = !result.ok && !yes && /--yes/.test(output);
+      const files = [/git tracks this file/.test(output) ? ".whystack/config.toml" : null,
+        ...[...output.matchAll(/git tracks ((?:\S*\.codex\/config\.toml ?)+), so/g)].flatMap((m) => m[1].trim().split(/\s+/))].filter(Boolean);
+      const named = files.join(" and ") || "the files that whystack names below";
+      const again = el("button", { type: "button" }, `I read ${named}. Apply it`);
       again.onclick = () => run(role, true);
       status.textContent = result.ok ? `Done: the project uses ${role}. Start a new agent session in it.` : asks
-        ? "The repo file changes more than the mode. Read .whystack/config.toml in the project first."
+        ? `git tracks ${named}, so it can come from someone else. Read it in the project first.`
         : "whystack mode failed.";
       show(pre(result.output || "(no output)"), asks ? again : el("a", { href: "#/projects" }, "Back to Projects"));
     } catch (error) {

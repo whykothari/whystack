@@ -362,7 +362,7 @@ fn set_line(text: &str, header: &str, key: &str, value: Option<&str>) -> String 
 
 /// Edits one key in a TOML file, checks that the new text reads back with the new value, and saves it with
 /// the permissions of the old file.
-fn edit_toml(
+pub(crate) fn edit_toml(
     path: &Path,
     table: &str,
     name: &str,
@@ -370,7 +370,16 @@ fn edit_toml(
     value: Option<Value>,
 ) -> Result<(), String> {
     let old = fs::read_to_string(path).unwrap_or_default();
-    let header = format!("{table}.{}", quoted(name)?);
+    // A table that the file names with a bare key, such as [mcp_servers.figma], keeps that header.
+    let bare = format!("{table}.{name}");
+    let is_bare = name
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
+    let header = if is_bare && old.lines().any(|l| l.trim() == format!("[{bare}]")) {
+        bare
+    } else {
+        format!("{table}.{}", quoted(name)?)
+    };
     let literal = value.as_ref().map(Value::to_string);
     let new = set_line(&old, &header, key, literal.as_deref());
     let parsed: Value =
@@ -501,6 +510,20 @@ pub fn set_json(body: &str) -> Result<String, String> {
         "project" => {
             let dir = resolve(value["dir"].as_str().unwrap_or_default())?
                 .ok_or("pick a project for a project setting")?;
+            // The setting goes in a project file. A linked .claude or .codex, or a linked file, could send the
+            // write outside the project, so the page refuses it, as the project file editor does.
+            let file = if agent == "claude" {
+                dir.join(".claude/settings.local.json")
+            } else {
+                dir.join(".codex/config.toml")
+            };
+            crate::workspace::no_links_between(&dir, &file)?;
+            if fs::symlink_metadata(&file).is_ok_and(|m| m.file_type().is_symlink()) {
+                return Err(format!(
+                    "{} is a link, so the page does not write through it",
+                    short(&file)
+                ));
+            }
             if on == Some(true) && !state(&home).added.contains(&id) {
                 return Err(format!("add {tool} to this computer in {agent} first"));
             }
@@ -590,6 +613,18 @@ mod tests {
         );
         edit_toml(&file, "plugins", "a@m", "enabled", None).unwrap();
         assert!(!fs::read_to_string(&file).unwrap().contains("a@m"));
+        // A server table with a bare name keeps its header and its other keys.
+        fs::write(
+            &file,
+            "[mcp_servers.figma]\nurl = \"https://f\"\nenabled_tools = [\"a\"]\n",
+        )
+        .unwrap();
+        edit_toml(&file, "mcp_servers", "figma", "enabled", Some(json!(false))).unwrap();
+        let text = fs::read_to_string(&file).unwrap();
+        assert!(text.starts_with("[mcp_servers.figma]\nenabled = false\n"));
+        assert!(text.contains("enabled_tools"));
+        edit_toml(&file, "mcp_servers", "figma", "enabled", None).unwrap();
+        assert!(!fs::read_to_string(&file).unwrap().contains("enabled ="));
         let _ = fs::remove_dir_all(&dir);
     }
 }

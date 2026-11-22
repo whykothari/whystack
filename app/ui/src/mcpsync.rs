@@ -11,10 +11,10 @@ use serde_json::{Map, Value, json};
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// The agents whose servers the page can turn on and off.
 pub const AGENTS: [&str; 2] = ["claude", "codex"];
@@ -376,13 +376,16 @@ fn take_secrets(server: &mut Server) -> Map<String, Value> {
             found.insert("args".into(), args.clone());
             *args = json!([]);
         }
-        // A URL query, such as ?key=x, can hold one too. The copy keeps the URL up to it.
+        // A URL query, such as ?key=x, or user-info, such as user:password@, can hold one too.
+        // The copy keeps the URL without them.
         if let Some(url) = map.get_mut("url")
             && let Some(text) = url.as_str().map(str::to_string)
-            && let Some(cut) = text.find(['?', '#'])
         {
-            found.insert("url".into(), json!(text));
-            *url = json!(&text[..cut]);
+            let clean = crate::mcp::clean_url(&text);
+            if clean != text {
+                found.insert("url".into(), json!(text));
+                *url = json!(clean);
+            }
         }
     };
     take(server);
@@ -550,7 +553,22 @@ fn save_catalog(all: &Map<String, Value>) -> bool {
 /// Why the page offers no off switch for a server that an agent has, if it cannot add the server back from
 /// its saved copy: no copy, a copy with no secrets, a server that the page cannot add to that agent, or a
 /// server that an app runs.
-fn off_blocker(agent: &str, name: &str, copy: Option<&Value>) -> Option<String> {
+fn off_blocker(agent: &str, name: &str, live: &Server, copy: Option<&Value>) -> Option<String> {
+    if app_managed(live) {
+        return Some("an app on this computer runs it, so turn it off in that app".into());
+    }
+    // Codex turns a server off with its own enabled key, and keeps the whole table, so nothing is lost.
+    if agent == "codex" {
+        return None;
+    }
+    // claude mcp remove also deletes the sign-in that Claude keeps for the server, with the secret of an
+    // OAuth client of its own. The page cannot give that back, so it leaves such a server on.
+    if live
+        .get("definition")
+        .is_some_and(|d| d["oauth"]["clientId"].is_string())
+    {
+        return Some("it signs in with an OAuth client of its own, and turning it off would delete the client secret that Claude keeps, so remove it with claude mcp remove if you mean to".into());
+    }
     let Some(copy) = copy.and_then(Value::as_object) else {
         return Some(
             "the page could not save a copy of it, so it could not turn it on again".into(),
@@ -723,9 +741,12 @@ pub fn add_switches(servers: &mut Vec<(String, Map<String, Value>)>, present: &[
                 cell["switch"] = json!(true);
                 cell["on"] = json!(on);
                 let blocked = if on {
-                    // Off removes the server, so it is offered only when the saved copy can bring it back.
+                    // Claude removes the server, so off is offered only when the saved copy can bring it back.
                     let copy = all.get(*agent).and_then(|m| m.get(&name)).filter(|_| saved);
-                    off_blocker(agent, &name, copy)
+                    off_blocker(agent, &name, server, copy)
+                } else if *agent == "codex" {
+                    // Codex turns it on again with its own enabled key.
+                    None
                 } else {
                     can_add(agent, &name, server).err()
                 };
@@ -867,56 +888,220 @@ pub fn toggle_json(body: &str) -> Result<String, String> {
             "{agent} has no switch for {name} here; check again first"
         ));
     }
-    let bin =
-        find_bin(&agent).ok_or_else(|| format!("cannot find the {agent} CLI on this computer"))?;
     let home = home().ok_or("cannot find your home folder")?;
     let all = catalog();
-    let args: Vec<String> = if on {
-        let (from, server) = source_for(&agent, &name, &all, &stack_servers())
-            .ok_or("the page has no copy of this server")?;
-        if from != agent && app_managed(&server) {
-            return Err(format!(
-                "an app on this computer runs {name}, so turn it on in that app"
-            ));
-        }
-        let server = restore(&from, &name, server)?;
-        if agent == "claude" {
-            let json = to_claude(&server)?;
-            vec![
-                "mcp".into(),
-                "add-json".into(),
-                "--scope".into(),
-                "user".into(),
-                name.clone(),
-                json.to_string(),
-            ]
+    let live = own(&agent, &home);
+    let mine = live.get(&name).and_then(Value::as_object);
+    if agent == "codex" {
+        // Codex keeps its whole table, with its tool lists and timeouts. Off and on change only `enabled`.
+        // A server that Codex lacks gets a new table, written there and not through codex mcp add, so its
+        // secrets are never in the arguments of a process.
+        if let Some(server) = mine {
+            if !on && let Some(why) = off_blocker(&agent, &name, server, None) {
+                return Err(format!("The page does not turn {name} off: {why}."));
+            }
+            codex_enable(&home, &name, on)?;
+        } else if on {
+            let (server, _) = server_to_add(&agent, &name, &all)?;
+            codex_add(&home, &name, &server)?;
         } else {
-            to_codex(&name, &server)?
+            return Err(format!("Codex has no server named {name}"));
         }
-    } else if let Some(why) = off_blocker(&agent, &name, all.get(&agent).and_then(|m| m.get(&name)))
-    {
-        return Err(format!("The page does not turn {name} off: {why}."));
-    } else if agent == "claude" {
-        vec![
-            "mcp".into(),
-            "remove".into(),
-            "--scope".into(),
-            "user".into(),
-            name.clone(),
-        ]
-    } else {
-        vec!["mcp".into(), "remove".into(), name.clone()]
-    };
+        return Ok(json!({ "ok": true }).to_string());
+    }
+    let bin =
+        find_bin(&agent).ok_or_else(|| format!("cannot find the {agent} CLI on this computer"))?;
     let mut command = Command::new(bin);
-    command.current_dir(&home).args(&args);
-    let (ok, _) = run_capped_all(&mut command, TOGGLE_LIMIT)?;
+    command.current_dir(&home);
+    let ok = if on {
+        let (server, secret) = server_to_add(&agent, &name, &all)?;
+        // The definition goes on stdin, with "-" for the JSON, so its secrets are never in the arguments.
+        let json = to_claude(&server)?.to_string();
+        command.args(["mcp", "add-json", "--scope", "user", &name, "-"]);
+        if run_with_input(&mut command, &json)? {
+            true
+        } else if secret {
+            // Claude refuses JSON on stdin when it runs inside a Claude Code session, as whystack ui does when
+            // /whystack starts it. The page never puts secrets in the arguments, which other accounts can see.
+            return Err(format!(
+                "claude mcp add-json did not take the definition of {name} on stdin. Claude refuses that when whystack ui runs inside a Claude Code session, \
+                 and the page never puts its secrets in arguments. Start whystack ui from a terminal, then turn it on again."
+            ));
+        } else {
+            // A definition with no secret can go in the arguments.
+            let mut command = Command::new(find_bin(&agent).ok_or("cannot find the claude CLI")?);
+            command
+                .current_dir(&home)
+                .args(["mcp", "add-json", "--scope", "user", &name, &json]);
+            run_capped_all(&mut command, TOGGLE_LIMIT)?.0
+        }
+    } else {
+        let blocked = match mine {
+            Some(server) => off_blocker(
+                &agent,
+                &name,
+                server,
+                all.get(&agent).and_then(|m| m.get(&name)),
+            ),
+            None => Some("Claude does not keep it in your user settings".into()),
+        };
+        if let Some(why) = blocked {
+            return Err(format!("The page does not turn {name} off: {why}."));
+        }
+        command.args(["mcp", "remove", "--scope", "user", &name]);
+        run_capped_all(&mut command, TOGGLE_LIMIT)?.0
+    };
     if !ok {
         return Err(format!(
-            "{agent} mcp {} {name} failed",
-            if on { "add" } else { "remove" }
+            "claude mcp {} {name} failed",
+            if on { "add-json" } else { "remove" }
         ));
     }
     Ok(json!({ "ok": true }).to_string())
+}
+
+/// The server to turn on in `agent`, with its secrets back from the Keychain, and whether it has any.
+fn server_to_add(
+    agent: &str,
+    name: &str,
+    all: &Map<String, Value>,
+) -> Result<(Server, bool), String> {
+    let (from, server) = source_for(agent, name, all, &stack_servers())
+        .ok_or("the page has no copy of this server")?;
+    if from != agent && app_managed(&server) {
+        return Err(format!(
+            "an app on this computer runs {name}, so turn it on in that app"
+        ));
+    }
+    let secret = server.contains_key("secrets");
+    Ok((restore(&from, name, server)?, secret))
+}
+
+/// Runs a command with this text on its stdin, for at most TOGGLE_LIMIT. Its output can hold secrets, so
+/// only success comes back.
+fn run_with_input(command: &mut Command, input: &str) -> Result<bool, String> {
+    use std::io::Write;
+    let mut child = command
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|e| format!("cannot start the command: {e}"))?;
+    if let Some(mut stdin) = child.stdin.take() {
+        stdin
+            .write_all(input.as_bytes())
+            .map_err(|e| format!("cannot write to the command: {e}"))?;
+    }
+    let start = Instant::now();
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => return Ok(status.success()),
+            Ok(None) if start.elapsed() < TOGGLE_LIMIT => {
+                std::thread::sleep(Duration::from_millis(50))
+            }
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err("the command took too long".into());
+            }
+        }
+    }
+}
+
+fn codex_config(home: &Path) -> PathBuf {
+    home.join(".codex/config.toml")
+}
+
+/// Turns a Codex server on or off with its `enabled` key in ~/.codex/config.toml. Every other key stays.
+fn codex_enable(home: &Path, name: &str, on: bool) -> Result<(), String> {
+    let path = codex_config(home);
+    let text = fs::read_to_string(&path).unwrap_or_default();
+    let parsed: toml::Table = toml::from_str(&text)
+        .map_err(|e| format!("~/.codex/config.toml is not valid TOML: {e}"))?;
+    let has = parsed
+        .get("mcp_servers")
+        .and_then(|t| t.get(name))
+        .is_some_and(toml::Value::is_table);
+    if !has {
+        return Err(format!(
+            "Codex keeps {name} outside ~/.codex/config.toml, so the page cannot change it"
+        ));
+    }
+    let value = (!on).then_some(json!(false));
+    crate::toolplugins::edit_toml(&path, "mcp_servers", name, "enabled", value)
+}
+
+/// The TOML table of a server for ~/.codex/config.toml, from the same checks as `codex mcp add`.
+fn codex_table(name: &str, server: &Server) -> Result<String, String> {
+    if name.contains(['"', '\\', '\n']) {
+        return Err(format!("the page cannot write the name {name}"));
+    }
+    let args = to_codex(name, server)?;
+    let text = |s: &str| Value::String(s.to_string()).to_string();
+    let mut lines = vec![format!("[mcp_servers.\"{name}\"]")];
+    let mut env = Vec::new();
+    let mut rest = args.iter().skip(3);
+    while let Some(arg) = rest.next() {
+        match arg.as_str() {
+            "--env" => {
+                let pair = rest.next().ok_or("an env value is missing")?;
+                let (key, value) = pair.split_once('=').ok_or("an env value has no =")?;
+                env.push(format!("{} = {}", text(key), text(value)));
+            }
+            "--url" => lines.push(format!(
+                "url = {}",
+                text(rest.next().ok_or("the URL is missing")?)
+            )),
+            "--bearer-token-env-var" => lines.push(format!(
+                "bearer_token_env_var = {}",
+                text(rest.next().ok_or("the variable is missing")?)
+            )),
+            "--" => {
+                lines.push(format!(
+                    "command = {}",
+                    text(rest.next().ok_or("the command is missing")?)
+                ));
+                let list: Vec<String> = rest.by_ref().map(|a| text(a)).collect();
+                if !list.is_empty() {
+                    lines.push(format!("args = [{}]", list.join(", ")));
+                }
+            }
+            other => return Err(format!("the page cannot write the option {other}")),
+        }
+    }
+    if !env.is_empty() {
+        lines.push(format!("env = {{ {} }}", env.join(", ")));
+    }
+    Ok(lines.join("\n") + "\n")
+}
+
+/// Adds a server that Codex lacks as a new table at the end of ~/.codex/config.toml, and checks that the
+/// file still reads.
+fn codex_add(home: &Path, name: &str, server: &Server) -> Result<(), String> {
+    let path = codex_config(home);
+    let old = fs::read_to_string(&path).unwrap_or_default();
+    let table = codex_table(name, server)?;
+    let mut new = old.trim_end().to_string();
+    if !new.is_empty() {
+        new.push_str("\n\n");
+    }
+    new.push_str(&table);
+    let parsed: toml::Table = toml::from_str(&new)
+        .map_err(|e| format!("the new table would break ~/.codex/config.toml: {e}"))?;
+    if !parsed
+        .get("mcp_servers")
+        .and_then(|t| t.get(name))
+        .is_some_and(toml::Value::is_table)
+    {
+        return Err(format!(
+            "the page could not add {name} to ~/.codex/config.toml"
+        ));
+    }
+    if let Some(dir) = path.parent() {
+        fs::create_dir_all(dir).map_err(|e| format!("cannot make ~/.codex: {e}"))?;
+    }
+    crate::atomic::write(&path, &new, None)
+        .map_err(|e| format!("cannot save ~/.codex/config.toml: {e}"))
 }
 
 #[cfg(test)]
@@ -1066,19 +1251,57 @@ mod tests {
 
     #[test]
     fn offers_off_only_when_the_page_can_add_it_back() {
+        let check = |agent: &str, value: &Value| {
+            off_blocker(agent, "a", value.as_object().unwrap(), Some(value))
+        };
         let plain = json!({ "type": "stdio", "command": "npx" });
-        assert!(off_blocker("claude", "a", Some(&plain)).is_none());
-        assert!(off_blocker("claude", "a", None).is_some());
+        assert!(check("claude", &plain).is_none());
+        assert!(off_blocker("claude", "a", plain.as_object().unwrap(), None).is_some());
         let pencil = json!({ "type": "http", "url": "http://localhost:3845/mcp" });
-        assert!(off_blocker("claude", "a", Some(&pencil)).is_some());
-        let cwd = json!({ "type": "stdio", "command": "x", "cwd": "/a" });
-        assert!(off_blocker("codex", "a", Some(&cwd)).is_some());
-        let header =
-            json!({ "type": "http", "url": "https://a.example", "headers": { "X-Key": "" } });
-        assert!(off_blocker("codex", "a", Some(&header)).is_some());
+        assert!(check("claude", &pencil).is_some());
+        assert!(check("codex", &pencil).is_some());
         let lost =
             json!({ "type": "stdio", "command": "x", "secrets": { "args": true }, "kept": false });
-        assert!(off_blocker("claude", "a", Some(&lost)).is_some());
+        assert!(check("claude", &lost).is_some());
+    }
+
+    #[test]
+    fn writes_a_codex_table() {
+        let stdio = server(
+            json!({ "type": "stdio", "command": "npx", "args": ["-y", "x"], "env": { "K": "a\"b" } }),
+        );
+        let text = codex_table("shop", &stdio).unwrap();
+        let parsed: toml::Table = toml::from_str(&text).unwrap();
+        let table = &parsed["mcp_servers"]["shop"];
+        assert_eq!(table["command"].as_str(), Some("npx"));
+        assert_eq!(table["env"]["K"].as_str(), Some("a\"b"));
+        let http = server(
+            json!({ "type": "http", "url": "https://a.example/mcp", "bearerTokenEnvVar": "T" }),
+        );
+        let parsed: toml::Table = toml::from_str(&codex_table("a", &http).unwrap()).unwrap();
+        assert_eq!(
+            parsed["mcp_servers"]["a"]["bearer_token_env_var"].as_str(),
+            Some("T")
+        );
+    }
+
+    #[test]
+    fn keeps_url_passwords_out_of_the_copy() {
+        let mut remote =
+            from_claude_own(&json!({ "type": "http", "url": "https://me:pw9@a.example/mcp" }))
+                .unwrap();
+        let found = take_secrets(&mut remote);
+        assert_eq!(found["url"], "https://me:pw9@a.example/mcp");
+        assert!(!Value::Object(remote).to_string().contains("pw9"));
+    }
+
+    #[test]
+    fn leaves_on_a_claude_server_with_its_own_oauth_client() {
+        let live = from_claude_own(&json!({ "type": "http", "url": "https://a.example/mcp", "oauth": { "clientId": "c" } })).unwrap();
+        let copy = Value::Object(live.clone());
+        assert!(off_blocker("claude", "a", &live, Some(&copy)).is_some());
+        let codex = server(json!({ "type": "stdio", "command": "x", "cwd": "/a" }));
+        assert!(off_blocker("codex", "a", &codex, None).is_none());
     }
 
     #[test]

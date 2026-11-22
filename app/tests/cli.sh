@@ -188,6 +188,48 @@ has "$work/out" ".codex/config.toml" && has "$work/out" "git tracks this file" &
 expect "one --yes approves both" "$whystack" mode --yes design "$t" </dev/null
 has "$HOME/.codex/config.toml" "$t" && pass "Codex trusts the repo after one --yes" || fail "Codex trusts the repo after one --yes"
 
+# allow keeps a [network] table with a comment valid, and refuses an edit it cannot make safely.
+w="$work/allow-comment"
+new_repo "$w"
+mkdir -p "$w/.whystack"
+printf '[network] # per-project domains\n  allow = ["a.example"]\n' >"$w/.whystack/config.toml"
+expect "allow with a comment on the table" "$whystack" allow b.example "$w"
+python3 -c 'import sys, tomllib; sys.exit(0 if tomllib.load(open(sys.argv[1], "rb"))["network"]["allow"] == ["a.example", "b.example"] else 1)' "$w/.whystack/config.toml" &&
+	pass "the file stays valid TOML with both domains" || fail "the file stays valid TOML with both domains"
+
+# A rewrite keeps the mode of a private file.
+m="$work/private-mode"
+new_repo "$m"
+mkdir -p "$m/.claude"
+echo '{}' >"$m/.claude/settings.local.json"
+chmod 600 "$m/.claude/settings.local.json"
+(umask 022 && "$whystack" mode engineering "$m" >/dev/null 2>&1)
+[ "$(stat -f %Lp "$m/.claude/settings.local.json" 2>/dev/null || stat -c %a "$m/.claude/settings.local.json")" = 600 ] &&
+	pass "mode keeps a 0600 file at 0600" || fail "mode keeps a 0600 file at 0600"
+
+# mode none keeps the undo state when it cannot read the settings.
+echo 'not json' >"$m/.claude/settings.local.json"
+refuse "mode none with a broken settings file stops" "$whystack" mode none "$m"
+"$whystack" mode "$m" >"$work/out" 2>&1
+has "$work/out" "uses the mode engineering" && pass "the undo state stays" || fail "the undo state stays"
+
+# A tracked .codex/config.toml in a sub-folder also needs --yes.
+n="$work/nested-codex"
+new_repo "$n"
+mkdir -p "$n/packages/api/.codex"
+printf 'model = "x"\n' >"$n/packages/api/.codex/config.toml"
+git -C "$n" add packages/api/.codex/config.toml
+git -C "$n" commit -qm nested
+refuse "a tracked nested Codex file needs --yes" "$whystack" mode engineering "$n" </dev/null
+
+# whystack mode does not read the old .agents/stack.toml. Only migrate does.
+g="$work/legacy-domains"
+new_repo "$g"
+mkdir -p "$g/.agents"
+printf '[network]\nallow = ["legacy.example"]\n' >"$g/.agents/stack.toml"
+expect "mode in a repo with an old stack.toml" "$whystack" mode engineering "$g"
+! has "$g/.claude/settings.local.json" "legacy.example" && pass "mode skips the old domains" || fail "mode skips the old domains"
+
 # --- Migrate ----------------------------------------------------------------
 # An older setup: the stack in a clone, the state in ~/.local/state/whystack, with a project state that has no dir file.
 fresh old
