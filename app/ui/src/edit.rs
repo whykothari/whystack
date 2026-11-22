@@ -607,8 +607,8 @@ pub fn role_tools_json(body: &str) -> Result<String, String> {
             )
         }
         None => {
-            // A config with no inherit key gets one above its first table.
-            let at = text.find("\n[").map_or(text.len(), |i| i + 1);
+            // A config with no inherit key gets one above its first table, also when the file starts with one.
+            let at = first_table(&text);
             let sep = if at > 0 && !text[..at].ends_with('\n') {
                 "\n"
             } else {
@@ -632,6 +632,19 @@ pub fn role_tools_json(body: &str) -> Result<String, String> {
             .to_string());
     }
     Ok(json!({ "ok": true, "inherit": list }).to_string())
+}
+
+/// The byte offset of the first table header line, such as [claude], or the end of the text. A top-level key
+/// must go before it, or TOML reads it as a key of that table.
+fn first_table(text: &str) -> usize {
+    let mut at = 0;
+    for line in text.split_inclusive('\n') {
+        if line.trim_start().starts_with('[') {
+            return at;
+        }
+        at += line.len();
+    }
+    text.len()
 }
 
 /// The names in the top-level `inherit = [...]` of a config, and the byte range of its list.
@@ -863,6 +876,13 @@ mod tests {
         ] {
             assert!(stack_path(bad).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn puts_top_level_keys_before_the_first_table() {
+        assert_eq!(first_table("[claude]\nx = 1\n"), 0);
+        assert_eq!(first_table("# a\nmcp = []\n  [codex]\n"), 13);
+        assert_eq!(first_table("a = 1\n"), 6);
     }
 
     #[test]

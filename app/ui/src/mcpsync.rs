@@ -359,7 +359,7 @@ fn take_secrets(server: &mut Server) -> Map<String, Value> {
             for (key, value) in values.iter_mut() {
                 let Some(text) = value
                     .as_str()
-                    .filter(|t| !t.is_empty() && !t.contains("${"))
+                    .filter(|t| !t.is_empty() && !only_reference(t))
                 else {
                     continue;
                 };
@@ -376,15 +376,16 @@ fn take_secrets(server: &mut Server) -> Map<String, Value> {
             found.insert("args".into(), args.clone());
             *args = json!([]);
         }
-        // A URL query, such as ?key=x, or user-info, such as user:password@, can hold one too.
-        // The copy keeps the URL without them.
+        // A URL can hold one in its query (?key=x), its user-info (user:password@), or its path
+        // (/mcp/<token>). A URL with any of them goes whole to the Keychain, and the copy keeps its scheme and
+        // host, which is all that the page reads from it.
         if let Some(url) = map.get_mut("url")
             && let Some(text) = url.as_str().map(str::to_string)
         {
-            let clean = crate::mcp::clean_url(&text);
-            if clean != text {
+            let kept = disk_url(&text);
+            if kept != text {
                 found.insert("url".into(), json!(text));
-                *url = json!(clean);
+                *url = json!(kept);
             }
         }
     };
@@ -393,6 +394,41 @@ fn take_secrets(server: &mut Server) -> Map<String, Value> {
         take(definition);
     }
     found
+}
+
+/// True for a header or env value that is only a reference, such as ${TOKEN}, Bearer ${TOKEN}, or
+/// ${input:key}, with no literal text that could be a secret. Any other value goes to the Keychain.
+fn only_reference(text: &str) -> bool {
+    let inner = text
+        .strip_prefix("Bearer ")
+        .unwrap_or(text)
+        .strip_prefix("${")
+        .and_then(|rest| rest.strip_suffix('}'));
+    inner.is_some_and(|name| {
+        !name.is_empty()
+            && name
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || "_:.-".contains(c))
+    })
+}
+
+/// The URL that the copy on disk keeps: the whole URL when it is plain, else only its scheme and host.
+/// Plain: no user-info, query, or fragment, and each path segment short lowercase words, such as /mcp or /v1/sse.
+fn disk_url(url: &str) -> String {
+    let clean = crate::mcp::clean_url(url);
+    let (scheme, rest) = clean.split_once("://").unwrap_or(("", clean.as_str()));
+    let (host, path) = rest.split_at(rest.find('/').unwrap_or(rest.len()));
+    let plain = |segment: &str| {
+        segment.len() <= 20
+            && segment.chars().filter(char::is_ascii_digit).count() < 6
+            && segment
+                .chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || "-_.".contains(c))
+    };
+    if clean == url && path.split('/').all(plain) {
+        return url.to_string();
+    }
+    format!("{scheme}://{host}")
 }
 
 /// The copy of a server to save: its secrets go to the Keychain, and the copy says which keys had one.
@@ -577,9 +613,63 @@ fn off_blocker(agent: &str, name: &str, live: &Server, copy: Option<&Value>) -> 
     if app_managed(copy) {
         return Some("an app on this computer runs it, so turn it off in that app".into());
     }
-    can_add(agent, name, copy)
-        .err()
-        .map(|why| format!("the page could not turn it on again: {why}"))
+    if let Err(why) = can_add(agent, name, copy) {
+        return Some(format!("the page could not turn it on again: {why}"));
+    }
+    // A server with secrets comes back only through claude mcp add-json on stdin, as the page never puts
+    // secrets in arguments. That has to work now, or off would lose the server.
+    if copy.contains_key("secrets")
+        && let Err(why) = claude_stdin()
+    {
+        return Some(format!(
+            "it has secrets, and the page could not turn it on again: {why}"
+        ));
+    }
+    None
+}
+
+/// The first claude version whose mcp add-json reads the JSON from stdin.
+const CLAUDE_STDIN: [u64; 3] = [2, 1, 327];
+
+/// Whether claude mcp add-json can read a definition on stdin right now. Claude refuses it inside a Claude
+/// Code session, which whystack ui inherits when /whystack starts it, and older versions lack it.
+fn claude_stdin() -> Result<(), String> {
+    if std::env::var_os("CLAUDECODE").is_some() {
+        return Err("whystack ui runs inside a Claude Code session, where Claude does not read a definition on stdin. Start whystack ui from a terminal".into());
+    }
+    static VERSION: Mutex<Option<Vec<u64>>> = Mutex::new(None);
+    let mut cached = VERSION.lock().unwrap_or_else(|p| p.into_inner());
+    if cached.is_none() {
+        let bin = find_bin("claude").ok_or("cannot find the claude CLI")?;
+        let mut command = Command::new(bin);
+        command.arg("--version");
+        let (_, out) = run_capped_all(&mut command, Duration::from_secs(10))?;
+        *cached = Some(claude_version(&out));
+    }
+    let version = cached.clone().unwrap_or_default();
+    if version.as_slice() >= CLAUDE_STDIN.as_slice() {
+        Ok(())
+    } else {
+        Err(format!(
+            "claude {} cannot read a definition on stdin; update it to {} or later",
+            version
+                .iter()
+                .map(u64::to_string)
+                .collect::<Vec<_>>()
+                .join("."),
+            CLAUDE_STDIN.map(|n| n.to_string()).join(".")
+        ))
+    }
+}
+
+/// The version numbers in `claude --version`, such as [2, 1, 329] from "2.1.329 (Claude Code)".
+fn claude_version(text: &str) -> Vec<u64> {
+    text.split_whitespace()
+        .next()
+        .unwrap_or("")
+        .split('.')
+        .map_while(|part| part.parse().ok())
+        .collect()
 }
 
 /// The server to turn on in `agent`: its own last copy first, then the stack, then the copy of another agent.
@@ -766,8 +856,10 @@ pub fn add_switches(servers: &mut Vec<(String, Map<String, Value>)>, present: &[
                 continue;
             }
             cell["on"] = json!(false);
-            if in_stack.is_some() {
-                // A stack tool reaches an agent as a plugin, so the page adds no copy of its server.
+            let own_copy = all.get(*agent).and_then(|m| m.get(&name)).is_some();
+            if in_stack.is_some() && !own_copy {
+                // A stack tool reaches an agent as a plugin, so the page adds no copy of its server. A server
+                // of the same name that the agent had itself still comes back from its own copy.
                 cell["copy"] = json!(false);
                 continue;
             }
@@ -936,15 +1028,22 @@ pub fn toggle_json(body: &str) -> Result<String, String> {
             run_capped_all(&mut command, TOGGLE_LIMIT)?.0
         }
     } else {
-        let blocked = match mine {
-            Some(server) => off_blocker(
-                &agent,
-                &name,
-                server,
-                all.get(&agent).and_then(|m| m.get(&name)),
-            ),
-            None => Some("Claude does not keep it in your user settings".into()),
+        let Some(server) = mine else {
+            return Err(format!(
+                "The page does not turn {name} off: Claude does not keep it in your user settings."
+            ));
         };
+        // The copy that brings it back is the current definition, saved before anything is removed.
+        let mut all = all;
+        let before = all.get(&agent).and_then(|m| m.get(&name)).cloned();
+        let copy = Value::Object(redact(&agent, &name, server.clone(), before.as_ref()));
+        all.entry(agent.clone())
+            .or_insert_with(|| json!({}))
+            .as_object_mut()
+            .ok_or("the saved copies are not valid")?
+            .insert(name.clone(), copy.clone());
+        let saved = save_catalog(&all);
+        let blocked = off_blocker(&agent, &name, server, saved.then_some(&copy));
         if let Some(why) = blocked {
             return Err(format!("The page does not turn {name} off: {why}."));
         }
@@ -1245,7 +1344,7 @@ mod tests {
                 .unwrap();
         let found = take_secrets(&mut remote);
         assert_eq!(found["url"], "https://a.example/mcp?key=k2");
-        assert_eq!(remote["url"], "https://a.example/mcp");
+        assert_eq!(remote["url"], "https://a.example");
         assert!(!Value::Object(remote).to_string().contains("k2"));
     }
 
@@ -1263,6 +1362,39 @@ mod tests {
         let lost =
             json!({ "type": "stdio", "command": "x", "secrets": { "args": true }, "kept": false });
         assert!(check("claude", &lost).is_some());
+    }
+
+    #[test]
+    fn keeps_only_pure_references_on_disk() {
+        assert!(only_reference("${TOKEN}"));
+        assert!(only_reference("Bearer ${TOKEN}"));
+        assert!(only_reference("${input:key}"));
+        assert!(!only_reference("${TENANT}-sk-live-123"));
+        assert!(!only_reference("Bearer ${A} x"));
+        assert!(!only_reference("${A:-secret default}"));
+        let mut mixed =
+            server(json!({ "type": "stdio", "command": "x", "env": { "K": "${T}:sk123" } }));
+        assert_eq!(take_secrets(&mut mixed)["env"]["K"], "${T}:sk123");
+    }
+
+    #[test]
+    fn moves_a_url_with_a_token_in_its_path() {
+        assert_eq!(disk_url("https://a.example/mcp"), "https://a.example/mcp");
+        assert_eq!(
+            disk_url("https://a.example/v1/sse"),
+            "https://a.example/v1/sse"
+        );
+        assert_eq!(
+            disk_url("https://a.example/mcp/AbC9xYz123LongToken"),
+            "https://a.example"
+        );
+        assert_eq!(
+            disk_url("https://a.example/mcp/0123456789"),
+            "https://a.example"
+        );
+        assert_eq!(disk_url("https://u:p@a.example/mcp"), "https://a.example");
+        assert_eq!(claude_version("2.1.329 (Claude Code)"), [2, 1, 329]);
+        assert!([2, 1, 300].as_slice() < CLAUDE_STDIN.as_slice());
     }
 
     #[test]

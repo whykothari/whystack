@@ -133,7 +133,7 @@ Agent shell commands run in a sandbox and reach only the listed domains. A role 
 | `whystack init [--default \| --empty \| --from <git URL or folder>] [folder]` | Make a stack, by default `~/.whystack`. See [A stack of your own](#a-stack-of-your-own). |
 | `whystack ui` | Open whystack-ui. In a clone with no whystack-ui on PATH, it builds one with cargo first. |
 
-`whystack link` puts the command in `~/.local/bin/whystack`. The installer puts it there too, in `~/.local/share/whystack`, with the skeleton and the default stack (`default/`) that `whystack init` copies. The command needs git, jq, python3, and chezmoi.
+`whystack link` puts the command in `~/.local/bin/whystack`. The installer puts it there too, in `~/.local/share/whystack`, with the skeleton and the default stack (`default/`) that `whystack init` copies. The command needs git, jq, python3 3.11 or later (for tomllib), and chezmoi.
 
 ## A stack of your own
 

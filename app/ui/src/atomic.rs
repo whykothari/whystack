@@ -22,13 +22,15 @@ fn temp_for(path: &Path) -> PathBuf {
 pub fn write(path: &Path, text: impl AsRef<[u8]>, mode: Option<u32>) -> io::Result<()> {
     let temp = temp_for(path);
     let result = (|| {
+        let old = fs::metadata(path).ok();
         let mut open = fs::OpenOptions::new();
         open.write(true).create_new(true);
-        // With mode, the temp file has it from the start, so a secret is never in a file that others can read.
+        // The temp file is closed to others from its creation, before any text is in it: it has the mode, or
+        // 0600 until it gets the mode of the old file. A new file with no mode gets the usual mode of the umask.
         #[cfg(unix)]
-        if let Some(mode) = mode {
+        if let Some(start) = mode.or(old.as_ref().map(|_| 0o600)) {
             use std::os::unix::fs::OpenOptionsExt;
-            open.mode(mode);
+            open.mode(start);
         }
         open.open(&temp)?.write_all(text.as_ref())?;
         if let Some(mode) = mode {
@@ -40,7 +42,7 @@ pub fn write(path: &Path, text: impl AsRef<[u8]>, mode: Option<u32>) -> io::Resu
             }
             #[cfg(not(unix))]
             let _ = mode;
-        } else if let Ok(meta) = fs::metadata(path) {
+        } else if let Some(meta) = old {
             fs::set_permissions(&temp, meta.permissions())?;
         }
         fs::rename(&temp, path)

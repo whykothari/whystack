@@ -15,7 +15,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 const DAYS: u64 = 30;
 /// Raise it when the counting rules change, so the saved counts are read again.
-const COUNT_VERSION: u64 = 1;
+const COUNT_VERSION: u64 = 2;
+const DAY_NANOS: u64 = 24 * 60 * 60 * 1_000_000_000;
 /// Claude makes these folders in each project, but no session log is in them. A computer can have
 /// many thousand, so the walk skips them.
 const SKIP_FOLDERS: [&str; 2] = ["memory", "tool-results"];
@@ -60,15 +61,15 @@ pub fn has_logs(id: &str) -> bool {
 /// A count per name.
 type Loads = HashMap<String, u64>;
 
-/// What one log file holds: the skills that it loads, and the MCP servers that it calls.
+/// The skills that a log loads, and the MCP servers that it calls, on one day.
 #[derive(Clone, Default)]
-struct Counts {
+struct DayCounts {
     skills: Loads,
     mcp: Loads,
 }
 
-impl Counts {
-    fn add(&mut self, other: &Counts) {
+impl DayCounts {
+    fn add(&mut self, other: &DayCounts) {
         for (mine, theirs) in [
             (&mut self.skills, &other.skills),
             (&mut self.mcp, &other.mcp),
@@ -78,6 +79,54 @@ impl Counts {
             }
         }
     }
+}
+
+/// What one log file holds, per day since 1970 (UTC). A session can run for weeks, so each record counts on
+/// the day of its own timestamp, and the 30 days leave out its old records.
+#[derive(Clone, Default)]
+struct Counts {
+    days: BTreeMap<u64, DayCounts>,
+}
+
+impl Counts {
+    fn add(&mut self, other: &Counts) {
+        for (day, theirs) in &other.days {
+            self.days.entry(*day).or_default().add(theirs);
+        }
+    }
+
+    /// The counts from this day on.
+    fn since(&self, day: u64) -> DayCounts {
+        let mut out = DayCounts::default();
+        for counts in self.days.range(day..).map(|(_, c)| c) {
+            out.add(counts);
+        }
+        out
+    }
+}
+
+/// Days since 1970-01-01 of a date, by the civil calendar.
+fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
+    let y = if m <= 2 { y - 1 } else { y };
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let doy = (153 * (m + if m > 2 { -3 } else { 9 }) + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146_097 + doe - 719_468
+}
+
+/// The day of a log record: the date of its first "timestamp":"YYYY-MM-DD... field. Text inside a record is
+/// escaped, so a "timestamp" in a message does not match.
+fn record_day(line: &str) -> Option<u64> {
+    let key = "\"timestamp\":\"";
+    let at = line.find(key)? + key.len();
+    let date = line.get(at..at + 10)?;
+    let part = |r: std::ops::Range<usize>| date.get(r)?.parse::<i64>().ok();
+    if date.as_bytes().get(4) != Some(&b'-') || date.as_bytes().get(7) != Some(&b'-') {
+        return None;
+    }
+    let days = days_from_civil(part(0..4)?, part(5..7)?, part(8..10)?);
+    u64::try_from(days).ok()
 }
 
 /// A log file: its path, its source in `SOURCES`, its size, and its time in nanoseconds.
@@ -134,14 +183,22 @@ fn load_seen() -> Seen {
         .into_iter()
         .flatten()
         .filter_map(|(path, e)| {
+            let days = e["days"]
+                .as_object()?
+                .iter()
+                .filter_map(|(day, c)| {
+                    let counts = DayCounts {
+                        skills: loads_of(&c["skills"]),
+                        mcp: loads_of(&c["mcp"]),
+                    };
+                    Some((day.parse().ok()?, counts))
+                })
+                .collect();
             let entry = Entry {
                 size: e["size"].as_u64()?,
                 time: e["time"].as_u64()?,
                 offset: e["offset"].as_u64()?,
-                counts: Counts {
-                    skills: loads_of(&e["skills"]),
-                    mcp: loads_of(&e["mcp"]),
-                },
+                counts: Counts { days },
             };
             Some((PathBuf::from(path), entry))
         })
@@ -152,8 +209,17 @@ fn store_seen(seen: &Seen) -> Result<(), String> {
     let files: Map<String, Value> = seen
         .iter()
         .map(|(path, e)| {
-            let value = json!({ "size": e.size, "time": e.time, "offset": e.offset,
-                                "skills": loads_json(&e.counts.skills), "mcp": loads_json(&e.counts.mcp) });
+            let days: Map<String, Value> = e
+                .counts
+                .days
+                .iter()
+                .map(|(day, c)| {
+                    let value =
+                        json!({ "skills": loads_json(&c.skills), "mcp": loads_json(&c.mcp) });
+                    (day.to_string(), value)
+                })
+                .collect();
+            let value = json!({ "size": e.size, "time": e.time, "offset": e.offset, "days": days });
             (path.to_string_lossy().into_owned(), value)
         })
         .collect();
@@ -242,8 +308,21 @@ pub(crate) fn read_lines(path: &Path, from: u64) -> Option<(u64, String)> {
     ))
 }
 
-fn count_text(text: &str, kind: Kind) -> Counts {
-    let mut counts = Counts::default();
+/// Counts each record on its own day. A record with no timestamp counts on `fallback`, the day of the file.
+fn count_text(text: &str, kind: Kind, fallback: u64) -> Counts {
+    let mut out = Counts::default();
+    for line in text.lines() {
+        let day = record_day(line).unwrap_or(fallback);
+        let counts = count_record(line, kind);
+        if !counts.skills.is_empty() || !counts.mcp.is_empty() {
+            out.days.entry(day).or_default().add(&counts);
+        }
+    }
+    out
+}
+
+fn count_record(text: &str, kind: Kind) -> DayCounts {
+    let mut counts = DayCounts::default();
     let add = |loads: &mut Loads, name: &str| *loads.entry(name.to_string()).or_default() += 1;
     match kind {
         Kind::Claude => {
@@ -292,7 +371,7 @@ fn plan(seen: &Seen, (path, _, size, time): &LogFile) -> Option<(u64, Counts)> {
 }
 
 /// The counts of each file, read on all cores. Only new or changed files are read.
-fn count_all(files: &[LogFile]) -> Vec<Counts> {
+fn count_all(files: &[LogFile], first_day: u64) -> Vec<Counts> {
     let mut lock = SEEN.lock().unwrap_or_else(|p| p.into_inner());
     let seen = lock.get_or_insert_with(load_seen);
     let todo: Vec<(usize, u64, Counts)> = files
@@ -312,7 +391,11 @@ fn count_all(files: &[LogFile]) -> Vec<Counts> {
                             let (path, source, size, time) = &files[*i];
                             let (offset, text) = read_lines(path, *from)?;
                             let mut counts = before.clone();
-                            counts.add(&count_text(&text, SOURCES[*source].kind));
+                            counts.add(&count_text(
+                                &text,
+                                SOURCES[*source].kind,
+                                *time / DAY_NANOS,
+                            ));
                             Some((
                                 *i,
                                 Entry {
@@ -333,7 +416,9 @@ fn count_all(files: &[LogFile]) -> Vec<Counts> {
             .collect()
     });
     let changed = !counted.is_empty() || seen.len() != files.len();
-    for (i, entry) in counted {
+    for (i, mut entry) in counted {
+        // Days before the window drop out, so the saved counts stay small.
+        entry.counts.days.retain(|day, _| *day >= first_day);
         seen.insert(files[i].0.clone(), entry);
     }
     // A file that left the time window drops out, so the saved counts stay small.
@@ -448,8 +533,11 @@ fn count_usage() -> Result<Value, String> {
     }
     let mut skill_loads: HashMap<String, ByProvider> = HashMap::new();
     let mut mcp_calls: HashMap<String, ByProvider> = HashMap::new();
-    for (counts, file) in count_all(&files).iter().zip(&files) {
+    // Only the records of the last 30 days count, also in a session file that began before them.
+    let first_day = nanos(since) / DAY_NANOS;
+    for (counts, file) in count_all(&files, first_day).iter().zip(&files) {
         let id = SOURCES[file.1].id;
+        let counts = counts.since(first_day);
         for (name, n) in &counts.skills {
             *skill_loads
                 .entry(name.clone())
@@ -564,12 +652,31 @@ mod tests {
         let path = dir.join("log.jsonl");
         fs::write(&path, "{\"skill\":\"a\"}\n{\"skill\":\"b").unwrap();
         let (offset, text) = read_lines(&path, 0).unwrap();
-        assert_eq!(count_text(&text, Kind::Claude).skills.get("a"), Some(&1));
+        assert_eq!(
+            count_text(&text, Kind::Claude, 5).since(0).skills.get("a"),
+            Some(&1)
+        );
         assert!(!text.contains("\"b"));
         fs::write(&path, "{\"skill\":\"a\"}\n{\"skill\":\"b\"}\n").unwrap();
         let (_, rest) = read_lines(&path, offset).unwrap();
         assert_eq!(rest, "{\"skill\":\"b\"}\n");
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn counts_each_record_on_its_day() {
+        assert_eq!(days_from_civil(1970, 1, 1), 0);
+        assert_eq!(days_from_civil(2000, 3, 1), 11_017);
+        let day = |y, m, d| u64::try_from(days_from_civil(y, m, d)).unwrap();
+        let text = "{\"skill\":\"old\",\"timestamp\":\"2026-09-01T10:00:00Z\"}\n\
+                    {\"skill\":\"new\",\"timestamp\":\"2026-11-20T10:00:00Z\"}\n\
+                    {\"skill\":\"none\"}\n";
+        let counts = count_text(text, Kind::Claude, day(2026, 11, 21));
+        let recent = counts.since(day(2026, 10, 22));
+        assert_eq!(recent.skills.get("new"), Some(&1));
+        assert_eq!(recent.skills.get("none"), Some(&1));
+        assert_eq!(recent.skills.get("old"), None);
+        assert_eq!(counts.since(0).skills.get("old"), Some(&1));
     }
 
     #[test]

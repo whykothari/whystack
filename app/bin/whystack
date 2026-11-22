@@ -242,7 +242,8 @@ new_file() { # new_file <file>: make an empty <file>.new with the mode of <file>
 	# An agent config can hold credentials, so a rewrite never makes a 0600 file readable to others.
 	rm -f "$1.new"
 	(umask 077 && : >"$1.new")
-	if [ -f "$1" ]; then chmod "$(stat -f %Lp "$1" 2>/dev/null || stat -c %a "$1")" "$1.new"
+	# GNU stat reads -f as a file system query, so the GNU form goes first, and BSD stat refuses -c.
+	if [ -f "$1" ]; then chmod "$(stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1")" "$1.new"
 	else chmod "$(printf '%o' $((0666 & ~0$(umask))))" "$1.new"; fi
 }
 
@@ -948,12 +949,13 @@ key_paths() { # key_paths <json>: the path of each value that is not a table, as
 	printf '%s' "$1" | jq -c '[paths(type != "object")] | map(select(all(.[]; type == "string")))'
 }
 
+# A config can hold a token, so its JSON goes to jq on stdin, never in the arguments that other accounts can see.
 keep_old() { # keep_old <file as JSON> <paths>: [{path, had, value}] for each path
-	jq -cn --argjson f "$1" --argjson p "$2" '[$p[] as $x | {path: $x, had: ($f | getpath($x) != null), value: ($f | getpath($x))}]'
+	printf '%s' "$1" | jq -c --argjson p "$2" '. as $f | [$p[] as $x | {path: $x, had: ($f | getpath($x) != null), value: ($f | getpath($x))}]'
 }
 
 put_back() { # put_back <file as JSON> <old>: the file with each old value back, and with no empty table left
-	jq -cn --argjson f "$1" --argjson old "$2" '
+	printf '%s' "$1" | jq -c --slurpfile o <(printf '%s' "$2") '$o[0] as $old | . as $f |
 		def prune($p): reduce range($p | length - 1; 0; -1) as $i (.; if getpath($p[:$i]) == {} then delpaths([$p[:$i]]) else . end);
 		reduce $old[] as $b ($f; (if $b.had then setpath($b.path; $b.value) else delpaths([$b.path]) end) | prune($b.path))'
 }
@@ -993,9 +995,10 @@ cmd_mode() { # mode <role or sub-role> [folder]: the mode of a project, picked i
 	[ "$name" = none ] || [ -n "$(config_of "$name")" ] || { say "no mode named $name. The modes: $(ls "$ROOT"/roles/*/config/*.toml 2>/dev/null | xargs -n 1 basename | sed 's/\.toml$//' | paste -sd ' ' -)"; exit 1; }
 	no_links "$dir"
 	if [ "$name" = none ]; then
+		# The mode line goes first: a file that whystack cannot edit stops the switch before the undo.
+		set_mode "$project" none || exit 1
 		unuse "$dir" "$state" || exit 1
 		unhide "$dir"
-		set_mode "$project" none
 		say "removed the mode from $(short "$dir"). Start a new agent session there"
 		return 0
 	fi
@@ -1024,9 +1027,10 @@ cmd_mode() { # mode <role or sub-role> [folder]: the mode of a project, picked i
 	fi
 	# Codex reads the .codex/config.toml of each folder from the top of the repo to the session folder, so each one counts.
 	local tracked_codex
-	tracked_codex="$(git -C "$dir" ls-files -- ':(glob)**/.codex/config.toml' | paste -sd ' ' -)"
+	# A trusted repo also gives Codex its .codex/rules, which can let commands run outside the sandbox, so every file in a .codex folder counts.
+	tracked_codex="$(git -C "$dir" ls-files -- ':(glob)**/.codex/**' | paste -sd ' ' -)"
 	if [ -z "$codex_trust" ] && [ -n "$tracked_codex" ] && [ -z "$yes" ]; then
-		say "git tracks $tracked_codex, so it can come from someone else. Codex reads it only when whystack trusts the repo, and then it reads all of it"
+		say "git tracks $tracked_codex, so it can come from someone else. Codex reads these files only when whystack trusts the repo, and then it uses all of them"
 		asks="$asks codex"
 	fi
 	# One --yes approves each file named above. With a terminal, whystack asks for each one.
@@ -1057,9 +1061,9 @@ cmd_mode() { # mode <role or sub-role> [folder]: the mode of a project, picked i
 	[ -z "$unknown" ] || say "warning: these names in inherit are no plugin in the stack: $unknown"
 	mcp="$(printf '%s' "$pick" | jq -c .mcp)"
 	# A clean switch: unuse takes out the keys of the old mode, and keeps the keys that are the user's own.
+	set_mode "$project" "$name" || exit 1
 	unuse "$dir" "$state" || exit 1
 	unhide "$dir"
-	set_mode "$project" "$name"
 	mkdir -p "$state" "$dir/.claude"
 	printf '%s\n' "$dir" >"$state/dir"
 	# The name goes first, so a switch that stops half way can still be undone with whystack mode none.
@@ -1127,7 +1131,8 @@ cmd_mode() { # mode <role or sub-role> [folder]: the mode of a project, picked i
 		[ -f "$file" ] && have="$(as_json "$file")"
 		keep_old "$have" "$(key_paths "$codex")" >"$state/codex-old"
 		# Write a temp file first, so a failed conversion leaves the old config whole.
-		as_toml "$(jq -cn --argjson a "$have" --argjson b "$codex" '$a * $b')" >"$file.new"
+		new_file "$file"
+		as_toml "$(printf '%s' "$have" | jq -c --argjson b "$codex" '. * $b')" >"$file.new"
 		mv "$file.new" "$file"
 		echo yes >"$state/codex-file"
 		if [ "$codex_trust" = untrusted ]; then
@@ -1152,7 +1157,7 @@ import re, sys, pathlib
 path, name = pathlib.Path(sys.argv[1]), sys.argv[2]
 lines = path.read_text().splitlines(keepends=True)
 top = next((i for i, l in enumerate(lines) if l.lstrip().startswith("[")), len(lines))
-at = next((i for i in range(top) if re.match(r"\s*mode\s*=", lines[i])), None)
+at = next((i for i in range(top) if re.match(r"""\s*(mode|"mode"|'mode')\s*=""", lines[i])), None)
 new = None if name == "none" else f'mode = "{name}"\n'
 if at is not None:
     lines[at:at + 1] = [new] if new else []
@@ -1162,6 +1167,20 @@ elif new:
         head += 1
     lines.insert(head, new)
 text = "".join(lines)
+# The edit is on text, so check that only the mode changed before the write.
+import tomllib
+try:
+    want = tomllib.loads(path.read_text())
+    got = tomllib.loads(text)
+except tomllib.TOMLDecodeError as e:
+    print(f"whystack: {path} is not valid TOML: {e}", file=sys.stderr)
+    sys.exit(2)
+want.pop("mode", None)
+if new:
+    want["mode"] = name
+if got != want:
+    print(f"whystack: whystack cannot set the mode in {path} safely. Set mode = \"{name}\" at its top yourself.", file=sys.stderr)
+    sys.exit(2)
 # A file with only comments left goes away, so none leaves the repo as it was.
 if all(not l.strip() or l.lstrip().startswith("#") for l in text.splitlines()):
     path.unlink()
@@ -1179,10 +1198,10 @@ unhide() { # unhide <dir>: an older whystack hid the agent files from git. Now g
 	exclude="$(git -C "$1" rev-parse --git-path info/exclude)"
 	case "$exclude" in /*) ;; *) exclude="$1/$exclude" ;; esac
 	[ -f "$exclude" ] || return 0
+	# The user can have added the same line, so whystack only tells, and changes nothing.
 	for line in .claude/settings.local.json .codex/; do
 		grep -qxF "$line" "$exclude" || continue
-		grep -vxF "$line" "$exclude" >"$exclude.new" || true
-		mv "$exclude.new" "$exclude"
+		say "$(short "$exclude") hides $line from git. An older whystack added that line. Remove it if you want git to see the file"
 	done
 }
 
@@ -1388,21 +1407,32 @@ print(found.pop() if len(found) == 1 else "")' "$(basename "$st")")"
 		top="$(cd "$top" && pwd -P)"
 		# A link in the repo stops the migrate of this project before any write.
 		if ! (no_links "$top") || { [ "$dir" != "$top" ] && ! (no_links "$dir"); }; then errors=$((errors + 1)); continue; fi
-		# An older whystack set a mode in the folder where it ran. A mode now goes at the top of the repo,
-		# so whystack undoes the old mode in the sub-folder first.
-		if [ "$dir" != "$top" ] && [ -d "$old_st" ]; then
-			unuse "$dir" "$old_st" || { say "cannot undo the old mode of $(short "$dir"). Fix it, then run whystack migrate again"; errors=$((errors + 1)); continue; }
-			say "undid the old mode of $(short "$dir"). The mode $name goes to the top of the repo, $(short "$top")"
-		fi
 		if [ -f "$dir/.agents/stack.toml" ]; then
-			local domains
+			local domains code=0
 			domains="$(as_json "$dir/.agents/stack.toml" | jq -r '.network.allow // [] | .[]')"
 			# shellcheck disable=SC2086
-			[ -z "$domains" ] || project_allow "$top" $domains || [ $? -eq 1 ] ||
-				say "cannot copy the domains of $(short "$dir")/.agents/stack.toml"
+			[ -z "$domains" ] || project_allow "$top" $domains || code=$?
+			if [ "$code" -gt 1 ]; then
+				say "cannot copy the domains of $(short "$dir")/.agents/stack.toml. Fix it, then run whystack migrate again"
+				errors=$((errors + 1))
+				continue
+			fi
 			say "$(short "$dir")/.agents/stack.toml is old. Its domains are in .whystack/config.toml now, so you can delete it"
 		fi
-		if "$BIN" mode "$name" "$top" </dev/null; then done_dir "$dir"
+		if "$BIN" mode "$name" "$top" </dev/null; then
+			# An older whystack set a mode in the folder where it ran. A mode now goes at the top of the repo,
+			# so whystack undoes the old mode in the sub-folder after the new one works. Until then the state stays for a retry.
+			if [ "$dir" != "$top" ] && [ -d "$old_st" ]; then
+				if unuse "$dir" "$old_st"; then
+					say "undid the old mode of $(short "$dir"). The mode $name is at the top of the repo, $(short "$top")"
+					done_dir "$dir"
+				else
+					say "cannot undo the old mode of $(short "$dir"). Fix it, then run whystack migrate again"
+					errors=$((errors + 1))
+				fi
+			else
+				done_dir "$dir"
+			fi
 		else say "whystack mode $name $(short "$dir") failed. Fix it, then run whystack migrate again"; errors=$((errors + 1)); fi
 	done
 	IFS="$_ifs"

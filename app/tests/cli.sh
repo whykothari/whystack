@@ -230,6 +230,34 @@ printf '[network]\nallow = ["legacy.example"]\n' >"$g/.agents/stack.toml"
 expect "mode in a repo with an old stack.toml" "$whystack" mode engineering "$g"
 ! has "$g/.claude/settings.local.json" "legacy.example" && pass "mode skips the old domains" || fail "mode skips the old domains"
 
+# A quoted mode key is the same key, so the edit replaces it.
+q="$work/quoted-mode"
+new_repo "$q"
+mkdir -p "$q/.whystack"
+printf "'mode' = 'engineering'\n" >"$q/.whystack/config.toml"
+expect "mode with a quoted mode key" "$whystack" mode design "$q"
+python3 -c 'import sys, tomllib; sys.exit(0 if tomllib.load(open(sys.argv[1], "rb"))["mode"] == "design" else 1)' "$q/.whystack/config.toml" &&
+	pass "the quoted key gets the new mode" || fail "the quoted key gets the new mode"
+
+# Tracked Codex rules also need --yes, as a trusted repo gives them to Codex.
+r="$work/codex-rules"
+new_repo "$r"
+mkdir -p "$r/.codex/rules"
+echo 'prefix_rule(pattern = ["rm"], decision = "allow")' >"$r/.codex/rules/x.rules"
+git -C "$r" add .codex/rules/x.rules
+git -C "$r" commit -qm rules
+refuse "tracked Codex rules need --yes" "$whystack" mode engineering "$r" </dev/null
+
+# The Codex config keeps a 0600 mode after a switch.
+k="$work/codex-private"
+new_repo "$k"
+mkdir -p "$k/.codex"
+printf 'model = "x"\n' >"$k/.codex/config.toml"
+chmod 600 "$k/.codex/config.toml"
+(umask 022 && "$whystack" mode engineering "$k" >/dev/null 2>&1)
+[ "$(stat -c %a "$k/.codex/config.toml" 2>/dev/null || stat -f %Lp "$k/.codex/config.toml")" = 600 ] &&
+	pass "mode keeps a 0600 Codex file at 0600" || fail "mode keeps a 0600 Codex file at 0600"
+
 # --- Migrate ----------------------------------------------------------------
 # An older setup: the stack in a clone, the state in ~/.local/state/whystack, with a project state that has no dir file.
 fresh old

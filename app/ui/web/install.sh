@@ -71,6 +71,9 @@ say "installed $BIN/whystack"
 missing=""
 for tool in jq python3 chezmoi; do command -v "$tool" >/dev/null || missing="$missing $tool"; done
 [ -z "$missing" ] || say "the whystack command also needs:$missing. Install them with your package manager."
+# whystack reads TOML with tomllib, which came in Python 3.11.
+! command -v python3 >/dev/null || python3 -c 'import tomllib' 2>/dev/null ||
+	say "the whystack command needs python3 3.11 or later. Install it with your package manager."
 
 # whystack init clones the stack, so the installer and the first-run page make the same home.
 # A second install, to update, keeps the home that is there.
