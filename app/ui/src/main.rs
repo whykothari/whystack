@@ -127,7 +127,10 @@ fn main() {
     }
     PORT.set(port).expect("the port is set once");
     WATCH.set(watch).expect("watch is set once");
-    let token = new_token().unwrap_or_else(|e| {
+    // The dev server restarts on each Rust change, so with --watch it keeps the secret of the last start, and an
+    // open page stays signed in. The app that users start makes a new secret each time.
+    let kept = if watch { saved_token() } else { None };
+    let token = kept.map_or_else(new_token, Ok).unwrap_or_else(|e| {
         eprintln!("whystack-ui: {e}");
         std::process::exit(1);
     });
@@ -173,8 +176,17 @@ fn main() {
     serve(ipv4);
 }
 
-/// The secret: 32 random bytes as hex, new at each start, also with --watch. A program that takes the port
-/// while the server is down can get the secret that an open page sends, and the next start makes it useless.
+/// The secret: 32 random bytes as hex, new at each start of the app. A program that takes the port while the
+/// server is down can get the secret that an open page sends, and the next start makes it useless.
+/// The dev server keeps its secret across restarts instead, as saved_token says.
+/// The secret in ui-token-<port>, when it is one that new_token made: 64 hex characters.
+fn saved_token() -> Option<String> {
+    let file = mac::state_dir().ok()?.join(token_name());
+    let text = std::fs::read_to_string(file).ok()?;
+    let token = text.trim();
+    (token.len() == 64 && token.bytes().all(|b| b.is_ascii_hexdigit())).then(|| token.to_string())
+}
+
 fn new_token() -> Result<String, String> {
     let mut bytes = [0u8; 32];
     std::fs::File::open("/dev/urandom")
