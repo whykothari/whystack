@@ -22,5 +22,5 @@ This repository is my agentic setup. `stack/` holds the stack: roles, tools, ski
   - git on the stack and on project folders, and the files that whystack keeps for itself
   Ask me before you add a source that is not in this list. An MCP server inside an app, such as Pencil or Rhino, stays app-managed. The app adds it to each agent, and whystack reads it from the agent config.
 - Keep `app/bin/whystack` compatible with the bash 3.2 that macOS ships.
-- `app/ui/` is whystack-ui. Its dev server can use any dev tool. The local app and the hosted page stay lean: Rust std, plus only the crates that I approve. `app/ui/CRATES.md` lists each approved crate with its metrics. Add a row there, and ask me, before you add a crate.
+- `app/ui/` is whystack-ui. Its dev server can use any dev tool. The local app and the hosted page stay lean: Rust std, plus only the crates that I approve. `app/ui/DEPENDENCIES.md` lists each crate and outside program of the app with its metrics. Add a row there, and ask me, before you add a crate.
 - After a change, run `app/bin/whystack check`. After a change to `app/bin/whystack`, also run `app/tests/cli.sh`. After a change to a mod, also run `claude plugin test stack/mods/<mod>`.

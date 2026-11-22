@@ -2,6 +2,9 @@
 //! name starts with whystack-ui. A secret goes to `security` on its stdin as hex, never in the arguments of a
 //! process, which other accounts can see. Where there is no Keychain, each call fails, and the caller keeps no secret.
 
+// In tests the real Keychain code stays unused, so tests never reach it.
+#![cfg_attr(test, allow(dead_code))]
+
 use std::io::{Read, Write};
 use std::process::{Command, Stdio};
 use std::thread;
@@ -70,20 +73,43 @@ fn run(args: &[&str], input: &str) -> Option<(bool, String)> {
     Some((status.success(), reader.join().unwrap_or_default()))
 }
 
+/// Tests never reach the real Keychain: each item lives in this map for the run of the tests.
+#[cfg(test)]
+static TEST_STORE: std::sync::Mutex<Option<std::collections::HashMap<(String, String), String>>> =
+    std::sync::Mutex::new(None);
+
+#[cfg(test)]
+fn test_store<T>(
+    f: impl FnOnce(&mut std::collections::HashMap<(String, String), String>) -> T,
+) -> T {
+    let mut store = TEST_STORE.lock().unwrap_or_else(|p| p.into_inner());
+    f(store.get_or_insert_with(Default::default))
+}
+
 /// Saves a secret, or replaces the one there. False when no Keychain took it.
 /// The item holds the secret as hex text, so `find-generic-password -w` gives it back as it was.
 pub fn set(service: &str, account: &str, secret: &str) -> bool {
+    #[cfg(test)]
+    return test_store(|s| {
+        s.insert((service.into(), account.into()), secret.into());
+        true
+    });
+    #[cfg(not(test))]
     let line = format!(
         "add-generic-password -U -s {} -a {} -X {}\n",
         word(service),
         word(account),
         hex(hex(secret.as_bytes()).as_bytes())
     );
+    #[cfg(not(test))]
     run(&["-i"], &line).is_some_and(|(ok, _)| ok)
 }
 
 /// The secret, if the Keychain has it.
 pub fn get(service: &str, account: &str) -> Option<String> {
+    #[cfg(test)]
+    return test_store(|s| s.get(&(service.into(), account.into())).cloned());
+    #[cfg(not(test))]
     let (ok, out) = run(
         &[
             "find-generic-password",
@@ -95,9 +121,11 @@ pub fn get(service: &str, account: &str) -> Option<String> {
         ],
         "",
     )?;
+    #[cfg(not(test))]
     if !ok {
         return None;
     }
+    #[cfg(not(test))]
     unhex(out.trim())
 }
 
@@ -110,6 +138,11 @@ fn unhex(text: &str) -> Option<String> {
 }
 
 pub fn delete(service: &str, account: &str) {
+    #[cfg(test)]
+    return test_store(|s| {
+        s.remove(&(service.into(), account.into()));
+    });
+    #[cfg(not(test))]
     let _ = run(
         &[
             "delete-generic-password",

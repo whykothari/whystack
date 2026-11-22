@@ -498,6 +498,9 @@ fn top_file(path: &str) -> Result<(PathBuf, String), String> {
     Ok((full, text))
 }
 
+/// Words that whystack mode reads as a command, not as the name of a mode.
+const RESERVED_MODES: [&str; 1] = ["none"];
+
 /// A role and a tool are plugins with one name space, so a new one needs a name that is free in both
 /// marketplaces before any file is made.
 fn plugin_name_free(name: &str) -> Result<(), String> {
@@ -512,6 +515,12 @@ fn plugin_name_free(name: &str) -> Result<(), String> {
 /// A mode is a role or a profile, and whystack mode finds it by name in every role. A new one needs a name
 /// that no role and no profile of any role has.
 fn mode_name_free(name: &str) -> Result<(), String> {
+    // whystack mode none removes the mode of a project, so no mode can have that name.
+    if RESERVED_MODES.contains(&name) {
+        return Err(format!(
+            "{name} is a word of whystack mode, so a mode cannot have that name"
+        ));
+    }
     let roles = stack()?.join("roles");
     for entry in fs::read_dir(&roles).into_iter().flatten().flatten() {
         let role = entry.file_name().to_string_lossy().into_owned();
@@ -757,22 +766,7 @@ pub fn new_tool_json(body: &str) -> Result<String, String> {
     let desc = Value::String(description.to_string());
     let plugin = json!({ "name": name, "description": description, "version": "0.1.0" });
     let mcp = json!({ "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json", "mcpServers": {} });
-    make_dir(&dir.join("skills").join(name))?;
     let pretty = |v: &Value| serde_json::to_string_pretty(v).unwrap_or_default() + "\n";
-    write_file(&dir.join("plugin.json"), &pretty(&plugin))?;
-    write_file(&dir.join("mcp.json"), &pretty(&mcp))?;
-    write_file(
-        &dir.join("skills").join(name).join("SKILL.md"),
-        &format!(
-            "---\nname: {name}\ndescription: {}\ndisable-model-invocation: true\n---\n\n# {name}\n\nSay how agents use {name}.\n",
-            yaml_quote(description)
-        ),
-    )?;
-    // A tool skill loads only when called, like every skill that is not a role skill.
-    write_file(
-        &dir.join("skills").join(name).join("agents/openai.yaml"),
-        "policy:\n  allow_implicit_invocation: false\n",
-    )?;
     let claude = format!(
         "    {{\n      \"name\": {},\n      \"source\": {},\n      \"description\": {desc},\n      \"strict\": false,\n      \"mcpServers\": \"./mcp.json\"\n    }}",
         Value::String(name.to_string()),
@@ -783,9 +777,46 @@ pub fn new_tool_json(body: &str) -> Result<String, String> {
         Value::String(name.to_string()),
         Value::String(source)
     );
-    append_plugin(CLAUDE_MARKETPLACE, &claude)?;
-    append_plugin(CODEX_MARKETPLACE, &codex)?;
+    all_or_nothing(&dir, || {
+        write_new(&dir.join("plugin.json"), &pretty(&plugin))?;
+        write_new(&dir.join("mcp.json"), &pretty(&mcp))?;
+        write_new(
+            &dir.join("skills").join(name).join("SKILL.md"),
+            &format!(
+                "---\nname: {name}\ndescription: {}\ndisable-model-invocation: true\n---\n\n# {name}\n\nSay how agents use {name}.\n",
+                yaml_quote(description)
+            ),
+        )?;
+        // A tool skill loads only when called, like every skill that is not a role skill.
+        write_new(
+            &dir.join("skills").join(name).join("agents/openai.yaml"),
+            "policy:\n  allow_implicit_invocation: false\n",
+        )?;
+        append_plugin(CLAUDE_MARKETPLACE, &claude)?;
+        append_plugin(CODEX_MARKETPLACE, &codex)
+    })?;
     Ok(json!({ "ok": true, "path": format!("tools/{name}") }).to_string())
+}
+
+/// Makes a new folder and adds it to both marketplaces, all or nothing. On any error the folder goes and each
+/// marketplace gets its old text back, so the same request can run again.
+fn all_or_nothing(dir: &Path, make: impl FnOnce() -> Result<(), String>) -> Result<(), String> {
+    let before: Vec<(PathBuf, &str, String)> = [CLAUDE_MARKETPLACE, CODEX_MARKETPLACE]
+        .into_iter()
+        .map(|path| top_file(path).map(|(full, text)| (full, path, text)))
+        .collect::<Result<_, _>>()?;
+    let result = make();
+    if result.is_err() {
+        if dir.is_dir() && no_links(dir).is_ok() {
+            let _ = fs::remove_dir_all(dir);
+        }
+        for (full, path, text) in &before {
+            if fs::read_to_string(full).ok().as_ref() != Some(text) {
+                let _ = save(full, path, text);
+            }
+        }
+    }
+    result
 }
 
 fn write_new(file: &Path, text: &str) -> Result<(), String> {
@@ -844,33 +875,35 @@ pub fn new_role_json(body: &str) -> Result<String, String> {
         "name": name, "version": "0.1.0", "description": description,
     });
     let mcp = json!({ "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json", "mcpServers": {} });
-    write_new(&dir.join("plugin.json"), &pretty(&plugin))?;
-    write_new(&dir.join("mcp.json"), &pretty(&mcp))?;
-    write_new(
-        &dir.join("config").join(format!("{name}.toml")),
-        &mode_config(name),
-    )?;
-    write_new(
-        &dir.join("skills").join(name).join("SKILL.md"),
-        &format!(
-            "---\nname: {name}\ndescription: {}\n---\n\n# {name}\n\nWrite the shared rules of this mode here. Name its profiles, and when to use each one.\n",
-            yaml_quote(description)
-        ),
-    )?;
-    let quote = |t: &str| Value::String(t.to_string());
-    let claude = format!(
-        "    {{\n      \"name\": {},\n      \"source\": {},\n      \"description\": {},\n      \"strict\": false,\n      \"mcpServers\": \"./mcp.json\"\n    }}",
-        quote(name),
-        quote(&source),
-        quote(description)
-    );
-    let codex = format!(
-        "    {{\n      \"name\": {},\n      \"source\": {{\n        \"source\": \"local\",\n        \"path\": {}\n      }},\n      \"policy\": {{\n        \"installation\": \"AVAILABLE\",\n        \"authentication\": \"ON_INSTALL\"\n      }},\n      \"category\": \"Productivity\"\n    }}",
-        quote(name),
-        quote(&source)
-    );
-    append_plugin(CLAUDE_MARKETPLACE, &claude)?;
-    append_plugin(CODEX_MARKETPLACE, &codex)?;
+    all_or_nothing(&dir, || {
+        write_new(&dir.join("plugin.json"), &pretty(&plugin))?;
+        write_new(&dir.join("mcp.json"), &pretty(&mcp))?;
+        write_new(
+            &dir.join("config").join(format!("{name}.toml")),
+            &mode_config(name),
+        )?;
+        write_new(
+            &dir.join("skills").join(name).join("SKILL.md"),
+            &format!(
+                "---\nname: {name}\ndescription: {}\n---\n\n# {name}\n\nWrite the shared rules of this mode here. Name its profiles, and when to use each one.\n",
+                yaml_quote(description)
+            ),
+        )?;
+        let quote = |t: &str| Value::String(t.to_string());
+        let claude = format!(
+            "    {{\n      \"name\": {},\n      \"source\": {},\n      \"description\": {},\n      \"strict\": false,\n      \"mcpServers\": \"./mcp.json\"\n    }}",
+            quote(name),
+            quote(&source),
+            quote(description)
+        );
+        let codex = format!(
+            "    {{\n      \"name\": {},\n      \"source\": {{\n        \"source\": \"local\",\n        \"path\": {}\n      }},\n      \"policy\": {{\n        \"installation\": \"AVAILABLE\",\n        \"authentication\": \"ON_INSTALL\"\n      }},\n      \"category\": \"Productivity\"\n    }}",
+            quote(name),
+            quote(&source)
+        );
+        append_plugin(CLAUDE_MARKETPLACE, &claude)?;
+        append_plugin(CODEX_MARKETPLACE, &codex)
+    })?;
     Ok(json!({ "ok": true, "path": format!("roles/{name}") }).to_string())
 }
 
@@ -916,6 +949,11 @@ pub fn new_profile_json(body: &str) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn refuses_the_name_none_for_a_mode() {
+        assert!(mode_name_free("none").is_err());
+    }
 
     #[test]
     fn checks_paths_and_names() {

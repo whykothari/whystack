@@ -427,42 +427,46 @@ fn only_reference(text: &str) -> bool {
 /// The copy of a server to save: its secrets go to the Keychain, and the copy says which keys had one.
 /// "kept": false says that no Keychain took them, so turning the server on again needs them added by hand.
 fn redact(agent: &str, name: &str, mut server: Server, before: Option<&Value>) -> Server {
+    let original = server.clone();
     let mut found = take_secrets(&mut server);
     let account = format!("{agent}/{name}");
     // A copy that is already redacted has its old secrets in the Keychain. A secret found in it now, such as a
     // value that an older page left on disk, joins that item: the item never loses a field that the copy marks.
+    // If the old item cannot be read or the joined one cannot be saved, the copy stays as it was, with the new
+    // secret still in it, so the next read tries again and the secret is never lost.
     let old_marks = server.get("secrets").cloned();
     if let Some(marks) = old_marks.as_ref().filter(|_| !found.is_empty()) {
-        let old = (server.get("kept") == Some(&json!(true)))
-            .then(|| {
-                let cached = STORED
-                    .lock()
-                    .unwrap_or_else(|p| p.into_inner())
-                    .as_ref()
-                    .and_then(|s| s.get(&account).cloned());
-                cached.or_else(|| crate::keychain::get(SECRETS, &account))
-            })
-            .flatten()
-            .and_then(|text| serde_json::from_str::<Map<String, Value>>(&text).ok());
-        let Some(old) = old else {
-            // The old secrets cannot be read, so a new item would replace them. The copy keeps its marks and
-            // the new ones, and says that the Keychain does not hold them all.
-            let mut all = marks.as_object().cloned().unwrap_or_default();
-            merge_marks(&mut all, &marks_of(&found));
-            server.insert("secrets".into(), Value::Object(all));
-            server.insert("kept".into(), json!(false));
-            return server;
-        };
-        let mut merged = old;
-        for (field, value) in std::mem::take(&mut found) {
-            match (merged.get_mut(&field).and_then(Value::as_object_mut), value) {
-                (Some(slot), Value::Object(values)) => slot.extend(values),
-                (_, value) => {
-                    merged.insert(field, value);
-                }
-            }
+        if server.get("kept") != Some(&json!(true)) || NO_KEYCHAIN.load(Ordering::Relaxed) {
+            return original;
         }
-        found = merged;
+        let cached = STORED
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .as_ref()
+            .and_then(|s| s.get(&account).cloned());
+        let Some(old) = cached
+            .or_else(|| crate::keychain::get(SECRETS, &account))
+            .and_then(|text| serde_json::from_str::<Map<String, Value>>(&text).ok())
+        else {
+            return original;
+        };
+        let new_marks = marks_of(&found);
+        let merged = join_secrets(old, std::mem::take(&mut found));
+        let text = Value::Object(merged).to_string();
+        if !crate::keychain::set(SECRETS, &account, &text) {
+            NO_KEYCHAIN.store(true, Ordering::Relaxed);
+            return original;
+        }
+        let mut all = marks.as_object().cloned().unwrap_or_default();
+        merge_marks(&mut all, &new_marks);
+        STORED
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .get_or_insert_with(HashMap::new)
+            .insert(account, text);
+        server.insert("secrets".into(), Value::Object(all));
+        server.insert("kept".into(), json!(true));
+        return server;
     }
     if found.is_empty() {
         // A copy that is already redacted keeps its marks. A live server with no secrets drops an old item.
@@ -499,6 +503,20 @@ fn redact(agent: &str, name: &str, mut server: Server, before: Option<&Value>) -
     server.insert("secrets".into(), Value::Object(names));
     server.insert("kept".into(), json!(kept));
     server
+}
+
+/// The old secrets of a Keychain item with the newly found ones joined in. A key list gains keys, and a field
+/// that is a secret as a whole takes the new value.
+fn join_secrets(mut old: Map<String, Value>, found: Map<String, Value>) -> Map<String, Value> {
+    for (field, value) in found {
+        match (old.get_mut(&field).and_then(Value::as_object_mut), value) {
+            (Some(slot), Value::Object(values)) => slot.extend(values),
+            (_, value) => {
+                old.insert(field, value);
+            }
+        }
+    }
+    old
 }
 
 /// The marks of found secrets: true for a field that is a secret as a whole, such as the arguments or the URL,
@@ -690,10 +708,17 @@ fn may_be_signed_in(live: &Server) -> bool {
         v.and_then(Value::as_object).is_some_and(|h| {
             h.keys().any(|k| {
                 let k = k.to_ascii_lowercase();
-                k == "authorization"
-                    || ["api-key", "apikey", "api_key", "token", "auth"]
-                        .iter()
-                        .any(|w| k.contains(w))
+                [
+                    "authorization",
+                    "proxy-authorization",
+                    "x-api-key",
+                    "api-key",
+                    "apikey",
+                    "x-auth-token",
+                ]
+                .contains(&k.as_str())
+                    || k.ends_with("-api-key")
+                    || k.ends_with("-token")
             })
         })
     };
@@ -1518,18 +1543,32 @@ mod tests {
             json!({ "type": "sse", "url": "https://a.example/sse", "headers": { "X-API-Key": "" } }),
         );
         assert!(!may_be_signed_in(&key));
+        for name in ["X-Auth-Region", "X-Author", "X-Tokenizer"] {
+            let other = server(
+                json!({ "type": "http", "url": "https://a.example/mcp", "headers": { name: "x" } }),
+            );
+            assert!(may_be_signed_in(&other), "{name}");
+        }
+        let github = server(
+            json!({ "type": "http", "url": "https://a.example/mcp", "headers": { "X-GitHub-Token": "" } }),
+        );
+        assert!(!may_be_signed_in(&github));
         let stdio = server(json!({ "type": "stdio", "command": "x" }));
         assert!(!may_be_signed_in(&stdio));
     }
 
     #[test]
     fn joins_a_new_secret_to_the_saved_item() {
-        let account = "test-agent/joined".to_string();
-        STORED
-            .lock()
-            .unwrap()
-            .get_or_insert_with(HashMap::new)
-            .insert(account, json!({ "args": ["--key", "k1"] }).to_string());
+        // The tests keep Keychain items in memory, so this never reaches the real Keychain.
+        let joined = join_secrets(
+            server(json!({ "args": ["--key", "k1"], "env": { "A": "a1" } })),
+            server(json!({ "env": { "K": "${A:-fallback}" } })),
+        );
+        assert_eq!(joined["args"], json!(["--key", "k1"]));
+        assert_eq!(joined["env"], json!({ "A": "a1", "K": "${A:-fallback}" }));
+
+        let old = json!({ "args": ["--key", "k1"] }).to_string();
+        assert!(crate::keychain::set(SECRETS, "test-agent/joined", &old));
         let copy = server(json!({
             "type": "stdio", "command": "x", "args": [], "env": { "K": "${A:-fallback}" },
             "secrets": { "args": true }, "kept": true
@@ -1538,18 +1577,19 @@ mod tests {
         assert_eq!(out["secrets"]["args"], true);
         assert_eq!(out["secrets"]["env"], json!(["K"]));
         assert_eq!(out["env"]["K"], "");
-        if out["kept"] == json!(true) {
-            let item = STORED
-                .lock()
-                .unwrap()
-                .as_ref()
-                .unwrap()
-                .get("test-agent/joined")
-                .cloned();
-            let item: Value = serde_json::from_str(&item.unwrap()).unwrap();
-            assert_eq!(item["args"], json!(["--key", "k1"]));
-            assert_eq!(item["env"]["K"], "${A:-fallback}");
-        }
+        assert_eq!(out["kept"], true);
+        let item: Value =
+            serde_json::from_str(&crate::keychain::get(SECRETS, "test-agent/joined").unwrap())
+                .unwrap();
+        assert_eq!(item["args"], json!(["--key", "k1"]));
+        assert_eq!(item["env"]["K"], "${A:-fallback}");
+
+        // With no old item to join, the copy stays as it was, the new secret still in it, for the next read.
+        let lost = server(json!({
+            "type": "stdio", "command": "x", "env": { "K": "${A:-fallback}" },
+            "secrets": { "args": true }, "kept": true
+        }));
+        assert_eq!(redact("test-agent", "missing", lost.clone(), None), lost);
     }
 
     #[test]

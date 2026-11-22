@@ -375,6 +375,7 @@ register_plugins() { # add the stack as a marketplace in Claude and Codex, and i
 	# A mode turns its plugins on in a project. On the computer they stay off: it holds core only.
 	# Both agents install a copy, so a plugin whose files changed since the last link is installed again.
 	local market list plugin have file cfg source hashes="$STATE/plugins" changed="" failed="" now claude_skip="" codex_skip="" list_claude list_codex
+	local changed_claude="" changed_codex="" failed_claude="" failed_codex="" ran_claude="" ran_codex="" agent old
 	market="$(jq -r .name "$REPO/.claude-plugin/marketplace.json")"
 	list="$(jq -r --arg p "./$PREFIX" --arg core "$(core_plugin)" '.plugins[]
 		| select(.source | type == "string" and (startswith($p + "roles/") or startswith($p + "tools/"))) | select(.name != $core) | .name' \
@@ -384,7 +385,12 @@ register_plugins() { # add the stack as a marketplace in Claude and Codex, and i
 	for plugin in $list; do
 		source="$REPO/$(jq -r --arg n "$plugin" '.plugins[] | select(.name == $n) | .source' "$REPO/.claude-plugin/marketplace.json")"
 		now="$(plugin_hash "$source")"
-		[ "$(cat "$hashes/$market.$plugin" 2>/dev/null)" = "$now" ] || changed="$changed $plugin"
+		# Each agent keeps its own hash, so an agent that was missing at the last link still gets the new copy.
+		old="$(cat "$hashes/claude.$market.$plugin" 2>/dev/null || cat "$hashes/$market.$plugin" 2>/dev/null || true)"
+		[ "$old" = "$now" ] || changed_claude="$changed_claude $plugin"
+		old="$(cat "$hashes/codex.$market.$plugin" 2>/dev/null || cat "$hashes/$market.$plugin" 2>/dev/null || true)"
+		[ "$old" = "$now" ] || changed_codex="$changed_codex $plugin"
+		case " $changed_claude $changed_codex " in *" $plugin "*) changed="$changed $plugin" ;; esac
 		printf '%s\n' "$now" >"$hashes/$market.$plugin.new"
 	done
 	if command -v claude >/dev/null; then
@@ -399,12 +405,13 @@ register_plugins() { # add the stack as a marketplace in Claude and Codex, and i
 		fi
 		have="$(claude plugin list --json 2>/dev/null | jq -r '.[] | .id' 2>/dev/null || true)"
 		[ -z "$claude_skip" ] || list_claude=""
+		[ -n "$claude_skip" ] || ran_claude=1
 		for plugin in $list_claude; do
 			if printf '%s\n' "$have" | grep -qxF "$plugin@$market"; then
-				case " $changed " in *" $plugin "*) ;; *) continue ;; esac
+				case " $changed_claude " in *" $plugin "*) ;; *) continue ;; esac
 				claude plugin uninstall "$plugin@$market" --scope user >/dev/null 2>&1 || true
 			fi
-			claude plugin install "$plugin@$market" --scope user >/dev/null 2>&1 || { say "claude could not install $plugin@$market"; failed="$failed $plugin"; }
+			claude plugin install "$plugin@$market" --scope user >/dev/null 2>&1 || { say "claude could not install $plugin@$market"; failed="$failed $plugin"; failed_claude="$failed_claude $plugin"; }
 		done
 		file="$HOME/.claude/settings.json"
 		[ -f "$file" ] || echo '{}' >"$file"
@@ -416,9 +423,16 @@ register_plugins() { # add the stack as a marketplace in Claude and Codex, and i
 		fi
 	fi
 	if command -v codex >/dev/null; then
+		# whystack names a plugin <plugin>@<marketplace> for both agents, so the Codex marketplace needs the same name.
+		if [ -f "$REPO/.agents/plugins/marketplace.json" ] && [ "$(jq -r .name "$REPO/.agents/plugins/marketplace.json")" != "$market" ]; then
+			say "the Codex marketplace of the stack has another name than the Claude one, $market, so whystack installs no plugins in Codex. Give both one name"
+			codex_skip=1
+		fi
 		# codex plugin marketplace list prints a table: the name, then the root folder.
 		source="$({ codex plugin marketplace list 2>/dev/null || true; } | awk -v m="$market" '$1 == m { sub(/^[^ \t]+[ \t]+/, ""); print; exit }')"
-		if [ -z "$source" ]; then
+		if [ -n "$codex_skip" ]; then
+			:
+		elif [ -z "$source" ]; then
 			codex plugin marketplace add "$REPO" >/dev/null 2>&1 || say "codex could not add $REPO as a marketplace"
 		elif [ "$(cd "$source" 2>/dev/null && pwd -P)" != "$REPO" ]; then
 			say "codex has a marketplace named $market from $source, not from $REPO, so whystack leaves it and installs no plugins in Codex. Remove it with: codex plugin marketplace remove $market"
@@ -428,12 +442,13 @@ register_plugins() { # add the stack as a marketplace in Claude and Codex, and i
 		have='{}'
 		[ -f "$file" ] && have="$(as_json "$file")"
 		[ -z "$codex_skip" ] || list_codex=""
+		[ -n "$codex_skip" ] || ran_codex=1
 		for plugin in $list_codex; do
 			if printf '%s' "$have" | jq -e --arg k "$plugin@$market" '.plugins[$k]' >/dev/null; then
-				case " $changed " in *" $plugin "*) ;; *) continue ;; esac
+				case " $changed_codex " in *" $plugin "*) ;; *) continue ;; esac
 				codex plugin remove "$plugin@$market" >/dev/null 2>&1 || true
 			fi
-			codex plugin add "$plugin@$market" >/dev/null 2>&1 || { say "codex could not install $plugin@$market"; failed="$failed $plugin"; }
+			codex plugin add "$plugin@$market" >/dev/null 2>&1 || { say "codex could not install $plugin@$market"; failed="$failed $plugin"; failed_codex="$failed_codex $plugin"; }
 		done
 		[ -z "$codex_skip" ] && { [ -f "$file" ] && cfg="$(as_json "$file")" || cfg='{}'; } &&
 		cfg="$(printf '%s' "$cfg" | jq -c --arg list "$list" --arg m "$market" '.plugins = ((.plugins // {})
@@ -443,6 +458,9 @@ register_plugins() { # add the stack as a marketplace in Claude and Codex, and i
 	# A plugin that failed keeps its old hash, so the next link tries it again. So does each plugin of a skipped agent.
 	[ -z "$claude_skip$codex_skip" ] || failed="$failed $(printf '%s' "$list" | tr '\n' ' ')"
 	for plugin in $list; do
+		# An agent that ran and installed the plugin gets the new hash. A missing or skipped agent keeps its old one.
+		case " $failed_claude " in *" $plugin "*) ;; *) [ -z "$ran_claude" ] || cp "$hashes/$market.$plugin.new" "$hashes/claude.$market.$plugin" ;; esac
+		case " $failed_codex " in *" $plugin "*) ;; *) [ -z "$ran_codex" ] || cp "$hashes/$market.$plugin.new" "$hashes/codex.$market.$plugin" ;; esac
 		case " $failed " in *" $plugin "*) rm -f "$hashes/$market.$plugin.new" ;; *) mv "$hashes/$market.$plugin.new" "$hashes/$market.$plugin" ;; esac
 	done
 	[ -z "$changed" ] || say "installed the plugins that changed:$changed"
@@ -1003,7 +1021,7 @@ cmd_mode() { # mode <role or sub-role> [folder]: the mode of a project, picked i
 	no_links "$dir"
 	if [ "$name" = none ]; then
 		# Check each file first, so a file that whystack cannot read or edit changes nothing.
-		[ ! -f "$state/name" ] || undo_ready "$dir" || exit 1
+		[ ! -f "$state/name" ] || undo_ready "$dir" "$state" || exit 1
 		set_mode "$project" none || exit 1
 		unuse "$dir" "$state" || exit 1
 		unhide "$dir"
@@ -1227,6 +1245,7 @@ trust_codex() { # trust_codex <dir> [state dir]: Codex reads a project .codex/co
 	local home="$HOME/.codex/config.toml" cfg='{}'
 	[ -f "$home" ] && cfg="$(as_json "$home")"
 	[ "$(printf '%s' "$cfg" | jq -r --arg d "$1" '.projects[$d].trust_level // ""')" = trusted ] && return 0
+	mkdir -p "$(dirname "$home")"
 	new_file "$home"
 	as_toml "$(printf '%s' "$cfg" | jq -c --arg d "$1" '.projects[$d].trust_level = "trusted"')" >"$home.new" && mv "$home.new" "$home"
 	# whystack added the trust, so mode none takes it out again.
@@ -1412,6 +1431,8 @@ print(found.pop() if len(found) == 1 else "")' "$(basename "$st")")"
 	"$BIN" link || { say "whystack link failed, so migrate stops here. The state is in $(short "$home_real") already. Fix the error, then run whystack migrate again"; exit 1; }
 	rm -f "$home_real/state/migrate-link"
 	local errors=0
+	# This process started before the home was there, so point its own state at the home now.
+	STATE="$home_real/state" PROJECTS="$home_real/projects" CHANGELOG="$home_real/state/changelog"
 	done_dir() { grep -vxF -- "$1" "$pending" >"$pending.new" || true; mv "$pending.new" "$pending"; }
 
 	# An older whystack kept the project domains in .agents/stack.toml. They go into .whystack/config.toml.
@@ -1430,6 +1451,9 @@ print(found.pop() if len(found) == 1 else "")' "$(basename "$st")")"
 		top="$(cd "$top" && pwd -P)"
 		# A link in the repo stops the migrate of this project before any write.
 		if ! (no_links "$top") || { [ "$dir" != "$top" ] && ! (no_links "$dir"); }; then errors=$((errors + 1)); continue; fi
+		local new_st before=""
+		new_st="$(PROJECTS="$home_real/projects" project_state "$top")"
+		[ ! -f "$top/.whystack/config.toml" ] || before="$(shasum <"$top/.whystack/config.toml" 2>/dev/null || sha256sum <"$top/.whystack/config.toml")"
 		if [ -f "$dir/.agents/stack.toml" ]; then
 			local domains code=0
 			domains="$(as_json "$dir/.agents/stack.toml" | jq -r '.network.allow // [] | .[]')"
@@ -1440,23 +1464,25 @@ print(found.pop() if len(found) == 1 else "")' "$(basename "$st")")"
 				errors=$((errors + 1))
 				continue
 			fi
-			# migrate wrote these keys itself, after the user said yes, so the file is approved.
-			if [ "$code" = 0 ]; then
-				local new_st
-				new_st="$(PROJECTS="$home_real/projects" project_state "$top")"
+			# migrate wrote these keys itself, after the user said yes. It approves the file only when the file was new,
+			# or approved already, so it never approves keys that someone else wrote.
+			if [ -n "$domains" ] && [ "$code" = 0 ] && [ -f "$top/.whystack/config.toml" ] &&
+				{ [ -z "$before" ] || [ "$(cat "$new_st/approved" 2>/dev/null)" = "$before" ]; }; then
 				mkdir -p "$new_st" && chmod 700 "$new_st"
 				{ shasum <"$top/.whystack/config.toml" 2>/dev/null || sha256sum <"$top/.whystack/config.toml"; } >"$new_st/approved"
 			fi
 			say "$(short "$dir")/.agents/stack.toml is old. Its domains are in .whystack/config.toml now, so you can delete it"
 		fi
-		# The older whystack wrote .codex/config.toml itself. When that is the only Codex file, migrate approves it.
-		# Any other Codex file stops this project, so the user reads it first.
-		local approve=""
+		# The older whystack wrote .codex/config.toml in the folder of the mode. When that is the only Codex file,
+		# migrate trusts the repo in Codex itself, as the older whystack did. Any other Codex file stops this project,
+		# so the user reads it first. migrate never approves the project file of the repo.
+		local own_codex=".codex/config.toml"
+		[ "$dir" = "$top" ] || own_codex="${dir#"$top"/}/.codex/config.toml"
 		if { [ -f "$old_st/codex-file" ] || [ -f "$old_st/codex-old" ]; } &&
-			[ "$(git -C "$top" ls-files -co -- ':(glob)**/.codex/**' | paste -sd ' ' -)" = ".codex/config.toml" ]; then
-			approve=--yes
+			[ "$(git -C "$top" ls-files -co -- ':(glob)**/.codex/**' | paste -sd ' ' -)" = "$own_codex" ]; then
+			trust_codex "$top" >/dev/null
 		fi
-		if "$BIN" mode $approve "$name" "$top" </dev/null; then
+		if "$BIN" mode "$name" "$top" </dev/null; then
 			# An older whystack set a mode in the folder where it ran. A mode now goes at the top of the repo,
 			# so whystack undoes the old mode in the sub-folder after the new one works. Until then the state stays for a retry.
 			if [ "$dir" != "$top" ] && [ -d "$old_st" ]; then
@@ -1507,18 +1533,26 @@ cmd_allow() { # allow <domain> [dir]: let agent shell commands in a project reac
 		mkdir -p "$state" && chmod 700 "$state"
 		{ shasum <"$dir/.whystack/config.toml" 2>/dev/null || sha256sum <"$dir/.whystack/config.toml"; } >"$state/approved"
 	fi
-	[ "$code" = 3 ] && { say "$(short "$dir") allows $domain already"; return 0; }
-	[ "$code" = 0 ] || exit 1
-	log_change "$dir/.whystack/config.toml" "none" "allowed $domain"
+	[ "$code" = 0 ] || [ "$code" = 3 ] || exit 1
+	# The domain can be in the file but not applied yet, as when an earlier apply failed, so allow applies the mode again.
+	if [ "$code" = 3 ]; then say "$(short "$dir")/.whystack/config.toml allows $domain already"
+	else log_change "$dir/.whystack/config.toml" "none" "allowed $domain"; fi
 	if [ -f "$state/name" ]; then
 		cmd_mode "$(cat "$state/name")" "$dir"
-	else
+	elif [ "$code" = 0 ]; then
 		say "added $domain to $(short "$dir")/.whystack/config.toml. Run whystack mode <name> there to apply it."
 	fi
 }
 
-undo_ready() { # undo_ready <dir>: fail when unuse cannot read a file that it must change
+undo_ready() { # undo_ready <dir> [state dir]: fail when unuse cannot read a file that it must change
 	local settings="$1/.claude/settings.local.json" codex="$1/.codex/config.toml" f
+	# When the undo takes out Codex trust, it changes ~/.codex/config.toml too.
+	if [ -n "${2:-}" ] && [ -f "$2/codex-trust" ] && [ -f "$HOME/.codex/config.toml" ]; then
+		as_json "$HOME/.codex/config.toml" >/dev/null 2>&1 ||
+			{ say "~/.codex/config.toml is not valid TOML, so whystack cannot undo the mode. Fix the file, then run again"; return 1; }
+		[ ! -e "$HOME/.codex/config.toml.new" ] || [ -f "$HOME/.codex/config.toml.new" ] ||
+			{ say "~/.codex/config.toml.new is in the way, so whystack cannot undo the mode. Remove it, then run again"; return 1; }
+	fi
 	# unuse writes each file through <file>.new, so a folder or other non-file there stops the undo before any change.
 	for f in "$settings.new" "$codex.new"; do
 		[ ! -e "$f" ] || [ -f "$f" ] || { say "$(short "$f") is in the way, so whystack cannot undo the mode. Remove it, then run again"; return 1; }
@@ -1533,7 +1567,7 @@ undo_ready() { # undo_ready <dir>: fail when unuse cannot read a file that it mu
 unuse() { # unuse <dir> <state dir>: undo what the last whystack mode wrote
 	local dir="$1" state="$2" settings="$1/.claude/settings.local.json" codex="$1/.codex/config.toml" server left
 	[ -f "$state/name" ] || return 0
-	undo_ready "$dir" || return 1
+	undo_ready "$dir" "$state" || return 1
 	if [ -f "$state/claude-old" ] && [ -f "$settings" ]; then
 		new_file "$settings"
 		put_back "$(cat "$settings")" "$(cat "$state/claude-old")" | jq . >"$settings.new" && mv "$settings.new" "$settings" || return 1
