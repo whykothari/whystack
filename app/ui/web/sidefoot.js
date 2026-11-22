@@ -1,7 +1,7 @@
 // The sidebar footer, as in T3 Code: a Usage button on the left and a small update button at the
 // bottom right. When a provider CLI or app has an update, a pill above them says so.
 
-import { el, icon, announce } from "./dom.js";
+import { el, icon, announce, shortVersion } from "./dom.js";
 import { readUpdates } from "./manage.js";
 import { openUpdates, currentRun, onRun, runLabel, runList } from "./updaterun.js";
 
@@ -144,7 +144,7 @@ export function setupFooter({ onUsage }) {
     // A hover shows what Update would run, as T3 Code does. Updates to do by hand are not in the run, so they are only counted.
     const runs = out.filter((i) => i.command).sort((a, b) => a.name.localeCompare(b.name));
     const byHand = out.length - runs.length;
-    const preview = [...runs.map((i) => `${i.name} ${i.installed ?? "?"} → ${i.latest}`), byHand ? `${byHand} more to do by hand` : ""].filter(Boolean).join("\n");
+    const preview = [...runs.map((i) => `${i.name} ${shortVersion(i.installed) ?? "?"} → ${shortVersion(i.latest)}`), byHand ? `${byHand} more to do by hand` : ""].filter(Boolean).join("\n");
     button.title = out.length && !checking && !failed ? `${label}\n${preview}` : label;
     button.ariaBusy = String(checking);
     button.classList.toggle("has-update", out.length > 0 && !checking);
@@ -156,7 +156,7 @@ export function setupFooter({ onUsage }) {
       pill.hidden = true;
       return;
     }
-    const text = out.length === 1 ? `${out[0].name} ${out[0].latest} is out` : `${out.length} provider updates are out`;
+    const text = out.length === 1 ? `${out[0].name} ${shortVersion(out[0].latest)} is out` : `${out.length} provider updates are out`;
     const main = el("button", { type: "button", className: "pill-main", onclick: open }, icon("download"), el("span", {}, text));
     const close = el("button", { type: "button", className: "pill-close", ariaLabel: "Dismiss the update notice", title: "Dismiss" }, icon("close"));
     close.onclick = () => {
