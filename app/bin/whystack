@@ -423,7 +423,7 @@ register_plugins() { # add the stack as a marketplace in Claude and Codex, and i
 		file="$HOME/.claude/settings.json"
 		[ -f "$file" ] || echo '{}' >"$file"
 		if [ -z "$claude_skip" ]; then
-			new_file "$file"
+			new_file "$file" || exit 1
 			jq --arg list "$list" --arg m "$market" '.enabledPlugins = ((.enabledPlugins // {})
 				+ ($list | split("\n") | map(select(. != "")) | map({key: "\(.)@\($m)", value: false}) | from_entries))' \
 				"$file" >"$file.new" && mv "$file.new" "$file"
@@ -559,7 +559,9 @@ stack_lock() { # stack_lock: wait for other writers of the stack marketplaces, s
 	# whystack-ui holds the lock while it runs whystack, and sets WHYSTACK_LOCKED=1, so the child does not wait for it.
 	[ "${WHYSTACK_LOCKED:-}" = 1 ] && return 0
 	local lock="$REPO/.whystack.lock"
-	[ ! -L "$lock" ] || { say "$(short "$lock") is a symbolic link, so whystack writes nothing. Remove it, then run again"; exit 1; }
+	# A link, a FIFO, or the lock folder of an older whystack stops the write, as exec on it can block or fail.
+	{ [ ! -L "$lock" ] && { [ ! -e "$lock" ] || [ -f "$lock" ]; }; } ||
+		{ say "$(short "$lock") is not a plain file, so whystack writes nothing. Remove it, then run again"; exit 1; }
 	# The lock is an flock on an open file. The system lets go of it when this process ends, so no lock gets old.
 	# python3 takes the lock on file descriptor 9, which this shell keeps open until it exits.
 	exec 9>>"$lock" || { say "cannot open $(short "$lock")"; exit 1; }
@@ -683,7 +685,7 @@ unpack() { # unpack <claude|codex> <device file> <write|dry|ask>: merge the stac
 			;;
 	esac
 	mkdir -p "$(dirname "$device")"
-	new_file "$device"
+	new_file "$device" || exit 1
 	case "$device" in
 		*.toml) as_toml "$want" ;;
 		*) printf '%s\n' "$want" | jq --indent 2 . ;;
@@ -985,10 +987,13 @@ $entry"; fi
 		plugins="$(printf '%s\n' "$plugins" | awk 'NF && !seen[$0]++')"
 	fi
 	market="$(jq -r .name "$REPO/.claude-plugin/marketplace.json")"
+	# A core mcp.json that jq cannot read stops the pick, so a mode never applies without its servers.
+	local servers
+	servers="$(role_mcp core "")" && [ -n "$servers" ] || { say "cannot read the MCP servers of core"; return 1; }
 	offer_plugins="$(toml_json "$ROOT/roles/$role/config/$role.toml" | jq -c '.plugins // []')"
 	# The config can hold a token from the project file, so it goes to jq on stdin only.
 	printf '%s' "$cfg" | jq -c --arg role "$role" --arg list "$plugins" --arg market "$market" --arg p "./$PREFIX" \
-		--slurpfile servers <(role_mcp core "") --argjson offer_plugins "$offer_plugins" \
+		--slurpfile servers <(printf '%s' "$servers") --argjson offer_plugins "$offer_plugins" \
 		--slurpfile m "$REPO/.claude-plugin/marketplace.json" '
 		. as $cfg | $servers[0] as $servers
 		| ($list | split("\n") | map(select(. != ""))) as $mode
@@ -1130,6 +1135,7 @@ cmd_mode() { # mode <role or sub-role> [folder]: the mode of a project, picked i
 	SET_MODE_CHECK=1 set_mode "$project" "$name" || exit 1
 	# A server that the new mode adds with the same definition stays, so Claude keeps its sign-in.
 	UNUSE_KEEP="$(printf '%s' "$mcp" | jq -c 'map_values(if .type == "streamable-http" then .type = "http" else . end)')"
+	KEPT_MCP=""
 	unuse "$dir" "$state" || exit 1
 	UNUSE_KEEP=""
 	set_mode "$project" "$name" || exit 1
@@ -1163,7 +1169,7 @@ cmd_mode() { # mode <role or sub-role> [folder]: the mode of a project, picked i
 			| if . == [] then {} else {enabledPlugins: from_entries} end)')"
 	[ -f "$settings" ] || (umask 077 && echo '{}' >"$settings")
 	keep_old "$(cat "$settings")" "$(key_paths "$keys")" >"$state/claude-old"
-	new_file "$settings"
+	new_file "$settings" || exit 1
 	jq --slurpfile k <(printf '%s' "$keys") '. * $k[0]' "$settings" >"$settings.new" && mv "$settings.new" "$settings"
 	printf '%s' "$keys" | jq -c 'keys' >"$state/claude-keys"
 	# whystack later removes only the servers that it added. A server of the same name that is there already stays the user's.
@@ -1176,8 +1182,8 @@ cmd_mode() { # mode <role or sub-role> [folder]: the mode of a project, picked i
 		server="$(printf '%s' "$entry" | jq -r .key)"
 		local def
 		def="$(printf '%s' "$entry" | jq -c '.value | if .type == "streamable-http" then .type = "http" else . end')"
-		# A server that the old mode added with the same definition stays, so its sign-in stays. It stays whystack's.
-		if printf '%s' "${UNUSE_KEEP:-}" | jq -e --arg s "$server" --argjson d "$def" '.[$s] == $d' >/dev/null 2>&1 <<<"${UNUSE_KEEP:-null}"; then
+		# unuse kept a server that the old mode added with the same definition, so its sign-in stays. It stays whystack's.
+		if case "$KEPT_MCP" in *" $server "*) true ;; *) false ;; esac; then
 			printf '%s\n' "$server" >>"$state/claude-mcp"
 		# A local server lives in .claude.json, under the project path.
 		elif [ -f "$(claude_json)" ] && jq -e --arg d "$dir" --arg s "$server" '.projects[$d].mcpServers[$s] != null' "$(claude_json)" >/dev/null 2>&1; then
@@ -1208,7 +1214,7 @@ cmd_mode() { # mode <role or sub-role> [folder]: the mode of a project, picked i
 		[ -f "$file" ] && have="$(as_json "$file")"
 		keep_old "$have" "$(key_paths "$codex")" >"$state/codex-old"
 		# Write a temp file first, so a failed conversion leaves the old config whole.
-		new_file "$file"
+		new_file "$file" || exit 1
 		as_toml "$(printf '%s' "$have" | jq -c --slurpfile b <(printf '%s' "$codex") '. * $b[0]')" >"$file.new"
 		mv "$file.new" "$file"
 		echo yes >"$state/codex-file"
@@ -1294,7 +1300,7 @@ trust_codex() { # trust_codex <dir> [state dir]: Codex reads a project .codex/co
 	[ -f "$home" ] && cfg="$(as_json "$home")"
 	[ "$(printf '%s' "$cfg" | jq -r --arg d "$1" '.projects[$d].trust_level // ""')" = trusted ] && return 0
 	mkdir -p "$(dirname "$home")"
-	new_file "$home"
+	new_file "$home" || exit 1
 	as_toml "$(printf '%s' "$cfg" | jq -c --arg d "$1" '.projects[$d].trust_level = "trusted"')" >"$home.new" && mv "$home.new" "$home"
 	# whystack added the trust, so mode none takes it out again.
 	[ -z "${2:-}" ] || : >"$2/codex-trust"
@@ -1597,8 +1603,11 @@ claude_add() { # claude_add <dir> <server> <definition>: add a local MCP server,
 	# A definition can hold a token, so it goes on stdin, not in the process list.
 	(cd "$1" && printf '%s' "$3" | claude mcp add-json --scope local "$2" - >/dev/null 2>&1) && return 0
 	# Claude refuses stdin inside a Claude Code session and in older versions. A definition with only a type,
-	# a command, and a URL with no query or user name has no secret, so it can go as an argument then.
-	if printf '%s' "$3" | jq -e '(keys - ["type", "command", "url"]) == [] and ((.url // "") | test("[?@#]") | not)' >/dev/null 2>&1; then
+	# a command, and a plain URL has no secret, so it can go as an argument then. A plain URL has no user name,
+	# query, or fragment, and one of the paths of PLAIN_PATHS in app/ui/src/mcp.rs. Another path can hold a key.
+	if printf '%s' "$3" | jq -e '(keys - ["type", "command", "url"]) == [] and ((.url // "") | test("[?@#]") | not)
+		and ((.url // "") | sub("^[A-Za-z][A-Za-z0-9+.-]*://"; "") | (index("/") // length) as $i | .[$i:] | sub("/+$"; "")
+			| IN("", "/mcp", "/sse", "/mcp/sse", "/v1/mcp", "/v1/sse", "/mcp/v1"))' >/dev/null 2>&1; then
 		(cd "$1" && claude mcp add-json --scope local "$2" "$3") >/dev/null && return 0
 	fi
 	say "Claude did not read the MCP server $2 on stdin. It can hold a secret, so run whystack mode from a terminal to add it"

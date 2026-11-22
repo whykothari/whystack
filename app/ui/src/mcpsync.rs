@@ -1375,12 +1375,12 @@ fn server_to_add(
     Ok((restore(&from, name, server)?, secret))
 }
 
-/// Runs a command with this text on its stdin, for at most TOGGLE_LIMIT. Its output can hold secrets, so
-/// only success comes back.
 /// The most bytes that go on stdin. A pipe takes at least this much at once on macOS and Linux, so the write
 /// never waits, also when a process that the command started holds the pipe and reads nothing.
 const MAX_STDIN: usize = 16 * 1024;
 
+/// Runs a command with this text on its stdin, for at most TOGGLE_LIMIT. Its output can hold secrets, so
+/// only success comes back.
 fn run_with_input(command: &mut Command, input: &str) -> Result<bool, String> {
     use std::io::Write;
     if input.len() > MAX_STDIN {

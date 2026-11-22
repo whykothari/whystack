@@ -332,6 +332,56 @@ cp "$work/claude.ok" "$work/bin/claude"
 expect "mode none after Claude takes it out" "$whystack" mode none "$m"
 rm -f "$HOME/.claude.json"
 
+# A server that the next mode adds with the same definition stays whystack's, so mode none still takes it out.
+# This stand-in keeps local servers in ~/.claude.json, as Claude does. With refuse-stdin, it refuses a definition on stdin.
+cat >"$work/bin/claude" <<'EOF2'
+#!/bin/bash
+printf '%s\n' "$*" >>"$HOME/claude.log"
+f="$HOME/.claude.json"
+[ -f "$f" ] || echo '{}' >"$f"
+case "$*" in
+	*"list --json"*) echo '[]' ;;
+	"mcp add-json --scope local "*)
+		if [ "$6" = - ]; then [ -f "$HOME/refuse-stdin" ] && exit 1; def="$(cat)"; else def="$6"; fi
+		jq --arg d "$PWD" --arg s "$5" --argjson v "$def" '.projects[$d].mcpServers[$s] = $v' "$f" >"$f.t" && mv "$f.t" "$f" ;;
+	"mcp remove --scope local "*)
+		jq --arg d "$PWD" --arg s "$5" 'del(.projects[$d].mcpServers[$s])' "$f" >"$f.t" && mv "$f.t" "$f" ;;
+esac
+exit 0
+EOF2
+chmod +x "$work/bin/claude"
+core_mcp="$HOME/.whystack/roles/core/mcp.json"
+cp "$core_mcp" "$work/core-mcp.json"
+k="$work/mcp-keep"
+new_repo "$k"
+kst="$HOME/.whystack/projects/$(printf '%s' "$k" | tr '/' '-')-$(printf '%s' "$k" | cksum | cut -d ' ' -f 1)"
+echo '{"mcpServers": {"plain": {"type": "http", "url": "https://mcp.example.com/mcp"}}}' >"$core_mcp"
+expect "mode adds the core server" "$whystack" mode engineering "$k"
+expect "the same mode again" "$whystack" mode engineering "$k"
+has "$kst/claude-mcp" plain && pass "a kept server stays whystack's" || fail "a kept server stays whystack's"
+[ "$(grep -c 'mcp add-json --scope local plain' "$HOME/claude.log")" = 1 ] && pass "a kept server is added once" || fail "a kept server is added once"
+expect "mode none after a kept server" "$whystack" mode none "$k"
+jq -e --arg d "$k" '.projects[$d].mcpServers.plain == null' "$HOME/.claude.json" >/dev/null &&
+	pass "mode none takes out a kept server" || fail "mode none takes out a kept server"
+
+# When Claude refuses stdin, only a plain URL goes as an argument. A token in the URL path never does.
+touch "$HOME/refuse-stdin"
+expect "mode with a plain URL and no stdin" "$whystack" mode engineering "$k"
+jq -e --arg d "$k" '.projects[$d].mcpServers.plain != null' "$HOME/.claude.json" >/dev/null &&
+	pass "a plain URL goes as an argument" || fail "a plain URL goes as an argument"
+expect "mode none for the token test" "$whystack" mode none "$k"
+echo '{"mcpServers": {"plain": {"type": "http", "url": "https://mcp.example.com/s/tok3n/mcp"}}}' >"$core_mcp"
+expect "mode with a token in the URL path and no stdin" "$whystack" mode engineering "$k"
+! has "$HOME/claude.log" tok3n && pass "a token in the URL path never goes as an argument" || fail "a token in the URL path never goes as an argument"
+expect "mode none after the token test" "$whystack" mode none "$k"
+rm -f "$HOME/refuse-stdin" "$HOME/.claude.json"
+
+# A core mcp.json that jq cannot read stops the mode.
+echo '{' >"$core_mcp"
+refuse "mode stops on a bad core mcp.json" "$whystack" mode engineering "$k"
+cp "$work/core-mcp.json" "$core_mcp"
+cp "$work/claude.ok" "$work/bin/claude"
+
 # A project file that whystack cannot edit stops mode none before the undo.
 b="$work/bad-project"
 new_repo "$b"
@@ -353,6 +403,11 @@ expect "deps with a link in the way" "$whystack" deps
 has "$work/outside" keep && pass "deps leaves the link target alone" || fail "deps leaves the link target alone"
 [ ! -L "$HOME/.whystack/.claude-plugin/marketplace.json" ] && pass "the marketplace stays a file" || fail "the marketplace stays a file"
 WHYSTACK_LOCKED= expect "a second deps gets the lock" "$whystack" deps
+mkdir -p "$work/lockdir"
+mv "$HOME/.whystack/.whystack.lock" "$work/lockdir/"
+mkdir "$HOME/.whystack/.whystack.lock"
+WHYSTACK_LOCKED= refuse "deps stops on a lock folder" "$whystack" deps
+rmdir "$HOME/.whystack/.whystack.lock"
 
 # A new settings file is private.
 v="$work/new-private"
