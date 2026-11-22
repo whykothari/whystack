@@ -11,6 +11,8 @@ updates:
     groups:
       crates:
         patterns: ["*"]
+  # Each workflow step pins its action to a commit, because someone can move a tag.
+  # Dependabot updates the commit and the version comment after it.
   - package-ecosystem: github-actions
     directory: /
     schedule:
