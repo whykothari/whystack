@@ -321,7 +321,9 @@ printf '%s\n' "$repo" >"$HOME/.config/whystack/repo"
 printf '%s\n' "$work" >"$HOME/.config/whystack/workspaces"
 refuse "migrate with no terminal needs --yes" "$whystack" migrate </dev/null
 [ -d "$old/use" ] && pass "a refused migrate changes nothing" || fail "a refused migrate changes nothing"
-expect "migrate --yes" "$whystack" migrate --yes </dev/null
+# The old .codex file needs approval, so migrate moves the rest, then stops and changes no trust choice.
+refuse "migrate --yes reports the mode that needs approval" "$whystack" migrate --yes </dev/null
+"$whystack" mode engineering "$o" >"$work/out" 2>&1 || true
 h="$HOME/.whystack"
 [ -d "$h/roles" ] && pass "migrate makes the home" || fail "migrate makes the home"
 [ -f "$h/projects/$(printf '%s' "$o" | tr '/' '-')-$(printf '%s' "$o" | cksum | cut -d ' ' -f 1)/name" ] && pass "migrate moves the project state" || fail "migrate moves the project state"
@@ -330,10 +332,14 @@ has "$h/state/changelog" "old line" && pass "migrate keeps the changelog" || fai
 [ -f "$h/state/workspaces" ] && pass "migrate moves the workspaces" || fail "migrate moves the workspaces"
 [ ! -e "$old" ] && pass "the old state folder is gone" || fail "the old state folder is gone"
 has "$o/.whystack/config.toml" "old.example" && pass "migrate copies the old domains" || fail "migrate copies the old domains"
+has "$work/out" "approve: .codex/config.toml" && pass "the mode names the file to approve" || fail "the mode names the file to approve"
+! has "$HOME/.codex/config.toml" "\"$o\"" && pass "migrate grants no Codex trust" || fail "migrate grants no Codex trust"
+expect "mode --yes after migrate" "$whystack" mode --yes engineering "$o"
 jq -e '.enabledPlugins["engineering@whystack-home"] == true' "$o/.claude/settings.local.json" >/dev/null &&
 	pass "migrate applies the mode again" || fail "migrate applies the mode again"
-"$whystack" migrate </dev/null >"$work/out" 2>&1
-has "$work/out" "Nothing to migrate" && pass "a second migrate does nothing" || fail "a second migrate does nothing"
+expect "migrate --yes again finishes the project" "$whystack" migrate --yes </dev/null
+"$whystack" migrate </dev/null >"$work/out" 2>&1 || true
+has "$work/out" "Nothing to migrate" && pass "a second migrate does nothing" || { fail "a second migrate does nothing"; sed 's/^/     /' "$work/out"; }
 
 [ "$fails" -eq 0 ] || { printf '%s checks failed\n' "$fails"; exit 1; }
 echo "all checks pass"

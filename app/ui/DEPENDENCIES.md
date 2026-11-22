@@ -50,12 +50,13 @@ The app runs these programs. It does not ship them. A missing program turns off 
 | plutil | macOS | Read the version of an app in /Applications | PATH |
 | /bin/bash | macOS, Linux | Run an agent installer line, with pipefail | Fixed path |
 | open | macOS | Open the page in the browser | PATH |
+| xdg-open | Linux desktops | Open the page in the browser | PATH |
 | claude | Anthropic | MCP list, add, and remove. Plugin list. Version | PATH and known install folders |
 | codex | OpenAI | app-server for limits and resets. MCP list. Version | PATH and known install folders |
 | agy, copilot, cursor-agent, gemini, opencode, muse | Each agent's vendor | Version, MCP list, and limits where the CLI has them | PATH and known install folders |
 | brew | Homebrew | Agent versions and updates | PATH |
 | npm | npm | Agent versions and updates | PATH |
-| whystack | This repo | Mode, link, and check from the page | The app's own folder |
+| whystack | This repo | Mode, link, and check from the page | The app's own folder, then ~/.local/bin/whystack, then PATH |
 
 ## Other files and tools
 

@@ -13,6 +13,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Mutex;
+#[cfg(not(test))]
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
@@ -39,7 +40,28 @@ static STORED: Mutex<Option<HashMap<String, String>>> = Mutex::new(None);
 /// once cannot drop each other's change.
 static TOGGLE: Mutex<()> = Mutex::new(());
 
+#[cfg(not(test))]
 static NO_KEYCHAIN: AtomicBool = AtomicBool::new(false);
+
+// Each test runs in its own thread, so a test that turns the Keychain off does not turn it off for another.
+#[cfg(test)]
+thread_local! {
+    static NO_KEYCHAIN_TEST: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+fn keychain_off() -> bool {
+    #[cfg(test)]
+    return NO_KEYCHAIN_TEST.with(|c| c.get());
+    #[cfg(not(test))]
+    NO_KEYCHAIN.load(Ordering::Relaxed)
+}
+
+fn set_keychain_off(off: bool) {
+    #[cfg(test)]
+    NO_KEYCHAIN_TEST.with(|c| c.set(off));
+    #[cfg(not(test))]
+    NO_KEYCHAIN.store(off, Ordering::Relaxed);
+}
 
 pub fn keep_codex(list: Vec<Value>) {
     *CODEX.lock().unwrap_or_else(|p| p.into_inner()) = Some(list);
@@ -436,7 +458,7 @@ fn redact(agent: &str, name: &str, mut server: Server, before: Option<&Value>) -
     // secret still in it, so the next read tries again and the secret is never lost.
     let old_marks = server.get("secrets").cloned();
     if let Some(marks) = old_marks.as_ref().filter(|_| !found.is_empty()) {
-        if server.get("kept") != Some(&json!(true)) || NO_KEYCHAIN.load(Ordering::Relaxed) {
+        if server.get("kept") != Some(&json!(true)) || keychain_off() {
             return original;
         }
         let cached = STORED
@@ -454,7 +476,7 @@ fn redact(agent: &str, name: &str, mut server: Server, before: Option<&Value>) -
         let merged = join_secrets(old, std::mem::take(&mut found));
         let text = Value::Object(merged).to_string();
         if !crate::keychain::set(SECRETS, &account, &text) {
-            NO_KEYCHAIN.store(true, Ordering::Relaxed);
+            set_keychain_off(true);
             return original;
         }
         let mut all = marks.as_object().cloned().unwrap_or_default();
@@ -489,20 +511,30 @@ fn redact(agent: &str, name: &str, mut server: Server, before: Option<&Value>) -
     let secret = Value::Object(found).to_string();
     let mut stored = STORED.lock().unwrap_or_else(|p| p.into_inner());
     let stored = stored.get_or_insert_with(HashMap::new);
-    // After one failed save, this run tries no more, so a locked Keychain does not hold up each list.
+    // After one failed save, this read tries no more, so a locked Keychain does not hold up each server.
     let kept = stored.get(&account) == Some(&secret)
-        || (!NO_KEYCHAIN.load(Ordering::Relaxed) && {
+        || (!keychain_off() && {
             let ok = crate::keychain::set(SECRETS, &account, &secret);
             if ok {
                 stored.insert(account, secret);
             } else {
-                NO_KEYCHAIN.store(true, Ordering::Relaxed);
+                set_keychain_off(true);
             }
             ok
         });
     server.insert("secrets".into(), Value::Object(names));
     server.insert("kept".into(), json!(kept));
     server
+}
+
+/// redact for a copy in the catalogue, such as one of a server that is off. That copy can be the only place
+/// that holds a secret, so when no Keychain takes it, the copy stays exactly as it was for the next read.
+fn redact_stored(agent: &str, name: &str, copy: Server) -> Server {
+    let out = redact(agent, name, copy.clone(), None);
+    if out.get("kept") == Some(&json!(false)) && !copy.contains_key("secrets") {
+        return copy;
+    }
+    out
 }
 
 /// The old secrets of a Keychain item with the newly found ones joined in. A key list gains keys, and a field
@@ -710,7 +742,6 @@ fn may_be_signed_in(live: &Server) -> bool {
                 let k = k.to_ascii_lowercase();
                 [
                     "authorization",
-                    "proxy-authorization",
                     "x-api-key",
                     "api-key",
                     "apikey",
@@ -820,6 +851,8 @@ fn can_add(agent: &str, name: &str, server: &Server) -> Result<(), String> {
 pub fn add_switches(servers: &mut Vec<(String, Map<String, Value>)>, present: &[&str]) {
     let Some(home) = home() else { return };
     let lock = TOGGLE.lock().unwrap_or_else(|p| p.into_inner());
+    // Each read tries the Keychain again, so a Keychain that you unlocked since takes the secrets now.
+    set_keychain_off(false);
     let mut all = catalog();
     let stacked = stack_servers();
     // The servers of the tool plugins that each agent has added. The plugin switches on the Tools page turn
@@ -878,7 +911,7 @@ pub fn add_switches(servers: &mut Vec<(String, Map<String, Value>)>, present: &[
     for (agent, copies) in all.iter_mut() {
         for (name, server) in copies.as_object_mut().into_iter().flatten() {
             if let Some(copy) = server.as_object().cloned() {
-                *server = Value::Object(redact(agent, name, copy, None));
+                *server = Value::Object(redact_stored(agent, name, copy));
             }
         }
     }
@@ -1091,6 +1124,7 @@ pub fn toggle_json(body: &str) -> Result<String, String> {
     }
     let home = home().ok_or("cannot find your home folder")?;
     let _lock = TOGGLE.lock().unwrap_or_else(|p| p.into_inner());
+    set_keychain_off(false);
     let all = catalog();
     let live = own(&agent, &home);
     let mine = live.get(&name).and_then(Value::as_object);
@@ -1196,15 +1230,24 @@ fn run_with_input(command: &mut Command, input: &str) -> Result<bool, String> {
         .stderr(Stdio::null())
         .spawn()
         .map_err(|e| format!("cannot start the command: {e}"))?;
-    if let Some(mut stdin) = child.stdin.take() {
-        stdin
-            .write_all(input.as_bytes())
-            .map_err(|e| format!("cannot write to the command: {e}"))?;
-    }
+    // The input goes in from its own thread, so a command that stops reading cannot hold up the time limit.
+    // A command that ends or is killed closes the pipe, which ends the thread.
     let start = Instant::now();
+    let writer = child.stdin.take().map(|mut stdin| {
+        let input = input.to_string();
+        std::thread::spawn(move || stdin.write_all(input.as_bytes()))
+    });
     loop {
         match child.try_wait() {
-            Ok(Some(status)) => return Ok(status.success()),
+            Ok(Some(status)) => {
+                let wrote = writer.map_or(Ok(()), |w| w.join().unwrap_or(Ok(())));
+                if let Err(e) = wrote
+                    && !status.success()
+                {
+                    return Err(format!("cannot write to the command: {e}"));
+                }
+                return Ok(status.success());
+            }
             Ok(None) if start.elapsed() < TOGGLE_LIMIT => {
                 std::thread::sleep(Duration::from_millis(50))
             }
@@ -1555,6 +1598,22 @@ mod tests {
         assert!(!may_be_signed_in(&github));
         let stdio = server(json!({ "type": "stdio", "command": "x" }));
         assert!(!may_be_signed_in(&stdio));
+    }
+
+    #[test]
+    fn keeps_an_unmarked_copy_whole_without_a_keychain() {
+        // A copy saved before the marks, of a server that is off: with no Keychain, it stays as it was.
+        let copy = server(json!({ "type": "stdio", "command": "x", "env": { "K": "sk-1" } }));
+        let account = "test-agent/unmarked";
+        set_keychain_off(true);
+        STORED
+            .lock()
+            .unwrap()
+            .get_or_insert_with(HashMap::new)
+            .remove(account);
+        let out = redact_stored("test-agent", "unmarked", copy.clone());
+        set_keychain_off(false);
+        assert_eq!(out, copy);
     }
 
     #[test]

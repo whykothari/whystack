@@ -49,8 +49,12 @@ fn run(args: &[&str], input: &str) -> Option<(bool, String)> {
         .stderr(Stdio::null())
         .spawn()
         .ok()?;
+    // The input goes in from its own thread, so the time limit also covers a security that stops reading.
     if let Some(mut stdin) = child.stdin.take() {
-        let _ = stdin.write_all(input.as_bytes());
+        let input = input.to_string();
+        thread::spawn(move || {
+            let _ = stdin.write_all(input.as_bytes());
+        });
     }
     let mut stdout = child.stdout.take()?;
     let reader = thread::spawn(move || {

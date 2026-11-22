@@ -386,9 +386,10 @@ register_plugins() { # add the stack as a marketplace in Claude and Codex, and i
 		source="$REPO/$(jq -r --arg n "$plugin" '.plugins[] | select(.name == $n) | .source' "$REPO/.claude-plugin/marketplace.json")"
 		now="$(plugin_hash "$source")"
 		# Each agent keeps its own hash, so an agent that was missing at the last link still gets the new copy.
-		old="$(cat "$hashes/claude.$market.$plugin" 2>/dev/null || cat "$hashes/$market.$plugin" 2>/dev/null || true)"
+		# An agent with no hash of its own yet installs the plugin again once.
+		old="$(cat "$hashes/claude.$market.$plugin" 2>/dev/null || true)"
 		[ "$old" = "$now" ] || changed_claude="$changed_claude $plugin"
-		old="$(cat "$hashes/codex.$market.$plugin" 2>/dev/null || cat "$hashes/$market.$plugin" 2>/dev/null || true)"
+		old="$(cat "$hashes/codex.$market.$plugin" 2>/dev/null || true)"
 		[ "$old" = "$now" ] || changed_codex="$changed_codex $plugin"
 		case " $changed_claude $changed_codex " in *" $plugin "*) changed="$changed $plugin" ;; esac
 		printf '%s\n' "$now" >"$hashes/$market.$plugin.new"
@@ -1473,15 +1474,8 @@ print(found.pop() if len(found) == 1 else "")' "$(basename "$st")")"
 			fi
 			say "$(short "$dir")/.agents/stack.toml is old. Its domains are in .whystack/config.toml now, so you can delete it"
 		fi
-		# The older whystack wrote .codex/config.toml in the folder of the mode. When that is the only Codex file,
-		# migrate trusts the repo in Codex itself, as the older whystack did. Any other Codex file stops this project,
-		# so the user reads it first. migrate never approves the project file of the repo.
-		local own_codex=".codex/config.toml"
-		[ "$dir" = "$top" ] || own_codex="${dir#"$top"/}/.codex/config.toml"
-		if { [ -f "$old_st/codex-file" ] || [ -f "$old_st/codex-old" ]; } &&
-			[ "$(git -C "$top" ls-files -co -- ':(glob)**/.codex/**' | paste -sd ' ' -)" = "$own_codex" ]; then
-			trust_codex "$top" >/dev/null
-		fi
+		# migrate approves no file and changes no trust choice. When mode needs an approval, the project stays pending,
+		# and the user approves it with whystack mode --yes, then runs whystack migrate again.
 		if "$BIN" mode "$name" "$top" </dev/null; then
 			# An older whystack set a mode in the folder where it ran. A mode now goes at the top of the repo,
 			# so whystack undoes the old mode in the sub-folder after the new one works. Until then the state stays for a retry.
@@ -1496,7 +1490,11 @@ print(found.pop() if len(found) == 1 else "")' "$(basename "$st")")"
 			else
 				done_dir "$dir"
 			fi
-		else say "whystack mode $name $(short "$dir") failed. Fix it, then run whystack migrate again"; errors=$((errors + 1)); fi
+		else
+			say "whystack mode $name $(short "$top") did not apply. If it named files to approve, read them, then run: whystack mode --yes $name $(short "$top")"
+			say "then run whystack migrate again"
+			errors=$((errors + 1))
+		fi
 	done
 	IFS="$_ifs"
 	[ -s "$pending" ] || rm -f "$pending"
@@ -1552,6 +1550,15 @@ undo_ready() { # undo_ready <dir> [state dir]: fail when unuse cannot read a fil
 			{ say "~/.codex/config.toml is not valid TOML, so whystack cannot undo the mode. Fix the file, then run again"; return 1; }
 		[ ! -e "$HOME/.codex/config.toml.new" ] || [ -f "$HOME/.codex/config.toml.new" ] ||
 			{ say "~/.codex/config.toml.new is in the way, so whystack cannot undo the mode. Remove it, then run again"; return 1; }
+	fi
+	# unuse writes each file through <file>.new in the same folder, so each folder must take a new file.
+	for f in "$settings" "$codex"; do
+		[ ! -f "$f" ] || [ -w "$(dirname "$f")" ] || { say "$(short "$(dirname "$f")") is read-only, so whystack cannot undo the mode. Nothing changed"; return 1; }
+	done
+	# The undo removes the MCP servers that whystack added, so Claude must be there.
+	if [ -n "${2:-}" ] && [ -s "$2/claude-mcp" ] && ! command -v claude >/dev/null; then
+		say "whystack added MCP servers to Claude here, and claude is not on PATH, so whystack cannot undo the mode. Nothing changed"
+		return 1
 	fi
 	# unuse writes each file through <file>.new, so a folder or other non-file there stops the undo before any change.
 	for f in "$settings.new" "$codex.new"; do

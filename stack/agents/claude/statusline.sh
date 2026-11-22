@@ -43,7 +43,7 @@ if [ -n "$git_branch" ]; then
     fi
     [ -f "$applied" ] && mode=$(cat "$applied")
     [ -f "$top/.whystack/config.toml" ] &&
-      mode_pick=$(sed -n -e '/^[[:space:]]*\[/q' -e 's/^[[:space:]]*mode[[:space:]]*=[[:space:]]*["'\'']\([^"'\'']*\)["'\''].*/\1/p' "$top/.whystack/config.toml" | head -n 1)
+      mode_pick=$(sed -n -e '/^[[:space:]]*\[/q' -e 's/^[[:space:]]*["'\'']\{0,1\}mode["'\'']\{0,1\}[[:space:]]*=[[:space:]]*["'\'']\([^"'\'']*\)["'\''].*/\1/p' "$top/.whystack/config.toml" | head -n 1)
     [ "$mode_pick" = "$mode" ] && mode_pick=""
     [ "$mode_pick" = none ] && [ -z "$mode" ] && mode_pick=""
   fi

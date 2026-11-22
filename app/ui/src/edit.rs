@@ -751,6 +751,7 @@ fn append_plugin(path: &str, entry: &str) -> Result<(), String> {
 /// Makes a tool folder with a plugin manifest, an empty MCP file, and one skill, and adds it to both marketplaces.
 pub fn new_tool_json(body: &str) -> Result<String, String> {
     let value = parse(body)?;
+    let _lock = create_lock();
     let name = text_of(&value, "name")?;
     let description = text_of(&value, "description")?.trim();
     check_name(name)?;
@@ -777,7 +778,7 @@ pub fn new_tool_json(body: &str) -> Result<String, String> {
         Value::String(name.to_string()),
         Value::String(source)
     );
-    all_or_nothing(&dir, || {
+    all_or_nothing(&dir, name, || {
         write_new(&dir.join("plugin.json"), &pretty(&plugin))?;
         write_new(&dir.join("mcp.json"), &pretty(&mcp))?;
         write_new(
@@ -798,25 +799,66 @@ pub fn new_tool_json(body: &str) -> Result<String, String> {
     Ok(json!({ "ok": true, "path": format!("tools/{name}") }).to_string())
 }
 
-/// Makes a new folder and adds it to both marketplaces, all or nothing. On any error the folder goes and each
-/// marketplace gets its old text back, so the same request can run again.
-fn all_or_nothing(dir: &Path, make: impl FnOnce() -> Result<(), String>) -> Result<(), String> {
-    let before: Vec<(PathBuf, &str, String)> = [CLAUDE_MARKETPLACE, CODEX_MARKETPLACE]
+/// Held for the whole of each new role, tool, or profile: the name checks, the folder, and both marketplaces.
+static CREATE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn create_lock() -> std::sync::MutexGuard<'static, ()> {
+    CREATE.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+/// Makes a new folder and adds the plugin `name` to both marketplaces, all or nothing. On any error the folder
+/// goes, and each marketplace loses only the entry of `name` that this request added, read again from the file
+/// as it is now, so an edit made meanwhile stays. The same request can then run again.
+fn all_or_nothing(
+    dir: &Path,
+    name: &str,
+    make: impl FnOnce() -> Result<(), String>,
+) -> Result<(), String> {
+    let had: Vec<bool> = [CLAUDE_MARKETPLACE, CODEX_MARKETPLACE]
         .into_iter()
-        .map(|path| top_file(path).map(|(full, text)| (full, path, text)))
+        .map(|path| plugin_names(path).map(|n| n.iter().any(|n| n == name)))
         .collect::<Result<_, _>>()?;
     let result = make();
     if result.is_err() {
         if dir.is_dir() && no_links(dir).is_ok() {
             let _ = fs::remove_dir_all(dir);
         }
-        for (full, path, text) in &before {
-            if fs::read_to_string(full).ok().as_ref() != Some(text) {
-                let _ = save(full, path, text);
+        for (path, had) in [CLAUDE_MARKETPLACE, CODEX_MARKETPLACE].into_iter().zip(had) {
+            if !had {
+                let _ = remove_plugin(path, name);
             }
         }
     }
     result
+}
+
+/// Takes the entry of the plugin `name` out of a marketplace, with the comma before or after it.
+fn remove_plugin(path: &str, name: &str) -> Result<(), String> {
+    let (full, text) = top_file(path)?;
+    match without_plugin(&text, name)? {
+        Some(new_text) => save(&full, path, &new_text),
+        None => Ok(()),
+    }
+}
+
+/// The marketplace text with the entry of `name` taken out, or None when it has no such entry.
+fn without_plugin(text: &str, name: &str) -> Result<Option<String>, String> {
+    let (spans, _) = plugin_spans(text)?;
+    let named = |&(start, end): &(usize, usize)| {
+        serde_json::from_str::<Value>(&text[start..end]).is_ok_and(|v| v["name"] == name)
+    };
+    let Some(i) = spans.iter().position(named) else {
+        return Ok(None);
+    };
+    let (start, end) = spans[i];
+    let new_text = if i > 0 {
+        format!("{}{}", &text[..spans[i - 1].1], &text[end..])
+    } else if let Some(&(next, _)) = spans.get(1) {
+        format!("{}{}", &text[..start], &text[next..])
+    } else {
+        format!("{}{}", text[..start].trim_end(), &text[end..])
+    };
+    Ok(Some(new_text))
 }
 
 fn write_new(file: &Path, text: &str) -> Result<(), String> {
@@ -856,6 +898,7 @@ fn profile_config(role: &str, name: &str) -> String {
 /// Makes a role: a mode with its own skill, config, plugin manifest, and MCP file, in both marketplaces.
 pub fn new_role_json(body: &str) -> Result<String, String> {
     let value = parse(body)?;
+    let _lock = create_lock();
     let name = text_of(&value, "name")?;
     let description = text_of(&value, "description")?.trim();
     check_name(name)?;
@@ -875,7 +918,7 @@ pub fn new_role_json(body: &str) -> Result<String, String> {
         "name": name, "version": "0.1.0", "description": description,
     });
     let mcp = json!({ "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json", "mcpServers": {} });
-    all_or_nothing(&dir, || {
+    all_or_nothing(&dir, name, || {
         write_new(&dir.join("plugin.json"), &pretty(&plugin))?;
         write_new(&dir.join("mcp.json"), &pretty(&mcp))?;
         write_new(
@@ -910,6 +953,7 @@ pub fn new_role_json(body: &str) -> Result<String, String> {
 /// Makes a profile in a role: config/<name>.toml and a skill of the same name that loads only when called.
 pub fn new_profile_json(body: &str) -> Result<String, String> {
     let value = parse(body)?;
+    let _lock = create_lock();
     let role = text_of(&value, "role")?;
     let name = text_of(&value, "name")?;
     let description = text_of(&value, "description")?.trim();
@@ -926,8 +970,10 @@ pub fn new_profile_json(body: &str) -> Result<String, String> {
     if config.exists() {
         return Err(format!("{role} already has a profile named {name}"));
     }
-    // whystack mode finds a mode by its name in every role, so the name must be free in all of them.
+    // whystack mode finds a mode by its name in every role, so the name must be free in all of them, and
+    // free of every plugin name too, as the CLI reads a plugin name as a mode.
     mode_name_free(name)?;
+    plugin_name_free(name)?;
     let skill = dir.join("skills").join(name);
     if !skill.join("SKILL.md").is_file() {
         write_new(
@@ -949,6 +995,26 @@ pub fn new_profile_json(body: &str) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn removes_only_its_own_plugin_entry() {
+        let text = "{\n  \"plugins\": [\n    {\"name\": \"a\"},\n    {\"name\": \"b\"},\n    {\"name\": \"c\"}\n  ]\n}\n";
+        let parse = |t: &str| serde_json::from_str::<Value>(t).unwrap()["plugins"].clone();
+        for (gone, left) in [("a", ["b", "c"]), ("b", ["a", "c"]), ("c", ["a", "b"])] {
+            let out = without_plugin(text, gone).unwrap().unwrap();
+            assert_eq!(
+                parse(&out),
+                json!(left.map(|n| json!({ "name": n }))),
+                "{gone}"
+            );
+        }
+        assert_eq!(without_plugin(text, "z").unwrap(), None);
+        let one = "{\n  \"plugins\": [\n    {\"name\": \"a\"}\n  ]\n}\n";
+        assert_eq!(
+            parse(&without_plugin(one, "a").unwrap().unwrap()),
+            json!([])
+        );
+    }
 
     #[test]
     fn refuses_the_name_none_for_a_mode() {

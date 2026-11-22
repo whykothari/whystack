@@ -318,7 +318,13 @@ fn picked_mode(dir: &Path) -> String {
         let Some((key, value)) = line.split_once('=') else {
             continue;
         };
-        if key.trim() == "mode" {
+        // A key can be bare or quoted: mode, "mode", or 'mode'.
+        let key = key.trim();
+        let key = ['"', '\'']
+            .iter()
+            .find_map(|q| key.strip_prefix(*q).and_then(|k| k.strip_suffix(*q)))
+            .unwrap_or(key);
+        if key == "mode" {
             // A quoted value ends at its closing quote, so a comment after it stays out.
             let value = value.trim();
             return match value.chars().next() {
@@ -388,6 +394,9 @@ mod tests {
         for (text, want) in [
             ("mode = \"design\" # mine\n", "design"),
             ("mode = 'design'\n", "design"),
+            ("\"mode\" = \"design\"\n", "design"),
+            ("'mode' = 'design'\n", "design"),
+            ("modes = \"x\"\n", ""),
             ("# a note\n[codex]\nmode = \"weird\"\n", ""),
             ("mode = none # bare\n", "none"),
         ] {

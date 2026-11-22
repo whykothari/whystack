@@ -107,9 +107,19 @@ fn to_page(path: &str) -> Option<String> {
     STACK_FOLDERS.contains(&first).then(|| rest.to_string())
 }
 
-/// A symlink in the repo can point out of it, so the page reads plain files only.
-fn is_plain_file(path: &Path) -> bool {
-    fs::symlink_metadata(path).is_ok_and(|m| m.is_file())
+/// A symlink in the repo can point out of it, so the page reads plain files only, and only in a folder that is
+/// in the repo with each link on the way followed: a linked parent such as agents -> elsewhere leaves it out.
+fn is_plain_file(root: &Path, path: &Path) -> bool {
+    fs::symlink_metadata(path).is_ok_and(|m| m.is_file()) && inside(root, path)
+}
+
+fn inside(root: &Path, path: &Path) -> bool {
+    let (Ok(root), Some(Ok(parent))) =
+        (fs::canonicalize(root), path.parent().map(fs::canonicalize))
+    else {
+        return false;
+    };
+    parent.starts_with(root)
 }
 
 /// Every file at a reference under these paths. The working tree adds new files that git does not ignore.
@@ -137,7 +147,7 @@ fn paths(reference: &str, scope: &[&str]) -> Result<Vec<String>, String> {
         let root = root()?;
         split_z(&git(&args)?)
             .into_iter()
-            .filter(|path| is_plain_file(&root.join(path)))
+            .filter(|path| is_plain_file(&root, &root.join(path)))
             .collect()
     } else {
         let mut args = vec!["ls-tree", "-r", "-z", "--name-only", reference, "--"];
@@ -152,7 +162,7 @@ fn paths(reference: &str, scope: &[&str]) -> Result<Vec<String>, String> {
 
 /// Every plain file under a path, relative to the root. It skips links, dot folders, and node_modules, as git would ignore them.
 fn walk(root: &Path, path: &Path, found: &mut Vec<String>) {
-    if is_plain_file(path) {
+    if is_plain_file(root, path) {
         if let Some(rel) = path.strip_prefix(root).ok().and_then(Path::to_str) {
             found.push(rel.to_string());
         }
@@ -189,9 +199,11 @@ fn texts(reference: &str, paths: &[&String]) -> Result<Vec<Option<String>>, Stri
         return Ok(paths
             .iter()
             .map(|path| {
-                fs::read(root.join(to_repo(path, prefix)))
-                    .ok()
-                    .and_then(to_text)
+                let full = root.join(to_repo(path, prefix));
+                if !is_plain_file(&root, &full) {
+                    return None;
+                }
+                fs::read(full).ok().and_then(to_text)
             })
             .collect());
     }
