@@ -28,7 +28,7 @@ pub struct Provider {
     /// The command from the maker's install docs. Empty when the maker gives only a download page.
     install: &'static str,
     /// The maker's page for this product.
-    site: &'static str,
+    pub site: &'static str,
 }
 
 pub const PROVIDERS: [Provider; 10] = [
@@ -90,7 +90,7 @@ pub const PROVIDERS: [Provider; 10] = [
         mcp: false,
         acp: "",
         install: "",
-        site: "",
+        site: "https://x.ai/bot",
     },
     Provider {
         id: "cursor",
@@ -247,7 +247,10 @@ fn run_limited(
     }
     match status {
         Some(status) => Ok((status.success(), text)),
-        None => Err(format!("the command took more than {} s", limit.as_secs())),
+        None => Err(format!(
+            "the command took more than {} seconds",
+            limit.as_secs()
+        )),
     }
 }
 

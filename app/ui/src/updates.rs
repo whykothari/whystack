@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Mutex;
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant, SystemTime};
 
 const QUERY_LIMIT: Duration = Duration::from_secs(20);
 /// A package manager can download a lot, so an update gets more time.
@@ -32,6 +32,10 @@ enum Source {
     ClaudeNative,
     /// The Muse Code launcher script, which updates its own install.
     MuseLauncher,
+    /// The Cursor CLI installer, which has its own `cursor-agent update`.
+    CursorNative,
+    /// A CLI from an install script that has its own update command, such as `agy update`.
+    SelfCli(&'static str),
     System,
     /// An app with no Homebrew cask: it updates itself.
     SelfApp,
@@ -40,16 +44,22 @@ enum Source {
 
 /// The maker's changelog of each CLI, by provider id, and of each app, by its file name.
 /// The page only links to them. It does not read them.
-const CHANGELOGS: [(&str, &str); 13] = [
+const CHANGELOGS: [(&str, &str); 16] = [
     (
         "claude",
         "https://github.com/anthropics/claude-code/blob/main/CHANGELOG.md",
     ),
-    ("codex", "https://developers.openai.com/codex/changelog"),
-    ("Codex.app", "https://developers.openai.com/codex/changelog"),
+    (
+        "codex",
+        "https://learn.chatgpt.com/docs/changelog?type=codex-cli",
+    ),
+    (
+        "Codex.app",
+        "https://learn.chatgpt.com/docs/changelog?type=codex-app",
+    ),
     (
         "ChatGPT.app",
-        "https://help.openai.com/en/articles/9703738-chatgpt-macos-app-release-notes",
+        "https://learn.chatgpt.com/docs/changelog?type=codex-app",
     ),
     ("antigravity", "https://antigravity.google/docs/changelog"),
     (
@@ -66,6 +76,12 @@ const CHANGELOGS: [(&str, &str); 13] = [
     ("copilot", "https://github.com/github/copilot-cli/releases"),
     ("opencode", "https://opencode.ai/changelog"),
     ("muse", "https://dev.meta.ai/docs/muse-code/changelog"),
+    (
+        "Claude.app",
+        "https://support.claude.com/en/articles/12138966-release-notes",
+    ),
+    ("grok", "https://x.ai/changelog/build"),
+    ("Grok Bot.app", "https://x.ai/changelog/bot"),
 ];
 
 fn changelog(item: &Item) -> Option<&'static str> {
@@ -78,6 +94,44 @@ fn changelog(item: &Item) -> Option<&'static str> {
         .iter()
         .find(|(k, _)| *k == key)
         .map(|(_, url)| *url)
+}
+
+/// The version that a CLI prints, such as "1.0.3" from "GitHub Copilot CLI 1.0.3".
+fn cli_version(bin: &Path) -> Option<String> {
+    version_word(&crate::providers::version(bin)?)
+}
+
+fn version_word(line: &str) -> Option<String> {
+    line.split_whitespace()
+        .map(|w| {
+            w.trim_start_matches('v')
+                .trim_end_matches(|c: char| !c.is_ascii_alphanumeric())
+        })
+        .find(|w| w.starts_with(|c: char| c.is_ascii_digit()) && w.contains('.'))
+        .map(str::to_string)
+}
+
+/// The download page of an app whose provider page is about its CLI.
+const APP_SITE: [(&str, &str); 2] = [
+    ("claude", "https://claude.com/download"),
+    ("cursor", "https://cursor.com/download"),
+];
+
+/// The maker's page of the provider, for an item that you update by hand. The page only links to it.
+fn site(item: &Item) -> Option<&'static str> {
+    // An app id is the provider id, then "-app", and then a number for a second app.
+    let id = item.id.split("-app").next().unwrap_or(&item.id);
+    // An app has its own download page when the provider page is about its CLI.
+    if item.kind == "app"
+        && let Some((_, page)) = APP_SITE.iter().find(|(p, _)| *p == id)
+    {
+        return Some(page);
+    }
+    PROVIDERS
+        .iter()
+        .find(|p| p.id == id)
+        .map(|p| p.site)
+        .filter(|s| !s.is_empty())
 }
 
 struct Item {
@@ -113,6 +167,9 @@ fn source_of(real: &Path, home: &Path) -> Source {
     if real.starts_with(home.join(".local/share/claude")) {
         return Source::ClaudeNative;
     }
+    if real.starts_with(home.join(".local/share/cursor-agent")) {
+        return Source::CursorNative;
+    }
     if real.starts_with("/usr/bin") || real.starts_with("/System") || real.starts_with("/bin") {
         return Source::System;
     }
@@ -135,6 +192,14 @@ const MUSE_UPDATE_ENV: [(&str, &str); 3] = [
     ("MUSE_SYNC_UPDATE", "1"),
     ("MUSE_UPDATE_INTERVAL_SECONDS", "0"),
 ];
+/// The update command of each CLI that its maker's install script puts on PATH, by provider id.
+/// Each one was read from the CLI's own help.
+const SELF_UPDATE: [(&str, &str); 3] = [
+    ("antigravity", "update"),
+    ("grok", "update"),
+    ("opencode", "upgrade"),
+];
+
 const MUSE_CHANNEL: &str = "https://api.meta.ai/muse-code/channels/muse-stable";
 
 /// A Muse version looks like 1.4.24-R3. The text before it can be the program name.
@@ -196,7 +261,14 @@ fn items(home: &Path, casks: &HashMap<String, String>) -> Vec<Item> {
         } else if id == "muse" && muse_launcher(&real) {
             Source::MuseLauncher
         } else {
-            source_of(&real, home)
+            match source_of(&real, home) {
+                // A CLI from the maker's install script can still update itself.
+                Source::Unknown => SELF_UPDATE
+                    .iter()
+                    .find(|(p, _)| *p == id)
+                    .map_or(Source::Unknown, |(_, arg)| Source::SelfCli(arg)),
+                source => source,
+            }
         };
         list.push(Item {
             id,
@@ -210,12 +282,19 @@ fn items(home: &Path, casks: &HashMap<String, String>) -> Vec<Item> {
         if let Some(bin) = p.bins.iter().find_map(|b| find_bin(b)) {
             add(p.id.to_string(), p.name.to_string(), "cli", bin);
         }
-        if let Some(app) = app_path(p.apps) {
+        // A provider can have more than one app, such as Codex and ChatGPT. Each installed app is a row.
+        let apps = p.apps.iter().filter_map(|a| app_path(&[a]));
+        for (n, app) in apps.enumerate() {
             let name = app
                 .file_stem()
                 .map(|n| n.to_string_lossy().into_owned())
                 .unwrap_or_default();
-            add(format!("{}-app", p.id), name, "app", app);
+            let id = if n == 0 {
+                format!("{}-app", p.id)
+            } else {
+                format!("{}-app-{}", p.id, n + 1)
+            };
+            add(id, name, "app", app);
         }
     }
     list
@@ -229,18 +308,27 @@ fn brew_info(home: &Path) -> Option<Value> {
     let brew = find_bin("brew")?;
     // bin/brew sits in the Homebrew prefix, next to Caskroom.
     let caskroom = brew.parent()?.parent()?.join("Caskroom");
+    refresh_brew_index(&brew, home);
+    // A name that Homebrew does not know makes the whole call fail, so a guessed name must be in its list of casks.
+    let known = fs::read_to_string(brew_api(home).join("cask_names.txt")).unwrap_or_default();
+    let known: Vec<&str> = known.lines().collect();
     let mut names: Vec<String> = Vec::new();
     for item in items(home, &HashMap::new()) {
         let name = match &item.source {
             Source::Formula(n) | Source::Cask(n) => n.clone(),
+            // The Cursor CLI installer has no update check, but Homebrew knows the newest version of its cask.
+            Source::CursorNative if known.contains(&"cursor-cli") => "cursor-cli".to_string(),
             // A cask app is a copy in /Applications. Its cask is the app name in lower case, with - for each space.
+            // An app from the maker's site has the same cask, which gives its newest version.
             _ if item.kind == "app" => {
                 let token = item
                     .path
                     .file_stem()
                     .map(|n| n.to_string_lossy().to_lowercase().replace(' ', "-"))
                     .unwrap_or_default();
-                if token.is_empty() || !caskroom.join(&token).is_dir() {
+                if token.is_empty()
+                    || !(caskroom.join(&token).is_dir() || known.contains(&token.as_str()))
+                {
                     continue;
                 }
                 token
@@ -263,13 +351,93 @@ fn brew_info(home: &Path) -> Option<Value> {
     ok.then(|| serde_json::from_str(&text).ok()).flatten()
 }
 
+/// The folder of the Homebrew index, which brew keeps in its cache.
+fn brew_api(home: &Path) -> PathBuf {
+    home.join("Library/Caches/Homebrew/api")
+}
+
+/// How old the Homebrew index can be before a check reads a new one.
+const INDEX_AGE: Duration = Duration::from_secs(6 * 60 * 60);
+/// When this app last asked brew for a new index, so a failed update does not run on each check.
+static INDEX_TRIED: Mutex<Option<Instant>> = Mutex::new(None);
+
+/// The newest versions come from the Homebrew index. brew info never updates it, so an old index
+/// says that an outdated app is current. A check reads a new index when it is more than 6 hours old.
+fn refresh_brew_index(brew: &Path, home: &Path) {
+    let internal = brew_api(home).join("internal");
+    let newest = fs::read_dir(&internal)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| e.metadata().ok()?.modified().ok())
+        .max();
+    let age = newest.and_then(|t| SystemTime::now().duration_since(t).ok());
+    if age.is_some_and(|a| a < INDEX_AGE) {
+        return;
+    }
+    {
+        let mut tried = INDEX_TRIED.lock().unwrap_or_else(|e| e.into_inner());
+        if tried.is_some_and(|t| t.elapsed() < INDEX_AGE) {
+            return;
+        }
+        *tried = Some(Instant::now());
+    }
+    let mut command = Command::new(brew);
+    command
+        .args(["update", "--quiet"])
+        .env("HOMEBREW_NO_ANALYTICS", "1")
+        .env("HOMEBREW_NO_INSTALL_CLEANUP", "1");
+    // A slow or failed update leaves the old index, and the check goes on with it.
+    let _ = run_capped(&mut command, Duration::from_secs(60));
+}
+
+/// The newest version of the cask whose app or binary is this file, from the Homebrew index.
+/// A cask version can end in ",<build>", which is not part of the version that the app shows.
+fn cask_latest(info: &Value, item: &Item) -> Option<String> {
+    let file = item.path.file_name()?.to_string_lossy().into_owned();
+    let token = if matches!(item.source, Source::CursorNative) {
+        Some("cursor-cli")
+    } else {
+        None
+    };
+    info["casks"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|c| {
+            token.is_some_and(|t| c["token"] == t)
+                || (item.kind == "app"
+                    && c["artifacts"].as_array().into_iter().flatten().any(|a| {
+                        a["app"]
+                            .as_array()
+                            .into_iter()
+                            .flatten()
+                            .any(|v| v.as_str() == Some(file.as_str()))
+                    }))
+        })
+        .and_then(|c| c["version"].as_str())
+        .map(|v| v.split(',').next().unwrap_or(v).to_string())
+}
+
+/// A version that is newer than the one in the index is the newest one that whystack knows.
+fn at_least(latest: Option<String>, installed: &Option<String>) -> Option<String> {
+    match (latest, installed) {
+        (Some(l), Some(i)) if newer(i, &l) => Some(i.clone()),
+        (latest, _) => latest,
+    }
+}
+
 /// The app file of each installed cask, such as "Ghostty.app" to "ghostty".
+/// A cask that is not installed only gives a newest version. It does not make Homebrew the installer.
 fn cask_apps(info: &Value) -> HashMap<String, String> {
     let mut map = HashMap::new();
     for cask in info["casks"].as_array().into_iter().flatten() {
         let Some(token) = cask["token"].as_str() else {
             continue;
         };
+        if cask["installed"].is_null() {
+            continue;
+        }
         for artifact in cask["artifacts"].as_array().into_iter().flatten() {
             for app in artifact["app"].as_array().into_iter().flatten() {
                 if let Some(app) = app.as_str() {
@@ -386,6 +554,17 @@ fn update_command(item: &Item) -> Option<(Command, String)> {
             c.arg("update");
             Some((c, "claude update".to_string()))
         }
+        Source::CursorNative => {
+            let mut c = Command::new(&item.path);
+            c.arg("update");
+            Some((c, "cursor-agent update".to_string()))
+        }
+        Source::SelfCli(arg) => {
+            let mut c = Command::new(&item.path);
+            c.arg(arg);
+            let bin = item.path.file_name()?.to_string_lossy().into_owned();
+            Some((c, format!("{bin} {arg}")))
+        }
         Source::MuseLauncher => {
             let mut c = Command::new(&item.path);
             c.envs(MUSE_UPDATE_ENV).arg("--version");
@@ -406,6 +585,8 @@ fn source_name(source: &Source) -> &'static str {
         Source::Npm(..) => "npm",
         Source::ClaudeNative => "Claude installer",
         Source::MuseLauncher => "Muse launcher",
+        Source::CursorNative => "Cursor installer",
+        Source::SelfCli(_) => "its own updater",
         Source::System => "macOS",
         Source::SelfApp => "the app",
         Source::Unknown => "unknown",
@@ -454,14 +635,32 @@ pub fn updates_json() -> Result<String, String> {
                 let claude_npm = &claude_npm;
                 scope.spawn(move || {
                     if self_updating_cask(info, &item.source) {
+                        // Homebrew does not know the installed version, but the app bundle or the CLI does.
+                        // The index still knows the newest version of the cask, so the check compares the two.
+                        let installed = if item.kind == "app" {
+                            app_version(&item.path)
+                        } else {
+                            cli_version(&item.path)
+                        };
+                        let latest = at_least(
+                            brew_versions(info, &item.source)
+                                .1
+                                .map(|v| v.split(',').next().unwrap_or(&v).to_string()),
+                            &installed,
+                        );
+                        let outdated =
+                            matches!((&latest, &installed), (Some(l), Some(i)) if newer(l, i));
                         return json!({
                             "id": item.id,
                             "name": item.name,
                             "kind": item.kind,
                             "path": short(&item.path),
                             "source": source_name(&item.source),
-                            "outdated": false,
+                            "installed": installed,
+                            "latest": latest,
+                            "outdated": outdated,
                             "changelog": changelog(item),
+                            "site": site(item),
                             "note": "It updates itself, so Homebrew does not know its version.",
                         });
                     }
@@ -480,8 +679,22 @@ pub fn updates_json() -> Result<String, String> {
                                 .and_then(|p| npm_latest(p, "@anthropic-ai/claude-code")),
                         ),
                         Source::MuseLauncher => (muse_installed(&item.path), muse_latest()),
-                        Source::SelfApp => (app_version(&item.path), None),
-                        _ => (None, None),
+                        Source::SelfApp => {
+                            let installed = app_version(&item.path);
+                            (
+                                installed.clone(),
+                                at_least(cask_latest(info, item), &installed),
+                            )
+                        }
+                        Source::CursorNative => {
+                            let installed = cli_version(&item.path);
+                            (
+                                installed.clone(),
+                                at_least(cask_latest(info, item), &installed),
+                            )
+                        }
+                        // With no known installer, the CLI still says its own version.
+                        _ => (cli_version(&item.path), None),
                     };
                     let outdated =
                         matches!((&latest, &installed), (Some(l), Some(i)) if newer(l, i));
@@ -496,6 +709,7 @@ pub fn updates_json() -> Result<String, String> {
                         "outdated": outdated,
                         "command": update_command(item).map(|(_, text)| text),
                         "changelog": changelog(item),
+                        "site": site(item),
                         "note": note(&item.source),
                     })
                 })
@@ -636,6 +850,14 @@ mod tests {
     use super::*;
 
     #[test]
+    fn cli_version_line() {
+        let pick = version_word;
+        assert_eq!(pick("GitHub Copilot CLI 1.0.3."), Some("1.0.3".into()));
+        assert_eq!(pick("v2.1.0"), Some("2.1.0".into()));
+        assert_eq!(pick("no version"), None);
+    }
+
+    #[test]
     fn finds_the_installer() {
         let home = Path::new("/Users/me");
         let src = |p: &str| source_of(Path::new(p), home);
@@ -657,6 +879,10 @@ mod tests {
         assert_eq!(
             src("/Users/me/.local/share/claude/versions/2.1.0"),
             Source::ClaudeNative
+        );
+        assert_eq!(
+            src("/Users/me/.local/share/cursor-agent/versions/2026.11.19-f005e9d/cursor-agent"),
+            Source::CursorNative
         );
         assert_eq!(src("/usr/bin/jq"), Source::System);
         assert_eq!(src("/Users/me/.local/bin/agy"), Source::Unknown);

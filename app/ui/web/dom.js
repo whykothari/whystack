@@ -1,5 +1,8 @@
 export function el(tag, props, ...children) {
-  const node = Object.assign(document.createElement(tag), props);
+  // dataset cannot be assigned, so its keys are copied onto the node's own dataset.
+  const { dataset, ...rest } = props ?? {};
+  const node = Object.assign(document.createElement(tag), rest);
+  if (dataset) Object.assign(node.dataset, dataset);
   node.append(...children.filter((child) => child !== null && child !== undefined && child !== false));
   return node;
 }
@@ -11,6 +14,7 @@ const ICONS = {
   folder: "M2.5 5h5l2 2h8v9h-15z",
   chart: "M3 17h14M6 14V10M10 14V5M14 14V8",
   check: "M4 10.5 8 14.5 16 6",
+  info: "M10 17.5a7.5 7.5 0 1 0 0-15 7.5 7.5 0 0 0 0 15zM10 9v5M10 6.2v.2",
   link: "M8.5 11.5a3 3 0 0 0 4.2 0l3-3a3 3 0 0 0-4.2-4.2l-1 1M11.5 8.5a3 3 0 0 0-4.2 0l-3 3a3 3 0 0 0 4.2 4.2l1-1",
   use: "M3 10h9M9 7l3 3-3 3M13 4h4v12h-4",
   sync: "M16 7a6.5 6.5 0 0 0-11.5-1.5M4 13a6.5 6.5 0 0 0 11.5 1.5M4.5 2.5v3h3M15.5 17.5v-3h-3",
@@ -19,6 +23,7 @@ const ICONS = {
   warn: "M10 3 2 17h16L10 3zM10 8.5v4M10 14.8v.2",
   download: "M10 3v10M6 9l4 4 4-4M4 16h12",
   history: "M3.5 10a6.5 6.5 0 1 0 2-4.7M3 3v3.5h3.5M10 6.5V10l2.5 1.5",
+  external: "M7 13l6-6M8.5 7H13v4.5",
   message: "M3 4h14v9H8l-4 3v-3H3z",
   bolt: "M11 2 4 11h5l-1 7 7-9h-5l1-7z",
   file: "M5 2.5h6.5L15 6v11.5H5zM11.5 2.5V6H15",
@@ -27,6 +32,7 @@ const ICONS = {
   search: "M9 15a6 6 0 1 0 0-12 6 6 0 0 0 0 12zM17 17l-3.8-3.8",
   grip: "M7.5 5h.01M12.5 5h.01M7.5 10h.01M12.5 10h.01M7.5 15h.01M12.5 15h.01",
   plus: "M10 4v12M4 10h12",
+  copy: "M7 7h9v10H7zM4 13V3h9",
   chevron: "M8 5l5 5-5 5",
   plug: "M7.5 2.5v4M12.5 2.5v4M5 6.5h10v3a5 5 0 0 1-10 0zM10 14.5v3",
 };

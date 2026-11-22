@@ -661,7 +661,9 @@ dialog > .toast:empty { height: 0; margin: 0; padding: 0; overflow: hidden; }
   .app { flex-direction: column; }
   /* The areas hide behind the Pages button. Open, they show as one column under the bar. */
   .sidebar { width: auto; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px; border-right: 0; border-bottom: 1px solid var(--border); }
-  .nav-toggle { display: inline-flex; margin-left: auto; }
+  /* The Pages label gives way first, so the update button keeps its place in the top row in every run state. */
+  .nav-toggle { display: inline-block; margin-left: auto; flex: 1 1 0; min-width: 3rem; max-width: max-content; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .sidebar > .side-foot { flex: 0 0 auto; }
   .sidebar:not(.open) .nav { display: none; }
   .sidebar.open .nav { flex-basis: 100%; max-height: 60vh; overflow-y: auto; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px 8px; }
   .nav-grip { display: none; }
@@ -803,62 +805,220 @@ dialog > .toast:empty { height: 0; margin: 0; padding: 0; overflow: hidden; }
 }
 .model-modal { width: min(36rem, calc(100vw - 32px)); height: fit-content; max-height: calc(100dvh - 48px); }
 /* Update everything, as in T3 Code: a mark for the state, a table of what changes, a fold for what it leaves out, and Cancel first. */
-.update-modal { width: min(44rem, calc(100vw - 32px)); height: fit-content; max-height: calc(100dvh - 48px); }
-.update-head { flex-wrap: nowrap; align-items: flex-start; gap: 12px; padding: 16px 12px 14px 20px; }
+.update-modal { width: min(45rem, calc(100vw - 32px)); height: fit-content; max-height: calc(100dvh - 48px); }
+/* The top edge stays in place, so the dialog grows only down when the list fills in or opens. */
+.app-modal.update-modal { width: min(45rem, calc(100vw - 32px)); height: fit-content; margin: min(12dvh, 96px) auto auto; max-height: calc(100dvh - min(12dvh, 96px) - 24px); border: 1px solid var(--strong-border); border-radius: 16px; }
+/* The update dialog stays an inset, round box down to 601px. Only the phone sheet below 600px fills the width. */
+/* The update rule is stronger than the shared .modal-head rule, so Close stays next to the title when the subtitle wraps. */
+.update-modal .update-head { flex-wrap: nowrap; align-items: flex-start; gap: 12px; padding: 16px 12px 14px 20px; }
 .update-head > .icon-button { order: 0; margin-top: -2px; }
 .update-modal .update-head h2 { font-size: 16px; font-weight: 600; line-height: 1.3; }
 .update-head-text { flex: 1; min-width: 0; }
-.update-sub { margin: 2px 0 0; color: var(--muted); font-size: 12.5px; }
-.update-sub.warn-text { color: var(--warn); }
+.update-sub { margin: 2px 0 0; color: var(--muted); font-size: 13px; }
+.update-sub .warn-text { color: var(--warn); }
 .update-mark { flex: none; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 10px; color: var(--muted); background: var(--surface); border: 1px solid var(--border); }
 .update-mark .icon { width: 18px; height: 18px; }
-.update-mark[data-tone="ready"] { color: var(--invert-text); background: var(--invert-bg); border-color: transparent; }
+.update-mark[data-tone="ready"] { color: var(--text); }
 .update-mark[data-tone="done"] { color: var(--text); }
 .update-mark[data-tone="warn"] { color: var(--warn); background: var(--warn-bg); border-color: transparent; }
-.update-modal .modal-body { padding: 16px 20px; overflow: auto; display: grid; gap: 12px; }
+/* In dark mode the dialog edge and the group lines are lighter, so they stand apart. */
+/* In dark mode the dialog edge is the strongest line, then the group lines, then the row lines. */
+/* The kind chip has a visible edge in both themes, so CLI and App read as labels. */
+.update-modal .kind-chip { border-color: var(--strong-border); }
+@media (prefers-color-scheme: dark) { .app-modal.update-modal { border-color: var(--control-border); } .update-modal .primary[aria-disabled="true"], .update-modal .modal-foot > button.again[aria-disabled="true"] { border-color: var(--strong-border); } .update-group:not(.fold) { border-top-color: var(--strong-border); } .update-line:not(.head) { border-top-color: color-mix(in srgb, var(--strong-border) 60%, var(--border)); } }
+/* The list is positioned, so hidden screen reader text in a row stays inside the scroll box and does not make the dialog scroll. */
+.update-modal .modal-body { container: update-list / inline-size; position: relative; padding: 16px 12px 16px 20px; overflow: auto; scrollbar-gutter: stable; display: grid; gap: 12px; }
 .update-modal .modal-body > p { margin: 0; }
-.update-table { display: grid; grid-template-columns: minmax(8rem, max-content) max-content minmax(0, 1fr) max-content; column-gap: 20px; padding: 2px 14px; font-size: 13px; border: 1px solid var(--border); border-radius: 10px; }
-.update-line { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; padding: 8px 0; border-top: 1px solid var(--border); align-items: center; }
-.update-line.head { padding: 8px 0 6px; border-top: 0; color: var(--muted); font-size: 11.5px; }
-.update-group { grid-column: 1 / -1; padding: 12px 0 4px; border-top: 1px solid var(--border); color: var(--muted); font-size: 11.5px; font-weight: 500; }
+.update-table { display: grid; grid-template-columns: minmax(10.5rem, 1.1fr) 10rem minmax(10.5rem, 1.2fr) 6rem; column-gap: 20px; padding: 0; font-size: 13px; }
+.update-line { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; padding: 8px 0; border-top: 1px solid var(--border); align-items: baseline; }
+.update-line.head { padding: 8px 0 6px; border-top: 0; color: var(--faint); font-size: 12px; }
+/* The column names stay in view while the list scrolls. */
+/* The 16px shadow above covers the body padding, so rows do not show above the names. */
+/* The list width, not the window width, decides this, so the names and the room above a focused row switch together. */
+@container update-list (min-width: 41.01rem) {
+  .update-line.head { position: sticky; top: 0; z-index: 1; background: var(--bg); box-shadow: 0 1px 0 var(--border), 0 -16px 0 var(--bg); }
+  .update-line:not(.head), .update-group, .update-table :is(a, button) { scroll-margin-top: 48px; }
+}
+.update-group { grid-column: 1 / -1; padding: 12px 0 4px; border-top: 1px solid var(--strong-border); color: var(--text); font-size: 12px; font-weight: 500; }
 .update-group + .update-line { border-top: 0; }
-/* The groups to act on lead the table, in the text color and on a light band. */
-.update-group.act { color: var(--text); font-weight: 600; }
-.update-line.act { background: var(--surface); box-shadow: -14px 0 0 var(--surface), 14px 0 0 var(--surface); }
-.update-empty { margin: 0; padding: 24px 14px; border: 1px dashed var(--border); border-radius: 10px; text-align: center; }
-.modal-foot .again { margin-right: auto; }
-.update-line .mono { font: 12px var(--mono); white-space: nowrap; }
+.update-group.act { font-weight: 600; }
+/* The rows to act on lead the table, with a bar at the left edge and the name in bold. */
+.update-line.act { position: relative; }
+.update-line.act::before { content: ""; position: absolute; inset: 7px auto 7px -10px; width: 2px; border-radius: 2px; background: var(--text); }
+.update-line.act .update-name { font-weight: 600; }
+/* A by-hand row has a quieter bar, as the Update button does not run it. */
+.update-line.act.hand::before { background: var(--faint); }
+.update-count { margin-left: 6px; color: var(--faint); font-weight: 400; }
+/* A version pair breaks at the arrow first. A version wider than the column breaks inside itself. */
+.update-line .update-change { display: inline-flex; flex-wrap: wrap; white-space: normal; max-width: 100%; }
+.update-change > * { min-width: 0; overflow-wrap: anywhere; }
+
+.update-missing { display: block; margin-top: 2px; color: var(--muted); font-size: 12px; text-wrap: balance; }
+/* An Update that waits drops its fill, so it does not look like the main control. */
+.update-modal .primary:disabled, .update-modal .primary[aria-disabled="true"], .update-modal .modal-foot > button.again[aria-disabled="true"] { background: var(--surface); color: var(--faint); border: 1px solid transparent; opacity: 1; cursor: not-allowed; }
+/* In dark mode the off button keeps a border, so it does not blend into the footer. This rule comes after the shared one. */
+@media (prefers-color-scheme: dark) { .update-modal .primary[aria-disabled="true"], .update-modal .modal-foot > button.again[aria-disabled="true"] { border-color: var(--strong-border); } }
+/* The footer text: the next step, then the link to the Updates page. */
+.update-foot-text { display: grid; gap: 2px; flex: 1 1 14rem; margin-right: auto; min-width: 0; }
+/* Just above the phone width the note takes its own line, so the buttons stay together on the next one. */
+@media (min-width: 601px) and (max-width: 760px) { .update-modal .modal-foot .update-foot-text { flex-basis: 100%; } }
+.update-foot-text > .update-note { margin: 0; text-wrap: pretty; }
+.update-note > .update-change { display: block; font-weight: 600; color: var(--text); }
+/* Two lines are kept for the note, so the buttons do not move when a check ends. */
+@media (min-width: 601px) { .modal-foot.has-ready .update-foot-text { min-height: calc(3em + 26px); align-content: start; } .update-foot-text > .update-note { text-wrap: balance; } }
+.changelog .icon.out { width: 12px; height: 12px; margin-left: -2px; color: currentColor; opacity: 0.75; }
+.update-modal .modal-foot { position: relative; }
+.update-modal .modal-foot.more-below { box-shadow: 0 -8px 12px -8px rgb(0 0 0 / 0.18), 0 -1px 0 var(--strong-border); }
+@media (prefers-color-scheme: dark) { .update-modal .modal-foot.more-below { box-shadow: 0 -8px 12px -8px color-mix(in srgb, var(--text) 20%, transparent), 0 -1px 0 var(--strong-border); } }
+.update-modal .modal-body:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+/* The other footer buttons get a border that is easy to see in both themes. */
+.update-modal .modal-foot > button:not(.primary) { border-color: var(--control-border); }
+/* The fold row: a quiet text button with a chevron that turns when open. */
+.update-group.fold { padding: 6px 0; }
+/* The fold fills its row, so a press anywhere on the row opens it. */
+.update-fold { display: flex; width: calc(100% + 8px); justify-content: flex-start; text-align: left; align-items: center; gap: 6px; min-height: 28px; margin-left: -8px; padding: 0 8px; border: 0; border-radius: 6px; background: none; color: var(--muted); font: inherit; font-weight: 500; cursor: pointer; }
+.update-fold:hover { color: var(--text); background: var(--hover); }
+.update-fold .icon { width: 14px; height: 14px; }
+.update-fold[aria-expanded="true"] .icon { transform: rotate(90deg); }
+.update-more { justify-self: start; display: inline-flex; align-items: center; min-height: 24px; color: var(--muted); }
+.update-more:hover { color: var(--text); }
+.update-empty { margin: 0; }
+/* A first check that fails keeps some of the skeleton height, so the footer buttons do not jump far up from under the pointer. */
+/* The first-check failure keeps some empty space under the message, so the dialog is not a thin strip. Settled. */
+.update-modal .modal-body.empty-fail { padding-block: 24px; min-height: 9rem; }
+.get-link .get-link-text, .get-link > span { position: static; width: auto; height: auto; clip-path: none; }
+/* The links sit on one right edge in each state. */
+.update-line > :nth-child(4) { justify-self: end; }
+.update-line .mono { font: 13px var(--mono); overflow-wrap: anywhere; }
 .update-line strong { font-weight: 600; }
+/* The command of a ready row, under how it updates: small and muted, in full. It wraps only between words. */
+.update-command { display: block; margin-top: 2px; overflow-wrap: break-word; word-break: normal; color: var(--muted); font: 12px/1.5 var(--mono); }
 .update-name { font-weight: 500; }
 .update-arrow { color: var(--faint); }
-.kind-chip { display: inline-block; margin-left: 6px; padding: 0 5px; border: 1px solid var(--border); border-radius: 5px; color: var(--muted); font-size: 10.5px; line-height: 16px; vertical-align: 1px; }
-.update-skeleton { display: grid; gap: 14px; padding: 16px 14px; border: 1px solid var(--border); border-radius: 10px; }
-.update-skeleton div { display: grid; grid-template-columns: 9rem 5rem 1fr; gap: 20px; }
+.kind-chip { display: inline-block; white-space: nowrap; margin-left: 6px; padding: 0 5px; border: 1px solid var(--border); border-radius: 5px; color: var(--muted); font-size: 11px; line-height: 16px; vertical-align: 1px; }
+/* The bars have the row height of the table, so the dialog keeps its size when the list comes in. */
+.update-skeleton { display: grid; padding: 0; font-size: 12px; color: var(--faint); }
+.update-skeleton div { display: grid; grid-template-columns: minmax(10.5rem, 1.1fr) 10rem minmax(10.5rem, 1.2fr) 6rem; gap: 20px; align-items: center; padding: 13px 0 14px; border-top: 1px solid var(--border); }
+.update-skeleton div.head { border-top: 0; padding: 8px 0 6px; }
+/* Each height matches the real row it stands for, so the dialog keeps its size when the list lands. */
+.update-skeleton div.two { padding: 11px 0 35.1px; }
+.update-skeleton div.three { padding: 11px 0 39px; }
+/* A not-checked row has its hint under how it updates, two lines at this width. */
+.update-skeleton div.hint { padding: 11px 0 54.3px; }
+/* The arrow and the new version sit in two columns, so they always start on the same line. */
+.update-to { display: inline-grid; grid-template-columns: auto minmax(0, auto); white-space: pre; }
+.update-to > strong { white-space: normal; overflow-wrap: anywhere; }
+.update-skeleton div.head > span, .update-skeleton div.head > span:nth-child(3) { height: auto; width: auto; background: none; animation: none; }
+.update-skeleton div.group { grid-template-columns: 1fr; padding: 18.6px 0 6px; border-top: 1px solid var(--strong-border); }
+.update-skeleton div.group span { width: 7rem; }
+.update-skeleton div.group.fold { padding: 15px 0; border-top: 1px solid var(--border); }
+.update-skeleton div.group.fold span { width: 10rem; }
+.update-skeleton div.group + div { border-top: 0; }
 .update-skeleton span { height: 10px; border-radius: 5px; background: var(--hover); }
-.update-skeleton span:last-child { width: 60%; }
+.update-skeleton span:nth-child(3) { width: 60%; }
+/* The second and third lines of a row show as shadows of its How bar, so the skeleton has the line count of the real rows. */
+.update-skeleton div.two span:nth-child(3) { box-shadow: 0 20px 0 var(--hover); }
+.update-skeleton div.three span:nth-child(3), .update-skeleton div.hint span:nth-child(3) { box-shadow: 0 17px 0 var(--hover), 0 34px 0 var(--hover); }
+
+@keyframes skeleton { to { opacity: 0.45; } }
 @media (prefers-reduced-motion: no-preference) {
   .update-skeleton span { animation: skeleton 1.2s ease-in-out infinite alternate; }
-  @keyframes skeleton { to { opacity: 0.45; } }
 }
+/* With reduced motion, the check mark and the skeleton fade in place, so a check does not look frozen. A fade has no movement. */
+@media (prefers-reduced-motion: reduce) {
+  /* It fades three times, under 5 seconds, then stops (WCAG 2.2.2). The title still says that a check runs. */
+  .update-mark.spinning .icon, .update-skeleton span { animation: skeleton 1.6s ease-in-out 3 alternate; }
+}
+/* The title takes the focus only as a fallback. It shows a ring only after keyboard use. */
+.update-modal #update-title:focus:not(:focus-visible) { outline: none; }
+/* The title takes the focus when a focused row goes away, so it shows a ring. */
+.update-modal #update-title:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 4px; }
 .changelog { display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-width: 28px; min-height: 28px; padding: 0 6px; margin: -4px -6px -4px 0; border-radius: 6px; color: var(--muted); font-size: 12px; text-decoration: none; white-space: nowrap; }
 .changelog:hover { color: var(--text); background: var(--hover); }
 .changelog .icon { width: 13px; height: 13px; }
-/* On a narrow screen the update way moves to a second line under the name, and the changelog link keeps only its icon. */
-@media (max-width: 600px) {
-  .update-table { grid-template-columns: minmax(0, 1fr) max-content max-content; column-gap: 12px; }
+/* The link text is underlined, so it reads as a link and not as row text. */
+.changelog-text { text-decoration: underline; text-decoration-color: transparent; text-underline-offset: 2px; }
+/* The download link is the next step, so it keeps its underline. It sits under the words in the How cell. */
+.get-link .changelog-text, .changelog.news .changelog-text { text-decoration-color: color-mix(in srgb, currentColor 40%, transparent); }
+.changelog.news { color: var(--text); }
+.update-line .copy-command { display: flex; white-space: normal; text-align: left; width: fit-content; margin: 2px 0 0 -6px; border: 0; background: none; font: inherit; font-size: 12px; cursor: pointer; }
+/* Close and Cancel have different widths, so a fixed width keeps the footer still when one becomes the other. */
+.update-modal .modal-foot > button { min-width: 4.5rem; }
+/* On a desktop, Update keeps room for its long label, so Close does not move when the first check ends. */
+@media (min-width: 601px) { .update-modal .modal-foot > button.primary:not(.again) { min-width: 7.5rem; } }
+.update-line .get-link { color: var(--text); font-weight: 500; display: flex; width: fit-content; min-height: 24px; justify-content: flex-start; margin: 0 0 0 -6px; }
+/* A by-hand row lines up its cells on the first text line, as its how cell has two lines. */
+
+.changelog:hover .changelog-text, .changelog:focus-visible .changelog-text { text-decoration-color: currentColor; }
+/* On a narrow screen each row has two lines: the name and the version, then how it updates and the link. */
+/* The four columns need 37rem plus 60px of gaps. When the list is narrower, at any base font size, each row takes two lines. */
+@container update-list (max-width: 41rem) {
+  /* The right column has a fixed share, so a long version in a folded row does not move the columns when the fold opens. */
+  .update-table { grid-template-columns: minmax(0, 1fr) 45%; column-gap: 12px; }
+  .update-line { row-gap: 2px; align-items: start; }
   .update-line > :nth-child(1) { grid-column: 1; grid-row: 1; }
   .update-line > :nth-child(2) { grid-column: 2; grid-row: 1; }
-  .update-line > :nth-child(3) { grid-column: 1 / 3; grid-row: 2; font-size: 12px; }
-  .update-line > :nth-child(4) { grid-column: 3; grid-row: 1 / span 2; align-self: center; }
-  .update-line.head > :nth-child(3) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-  .changelog { min-width: 36px; min-height: 36px; margin: -4px -8px; }
-  .changelog .icon { width: 16px; height: 16px; }
-  .changelog-text { display: none; }
+  .update-line > :nth-child(3) { grid-column: 1; grid-row: 2; font-size: 12px; }
+  .update-line > :nth-child(4) { grid-column: 2; grid-row: 2; justify-self: start; }
+  .update-line .changelog { margin-left: -6px; }
+  /* The link text starts on the same line as how it updates. Its tap area reaches down, not up into the version. */
+  .update-line > :nth-child(4) > .changelog { margin-top: 0; min-height: 24px; align-items: flex-start; }
+  /* Two-line rows do not sit under columns, so the column names are only for a screen reader. */
+  .update-line.head + .update-group { border-top: 0; padding-top: 4px; }
+  .update-line.head { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); }
+  .update-line.head > :nth-child(n + 3) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .update-line .mono { white-space: normal; overflow-wrap: anywhere; }
+  
+  /* The skeleton uses the same columns as the rows, so the versions do not move when the list fills in. */
+  .update-skeleton div { grid-template-columns: minmax(0, 1fr) 45%; column-gap: 12px; padding: 18px 0; }
+  .update-skeleton div > span:nth-child(2) { width: 6rem; }
+  .update-skeleton span:nth-child(n + 3) { display: none; }
+  .update-skeleton div.head { display: none; }
+  /* A phone row has a name and a second line, so each skeleton row shows two bars. */
+  .update-skeleton div.two, .update-skeleton div.three, .update-skeleton div.hint { padding: 12px 0 40px; }
+  .update-skeleton div.two span:first-child, .update-skeleton div.three span:first-child, .update-skeleton div.hint span:first-child { box-shadow: 0 18px 0 var(--hover); }
+}
+@media (max-width: 600px) {
+  /* The note and the link make one short paragraph. The buttons share the next line. */
+  .update-foot-text { display: block; flex: 1 1 100%; }
+  .update-foot-text > .update-note { display: inline; }
+  .update-foot-text > .update-more { display: inline; min-height: 0; margin-left: 4px; }
+  /* The three buttons share one row in equal parts, and a long label wraps inside its button. */
+  .update-modal .modal-foot > button { flex: 1 1 0; min-width: 0; padding-inline: 8px; white-space: normal; }
+  .update-fold { min-height: 44px; }
+  .update-modal .modal-foot > button { min-height: 44px; }
+  /* Each link has a 44px tap area that reaches down into the row padding, not up into the line above. */
+  .changelog { position: relative; margin-block: 0; }
+  .changelog::after { content: ""; position: absolute; inset: -4px 0 -12px; }
+  /* The right-column link is a real 44px box inside its own row, so its tap area never reaches the next row. */
+  .update-line > :nth-child(4) > .changelog { min-height: 44px; }
+  .update-line > :nth-child(4) > .changelog::after { display: none; }
+  /* Copy command and Download page can sit one under the other, so each has its own 44px box and no shared tap area. */
+  /* The text sits at the top of its box, right under the line above, and the box reaches down. */
+  .update-line .copy-command, .update-line .get-link { min-height: 44px; margin-block: 0; align-items: flex-start; padding-top: 2px; }
+  .update-line .copy-command::after, .update-line .get-link::after { inset: 0; }
+  /* The last link of a row lets its box reach into the row padding and the next row's top padding, so the row is not taller than its neighbours. */
+  .update-line .copy-command:last-child, .update-line .get-link:last-child { margin-bottom: -16px; }
+  /* Under Copy command, Download page keeps its own 44px box, so the two tap areas do not overlap. */
+  .update-line .copy-command + .get-link { margin-top: 0; }
+  .update-head > .icon-button { width: 44px; height: 44px; margin: -8px -8px 0 0; }
+  /* Phone rows hold 44px links and a 44px fold, so the skeleton rows are as tall, and the dialog does not grow when the list lands. */
+  .update-skeleton div.two, .update-skeleton div.three { padding: 12px 0 61.3px; }
+  .update-skeleton div.hint { padding: 12px 0 73.4px; }
+  .update-skeleton div.head + div.group { padding-top: 9.7px; }
+  .update-skeleton div.group.fold { padding: 22.85px 0; }
+  /* A bottom sheet: it rises from the bottom edge, with round top corners. */
+  .app-modal.update-modal { width: 100vw; height: fit-content; margin: auto 0 0; max-height: calc(100dvh - 16px); border: 0; border-top: 1px solid var(--strong-border); border-radius: 16px 16px 0 0; }
+}
+@media (max-width: 360px) {
+  /* Each link has its own 44px box here, so no tap area reaches into another row. The link stays in the right column. */
+  .update-line .changelog, .update-line > :nth-child(4) > .changelog { min-height: 44px; }
+  .update-line .changelog::after { display: none; }
 }
 .modal-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; padding: 12px 20px; border-top: 1px solid var(--border); }
 .modal-foot > p { margin: 0 auto 0 0; }
 /* The list of a run, over the update button. */
-.update-pop { inset: auto auto 52px 12px; width: min(20rem, calc(100vw - 24px)); margin: 0; padding: 10px 12px; color: inherit; background: var(--bg); border: 1px solid var(--strong-border); border-radius: 12px; box-shadow: 0 12px 32px rgb(0 0 0 / 0.25); font-size: 12px; }
+.update-pop { inset: auto auto 52px 12px; width: min(20rem, calc(100vw - 24px)); max-height: calc(100dvh - 64px); overflow-y: auto; margin: 0; padding: 10px 12px; color: inherit; background: var(--bg); border: 1px solid var(--strong-border); border-radius: 12px; box-shadow: 0 12px 32px rgb(0 0 0 / 0.25); font-size: 12px; }
 .update-pop .pop-title { margin: 0 0 6px; font-weight: 500; }
 .run-item { display: grid; gap: 1px; padding: 5px 0; border-top: 1px solid var(--border); }
 .run-line { display: flex; justify-content: space-between; gap: 12px; }
@@ -866,6 +1026,29 @@ dialog > .toast:empty { height: 0; margin: 0; padding: 0; overflow: hidden; }
 .run-failure { overflow-wrap: anywhere; }
 .run-failed { color: var(--warn); }
 .run-actions { display: flex; justify-content: flex-end; gap: 4px; padding-top: 6px; }
+.run-retry { justify-self: start; margin-top: 2px; }
+.run-item-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 2px; }
+.run-item-actions .run-retry { margin-top: 0; }
+/* A touch screen gets 44 px targets: the list buttons grow, and the update button gets a larger hit area than it shows. */
+@media (pointer: coarse) {
+  .update-pop button { min-height: 44px; }
+  .update-button::after { content: ""; position: absolute; inset: -8px -4px; }
+}
+/* The short count shows only where the label is hidden. */
+.run-compact { display: none; font-size: 11px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.run-item:focus-visible, .update-pop .pop-title:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 4px; }
+.run-item:focus:not(:focus-visible), .update-pop .pop-title:focus:not(:focus-visible) { outline: none; }
+/* During a run the button widens to hold the item name and a thin bar under it. */
+.side-foot-row > .update-button { min-width: 0; }
+/* During a run the update button takes the footer row, and Usage keeps only its icon, so the item name fits. */
+.side-foot-row:has(.update-button.running) #usage-open .foot-label { display: none; }
+.side-foot-row > .update-button.running { flex: 1 1 auto; justify-content: start; }
+.update-button.running { grid-template-columns: auto minmax(0, 1fr); }
+.update-button.running .foot-label { justify-self: stretch; text-align: left; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.run-bar { position: absolute; left: 10px; right: 10px; bottom: 2px; width: auto; height: 2px; appearance: none; border: 0; background: var(--strong-border); border-radius: 2px; overflow: hidden; }
+.run-bar::-webkit-progress-bar { background: var(--strong-border); }
+.run-bar::-webkit-progress-value { background: var(--text); }
+.run-bar::-moz-progress-bar { background: var(--text); }
 .modal-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 12px 10px 20px; border-bottom: 1px solid var(--border); }
 .modal-head h2 { margin: 0; font-size: 15px; }
 /* Close is before the tabs in the keyboard order, but sits at the end of the row on a wide screen. */
@@ -949,6 +1132,12 @@ dialog > .toast:empty { height: 0; margin: 0; padding: 0; overflow: hidden; }
   .modal-filters.idle { display: none; }
   .side-foot-row .foot-label { display: none; }
   .side-foot-row .icon-button { width: 28px; padding: 0; }
+  /* During a run the top-bar button shows a short count, such as 1/2 or Slow, next to its icon. */
+  .side-foot-row .update-button:has(.run-compact) { width: auto; min-width: 5.5rem; padding: 0 6px; gap: 4px; justify-content: flex-start; }
+  .side-foot-row .run-compact { display: inline; }
+  .run-bar { left: 4px; right: 4px; }
+  /* The button sits in the top bar here, so the list opens under it, at the right. */
+  .update-pop { inset: calc(52px + env(safe-area-inset-top, 0px)) 12px auto auto; max-height: calc(100dvh - 64px - env(safe-area-inset-top, 0px)); }
   .modal-body { padding: 16px; }
   .usage-table .wide-only { display: none; }
   .usage-table th, .usage-table td { padding-left: 12px; }
@@ -961,3 +1150,32 @@ dialog > .toast:empty { height: 0; margin: 0; padding: 0; overflow: hidden; }
 /* A 1px gap in the page colour between the two parts of a stacked bar. */
 .bar-part { stroke: var(--bg); stroke-width: 1px; }
 .stripe-fill { fill: var(--muted); }
+
+/* High contrast mode replaces the colors, so the off button and the row bars use system colors. */
+@media (forced-colors: active) {
+  .update-modal .primary[aria-disabled="true"], .update-modal .modal-foot > button.again[aria-disabled="true"] { color: GrayText; border-color: GrayText; }
+  .update-line.act::before { background: CanvasText; forced-color-adjust: none; }
+  .update-line.act.hand::before { background: GrayText; }
+}
+
+/* On a short screen only the list scrolls. The header and the footer stay in view, with less padding. Settled. */
+@media (max-height: 480px) {
+  .update-modal .modal-body, .update-modal .modal-body.empty-fail { min-height: 0; }
+  .update-modal .update-head { padding-block: 10px 8px; }
+  .update-modal .modal-foot { padding-block: 8px; }
+  /* The mark repeats the title, so a short screen gives its room to the list. */
+  .update-modal .update-mark { display: none; }
+}
+/* A very short window gives all its height to the dialog, so the list keeps room to scroll. */
+@media (max-height: 320px) {
+  .app-modal.update-modal { margin-top: 0; max-height: 100dvh; border-radius: 0; }
+  .update-modal .update-head { padding-block: 6px 4px; }
+  .update-modal .modal-foot { padding-block: 6px; gap: 6px; }
+  .update-modal .modal-foot > button { min-height: 36px; padding: 4px 6px; font-size: 13px; }
+  .update-modal .modal-body { padding-block: 8px; }
+  .update-modal #update-title { font-size: 15px; }
+  /* The footer text scrolls in its own small box, so the buttons and the list keep their room and no text is cut off. */
+  .update-modal .update-foot-text { max-height: calc(2 * 1.5em); overflow-y: auto; }
+}
+/* In dark mode the phone sheet's top edge is the strongest line, as the dialog edge is on a desktop. */
+@media (max-width: 600px) and (prefers-color-scheme: dark) { .app-modal.update-modal { border-top-color: var(--control-border); } }

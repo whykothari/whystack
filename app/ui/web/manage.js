@@ -566,12 +566,13 @@ function signOutButton(p, status, onDone) {
 function updateSlot(p, onDone, badges) {
   const slot = el("span", { className: "update-slot" });
   updates.get().then((data) => {
-    const mine = data.items.filter((i) => i.id === p.id || i.id === `${p.id}-app`);
+    // A provider can have more than one app, such as Codex and ChatGPT, with ids "-app" and "-app-2".
+    const mine = data.items.filter((i) => i.id === p.id || i.id === `${p.id}-app` || i.id.startsWith(`${p.id}-app-`));
     const outdated = mine.filter((i) => i.outdated);
     if (outdated.length) {
       slot.replaceChildren(...outdated.map((item) =>
         el("button", { type: "button", onclick: () => askUpdate(item, onDone) }, icon("download"),
-          `Update ${item.kind === "app" ? "app" : "CLI"} to ${item.latest}`)));
+          `Update ${item.kind === "app" ? item.name : "CLI"} to ${item.latest}`)));
     } else if (mine.some((i) => i.latest)) {
       slot.remove();
       badges.append(badge("up to date"));
