@@ -202,6 +202,20 @@ const SELF_UPDATE: [(&str, &str); 3] = [
     ("opencode", "upgrade"),
 ];
 
+/// The Homebrew cask of each CLI from its maker's installer, by provider id.
+/// Homebrew does not install these CLIs, but its cask gives their newest version.
+const CLI_CASKS: [(&str, &str); 2] = [("antigravity", "antigravity-cli"), ("cursor", "cursor-cli")];
+
+fn cli_cask(item: &Item) -> Option<&'static str> {
+    if !matches!(item.source, Source::CursorNative | Source::SelfCli(_)) {
+        return None;
+    }
+    CLI_CASKS
+        .iter()
+        .find(|(id, _)| *id == item.id)
+        .map(|(_, cask)| *cask)
+}
+
 const MUSE_CHANNEL: &str = "https://api.meta.ai/muse-code/channels/muse-stable";
 
 /// A Muse version looks like 1.4.24-R3. The text before it can be the program name.
@@ -324,8 +338,10 @@ fn brew_info(home: &Path) -> Option<Value> {
     for item in items(home, &HashMap::new()) {
         let name = match &item.source {
             Source::Formula(n) | Source::Cask(n) => n.clone(),
-            // The Cursor CLI installer has no update check, but Homebrew knows the newest version of its cask.
-            Source::CursorNative if known.contains(&"cursor-cli") => "cursor-cli".to_string(),
+            // A CLI from its maker's installer has no update check, but Homebrew knows the newest version of its cask.
+            _ if cli_cask(&item).is_some_and(|c| known.contains(&c)) => {
+                cli_cask(&item).unwrap_or_default().to_string()
+            }
             // A cask app is a copy in /Applications. Its cask is the app name in lower case, with - for each space.
             // An app from the maker's site has the same cask, which gives its newest version.
             _ if item.kind == "app" => {
@@ -403,11 +419,7 @@ fn refresh_brew_index(brew: &Path, home: &Path) {
 /// A cask version can end in ",<build>", which is not part of the version that the app shows.
 fn cask_latest(info: &Value, item: &Item) -> Option<String> {
     let file = item.path.file_name()?.to_string_lossy().into_owned();
-    let token = if matches!(item.source, Source::CursorNative) {
-        Some("cursor-cli")
-    } else {
-        None
-    };
+    let token = cli_cask(item);
     info["casks"]
         .as_array()
         .into_iter()
@@ -704,7 +716,7 @@ pub fn updates_json() -> Result<String, String> {
                                 at_least(cask_latest(info, item), &installed),
                             )
                         }
-                        Source::CursorNative => {
+                        Source::CursorNative | Source::SelfCli(_) => {
                             let installed = cli_version(&item.path);
                             (
                                 installed.clone(),
@@ -913,6 +925,54 @@ mod tests {
         assert!(!newer("1.0.0", "1.0.0"));
         assert!(!newer("0.9", "1.0"));
         assert!(newer("1.4.24-R3", "1.4.24-R2"));
+    }
+
+    fn item(id: &str, kind: &'static str, path: &str, source: Source) -> Item {
+        Item {
+            id: id.into(),
+            name: id.into(),
+            kind,
+            path: PathBuf::from(path),
+            source,
+        }
+    }
+
+    #[test]
+    fn finds_the_newest_cask_version() {
+        let info = json!({ "casks": [
+            { "token": "cursor-cli", "version": "2026.11.22-e9042b2" },
+            { "token": "antigravity-cli", "version": "1.5.14,5302690847260672" },
+            { "token": "chatgpt", "version": "26.2", "artifacts": [{ "app": ["ChatGPT.app"] }] },
+        ]});
+        let cursor = item("cursor", "cli", "/x/cursor-agent", Source::CursorNative);
+        assert_eq!(
+            cask_latest(&info, &cursor),
+            Some("2026.11.22-e9042b2".into())
+        );
+        // The part after the comma is a build id, so the version drops it.
+        let agy = item("antigravity", "cli", "/x/agy", Source::SelfCli("update"));
+        assert_eq!(cask_latest(&info, &agy), Some("1.5.14".into()));
+        // An app matches its cask by its app file, not by its name.
+        let app = item(
+            "codex-app",
+            "app",
+            "/Applications/ChatGPT.app",
+            Source::SiteCask("chatgpt".into()),
+        );
+        assert_eq!(cask_latest(&info, &app), Some("26.2".into()));
+        // A CLI with no cask in the list, or of another source, gets no version.
+        let grok = item("grok", "cli", "/x/grok", Source::SelfCli("update"));
+        assert_eq!(cask_latest(&info, &grok), None);
+        let npm = item("cursor", "cli", "/x/cursor-agent", Source::Unknown);
+        assert_eq!(cask_latest(&info, &npm), None);
+    }
+
+    #[test]
+    fn keeps_a_newer_installed_version() {
+        let have = Some("2.0".to_string());
+        assert_eq!(at_least(Some("1.9".into()), &have), Some("2.0".into()));
+        assert_eq!(at_least(Some("2.1".into()), &have), Some("2.1".into()));
+        assert_eq!(at_least(None, &have), None);
     }
 
     #[test]

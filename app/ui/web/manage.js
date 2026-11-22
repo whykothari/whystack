@@ -1,6 +1,6 @@
 // The manage view: the links of this computer and tools, the projects that use a role, skill usage, commands, and the first-run setup.
 
-import { el, icon, badge, pre, field, getJson, postJson, openInspector, closeInspector, focusLost, toast, keepFocus, announce } from "./dom.js";
+import { el, icon, badge, pre, field, getJson, postJson, openInspector, closeInspector, focusLost, toast, keepFocus, announce, shortVersion } from "./dom.js";
 import { explorer, saveWorkspaces, approvalFiles } from "./projects.js";
 
 const STATE = {
@@ -572,7 +572,7 @@ function updateSlot(p, onDone, badges) {
     if (outdated.length) {
       slot.replaceChildren(...outdated.map((item) =>
         el("button", { type: "button", onclick: () => askUpdate(item, onDone) }, icon("download"),
-          `Update ${item.kind === "app" ? item.name : "CLI"} to ${item.latest}`)));
+          `Update ${item.kind === "app" ? item.name : "CLI"} to ${shortVersion(item.latest)}`)));
     } else if (mine.some((i) => i.latest)) {
       slot.remove();
       badges.append(badge("up to date"));
@@ -1142,7 +1142,7 @@ function askUpdate(item, onDone) {
     }
   };
   openInspector(`Update ${item.name}`,
-    el("p", {}, `${item.installed ?? "?"} to ${item.latest ?? "the newest version"}, through ${item.source}.`),
+    el("p", {}, `${shortVersion(item.installed) ?? "?"} to ${shortVersion(item.latest) ?? "the newest version"}, through ${item.source}.`),
     el("p", {}, el("code", {}, item.command)),
     el("p", { className: "warn" }, "This changes programs on this computer. Close the agent sessions that use it first."),
     yes, status, output);
@@ -1150,7 +1150,7 @@ function askUpdate(item, onDone) {
 
 function updateRow(item, rerender) {
   const version = item.installed
-    ? item.outdated ? `${item.installed} → ${item.latest}` : item.installed
+    ? item.outdated ? `${shortVersion(item.installed)} → ${shortVersion(item.latest)}` : shortVersion(item.installed)
     : "version unknown";
   return el("div", { className: "row update-row" },
     el("div", {},

@@ -45,6 +45,11 @@ export async function getJson(url, options) {
   return body;
 }
 
+// A version with a build hash at its end, such as Cursor's 2026.11.22-e9042b2, shows without the hash.
+// The full version stays in the tooltip of the version.
+export const shortVersion = (v) => (v ? String(v).replace(/-[0-9a-f]{7,}$/, "") : v);
+export const versionText = (v) => el("span", { title: v && shortVersion(v) !== v ? v : "" }, shortVersion(v));
+
 export function postJson(url, data) {
   return getJson(url, { method: "POST", body: JSON.stringify(data ?? {}) });
 }

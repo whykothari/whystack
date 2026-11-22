@@ -2,7 +2,7 @@
 // After Update, the button shows the run, such as "Updating 1 of 3", and a click on it lists each item.
 // The items update at the same time, except Homebrew items, which run one at a time.
 
-import { el, icon, getJson, postJson, toast, returnTo } from "./dom.js";
+import { el, icon, getJson, postJson, toast, returnTo, shortVersion, versionText } from "./dom.js";
 
 let run = null;
 const listeners = new Set();
@@ -15,7 +15,7 @@ export function onRun(listener) {
 const emit = () => listeners.forEach((listener) => listener(run));
 
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
-const versions = (item) => `${item.from ?? "?"} → ${item.to ?? "newest"}`;
+const versions = (item) => `${shortVersion(item.from) ?? "?"} → ${shortVersion(item.to) ?? "newest"}`;
 
 // The last line of the installer output says the most about a failure.
 const lastLine = (text) => (text ?? "").trim().split("\n").filter(Boolean).at(-1)?.slice(0, 300) ?? "";
@@ -272,15 +272,15 @@ function rowButton(name, key, onUpdate) {
 // What changes: the old version, an arrow, and the new version in bold.
 const change = (i) => el("span", { className: "mono update-change" },
   // A version that was not read is said in words, not as a question mark.
-  el("span", { className: "muted" }, i.installed ?? "not read"),
+  el("span", { className: "muted" }, i.installed ? versionText(i.installed) : "not read"),
   // The arrow stays with the new version, so a wrap never leaves it alone on a line.
   el("span", { className: "update-to" },
     el("span", { className: "update-arrow", ariaHidden: "true" }, " → "),
     el("span", { className: "visually-hidden" }, " to "),
-    el("strong", {}, i.latest ?? "newest")));
+    el("strong", {}, i.latest ? versionText(i.latest) : "newest")));
 
 // A quiet version is for a row that needs nothing, beside rows that do.
-const version = (v, quiet = false) => (v ? el("span", { className: quiet ? "mono muted" : "mono" }, v)
+const version = (v, quiet = false) => (v ? el("span", { className: quiet ? "mono muted" : "mono" }, versionText(v))
   : el("span", { className: "muted" }, "Version not read"));
 
 // The rows that need nothing from you fold under one row, as the Claude and Codex apps keep their version
@@ -721,7 +721,7 @@ export function openUpdates(known, check, onDone, knownAt = null) {
       if ((changed || !readyWas) && phase === "ready" && !body.contains(document.activeElement)) content.querySelector(".update-line.act")?.scrollIntoView({ block: "nearest" });
       // After a press, the status line says one current next step. It does not add to the earlier "press again" line.
       if (afterPress) said.textContent = spoke ? `${said.textContent} ${note.textContent}` : note.textContent;
-      if (moved.length || (changed && !afterPress)) said.textContent = `${said.textContent} ${changed && !afterPress ? (sort(data).ready.length ? "The update list changed. Review the ready rows." : "The update list changed. No updates are ready now.") : ""} ${moved.map((i) => `${i.name} ${i.latest} is out.`).join(" ")}`.replace(/\s+/g, " ").trim();
+      if (moved.length || (changed && !afterPress)) said.textContent = `${said.textContent} ${changed && !afterPress ? (sort(data).ready.length ? "The update list changed. Review the ready rows." : "The update list changed. No updates are ready now.") : ""} ${moved.map((i) => `${i.name} ${shortVersion(i.latest)} is out.`).join(" ")}`.replace(/\s+/g, " ").trim();
     });
   }
 
