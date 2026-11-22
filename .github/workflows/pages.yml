@@ -1,5 +1,5 @@
 name: pages
-# The hosted page of main, at toolkit.whykothari.com/whystack. It is a static copy, so it changes only on a push to main.
+# The hosted page of main, at tools.whykothari.com/whystack. It is a static copy, so it changes only on a push to main.
 on:
   push:
     branches: [main]

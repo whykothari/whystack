@@ -1,8 +1,8 @@
 #!/bin/bash
 # Installs whystack-ui and the whystack command on macOS or Linux:
-#   curl -fsSL https://toolkit.whykothari.com/whystack/install.sh | bash
+#   curl -fsSL https://tools.whykothari.com/whystack/install.sh | bash
 # With a stack of your own, it also clones it into your whystack home, ~/.whystack:
-#   curl -fsSL https://toolkit.whykothari.com/whystack/install.sh | bash -s -- --stack https://github.com/you/stack.git
+#   curl -fsSL https://tools.whykothari.com/whystack/install.sh | bash -s -- --stack https://github.com/you/stack.git
 # With no --stack, whystack-ui asks on first run: use the default stack, start empty, or use your own stack.
 # Written for the bash 3.2 that macOS ships.
 set -euo pipefail

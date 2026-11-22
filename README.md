@@ -149,7 +149,7 @@ Agent shell commands run in a sandbox and reach only the listed domains. A role 
 
 Then make roles and profiles in whystack-ui, on the Roles page. A role gets a skill and `config/<role>.toml` of the same name. A profile gets `config/<profile>.toml` and a skill that loads only when called. `whystack link` leaves out each agent file that the stack does not have, such as the status line.
 
-To install both commands and clone your stack into `~/.whystack` in one step: `curl -fsSL https://toolkit.whykothari.com/whystack/install.sh | bash -s -- --stack <git URL>`.
+To install both commands and clone your stack into `~/.whystack` in one step: `curl -fsSL https://tools.whykothari.com/whystack/install.sh | bash -s -- --stack <git URL>`.
 
 The installer downloads the release files from GitHub with no sign-in, so it works only while the whystack repo is public. While it is private, install from a clone: clone the repo with your GitHub access, then run `app/bin/whystack ui`, which builds whystack-ui with cargo.
 
