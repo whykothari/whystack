@@ -240,8 +240,10 @@ no_links() { # no_links <repo>: stop when a file or folder that whystack mode wr
 
 new_file() { # new_file <file>: make an empty <file>.new with the mode of <file>, before any content goes in
 	# An agent config can hold credentials, so a rewrite never makes a 0600 file readable to others.
-	rm -f "$1.new"
-	(umask 077 && : >"$1.new")
+	rm -f "$1.new" || return 1
+	# noclobber stops the write when a file or a link came back at <file>.new, so nothing outside gets written.
+	{ [ ! -e "$1.new" ] && [ ! -L "$1.new" ]; } || { say "cannot remove $(short "$1.new")"; return 1; }
+	(umask 077 && set -C && : >"$1.new") || return 1
 	# GNU stat reads -f as a file system query, so the GNU form goes first, and BSD stat refuses -c.
 	if [ -f "$1" ]; then chmod "$(stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1")" "$1.new"
 	# A new agent config can get a token from the project file, so only the owner can read it.
@@ -556,18 +558,20 @@ want_deps() { # want_deps: {role plugin: [dependencies]} from the inherit lists 
 stack_lock() { # stack_lock: wait for other writers of the stack marketplaces, such as whystack-ui, then hold the lock
 	# whystack-ui holds the lock while it runs whystack, and sets WHYSTACK_LOCKED=1, so the child does not wait for it.
 	[ "${WHYSTACK_LOCKED:-}" = 1 ] && return 0
-	local lock="$REPO/.whystack.lock" pid tries=0
-	until mkdir "$lock" 2>/dev/null; do
-		pid="$(cat "$lock/pid" 2>/dev/null || true)"
-		# A lock whose process ended is old, so whystack takes it out.
-		if [ -n "$pid" ] && ! kill -0 "$pid" 2>/dev/null; then rm -f "$lock/pid"; rmdir "$lock" 2>/dev/null || true; continue; fi
-		tries=$((tries + 1))
-		[ "$tries" -lt 300 ] || { say "another whystack holds $(short "$lock"). Wait for it. If no whystack runs, remove that folder"; exit 1; }
-		sleep 0.1
-	done
-	echo $$ >"$lock/pid"
-	STACK_LOCK="$lock"
-	trap 'rm -f "$STACK_LOCK/pid"; rmdir "$STACK_LOCK" 2>/dev/null || true' EXIT
+	local lock="$REPO/.whystack.lock"
+	[ ! -L "$lock" ] || { say "$(short "$lock") is a symbolic link, so whystack writes nothing. Remove it, then run again"; exit 1; }
+	# The lock is an flock on an open file. The system lets go of it when this process ends, so no lock gets old.
+	# python3 takes the lock on file descriptor 9, which this shell keeps open until it exits.
+	exec 9>>"$lock" || { say "cannot open $(short "$lock")"; exit 1; }
+	python3 -c '
+import fcntl, sys, time
+for _ in range(300):
+    try:
+        fcntl.flock(9, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        sys.exit(0)
+    except BlockingIOError:
+        time.sleep(0.1)
+sys.exit(1)' 9>&9 || { say "another whystack or whystack-ui writes the stack. Wait for it, then run again"; exit 1; }
 	export WHYSTACK_LOCKED=1
 }
 
@@ -984,9 +988,9 @@ $entry"; fi
 	offer_plugins="$(toml_json "$ROOT/roles/$role/config/$role.toml" | jq -c '.plugins // []')"
 	# The config can hold a token from the project file, so it goes to jq on stdin only.
 	printf '%s' "$cfg" | jq -c --arg role "$role" --arg list "$plugins" --arg market "$market" --arg p "./$PREFIX" \
-		--argjson servers "$(role_mcp core "")" --argjson offer_plugins "$offer_plugins" \
+		--slurpfile servers <(role_mcp core "") --argjson offer_plugins "$offer_plugins" \
 		--slurpfile m "$REPO/.claude-plugin/marketplace.json" '
-		. as $cfg
+		. as $cfg | $servers[0] as $servers
 		| ($list | split("\n") | map(select(. != ""))) as $mode
 		| {role: $role,
 		plugins: (($mode | map("\(.)@\($market)")) + (.plugins // $offer_plugins) | unique),
@@ -1049,6 +1053,7 @@ cmd_mode() { # mode <role or sub-role> [folder]: the mode of a project, picked i
 		# Check each file first, so a file that whystack cannot read or edit changes nothing.
 		# The undo goes before the pick, so an undo that stops keeps the old pick and its state for a retry.
 		[ ! -f "$state/name" ] || undo_ready "$dir" "$state" || exit 1
+		SET_MODE_CHECK=1 set_mode "$project" none || exit 1
 		unuse "$dir" "$state" || exit 1
 		set_mode "$project" none || exit 1
 		unhide "$dir"
@@ -1122,7 +1127,11 @@ cmd_mode() { # mode <role or sub-role> [folder]: the mode of a project, picked i
 	# A clean switch: unuse takes out the keys of the old mode, and keeps the keys that are the user's own.
 	# The undo goes first, so a switch that cannot undo the old mode keeps the old pick and its state for a retry.
 	[ ! -f "$state/name" ] || undo_ready "$dir" "$state" || exit 1
+	SET_MODE_CHECK=1 set_mode "$project" "$name" || exit 1
+	# A server that the new mode adds with the same definition stays, so Claude keeps its sign-in.
+	UNUSE_KEEP="$(printf '%s' "$mcp" | jq -c 'map_values(if .type == "streamable-http" then .type = "http" else . end)')"
 	unuse "$dir" "$state" || exit 1
+	UNUSE_KEEP=""
 	set_mode "$project" "$name" || exit 1
 	unhide "$dir"
 	# The undo files keep old values, such as a token from a private config, so only the owner can read them.
@@ -1147,7 +1156,8 @@ cmd_mode() { # mode <role or sub-role> [folder]: the mode of a project, picked i
 
 	# Claude and whystack-ui also write settings.local.json, so set our keys in it and keep their old values for unuse.
 	local settings="$dir/.claude/settings.local.json" keys
-	keys="$(printf '%s' "$cfg" | jq -c --argjson d "$domains" --argjson pick "$pick" '(.claude // {})
+	# The MCP definitions can hold a token, so they go to jq through a file descriptor, never as an argument.
+	keys="$(printf '%s' "$cfg" | jq -c --argjson d "$domains" --slurpfile pick <(printf '%s' "$pick") '$pick[0] as $pick | (.claude // {})
 		* (if $d == [] then {} else {sandbox: {network: {allowedDomains: $d}}} end)
 		* (($pick.plugins | map({key: ., value: true})) + ($pick.offPlugins | map({key: ., value: false}))
 			| if . == [] then {} else {enabledPlugins: from_entries} end)')"
@@ -1164,11 +1174,15 @@ cmd_mode() { # mode <role or sub-role> [folder]: the mode of a project, picked i
 	for entry in $(printf '%s' "$mcp" | jq -c 'to_entries[]'); do
 		IFS="$_ifs"
 		server="$(printf '%s' "$entry" | jq -r .key)"
-		# A local server lives in ~/.claude.json, under the project path.
-		if [ -f "$HOME/.claude.json" ] && jq -e --arg d "$dir" --arg s "$server" '.projects[$d].mcpServers[$s] != null' "$HOME/.claude.json" >/dev/null 2>&1; then
+		local def
+		def="$(printf '%s' "$entry" | jq -c '.value | if .type == "streamable-http" then .type = "http" else . end')"
+		# A server that the old mode added with the same definition stays, so its sign-in stays. It stays whystack's.
+		if printf '%s' "${UNUSE_KEEP:-}" | jq -e --arg s "$server" --argjson d "$def" '.[$s] == $d' >/dev/null 2>&1 <<<"${UNUSE_KEEP:-null}"; then
+			printf '%s\n' "$server" >>"$state/claude-mcp"
+		# A local server lives in .claude.json, under the project path.
+		elif [ -f "$(claude_json)" ] && jq -e --arg d "$dir" --arg s "$server" '.projects[$d].mcpServers[$s] != null' "$(claude_json)" >/dev/null 2>&1; then
 			say "Claude has an MCP server $server in $(short "$dir") already, so whystack keeps it and adds none"
-		elif (cd "$dir" && claude mcp add-json --scope local "$server" \
-			"$(printf '%s' "$entry" | jq -c '.value | if .type == "streamable-http" then .type = "http" else . end')") >/dev/null; then
+		elif claude_add "$dir" "$server" "$def"; then
 			printf '%s\n' "$server" >>"$state/claude-mcp"
 		else
 			say "warning: Claude did not add the MCP server $server"
@@ -1180,9 +1194,9 @@ cmd_mode() { # mode <role or sub-role> [folder]: the mode of a project, picked i
 	local codex
 	# Codex infers the transport and names the header field http_headers.
 	# The docs do not say how Codex merges a project table with the home one, so the project gets the whole proxy table.
-	codex="$(printf '%s' "$cfg" | jq -c --argjson mcp "$mcp" --argjson d "$domains" --argjson proxy "$(stack_prefs codex | jq -c '.features.network_proxy // {}')" \
-		--argjson pick "$pick" \
-		'((.codex // {}) + (if $mcp == {} then {} else
+	codex="$(printf '%s' "$cfg" | jq -c --slurpfile mcp <(printf '%s' "$mcp") --argjson d "$domains" --argjson proxy "$(stack_prefs codex | jq -c '.features.network_proxy // {}')" \
+		--slurpfile pick <(printf '%s' "$pick") \
+		'$mcp[0] as $mcp | $pick[0] as $pick | ((.codex // {}) + (if $mcp == {} then {} else
 		{mcp_servers: ($mcp | map_values(del(.type) | if has("headers") then .http_headers = .headers | del(.headers) else . end))} end))
 		* (if $d == [] then {} else {features: {network_proxy: ($proxy + {enabled: true, domains: ($d | map({key: ., value: "allow"}) | from_entries)})}} end)
 		* (($pick.plugins | map({key: ., value: {enabled: true}})) + ($pick.offPlugins | map({key: ., value: {enabled: false}}))
@@ -1212,7 +1226,9 @@ cmd_mode() { # mode <role or sub-role> [folder]: the mode of a project, picked i
 }
 
 set_mode() { # set_mode <project config> <name or none>: write the mode line, and keep the rest of the file as it is
+	# With SET_MODE_CHECK=1, it only checks that it can make the edit, and writes nothing.
 	local file="$1" name="$2"
+	[ -z "${SET_MODE_CHECK:-}" ] || [ -f "$file" ] || return 0
 	mkdir -p "$(dirname "$file")"
 	[ -f "$file" ] || printf '# whystack project config. mode picks the mode of this repo. Other keys change the mode for this repo only.\n' >"$file"
 	python3 - "$file" "$name" <<'PY'
@@ -1244,6 +1260,9 @@ if new:
 if got != want:
     print(f"whystack: whystack cannot set the mode in {path} safely. Set mode = \"{name}\" at its top yourself.", file=sys.stderr)
     sys.exit(2)
+import os
+if os.environ.get("SET_MODE_CHECK"):
+    sys.exit(0)
 # A file with only the comment that whystack writes left goes away, so none leaves the repo as it was.
 # A file with other comments is the user's, so it stays.
 HEAD = "# whystack project config. mode picks the mode of this repo. Other keys change the mode for this repo only."
@@ -1570,6 +1589,22 @@ cmd_allow() { # allow <domain> [dir]: let agent shell commands in a project reac
 	fi
 }
 
+claude_json() { # claude_json: the file where Claude keeps local MCP servers
+	printf '%s/.claude.json' "${CLAUDE_CONFIG_DIR:-$HOME}"
+}
+
+claude_add() { # claude_add <dir> <server> <definition>: add a local MCP server, with the definition on stdin
+	# A definition can hold a token, so it goes on stdin, not in the process list.
+	(cd "$1" && printf '%s' "$3" | claude mcp add-json --scope local "$2" - >/dev/null 2>&1) && return 0
+	# Claude refuses stdin inside a Claude Code session and in older versions. A definition with only a type,
+	# a command, and a URL with no query or user name has no secret, so it can go as an argument then.
+	if printf '%s' "$3" | jq -e '(keys - ["type", "command", "url"]) == [] and ((.url // "") | test("[?@#]") | not)' >/dev/null 2>&1; then
+		(cd "$1" && claude mcp add-json --scope local "$2" "$3") >/dev/null && return 0
+	fi
+	say "Claude did not read the MCP server $2 on stdin. It can hold a secret, so run whystack mode from a terminal to add it"
+	return 1
+}
+
 undo_ready() { # undo_ready <dir> [state dir]: fail when unuse cannot read a file that it must change
 	local settings="$1/.claude/settings.local.json" codex="$1/.codex/config.toml" f
 	# When the undo takes out Codex trust, it changes ~/.codex/config.toml too.
@@ -1600,27 +1635,26 @@ undo_ready() { # undo_ready <dir> [state dir]: fail when unuse cannot read a fil
 		{ say "$(short "$codex") is not valid TOML, so whystack cannot undo the mode. Fix the file, then run again"; return 1; }
 }
 
-unuse() { # unuse <dir> <state dir>: undo what the last whystack mode wrote
+unuse() { # unuse <dir> <state dir>: undo what the last whystack mode wrote. UNUSE_KEEP: the MCP servers of the next mode
 	local dir="$1" state="$2" settings="$1/.claude/settings.local.json" codex="$1/.codex/config.toml" server left
+	KEPT_MCP=""
 	[ -f "$state/name" ] || return 0
 	undo_ready "$dir" "$state" || return 1
-	if [ -f "$state/claude-old" ] && [ -f "$settings" ]; then
-		new_file "$settings"
-		put_back "$(cat "$settings")" "$(cat "$state/claude-old")" | jq . >"$settings.new" && mv "$settings.new" "$settings" || return 1
-	elif [ -f "$state/claude-keys" ] && [ -f "$settings" ]; then
-		# State from an older whystack: it kept whole top-level keys.
-		new_file "$settings"
-		jq --argjson k "$(cat "$state/claude-keys")" --slurpfile old <(cat "$state/claude-before" 2>/dev/null || echo '{}') \
-			'delpaths([$k[] | [.]]) + $old[0]' "$settings" >"$settings.new" && mv "$settings.new" "$settings" || return 1
-	fi
-	# A server that Claude does not take out stays in the list, and the state stays, so a later run can try again.
+	# The MCP servers go first: a server that Claude does not take out stays in the list,
+	# and the settings and the state stay, so a later run can try again.
 	if [ -f "$state/claude-mcp" ]; then
 		local mcp_left=""
 		while read -r server; do
 			[ -n "$server" ] || continue
+			# A server that the next mode adds with the same definition stays, so its sign-in stays.
+			if [ -n "${UNUSE_KEEP:-}" ] && jq -e --arg d "$dir" --arg s "$server" --slurpfile k <(printf '%s' "$UNUSE_KEEP") \
+				'$k[0][$s] != null and .projects[$d].mcpServers[$s] == $k[0][$s]' "$(claude_json)" >/dev/null 2>&1; then
+				KEPT_MCP="$KEPT_MCP $server "
+				continue
+			fi
 			(cd "$dir" && claude mcp remove --scope local "$server" >/dev/null 2>&1) && continue
-			# Only a readable ~/.claude.json without the server shows that it is gone. Any other case keeps it for a retry.
-			if [ -f "$HOME/.claude.json" ] && ! jq -e --arg d "$dir" --arg s "$server" '.projects[$d].mcpServers[$s] == null' "$HOME/.claude.json" >/dev/null 2>&1; then
+			# Only a readable .claude.json without the server shows that it is gone. Any other case keeps it for a retry.
+			if ! jq -e --arg d "$dir" --arg s "$server" '.projects[$d].mcpServers[$s] == null' "$(claude_json)" >/dev/null 2>&1; then
 				mcp_left="$mcp_left$server
 "
 			fi
@@ -1630,6 +1664,15 @@ unuse() { # unuse <dir> <state dir>: undo what the last whystack mode wrote
 			say "Claude did not take out these MCP servers of $(short "$dir"): $(printf '%s' "$mcp_left" | paste -sd ' ' -). Fix it, then run again"
 			return 1
 		fi
+	fi
+	if [ -f "$state/claude-old" ] && [ -f "$settings" ]; then
+		new_file "$settings" || return 1
+		put_back "$(cat "$settings")" "$(cat "$state/claude-old")" | jq . >"$settings.new" && mv "$settings.new" "$settings" || return 1
+	elif [ -f "$state/claude-keys" ] && [ -f "$settings" ]; then
+		# State from an older whystack: it kept whole top-level keys.
+		new_file "$settings" || return 1
+		jq --argjson k "$(cat "$state/claude-keys")" --slurpfile old <(cat "$state/claude-before" 2>/dev/null || echo '{}') \
+			'delpaths([$k[] | [.]]) + $old[0]' "$settings" >"$settings.new" && mv "$settings.new" "$settings" || return 1
 	fi
 	if [ -f "$state/codex-old" ] && [ -f "$codex" ]; then
 		left="$(put_back "$(as_json "$codex")" "$(cat "$state/codex-old")")" || return 1
@@ -1645,7 +1688,7 @@ unuse() { # unuse <dir> <state dir>: undo what the last whystack mode wrote
 		local home_cfg
 		home_cfg="$(as_json "$HOME/.codex/config.toml")" || return 1
 		if [ "$(printf '%s' "$home_cfg" | jq -c --arg d "$dir" '.projects[$d]')" = '{"trust_level":"trusted"}' ]; then
-			new_file "$HOME/.codex/config.toml"
+			new_file "$HOME/.codex/config.toml" || return 1
 			as_toml "$(printf '%s' "$home_cfg" | jq -c --arg d "$dir" 'del(.projects[$d]) | if .projects == {} then del(.projects) else . end')" >"$HOME/.codex/config.toml.new" &&
 				mv "$HOME/.codex/config.toml.new" "$HOME/.codex/config.toml" || return 1
 		fi

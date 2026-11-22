@@ -172,8 +172,17 @@ fn path_of(body: &str) -> Result<PathBuf, String> {
     expand(value["path"].as_str().ok_or("path is missing")?)
 }
 
+/// Held by each change to the list of workspaces, from its read to its write, so two changes at once cannot
+/// drop each other.
+static LIST: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn list_lock() -> std::sync::MutexGuard<'static, ()> {
+    LIST.lock().unwrap_or_else(|p| p.into_inner())
+}
+
 pub fn add_json(body: &str) -> Result<String, String> {
     let path = path_of(body)?;
+    let _lock = list_lock();
     if !path.is_dir() {
         return Err(format!("{} is not a folder", short(&path)));
     }
@@ -191,6 +200,7 @@ pub fn add_json(body: &str) -> Result<String, String> {
 
 pub fn remove_json(body: &str) -> Result<String, String> {
     let path = path_of(body)?;
+    let _lock = list_lock();
     let mut list = saved()?;
     drop_folder(&mut list, &path);
     store(&list)?;

@@ -324,9 +324,23 @@ has "$m/.whystack/config.toml" 'mode = "engineering"' && pass "a stopped switch 
 echo '{' >"$HOME/.claude.json"
 refuse "mode none stops when ~/.claude.json is not valid" "$whystack" mode none "$m"
 has "$mst/claude-mcp" stuck && pass "a bad ~/.claude.json keeps the state" || fail "a bad ~/.claude.json keeps the state"
-cp "$work/claude.ok" "$work/bin/claude"
 rm -f "$HOME/.claude.json"
+refuse "mode none stops when ~/.claude.json is missing" "$whystack" mode none "$m"
+has "$mst/claude-mcp" stuck && pass "a missing ~/.claude.json keeps the state" || fail "a missing ~/.claude.json keeps the state"
+jq -n --arg d "$m" '{projects: {($d): {mcpServers: {}}}}' >"$HOME/.claude.json"
+cp "$work/claude.ok" "$work/bin/claude"
 expect "mode none after Claude takes it out" "$whystack" mode none "$m"
+rm -f "$HOME/.claude.json"
+
+# A project file that whystack cannot edit stops mode none before the undo.
+b="$work/bad-project"
+new_repo "$b"
+expect "mode for the bad project test" "$whystack" mode engineering "$b"
+bst="$HOME/.whystack/projects/$(printf '%s' "$b" | tr '/' '-')-$(printf '%s' "$b" | cksum | cut -d ' ' -f 1)"
+printf 'mode = "engineering"\n[broken\n' >"$b/.whystack/config.toml"
+refuse "mode none with a bad project file stops" "$whystack" mode none "$b"
+[ -f "$bst/name" ] && pass "a bad project file keeps the undo state" || fail "a bad project file keeps the undo state"
+printf 'mode = "engineering"\n' >"$b/.whystack/config.toml"
 
 # deps stops when it cannot write the marketplace.
 mkdir "$HOME/.whystack/.claude-plugin/marketplace.json.new"
@@ -338,7 +352,7 @@ ln -s "$work/outside" "$HOME/.whystack/.claude-plugin/marketplace.json.new"
 expect "deps with a link in the way" "$whystack" deps
 has "$work/outside" keep && pass "deps leaves the link target alone" || fail "deps leaves the link target alone"
 [ ! -L "$HOME/.whystack/.claude-plugin/marketplace.json" ] && pass "the marketplace stays a file" || fail "the marketplace stays a file"
-[ ! -e "$HOME/.whystack/.whystack.lock" ] && pass "deps lets go of the lock" || fail "deps lets go of the lock"
+WHYSTACK_LOCKED= expect "a second deps gets the lock" "$whystack" deps
 
 # A new settings file is private.
 v="$work/new-private"

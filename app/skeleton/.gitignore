@@ -2,4 +2,4 @@
 state/
 projects/
 # whystack and whystack-ui hold this lock while they write the marketplaces.
-.whystack.lock/
+.whystack.lock

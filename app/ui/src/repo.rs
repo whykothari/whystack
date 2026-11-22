@@ -16,76 +16,73 @@ const MAX_COMMITS: &str = "60";
 // Commands that change files, or that take seconds, run one at a time. Each page still gets a full result.
 static RUN: Mutex<()> = Mutex::new(());
 
-/// The folder lock that whystack and whystack-ui share, in the stack root: a folder with a file pid inside.
-const LOCK_DIR: &str = ".whystack.lock";
+/// The lock file that whystack and whystack-ui share, in the stack root. Each writer holds an flock on it, which
+/// the system lets go when the process ends, so an old lock never stays.
+const LOCK_FILE: &str = ".whystack.lock";
 const LOCK_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
 
-/// The lock of every writer of the stack: one in this process, and the folder lock that the whystack command
-/// takes too. It goes when it drops. A whystack child that runs while it is held gets WHYSTACK_LOCKED=1, so it
-/// does not wait for its parent.
+/// The whystack commands that write the stack. They run under the lock file. Others only read.
+const WRITERS: [&str; 5] = ["link", "deps", "mode", "init", "allow"];
+
+/// A lock of this process, and for a writer of the stack also the lock file that the whystack command takes.
+/// It goes when it drops. A whystack child that runs while the file is held gets WHYSTACK_LOCKED=1, so it does
+/// not wait for its parent.
 pub struct RunLock {
     _run: MutexGuard<'static, ()>,
-    dir: Option<std::path::PathBuf>,
+    file: Option<fs::File>,
 }
 
-impl Drop for RunLock {
-    fn drop(&mut self) {
-        if let Some(dir) = &self.dir {
-            let _ = fs::remove_file(dir.join("pid"));
-            let _ = fs::remove_dir(dir);
-        }
+impl RunLock {
+    fn holds_file(&self) -> bool {
+        self.file.is_some()
     }
 }
 
-pub fn one_at_a_time() -> Result<RunLock, String> {
-    let run = RUN.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+/// The lock of this process only, for a command that reads. A stack that you cannot write still works.
+pub fn one_at_a_time() -> RunLock {
+    RunLock {
+        _run: RUN.lock().unwrap_or_else(|poisoned| poisoned.into_inner()),
+        file: None,
+    }
+}
+
+/// The lock of every writer of the stack: the lock of this process, and an flock on the lock file.
+pub fn stack_writer() -> Result<RunLock, String> {
+    let mut lock = one_at_a_time();
     // whystack-ui that a whystack command started while it holds the lock does not wait for it.
     if std::env::var_os("WHYSTACK_LOCKED").is_some_and(|v| v == "1") {
-        return Ok(RunLock {
-            _run: run,
-            dir: None,
-        });
+        return Ok(lock);
     }
-    let dir = root()?.join(LOCK_DIR);
+    let path = root()?.join(LOCK_FILE);
+    if fs::symlink_metadata(&path).is_ok_and(|m| !m.is_file()) {
+        return Err(format!(
+            "{LOCK_FILE} in the stack is not a plain file, so the page does not use it; remove it"
+        ));
+    }
+    let file = fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&path)
+        .map_err(|e| format!("cannot open the lock {LOCK_FILE}: {e}"))?;
     let start = std::time::Instant::now();
     loop {
-        match fs::create_dir(&dir) {
-            Ok(()) => {
-                fs::write(dir.join("pid"), format!("{}\n", std::process::id()))
-                    .map_err(|e| format!("cannot write the lock {LOCK_DIR}: {e}"))?;
-                return Ok(RunLock {
-                    _run: run,
-                    dir: Some(dir),
-                });
+        match file.try_lock() {
+            Ok(()) => break,
+            Err(fs::TryLockError::WouldBlock) if start.elapsed() < LOCK_WAIT => {
+                thread::sleep(std::time::Duration::from_millis(100))
             }
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
-            Err(e) => return Err(format!("cannot take the lock {LOCK_DIR}: {e}")),
+            Err(fs::TryLockError::WouldBlock) => {
+                return Err(format!(
+                    "another whystack holds {LOCK_FILE} in the stack. Wait for it to finish, then try again"
+                ));
+            }
+            Err(fs::TryLockError::Error(e)) => {
+                return Err(format!("cannot lock {LOCK_FILE}: {e}"));
+            }
         }
-        // A lock whose process ended is old, so it goes, as whystack does.
-        let pid = fs::read_to_string(dir.join("pid")).unwrap_or_default();
-        let pid = pid.trim();
-        if !pid.is_empty() && pid.chars().all(|c| c.is_ascii_digit()) && !alive(pid) {
-            let _ = fs::remove_file(dir.join("pid"));
-            let _ = fs::remove_dir(&dir);
-            continue;
-        }
-        if start.elapsed() > LOCK_WAIT {
-            return Err(format!(
-                "another whystack holds {LOCK_DIR} in the stack. Wait for it. If no whystack runs, remove that folder"
-            ));
-        }
-        thread::sleep(std::time::Duration::from_millis(100));
     }
-}
-
-/// Whether a process runs, as kill -0 says.
-fn alive(pid: &str) -> bool {
-    Command::new("/bin/kill")
-        .args(["-0", pid])
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .is_ok_and(|s| s.success())
+    lock.file = Some(file);
+    Ok(lock)
 }
 
 pub fn git(args: &[&str]) -> Result<Vec<u8>, String> {
@@ -441,16 +438,23 @@ fn part_of(path: &str) -> String {
 
 /// Runs the whystack command with these arguments and no terminal. It returns {"ok","output"}.
 pub fn whystack(args: &[&str]) -> Result<String, String> {
-    let one = one_at_a_time()?;
-    whystack_held(&one, args)
+    let lock = if args.first().is_some_and(|a| WRITERS.contains(a)) {
+        stack_writer()?
+    } else {
+        one_at_a_time()
+    };
+    whystack_held(&lock, args)
 }
 
 /// whystack, for a caller that already holds the lock of the stack.
-pub fn whystack_held(_held: &RunLock, args: &[&str]) -> Result<String, String> {
+pub fn whystack_held(held: &RunLock, args: &[&str]) -> Result<String, String> {
     let root = root()?;
-    let out = Command::new(crate::setup::cli())
+    let mut command = Command::new(crate::setup::cli());
+    if held.holds_file() {
+        command.env("WHYSTACK_LOCKED", "1");
+    }
+    let out = command
         .args(args)
-        .env("WHYSTACK_LOCKED", "1")
         .current_dir(&root)
         .stdin(Stdio::null())
         .output()
@@ -470,9 +474,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn tells_a_live_lock_from_an_old_one() {
-        assert!(alive(&std::process::id().to_string()));
-        assert!(!alive("999999"));
+    fn knows_the_commands_that_write() {
+        assert!(WRITERS.contains(&"deps") && WRITERS.contains(&"mode"));
+        assert!(!WRITERS.contains(&"check") && !WRITERS.contains(&"status"));
     }
 
     #[test]

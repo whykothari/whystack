@@ -830,7 +830,7 @@ pub fn new_tool_json(body: &str) -> Result<String, String> {
 /// which writes the marketplaces. A new role, tool, or profile holds it for the whole request: the name checks,
 /// the folder, and both marketplaces.
 fn stack_lock() -> Result<crate::repo::RunLock, String> {
-    crate::repo::one_at_a_time()
+    crate::repo::stack_writer()
 }
 
 /// Makes a new folder and adds the plugin `name` to both marketplaces, all or nothing. On any error the folder

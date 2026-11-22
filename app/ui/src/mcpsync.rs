@@ -433,6 +433,20 @@ fn take_secrets(server: &mut Server) -> Map<String, Value> {
                 *url = json!(kept);
             }
         }
+        // The URL of the OAuth server can hold a key the same way. It goes to the Keychain as a key of oauth,
+        // and the copy keeps its disk form.
+        if let Some(meta) = map
+            .get_mut("oauth")
+            .and_then(Value::as_object_mut)
+            .and_then(|o| o.get_mut("authServerMetadataUrl"))
+            && let Some(text) = meta.as_str().map(str::to_string)
+        {
+            let kept = crate::mcp::disk_url(&text);
+            if kept != text {
+                found.insert("oauth".into(), json!({ "authServerMetadataUrl": text }));
+                *meta = json!(kept);
+            }
+        }
     };
     take(server);
     if let Some(definition) = server.get_mut("definition").and_then(Value::as_object_mut) {
@@ -632,6 +646,27 @@ fn restore(from: &str, name: &str, mut server: Server) -> Result<Server, String>
     let values: Value = crate::keychain::get(SECRETS, &format!("{from}/{name}"))
         .and_then(|text| serde_json::from_str(&text).ok())
         .ok_or_else(lost)?;
+    // Each marked secret must be in the item, or Claude would get the server with an empty value.
+    let missing = names
+        .as_object()
+        .into_iter()
+        .flatten()
+        .find_map(|(field, keys)| {
+            if keys == &json!(true) {
+                return values.get(field).is_none().then(|| field.clone());
+            }
+            keys.as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .find(|k| values[field.as_str()].get(*k).is_none())
+                .map(|k| format!("{field} {k}"))
+        });
+    if let Some(what) = missing {
+        return Err(format!(
+            "the Keychain item of {name} lacks its secret {what}, so the page does not turn it on; add it again in {from}"
+        ));
+    }
     let fill = |map: &mut Map<String, Value>| {
         for (field, keys) in names.as_object().into_iter().flatten() {
             if keys == &json!(true) {
@@ -1342,8 +1377,18 @@ fn server_to_add(
 
 /// Runs a command with this text on its stdin, for at most TOGGLE_LIMIT. Its output can hold secrets, so
 /// only success comes back.
+/// The most bytes that go on stdin. A pipe takes at least this much at once on macOS and Linux, so the write
+/// never waits, also when a process that the command started holds the pipe and reads nothing.
+const MAX_STDIN: usize = 16 * 1024;
+
 fn run_with_input(command: &mut Command, input: &str) -> Result<bool, String> {
     use std::io::Write;
+    if input.len() > MAX_STDIN {
+        return Err(format!(
+            "the definition is {} bytes, more than the {MAX_STDIN} that the page gives a command on stdin",
+            input.len()
+        ));
+    }
     // The command runs in a process group of its own, and the whole group goes when it ends, so no process
     // that it started keeps the pipe, and the secrets in the writer, alive.
     #[cfg(unix)]
@@ -1358,8 +1403,8 @@ fn run_with_input(command: &mut Command, input: &str) -> Result<bool, String> {
         .spawn()
         .map_err(|e| format!("cannot start the command: {e}"))?;
     let group = child.id();
-    // The input goes in from its own thread, so a command that stops reading cannot hold up the time limit.
-    // A command that ends or is killed closes the pipe, which ends the thread.
+    // The input goes in from its own thread, so the time limit covers it. It fits in the pipe, so the write
+    // ends at once.
     let start = Instant::now();
     let writer = child.stdin.take().map(|mut stdin| {
         let input = input.to_string();
@@ -1369,16 +1414,11 @@ fn run_with_input(command: &mut Command, input: &str) -> Result<bool, String> {
         match child.try_wait() {
             Ok(Some(status)) => {
                 crate::keychain::kill_group(group);
-                // A process that left the group can still keep the pipe open, so the writer is joined only
-                // when it is done. Otherwise it is left to end on its own.
-                let wrote = match writer {
-                    Some(w) if w.is_finished() => w.join().unwrap_or(Ok(())),
-                    _ => Ok(()),
-                };
-                if let Err(e) = wrote
-                    && !status.success()
-                {
-                    return Err(format!("cannot write to the command: {e}"));
+                // A command that closes stdin early, as Claude does when it refuses stdin, breaks the pipe.
+                // That is a refusal, not an error: the exit status says it, and the caller can try the
+                // arguments for a definition that may go there.
+                if let Some(w) = writer {
+                    let _ = w.join();
                 }
                 return Ok(status.success());
             }
@@ -1738,6 +1778,58 @@ mod tests {
         }
         let stdio = server(json!({ "type": "stdio", "command": "x" }));
         assert!(!may_be_signed_in(&stdio));
+    }
+
+    #[test]
+    fn keeps_the_oauth_server_url_out_of_the_copy() {
+        let mut live = server(json!({ "type": "http", "url": "https://a.example/mcp",
+            "definition": { "type": "http", "url": "https://a.example/mcp",
+                "oauth": { "clientId": "c", "authServerMetadataUrl": "https://id.example/t/abc123/.well-known?key=k" } } }));
+        let found = take_secrets(&mut live);
+        assert_eq!(
+            found["oauth"]["authServerMetadataUrl"],
+            "https://id.example/t/abc123/.well-known?key=k"
+        );
+        assert_eq!(
+            live["definition"]["oauth"]["authServerMetadataUrl"],
+            "https://id.example"
+        );
+        assert_eq!(live["definition"]["oauth"]["clientId"], "c");
+    }
+
+    #[test]
+    fn refuses_on_when_the_item_lacks_a_secret() {
+        crate::keychain::set(
+            SECRETS,
+            "test-agent/partial",
+            &json!({ "env": { "A": "1" } }).to_string(),
+        )
+        .unwrap();
+        let copy = server(
+            json!({ "type": "stdio", "command": "x", "env": { "A": "", "B": "" },
+            "secrets": { "env": ["A", "B"] }, "kept": true }),
+        );
+        let err = restore("test-agent", "partial", copy.clone()).unwrap_err();
+        assert!(err.contains("env B"), "{err}");
+        crate::keychain::set(
+            SECRETS,
+            "test-agent/partial",
+            &json!({ "env": { "A": "1", "B": "2" } }).to_string(),
+        )
+        .unwrap();
+        let back = restore("test-agent", "partial", copy).unwrap();
+        assert_eq!(back["env"], json!({ "A": "1", "B": "2" }));
+    }
+
+    #[test]
+    fn refuses_a_long_definition_on_stdin() {
+        let long = "x".repeat(MAX_STDIN + 1);
+        assert!(run_with_input(&mut Command::new("/usr/bin/true"), &long).is_err());
+        // A command that reads nothing and fails is a refusal, not an error.
+        assert_eq!(
+            run_with_input(&mut Command::new("/usr/bin/false"), "{}"),
+            Ok(false)
+        );
     }
 
     #[test]
