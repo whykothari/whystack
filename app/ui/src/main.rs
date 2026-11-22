@@ -142,7 +142,7 @@ fn main() {
         std::process::exit(1);
     });
     // The OS can send localhost to ::1 first. A computer with IPv6 off has no ::1, and IPv4 alone still works there.
-    // The page and its sign-in link use 127.0.0.1, so a program on ::1 never gets the secret.
+    // With ::1 held too, the sign-in link can use localhost. See page_host.
     let ipv6 = TcpListener::bind(("::1", port)).ok();
     IPV6.set(ipv6.is_some()).expect("ipv6 is set once");
     if let Some(ipv6) = ipv6 {
@@ -152,7 +152,7 @@ fn main() {
         eprintln!("whystack-ui: {e}");
         std::process::exit(1);
     });
-    let url = format!("http://{LOOPBACK}:{port}/");
+    let url = format!("http://{}:{port}/", page_host());
     let watching = if watch {
         ", watching ui/web: pages reload when it changes"
     } else {
@@ -195,6 +195,17 @@ fn new_token() -> Result<String, String> {
     Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
 }
 
+/// The host name of the page and its sign-in link. A browser keeps the secret per host name, so the link uses
+/// localhost, the name that people type. localhost can go to ::1 first, so it is safe only when this server also
+/// holds ::1. Else another program could listen there and get the secret, and the link uses 127.0.0.1.
+fn page_host() -> &'static str {
+    if IPV6.get().copied().unwrap_or(false) {
+        "localhost"
+    } else {
+        LOOPBACK
+    }
+}
+
 fn token_name() -> String {
     format!("ui-token-{}", port())
 }
@@ -212,7 +223,7 @@ pub fn save_token() -> Result<PathBuf, String> {
     std::fs::create_dir_all(&dir)
         .map_err(|e| format!("cannot make {}: {e}", setup::short(&dir)))?;
     // The secret goes in the fragment, which the browser never sends. auth.js keeps it and takes it off the URL.
-    let url = format!("http://{LOOPBACK}:{}/#token={token}", port());
+    let url = format!("http://{}:{}/#token={token}", page_host(), port());
     let page = format!(
         "<!doctype html>\n<meta charset=\"utf-8\">\n<meta http-equiv=\"refresh\" content=\"0;url={url}\">\n\
          <title>whystack</title>\n<p><a href=\"{url}\">Open whystack-ui</a></p>\n"
