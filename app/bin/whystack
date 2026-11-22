@@ -556,7 +556,8 @@ cmd_deps() { # deps: write the dependencies of each role plugin in the Claude ma
 	unknown="$(jq -r --argjson w "$want" '[.plugins[].name] as $n | [$w[][]] | unique | map(select(IN($n[]) | not)) | join(" ")' "$file")"
 	[ -z "$unknown" ] || { say "inherit names that are no plugin in $(short "$file"): $unknown"; exit 1; }
 	jq --argjson w "$want" '.plugins |= map(if $w[.name] then (if $w[.name] == [] then del(.dependencies) else .dependencies = $w[.name] end) else . end)' \
-		"$file" >"$file.new" && mv "$file.new" "$file"
+		"$file" >"$file.new" && mv "$file.new" "$file" ||
+		{ say "cannot write $(short "$file"), so the dependencies did not change"; exit 1; }
 	say "wrote the dependencies of each role in $(short "$file") from its inherit list"
 }
 
@@ -1094,6 +1095,8 @@ cmd_mode() { # mode <role or sub-role> [folder]: the mode of a project, picked i
 	[ -z "$unknown" ] || say "warning: these names in inherit are no plugin in the stack: $unknown"
 	mcp="$(printf '%s' "$pick" | jq -c .mcp)"
 	# A clean switch: unuse takes out the keys of the old mode, and keeps the keys that are the user's own.
+	# The undo check goes first, so a switch that cannot undo the old mode changes no file.
+	[ ! -f "$state/name" ] || undo_ready "$dir" "$state" || exit 1
 	set_mode "$project" "$name" || exit 1
 	unuse "$dir" "$state" || exit 1
 	unhide "$dir"
@@ -1550,6 +1553,7 @@ undo_ready() { # undo_ready <dir> [state dir]: fail when unuse cannot read a fil
 			{ say "~/.codex/config.toml is not valid TOML, so whystack cannot undo the mode. Fix the file, then run again"; return 1; }
 		[ ! -e "$HOME/.codex/config.toml.new" ] || [ -f "$HOME/.codex/config.toml.new" ] ||
 			{ say "~/.codex/config.toml.new is in the way, so whystack cannot undo the mode. Remove it, then run again"; return 1; }
+		[ -w "$HOME/.codex" ] || { say "~/.codex is read-only, so whystack cannot undo the mode. Nothing changed"; return 1; }
 	fi
 	# unuse writes each file through <file>.new in the same folder, so each folder must take a new file.
 	for f in "$settings" "$codex"; do
@@ -1584,10 +1588,22 @@ unuse() { # unuse <dir> <state dir>: undo what the last whystack mode wrote
 		jq --argjson k "$(cat "$state/claude-keys")" --slurpfile old <(cat "$state/claude-before" 2>/dev/null || echo '{}') \
 			'delpaths([$k[] | [.]]) + $old[0]' "$settings" >"$settings.new" && mv "$settings.new" "$settings" || return 1
 	fi
+	# A server that Claude does not take out stays in the list, and the state stays, so a later run can try again.
 	if [ -f "$state/claude-mcp" ]; then
+		local mcp_left=""
 		while read -r server; do
-			[ -n "$server" ] && (cd "$dir" && claude mcp remove --scope local "$server" >/dev/null 2>&1 || true)
+			[ -n "$server" ] || continue
+			(cd "$dir" && claude mcp remove --scope local "$server" >/dev/null 2>&1) && continue
+			if [ -f "$HOME/.claude.json" ] && jq -e --arg d "$dir" --arg s "$server" '.projects[$d].mcpServers[$s] != null' "$HOME/.claude.json" >/dev/null 2>&1; then
+				mcp_left="$mcp_left$server
+"
+			fi
 		done <"$state/claude-mcp"
+		if [ -n "$mcp_left" ]; then
+			printf '%s' "$mcp_left" >"$state/claude-mcp"
+			say "Claude did not take out these MCP servers of $(short "$dir"): $(printf '%s' "$mcp_left" | paste -sd ' ' -). Fix it, then run again"
+			return 1
+		fi
 	fi
 	if [ -f "$state/codex-old" ] && [ -f "$codex" ]; then
 		left="$(put_back "$(as_json "$codex")" "$(cat "$state/codex-old")")" || return 1

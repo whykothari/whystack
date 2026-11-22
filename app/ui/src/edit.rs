@@ -129,6 +129,7 @@ fn save(full: &Path, path: &str, text: &str) -> Result<(), String> {
 /// Saves the text of one stack file. A new file goes only into a folder that exists.
 pub fn write_json(body: &str) -> Result<String, String> {
     let value = parse(body)?;
+    let _lock = stack_lock();
     let path = text_of(&value, "path")?;
     let text = text_of(&value, "text")?;
     let full = stack_path(path)?;
@@ -170,6 +171,7 @@ fn yaml_quote(text: &str) -> String {
 /// Makes a skill folder with a SKILL.md. A call-only skill also gets the Codex file that says so.
 pub fn new_skill_json(body: &str) -> Result<String, String> {
     let value = parse(body)?;
+    let _lock = stack_lock();
     let owner = text_of(&value, "owner")?;
     let name = text_of(&value, "name")?;
     let description = text_of(&value, "description")?.trim();
@@ -223,6 +225,7 @@ pub fn skill_copy_json(owner: &str, name: &str) -> Result<String, String> {
 /// Deletes one skill folder, with all its files. git keeps the last committed copy, if there is one.
 pub fn delete_skill_json(body: &str) -> Result<String, String> {
     let value = parse(body)?;
+    let _lock = stack_lock();
     let owner = text_of(&value, "owner")?;
     let name = text_of(&value, "name")?;
     check_name(name)?;
@@ -355,6 +358,13 @@ fn matching(text: &str, open: usize) -> Option<usize> {
 
 fn stack_file() -> Result<(PathBuf, String), String> {
     let full = stack()?.join(STACK_FILE);
+    // A linked folder on the way, such as agents -> elsewhere, can lead out of the stack, so the page reads and
+    // writes the file only as a plain file in the stack.
+    if !crate::repo::is_plain_file(&stack()?, &full) {
+        return Err(format!(
+            "{STACK_FILE} is not a plain file in the stack, so the page does not read it"
+        ));
+    }
     let text = fs::read_to_string(&full).map_err(|e| format!("cannot read {STACK_FILE}: {e}"))?;
     Ok((full, text))
 }
@@ -362,6 +372,7 @@ fn stack_file() -> Result<(PathBuf, String), String> {
 /// Turns one skill off or on in [skills], [claude.skills], or [codex.skills].
 pub fn skill_off_json(body: &str) -> Result<String, String> {
     let value = parse(body)?;
+    let _lock = stack_lock();
     let name = text_of(&value, "name")?;
     let table = text_of(&value, "table")?;
     let off = value["off"].as_bool().ok_or("off is missing")?;
@@ -435,6 +446,7 @@ pub fn hooks_json() -> Result<String, String> {
 /// Replaces the hook tables of one harness. Each table in the new text must belong to that harness.
 pub fn set_hooks_json(body: &str) -> Result<String, String> {
     let value = parse(body)?;
+    let _lock = stack_lock();
     let prefix = text_of(&value, "block")?;
     let new_part = text_of(&value, "text")?.trim_end();
     if !BLOCKS.contains(&prefix) {
@@ -621,6 +633,7 @@ fn source_of(kind: &str, name: &str) -> Result<String, String> {
 /// whystack deps then writes the marketplace dependencies from it, so the page and the command agree.
 pub fn role_tools_json(body: &str) -> Result<String, String> {
     let value = parse(body)?;
+    let lock = stack_lock();
     let role = text_of(&value, "role")?;
     check_name(role)?;
     let wanted: Vec<String> = value["tools"]
@@ -678,6 +691,8 @@ pub fn role_tools_json(body: &str) -> Result<String, String> {
         }
     };
     save(&full, &path, &new_text)?;
+    // whystack deps takes the same lock, so this request lets it go first.
+    drop(lock);
     let out: Value =
         serde_json::from_str(&crate::repo::whystack(&["deps"])?).map_err(|e| e.to_string())?;
     if out["ok"] != true {
@@ -751,7 +766,7 @@ fn append_plugin(path: &str, entry: &str) -> Result<(), String> {
 /// Makes a tool folder with a plugin manifest, an empty MCP file, and one skill, and adds it to both marketplaces.
 pub fn new_tool_json(body: &str) -> Result<String, String> {
     let value = parse(body)?;
-    let _lock = create_lock();
+    let _lock = stack_lock();
     let name = text_of(&value, "name")?;
     let description = text_of(&value, "description")?.trim();
     check_name(name)?;
@@ -762,6 +777,8 @@ pub fn new_tool_json(body: &str) -> Result<String, String> {
     if dir.exists() {
         return Err(format!("a tool named {name} already exists"));
     }
+    // whystack mode reads a tool name as a mode too, so it must not be a role or a profile.
+    mode_name_free(name)?;
     plugin_name_free(name)?;
     let source = source_of("tools", name)?;
     let desc = Value::String(description.to_string());
@@ -799,11 +816,11 @@ pub fn new_tool_json(body: &str) -> Result<String, String> {
     Ok(json!({ "ok": true, "path": format!("tools/{name}") }).to_string())
 }
 
-/// Held for the whole of each new role, tool, or profile: the name checks, the folder, and both marketplaces.
-static CREATE: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
-fn create_lock() -> std::sync::MutexGuard<'static, ()> {
-    CREATE.lock().unwrap_or_else(|p| p.into_inner())
+/// The one lock of every writer of the stack: each edit here, and each whystack command, such as whystack deps,
+/// which writes the marketplaces. A new role, tool, or profile holds it for the whole request: the name checks,
+/// the folder, and both marketplaces.
+fn stack_lock() -> std::sync::MutexGuard<'static, ()> {
+    crate::repo::one_at_a_time()
 }
 
 /// Makes a new folder and adds the plugin `name` to both marketplaces, all or nothing. On any error the folder
@@ -898,7 +915,7 @@ fn profile_config(role: &str, name: &str) -> String {
 /// Makes a role: a mode with its own skill, config, plugin manifest, and MCP file, in both marketplaces.
 pub fn new_role_json(body: &str) -> Result<String, String> {
     let value = parse(body)?;
-    let _lock = create_lock();
+    let _lock = stack_lock();
     let name = text_of(&value, "name")?;
     let description = text_of(&value, "description")?.trim();
     check_name(name)?;
@@ -953,7 +970,7 @@ pub fn new_role_json(body: &str) -> Result<String, String> {
 /// Makes a profile in a role: config/<name>.toml and a skill of the same name that loads only when called.
 pub fn new_profile_json(body: &str) -> Result<String, String> {
     let value = parse(body)?;
-    let _lock = create_lock();
+    let _lock = stack_lock();
     let role = text_of(&value, "role")?;
     let name = text_of(&value, "name")?;
     let description = text_of(&value, "description")?.trim();

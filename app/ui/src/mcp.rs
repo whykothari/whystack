@@ -653,7 +653,12 @@ pub fn status_json(dir: &str) -> Result<String, String> {
     }
     // On the page of your user, Claude and Codex get a switch per server, with the servers that they lack.
     if user {
-        crate::mcpsync::add_switches(&mut servers, &agents);
+        // Saved copies that cannot be read stop the switches, and the page says why under each agent.
+        if let Err(e) = crate::mcpsync::add_switches(&mut servers, &agents) {
+            for agent in crate::mcpsync::AGENTS.iter().filter(|a| agents.contains(a)) {
+                errors.entry(agent.to_string()).or_insert_with(|| json!(e));
+            }
+        }
     }
     servers.sort_by(|a, b| a.0.cmp(&b.0));
     let servers: Vec<Value> = servers

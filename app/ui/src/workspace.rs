@@ -186,9 +186,16 @@ pub fn add_json(body: &str) -> Result<String, String> {
 pub fn remove_json(body: &str) -> Result<String, String> {
     let path = path_of(body)?;
     let mut list = saved()?;
-    list.retain(|p| p != &path && fs::canonicalize(p).ok() != fs::canonicalize(&path).ok());
+    drop_folder(&mut list, &path);
     store(&list)?;
     workspaces_json()
+}
+
+/// Takes one folder out of the list. Two folders are the same when their saved paths are, or when both are on
+/// this computer at one place. A folder that is gone has no real path, and two such folders are not the same.
+fn drop_folder(list: &mut Vec<PathBuf>, path: &Path) {
+    let real = fs::canonicalize(path).ok();
+    list.retain(|p| p != path && (real.is_none() || fs::canonicalize(p).ok() != real));
 }
 
 /// A project folder that the page may read: a folder in a workspace, or a project of `whystack mode`.
@@ -580,6 +587,16 @@ pub fn file_json(dir: &str, path: &str) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn removes_only_the_one_missing_folder() {
+        let gone = |n: &str| {
+            std::env::temp_dir().join(format!("whystack-gone-{}-{n}", std::process::id()))
+        };
+        let mut list = vec![gone("a"), gone("b")];
+        drop_folder(&mut list, &gone("a"));
+        assert_eq!(list, vec![gone("b")]);
+    }
 
     #[test]
     fn does_not_read_through_a_link_out_of_the_project() {

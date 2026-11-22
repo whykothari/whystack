@@ -363,13 +363,19 @@ fn catalog_file() -> Result<PathBuf, String> {
 }
 
 /// The saved copy of each server per agent: {"claude": {name: server}, "codex": {...}}.
-fn catalog() -> Map<String, Value> {
-    catalog_file()
-        .ok()
-        .and_then(|f| fs::read_to_string(f).ok())
-        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
-        .and_then(|v| v.as_object().cloned())
-        .unwrap_or_default()
+/// The saved copies. Only a missing file starts empty. A file that cannot be read or parsed stops the caller, so
+/// a refresh never saves an empty list over copies that it could not read.
+fn catalog() -> Result<Map<String, Value>, String> {
+    let file = catalog_file()?;
+    let text = match fs::read_to_string(&file) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Map::new()),
+        Err(e) => return Err(format!("cannot read the saved copies of MCP servers: {e}")),
+    };
+    match serde_json::from_str::<Value>(&text) {
+        Ok(Value::Object(all)) => Ok(all),
+        _ => Err("the saved copies of MCP servers are not valid JSON, so the page changes nothing; fix or remove the file mcp-servers.json in the whystack state folder".into()),
+    }
 }
 
 /// The secret values of a server: each header and env value that is text and not a ${VAR}, by field, and the
@@ -475,8 +481,10 @@ fn redact(agent: &str, name: &str, mut server: Server, before: Option<&Value>) -
         let new_marks = marks_of(&found);
         let merged = join_secrets(old, std::mem::take(&mut found));
         let text = Value::Object(merged).to_string();
-        if !crate::keychain::set(SECRETS, &account, &text) {
-            set_keychain_off(true);
+        if let Err(e) = crate::keychain::set(SECRETS, &account, &text) {
+            if e == crate::keychain::SetError::Failed {
+                set_keychain_off(true);
+            }
             return original;
         }
         let mut all = marks.as_object().cloned().unwrap_or_default();
@@ -512,18 +520,32 @@ fn redact(agent: &str, name: &str, mut server: Server, before: Option<&Value>) -
     let mut stored = STORED.lock().unwrap_or_else(|p| p.into_inner());
     let stored = stored.get_or_insert_with(HashMap::new);
     // After one failed save, this read tries no more, so a locked Keychain does not hold up each server.
+    let mut too_long = false;
     let kept = stored.get(&account) == Some(&secret)
-        || (!keychain_off() && {
-            let ok = crate::keychain::set(SECRETS, &account, &secret);
-            if ok {
-                stored.insert(account, secret);
-            } else {
-                set_keychain_off(true);
-            }
-            ok
-        });
+        || (!keychain_off()
+            && match crate::keychain::set(SECRETS, &account, &secret) {
+                Ok(()) => {
+                    stored.insert(account, secret);
+                    true
+                }
+                Err(crate::keychain::SetError::TooLong) => {
+                    too_long = true;
+                    false
+                }
+                Err(crate::keychain::SetError::Failed) => {
+                    set_keychain_off(true);
+                    false
+                }
+            });
     server.insert("secrets".into(), Value::Object(names));
     server.insert("kept".into(), json!(kept));
+    if too_long {
+        // The page says why it kept no copy: the Keychain works, but these secrets are too long for it.
+        server.insert(
+            "keptWhy".into(),
+            json!("its secrets are too long for one Keychain item"),
+        );
+    }
     server
 }
 
@@ -585,6 +607,7 @@ fn restore(from: &str, name: &str, mut server: Server) -> Result<Server, String>
         return Ok(server);
     };
     let kept = server.remove("kept") == Some(json!(true));
+    server.remove("keptWhy");
     let lost = || {
         format!(
             "the page kept no copy of the secrets of {name}, such as its headers, env values, or arguments; add it again in {from}"
@@ -625,6 +648,26 @@ fn restore(from: &str, name: &str, mut server: Server) -> Result<Server, String>
         fill(definition);
     }
     Ok(server)
+}
+
+/// Whether the Keychain holds now every secret that a copy marks, read from the Keychain itself and not the
+/// cache. A copy with no marks needs nothing.
+fn keychain_holds(agent: &str, name: &str, copy: &Value) -> bool {
+    let Some(marks) = copy.get("secrets").and_then(Value::as_object) else {
+        return true;
+    };
+    let Some(item) = crate::keychain::get(SECRETS, &format!("{agent}/{name}"))
+        .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+    else {
+        return false;
+    };
+    marks.iter().all(|(field, mark)| match mark {
+        Value::Array(keys) => keys
+            .iter()
+            .filter_map(Value::as_str)
+            .all(|k| item[field.as_str()].get(k).is_some()),
+        _ => item.get(field).is_some(),
+    })
 }
 
 /// A saved copy whose secrets no Keychain took.
@@ -728,6 +771,19 @@ fn off_blocker(agent: &str, name: &str, live: &Server, copy: Option<&Value>) -> 
     None
 }
 
+/// The header names, in lowercase, that sign a server in by themselves. Only these exact names count: a header
+/// such as X-Trace-Token is not a sign-in, and counting it would let off delete an OAuth sign-in.
+const AUTH_HEADERS: [&str; 8] = [
+    "authorization",
+    "x-api-key",
+    "api-key",
+    "apikey",
+    "x-auth-token",
+    "x-access-token",
+    "private-token",
+    "x-goog-api-key",
+];
+
 /// Whether Claude may keep a sign-in for a server: a remote server that does not sign in with a header of its
 /// own, such as Authorization or an API key. claude mcp remove deletes that sign-in, also one with a client that
 /// registered itself, and the page cannot read it or give it back. Its status says nothing about it.
@@ -740,16 +796,7 @@ fn may_be_signed_in(live: &Server) -> bool {
         v.and_then(Value::as_object).is_some_and(|h| {
             h.keys().any(|k| {
                 let k = k.to_ascii_lowercase();
-                [
-                    "authorization",
-                    "x-api-key",
-                    "api-key",
-                    "apikey",
-                    "x-auth-token",
-                ]
-                .contains(&k.as_str())
-                    || k.ends_with("-api-key")
-                    || k.ends_with("-token")
+                AUTH_HEADERS.contains(&k.as_str())
             })
         })
     };
@@ -840,7 +887,10 @@ fn can_add(agent: &str, name: &str, server: &Server) -> Result<(), String> {
         _ => to_codex(name, server).map(|_| ()),
     }?;
     if lost_secrets(server) {
-        return Err("the page kept no copy of its secrets".into());
+        return Err(match server.get("keptWhy").and_then(Value::as_str) {
+            Some(why) => format!("the page kept no copy of its secrets: {why}"),
+            None => "the page kept no copy of its secrets".into(),
+        });
     }
     Ok(())
 }
@@ -848,12 +898,15 @@ fn can_add(agent: &str, name: &str, server: &Server) -> Result<(), String> {
 /// Adds the switches to the rows of the user page. Each agent in `present` gets a switch on each server that
 /// it keeps in its own settings, and an off switch on each server that it lacks but can get.
 /// `servers` holds one row per server name, with one entry per agent.
-pub fn add_switches(servers: &mut Vec<(String, Map<String, Value>)>, present: &[&str]) {
-    let Some(home) = home() else { return };
+pub fn add_switches(
+    servers: &mut Vec<(String, Map<String, Value>)>,
+    present: &[&str],
+) -> Result<(), String> {
+    let Some(home) = home() else { return Ok(()) };
     let lock = TOGGLE.lock().unwrap_or_else(|p| p.into_inner());
     // Each read tries the Keychain again, so a Keychain that you unlocked since takes the secrets now.
     set_keychain_off(false);
-    let mut all = catalog();
+    let mut all = catalog()?;
     let stacked = stack_servers();
     // The servers of the tool plugins that each agent has added. The plugin switches on the Tools page turn
     // them on and off, so they get no switch here. Codex lists them with its own servers, by server name.
@@ -1033,6 +1086,7 @@ pub fn add_switches(servers: &mut Vec<(String, Map<String, Value>)>, present: &[
     match_connectors(servers, &stacked, &owned, &mut switches);
     servers.sort_by(|a, b| a.0.cmp(&b.0));
     *SWITCHES.lock().unwrap_or_else(|p| p.into_inner()) = Some(switches);
+    Ok(())
 }
 
 /// A claude.ai connector has a name of its own, such as "claude.ai Figma", so the page matches it to a stack
@@ -1125,7 +1179,7 @@ pub fn toggle_json(body: &str) -> Result<String, String> {
     let home = home().ok_or("cannot find your home folder")?;
     let _lock = TOGGLE.lock().unwrap_or_else(|p| p.into_inner());
     set_keychain_off(false);
-    let all = catalog();
+    let all = catalog()?;
     let live = own(&agent, &home);
     let mine = live.get(&name).and_then(Value::as_object);
     if agent == "codex" {
@@ -1163,8 +1217,13 @@ pub fn toggle_json(body: &str) -> Result<String, String> {
                 "claude mcp add-json did not take the definition of {name} on stdin. Claude refuses that when whystack ui runs inside a Claude Code session, \
                  and the page never puts its secrets in arguments. Start whystack ui from a terminal, then turn it on again."
             ));
+        } else if let Some(why) = argv_risk(&to_claude(&server)?) {
+            return Err(format!(
+                "claude mcp add-json did not take the definition of {name} on stdin, and the page does not put it in arguments, \
+                 which other accounts can see, because {why}. Start whystack ui from a terminal, then turn it on again."
+            ));
         } else {
-            // A definition with no secret can go in the arguments.
+            // A definition with no env, no headers, no arguments, and a plain URL can go in the arguments.
             let mut command = Command::new(find_bin(&agent).ok_or("cannot find the claude CLI")?);
             command
                 .current_dir(&home)
@@ -1191,6 +1250,12 @@ pub fn toggle_json(body: &str) -> Result<String, String> {
         if let Some(why) = blocked {
             return Err(format!("The page does not turn {name} off: {why}."));
         }
+        // The Keychain item can be gone since the page saved it, so it is read back now, past the cache.
+        if !keychain_holds(&agent, &name, &copy) {
+            return Err(format!(
+                "The page does not turn {name} off: the Keychain does not hold its secrets now, so the page could not turn it on again."
+            ));
+        }
         command.args(["mcp", "remove", "--scope", "user", &name]);
         run_capped_all(&mut command, TOGGLE_LIMIT)?.0
     };
@@ -1201,6 +1266,29 @@ pub fn toggle_json(body: &str) -> Result<String, String> {
         ));
     }
     Ok(json!({ "ok": true }).to_string())
+}
+
+/// Why a Claude definition cannot go in the arguments of a process. A copy saved before the page kept secrets
+/// apart has no marks, so any env, header, or argument, or a URL with more than a plain path, can be a secret.
+fn argv_risk(definition: &Value) -> Option<&'static str> {
+    let has = |key: &str| match &definition[key] {
+        Value::Object(m) => !m.is_empty(),
+        Value::Array(a) => !a.is_empty(),
+        Value::Null => false,
+        _ => true,
+    };
+    if has("env") || has("headers") {
+        return Some("it has env values or headers");
+    }
+    if has("args") {
+        return Some("it has arguments");
+    }
+    if let Some(url) = definition["url"].as_str()
+        && crate::mcp::disk_url(url) != url
+    {
+        return Some("its URL can hold a key");
+    }
+    None
 }
 
 /// The server to turn on in `agent`, with its secrets back from the Keychain, and whether it has any.
@@ -1240,7 +1328,12 @@ fn run_with_input(command: &mut Command, input: &str) -> Result<bool, String> {
     loop {
         match child.try_wait() {
             Ok(Some(status)) => {
-                let wrote = writer.map_or(Ok(()), |w| w.join().unwrap_or(Ok(())));
+                // A process that the command started can keep the pipe open, so the writer is joined only
+                // when it is done. Otherwise it is left to end on its own.
+                let wrote = match writer {
+                    Some(w) if w.is_finished() => w.join().unwrap_or(Ok(())),
+                    _ => Ok(()),
+                };
                 if let Err(e) = wrote
                     && !status.success()
                 {
@@ -1586,18 +1679,75 @@ mod tests {
             json!({ "type": "sse", "url": "https://a.example/sse", "headers": { "X-API-Key": "" } }),
         );
         assert!(!may_be_signed_in(&key));
-        for name in ["X-Auth-Region", "X-Author", "X-Tokenizer"] {
+        for name in [
+            "X-Auth-Region",
+            "X-Author",
+            "X-Tokenizer",
+            "X-Trace-Token",
+            "X-Correlation-Token",
+            "Proxy-Authorization",
+        ] {
             let other = server(
                 json!({ "type": "http", "url": "https://a.example/mcp", "headers": { name: "x" } }),
             );
             assert!(may_be_signed_in(&other), "{name}");
         }
-        let github = server(
-            json!({ "type": "http", "url": "https://a.example/mcp", "headers": { "X-GitHub-Token": "" } }),
+        let gitlab = server(
+            json!({ "type": "http", "url": "https://a.example/mcp", "headers": { "PRIVATE-TOKEN": "" } }),
         );
-        assert!(!may_be_signed_in(&github));
+        assert!(!may_be_signed_in(&gitlab));
         let stdio = server(json!({ "type": "stdio", "command": "x" }));
         assert!(!may_be_signed_in(&stdio));
+    }
+
+    #[test]
+    fn keeps_secrets_out_of_arguments() {
+        assert_eq!(
+            argv_risk(&json!({ "type": "http", "url": "https://a.example/mcp" })),
+            None
+        );
+        assert!(
+            argv_risk(&json!({ "type": "stdio", "command": "x", "env": { "K": "sk-1" } }))
+                .is_some()
+        );
+        assert!(
+            argv_risk(
+                &json!({ "type": "http", "url": "https://a.example/mcp", "headers": { "X": "1" } })
+            )
+            .is_some()
+        );
+        assert!(
+            argv_risk(&json!({ "type": "stdio", "command": "x", "args": ["--key", "k"] }))
+                .is_some()
+        );
+        assert!(
+            argv_risk(&json!({ "type": "http", "url": "https://a.example/mcp?key=1" })).is_some()
+        );
+        assert_eq!(
+            argv_risk(&json!({ "type": "stdio", "command": "x", "args": [], "env": {} })),
+            None
+        );
+    }
+
+    #[test]
+    fn checks_the_keychain_item_before_off() {
+        let copy = json!({ "secrets": { "env": ["K"], "args": true }, "kept": true });
+        assert!(!keychain_holds("test-agent", "held", &copy));
+        crate::keychain::set(
+            SECRETS,
+            "test-agent/held",
+            &json!({ "env": { "K": "1" } }).to_string(),
+        )
+        .unwrap();
+        assert!(!keychain_holds("test-agent", "held", &copy));
+        crate::keychain::set(
+            SECRETS,
+            "test-agent/held",
+            &json!({ "env": { "K": "1" }, "args": ["a"] }).to_string(),
+        )
+        .unwrap();
+        assert!(keychain_holds("test-agent", "held", &copy));
+        assert!(keychain_holds("test-agent", "none", &json!({})));
     }
 
     #[test]
@@ -1627,7 +1777,7 @@ mod tests {
         assert_eq!(joined["env"], json!({ "A": "a1", "K": "${A:-fallback}" }));
 
         let old = json!({ "args": ["--key", "k1"] }).to_string();
-        assert!(crate::keychain::set(SECRETS, "test-agent/joined", &old));
+        assert!(crate::keychain::set(SECRETS, "test-agent/joined", &old).is_ok());
         let copy = server(json!({
             "type": "stdio", "command": "x", "args": [], "env": { "K": "${A:-fallback}" },
             "secrets": { "args": true }, "kept": true

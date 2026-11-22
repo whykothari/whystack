@@ -90,23 +90,51 @@ fn test_store<T>(
     f(store.get_or_insert_with(Default::default))
 }
 
-/// Saves a secret, or replaces the one there. False when no Keychain took it.
-/// The item holds the secret as hex text, so `find-generic-password -w` gives it back as it was.
-pub fn set(service: &str, account: &str, secret: &str) -> bool {
-    #[cfg(test)]
-    return test_store(|s| {
-        s.insert((service.into(), account.into()), secret.into());
-        true
-    });
-    #[cfg(not(test))]
+/// Why a secret did not go in the Keychain.
+#[derive(Debug, PartialEq)]
+pub enum SetError {
+    /// The secret is too long for one line of `security -i`. The Keychain itself works.
+    TooLong,
+    /// No Keychain took it: there is none, it is locked, or security failed.
+    Failed,
+}
+
+/// The longest line that `security -i` reads, with its newline.
+const MAX_LINE: usize = 4096;
+
+/// The `security -i` line that saves a secret. The item holds the secret as hex text, given with -w as one word
+/// of hex digits, so each byte of the secret takes two bytes of the line, and `find-generic-password -w` gives
+/// the hex text back as it was.
+fn set_line(service: &str, account: &str, secret: &str) -> Result<String, SetError> {
     let line = format!(
-        "add-generic-password -U -s {} -a {} -X {}\n",
+        "add-generic-password -U -s {} -a {} -w {}\n",
         word(service),
         word(account),
-        hex(hex(secret.as_bytes()).as_bytes())
+        hex(secret.as_bytes())
     );
+    if line.len() > MAX_LINE {
+        return Err(SetError::TooLong);
+    }
+    Ok(line)
+}
+
+/// Saves a secret, or replaces the one there.
+pub fn set(service: &str, account: &str, secret: &str) -> Result<(), SetError> {
+    let line = set_line(service, account, secret)?;
+    #[cfg(test)]
+    {
+        let _ = line;
+        test_store(|s| {
+            s.insert((service.into(), account.into()), secret.into());
+        });
+        Ok(())
+    }
     #[cfg(not(test))]
-    run(&["-i"], &line).is_some_and(|(ok, _)| ok)
+    if run(&["-i"], &line).is_some_and(|(ok, _)| ok) {
+        Ok(())
+    } else {
+        Err(SetError::Failed)
+    }
 }
 
 /// The secret, if the Keychain has it.
@@ -169,5 +197,12 @@ mod tests {
         assert_eq!(word("cursor/a b"), "x-637572736f722f612062");
         assert_eq!(word("a\"b"), "x-612262");
         assert_eq!(unhex(&hex("é {}".as_bytes())).as_deref(), Some("é {}"));
+        // A secret of 1,100 bytes fits on one line, and one that does not gets a clear error.
+        let line = set_line("whystack-ui-mcp-secrets", "claude/a", &"k".repeat(1100)).unwrap();
+        assert!(line.len() <= MAX_LINE && line.contains(&"6b".repeat(1100)));
+        assert_eq!(
+            set_line("s", "a", &"k".repeat(2100)),
+            Err(SetError::TooLong)
+        );
     }
 }

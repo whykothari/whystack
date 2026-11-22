@@ -109,7 +109,7 @@ fn to_page(path: &str) -> Option<String> {
 
 /// A symlink in the repo can point out of it, so the page reads plain files only, and only in a folder that is
 /// in the repo with each link on the way followed: a linked parent such as agents -> elsewhere leaves it out.
-fn is_plain_file(root: &Path, path: &Path) -> bool {
+pub(crate) fn is_plain_file(root: &Path, path: &Path) -> bool {
     fs::symlink_metadata(path).is_ok_and(|m| m.is_file()) && inside(root, path)
 }
 

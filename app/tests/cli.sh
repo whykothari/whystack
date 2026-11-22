@@ -293,6 +293,37 @@ has "$HOME/.codex/config.toml" "$z" && pass "Codex trusts the repo after mode" |
 expect "mode none" "$whystack" mode none "$z"
 ! has "$HOME/.codex/config.toml" "\"$z\"" && pass "mode none takes out the trust" || fail "mode none takes out the trust"
 
+# A read-only ~/.codex stops mode none and a switch before any change, so the trust can still come out later.
+q="$work/codex-ro"
+new_repo "$q"
+expect "mode for the read-only test" "$whystack" mode engineering "$q"
+chmod 555 "$HOME/.codex"
+refuse "mode none with a read-only ~/.codex stops" "$whystack" mode none "$q"
+refuse "a switch with a read-only ~/.codex stops" "$whystack" mode design "$q"
+chmod 755 "$HOME/.codex"
+has "$q/.whystack/config.toml" 'mode = "engineering"' && pass "a stopped undo keeps the pick" || fail "a stopped undo keeps the pick"
+expect "mode none after the fix" "$whystack" mode none "$q"
+
+# A server that Claude does not take out keeps the state, so mode none can try again.
+m="$work/mcp-fail"
+new_repo "$m"
+expect "mode for the MCP test" "$whystack" mode engineering "$m"
+mst="$HOME/.whystack/projects/$(printf '%s' "$m" | tr '/' '-')-$(printf '%s' "$m" | cksum | cut -d ' ' -f 1)"
+echo stuck >"$mst/claude-mcp"
+jq -n --arg d "$m" '{projects: {($d): {mcpServers: {stuck: {command: "x"}}}}}' >"$HOME/.claude.json"
+cp "$work/bin/claude" "$work/claude.ok"
+printf '#!/bin/bash\ncase "$*" in *"mcp remove"*) exit 1 ;; *"list --json"*) echo "[]" ;; esac\nexit 0\n' >"$work/bin/claude"
+refuse "mode none stops when Claude keeps a server" "$whystack" mode none "$m"
+has "$mst/claude-mcp" stuck && pass "the state keeps the server to take out" || fail "the state keeps the server to take out"
+cp "$work/claude.ok" "$work/bin/claude"
+rm -f "$HOME/.claude.json"
+expect "mode none after Claude takes it out" "$whystack" mode none "$m"
+
+# deps stops when it cannot write the marketplace.
+mkdir "$HOME/.whystack/.claude-plugin/marketplace.json.new"
+refuse "deps stops on a failed write" "$whystack" deps
+rmdir "$HOME/.whystack/.claude-plugin/marketplace.json.new"
+
 # A new settings file is private.
 v="$work/new-private"
 new_repo "$v"
@@ -323,7 +354,7 @@ refuse "migrate with no terminal needs --yes" "$whystack" migrate </dev/null
 [ -d "$old/use" ] && pass "a refused migrate changes nothing" || fail "a refused migrate changes nothing"
 # The old .codex file needs approval, so migrate moves the rest, then stops and changes no trust choice.
 refuse "migrate --yes reports the mode that needs approval" "$whystack" migrate --yes </dev/null
-"$whystack" mode engineering "$o" >"$work/out" 2>&1 || true
+refuse "the mode after migrate needs approval" "$whystack" mode engineering "$o" </dev/null
 h="$HOME/.whystack"
 [ -d "$h/roles" ] && pass "migrate makes the home" || fail "migrate makes the home"
 [ -f "$h/projects/$(printf '%s' "$o" | tr '/' '-')-$(printf '%s' "$o" | cksum | cut -d ' ' -f 1)/name" ] && pass "migrate moves the project state" || fail "migrate moves the project state"
