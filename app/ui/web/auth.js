@@ -1,4 +1,4 @@
-// The local app needs the secret of its start on each API request. The sign-in link that whystack ui opens
+// The local app needs the page secret on each API request. The sign-in link that whystack ui opens
 // gives it in the fragment, #token=<secret>, which the browser never sends to a server. This script runs
 // before the page: it keeps the secret in localStorage, which belongs to this origin alone, port included,
 // takes it off the URL, and adds it to each fetch of api/ on this origin as the X-Whystack-Token header.
@@ -21,18 +21,120 @@
     return url.origin === location.origin && url.pathname.startsWith("/api/");
   };
 
-  // A request with no valid secret gets 401. The page then says how to sign in, once.
+  // A request with no valid secret gets 401. The page then shows, once, a banner with a sign-in button. The button
+  // asks the server for a code, and the Mac shows a dialog with the same code. Allow there gives this browser
+  // the secret. See pair.rs. Codex wrote the copy.
+  const ICONS = {
+    lock: "M5.5 9h9v8h-9zM7.5 9V6.5a2.5 2.5 0 0 1 5 0V9",
+    signin: "M3 10h9M9 7l3 3-3 3M13 4h4v12h-4",
+    again: "M16 7a6.5 6.5 0 0 0-11.5-1.5M4 13a6.5 6.5 0 0 0 11.5 1.5M4.5 2.5v3h3M15.5 17.5v-3h-3",
+    spinner: "M10 3a7 7 0 1 1-7 7",
+    check: "M4 10.5 8 14.5 16 6",
+  };
+  const icon = (name, spin) => {
+    const ns = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(ns, "svg");
+    svg.setAttribute("viewBox", "0 0 20 20");
+    svg.setAttribute("class", spin ? "icon spin" : "icon");
+    svg.setAttribute("aria-hidden", "true");
+    const path = document.createElementNS(ns, "path");
+    path.setAttribute("d", ICONS[name]);
+    svg.append(path);
+    return svg;
+  };
+  const make = (tag, className, ...children) => {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    node.append(...children);
+    return node;
+  };
+
   let said = false;
   const locked = () => {
     if (said) return;
     said = true;
-    const note = document.createElement("p");
-    note.className = "warn";
+    // role="alert" reads the banner when it shows and reads each new state.
+    const note = make("div", "warn signin");
     note.setAttribute("role", "alert");
-    note.textContent = "This browser is not signed in to whystack-ui. Run whystack ui, or /whystack in Claude Code, to open it signed in.";
-    const show = () => document.body.prepend(note);
-    if (document.body) show();
-    else addEventListener("DOMContentLoaded", show, { once: true });
+
+    // state: { icon, spin, title, body, code, button: "signin" | "again", busy }
+    const show = (state) => {
+      const text = make("div", "signin-text");
+      if (state.title) text.append(make("b", "", state.title));
+      if (state.body) text.append(state.body);
+      const parts = [icon(state.icon, state.spin), text];
+      if (state.code) parts.push(make("div", "signin-code", state.code));
+      if (state.button) {
+        const primary = state.button === "signin";
+        const button = make(
+          "button",
+          primary ? "primary" : "again",
+          icon(state.busy ? "spinner" : primary ? "signin" : "again", state.busy),
+          primary ? "Sign in" : "Try again",
+        );
+        button.type = "button";
+        if (state.busy) button.setAttribute("aria-busy", "true");
+        else button.addEventListener("click", ask);
+        parts.push(button);
+      }
+      const hadFocus = note.contains(document.activeElement);
+      note.replaceChildren(...parts);
+      if (hadFocus) note.querySelector("button")?.focus();
+    };
+    const failed = (body) => show({ icon: "lock", body, button: "again" });
+
+    const post = (path, body) => plain(path, { method: "POST", body }).then((r) => r.json());
+    const wait = (id) =>
+      post("/pair/status", id).then((answer) => {
+        if (answer.state === "allowed" && answer.token) {
+          try {
+            localStorage.setItem(KEY, answer.token);
+          } catch {
+            // With storage blocked, the secret lasts for this page only, and a reload loses it.
+          }
+          token = answer.token;
+          show({ icon: "check", body: "You’re signed in." });
+          setTimeout(() => location.reload(), 600);
+        } else if (answer.state === "waiting") {
+          setTimeout(() => wait(id), 1000);
+        } else if (answer.state === "denied") {
+          failed("The Mac denied the request or the dialog timed out.");
+        } else {
+          failed("The sign-in request ended.");
+        }
+      });
+    function ask() {
+      show({
+        icon: "lock",
+        title: "This browser isn’t signed in",
+        body: "Sending a sign-in request to your Mac",
+        button: "signin",
+        busy: true,
+      });
+      post("/pair/start", "")
+        .then((answer) => {
+          if (answer.error) return failed(answer.error);
+          show({
+            icon: "spinner",
+            spin: true,
+            title: "Confirm sign-in on your Mac",
+            body: "Click Allow on your Mac only if the dialog shows the code you see here.",
+            code: answer.code,
+          });
+          return wait(answer.id);
+        })
+        .catch(() => failed("The server isn’t responding. Run whystack ui to start it."));
+    }
+
+    show({
+      icon: "lock",
+      title: "This browser isn’t signed in",
+      body: "Open a dialog on your Mac to sign in.",
+      button: "signin",
+    });
+    const place = () => document.body.prepend(note);
+    if (document.body) place();
+    else addEventListener("DOMContentLoaded", place, { once: true });
   };
 
   const plain = window.fetch.bind(window);

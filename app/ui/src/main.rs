@@ -8,6 +8,7 @@ mod limits;
 mod mac;
 mod mcp;
 mod mcpsync;
+mod pair;
 mod prices;
 mod providers;
 mod repo;
@@ -30,15 +31,18 @@ use std::time::{Duration, UNIX_EPOCH};
 const DEFAULT_PORT: u16 = 4747;
 static PORT: OnceLock<u16> = OnceLock::new();
 static WATCH: OnceLock<bool> = OnceLock::new();
-/// The secret of this start. Every /api request must carry it in the X-Whystack-Token header, so another account on
+/// The page secret. Every /api request must carry it in the X-Whystack-Token header, so another account on
 /// this computer cannot call the API: it cannot read the 0600 file that holds the secret. The page keeps it in
 /// localStorage, which belongs to its own origin, port included, so no other service on localhost gets it.
+/// A browser gets it from the sign-in file, or from a click on Allow in the dialog of pair.rs.
 static TOKEN: OnceLock<String> = OnceLock::new();
 /// True when the server also listens on ::1. Without it, a request to [::1] is not ours.
 static IPV6: OnceLock<bool> = OnceLock::new();
 /// The sign-in link uses the address that the server surely listens on. localhost can go to ::1, where
 /// another program can listen when this one could not.
 const LOOPBACK: &str = "127.0.0.1";
+/// The name of the page. Browsers send each name that ends in .localhost to this computer, with no DNS lookup.
+const PAGE_NAME: &str = "whystack.localhost";
 
 const TEXT: &str = "text/plain; charset=utf-8";
 const JSON: &str = "application/json; charset=utf-8";
@@ -127,10 +131,9 @@ fn main() {
     }
     PORT.set(port).expect("the port is set once");
     WATCH.set(watch).expect("watch is set once");
-    // The dev server restarts on each Rust change, so with --watch it keeps the secret of the last start, and an
-    // open page stays signed in. The app that users start makes a new secret each time.
-    let kept = if watch { saved_token() } else { None };
-    let token = kept.map_or_else(new_token, Ok).unwrap_or_else(|e| {
+    // Each start makes a new secret, so a restart signs out every browser. A program that took the port while the
+    // server was down and got the secret from an open page then holds a useless one.
+    let token = new_token().unwrap_or_else(|e| {
         eprintln!("whystack-ui: {e}");
         std::process::exit(1);
     });
@@ -142,7 +145,7 @@ fn main() {
         std::process::exit(1);
     });
     // The OS can send localhost to ::1 first. A computer with IPv6 off has no ::1, and IPv4 alone still works there.
-    // With ::1 held too, the sign-in link can use localhost. See page_host.
+    // With ::1 held too, the sign-in link can use whystack.localhost. See page_host.
     let ipv6 = TcpListener::bind(("::1", port)).ok();
     IPV6.set(ipv6.is_some()).expect("ipv6 is set once");
     if let Some(ipv6) = ipv6 {
@@ -176,31 +179,31 @@ fn main() {
     serve(ipv4);
 }
 
-/// The secret: 32 random bytes as hex, new at each start of the app. A program that takes the port while the
-/// server is down can get the secret that an open page sends, and the next start makes it useless.
-/// The dev server keeps its secret across restarts instead, as saved_token says.
-/// The secret in ui-token-<port>, when it is one that new_token made: 64 hex characters.
-fn saved_token() -> Option<String> {
-    let file = mac::state_dir().ok()?.join(token_name());
-    let text = std::fs::read_to_string(file).ok()?;
-    let token = text.trim();
-    (token.len() == 64 && token.bytes().all(|b| b.is_ascii_hexdigit())).then(|| token.to_string())
+/// A new secret: 32 random bytes as hex.
+fn new_token() -> Result<String, String> {
+    random_hex(32)
 }
 
-fn new_token() -> Result<String, String> {
-    let mut bytes = [0u8; 32];
+/// n random bytes as hex.
+pub fn random_hex(n: usize) -> Result<String, String> {
+    let mut bytes = vec![0u8; n];
     std::fs::File::open("/dev/urandom")
         .and_then(|mut f| f.read_exact(&mut bytes))
-        .map_err(|e| format!("cannot read /dev/urandom for the page secret: {e}"))?;
+        .map_err(|e| format!("cannot read /dev/urandom: {e}"))?;
     Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
 }
 
-/// The host name of the page and its sign-in link. A browser keeps the secret per host name, so the link uses
-/// localhost, the name that people type. localhost can go to ::1 first, so it is safe only when this server also
-/// holds ::1. Else another program could listen there and get the secret, and the link uses 127.0.0.1.
+/// The page secret.
+pub fn token() -> &'static str {
+    TOKEN.get().map(String::as_str).unwrap_or("")
+}
+
+/// The host name of the page and its sign-in link. A browser keeps the secret per host name, so the link always
+/// uses one name: whystack.localhost. A browser can send it to ::1 first, so it is safe only when this server
+/// also holds ::1. Else another program could listen there and get the secret, and the link uses 127.0.0.1.
 fn page_host() -> &'static str {
     if IPV6.get().copied().unwrap_or(false) {
-        "localhost"
+        PAGE_NAME
     } else {
         LOOPBACK
     }
@@ -210,7 +213,7 @@ fn token_name() -> String {
     format!("ui-token-{}", port())
 }
 
-fn port() -> u16 {
+pub fn port() -> u16 {
     PORT.get().copied().unwrap_or(DEFAULT_PORT)
 }
 
@@ -240,7 +243,7 @@ pub fn save_token() -> Result<PathBuf, String> {
 }
 
 /// Compares in time that does not depend on where the texts differ.
-fn same_secret(given: &str, token: &str) -> bool {
+pub fn same_secret(given: &str, token: &str) -> bool {
     given.len() == token.len()
         && given
             .bytes()
@@ -324,7 +327,7 @@ fn handle(stream: TcpStream) -> std::io::Result<()> {
     // Another site can point its own name at 127.0.0.1. Some requests run whystack commands, so only our own host names get an answer.
     let port = port();
     let ipv6 = IPV6.get().copied().unwrap_or(false);
-    let own_host = ["localhost", LOOPBACK, "[::1]"]
+    let own_host = [PAGE_NAME, "localhost", LOOPBACK, "[::1]"]
         .iter()
         .filter(|name| ipv6 || **name != "[::1]")
         .any(|name| host == format!("{name}:{port}"));
@@ -461,6 +464,9 @@ fn route(path: &str, query: &str) -> (&'static str, &'static str, String) {
 
 fn post(path: &str, body: &str) -> (&'static str, &'static str, String) {
     json_result(match path {
+        // The sign-in of pair.rs. It needs no secret, but the POST check above keeps other sites out.
+        "/pair/start" => pair::start_json(),
+        "/pair/status" => pair::status_json(body),
         "/api/check" => repo::check_json(),
         "/api/use" => mac::use_json(body),
         "/api/run" => mac::run_json(body),
