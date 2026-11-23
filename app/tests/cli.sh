@@ -204,7 +204,7 @@ mkdir -p "$m/.claude"
 echo '{}' >"$m/.claude/settings.local.json"
 chmod 600 "$m/.claude/settings.local.json"
 (umask 022 && "$whystack" mode engineering "$m" >/dev/null 2>&1)
-[ "$(stat -f %Lp "$m/.claude/settings.local.json" 2>/dev/null || stat -c %a "$m/.claude/settings.local.json")" = 600 ] &&
+[ "$(stat -c %a "$m/.claude/settings.local.json" 2>/dev/null || stat -f %Lp "$m/.claude/settings.local.json")" = 600 ] &&
 	pass "mode keeps a 0600 file at 0600" || fail "mode keeps a 0600 file at 0600"
 
 # mode none keeps the undo state when it cannot read the settings.
