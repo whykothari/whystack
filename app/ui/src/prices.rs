@@ -2,17 +2,16 @@
 //! The page downloads the list at most once a day and keeps a slim copy. Nothing about you is sent.
 
 use crate::mac::state_dir;
-use crate::providers::{run_capped, save, seconds_now};
+use crate::providers::{save, seconds_now};
 use serde_json::{Map, Value, json};
 use std::collections::HashMap;
 use std::fs;
-use std::process::Command;
 use std::time::Duration;
 
 const PRICES_URL: &str =
     "https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json";
 const MAX_AGE: u64 = 24 * 60 * 60;
-const MAX_BYTES: &str = "20000000";
+const MAX_BYTES: u64 = 20_000_000;
 
 /// Dollars per token for each kind of token.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -304,21 +303,8 @@ fn table_of(v: &Value) -> Table {
 }
 
 fn download() -> Result<Table, String> {
-    let mut command = Command::new("curl");
-    command.args([
-        "-fsSL",
-        "--proto",
-        "=https",
-        "--max-time",
-        "30",
-        "--max-filesize",
-        MAX_BYTES,
-        PRICES_URL,
-    ]);
-    let (ok, body) = run_capped(&mut command, Duration::from_secs(35))?;
-    if !ok {
-        return Err("cannot download the LiteLLM price list".to_string());
-    }
+    let body = crate::web::get_text(PRICES_URL, MAX_BYTES, Duration::from_secs(30))
+        .map_err(|e| format!("cannot download the LiteLLM price list: {e}"))?;
     let list: Value = serde_json::from_str(&body)
         .map_err(|e| format!("cannot read the LiteLLM price list: {e}"))?;
     let table = parse(&list);

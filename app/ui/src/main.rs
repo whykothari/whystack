@@ -18,6 +18,7 @@ mod tokens;
 mod toolplugins;
 mod updates;
 mod usage;
+mod web;
 mod workspace;
 
 use std::io::{BufRead, BufReader, Read, Write};

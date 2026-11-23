@@ -241,19 +241,8 @@ fn muse_installed(path: &Path) -> Option<String> {
 }
 
 fn muse_latest() -> Option<String> {
-    let mut c = Command::new("curl");
-    c.args([
-        "-fsSL",
-        "--proto",
-        "=https",
-        "--max-time",
-        "10",
-        "--max-filesize",
-        "65536",
-        MUSE_CHANNEL,
-    ]);
-    let (ok, body) = run_capped(&mut c, QUERY_LIMIT).ok()?;
-    let manifest: Value = serde_json::from_str(&body).ok().filter(|_| ok)?;
+    let body = crate::web::get_text(MUSE_CHANNEL, 65_536, Duration::from_secs(10)).ok()?;
+    let manifest: Value = serde_json::from_str(&body).ok()?;
     muse_version(manifest["version"].as_str()?)
 }
 

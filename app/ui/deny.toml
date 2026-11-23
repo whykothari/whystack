@@ -17,7 +17,8 @@ yanked = "deny"
 
 [licenses]
 # unicode-ident, through serde_derive at build time, is "(MIT OR Apache-2.0) AND Unicode-3.0".
-allow = ["Apache-2.0", "MIT", "Unicode-3.0", "Zlib"]
+# ring, rustls-webpki, and untrusted are ISC, subtle is BSD-3-Clause, and webpki-roots is CDLA-Permissive-2.0.
+allow = ["Apache-2.0", "BSD-3-Clause", "CDLA-Permissive-2.0", "ISC", "MIT", "Unicode-3.0", "Zlib"]
 confidence-threshold = 0.9
 
 [bans]

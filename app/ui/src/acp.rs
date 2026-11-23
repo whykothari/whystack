@@ -2,17 +2,16 @@
 //! The page only reads it. It installs nothing from it.
 
 use crate::mac::state_dir;
-use crate::providers::{PROVIDERS, run_capped, save, seconds_now};
+use crate::providers::{PROVIDERS, save, seconds_now};
 use serde_json::{Value, json};
 use std::fs;
-use std::process::Command;
 use std::time::Duration;
 
 const REGISTRY_URL: &str = "https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json";
 /// The registry changes a few times a day, so a saved copy is good for this long.
 const MAX_AGE: u64 = 24 * 60 * 60;
 const MAX_AGENTS: usize = 512;
-const MAX_BYTES: &str = "2097152";
+const MAX_BYTES: u64 = 2_097_152;
 
 fn valid_id(id: &str) -> bool {
     let mut chars = id.chars();
@@ -80,21 +79,8 @@ fn slim(registry: &Value) -> Vec<Value> {
 }
 
 fn fetch() -> Result<Vec<Value>, String> {
-    let mut command = Command::new("curl");
-    command.args([
-        "-fsSL",
-        "--proto",
-        "=https",
-        "--max-time",
-        "20",
-        "--max-filesize",
-        MAX_BYTES,
-        REGISTRY_URL,
-    ]);
-    let (ok, body) = run_capped(&mut command, Duration::from_secs(25))?;
-    if !ok {
-        return Err("cannot download the ACP registry".to_string());
-    }
+    let body = crate::web::get_text(REGISTRY_URL, MAX_BYTES, Duration::from_secs(20))
+        .map_err(|e| format!("cannot download the ACP registry: {e}"))?;
     let registry: Value =
         serde_json::from_str(&body).map_err(|e| format!("cannot read the ACP registry: {e}"))?;
     let agents = slim(&registry);
