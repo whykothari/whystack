@@ -12,6 +12,7 @@ The icon and logo kit for the selected **02 Connected** design, covering desktop
 | Logo with contact shadow | `logo/whystack-mark-shadow.png` | Transparent PNG with a subtle shadow |
 | Scalable dimensional companion | `logo/whystack-mark.svg` | Editable Bézier paths with broad gradient shading |
 | Flat color logo | `logo/whystack-mark-flat.svg` | Paper-cut vector with transparent curved separations; PNG and WebP companions |
+| Flat color logo on dark surfaces | `logo/whystack-mark-flat-on-dark.svg` | Paper-cut vector with a Graphite on dark base |
 | Flat logo size exports | `icons/flat/` | 16, 24, 32, 48, 64, 128, 256 and 512 px |
 | Single-color logo | `logo/whystack-mark-mono-*.svg` | Dark, light and currentColor variants |
 | Wordmark | `wordmark/` | Inter SemiBold, outlined SVG and transparent PNG |
@@ -33,7 +34,7 @@ The icon and logo kit for the selected **02 Connected** design, covering desktop
 | Open Graph preview | `repository/open-graph-*-1200x630.png` | Light/dark share cards |
 | General square exports | `icons/png/` | Light/dark PNGs from 16 to 1024 px |
 | Visual overview | `whystack-brand-preview.png` | Primary logo, lockups, vector variants and small-size checks |
-| Flat artwork overview | `whystack-flat-preview.png` | Refined flat and monochrome marks, lockup and small-size exports |
+| Flat artwork overview | `whystack-flat-preview.png` | Flat marks on light and dark surfaces, monochrome mark, lockup and small-size exports |
 
 A `dark` logo or lockup filename identifies dark lettering for a light background. A `light` filename identifies paper lettering for a dark background. App icons and social images name their background color instead.
 
@@ -41,7 +42,7 @@ A `dark` logo or lockup filename identifies dark lettering for a light backgroun
 
 The native dimensional master is `source/whystack-connected-master.png`, at 1301 × 1190 px. It is a high-resolution recreation of the selected concept. The primary PNG exports preserve its texture and lighting.
 
-The colored and monochrome SVGs are editable vector interpretations of that master. Their Bézier geometry is in `source/mark-paths.json`. They preserve the connected form while simplifying the material into shapes and shading. The paper-cut companion follows the original silhouette with three independent, smoothly joined closed Bezier paths. Transparent curved separations are built into the contours, avoiding clipped seam intersections and chipped edges. The upper cap is Sky, the right region Mineral, and the lower-left base Graphite. Wordmark SVGs contain outlined letter paths with no font dependency. The shadow SVG embeds the dimensional PNG to preserve the same textured appearance as the primary logo.
+The colored and monochrome SVGs are editable vector interpretations of that master. Their Bézier geometry is in `source/mark-paths.json`. They preserve the connected form while simplifying the material into shapes and shading. The paper-cut companion follows the original silhouette with three independent, smoothly joined closed Bezier paths. Transparent curved separations are built into the contours, avoiding clipped seam intersections and chipped edges. Sky fills the upper cap, Mineral fills the right module, and Graphite fills the lower-left base. The dark-surface flat mark uses Graphite on dark for the base. Wordmark SVGs contain outlined letter paths with no font dependency. The shadow SVG embeds the dimensional PNG to preserve the same textured appearance as the primary logo.
 
 The `lockups/` PNGs pair the dimensional raster mark with outlined lettering. Their SVG companions pair the editable vector mark with the same lettering.
 

@@ -30,7 +30,7 @@ The PNG exports cover 16, 22, 24, 32, 48, 64, 96, 128, 256, 512 and 1024 px. The
 
 Copy `web/` contents into a public directory and add the contents of `web/head.html` to the page head. Keep the manifest beside its icon files so its relative paths resolve.
 
-`favicon.ico` contains 16, 32 and 48 px representations. `favicon.svg` uses the flat vector mark. `apple-touch-icon.png` is 180 × 180 px. PWA icons are available at 192 and 512 px, with separate maskable versions that provide additional crop-safe padding. The pinned-tab SVG contains single-color artwork.
+`favicon.ico` contains 16, 32 and 48 px representations. `favicon.svg` uses the flat mark and switches its base to Graphite on dark in dark mode. `apple-touch-icon.png` is 180 × 180 px. PWA icons are available at 192 and 512 px, with separate maskable versions that provide additional crop-safe padding. The pinned-tab SVG contains single-color artwork.
 
 For a site hosted under a subpath, adjust link prefixes and the manifest's `start_url` and `scope` to match the deployment. `web/head.html` uses relative asset paths as a starting point.
 

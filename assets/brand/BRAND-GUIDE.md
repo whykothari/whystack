@@ -13,8 +13,11 @@ Use the dimensional PNG or WebP for app icons and hero artwork. Use the paper-cu
 | Sky | `#91B4CB` | 145, 180, 203 | Upper cap |
 | Mineral | `#81AD9D` | 129, 173, 157 | Right module |
 | Graphite | `#303F4C` | 48, 63, 76 | Lower-left base and primary lettering |
+| Graphite on dark | `#5B7083` | 91, 112, 131 | Lower-left base on dark surfaces |
 | Paper | `#FAF9F6` | 250, 249, 246 | Light surfaces and inverse lettering |
 | Dark | `#19232D` | 25, 35, 45 | Dark surfaces |
+
+Use Graphite on dark only for the Graphite part of the flat mark on dark surfaces.
 
 The dimensional material uses highlights and shadows around these reference colors. Use Graphite or Paper for text; reserve Sky and Mineral for large accents and identity artwork. Do not assign small text to pastel colors without testing contrast on its actual background. CSS, JSON and GPL swatches are in `colors/`.
 

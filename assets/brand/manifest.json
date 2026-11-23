@@ -27,39 +27,40 @@
     "sky": "#91B4CB",
     "mineral": "#81AD9D",
     "graphite": "#303F4C",
+    "graphiteOnDark": "#5B7083",
     "paper": "#FAF9F6",
     "dark": "#19232D"
   },
   "files": [
     {
       "file": "BRAND-GUIDE.md",
-      "bytes": 3153,
-      "sha256": "e1e056aa403c6f25c6150af9762f136f50ae031a4fdad3e83f2c3e19939fc506"
+      "bytes": 3320,
+      "sha256": "0720f5844929f203133266d51a1e8e0927e23fbad718a21330dae4d95aa66811"
     },
     {
       "file": "colors/palette.json",
-      "bytes": 170,
-      "sha256": "f46f80961d1f92ee09d094cc83adefd0d8d99c93d35069cd2459a15712edc37f"
+      "bytes": 203,
+      "sha256": "aebde11ddf86c07378d09666f243ff8b75fa01d7f3cdb1e82c51717a67386b0e"
     },
     {
       "file": "colors/swatches.svg",
-      "bytes": 368,
-      "sha256": "161b47ebad2df123d3090f8c620b5733fc537f48a26a2349ff144768f1b13a18"
+      "bytes": 424,
+      "sha256": "695807896ad09f11291d66bd61757446c9f0410d873c9bd595e53652662f122a"
     },
     {
       "file": "colors/whystack.css",
-      "bytes": 157,
-      "sha256": "35f1487f25d328515db342c61f94463e4093e24092900047416cd4967aff2780"
+      "bytes": 197,
+      "sha256": "85beaa3372079a393e91a32afcf36c14cc1ae6a677091fa5364d69f5c56f7de4"
     },
     {
       "file": "colors/whystack.gpl",
-      "bytes": 149,
-      "sha256": "0f87a7b5a8926c254e6c5cebf737ddef944949adf0a54915b8ec4e61036bef47"
+      "bytes": 176,
+      "sha256": "a16e89512d1d10b96ad127cee3a07e019467c10e3374b2d5ff8b4862689f9383"
     },
     {
       "file": "DISTRIBUTION.md",
-      "bytes": 4557,
-      "sha256": "bc657b5273f1810af0a313023b479e40d3415e3bcd7df49c5ce881057eb68e69"
+      "bytes": 4605,
+      "sha256": "8076dd15c5dcefc27dd63bf037d8665f2a2a25506dd58da2036cdba0fc854db7"
     },
     {
       "file": "icons/flat/whystack-flat-128.png",
@@ -676,15 +677,15 @@
     },
     {
       "file": "lockups/whystack-horizontal-flat-light.png",
-      "bytes": 51971,
-      "sha256": "2535366af6b4fde9f32aa79003a9f9d8405fa2b47898dd3b14537b4dc2a9b198",
+      "bytes": 51923,
+      "sha256": "363a05650e3e7f4bf18a8dd1c4deb498b60fb40ac2860f5e4928ca027574a02a",
       "width": 2000,
       "height": 500
     },
     {
       "file": "lockups/whystack-horizontal-flat-light.svg",
       "bytes": 31248,
-      "sha256": "adf3e93f07486412669b211a9160c4a69541bd2a0617a8984b2794672bdcc7dc"
+      "sha256": "4f1013437f00e935d2a3f2c271bd3d761ef5ab23d79a26c20170fe5876b9c873"
     },
     {
       "file": "lockups/whystack-horizontal-light.png",
@@ -748,15 +749,15 @@
     },
     {
       "file": "lockups/whystack-stacked-flat-light.png",
-      "bytes": 52637,
-      "sha256": "1ad4cd6072e929197797fa6c3f26b575d594a923146c09e3710582198157686e",
+      "bytes": 52613,
+      "sha256": "18b9e7595675aab007e57d7f17aa4040442df7aa9d7ae1190fb3ecd712bf0e5a",
       "width": 1200,
       "height": 1100
     },
     {
       "file": "lockups/whystack-stacked-flat-light.svg",
       "bytes": 31233,
-      "sha256": "682b9f909129c20820b260004d4ba903e306a129e4f56784b7e8fe1de4ba53dd"
+      "sha256": "e70b1d9354669164d0e941bf8688998de36aa6906e6177fdc4167a872327f37f"
     },
     {
       "file": "lockups/whystack-stacked-light.png",
@@ -800,6 +801,11 @@
       "sha256": "f41add6672adc3d950dc0675251b2ae2dbe2cdee3d86170b10abd6f9548718c9",
       "width": 1024,
       "height": 1024
+    },
+    {
+      "file": "logo/whystack-mark-flat-on-dark.svg",
+      "bytes": 25349,
+      "sha256": "4d969740d00a2f17a9c0388b9c6085952674513897af76d7412958763161dc20"
     },
     {
       "file": "logo/whystack-mark-flat.png",
@@ -894,8 +900,8 @@
     },
     {
       "file": "README.md",
-      "bytes": 5489,
-      "sha256": "2c2d38e9ebdd1afa1d012e452e52f06dbbc5a02cc653c203bc58b12ec12665fd"
+      "bytes": 5713,
+      "sha256": "10b9b65f236857a0ee54941d3120eb74da1e3376014b3a746dd9e950a5fbf8e1"
     },
     {
       "file": "repository/avatar-512.png",
@@ -975,8 +981,8 @@
     },
     {
       "file": "source/palette.json",
-      "bytes": 115,
-      "sha256": "c5f28c8b2f95a27ecfb7efe62a8b19ffeda5ae789c42325803fd8e4afbf58da2"
+      "bytes": 146,
+      "sha256": "235808aef8d87ae0c3a91fa5e13340de620bb15c45a33d40f0005c0b23a7023d"
     },
     {
       "file": "source/whystack-connected-master.png",
@@ -992,13 +998,13 @@
     },
     {
       "file": "tools/build-guide.py",
-      "bytes": 5107,
-      "sha256": "96e23e73c6b44ee5b1de5a8fb53fef6de59e727a27582a3192b5bde40de9aadd"
+      "bytes": 5266,
+      "sha256": "409c71c4a9a5e7c6dea8616e81bfc3bd88334f49f7732b5c8fa99549b2a30ea6"
     },
     {
       "file": "tools/build.mjs",
-      "bytes": 21842,
-      "sha256": "86b627e45ca7b1b1909afb7c9f204447b26a24d1bbb50bcc82aef40589da0a34"
+      "bytes": 22606,
+      "sha256": "402c2978df2a2cfea3a276a411f8de6f432d3093641ffcf1bcec16560cf4cd0f"
     },
     {
       "file": "tray/dark/whystack-16.png",
@@ -1181,8 +1187,8 @@
     },
     {
       "file": "web/favicon.svg",
-      "bytes": 25349,
-      "sha256": "c0b25cf75c530c66f9989372abc67c336b0574e2a9997dda33f48107118d3ccf"
+      "bytes": 25441,
+      "sha256": "e52c5d16f8e8e2f25c08d0b589a8f4aa2cf4c8f1a5fe54efd686ab365ae485d6"
     },
     {
       "file": "web/head.html",
@@ -1229,8 +1235,8 @@
     },
     {
       "file": "Whystack_Brand_Guide.pdf",
-      "bytes": 3697858,
-      "sha256": "a0670faa34381eb8880a637c16e2e6051230b1e4f5ee006f483d6c3da7278767"
+      "bytes": 3698053,
+      "sha256": "2b38cd87df439bffedccd792e6b307db7cfbb258575c5016859d838cd1b90384"
     },
     {
       "file": "whystack-brand-preview.png",
@@ -1241,8 +1247,8 @@
     },
     {
       "file": "whystack-flat-preview.png",
-      "bytes": 91485,
-      "sha256": "a845d37c3058b68ca3e6548e5b82285fc67d2a5c70db7e370efaec7f681d3a04",
+      "bytes": 103567,
+      "sha256": "c67de6fc8bab9bbfd8ba49ceefddb2390d50eb0bc409cccff7cd146753c78980",
       "width": 1400,
       "height": 910
     },

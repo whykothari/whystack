@@ -46,16 +46,18 @@ function symbol(style = 'dimensional', color = 'currentColor', prefix = 'mark') 
   const gradients = [];
   const paths = [];
   for (const [region, contour] of Object.entries(geometry.paperPaths)) {
-    const base = palette[region];
+    const graphite = region === 'graphite';
+    const base = style === 'flat-on-dark' && graphite ? palette.graphiteOnDark : palette[region];
     let fill = style === 'mono' ? color : base;
     if (shaded) {
       const id = `${prefix}-${region}`;
-      const highlight = mixColor(base, '#FAF9F6', region === 'graphite' ? .17 : .34);
-      const shadow = mixColor(base, '#19232D', region === 'graphite' ? .48 : .42);
+      const highlight = mixColor(base, '#FAF9F6', graphite ? .17 : .34);
+      const shadow = mixColor(base, '#19232D', graphite ? .48 : .42);
       gradients.push(`<radialGradient id="${id}" cx="34%" cy="22%" r="88%" fx="32%" fy="18%"><stop stop-color="${highlight}"/><stop offset=".48" stop-color="${base}"/><stop offset="1" stop-color="${shadow}"/></radialGradient>`);
       fill = `url(#${id})`;
     }
-    paths.push(`<path fill="${fill}" d="${contour}"/>`);
+    const className = style === 'flat-adaptive' && graphite ? ' class="graphite"' : '';
+    paths.push(`<path${className} fill="${fill}" d="${contour}"/>`);
   }
   const defs = gradients.length ? `<defs>${gradients.join('')}</defs>` : '';
   return `${defs}<g transform="${geometry.paperTransform}">${paths.join('')}</g>`;
@@ -129,6 +131,7 @@ await write('logo/whystack-mark.webp', await sharp(mark).webp({ lossless: true }
 await vector('logo/whystack-mark.svg', svg(640, 640, symbol()));
 const flatLogo = svg(640, 640, symbol('flat'));
 await vector('logo/whystack-mark-flat.svg', flatLogo);
+await vector('logo/whystack-mark-flat-on-dark.svg', svg(640, 640, symbol('flat-on-dark')));
 const flatPng = await rasterize(flatLogo, 1024);
 await write('logo/whystack-mark-flat.png', flatPng);
 await write('logo/whystack-mark-flat.webp', await sharp(flatPng).webp({ lossless: true }).toBuffer());
@@ -153,6 +156,7 @@ for (const [name, color] of [['dark', palette.graphite], ['light', palette.paper
   await write(`wordmark/whystack-wordmark-${name}.png`, await rasterize(standalone, 1440));
   const horizontalText = word(555, (500 - 1390 * wordmark.height / wordmark.width) / 2, 1390, color);
   const stackedText = word(125, 800, 950, color);
+  const flatStyle = name === 'light' ? 'flat-on-dark' : 'flat';
   for (const [layout, width, height, placed, raster, lettering] of [
     ['horizontal',2000,500,placedSymbol(28,25,450),image(markLockup,28,25,450,450),horizontalText],
     ['stacked',1200,1100,placedSymbol(240,25,720),image(markLockup,240,25,720,720),stackedText]
@@ -160,8 +164,8 @@ for (const [name, color] of [['dark', palette.graphite], ['light', palette.paper
     await vector(`lockups/whystack-${layout}-${name}.svg`, svg(width,height,placed + lettering));
     await write(`lockups/whystack-${layout}-${name}.png`, await rasterize(svg(width,height,raster + lettering),width));
     const flatPlaced = layout === 'horizontal'
-      ? placedSymbol(28,25,450,'flat',undefined,'flat-lockup')
-      : placedSymbol(240,25,720,'flat',undefined,'flat-lockup');
+      ? placedSymbol(28,25,450,flatStyle)
+      : placedSymbol(240,25,720,flatStyle);
     const flatLockup = svg(width,height,flatPlaced + lettering);
     await vector(`lockups/whystack-${layout}-flat-${name}.svg`,flatLockup);
     await write(`lockups/whystack-${layout}-flat-${name}.png`,await rasterize(flatLockup,width));
@@ -239,12 +243,13 @@ for (const [name,size] of [['whystackTemplate.png',18],['whystackTemplate@2x.png
 }
 
 // Tiny SVG marks use flat fills to keep the seams readable.
-const faviconSvg = svg(640,640,symbol('flat'));
+const faviconStyle = `<style>@media (prefers-color-scheme: dark){.graphite{fill:${palette.graphiteOnDark}}}</style>`;
+const faviconSvg = svg(640,640,faviconStyle + symbol('flat-adaptive'));
 await vector('web/favicon.svg',faviconSvg);
 const faviconSizes = [16,32,48];
 const faviconBuffers = [];
 for (const size of faviconSizes) {
-  const png = await rasterize(faviconSvg,size);
+  const png = await rasterize(flatLogo,size);
   await write(`web/favicon-${size}.png`,png);
   faviconBuffers.push(png);
 }
@@ -265,19 +270,20 @@ await write('web/site.webmanifest',JSON.stringify({
 },null,2)+'\n');
 
 await write('colors/palette.json',JSON.stringify({name:'Sky & Mineral',colors:palette},null,2)+'\n');
-await write('colors/whystack.css',`:root {\n  --whystack-sky: ${palette.sky};\n  --whystack-mineral: ${palette.mineral};\n  --whystack-graphite: ${palette.graphite};\n  --whystack-paper: ${palette.paper};\n  --whystack-dark: ${palette.dark};\n}\n`);
-const gpl = ['GIMP Palette','Name: whystack Sky and Mineral','Columns: 5','#'];
-for (const [name,hex] of Object.entries(palette)) {
+await write('colors/whystack.css',`:root {\n  --whystack-sky: ${palette.sky};\n  --whystack-mineral: ${palette.mineral};\n  --whystack-graphite: ${palette.graphite};\n  --whystack-graphite-on-dark: ${palette.graphiteOnDark};\n  --whystack-paper: ${palette.paper};\n  --whystack-dark: ${palette.dark};\n}\n`);
+const paletteEntries = Object.entries(palette);
+const gpl = ['GIMP Palette','Name: whystack Sky and Mineral',`Columns: ${paletteEntries.length}`,'#'];
+for (const [name,hex] of paletteEntries) {
   const values=[1,3,5].map(offset=>parseInt(hex.slice(offset,offset+2),16));
   gpl.push(values.map(value=>String(value).padStart(3,' ')).join(' ')+' '+name);
 }
 await write('colors/whystack.gpl',gpl.join('\n')+'\n');
 let swatches='';
-for (const [index,[name,hex]] of Object.entries(palette).entries()) {
-  const x=index*200;
-  swatches+=`<rect x="${x}" width="200" height="200" fill="${hex}"/>`;
+const swatchSize = 200;
+for (const [index,[,hex]] of paletteEntries.entries()) {
+  swatches+=`<rect x="${index * swatchSize}" width="${swatchSize}" height="${swatchSize}" fill="${hex}"/>`;
 }
-await vector('colors/swatches.svg',svg(1000,200,swatches));
+await vector('colors/swatches.svg',svg(paletteEntries.length * swatchSize,swatchSize,swatches));
 
 // Repository and social artwork use outlined lettering, and work offline.
 function social(width,height,theme) {
@@ -331,11 +337,14 @@ board+=image(await fs.readFile(path.join(root,'repository/github-social-light-12
 board+=image(await fs.readFile(path.join(root,'repository/github-social-dark-1280x640.png')),1090,1100,380,190);
 await write('whystack-brand-preview.png',await rasterize(svg(1600,1370,board,'#EFF2F1'),1600));
 let flatBoard = text('whystack · Sky &amp; Mineral',55,70,36,palette.graphite);
-flatBoard += '<rect x="40" y="110" width="640" height="505" rx="20" fill="#FAF9F6"/>';
-flatBoard += '<rect x="705" y="110" width="655" height="505" rx="20" fill="#19232D"/>';
-flatBoard += placedSymbol(165,135,410,'flat',undefined,'flat-hero');
-flatBoard += placedSymbol(835,135,410,'mono',palette.paper,'mono-hero');
-flatBoard += text('Paper-cut flat',65,583,20) + text('Monochrome',730,583,20,palette.paper);
+for (const [x, title, background, lettering, artwork] of [
+  [40, 'Paper-cut / light surface', palette.paper, palette.graphite, placedSymbol(72,165,360,'flat')],
+  [487, 'Paper-cut / dark surface', palette.dark, palette.paper, placedSymbol(519,165,360,'flat-on-dark')],
+  [934, 'Monochrome', palette.dark, palette.paper, placedSymbol(967,165,360,'mono',palette.paper)]
+]) {
+  flatBoard += `<rect x="${x}" y="110" width="426" height="505" rx="20" fill="${background}"/>`;
+  flatBoard += artwork + text(title,x+25,583,20,lettering);
+}
 flatBoard += '<rect x="40" y="640" width="1320" height="230" rx="20" fill="#FAF9F6"/>';
 flatBoard += placedSymbol(65,665,160,'flat',undefined,'flat-small');
 flatBoard += word(250,710,535,palette.graphite);
@@ -355,7 +364,7 @@ async function list(directory='') {
     const relative=path.posix.join(directory,entry.name);
     if (entry.name==='node_modules' || entry.name.startsWith('.')) continue;
     if (entry.isDirectory()) files.push(...await list(relative));
-    else if (!['manifest.json','SHA256SUMS'].includes(relative)) files.push(relative);
+    else if (!['manifest.json','SHA256SUMS','package-lock.json'].includes(relative)) files.push(relative);
   }
   return files;
 }
