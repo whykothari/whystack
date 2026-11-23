@@ -237,6 +237,33 @@ h4 { font-size: 13px; font-weight: 600; color: var(--text); margin: 20px 0 6px; 
 .small-text.gap { margin-top: 14px; }
 .warn { color: var(--warn); background: var(--warn-bg); padding: 8px 12px; border-radius: 8px; }
 
+/* Sign-in banner of auth.js: shows when this browser has no page secret. */
+.signin { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin: 12px; padding: 12px 12px 12px 14px; border-radius: 12px; border: 1px solid color-mix(in srgb, var(--warn) 30%, transparent); }
+.signin > .icon { width: 20px; height: 20px; }
+.signin-text { flex: 1 1 260px; min-width: 0; line-height: 1.45; }
+.signin-text b { display: block; font-weight: 600; }
+.signin-code { font-family: var(--mono); font-size: 22px; font-weight: 600; letter-spacing: 0.22em; padding: 4px 8px 4px 14px; border-radius: 10px; background: var(--bg); color: var(--text); border: 1px solid var(--control-border); }
+/* The buttons: 36 pixels tall. The fill of "Sign in" and the border of "Try again" both reach 3:1 on the banner (WCAG 1.4.11). */
+.signin button { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 16px 0 13px; border-radius: 10px; font-weight: 600; white-space: nowrap; }
+.signin button .icon { width: 17px; height: 17px; }
+.signin button.primary { background: var(--text); color: var(--bg); border: 0; box-shadow: inset 0 1px 0 color-mix(in srgb, var(--bg) 22%, transparent), 0 1px 2px rgb(0 0 0 / 0.25); }
+.signin button.primary:hover { background: color-mix(in srgb, var(--text) 86%, var(--bg)); box-shadow: inset 0 1px 0 color-mix(in srgb, var(--bg) 22%, transparent), 0 3px 8px rgb(0 0 0 / 0.28); }
+.signin button.primary:active { background: color-mix(in srgb, var(--text) 70%, var(--bg)); box-shadow: inset 0 2px 4px rgb(0 0 0 / 0.3); }
+.signin button.again { background: var(--bg); color: var(--text); border: 1px solid var(--control-border); box-shadow: 0 1px 2px rgb(0 0 0 / 0.12); }
+.signin button.again:hover { background: var(--surface); border-color: var(--muted); box-shadow: 0 3px 8px rgb(0 0 0 / 0.16); }
+.signin button.again:active { background: var(--surface); box-shadow: inset 0 2px 4px rgb(0 0 0 / 0.2); }
+.signin button:focus-visible { outline: 2px solid var(--text); outline-offset: 3px; }
+.signin button[aria-busy="true"] { cursor: progress; }
+@media (prefers-reduced-motion: no-preference) {
+  .signin button, .signin button .icon { transition: background 0.15s, box-shadow 0.15s, border-color 0.15s, transform 0.2s; }
+  .signin button:hover { transform: translateY(-1px); }
+  .signin button:active { transform: translateY(1px); }
+  .signin button.primary:hover .icon { transform: translateX(2px); }
+  .signin button.again:hover .icon { transform: rotate(-90deg); }
+  .signin .spin { animation: signin-spin 1s linear infinite; }
+}
+@keyframes signin-spin { to { transform: rotate(360deg); } }
+
 /* Welcome */
 
 /* Welcome keeps the left edge of the other areas, so the title does not move between pages. */
