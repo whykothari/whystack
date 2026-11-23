@@ -1,0 +1,11 @@
+{
+  "name": "Sky & Mineral",
+  "colors": {
+    "sky": "#91B4CB",
+    "mineral": "#81AD9D",
+    "graphite": "#303F4C",
+    "graphiteOnDark": "#5B7083",
+    "paper": "#FAF9F6",
+    "dark": "#19232D"
+  }
+}

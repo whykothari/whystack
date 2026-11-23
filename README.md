@@ -1,11 +1,17 @@
-# whystack
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/brand/repository/readme-header-dark.svg">
+    <img alt="whystack" src="assets/brand/repository/readme-header-light.svg" width="400">
+  </picture>
+</h1>
 
 My agent stack: skills, standards, and config, organized as job roles. It works in every agent that reads Agent Skills, such as Claude Code and Codex.
 
-The repo has two parts:
+The repo has two parts, plus the brand:
 
 - `stack/` is the stack itself: roles, tools, agent config, and Claude Code mods.
 - `app/` manages a stack: the `whystack` command and whystack-ui, a local page. They work with this stack or with a stack repo of your own.
+- `assets/brand/` is the brand kit: the mark, logos, app icons, and colors. whystack-ui and this README take their icons and logos from it.
 
 ```mermaid
 flowchart LR

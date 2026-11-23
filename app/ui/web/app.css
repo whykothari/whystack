@@ -151,13 +151,15 @@ input[type="checkbox"], input[type="radio"] { width: 16px; height: 16px; margin:
   text-align: left;
 }
 .brand:hover { background: var(--hover); }
+/* The flat mark from assets/brand. On dark, its Graphite part is #5B7083, so it keeps 3:1 against the sidebar. */
 .brand::before {
   content: "";
-  width: 14px;
-  height: 14px;
-  border-radius: 4px;
-  background: var(--invert-bg);
+  flex: none;
+  width: 22px;
+  height: 22px;
+  background: url("icons/mark.svg") center / contain no-repeat;
 }
+@media (prefers-color-scheme: dark) { .brand::before { background-image: url("icons/mark-dark.svg"); } }
 
 .side-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; min-width: 0; }
 

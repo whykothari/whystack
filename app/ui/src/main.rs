@@ -84,13 +84,63 @@ const PAGES: [(&str, &str, &str); 22] = [
     page!("/welcome.js", "welcome.js"),
 ];
 
+macro_rules! file {
+    ($path:literal, $source:literal) => {
+        (
+            $path,
+            $source,
+            include_bytes!(concat!("../", $source)) as &[u8],
+        )
+    };
+}
+
+/// Each file that is not a page: its URL path, its source next to Cargo.toml, and the copy built into the binary.
 /// Inter, for Windows and Linux: their system fonts have no 500 or 600 weight, so the type levels look flat.
 /// macOS keeps SF Pro. The font is Inter Variable 5.3.0, Latin only, under the SIL OFL 1.1 in web/fonts/Inter-LICENSE.txt.
-const FONTS: [(&str, &str, &[u8]); 1] = [(
-    "/fonts/inter-latin-wght.woff2",
-    "fonts/inter-latin-wght.woff2",
-    include_bytes!("../web/fonts/inter-latin-wght.woff2"),
-)];
+/// The icons come from the brand kit in assets/brand, MIT. The SVG copies in web/icons are shrunk with svgo.
+const FILES: [(&str, &str, &[u8]); 15] = [
+    file!(
+        "/fonts/inter-latin-wght.woff2",
+        "web/fonts/inter-latin-wght.woff2"
+    ),
+    file!("/site.webmanifest", "web/site.webmanifest"),
+    file!("/icons/favicon.svg", "web/icons/favicon.svg"),
+    file!("/icons/mark.svg", "web/icons/mark.svg"),
+    file!("/icons/mark-dark.svg", "web/icons/mark-dark.svg"),
+    file!(
+        "/icons/safari-pinned-tab.svg",
+        "web/icons/safari-pinned-tab.svg"
+    ),
+    file!("/favicon.ico", "../../assets/brand/web/favicon.ico"),
+    file!(
+        "/icons/favicon-16.png",
+        "../../assets/brand/web/favicon-16.png"
+    ),
+    file!(
+        "/icons/favicon-32.png",
+        "../../assets/brand/web/favicon-32.png"
+    ),
+    file!(
+        "/icons/favicon-48.png",
+        "../../assets/brand/web/favicon-48.png"
+    ),
+    file!(
+        "/icons/apple-touch-icon.png",
+        "../../assets/brand/web/apple-touch-icon.png"
+    ),
+    file!("/icons/icon-192.png", "../../assets/brand/web/icon-192.png"),
+    file!("/icons/icon-512.png", "../../assets/brand/web/icon-512.png"),
+    file!(
+        "/icons/maskable-192.png",
+        "../../assets/brand/web/maskable-192.png"
+    ),
+    file!(
+        "/icons/maskable-512.png",
+        "../../assets/brand/web/maskable-512.png"
+    ),
+];
+/// The link card of the hosted page. Only the export writes it, so the binary stays smaller.
+const LINK_CARD: &str = "../../assets/brand/repository/open-graph-light-1200x630.png";
 const FONT_LICENSE: &str = include_str!("../web/fonts/Inter-LICENSE.txt");
 
 fn fail(message: &str) -> ! {
@@ -263,11 +313,17 @@ fn export(dir: &Path) -> Result<(), String> {
         write(file, built_in)?;
     }
     // The hosted page ships the font, so the licence goes with it.
-    std::fs::create_dir_all(dir.join("fonts")).map_err(|e| format!("cannot make fonts: {e}"))?;
-    for (_, file, built_in) in FONTS {
-        std::fs::write(dir.join(file), built_in)
-            .map_err(|e| format!("cannot write {file}: {e}"))?;
+    for (path, _, built_in) in FILES {
+        let file = dir.join(&path[1..]);
+        if let Some(parent) = file.parent() {
+            std::fs::create_dir_all(parent)
+                .map_err(|e| format!("cannot make {}: {e}", parent.display()))?;
+        }
+        std::fs::write(&file, built_in).map_err(|e| format!("cannot write {path}: {e}"))?;
     }
+    let card = crate_dir().join(LINK_CARD);
+    std::fs::copy(&card, dir.join("link-card.png"))
+        .map_err(|e| format!("cannot copy {}: {e}", card.display()))?;
     write("fonts/Inter-LICENSE.txt", FONT_LICENSE)?;
     write("install.sh", include_str!("../web/install.sh"))?;
     write("files.json", &repo::files_json(HOSTED_BRANCH)?)?;
@@ -369,11 +425,11 @@ fn handle(stream: TcpStream) -> std::io::Result<()> {
             reader.read_exact(&mut body)?;
             post(path, &String::from_utf8_lossy(&body))
         }
-    } else if let Some((_, file, built_in)) =
-        FONTS.iter().find(|(p, _, _)| method == "GET" && *p == path)
+    } else if let Some((_, source, built_in)) =
+        FILES.iter().find(|(p, _, _)| method == "GET" && *p == path)
     {
-        return match font_bytes(file, built_in) {
-            Ok(bytes) => send(&stream, "200 OK", "font/woff2", &bytes),
+        return match file_bytes(source, built_in) {
+            Ok(bytes) => send(&stream, "200 OK", content_type(source), &bytes),
             Err(e) => send(&stream, "500 Internal Server Error", TEXT, e.as_bytes()),
         };
     } else if method != "GET" {
@@ -400,15 +456,15 @@ fn send(stream: &TcpStream, status: &str, content_type: &str, body: &[u8]) -> st
     out.write_all(body)
 }
 
-/// The font from disk with --watch, else the copy built into the binary.
-fn font_bytes(
-    file: &str,
+/// The file from disk with --watch, else the copy built into the binary.
+fn file_bytes(
+    source: &str,
     built_in: &'static [u8],
 ) -> Result<std::borrow::Cow<'static, [u8]>, String> {
     if watch() {
-        std::fs::read(web_dir().join(file))
+        std::fs::read(crate_dir().join(source))
             .map(std::borrow::Cow::Owned)
-            .map_err(|e| format!("cannot read {file}: {e}\n"))
+            .map_err(|e| format!("cannot read {source}: {e}\n"))
     } else {
         Ok(std::borrow::Cow::Borrowed(built_in))
     }
@@ -518,14 +574,23 @@ fn watch() -> bool {
     WATCH.get().copied().unwrap_or(false)
 }
 
+fn crate_dir() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+}
+
 fn web_dir() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("web")
+    crate_dir().join("web")
 }
 
 fn content_type(file: &str) -> &'static str {
     match file.rsplit('.').next() {
         Some("html") => "text/html; charset=utf-8",
         Some("css") => "text/css; charset=utf-8",
+        Some("woff2") => "font/woff2",
+        Some("svg") => "image/svg+xml",
+        Some("png") => "image/png",
+        Some("ico") => "image/x-icon",
+        Some("webmanifest") => "application/manifest+json",
         _ => "text/javascript; charset=utf-8",
     }
 }
@@ -589,4 +654,23 @@ fn percent_decode(s: &str) -> String {
         }
     }
     String::from_utf8_lossy(&out).into_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // A file with the script type would not show: the page sends nosniff.
+    #[test]
+    fn each_file_has_its_own_type() {
+        for (path, source, built_in) in FILES {
+            assert!(!content_type(source).starts_with("text/javascript"), "{path}");
+            assert!(!built_in.is_empty(), "{path}");
+        }
+    }
+
+    #[test]
+    fn the_link_card_is_in_the_kit() {
+        assert!(crate_dir().join(LINK_CARD).is_file());
+    }
 }
