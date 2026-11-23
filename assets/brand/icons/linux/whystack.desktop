@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=whystack
+Comment=Manage agents, skills and tools
+Exec=whystack ui
+Icon=whystack
+Terminal=false
+Categories=Development;Utility;
+StartupNotify=true
