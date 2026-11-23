@@ -6,7 +6,7 @@
 import { el, icon, getJson, keepFocus, returnTo } from "./dom.js";
 import { limitsSection, skillsUsage } from "./manage.js";
 
-const PROVIDERS = { claude: "Claude Code", codex: "Codex" };
+export const PROVIDERS = { claude: "Claude Code", codex: "Codex" };
 // Grey tones only, as in the rest of the page. Each part also has a text label and a title.
 // Codex also gets stripes, so the two series differ by more than a grey step (WCAG 1.4.11).
 const BAR_FILL = { claude: "var(--text)", codex: "url(#codex-stripes)" };
@@ -47,15 +47,15 @@ function savePrefs(prefs) {
 const compact = new Intl.NumberFormat(undefined, { notation: "compact", minimumSignificantDigits: 3, maximumSignificantDigits: 3 });
 const whole = new Intl.NumberFormat();
 // Under 1,000 the count is whole, so 0 is not 0.00.
-const tokensText = (n) => (Math.abs(n) < 1000 ? whole.format(Math.round(n)) : compact.format(n));
+export const tokensText = (n) => (Math.abs(n) < 1000 ? whole.format(Math.round(n)) : compact.format(n));
 // One cost text for every view: "Unpriced" when no token has a price, and "known" when only some have one.
-function costText(t) {
+export function costText(t) {
   if (noPrice(t)) return "Unpriced";
   return t.unpriced ? `${usd(costOf(t))} known` : usd(costOf(t));
 }
 
 // Every token has no price. Some models have a real price of 0, so a cost of 0 alone does not say this.
-function noPrice(t) {
+export function noPrice(t) {
   return t.unpriced > 0 && t.unpriced >= tokensOf(t);
 }
 
@@ -93,6 +93,8 @@ function load(fresh) {
       if (data?.cached && !fresh) load(true);
       // The modal that started the read can be closed, and a new one open, so the open one draws.
       modal?.draw();
+      // Welcome shows the 7-day totals too, so it draws again on each answer.
+      document.dispatchEvent(new Event("whystack-tokens"));
     });
   return reading;
 }
@@ -131,7 +133,7 @@ function buckets(days) {
 }
 
 const emptyTotals = () => ({ uncached: 0, cached: 0, write: 0, output: 0, reasoning: 0, cost: [0, 0, 0, 0], fastCost: 0, savings: 0, unpriced: 0, unpricedCached: 0 });
-const tokensOf = (t) => t.uncached + t.cached + t.write + t.output;
+export const tokensOf = (t) => t.uncached + t.cached + t.write + t.output;
 const costOf = (t) => t.cost[0] + t.cost[1] + t.cost[2] + t.cost[3];
 
 function addRow(t, r) {
@@ -667,4 +669,17 @@ export const usageOpen = () => Boolean(modal);
 // The first read can take a while, so the page starts it before the modal opens.
 export function prefetchTokens() {
   load(false);
+}
+
+// The 7-day sums for Welcome: the total, the providers with tokens, and the top model of each choice.
+// Null until the first read answers.
+export function weekUsage() {
+  if (!data) return null;
+  const all = summary({ days: 7, provider: "all" });
+  const scopes = new Map([["all", all]]);
+  for (const [id, t] of all.byProvider) if (tokensOf(t) > 0) scopes.set(id, summary({ days: 7, provider: id }));
+  return new Map([...scopes].map(([id, sum]) => [id, {
+    total: sum.total,
+    top: [...sum.byModel].sort((a, b) => tokensOf(b.totals) - tokensOf(a.totals))[0] ?? null,
+  }]));
 }

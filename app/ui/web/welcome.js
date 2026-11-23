@@ -1,28 +1,13 @@
-import { el, icon, pre, openInspector } from "./dom.js";
-import { openCheck, checkResult, checkRunning } from "./check.js";
-
-// The descriptions follow the usage text in bin/whystack.
-// Each action works on this computer, so only the manage view has them.
-function actions(model) {
-  return [
-    { icon: "check", title: "Run check", run: () => openCheck(true) },
-    { icon: "link", title: "Link core to this computer", line: "Link the agent files and the core skills. A role is never linked to the computer.", command: "whystack link" },
-    { icon: "use", title: "Pick the mode of a project", line: "Pick a role or sub-role for a git repo. It writes .whystack/config.toml there. \"none\" removes it.", command: "whystack mode <name> <folder>" },
-  ];
-}
+import { el, icon } from "./dom.js";
+import { openCheck } from "./check.js";
+import { limitList, readUsage, resetText } from "./manage.js";
+import { PROVIDERS, weekUsage, tokensText, tokensOf, costText, noPrice } from "./usagemodal.js";
 
 const EXPLORE = [
-  { icon: "stack", title: "Browse the stack", href: "#/stack", views: ["hosted"] },
-  { icon: "stack", title: "Manage roles", href: "#/roles", views: ["manage"] },
-  { icon: "bolt", title: "Manage skills", href: "#/skills", views: ["manage"] },
-  { icon: "terminal", title: "Manage tools", href: "#/tools", views: ["manage"] },
-  { icon: "branch", title: "Manage hooks", href: "#/hooks", views: ["manage"] },
-  { icon: "mac", title: "See this computer", href: "#/mac", views: ["manage"] },
-  { icon: "folder", title: "See projects", href: "#/projects", views: ["manage"] },
-  { icon: "chart", title: "See usage", href: "#/usage", views: ["manage"] },
-  { icon: "download", title: "Install whystack", href: "#/install", views: ["hosted"] },
-  { icon: "history", title: "See what changed", href: "#/changes", views: ["hosted"] },
-  { icon: "message", title: "Send feedback", href: "#/feedback", views: ["hosted"] },
+  { icon: "stack", title: "Browse the stack", href: "#/stack" },
+  { icon: "download", title: "Install whystack", href: "#/install" },
+  { icon: "history", title: "See what changed", href: "#/changes" },
+  { icon: "message", title: "Send feedback", href: "#/feedback" },
 ];
 
 const FLOW = [
@@ -32,19 +17,6 @@ const FLOW = [
   ["whystack mode", null],
   ["Projects", ".whystack/config.toml and the agent files, which you commit or not"],
 ];
-
-function showAction(action) {
-  const copy = el("button", { type: "button" }, "Copy command");
-  copy.onclick = () => navigator.clipboard.writeText(action.command).then(() => (copy.textContent = "Copied"));
-  openInspector(
-    action.title,
-    el("p", {}, action.line),
-    action.warning ? el("p", { className: "warn" }, action.warning) : null,
-    pre(action.command),
-    copy,
-    el("p", { className: "muted small-text gap" }, "Copy this command and run it in a terminal."),
-  );
-}
 
 function glance(model) {
   if (!model) return [el("p", { className: "muted" }, "Reading the repo.")];
@@ -58,32 +30,9 @@ function glance(model) {
   return [el("div", { className: "stats" }, ...stats.map(([n, label]) => el("div", { className: "stat" }, el("b", {}, String(n)), el("span", { className: "muted" }, label))))];
 }
 
-// "Run check" is the primary button only when the check failed or did not run. A passed check needs no action.
-function runCheckButton(action) {
-  const button = el("button", { type: "button", className: "action" }, icon(action.icon), action.title);
-  const result = el("span", { className: "muted small-text" });
-  const update = () => {
-    if (checkRunning()) result.textContent = "Checking.";
-    return checkResult().then((last) => {
-    button.className = last?.ok ? "action" : "primary";
-      result.textContent = !last ? "" : last.ok ? "Last check passed." : last.error ? "The last check did not run." : "The last check found problems.";
-    });
-  };
-  button.onclick = action.run;
-  // A check can start here, in the status bar, or in the inspector. Each start and end draws the line again.
-  const onCheck = () => {
-    if (!button.isConnected) return document.removeEventListener("whystack-check", onCheck);
-    update();
-  };
-  document.addEventListener("whystack-check", onCheck);
-  update();
-  return [button, result];
-}
+// --- Hosted view ----------------------------------------------------------------
 
-export function welcome(model, view) {
-  const start = view === "manage" ? actions(model) : [];
-  // The manage sidebar already lists each area, so Explore shows only in the hosted view.
-  const explore = view === "manage" ? [] : EXPLORE.filter((item) => item.views.includes(view));
+function hostedWelcome(model) {
   return [
     el("div", { className: "welcome" },
       el("h1", { className: "hero" }, "whystack"),
@@ -91,20 +40,214 @@ export function welcome(model, view) {
       ...glance(model),
       el("div", { className: "welcome-cols" },
         el("section", {},
-          ...(start.length ? [
-            el("h2", {}, "Start"),
-            el("div", { className: "button-row check-row" }, ...runCheckButton(start[0])),
-            el("div", { className: "actions" }, ...start.slice(1).map((action) =>
-              el("button", { type: "button", className: "action", onclick: action.run ?? (() => showAction(action)) }, icon(action.icon), action.title))),
-          ] : []),
-          ...(explore.length ? [
-            el("h2", {}, "Explore"),
-            el("div", { className: "actions" }, ...explore.map((item) =>
-              el("a", { className: "action", href: item.href }, icon(item.icon), item.title))),
-          ] : [])),
+          el("h2", {}, "Explore"),
+          el("div", { className: "actions" }, ...EXPLORE.map((item) =>
+            el("a", { className: "action", href: item.href }, icon(item.icon), item.title)))),
         el("section", {},
           el("h2", {}, "How it fits"),
           el("ol", { className: "fit" }, ...FLOW.map(([title, line]) =>
             line ? el("li", {}, el("b", {}, title), el("span", { className: "muted" }, line)) : el("li", { className: "step" }, title)))))),
   ];
+}
+
+// --- Manage view: usage tiles -------------------------------------------------------
+
+// The fullest window of a set of limit entries: the highest percent, with its provider.
+// A window that is not active, such as a model limit with no use, counts only when no window is active.
+function fullest(entries) {
+  const windows = entries.flatMap((p) => (p.windows ?? []).map((w) => ({ ...w, provider: p })));
+  const active = windows.filter((w) => w.active !== false);
+  return (active.length ? active : windows).reduce((best, w) => (!best || w.percent > best.percent ? w : best), null);
+}
+
+// "Weekly" reads as "weekly" after a provider name. A model name, as in "Fable weekly", keeps its case.
+const afterName = (label) => label.replace(/^(Weekly|Monthly)\b/, (m) => m.toLowerCase());
+
+// The scopes that the tiles go through: all providers, then each provider with tokens or a plan limit.
+function scopes() {
+  const week = weekUsage();
+  const limits = limitList().filter((p) => p.windows?.length);
+  const ids = [...new Set([...(week ? [...week.keys()].filter((id) => id !== "all") : []), ...limits.map((p) => p.id)])];
+  const names = (id) => PROVIDERS[id] ?? limits.find((p) => p.id === id)?.name ?? id;
+  const make = (id) => ({
+    id,
+    name: id === "all" ? "All providers" : names(id),
+    week: week?.get(id) ?? null,
+    limit: fullest(id === "all" ? limits : limits.filter((p) => p.id === id)),
+  });
+  return [make("all"), ...ids.map(make)];
+}
+
+// Each tile gives its label, value, and an optional line for one scope, or null when the scope has no data for it.
+const TILES = [
+  (s) => s.week && tokensOf(s.week.total) > 0 ? { label: "Tokens, 7 days", value: tokensText(tokensOf(s.week.total)) } : null,
+  (s) => s.week && tokensOf(s.week.total) > 0 && !noPrice(s.week.total) ? { label: "Cost, 7 days", value: costText(s.week.total) } : null,
+  (s) => s.limit ? {
+    label: `${s.id === "all" ? `${s.limit.provider.name} ${afterName(s.limit.label)}` : s.limit.label} limit`,
+    value: `${Math.round(s.limit.percent)}%`,
+    spoken: `${Math.round(s.limit.percent)}% used`,
+    line: resetText(s.limit.resetsAt),
+  } : null,
+  (s) => s.week?.top ? { label: "Top model, 7 days", value: s.week.top.model } : null,
+];
+
+let scopeId = "all";
+
+function usageTiles() {
+  const buttons = TILES.map(() => {
+    const parts = { label: el("span", { className: "tile-label" }), value: el("span", { className: "tile-value" }), line: el("span", { className: "tile-line" }), scope: el("span", { className: "tile-line" }) };
+    const button = el("button", { type: "button", className: "tile", hidden: true }, parts.label, parts.value, parts.line, parts.scope);
+    return { button, parts };
+  });
+  const holder = el("div", { className: "tiles" }, ...buttons.map((b) => b.button));
+  const draw = () => {
+    const list = scopes();
+    let at = list.findIndex((s) => s.id === scopeId);
+    if (at < 0) {
+      at = 0;
+      scopeId = "all";
+    }
+    const scope = list[at];
+    const next = list[(at + 1) % list.length];
+    buttons.forEach(({ button, parts }, i) => {
+      const tile = TILES[i](scope);
+      button.hidden = !tile;
+      if (!tile) return;
+      parts.label.textContent = tile.label;
+      parts.value.textContent = tile.value;
+      parts.line.textContent = tile.line ? tile.line[0].toUpperCase() + tile.line.slice(1) : "";
+      parts.line.hidden = !tile.line;
+      parts.scope.textContent = scope.name;
+      // The name starts with the text on the tile, so a voice command that reads the tile finds it (WCAG 2.5.3).
+      button.ariaLabel = `${tile.label}: ${tile.spoken ?? tile.value}${tile.line ? `, ${tile.line}` : ""}. ${scope.name}.${list.length > 1 ? ` Show ${next.name}.` : ""}`;
+    });
+    holder.hidden = buttons.every((b) => b.button.hidden);
+  };
+  const step = (from) => {
+    const list = scopes();
+    const at = Math.max(0, list.findIndex((s) => s.id === scopeId));
+    scopeId = list[(at + 1) % list.length].id;
+    draw();
+    // A tile with no data for the new scope hides. The focus then moves to the first tile that shows.
+    if (from.hidden) buttons.find((b) => !b.button.hidden)?.button.focus();
+  };
+  buttons.forEach(({ button }) => (button.onclick = () => step(button)));
+  // The tokens and the limits come in after the page draws. Each answer draws the tiles again.
+  const onData = () => {
+    if (!holder.isConnected) {
+      document.removeEventListener("whystack-tokens", onData);
+      document.removeEventListener("whystack-limits", onData);
+      return;
+    }
+    draw();
+  };
+  document.addEventListener("whystack-tokens", onData);
+  document.addEventListener("whystack-limits", onData);
+  draw();
+  return holder;
+}
+
+// --- Manage view: quick links -------------------------------------------------------
+
+function quickLinks(model) {
+  const roles = model ? model.roles.filter((r) => r.name !== "core") : [];
+  return el("section", { className: "quick" },
+    el("h2", {}, "Quick links"),
+    el("button", { type: "button", className: "quick-link", onclick: () => openCheck(true) }, "Check stack"),
+    el("a", { className: "quick-link", href: "#/projects" }, "Add a project workspace"),
+    el("a", { className: "quick-link", href: "#/providers" }, "Add a provider"),
+    roles.length ? el("a", { className: "quick-link", href: "#/projects" }, "Pick a mode") : null);
+}
+
+// --- Manage view: the stack graph ---------------------------------------------------
+
+const hiddenText = (text) => el("span", { className: "visually-hidden" }, text);
+
+// State 1: core, role, and sub-role lanes. State 2: core, role, and the skill and tool counts of each role.
+// A table, so a screen reader reads each role with its core and its sub-roles.
+function laneTable(roles, withSubRoles) {
+  const subRoles = (role) => role.skills.filter((s) => s.kind === "sub-role").map((s) => s.name);
+  const rows = roles.flatMap((role) => {
+    const subs = withSubRoles ? subRoles(role) : [];
+    const span = Math.max(1, subs.length);
+    return Array.from({ length: span }, (_, i) => ({ role: i === 0 ? role : null, span, sub: subs[i] ?? null }));
+  });
+  const head = withSubRoles ? ["core", "role", "sub-role"] : ["core", "role", "skills", "tools"];
+  return el("table", { className: `lanes${withSubRoles ? "" : " counts"}` },
+    el("caption", { className: "visually-hidden" }, withSubRoles ? "Core, the roles, and their sub-roles" : "Core, the roles, and the skills and tools of each role"),
+    el("thead", {}, el("tr", {}, ...head.map((h) => el("th", { scope: "col" }, h)))),
+    el("tbody", {}, ...rows.map((row, i) => el("tr", {},
+      i === 0 ? el("td", { className: "lane-core", rowSpan: rows.length }, "core") : null,
+      row.role ? el("th", { scope: "rowgroup", className: "lane-role", rowSpan: row.span }, row.role.name) : null,
+      ...(withSubRoles
+        ? [el("td", { className: row.sub ? "lane-sub" : "lane-empty" }, row.sub ?? hiddenText("No sub-role"))]
+        : [el("td", { className: "lane-count" }, String(row.role.skills.length)), el("td", { className: "lane-count" }, String(row.role.tools.length))])))));
+}
+
+// State 3: core with one set of pills. Dark pills are tools, light pills are skills. The most used come first.
+function pills(model, core) {
+  const items = [
+    ...model.tools.map((t) => ({ name: t.name, kind: "tool" })),
+    ...(core?.skills ?? []).map((s) => ({ name: s.name, kind: "skill" })),
+  ];
+  const list = el("ul", { className: "pills" });
+  // Show only the pills that fit the space. The rest hide from the first that does not fit, so the order stays.
+  const fit = () => {
+    const pillsNow = [...list.children];
+    pillsNow.forEach((p) => (p.hidden = false));
+    const bottom = list.getBoundingClientRect().bottom;
+    const cut = pillsNow.findIndex((p) => p.getBoundingClientRect().bottom > bottom + 0.5);
+    if (cut >= 0) pillsNow.slice(cut).forEach((p) => (p.hidden = true));
+  };
+  const draw = (counts) => {
+    const used = (item) => counts.get(`${item.kind}:${item.name}`) ?? 0;
+    const sorted = [...items].sort((a, b) => used(b) - used(a) || a.name.localeCompare(b.name));
+    list.replaceChildren(...sorted.map((item) => el("li", { className: `pill ${item.kind}` }, item.name, hiddenText(item.kind === "tool" ? ", tool" : ", skill"))));
+    fit();
+  };
+  draw(new Map());
+  readUsage().then((data) => {
+    const counts = new Map([
+      ...data.tools.map((t) => [`tool:${t.name}`, t.total]),
+      ...data.skills.filter((s) => s.kind === "role" && s.owner === core?.name).map((s) => [`skill:${s.name}`, s.total]),
+    ]);
+    if (list.isConnected) draw(counts);
+  }, () => {});
+  new ResizeObserver(() => list.isConnected && fit()).observe(list);
+  return el("div", { className: "core-pills" },
+    el("span", { className: "lane-core" }, "core"),
+    el("div", { className: "pill-area" },
+      list,
+      el("p", { className: "pill-key muted" },
+        el("span", {}, el("span", { className: "swatch tool", ariaHidden: "true" }), "Tool"),
+        el("span", {}, el("span", { className: "swatch skill", ariaHidden: "true" }), "Skill"))));
+}
+
+function stackGraph(model) {
+  const body = () => {
+    if (!model) return el("p", { className: "muted" }, "Reading the stack.");
+    const core = model.roles.find((r) => r.name === "core");
+    const roles = model.roles.filter((r) => r.name !== "core");
+    if (!roles.length) return pills(model, core);
+    return laneTable(roles, roles.some((r) => r.skills.some((s) => s.kind === "sub-role")));
+  };
+  return el("section", { className: "stack-box" },
+    el("h2", {}, "Your stack"),
+    body());
+}
+
+function manageWelcome(model) {
+  return [
+    el("div", { className: "welcome home" },
+      el("div", { className: "home-head" },
+        el("span", { className: "home-mark", ariaHidden: "true" }),
+        el("h1", {}, "whystack"),
+        el("p", { className: "muted" }, "The agentic stack manager.")),
+      usageTiles(),
+      el("div", { className: "home-cols" }, quickLinks(model), stackGraph(model))),
+  ];
+}
+
+export function welcome(model, view) {
+  return view === "manage" ? manageWelcome(model) : hostedWelcome(model);
 }
