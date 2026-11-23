@@ -51,8 +51,27 @@ fn link_state(place: &Path, want: &Path) -> &'static str {
     }
 }
 
+/// target is where whystack link wants the link to point. now is where it points today, or null for no link.
 fn link_row(place: &Path, want: &Path) -> Value {
-    json!({ "place": short(place), "target": short(want), "state": link_state(place, want) })
+    let now = fs::read_link(place).ok().map(|t| short(&t));
+    json!({ "place": short(place), "target": short(want), "now": now, "state": link_state(place, want) })
+}
+
+/// The folder name of the stack when it is a git worktree, such as one that an agent made. A fix then points the links there.
+fn worktree_name() -> Option<String> {
+    if !repo::is_git() {
+        return None;
+    }
+    let out = repo::lines(&repo::git(&["rev-parse", "--git-dir", "--git-common-dir"]).ok()?);
+    let [dir, common] = out.as_slice() else {
+        return None;
+    };
+    let root = root().ok()?;
+    let full = |p: &str| fs::canonicalize(root.join(p)).ok();
+    if full(dir) == full(common) {
+        return None;
+    }
+    root.file_name().map(|n| n.to_string_lossy().into_owned())
 }
 
 fn on_path(tool: &str) -> bool {
@@ -162,7 +181,7 @@ pub fn mac_json() -> Result<String, String> {
             let is_link = fs::symlink_metadata(&place).is_ok_and(|m| m.file_type().is_symlink());
             if is_link && !place.exists() {
                 let target = fs::read_link(&place).unwrap_or_default();
-                skills.push(json!({ "place": short(&place), "target": short(&target), "state": "broken", "role": "" }));
+                skills.push(json!({ "place": short(&place), "target": short(&target), "now": short(&target), "state": "broken", "role": "" }));
             }
         }
     }
@@ -180,6 +199,7 @@ pub fn mac_json() -> Result<String, String> {
     Ok(json!({
         "repo": short(&root),
         "branch": repo::current_branch()?,
+        "worktree": worktree_name(),
         "changed": changed,
         "roles": roles,
         "links": links,
@@ -383,8 +403,32 @@ pub fn run_json(body: &str) -> Result<String, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::picked_mode;
+    use super::{link_row, picked_mode};
     use std::fs;
+
+    #[test]
+    fn link_row_sends_where_the_link_points_now() {
+        let dir = std::env::temp_dir().join(format!("whystack-link-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let (want, other, place) = (dir.join("want"), dir.join("other"), dir.join("place"));
+        fs::write(&want, "").unwrap();
+        fs::write(&other, "").unwrap();
+
+        let row = link_row(&place, &want);
+        assert_eq!(row["state"], "missing");
+        assert!(row["now"].is_null());
+
+        std::os::unix::fs::symlink(&other, &place).unwrap();
+        let row = link_row(&place, &want);
+        assert_eq!(row["state"], "other");
+        assert_eq!(row["now"], other.display().to_string());
+        assert_eq!(row["target"], want.display().to_string());
+
+        fs::remove_file(&place).unwrap();
+        std::os::unix::fs::symlink(&want, &place).unwrap();
+        assert_eq!(link_row(&place, &want)["now"], want.display().to_string());
+        fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn picked_mode_reads_the_top_level_key() {

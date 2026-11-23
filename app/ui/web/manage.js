@@ -207,9 +207,10 @@ function askCommand(command, onDone) {
   openInspector(command.title, el("p", {}, command.line), el("p", { className: "warn" }, command.confirm), yes);
 }
 
-function commandList(onDone) {
+// ask can hold a command's own confirm step, by its id.
+function commandList(onDone, ask = {}) {
   return el("div", { className: "actions" }, ...COMMANDS.map((command) => {
-    const button = el("button", { type: "button", className: "action", onclick: () => askCommand(command, onDone) },
+    const button = el("button", { type: "button", className: "action", onclick: () => (ask[command.id] ?? (() => askCommand(command, onDone)))() },
       icon(command.confirm ? "play" : "terminal"), command.title,
       el("span", { className: "muted small-text inline" }, command.line));
     // A stable focus key, so closing the inspector after a refresh brings the focus back to this command.
@@ -220,13 +221,58 @@ function commandList(onDone) {
 
 // --- This computer -------------------------------------------------------------
 
+// Where a link points today. A row with no link has no now.
+function nowText(row) {
+  if (row.now) return row.now;
+  return row.state === "file" ? "a real file, not a link" : "no link";
+}
+
+// What whystack link does to one row. A broken skill link that whystack does not want has an empty role, and link removes it.
+function moveText(row) {
+  if (row.role === "") return "removed, because its target is gone";
+  // whystack link makes no link to a file that the stack does not have.
+  if (row.state === "broken" && row.now === row.target) return "left as is, because the file is gone from the repo";
+  if (row.state === "file") return `moved to the backup folder, then linked to ${row.target}`;
+  return row.target;
+}
+
 function linkRows(rows) {
-  return el("div", { className: "rows" }, ...rows.map((row) =>
-    el("button", {
+  return el("div", { className: "rows" }, ...rows.map((row) => {
+    const ok = row.state === "ok";
+    // A row that needs a fix shows where it points now and where whystack link wants it, so you can see what a fix moves.
+    const to = ok ? null : el("span", { className: "link-to" },
+      el("span", { className: "muted" }, "now"), el("span", {}, nowText(row)),
+      el("span", { className: "muted" }, "wants"), el("span", {}, row.role === "" ? "no link" : row.target));
+    return el("button", {
       type: "button",
-      className: "row",
-      onclick: () => openInspector(row.place.split("/").pop(), field("On this computer", row.place), field("Points to", row.target), field("State", stateBadge(row.state)), row.state === "ok" ? null : el("p", { className: "warn" }, "Link again from Commands to fix it.")),
-    }, el("span", {}, row.place), stateBadge(row.state))));
+      className: "row link-row",
+      onclick: () => openInspector(row.place.split("/").pop(),
+        field("On this computer", row.place),
+        field(ok ? "Points to" : "Points now to", nowText(row)),
+        ok ? null : field("whystack link wants", row.role === "" ? "no link" : row.target),
+        field("State", stateBadge(row.state)),
+        ok ? null : el("p", { className: "warn" }, "Fix with whystack link to change it. The Fix button lists each change first.")),
+    }, el("span", { className: "link-place" }, row.place), stateBadge(row.state), to);
+  }));
+}
+
+// Fix runs whystack link. First it lists each link that moves, from where to where, and names the worktree when the repo is one.
+function confirmLink(data, bad, onDone) {
+  const command = COMMANDS.find((c) => c.id === "link");
+  const yes = el("button", { type: "button", className: "primary" }, `Run whystack link`);
+  yes.onclick = () => runCommand(command, onDone);
+  const where = data.worktree
+    ? el("p", { className: "warn wrap-any" }, `The repo here is the worktree ${data.worktree}, at ${data.repo}. After the fix, your agents on this computer read their files from this worktree. When the worktree goes, these links break.`)
+    : el("p", { className: "wrap-any" }, `The links will point into ${data.repo}.`);
+  if (!bad.length) return askCommand(command, onDone);
+  const moves = el("ul", { className: "moves" }, ...bad.map((row) =>
+    el("li", {},
+      el("b", {}, row.place),
+      el("span", { className: "muted" }, "from"), el("span", {}, nowText(row)),
+      el("span", { className: "muted" }, "to"), el("span", {}, moveText(row)))));
+  openInspector("Fix with whystack link", where,
+    el("p", {}, `whystack link changes ${plural(bad.length, "link")}:`), moves,
+    el("p", { className: "warn" }, command.confirm), yes);
 }
 
 export function macArea(rerender) {
@@ -238,8 +284,10 @@ export function macArea(rerender) {
       stat(data.roles.includes("core") ? "core" : "none", data.roles.some((r) => r !== "core") ? `on this computer, and old role links: ${data.roles.filter((r) => r !== "core").join(", ")}. Link again to remove them.` : "on this computer. Roles are picked per project."),
       stat(bad.length, bad.length === 1 ? "link needs a fix" : "links need a fix"),
       stat(`${skillsOk}/${data.skills.length}`, "skill links ok"),
-      stat(data.changed, `changed files in ${data.repo} (${data.branch})`));
-    const fix = el("button", { type: "button", onclick: () => askCommand(COMMANDS.find((c) => c.id === "link"), reload) }, icon("link"), "Fix with whystack link");
+      // The repo path is long, so it goes on its own line under the counts. The count names the branch only.
+      stat(data.changed, data.branch ? `changed files on ${data.branch}` : "changed files in the repo"));
+    const repoLine = el("p", { className: "meta wrap-any" }, `Repo: ${data.repo}${data.worktree ? `, the worktree ${data.worktree}` : ""}`);
+    const fix = el("button", { type: "button", onclick: () => confirmLink(data, bad, reload) }, icon("link"), "Fix with whystack link");
     // After the fix the button can be gone, so closing the inspector puts the focus on the Needs a fix heading.
     fix.dataset.focusKey = "fix-link";
     fix.dataset.fallback = "#needs-fix";
@@ -250,7 +298,7 @@ export function macArea(rerender) {
     ];
     // Work to do comes first. With nothing to fix, the counts lead.
     return [
-      ...(bad.length ? [...needs, stats] : [stats, ...needs]),
+      ...(bad.length ? [...needs, stats, repoLine] : [stats, repoLine, ...needs]),
       el("h2", {}, "Agent files"),
       // The rows that need a fix show above. The ok rows wait in a closed list, so the page leads with the work.
       (() => {
@@ -263,7 +311,8 @@ export function macArea(rerender) {
       el("div", { className: "chips" }, ...data.tools.map((tool) => el("span", { className: "chip static" }, tool.name, tool.found ? null : badge("missing", "warning")))),
       missingTools.length ? el("p", { className: "meta" }, `Install ${missingTools.join(", ")} to use every whystack command.`) : null,
       el("h2", {}, "Commands"),
-      commandList(reload),
+      // Link again changes the same links as Fix, so it lists them first too.
+      commandList(reload, { link: () => confirmLink(data, bad, reload) }),
       el("div", { className: "button-row gap" }, again(mac, rerender)),
     ];
   }, rerender);
