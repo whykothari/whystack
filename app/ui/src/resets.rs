@@ -1,7 +1,7 @@
 //! Limit resets, the same way as T3 Code: some plans bank a few resets that clear a used limit.
 //! Codex reads and uses them through `codex app-server`. The Claude CLI has no request for them, so
 //! the page reads the Claude sign-in token on this computer and asks api.anthropic.com, as the CLI
-//! does. The token goes only to api.anthropic.com, through curl stdin. The page never saves or shows it.
+//! does. The token goes only to api.anthropic.com, over TLS from inside the app. The page never saves or shows it.
 
 use crate::limits::{ask, limits_json, saved_entry};
 use crate::providers::{find_bin, run_capped, version};
@@ -9,8 +9,8 @@ use crate::setup::home;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::fs::{self, File};
-use std::io::{Read, Write};
-use std::process::{Command, Stdio};
+use std::io::Read;
+use std::process::Command;
 use std::sync::Mutex;
 use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -238,45 +238,30 @@ fn claude_organization() -> Result<String, String> {
         .ok_or_else(|| "Sign in to Claude again to redeem resets.".to_string())
 }
 
-/// Calls api.anthropic.com with the Claude token. curl reads the headers from stdin, so the token
-/// is in no process argument list. Gives the HTTP status and the body, or None when no answer came.
-fn claude_api(token: &str, path: &str, body: Option<&Value>, seconds: u32) -> Option<(u16, Value)> {
+/// Calls api.anthropic.com with the Claude token, as the Claude CLI does. Gives the HTTP status and
+/// the body, or None when no answer came.
+fn claude_api(token: &str, path: &str, body: Option<&Value>, seconds: u64) -> Option<(u16, Value)> {
     let bin = find_bin("claude")?;
     let cli = version(&bin)
         .and_then(|v| v.split_whitespace().next().map(str::to_string))
         .unwrap_or_else(|| "0".to_string());
-    let mut c = Command::new("curl");
-    c.args([
-        "-sS",
-        "--proto",
-        "=https",
-        "--max-time",
-        &seconds.to_string(),
-        "-H",
-        "@-",
-        "-w",
-        "\n%{http_code}",
-    ]);
-    if let Some(body) = body {
-        c.args(["-X", "POST", "--data-binary", &body.to_string()]);
-    }
-    c.arg(format!("{API}{path}"));
-    let mut child = c
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .ok()?;
-    let headers = format!(
-        "Authorization: Bearer {token}\nanthropic-beta: oauth-2025-04-20\nuser-agent: claude-cli/{cli} (external, cli)\nContent-Type: application/json\n"
-    );
-    let wrote = child.stdin.take()?.write_all(headers.as_bytes());
-    let out = child.wait_with_output().ok()?;
-    wrote.ok()?;
-    let text = String::from_utf8_lossy(&out.stdout);
-    let (body, status) = text.rsplit_once('\n')?;
-    let status: u16 = status.trim().parse().ok().filter(|s| *s > 0)?;
-    Some((status, serde_json::from_str(body).unwrap_or(Value::Null)))
+    let authorization = format!("Bearer {token}");
+    let agent = format!("claude-cli/{cli} (external, cli)");
+    let headers = [
+        ("Authorization", authorization.as_str()),
+        ("anthropic-beta", "oauth-2025-04-20"),
+        ("user-agent", agent.as_str()),
+        ("Content-Type", "application/json"),
+    ];
+    let body = body.map(Value::to_string);
+    let (status, text) = crate::web::call(
+        &format!("{API}{path}"),
+        &headers,
+        body.as_deref(),
+        1_048_576,
+        Duration::from_secs(seconds),
+    )?;
+    Some((status, serde_json::from_str(&text).unwrap_or(Value::Null)))
 }
 
 /// The Claude resets, read with the limits. A failed read shows no resets, as in T3.
