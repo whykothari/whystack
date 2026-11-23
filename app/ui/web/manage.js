@@ -751,6 +751,8 @@ function mcpHow(only) {
   ].filter(Boolean).join(" ");
 }
 
+const AGAIN = "Asking each agent again.";
+
 // The last check of each section, so a return to a company or project shows it at once with its time.
 const mcpLast = new Map();
 const mcpPending = new Map();
@@ -766,29 +768,35 @@ export function mcpSection(project, line = "The servers of this project, with th
   // One status region for the life of the section, so a screen reader hears each result.
   const status = el("p", { className: "visually-hidden", role: "status" });
   let timer = null;
+  // True after the first result is on the page, so a new check keeps it there.
+  let drawn = false;
 
   // Gives the error text when the check fails, else null, so a switch can say both its result and the failure.
-  const load = async () => {
+  // Without fresh, the servers of your user can come from the saved check. The section then asks each agent again.
+  const load = async (fresh = true) => {
     clearTimeout(timer);
     check.ariaDisabled = "true";
-    // The old table stays during a new check, so the focus and the reading place stay too.
-    const table = holder.querySelector("[role=table]");
-    if (table) table.ariaBusy = "true";
+    // The old result stays during a new check, so the focus and the reading place stay too.
+    if (drawn) holder.ariaBusy = "true";
     else holder.replaceChildren(el("p", { className: "muted" }, "Asking each agent. This can take a while."));
     status.textContent = "Asking each agent. This can take a while.";
     try {
       // Sections with one key share a check that is still running, so a click to the next tool starts no second one.
-      if (!mcpPending.has(key)) mcpPending.set(key, getJson(`api/mcp?dir=${encodeURIComponent(project.dir)}`).finally(() => mcpPending.delete(key)));
+      if (!mcpPending.has(key)) mcpPending.set(key, getJson(`api/mcp?dir=${encodeURIComponent(project.dir)}${fresh ? "&fresh=1" : ""}`).finally(() => mcpPending.delete(key)));
       const data = await mcpPending.get(key);
-      const at = new Date();
+      const at = data.checkedAt ? new Date(data.checkedAt * 1000) : new Date();
       mcpLast.set(key, { data, at });
+      holder.ariaBusy = null;
       show(data, at);
+      if (data.cached) return load();
     } catch (error) {
-      // A failed new check keeps the last table and its focus, and says that the table is old.
-      const table = holder.querySelector("[role=table]");
-      const note = el("p", { className: "warn" }, `The check failed: ${error.message}${table ? " The table shows the last check." : ""}`);
-      if (table) {
-        table.ariaBusy = null;
+      // A failed new check keeps the last result and its focus, and says that the result is old.
+      const note = el("p", { className: "warn" }, `The check failed: ${sentence(error.message)}${drawn ? " The page shows the last check." : ""}`);
+      holder.ariaBusy = null;
+      if (drawn) {
+        // A saved check stays, but no new check runs now.
+        const line = holder.querySelector(":scope > .read-line");
+        if (line) line.textContent = line.textContent.replace(` ${AGAIN}`, "");
         holder.querySelector(":scope > p.warn")?.remove();
         holder.prepend(note);
       } else {
@@ -814,6 +822,8 @@ export function mcpSection(project, line = "The servers of this project, with th
 
   const act = async (kind, agent, name) => {
     try {
+      // A sign-in works only for a server of the last check, so a saved result waits for the check that runs now.
+      await mcpPending.get(key)?.catch(() => {});
       const result = await postJson(`api/mcp/${kind}`, { dir: project.dir, agent, name });
       if (kind === "logout") {
         closeInspector();
@@ -908,6 +918,7 @@ export function mcpSection(project, line = "The servers of this project, with th
         el("span", {}, AGENT_NAMES[a] ?? a), cell(a, server, data.jobs, data.errors?.[a]))))));
 
   const show = (all, at) => {
+    drawn = true;
     onData?.(all, at);
     // A company page shows only the columns of its own agents, and only the servers that they list.
     const agents = only ? all.agents.filter((a) => only.includes(a)) : all.agents;
@@ -938,7 +949,9 @@ export function mcpSection(project, line = "The servers of this project, with th
     // A focused action that is gone after the check, such as a Sign in that is now done, gives the focus to the check.
     if (focused && !holder.contains(document.activeElement)) check.focus();
     const needs = data.servers.filter((server) => mcpRank(server, data.agents) === 0).length;
-    const time = `Checked at ${at.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}.`;
+    const time = all.cached
+      ? `Saved check from ${ago(all.checkedAt)}. ${AGAIN}`
+      : `Checked at ${at.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}.`;
     const count = layout === "agents"
       ? `${needs ? `${needs} ${needs === 1 ? "server needs" : "servers need"} action. ` : ""}${time}`
       : `${data.servers.length} ${data.servers.length === 1 ? "server" : "servers"} found${needs ? `, ${needs} ${needs === 1 ? "needs" : "need"} action` : ""}. ${time}`;
@@ -950,8 +963,11 @@ export function mcpSection(project, line = "The servers of this project, with th
   // aria-disabled, not disabled, so the focus stays on the button during the check.
   check.onclick = () => check.ariaDisabled === "true" || load();
   const last = mcpLast.get(key);
-  if (last) show(last.data, last.at);
-  else if (auto) load();
+  if (last) {
+    show(last.data, last.at);
+    // A saved result on the page means a check runs now, so this section joins it.
+    if (last.data.cached) load();
+  } else if (auto) load(false);
   const how = layout === "agents" ? line : `${line} ${mcpHow(only)}${project.dir === "~" ? " A switch adds a server to Claude or Codex, or removes it, through its CLI. The page keeps a copy, so an off server stays here." : ""}`;
   return [el("div", { className: "section-head" }, el("h2", {}, title), check), el("p", { className: "muted" }, how), status, holder];
 }

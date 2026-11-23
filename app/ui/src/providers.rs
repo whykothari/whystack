@@ -568,21 +568,29 @@ fn keep_last_good(row: &mut Value, last: Option<&Value>) {
     }
 }
 
-/// Writes to a new file, then renames it, so a reader never sees half a file.
+/// Writes in one step, so a reader never sees half a file, and two saves at once do not collide.
 pub fn save(path: &Path, text: &str) -> Result<(), String> {
+    save_with(path, text, None)
+}
+
+/// With mode, the file gets that Unix mode, such as 0o600 for a file that only you can read.
+pub fn save_with(path: &Path, text: &str, mode: Option<u32>) -> Result<(), String> {
     let dir = path.parent().ok_or("the cache file has no folder")?;
     fs::create_dir_all(dir).map_err(|e| format!("cannot make {}: {e}", short(dir)))?;
-    let temp = path.with_extension("json.new");
-    fs::write(&temp, text).map_err(|e| format!("cannot write {}: {e}", short(&temp)))?;
-    fs::rename(&temp, path).map_err(|e| format!("cannot save {}: {e}", short(path)))
+    crate::atomic::write(path, text, mode).map_err(|e| format!("cannot save {}: {e}", short(path)))
+}
+
+/// A saved read, or None when the file is missing or is not JSON.
+pub fn load(path: &Path) -> Option<Value> {
+    fs::read_to_string(path)
+        .ok()
+        .and_then(|t| serde_json::from_str(&t).ok())
 }
 
 /// The last saved read, at once. With `fresh`, or with no saved read, it reads each provider again and saves that.
 pub fn providers_json(fresh: bool) -> Result<String, String> {
     let file = cache_file()?;
-    let saved: Option<Value> = fs::read_to_string(&file)
-        .ok()
-        .and_then(|t| serde_json::from_str(&t).ok());
+    let saved = load(&file);
     if !fresh && let Some(mut saved) = saved.clone() {
         saved["cached"] = json!(true);
         saved["jobs"] = json!(login_jobs());
