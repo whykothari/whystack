@@ -165,7 +165,7 @@ if [ "${1:-}" = ui ]; then
 		[ -x "$ui/target/release/whystack-ui" ] || { say "building whystack-ui once, which can take a minute"; cargo build --release --quiet --manifest-path "$ui/Cargo.toml"; }
 		exec "$ui/target/release/whystack-ui" "$@"
 	fi
-	say "no whystack-ui on PATH. Install it: curl -fsSL https://toolkit.whykothari.com/whystack/install.sh | bash"
+	say "no whystack-ui on PATH. Install it: curl -fsSL https://tools.whykothari.com/whystack/install.sh | bash"
 	exit 1
 fi
 
