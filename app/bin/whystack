@@ -1102,6 +1102,10 @@ cmd_mode() { # mode <role or sub-role> [folder]: the mode of a project, picked i
 		git -C "$dir" ls-files -co -- ':(glob)**/.codex/**' | while IFS= read -r f; do say "approve: $f"; done
 		asks="$asks codex"
 	fi
+	# A file that whystack cannot read stops the switch before it changes anything or asks a question.
+	[ ! -f "$codex_file" ] || as_json "$codex_file" >/dev/null 2>&1 || { say "$(short "$codex_file") is not valid TOML, so nothing changed"; exit 1; }
+	[ ! -f "$dir/.claude/settings.local.json" ] || jq empty "$dir/.claude/settings.local.json" 2>/dev/null ||
+		{ say "$(short "$dir")/.claude/settings.local.json is not valid JSON, so nothing changed"; exit 1; }
 	# One --yes approves each file named above. With a terminal, whystack asks for each one.
 	if [ -n "$asks" ]; then
 		[ -t 0 ] || { say "read each file named above, then run again with --yes"; exit 1; }
@@ -1112,10 +1116,6 @@ cmd_mode() { # mode <role or sub-role> [folder]: the mode of a project, picked i
 			case "$(ask "Trust this repo in Codex, so it reads $tracked_codex?" "y/N")" in y | Y) ;; *) say "stopped. Nothing changed"; exit 1 ;; esac ;;
 		esac
 	fi
-	# A file that whystack cannot read stops the switch before it changes anything.
-	[ ! -f "$codex_file" ] || as_json "$codex_file" >/dev/null 2>&1 || { say "$(short "$codex_file") is not valid TOML, so nothing changed"; exit 1; }
-	[ ! -f "$dir/.claude/settings.local.json" ] || jq empty "$dir/.claude/settings.local.json" 2>/dev/null ||
-		{ say "$(short "$dir")/.claude/settings.local.json is not valid JSON, so nothing changed"; exit 1; }
 
 	# Read the new mode first, so a mode that fails leaves the old one in place.
 	cfg="$(role_config "$name" "$project")" || exit 1

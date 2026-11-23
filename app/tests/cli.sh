@@ -3,6 +3,8 @@
 # It covers init, link, mode, allow, and migrate. It never touches the real HOME.
 # It needs git, jq, perl, python3 3.11 or later, and chezmoi. Written for the bash 3.2 that macOS ships.
 set -euo pipefail
+# No test answers a question, so stdin is never the terminal. Run from a terminal, a question would wait for ever.
+exec </dev/null
 
 repo="$(cd "$(dirname "$0")/../.." && pwd -P)"
 whystack="$repo/app/bin/whystack"
