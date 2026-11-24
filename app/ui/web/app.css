@@ -255,9 +255,9 @@ h4 { font-size: 13px; font-weight: 600; color: var(--text); margin: 20px 0 6px; 
 .signin { --level: var(--level-2); display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; max-width: 1040px; min-height: 44px; margin: 0 auto 16px; padding: 6px 8px 6px 10px; border-radius: 10px; font-size: 13px; color: var(--text); }
 body > .signin { margin: 12px; }
 .first-run .signin { max-width: 560px; }
-.signin > .icon { width: 22px; height: 22px; padding: 4.5px; border-radius: 99px; color: var(--invert-text); background: var(--level); }
-.signin-text { flex: 1 1 260px; min-width: 0; line-height: 1.45; color: var(--muted); }
-.signin-text b { font-weight: 600; color: var(--text); margin-right: 8px; }
+.signin > .icon { width: 16px; height: 16px; margin: 0 3px; color: var(--level); }
+.signin-text { flex: 1 1 260px; min-width: 0; line-height: 1.45; color: color-mix(in srgb, var(--level) 75%, var(--text)); }
+.signin-text b { font-weight: 600; color: color-mix(in srgb, var(--level) 45%, var(--text)); margin-right: 8px; }
 .signin-code { font-family: var(--mono); font-size: 18px; font-weight: 600; letter-spacing: 0.22em; padding: 2px 6px 2px 12px; border-radius: 8px; background: var(--bg); color: var(--text); border: 1px solid var(--control-border); }
 /* The buttons match the notice buttons. The amber fill of "Sign in" reaches 4.5:1 with its white text (WCAG 1.4.3). */
 .signin button { display: inline-flex; align-items: center; gap: 6px; min-height: 28px; padding: 0 10px; border-radius: 8px; font-size: 13px; font-weight: 600; white-space: nowrap;
@@ -1249,31 +1249,30 @@ dialog > .toast:empty { height: 0; margin: 0; padding: 0; overflow: hidden; }
 .notice-track { display: grid; }
 .notice { --level: var(--level-4); grid-area: 1 / 1; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; align-items: center;
   min-height: 44px; padding: 6px 8px 6px 10px; border-radius: 10px; }
-/* The banner surface, shared with the sign-in note: a tint that fades to the right, a clear border, and a soft
-   shadow in the level color. In the carousel the surface stays, and only its color moves to the level of the
+/* The banner surface, shared with the sign-in note: one flat, soft tint of the level color and a thin border
+   in the same color, with no fade and no shadow. The text takes dark shades of the level color. In the carousel the surface stays, and only its color moves to the level of the
    next banner, while the text and buttons change on top of it. */
 @property --level { syntax: "<color>"; inherits: true; initial-value: #5f6672; }
-.notice-viewport, .signin { background: linear-gradient(100deg, color-mix(in srgb, var(--level) 14%, var(--bg)), color-mix(in srgb, var(--level) 5%, var(--bg)) 75%);
-  border: 1px solid color-mix(in srgb, var(--level) 38%, var(--bg));
-  box-shadow: 0 1px 2px color-mix(in srgb, var(--level) 14%, transparent), 0 8px 18px -12px color-mix(in srgb, var(--level) 55%, transparent); }
+.notice-viewport, .signin { background: color-mix(in srgb, var(--level) 11%, var(--bg));
+  border: 1px solid color-mix(in srgb, var(--level) 45%, var(--bg)); }
 .notice.before { opacity: 0; transform: translateX(-20px); filter: blur(2px); visibility: hidden; }
 .notice.after { opacity: 0; transform: translateX(20px); filter: blur(2px); visibility: hidden; }
 .level-fix { --level: var(--level-1); }
 .level-decide { --level: var(--level-2); }
 .level-change { --level: var(--level-3); }
 .notices.many .notice { padding-bottom: 30px; }
-.notice-icon { width: 22px; height: 22px; border-radius: 99px; display: grid; place-items: center; color: var(--invert-text); background: var(--level); }
-.notice-icon .icon { width: 13px; height: 13px; }
+.notice-icon { width: 22px; height: 22px; display: grid; place-items: center; color: var(--level); }
+.notice-icon .icon { width: 16px; height: 16px; }
 .notice-copy { display: flex; align-items: baseline; gap: 8px; min-width: 0; font-size: 13px; }
 .notice-copy p { margin: 0; }
 .notice-head { display: flex; align-items: baseline; gap: 8px; flex: none; }
-.notice-head b { font-weight: 600; }
-.notice-body { color: var(--muted); min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.notice-head b { font-weight: 600; color: color-mix(in srgb, var(--level) 45%, var(--text)); }
+.notice-body { color: color-mix(in srgb, var(--level) 75%, var(--text)); min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .notice-tag { align-self: center; font-size: 10px; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; padding: 0 6px; border-radius: 99px; white-space: nowrap;
-  color: color-mix(in srgb, var(--level) 82%, var(--text)); background: color-mix(in srgb, var(--level) 16%, var(--bg)); border: 1px solid color-mix(in srgb, var(--level) 30%, transparent); }
+  color: color-mix(in srgb, var(--level) 60%, var(--text)); background: color-mix(in srgb, var(--level) 24%, var(--bg)); }
 .notice-actions { display: flex; gap: 6px; justify-content: flex-end; }
-.notice-actions .button, .notice-actions button { min-height: 28px; padding: 0 10px; font-size: 13px; background: transparent; border-color: color-mix(in srgb, var(--level) 40%, var(--control-border)); }
-.notice-actions .primary, .notice-actions a.button.primary { background: var(--level); color: var(--invert-text); border-color: transparent; box-shadow: 0 1px 2px color-mix(in srgb, var(--level) 35%, transparent); }
+.notice-actions .button, .notice-actions button { min-height: 28px; padding: 0 10px; font-size: 13px; background: transparent; color: color-mix(in srgb, var(--level) 60%, var(--text)); border-color: color-mix(in srgb, var(--level) 55%, var(--bg)); }
+.notice-actions .primary, .notice-actions a.button.primary { background: var(--level); color: var(--invert-text); border-color: transparent; }
 .notice-actions .primary:hover, .notice-actions a.button.primary:hover { background: color-mix(in srgb, var(--level) 86%, var(--text)); }
 .notice.level-info .notice-actions .primary { background: var(--invert-bg); }
 .notice-foot { position: absolute; left: 36px; right: 8px; bottom: 4px; height: 24px; display: flex; align-items: center; gap: 4px; pointer-events: none; }
