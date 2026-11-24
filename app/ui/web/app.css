@@ -251,10 +251,13 @@ h4 { font-size: 13px; font-weight: 600; color: var(--text); margin: 20px 0 6px; 
 .warn { color: var(--warn); background: var(--warn-bg); padding: 8px 12px; border-radius: 8px; }
 
 /* Sign-in banner of auth.js: shows when this browser has no page secret. */
-.signin { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin: 12px; padding: 12px 12px 12px 14px; border-radius: 12px; border: 1px solid color-mix(in srgb, var(--warn) 30%, transparent); }
-.signin > .icon { width: 20px; height: 20px; }
-.signin-text { flex: 1 1 260px; min-width: 0; line-height: 1.45; }
-.signin-text b { display: block; font-weight: 600; }
+.signin { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; max-width: 1040px; margin: 0 auto 18px; padding: 12px 12px 12px 16px; border-radius: 14px;
+  color: var(--text); background: var(--bg); border: 1px solid var(--border); box-shadow: inset 3px 0 0 color-mix(in srgb, var(--warn) 70%, transparent); }
+body > .signin { margin: 12px; }
+.first-run .signin { max-width: 560px; }
+.signin > .icon { width: 20px; height: 20px; color: var(--warn); }
+.signin-text { flex: 1 1 260px; min-width: 0; line-height: 1.45; color: var(--muted); }
+.signin-text b { display: block; font-weight: 600; color: var(--text); }
 .signin-code { font-family: var(--mono); font-size: 22px; font-weight: 600; letter-spacing: 0.22em; padding: 4px 8px 4px 14px; border-radius: 10px; background: var(--bg); color: var(--text); border: 1px solid var(--control-border); }
 /* The buttons: 36 pixels tall. The fill of "Sign in" and the border of "Try again" both reach 3:1 on the banner (WCAG 1.4.11). */
 .signin button { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 16px 0 13px; border-radius: 10px; font-weight: 600; white-space: nowrap; }

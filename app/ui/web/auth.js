@@ -132,7 +132,8 @@
       body: "Open a dialog on your Mac to sign in.",
       button: "signin",
     });
-    const place = () => document.body.prepend(note);
+    // The note goes at the top of the page column, like the notices, and not across the sidebar.
+    const place = () => (document.getElementById("main") ?? document.body).prepend(note);
     if (document.body) place();
     else addEventListener("DOMContentLoaded", place, { once: true });
   };
