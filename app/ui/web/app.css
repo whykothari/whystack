@@ -243,6 +243,8 @@ h1 { font-size: 24px; font-weight: 600; letter-spacing: -0.02em; margin: 0 0 6px
 /* Three text levels, as in T3 Code: section titles 16/600, rows 14, notes 12 or 13 muted. Sentence case, no capitals. */
 h2 { font-size: 16px; font-weight: 600; letter-spacing: -0.01em; color: var(--text); margin: 32px 0 10px; }
 h3 { font-size: 14px; font-weight: 600; margin: 0 0 4px; }
+/* A card name that must be an h2 for the heading order, with the h3 look. */
+h2.card-name { font-size: 14px; font-weight: 600; letter-spacing: normal; color: inherit; margin: 0 0 4px; }
 h4 { font-size: 13px; font-weight: 600; color: var(--text); margin: 20px 0 6px; }
 
 .meta { font-size: 12px; color: var(--muted); margin: 8px 0 0; }
@@ -467,10 +469,12 @@ button.quiet:hover, button.quiet:focus-visible { border-color: var(--control-bor
 .row .mcp-cell > .badge.on, .row .mcp-cell > .badge.muted { border-color: transparent; padding-inline: 0; }
 .mcp-row .prefix { color: var(--muted); }
 /* A switch per agent: on fills the track, and the knob moves, so the state does not rest on colour (WCAG 1.4.1). */
-button.switch { position: relative; flex: none; width: 30px; min-width: 30px; height: 18px; min-height: 18px; padding: 0; border-radius: 9px; border: 1px solid var(--strong-border); background: var(--surface); }
-button.switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%; background: var(--muted); }
-button.switch[aria-checked="true"] { background: var(--text); border-color: var(--text); }
-button.switch:hover:not([aria-checked="true"]) { border-color: var(--control-border); }
+/* The button is 30 × 24 px, so it is a big enough target (WCAG 2.5.8). ::before draws the 30 × 18 px track in it. */
+button.switch { position: relative; flex: none; width: 30px; min-width: 30px; height: 24px; min-height: 24px; padding: 0; border-radius: 9px; border: 0; background: none; }
+button.switch::before { content: ""; position: absolute; top: 3px; left: 0; width: 30px; height: 18px; box-sizing: border-box; border-radius: 9px; border: 1px solid var(--strong-border); background: var(--surface); }
+button.switch::after { content: ""; position: absolute; top: 6px; left: 3px; width: 12px; height: 12px; border-radius: 50%; background: var(--muted); }
+button.switch[aria-checked="true"]::before { background: var(--text); border-color: var(--text); }
+button.switch:hover:not([aria-checked="true"])::before { border-color: var(--control-border); }
 button.switch[aria-checked="true"]::after { transform: translateX(12px); background: var(--bg); }
 button.switch[aria-disabled="true"] { opacity: 0.5; cursor: progress; }
 @media (prefers-reduced-motion: no-preference) { button.switch::after { transition: transform 0.15s; } }
@@ -887,7 +891,8 @@ dialog > .toast:empty { height: 0; margin: 0; padding: 0; overflow: hidden; }
 .grid.pair { grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); }
 .pane-title { margin: 0 0 12px; }
 /* Links in a "Needs" line have a quiet underline, so the title link leads. */
-.plugin-card .meta a { text-decoration-color: var(--control-border); text-underline-offset: 3px; }
+/* Each link is 24 px tall, so it is a big enough target (WCAG 2.5.8). */
+.plugin-card .meta a { display: inline-block; min-height: 24px; line-height: 24px; text-decoration-color: var(--control-border); text-underline-offset: 3px; }
 .plugin-card .meta a:hover { text-decoration-color: currentColor; }
 
 /* The sidebar footer, as in T3 Code: Usage on the left, the update button at the bottom right. */

@@ -261,7 +261,8 @@ export function rolesArea(model, refresh) {
     el("p", { className: "muted" }, "A role groups skills of one type, and its config is a mode. core holds the skills that every mode gets. Click a role to change it."),
     el("div", { className: "grid" }, ...model.roles.map((role) =>
       el("a", { className: "card", href: `#/roles/${role.name}` },
-        el("h3", {}, role.name),
+        // h2, not h3, so no level is skipped under the h1 (WCAG 1.3.1). The card-name class keeps the h3 look.
+        el("h2", { className: "card-name" }, role.name),
         el("p", { className: "muted" }, role.description || "No description."),
         el("div", { className: "badges" },
           badge(plural(role.skills.length, "skill")),
