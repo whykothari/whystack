@@ -34,10 +34,11 @@
   --warn: #8a5a00;
   --warn-bg: #fbf3e0;
   /* The notice levels, most need of you first: fix, decide, change, info. The notices and the sign-in note use them. */
-  --level-1: #d92d20;
-  --level-2: #a16207;
-  --level-3: #2563eb;
-  --level-4: #5f6672;
+  /* Per level: surface, border, title, body, tag, tag text, main button, its text, icon. Each text pair passes WCAG 1.4.3. */
+  --lv1-bg: #fff3f0;  --lv1-bd: #f7b9ad;  --lv1-ti: #7d1d0e;  --lv1-bo: #a8301b;  --lv1-tg: #ffdcd4;  --lv1-tgt: #7d1d0e;  --lv1-btn: #d63b25;  --lv1-btt: #ffffff;  --lv1-ic: #d63b25;
+  --lv2-bg: #fff6e5;  --lv2-bd: #f2c879;  --lv2-ti: #5e3a00;  --lv2-bo: #7a4d00;  --lv2-tg: #fde2b0;  --lv2-tgt: #5e3a00;  --lv2-btn: #f0a020;  --lv2-btt: #2a1800;  --lv2-ic: #b36b00;
+  --lv3-bg: #eef5ff;  --lv3-bd: #a9c8f5;  --lv3-ti: #0d3175;  --lv3-bo: #1a4fb0;  --lv3-tg: #d6e6ff;  --lv3-tgt: #0d3175;  --lv3-btn: #1f63d8;  --lv3-btt: #ffffff;  --lv3-ic: #1f63d8;
+  --lv4-bg: #f5f6f8;  --lv4-bd: #cfd4dc;  --lv4-ti: #1b222c;  --lv4-bo: #4a5361;  --lv4-tg: #e4e7ec;  --lv4-tgt: #2b333f;  --lv4-btn: #1b222c;  --lv4-btt: #ffffff;  --lv4-ic: #1b222c;
   --radius: 12px;
   --status-height: 26px;
   --sidebar-width: 220px;
@@ -67,10 +68,12 @@
     --invert-text: #0a0a0a;
     --warn: #e8b85c;
     --warn-bg: #2a2214;
-    --level-1: #ff7b72;
-    --level-2: #f5b74a;
-    --level-3: #79a6ff;
-    --level-4: #a3a3a3;
+    --lv1-bg: #151618;  --lv1-bd: #2f3135;  --lv1-ti: #f2f2f2;  --lv1-bo: #a3a3a3;  --lv1-tg: #3a1a13;  --lv1-tgt: #ffb4a3;  --lv1-btn: #ef6a4c;  --lv1-btt: #1a0703;  --lv1-ic: #ffb4a3;
+    --lv2-bg: #151618;  --lv2-bd: #2f3135;  --lv2-ti: #f2f2f2;  --lv2-bo: #a3a3a3;  --lv2-tg: #33260f;  --lv2-tgt: #ffd08a;  --lv2-btn: #f2a93b;  --lv2-btt: #1f1200;  --lv2-ic: #ffd08a;
+    --lv3-bg: #151618;  --lv3-bd: #2f3135;  --lv3-ti: #f2f2f2;  --lv3-bo: #a3a3a3;  --lv3-tg: #152847;  --lv3-tgt: #b8d3ff;  --lv3-btn: #6aa2ff;  --lv3-btt: #07142a;  --lv3-ic: #b8d3ff;
+    --lv4-bg: #151618;  --lv4-bd: #2f3135;  --lv4-ti: #f2f2f2;  --lv4-bo: #a3a3a3;  --lv4-tg: #26292e;  --lv4-tgt: #d6dae0;  --lv4-btn: #e8eaed;  --lv4-btt: #111317;  --lv4-ic: #d6dae0;
+    /* The outline of a second button reaches 3:1 on the dark surface (WCAG 1.4.11). */
+    --notice-line: #6b6f76;
   }
 }
 
@@ -252,19 +255,19 @@ h4 { font-size: 13px; font-weight: 600; color: var(--text); margin: 20px 0 6px; 
 
 /* Sign-in banner of auth.js: shows when this browser has no page secret. */
 /* The sign-in note has the same slim look as the agent notices, in the amber of a warning. */
-.signin { --level: var(--level-2); display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; max-width: 1040px; min-height: 44px; margin: 0 auto 16px; padding: 6px 8px 6px 10px; border-radius: 10px; font-size: 13px; color: var(--text); }
+.signin { --l-bg: var(--lv2-bg); --l-bd: var(--lv2-bd); --l-ti: var(--lv2-ti); --l-bo: var(--lv2-bo); --l-tg: var(--lv2-tg); --l-tgt: var(--lv2-tgt); --l-btn: var(--lv2-btn); --l-btt: var(--lv2-btt); --l-ic: var(--lv2-ic); display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; max-width: 1040px; min-height: 44px; margin: 0 auto 16px; padding: 6px 8px 6px 10px; border-radius: 10px; font-size: 13px; color: var(--text); }
 body > .signin { margin: 12px; }
 .first-run .signin { max-width: 560px; }
-.signin > .icon { width: 16px; height: 16px; margin: 0 3px; color: var(--level); }
-.signin-text { flex: 1 1 260px; min-width: 0; line-height: 1.45; color: color-mix(in srgb, var(--level) 75%, var(--text)); }
-.signin-text b { font-weight: 600; color: color-mix(in srgb, var(--level) 45%, var(--text)); margin-right: 8px; }
+.signin > .icon { width: 16px; height: 16px; margin: 0 3px; color: var(--l-ic); }
+.signin-text { flex: 1 1 260px; min-width: 0; line-height: 1.45; color: var(--l-bo); }
+.signin-text b { font-weight: 600; color: var(--l-ti); margin-right: 8px; }
 .signin-code { font-family: var(--mono); font-size: 18px; font-weight: 600; letter-spacing: 0.22em; padding: 2px 6px 2px 12px; border-radius: 8px; background: var(--bg); color: var(--text); border: 1px solid var(--control-border); }
 /* The buttons match the notice buttons. The amber fill of "Sign in" reaches 4.5:1 with its white text (WCAG 1.4.3). */
 .signin button { display: inline-flex; align-items: center; gap: 6px; min-height: 28px; padding: 0 10px; border-radius: 8px; font-size: 13px; font-weight: 600; white-space: nowrap;
-  background: transparent; border-color: color-mix(in srgb, var(--level) 40%, var(--control-border)); }
+  background: transparent; color: var(--l-ti); border-color: var(--notice-line, var(--l-bo)); }
 .signin button .icon { width: 15px; height: 15px; }
-.signin button.primary { background: var(--level); color: var(--invert-text); border-color: transparent; }
-.signin button.primary:hover { background: color-mix(in srgb, var(--level) 86%, var(--text)); }
+.signin button.primary { background: var(--l-btn); color: var(--l-btt); border-color: transparent; }
+.signin button.primary:hover { background: color-mix(in srgb, var(--l-btn) 88%, var(--text)); }
 .signin button.primary:active { background: color-mix(in srgb, var(--text) 70%, var(--bg)); box-shadow: inset 0 2px 4px rgb(0 0 0 / 0.3); }
 .signin button.again { background: var(--bg); color: var(--text); border: 1px solid var(--control-border); box-shadow: 0 1px 2px rgb(0 0 0 / 0.12); }
 .signin button.again:hover { background: var(--surface); border-color: var(--muted); box-shadow: 0 3px 8px rgb(0 0 0 / 0.16); }
@@ -1245,36 +1248,35 @@ dialog > .toast:empty { height: 0; margin: 0; padding: 0; overflow: hidden; }
    The level color fills the banner, its border, and its main button. The dots stay black and white. */
 .notices { margin-bottom: 16px; }
 .signed-out .notices { display: none; }
-.notice-viewport { --level: var(--level-4); position: relative; overflow: hidden; border-radius: 10px; }
+.notice-viewport { position: relative; overflow: hidden; border-radius: 10px; }
 .notice-track { display: grid; }
-.notice { --level: var(--level-4); grid-area: 1 / 1; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; align-items: center;
+.notice { grid-area: 1 / 1; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; align-items: center;
   min-height: 44px; padding: 6px 8px 6px 10px; border-radius: 10px; }
-/* The banner surface, shared with the sign-in note: one flat, soft tint of the level color and a thin border
-   in the same color, with no fade and no shadow. The text takes dark shades of the level color. In the carousel the surface stays, and only its color moves to the level of the
-   next banner, while the text and buttons change on top of it. */
-@property --level { syntax: "<color>"; inherits: true; initial-value: #5f6672; }
-.notice-viewport, .signin { background: color-mix(in srgb, var(--level) 11%, var(--bg));
-  border: 1px solid color-mix(in srgb, var(--level) 45%, var(--bg)); }
+/* The banner surface, shared with the sign-in note: one flat tint of the level and a thin border, with no fade
+   and no shadow. In light mode the text takes dark shades of the level. In dark mode the surface is a neutral
+   gray, and only the tag, the icon, and the main button carry the level. In the carousel the surface stays, and
+   only its color moves to the level of the next banner. */
+.notice-viewport, .notice { --l-bg: var(--lv4-bg); --l-bd: var(--lv4-bd); --l-ti: var(--lv4-ti); --l-bo: var(--lv4-bo); --l-tg: var(--lv4-tg); --l-tgt: var(--lv4-tgt); --l-btn: var(--lv4-btn); --l-btt: var(--lv4-btt); --l-ic: var(--lv4-ic); }
+.notice-viewport, .signin { background: var(--l-bg); border: 1px solid var(--l-bd); }
 .notice.before { opacity: 0; transform: translateX(-20px); filter: blur(2px); visibility: hidden; }
 .notice.after { opacity: 0; transform: translateX(20px); filter: blur(2px); visibility: hidden; }
-.level-fix { --level: var(--level-1); }
-.level-decide { --level: var(--level-2); }
-.level-change { --level: var(--level-3); }
+.notice-viewport.level-fix, .notice.level-fix { --l-bg: var(--lv1-bg); --l-bd: var(--lv1-bd); --l-ti: var(--lv1-ti); --l-bo: var(--lv1-bo); --l-tg: var(--lv1-tg); --l-tgt: var(--lv1-tgt); --l-btn: var(--lv1-btn); --l-btt: var(--lv1-btt); --l-ic: var(--lv1-ic); }
+.notice-viewport.level-decide, .notice.level-decide { --l-bg: var(--lv2-bg); --l-bd: var(--lv2-bd); --l-ti: var(--lv2-ti); --l-bo: var(--lv2-bo); --l-tg: var(--lv2-tg); --l-tgt: var(--lv2-tgt); --l-btn: var(--lv2-btn); --l-btt: var(--lv2-btt); --l-ic: var(--lv2-ic); }
+.notice-viewport.level-change, .notice.level-change { --l-bg: var(--lv3-bg); --l-bd: var(--lv3-bd); --l-ti: var(--lv3-ti); --l-bo: var(--lv3-bo); --l-tg: var(--lv3-tg); --l-tgt: var(--lv3-tgt); --l-btn: var(--lv3-btn); --l-btt: var(--lv3-btt); --l-ic: var(--lv3-ic); }
 .notices.many .notice { padding-bottom: 30px; }
-.notice-icon { width: 22px; height: 22px; display: grid; place-items: center; color: var(--level); }
+.notice-icon { width: 22px; height: 22px; display: grid; place-items: center; color: var(--l-ic); }
 .notice-icon .icon { width: 16px; height: 16px; }
 .notice-copy { display: flex; align-items: baseline; gap: 8px; min-width: 0; font-size: 13px; }
 .notice-copy p { margin: 0; }
 .notice-head { display: flex; align-items: baseline; gap: 8px; flex: none; }
-.notice-head b { font-weight: 600; color: color-mix(in srgb, var(--level) 45%, var(--text)); }
-.notice-body { color: color-mix(in srgb, var(--level) 75%, var(--text)); min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.notice-head b { font-weight: 600; color: var(--l-ti); }
+.notice-body { color: var(--l-bo); min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .notice-tag { align-self: center; font-size: 10px; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; padding: 0 6px; border-radius: 99px; white-space: nowrap;
-  color: color-mix(in srgb, var(--level) 60%, var(--text)); background: color-mix(in srgb, var(--level) 24%, var(--bg)); }
+  color: var(--l-tgt); background: var(--l-tg); }
 .notice-actions { display: flex; gap: 6px; justify-content: flex-end; }
-.notice-actions .button, .notice-actions button { min-height: 28px; padding: 0 10px; font-size: 13px; background: transparent; color: color-mix(in srgb, var(--level) 60%, var(--text)); border-color: color-mix(in srgb, var(--level) 55%, var(--bg)); }
-.notice-actions .primary, .notice-actions a.button.primary { background: var(--level); color: var(--invert-text); border-color: transparent; }
-.notice-actions .primary:hover, .notice-actions a.button.primary:hover { background: color-mix(in srgb, var(--level) 86%, var(--text)); }
-.notice.level-info .notice-actions .primary { background: var(--invert-bg); }
+.notice-actions .button, .notice-actions button { min-height: 28px; padding: 0 10px; font-size: 13px; background: transparent; color: var(--l-ti); border-color: var(--notice-line, var(--l-bo)); }
+.notice-actions .primary, .notice-actions a.button.primary { background: var(--l-btn); color: var(--l-btt); border-color: transparent; }
+.notice-actions .primary:hover, .notice-actions a.button.primary:hover { background: color-mix(in srgb, var(--l-btn) 88%, var(--text)); }
 .notice-foot { position: absolute; left: 36px; right: 8px; bottom: 4px; height: 24px; display: flex; align-items: center; gap: 4px; pointer-events: none; }
 .notice-foot > * { pointer-events: auto; }
 .notice-dots { display: flex; align-items: center; gap: 4px; flex: 1; min-width: 0; }
@@ -1292,7 +1294,7 @@ dialog > .toast:empty { height: 0; margin: 0; padding: 0; overflow: hidden; }
 .notice-step:hover { background: var(--hover); color: var(--text); }
 @media (prefers-reduced-motion: no-preference) {
   /* The old banner fades fast. The new one slides in a short way and settles. visibility waits for the fade. */
-  .notice-viewport { transition: --level 0.7s ease-in-out; }
+  .notice-viewport { transition: background-color 0.7s ease-in-out, border-color 0.7s ease-in-out; }
   .notice { transition: opacity 0.45s ease-out, transform 0.8s cubic-bezier(0.22, 1, 0.36, 1), filter 0.45s ease-out, visibility 0s linear 0.45s; }
   .notice.current { transition: opacity 0.6s ease-in-out 0.18s, transform 0.8s cubic-bezier(0.22, 1, 0.36, 1) 0.18s, filter 0.6s ease-out 0.18s, visibility 0s; }
   .notice-dot { transition: width 0.6s cubic-bezier(0.22, 1, 0.36, 1); }
