@@ -9,6 +9,7 @@ mod limits;
 mod mac;
 mod mcp;
 mod mcpsync;
+mod modediff;
 mod pair;
 mod prices;
 mod providers;
@@ -529,6 +530,8 @@ fn route(path: &str, query: &str) -> (&'static str, &'static str, String) {
         ),
         "/api/workspaces" => workspace::workspaces_json(),
         "/api/project/tree" => workspace::tree_json(&get("dir").unwrap_or_default()),
+        "/api/project/changes" => modediff::changes_json(&get("dir").unwrap_or_default()),
+        "/api/use/files" => modediff::files_json(&get("dir").unwrap_or_default()),
         "/api/project/file" => workspace::file_json(
             &get("dir").unwrap_or_default(),
             &get("path").unwrap_or_default(),

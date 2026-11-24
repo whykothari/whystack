@@ -371,10 +371,15 @@ pub fn use_json(body: &str) -> Result<String, String> {
         return Err(format!("no mode named {role}"));
     }
     let full = project.display().to_string();
-    if value["yes"].as_bool() == Some(true) {
-        return repo::whystack(&["mode", "--yes", role, &full]);
-    }
-    repo::whystack(&["mode", role, &full])
+    let yes = value["yes"].as_bool() == Some(true);
+    // The page shows the diff of this run on the project page.
+    crate::modediff::record(&project, || {
+        if yes {
+            repo::whystack(&["mode", "--yes", role, &full])
+        } else {
+            repo::whystack(&["mode", role, &full])
+        }
+    })
 }
 
 /// The full path of a project that whystack already knows, from the short path that the page shows.

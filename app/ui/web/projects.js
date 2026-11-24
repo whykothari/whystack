@@ -505,12 +505,59 @@ function modeSection(dir) {
   return [el("h2", {}, "Mode"), holder];
 }
 
-export function projectAtPage(dir) {
+// One file of a diff, as git shows it: the header, then each hunk with its lines in green or red.
+function diffFile(change) {
+  const lines = change.diff.replace(/\n$/, "").split("\n").map((line) => {
+    const kind = /^(---|\+\+\+) /.test(line) ? "meta" : line.startsWith("@@") ? "hunk" : line[0] === "+" ? "add" : line[0] === "-" ? "del" : "same";
+    return el("span", { className: `diff-line diff-${kind}` }, line || " ");
+  });
+  return el("details", { className: "diff-file", open: true },
+    el("summary", {},
+      el("span", { className: "diff-path" }, change.path),
+      badge(change.status),
+      el("span", { className: "diff-count" }, el("span", { className: "diff-plus" }, `+${change.added}`), " ", el("span", { className: "diff-minus" }, `\u2212${change.removed}`))),
+    el("pre", { className: "diff" }, el("code", {}, ...lines)));
+}
+
+// The last diff of whystack mode in this project. The app keeps it in memory, from the run until the app stops.
+// With focus, the section shows even with no diff, and takes the focus, because the page opened for it.
+function changesSection(dir, focus) {
+  const heading = el("h2", { id: "changes", tabIndex: -1 }, "Changes from whystack mode");
+  const holder = el("section", { className: "changes", hidden: !focus }, heading, el("p", { className: "muted" }, "Reading the changes."));
+  getJson(`api/project/changes?dir=${encodeURIComponent(dir)}`)
+    .then((data) => {
+      if (!data.changes.length) {
+        holder.replaceChildren(heading, el("p", { className: "muted" }, "whystack mode changed no file here since the app started."));
+        return;
+      }
+      const when = new Date(data.at * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+      const added = data.changes.reduce((n, c) => n + c.added, 0);
+      const removed = data.changes.reduce((n, c) => n + c.removed, 0);
+      holder.hidden = false;
+      holder.replaceChildren(heading,
+        el("p", { className: "muted small-text" }, `The last run at ${when} changed ${data.changes.length} ${data.changes.length === 1 ? "file" : "files"}: ${added} lines in, ${removed} out. The diff hides each env and header value of an MCP server.`),
+        ...data.changes.map(diffFile));
+    })
+    .catch((error) => {
+      holder.hidden = false;
+      holder.replaceChildren(heading, el("p", { className: "warn" }, `Cannot read the changes: ${error.message}`));
+    })
+    .finally(() => {
+      if (focus && holder.isConnected) {
+        heading.scrollIntoView({ block: "start" });
+        heading.focus({ preventScroll: true });
+      }
+    });
+  return holder;
+}
+
+export function projectAtPage(dir, { changes = false } = {}) {
   const name = dir.split("/").filter(Boolean).at(-1) ?? dir;
   return [
     el("h1", {}, name),
     el("p", { className: "muted" }, dir),
     ...modeSection(dir),
+    changesSection(dir, changes),
     ...projectTools(dir),
     el("h2", {}, "Agent setup"),
     el("p", { className: "muted small-text" }, "Only the files that set up agents: AGENTS.md, CLAUDE.md, .mcp.json, and the .claude, .codex, .agents, .cursor, and .gemini folders. Edit, make, or delete them here. The page never shows a file that looks like a secret. In the list, the arrow keys move between files and open or close folders."),

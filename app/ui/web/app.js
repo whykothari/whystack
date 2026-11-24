@@ -112,7 +112,9 @@ function route(parts, area) {
     case "projects":
       if (parts[1] === "at" && parts[2]) {
         const dir = decodeURIComponent(parts[2]);
-        return page(projectAtPage(dir), [...areaCrumbs, { label: dir.split("/").filter(Boolean).at(-1) ?? dir, href: location.hash }]);
+        const crumb = { label: dir.split("/").filter(Boolean).at(-1) ?? dir, href: `#/projects/at/${parts[2]}` };
+        if (parts[3] === "changes") return page(projectAtPage(dir, { changes: true }), [...areaCrumbs, crumb, { label: "Changes", href: location.hash }]);
+        return page(projectAtPage(dir), [...areaCrumbs, crumb]);
       }
       if (parts[1]) return page(projectPage(parts[1], state.model, render), [...areaCrumbs, { label: "Project", href: `#/projects/${parts[1]}` }]);
       return page([...projectsArea(render), ...workspacesSection(render)]);

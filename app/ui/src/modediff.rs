@@ -1,0 +1,340 @@
+//! The changes that one run of whystack mode makes, as a git-style diff. Before the run the app reads each file that
+//! whystack mode can write, and after the run it reads them again. The project page shows the last diff of a project.
+//! The app keeps the diffs in memory only, so a restart clears them.
+
+use crate::setup::{home, short};
+use serde_json::{Value, json};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+/// The files in the project that whystack mode writes.
+const PROJECT_FILES: [&str; 4] = [
+    ".whystack/config.toml",
+    ".claude/settings.local.json",
+    ".codex/config.toml",
+    ".git/info/exclude",
+];
+/// Lines of context around a change. A file in home gets none, so its diff shows only the lines that whystack wrote.
+const CONTEXT: usize = 3;
+/// Above this many cells the line match takes too long, so the diff shows all old lines out and all new lines in.
+const MAX_CELLS: usize = 4_000_000;
+/// The number of projects whose last diff the app keeps.
+const MAX_PROJECTS: usize = 50;
+
+static LAST: Mutex<Vec<(String, Value)>> = Mutex::new(Vec::new());
+
+struct Seen {
+    /// The name in the diff header: a/<path> and b/<path> for a project file, the ~ path for a file in home.
+    old_name: String,
+    new_name: String,
+    path: String,
+    text: Option<String>,
+    context: usize,
+}
+
+fn snapshot(project: &Path) -> Vec<Seen> {
+    let mut seen: Vec<Seen> = PROJECT_FILES
+        .iter()
+        .map(|rel| Seen {
+            old_name: format!("a/{rel}"),
+            new_name: format!("b/{rel}"),
+            path: rel.to_string(),
+            text: fs::read_to_string(project.join(rel)).ok(),
+            context: CONTEXT,
+        })
+        .collect();
+    let home_file = |path: &str, text: Option<String>| Seen {
+        old_name: path.to_string(),
+        new_name: path.to_string(),
+        path: path.to_string(),
+        text,
+        context: 0,
+    };
+    if let Some(h) = home() {
+        seen.push(home_file(
+            "~/.codex/config.toml",
+            fs::read_to_string(h.join(".codex/config.toml")).ok(),
+        ));
+    }
+    seen.push(home_file(
+        "~/.claude.json (MCP servers of this project)",
+        claude_servers(project),
+    ));
+    seen
+}
+
+fn claude_file() -> Option<PathBuf> {
+    std::env::var_os("CLAUDE_CONFIG_DIR")
+        .map(PathBuf::from)
+        .or_else(home)
+        .map(|d| d.join(".claude.json"))
+}
+
+/// The local MCP servers of the project in ~/.claude.json, with each env and header value hidden.
+fn claude_servers(project: &Path) -> Option<String> {
+    let value: Value = serde_json::from_str(&fs::read_to_string(claude_file()?).ok()?).ok()?;
+    let mut servers = value
+        .get("projects")?
+        .get(project.to_str()?)?
+        .get("mcpServers")?
+        .clone();
+    hide_secrets(&mut servers);
+    if servers.as_object().is_some_and(|o| o.is_empty()) {
+        return None;
+    }
+    serde_json::to_string_pretty(&servers).ok()
+}
+
+/// An env value or a header can hold a key, so the diff never shows one.
+fn hide_secrets(servers: &mut Value) {
+    for server in servers
+        .as_object_mut()
+        .into_iter()
+        .flat_map(|o| o.values_mut())
+    {
+        for key in ["env", "headers"] {
+            if let Some(map) = server.get_mut(key).and_then(Value::as_object_mut) {
+                for v in map.values_mut() {
+                    *v = json!("(hidden)");
+                }
+            }
+        }
+    }
+}
+
+/// Each line as kept (' '), taken out ('-'), or put in ('+'), from the longest run of lines that the two have in common.
+fn ops<'a>(old: &[&'a str], new: &[&'a str]) -> Vec<(char, &'a str)> {
+    let (n, m) = (old.len(), new.len());
+    if n.saturating_mul(m) > MAX_CELLS {
+        return old
+            .iter()
+            .map(|l| ('-', *l))
+            .chain(new.iter().map(|l| ('+', *l)))
+            .collect();
+    }
+    // common[i * w + j]: the length of the longest common run of old[i..] and new[j..].
+    let w = m + 1;
+    let mut common = vec![0u32; (n + 1) * w];
+    for i in (0..n).rev() {
+        for j in (0..m).rev() {
+            common[i * w + j] = if old[i] == new[j] {
+                common[(i + 1) * w + j + 1] + 1
+            } else {
+                common[(i + 1) * w + j].max(common[i * w + j + 1])
+            };
+        }
+    }
+    let (mut i, mut j, mut out) = (0, 0, Vec::new());
+    while i < n && j < m {
+        if old[i] == new[j] {
+            out.push((' ', old[i]));
+            i += 1;
+            j += 1;
+        } else if common[(i + 1) * w + j] >= common[i * w + j + 1] {
+            out.push(('-', old[i]));
+            i += 1;
+        } else {
+            out.push(('+', new[j]));
+            j += 1;
+        }
+    }
+    out.extend(old[i..].iter().map(|l| ('-', *l)));
+    out.extend(new[j..].iter().map(|l| ('+', *l)));
+    out
+}
+
+/// The start and length of a hunk side, as git writes them: 1-based, with the length left out when it is 1.
+fn span(start: usize, len: usize) -> String {
+    match len {
+        0 => format!("{start},0"),
+        1 => format!("{}", start + 1),
+        _ => format!("{},{len}", start + 1),
+    }
+}
+
+fn unified(seen: &Seen, old: Option<&str>, new: Option<&str>) -> (String, usize, usize) {
+    let a: Vec<&str> = old.unwrap_or("").lines().collect();
+    let b: Vec<&str> = new.unwrap_or("").lines().collect();
+    let ops = ops(&a, &b);
+    let mut out = format!(
+        "--- {}\n+++ {}\n",
+        if old.is_some() {
+            seen.old_name.as_str()
+        } else {
+            "/dev/null"
+        },
+        if new.is_some() {
+            seen.new_name.as_str()
+        } else {
+            "/dev/null"
+        },
+    );
+    let changed: Vec<usize> = (0..ops.len()).filter(|&i| ops[i].0 != ' ').collect();
+    let count = |part: &[(char, &str)], not: char| part.iter().filter(|(c, _)| *c != not).count();
+    let mut k = 0;
+    while k < changed.len() {
+        let start = changed[k].saturating_sub(seen.context);
+        let mut last = changed[k];
+        // Two changes share a hunk when their context lines touch.
+        while k + 1 < changed.len() && changed[k + 1] <= last + 2 * seen.context + 1 {
+            k += 1;
+            last = changed[k];
+        }
+        let end = (last + seen.context + 1).min(ops.len());
+        let part = &ops[start..end];
+        out.push_str(&format!(
+            "@@ -{} +{} @@\n",
+            span(count(&ops[..start], '+'), count(part, '+')),
+            span(count(&ops[..start], '-'), count(part, '-')),
+        ));
+        for (c, line) in part {
+            out.push(*c);
+            out.push_str(line);
+            out.push('\n');
+        }
+        k += 1;
+    }
+    let added = ops.iter().filter(|(c, _)| *c == '+').count();
+    let removed = ops.iter().filter(|(c, _)| *c == '-').count();
+    (out, added, removed)
+}
+
+fn changes(before: &[Seen], after: &[Seen]) -> Vec<Value> {
+    before
+        .iter()
+        .zip(after)
+        .filter(|(b, a)| b.text != a.text)
+        .map(|(b, a)| {
+            let (diff, added, removed) = unified(b, b.text.as_deref(), a.text.as_deref());
+            let status = match (&b.text, &a.text) {
+                (None, _) => "new",
+                (_, None) => "deleted",
+                _ => "changed",
+            };
+            json!({ "path": b.path, "status": status, "added": added, "removed": removed, "diff": diff })
+        })
+        .collect()
+}
+
+/// Runs whystack mode through `run`, and keeps the diff of what it changed. The result gets "changed": the file count.
+pub fn record(
+    project: &Path,
+    run: impl FnOnce() -> Result<String, String>,
+) -> Result<String, String> {
+    let before = snapshot(project);
+    let result = run()?;
+    let found = changes(&before, &snapshot(project));
+    let mut value: Value = serde_json::from_str(&result).map_err(|e| e.to_string())?;
+    value["changed"] = json!(found.len());
+    if !found.is_empty() {
+        let key = short(project);
+        let at = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs());
+        let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+        last.retain(|(k, _)| *k != key);
+        if last.len() >= MAX_PROJECTS {
+            last.remove(0);
+        }
+        last.push((key, json!({ "at": at, "changes": found })));
+    }
+    Ok(value.to_string())
+}
+
+/// The last diff of whystack mode in a project, or no changes when the app has made none since it started.
+pub fn changes_json(dir: &str) -> Result<String, String> {
+    let key = short(&crate::workspace::allowed(dir)?);
+    let last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+    Ok(last
+        .iter()
+        .find(|(k, _)| *k == key)
+        .map_or_else(|| json!({ "changes": [] }), |(_, v)| v.clone())
+        .to_string())
+}
+
+/// The project files that whystack mode writes, and which of them exist now, so the page can say new or changed.
+pub fn files_json(dir: &str) -> Result<String, String> {
+    let root = crate::workspace::allowed(dir)?;
+    let git = root.join(".git").is_dir();
+    let files: Vec<Value> = PROJECT_FILES
+        .iter()
+        .filter(|rel| git || !rel.starts_with(".git/"))
+        .map(|rel| json!({ "path": rel, "exists": root.join(rel).is_file() }))
+        .collect();
+    let codex = home()
+        .and_then(|h| fs::read_to_string(h.join(".codex/config.toml")).ok())
+        .unwrap_or_default();
+    let trusted = codex.contains(&format!("[projects.\"{}\"]", root.display()));
+    Ok(json!({ "files": files, "codexTrusted": trusted }).to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn seen(context: usize) -> Seen {
+        Seen {
+            old_name: "a/f".into(),
+            new_name: "b/f".into(),
+            path: "f".into(),
+            text: None,
+            context,
+        }
+    }
+
+    #[test]
+    fn a_new_file_is_all_added_lines() {
+        let (diff, added, removed) = unified(&seen(3), None, Some("x\ny\n"));
+        assert_eq!(diff, "--- /dev/null\n+++ b/f\n@@ -0,0 +1,2 @@\n+x\n+y\n");
+        assert_eq!((added, removed), (2, 0));
+    }
+
+    #[test]
+    fn a_change_keeps_context_and_git_line_numbers() {
+        let old = "1\n2\n3\n4\n5\n6\n7\n8\n9\n";
+        let new = "1\n2\n3\n4\nfive\n6\n7\n8\n9\n";
+        let (diff, added, removed) = unified(&seen(3), Some(old), Some(new));
+        assert_eq!(
+            diff,
+            "--- a/f\n+++ b/f\n@@ -2,7 +2,7 @@\n 2\n 3\n 4\n-5\n+five\n 6\n 7\n 8\n"
+        );
+        assert_eq!((added, removed), (1, 1));
+    }
+
+    #[test]
+    fn far_changes_get_two_hunks_and_near_ones_one() {
+        let lines = |swap: &[(usize, &str)]| -> String {
+            (1..=20)
+                .map(|n| {
+                    swap.iter()
+                        .find(|s| s.0 == n)
+                        .map_or(format!("{n}\n"), |s| format!("{}\n", s.1))
+                })
+                .collect()
+        };
+        let old = lines(&[]);
+        let far = lines(&[(2, "two"), (19, "nineteen")]);
+        let (diff, ..) = unified(&seen(1), Some(&old), Some(&far));
+        assert_eq!(diff.matches("@@ -").count(), 2);
+        let near = lines(&[(5, "five"), (7, "seven")]);
+        let (diff, ..) = unified(&seen(1), Some(&old), Some(&near));
+        assert_eq!(diff.matches("@@ -").count(), 1);
+    }
+
+    #[test]
+    fn a_home_file_shows_no_context() {
+        let (diff, ..) = unified(&seen(0), Some("a\nb\n"), Some("a\nb\nc\n"));
+        assert_eq!(diff, "--- a/f\n+++ b/f\n@@ -2,0 +3 @@\n+c\n");
+    }
+
+    #[test]
+    fn mcp_env_and_headers_are_hidden() {
+        let mut servers = json!({ "x": { "command": "run", "env": { "KEY": "secret" }, "headers": { "Auth": "t" } } });
+        hide_secrets(&mut servers);
+        assert_eq!(servers["x"]["env"]["KEY"], "(hidden)");
+        assert_eq!(servers["x"]["headers"]["Auth"], "(hidden)");
+        assert_eq!(servers["x"]["command"], "run");
+    }
+}
