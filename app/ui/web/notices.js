@@ -1,0 +1,175 @@
+// The notice carousel at the top of each page of the local app. It shows the changes to the agents on
+// this computer that wait for you: a connected agent that whystack paused, or a new agent to connect.
+// A notice stays until you act on it. One banner shows at a time, and it moves to the next after a few
+// seconds. The dots in the banner show the place: the current dot grows into a pill that fills up.
+
+import { el, icon, getJson, postJson, toast, announce } from "./dom.js";
+
+// Most important first. The color of a level shows on its banner, its tag, and its main button.
+const LEVEL = {
+  paused: { rank: 1, tag: "Paused", icon: "warn" },
+  all: { rank: 2, tag: "New agents", icon: "plug" },
+  new: { rank: 3, tag: "New agent", icon: "plug" },
+  update: { rank: 4, tag: "Update", icon: "info" },
+};
+
+const SECONDS = 6;
+// The providers are read again now and then while the app is open, so a change shows without a reload.
+const READ_EVERY = 15 * 60 * 1000;
+
+let root = null;
+let data = null;
+let at = 0;
+let atKey = null;
+
+const providersLink = (agent) => `#/providers/${encodeURIComponent(agent.company ?? "")}`;
+const names = (list) => list.map((a) => a.name).join(", ");
+
+async function send(url, body, done) {
+  try {
+    data = await postJson(url, body);
+    if (done) announce(done);
+    draw();
+    // The Providers page shows the same list, so it reads it again.
+    window.dispatchEvent(new CustomEvent("whystack:connections"));
+  } catch (error) {
+    toast(error.message);
+  }
+}
+
+const connect = (ids, done) => send("api/connections/set", { ids, on: true }, done);
+const dismiss = (id) => send("api/connections/dismiss", { id });
+
+// The notices of the last answer, most important first.
+export function noticesOf(answer) {
+  const list = [];
+  const events = answer?.events ?? [];
+  for (const a of events.filter((e) => e.kind === "gone" && !e.found)) {
+    const signedOut = a.state === "signed_out";
+    list.push({ key: `gone-${a.id}`, level: "paused", title: `${a.name} is paused`,
+      body: `It is ${signedOut ? "signed out" : "not installed now"}. whystack stops using it until it is back.`,
+      actions: [
+        signedOut ? { label: "Sign in", href: providersLink(a), primary: true } : null,
+        { label: "OK", run: () => dismiss(a.id), primary: !signedOut },
+        { label: "Disconnect", run: () => send("api/connections/set", { id: a.id, on: false }, `${a.name} is disconnected.`) },
+      ].filter(Boolean) });
+  }
+  const ask = events.filter((e) => e.kind === "new" && e.found && !e.connected);
+  if (ask.length > 1) list.push({ key: "all", level: "all", title: `${ask.length} new agents found`,
+    body: `${names(ask)}. Connect all of them to whystack?`,
+    actions: [
+      { label: "Connect all", run: () => connect(ask.map((a) => a.id), `${names(ask)} connected.`), primary: true },
+      { label: "One by one", run: () => show(at + 1, true) },
+    ] });
+  for (const a of ask) list.push({ key: `new-${a.id}`, level: "new", title: `Connect ${a.name}?`,
+    body: `${a.name} ${a.checks ? "is now signed in" : "is now installed"}. whystack does not use it until you say yes.`,
+    actions: [
+      { label: "Connect", run: () => connect([a.id], `${a.name} connected.`), primary: true },
+      { label: "Not now", run: () => dismiss(a.id) },
+    ] });
+  for (const a of events.filter((e) => e.kind === "new" && !e.found)) list.push({ key: `left-${a.id}`, level: "update",
+    title: `${a.name} is gone`, body: `It is ${a.state === "signed_out" ? "signed out" : "not installed"} now, so there is nothing to connect.`,
+    actions: [{ label: "OK", run: () => dismiss(a.id), primary: true }] });
+  for (const a of events.filter((e) => e.kind === "gone" && e.found)) list.push({ key: `back-${a.id}`, level: "update",
+    title: `${a.name} is back`, body: "whystack uses it again.",
+    actions: [{ label: "OK", run: () => dismiss(a.id), primary: true }] });
+  const moved = answer?.moved ?? [];
+  if (moved.length) list.push({ key: "moved", level: "update", title: "Agents connected",
+    body: `whystack connected the ${moved.length === 1 ? "agent" : `${moved.length} agents`} that it already used: ${names(moved)}. Disconnect any on the Providers page.`,
+    actions: [
+      { label: "OK", run: () => send("api/connections/dismiss", { moved: true }), primary: true },
+      { label: "Open Providers", href: "#/providers", run: () => send("api/connections/dismiss", { moved: true }) },
+    ] });
+  return list.sort((a, b) => LEVEL[a.level].rank - LEVEL[b.level].rank);
+}
+
+function action(a) {
+  const className = a.primary ? "primary" : "";
+  if (a.href) return el("a", { className: `button ${className}`, href: a.href, onclick: () => a.run?.() }, a.label);
+  return el("button", { type: "button", className, onclick: a.run }, a.label);
+}
+
+function draw() {
+  if (!root) return;
+  const list = noticesOf(data);
+  if (!list.length) {
+    root.hidden = true;
+    root.replaceChildren();
+    return;
+  }
+  const found = list.findIndex((n) => n.key === atKey);
+  at = found >= 0 ? found : Math.min(at, list.length - 1);
+  atKey = list[at].key;
+  const many = list.length > 1;
+  const track = el("div", { className: "notice-track", style: `transform: translateX(-${at * 100}%)` },
+    ...list.map((n, i) => {
+      const slide = el("div", { className: `notice level-${n.level}`, role: "group", ariaRoleDescription: "notice",
+        ariaLabel: `${i + 1} of ${list.length}: ${LEVEL[n.level].tag}`, inert: i !== at },
+        el("span", { className: "notice-icon", ariaHidden: "true" }, icon(LEVEL[n.level].icon)),
+        el("div", { className: "notice-copy" },
+          el("p", { className: "notice-head" }, el("span", { className: "notice-tag" }, LEVEL[n.level].tag), el("b", {}, n.title)),
+          el("p", { className: "notice-body" }, n.body)),
+        el("div", { className: "notice-actions" }, ...n.actions.map(action)));
+      slide.setAttribute("aria-hidden", String(i !== at));
+      return slide;
+    }));
+  const foot = many ? el("div", { className: "notice-foot" },
+    el("div", { className: "notice-dots", role: "tablist", ariaLabel: "Notices" },
+      ...list.map((n, i) => {
+        const dot = el("button", { type: "button", role: "tab", className: i === at ? "notice-dot active" : "notice-dot",
+          ariaSelected: String(i === at), ariaLabel: `Notice ${i + 1}: ${n.title}`, onclick: () => show(i, true) });
+        dot.addEventListener("animationend", () => show(at + 1));
+        return dot;
+      })),
+    el("span", { className: "notice-count" }, `${at + 1} of ${list.length}`),
+    el("button", { type: "button", className: "notice-step", ariaLabel: "Previous notice", onclick: () => show(at - 1) }, icon("chevronLeft")),
+    el("button", { type: "button", className: "notice-step", ariaLabel: "Next notice", onclick: () => show(at + 1) }, icon("chevron"))) : null;
+  root.hidden = false;
+  root.className = many ? "notices many" : "notices";
+  root.style.setProperty("--notice-seconds", `${SECONDS}s`);
+  root.replaceChildren(el("div", { className: "notice-viewport" }, track, foot));
+}
+
+// Moves without a full redraw, so the banner glides and the pill grows.
+function show(i, byHand) {
+  const list = noticesOf(data);
+  if (!list.length || !root) return;
+  at = (i + list.length) % list.length;
+  atKey = list[at].key;
+  root.querySelector(".notice-track").style.transform = `translateX(-${at * 100}%)`;
+  root.querySelectorAll(".notice").forEach((n, k) => {
+    n.inert = k !== at;
+    n.setAttribute("aria-hidden", String(k !== at));
+  });
+  const count = root.querySelector(".notice-count");
+  if (count) count.textContent = `${at + 1} of ${list.length}`;
+  const dots = root.querySelectorAll(".notice-dot");
+  dots.forEach((d, k) => {
+    d.classList.remove("active");
+    d.ariaSelected = String(k === at);
+  });
+  const dot = dots[at];
+  if (dot) {
+    // A reflow between the remove and the add starts the fill of the pill again.
+    void dot.offsetWidth;
+    dot.classList.add("active");
+    if (byHand) dot.focus();
+  }
+}
+
+async function read(fresh) {
+  try {
+    data = await getJson(fresh ? "api/connections?fresh=1" : "api/connections");
+    draw();
+  } catch {
+    // A failed read keeps the last notices. The next read tries again.
+  }
+}
+
+// The saved list shows at once. A fresh read of the providers follows, and finds any change.
+export function setupNotices(node) {
+  root = node;
+  read(false).then(() => read(true));
+  setInterval(() => read(true), READ_EVERY);
+  window.addEventListener("whystack:providers", () => read(false));
+}
