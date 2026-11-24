@@ -34,6 +34,7 @@ const ICONS = {
   plus: "M10 4v12M4 10h12",
   copy: "M7 7h9v10H7zM4 13V3h9",
   chevron: "M8 5l5 5-5 5",
+  chevronLeft: "M12 5l-5 5 5 5",
   plug: "M7.5 2.5v4M12.5 2.5v4M5 6.5h10v3a5 5 0 0 1-10 0zM10 14.5v3",
 };
 

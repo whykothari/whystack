@@ -529,6 +529,9 @@ fn count_usage() -> Result<Value, String> {
     let since = SystemTime::now() - Duration::from_secs(DAYS * 24 * 60 * 60);
     let mut files = Vec::new();
     for (i, source) in SOURCES.iter().enumerate() {
+        if !crate::connected::usable(source.id) {
+            continue;
+        }
         logs(&home.join(source.dir), since, i, &mut files);
     }
     let mut skill_loads: HashMap<String, ByProvider> = HashMap::new();
@@ -604,7 +607,7 @@ fn count_usage() -> Result<Value, String> {
     let providers: Vec<Value> = PROVIDERS
         .iter()
         .map(|p| {
-            let read = has_logs(p.id);
+            let read = has_logs(p.id) && crate::connected::usable(p.id);
             let sessions = SOURCES
                 .iter()
                 .position(|s| s.id == p.id)

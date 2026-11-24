@@ -48,6 +48,7 @@ fn agent_bin(agent: &str) -> Result<PathBuf, String> {
             "the page cannot sign in to MCP servers through {agent}"
         ));
     }
+    crate::connected::require(agent)?;
     find_bin(agent).ok_or_else(|| format!("cannot find the {agent} CLI on this computer"))
 }
 
@@ -610,6 +611,10 @@ pub fn status_json(dir: &str, fresh: bool) -> Result<String, String> {
         .then(|| state_dir().map(|d| d.join(SAVED)))
         .transpose()?;
     if !fresh && let Some(mut saved) = file.as_deref().and_then(load) {
+        // A saved check can hold an agent that you disconnected since. Its column drops out at once.
+        if let Some(agents) = saved["agents"].as_array_mut() {
+            agents.retain(|a| a.as_str().is_some_and(crate::connected::usable));
+        }
         saved["cached"] = json!(true);
         saved["jobs"] = json!(jobs_for(&path));
         return Ok(saved.to_string());
@@ -634,8 +639,10 @@ const SAVED: &str = "mcp-status.json";
 fn read_all(dir: &Path) -> Value {
     let dir = dir.to_path_buf();
     let results: Vec<(&str, Result<Option<Rows>, String>)> = thread::scope(|scope| {
+        // whystack asks only the agents that you connected and that are installed and signed in.
         let handles: Vec<_> = READERS
             .iter()
+            .filter(|agent| crate::connected::usable(agent))
             .map(|&agent| {
                 let dir = &dir;
                 (agent, scope.spawn(move || list(agent, dir)))

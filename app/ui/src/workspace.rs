@@ -634,9 +634,16 @@ mod tests {
         fs::create_dir_all(&git_dir).unwrap();
         fs::create_dir_all(space.join("tree")).unwrap();
         fs::write(git_dir.join("commondir"), "../..\n").unwrap();
-        fs::write(space.join("tree/.git"), format!("gitdir: {}\n", git_dir.display())).unwrap();
+        fs::write(
+            space.join("tree/.git"),
+            format!("gitdir: {}\n", git_dir.display()),
+        )
+        .unwrap();
 
-        let names: Vec<Value> = projects_in(&space).iter().map(|p| p["name"].clone()).collect();
+        let names: Vec<Value> = projects_in(&space)
+            .iter()
+            .map(|p| p["name"].clone())
+            .collect();
         assert_eq!(names, vec![json!("main")]);
         fs::remove_dir_all(&space).unwrap();
     }

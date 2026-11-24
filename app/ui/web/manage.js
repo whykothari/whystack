@@ -447,6 +447,13 @@ function companyBadge(state) {
   return badge(text, tone);
 }
 
+// A company with a connected product shows how many, unless a sign-out needs you first.
+function companyRowBadge(company) {
+  const state = companyState(company);
+  const connected = company.products.filter((p) => p.connected).length;
+  return connected && state !== "signed_out" ? badge(`${connected} connected`, "on") : companyBadge(state);
+}
+
 function productKind(p) {
   if (p.path && p.app) return "CLI and app";
   if (p.path) return "CLI";
@@ -481,6 +488,7 @@ function productBlock(p, rerender) {
     el("div", { className: "product-head" },
       el("h3", {}, p.name),
       headBadges),
+    found(p) || p.connected ? connectRow(p, refresh) : null,
     p.message ? el("p", { className: p.status === "error" ? "warn" : "muted" }, p.message) : null,
     ...(found(p) ? [
       p.version ? field("Version", p.version) : null,
@@ -497,6 +505,35 @@ function productBlock(p, rerender) {
     buttons.length ? el("div", { className: "button-row" }, ...buttons) : null,
     p.path && p.login && !signedIn ? el("p", { className: "muted small-text gap" }, "Or run ", el("code", {}, p.login), " in a terminal.") : null,
     status);
+}
+
+// whystack asks an agent only when you connect it here, and only while it is installed and signed in.
+function connectRow(p, refresh) {
+  const on = Boolean(p.connected);
+  const can = Boolean(p.found);
+  const line = on && can ? "whystack uses it for MCP servers, tool plugins, limits, resets, and usage."
+    : on ? "whystack waits until it is installed and signed in again."
+    : can ? "whystack does not use it."
+    : "Sign in first, then connect it.";
+  const button = el("button", { type: "button", className: "switch", role: "switch", ariaChecked: String(on), ariaLabel: `Connect ${p.name} to whystack` });
+  if (!on && !can) button.setAttribute("aria-disabled", "true");
+  button.onclick = async () => {
+    if (button.getAttribute("aria-disabled") === "true") return;
+    button.setAttribute("aria-disabled", "true");
+    try {
+      await postJson("api/connections/set", { id: p.id, on: !on });
+      announce(on ? `${p.name} is disconnected.` : `${p.name} is connected.`);
+      window.dispatchEvent(new CustomEvent("whystack:providers"));
+      refresh();
+    } catch (error) {
+      toast(error.message);
+      button.removeAttribute("aria-disabled");
+    }
+  };
+  return el("div", { className: "connect-row" }, button,
+    el("div", {},
+      el("p", { className: "connect-state" }, on ? (can ? "Connected to whystack" : "Connected, paused") : "Not connected"),
+      el("p", { className: "muted small-text" }, line)));
 }
 
 const JOB_STATE = {
@@ -717,7 +754,14 @@ function companyDetail(company, rerender) {
     agents.length ? el("p", { className: "muted" }, "The MCP servers of your user, with their switches and sign-in, are on the ", el("a", { href: "#/tools" }, "Tools page"), ".") : null);
 }
 
+let providersRedraw = null;
+window.addEventListener("whystack:connections", () => {
+  providers.forget();
+  if (location.hash.startsWith("#/providers")) providersRedraw?.();
+});
+
 export function providersArea(rerender, selected) {
+  providersRedraw = rerender;
   return asyncArea(providers, "Providers", "The agent CLIs and apps on this computer, by company.", (data, redraw) => {
     const companies = data.companies;
     const order = ["signed_in", "signed_out", "unknown", "missing"];
@@ -729,13 +773,13 @@ export function providersArea(rerender, selected) {
     const when = ago(data.checkedAt);
     return [
       el("div", { className: "read-line" },
-        el("p", { className: "muted" }, `${plural(products.filter(found).length, "product")} found, ${companies.filter((c) => companyState(c) === "signed_in").length} of ${companies.length} companies signed in. ${data.cached ? `Saved list from ${when}. Asking each provider again.` : `Read ${when}.`}`),
+        el("p", { className: "muted" }, `${plural(products.filter(found).length, "product")} found, ${companies.filter((c) => companyState(c) === "signed_in").length} of ${companies.length} companies signed in, ${data.connectedCount ?? 0} connected to whystack. ${data.cached ? `Saved list from ${when}. Asking each provider again.` : `Read ${when}.`}`),
         again(providers, rerender, "Read again", "small")),
       data.saveError ? el("p", { className: "warn" }, `The page could not save this list: ${data.saveError}`) : null,
       el("div", { className: "split gap" },
         el("nav", { className: "rows split-list", ariaLabel: "Companies" }, ...sorted.map((c) =>
           el("a", { className: c === current && !registry ? "row active" : "row", href: `#/providers/${encodeURIComponent(c.name)}`, ariaCurrent: c === current && !registry ? "page" : null },
-            el("span", {}, c.name), companyBadge(companyState(c)))),
+            el("span", {}, c.name), companyRowBadge(c))),
           el("a", { className: registry ? "row active" : "row", href: `#/providers/${encodeURIComponent(ACP_NAME)}`, ariaCurrent: registry ? "page" : null },
             el("span", {}, ACP_NAME), badge("agents"))),
         registry ? acpDetail(products, rerender) : current ? companyDetail(current, rerender) : el("p", {}, "No providers known.")),
@@ -1522,8 +1566,36 @@ const KINDS = [
   { id: "own", label: "No, use my own stack", line: "Clone your stack from its git URL into ~/.whystack, or link ~/.whystack to a stack folder on this computer.", wait: "A git URL gets a clone, which can take a minute." },
 ];
 
+// The agents that the setup found installed and signed in. whystack uses only the checked ones.
+function setupAgents() {
+  const boxes = [];
+  const list = el("div", { className: "setup-agents" }, el("p", { className: "muted small-text" }, "Looking for agents on this computer."));
+  const node = el("fieldset", { className: "kinds" },
+    el("legend", {}, "Agents found on this computer"),
+    el("p", { className: "muted small-text" }, "whystack uses only the agents that you connect. It asks before it uses a new one."),
+    list);
+  getJson("api/providers?fresh=1").then((data) => {
+    // The server marks an agent found when it is installed, and signed in where it has a sign-in check.
+    const rows = data.companies.flatMap((c) => c.products).filter((p) => p.found);
+    if (!rows.length) {
+      list.replaceChildren(el("p", { className: "muted small-text" }, "No agent found. You can connect one later on the Providers page."));
+      return;
+    }
+    list.replaceChildren(...rows.map((p) => {
+      // Only an agent whose sign-in check says signed in starts checked. One with no check starts not used.
+      const box = el("input", { type: "checkbox", checked: p.auth?.state === "signed_in", value: p.id, id: `setup-agent-${p.id}` });
+      boxes.push(box);
+      return el("label", { className: "setup-agent", htmlFor: box.id }, box,
+        el("span", {}, p.name),
+        badge(p.auth?.state === "signed_in" ? "signed in" : "installed", "on"));
+    }));
+  }, () => list.replaceChildren(el("p", { className: "muted small-text" }, "The agents could not be read. You can connect them later on the Providers page.")));
+  return { node, chosen: () => boxes.filter((b) => b.checked).map((b) => b.value) };
+}
+
 export function setupPage() {
   let kind = KINDS[0];
+  const agents = setupAgents();
   const from = el("input", { type: "text", placeholder: "https://github.com/you/stack.git or ~/stack", spellcheck: false, autocomplete: "off", id: "setup-from" });
   const fromField = el("label", { hidden: true }, el("span", { className: "muted" }, "Git URL of your stack, or its folder on this computer"), from);
   const folders = el("textarea", { rows: 3, placeholder: "~/workspace", spellcheck: false });
@@ -1546,6 +1618,7 @@ export function setupPage() {
     choices,
     fromField,
     el("label", {}, el("span", { className: "muted" }, "Folders that hold your projects, one per line"), folders),
+    agents.node,
     submit,
     message);
   form.onsubmit = async (event) => {
@@ -1556,6 +1629,8 @@ export function setupPage() {
     message.textContent = `Setting up. ${clones ? kind.wait : ""}`.trim();
     try {
       await postJson("api/setup", { kind: kind.id, from: kind.id === "own" ? from.value : "" });
+      // The stack exists now, so the connected list goes to its state folder.
+      await postJson("api/connections/setup", { ids: agents.chosen() }).catch(() => null);
       const failed = await saveWorkspaces(folders.value);
       if (failed.length) {
         message.className = "small-text gap warn";
