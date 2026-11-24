@@ -131,12 +131,12 @@ function draw() {
       ...list.map((n, i) => {
         const dot = el("button", { type: "button", role: "tab", className: i === at ? "notice-dot active" : "notice-dot",
           ariaSelected: String(i === at), ariaLabel: `Notice ${i + 1}: ${n.title}`, onclick: () => show(i, true) });
-        dot.addEventListener("animationend", () => show(at + 1));
+        dot.addEventListener("animationend", () => show(at + 1, false, 1));
         return dot;
       })),
     el("span", { className: "notice-count" }, `${at + 1} of ${list.length}`),
-    el("button", { type: "button", className: "notice-step", ariaLabel: "Previous notice", onclick: () => show(at - 1) }, icon("chevronLeft")),
-    el("button", { type: "button", className: "notice-step", ariaLabel: "Next notice", onclick: () => show(at + 1) }, icon("chevron"))) : null;
+    el("button", { type: "button", className: "notice-step", ariaLabel: "Previous notice", onclick: () => show(at - 1, false, -1) }, icon("chevronLeft")),
+    el("button", { type: "button", className: "notice-step", ariaLabel: "Next notice", onclick: () => show(at + 1, false, 1) }, icon("chevron"))) : null;
   root.hidden = false;
   root.className = many ? "notices many" : "notices";
   root.style.setProperty("--notice-seconds", `${SECONDS}s`);
@@ -147,17 +147,33 @@ function draw() {
 // from, so a move fades the old banner out and slides the new one in a short way.
 const place = (k) => (k === at ? "current" : k < at ? "before" : "after");
 
-// Moves without a full redraw, so the banners fade and the pill grows.
-function show(i, byHand) {
+// Moves without a full redraw, so the banners fade and the pill grows. dir is the way of the move: 1 goes
+// forward and -1 goes back. A move from the last banner to the first still goes forward, so the auto move
+// always slides the same way.
+function show(i, byHand, dir) {
   const list = noticesOf(data);
   if (!list.length || !root) return;
+  const from = at;
   at = (i + list.length) % list.length;
+  const way = dir ?? (Math.sign(at - from) || 1);
+  const ahead = way > 0 ? "after" : "before";
+  const behind = way > 0 ? "before" : "after";
   atKey = list[at].key;
   // The surface takes the color of the new banner, and the color moves there over the change.
   root.querySelector(".notice-viewport").className = `notice-viewport level-${list[at].level}`;
   root.querySelectorAll(".notice").forEach((n, k) => {
-    n.classList.remove("current", "before", "after");
-    n.classList.add(place(k));
+    if (k === at && k !== from) {
+      // The new banner jumps with no motion to the side it comes from, and then slides in from there.
+      n.classList.add("jump");
+      n.classList.remove("current", "before", "after");
+      n.classList.add(ahead);
+      void n.offsetWidth;
+      n.classList.remove("jump", ahead);
+      n.classList.add("current");
+    } else if (k === from && k !== at) {
+      n.classList.remove("current");
+      n.classList.add(behind);
+    }
     n.inert = k !== at;
     n.setAttribute("aria-hidden", String(k !== at));
   });
