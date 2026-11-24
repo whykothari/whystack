@@ -252,12 +252,12 @@ h4 { font-size: 13px; font-weight: 600; color: var(--text); margin: 20px 0 6px; 
 
 /* Sign-in banner of auth.js: shows when this browser has no page secret. */
 .signin { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; max-width: 1040px; margin: 0 auto 18px; padding: 12px 12px 12px 14px; border-radius: 14px;
-  color: var(--text); background: var(--bg); border: 1px solid var(--border); }
+  color: var(--warn); background: var(--warn-bg); border: 1px solid color-mix(in srgb, var(--warn) 30%, transparent); }
 body > .signin { margin: 12px; }
 .first-run .signin { max-width: 560px; }
-.signin > .icon { width: 20px; height: 20px; color: var(--warn); }
-.signin-text { flex: 1 1 260px; min-width: 0; line-height: 1.45; color: var(--muted); }
-.signin-text b { display: block; font-weight: 600; color: var(--text); }
+.signin > .icon { width: 20px; height: 20px; }
+.signin-text { flex: 1 1 260px; min-width: 0; line-height: 1.45; }
+.signin-text b { display: block; font-weight: 600; }
 .signin-code { font-family: var(--mono); font-size: 22px; font-weight: 600; letter-spacing: 0.22em; padding: 4px 8px 4px 14px; border-radius: 10px; background: var(--bg); color: var(--text); border: 1px solid var(--control-border); }
 /* The buttons: 36 pixels tall. The fill of "Sign in" and the border of "Try again" both reach 3:1 on the banner (WCAG 1.4.11). */
 .signin button { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 16px 0 13px; border-radius: 10px; font-weight: 600; white-space: nowrap; }
@@ -1239,41 +1239,42 @@ dialog > .toast:empty { height: 0; margin: 0; padding: 0; overflow: hidden; }
 /* In dark mode the phone sheet's top edge is the strongest line, as the dialog edge is on a desktop. */
 @media (max-width: 600px) and (prefers-color-scheme: dark) { .app-modal.update-modal { border-top-color: var(--control-border); } }
 
-/* The notice carousel: one banner at a time. The banner is neutral like the rest of the page. Only the icon and
-   the tag show the level of the notice. The dots stay black and white. */
-.notices { margin-bottom: 18px; }
-.notice-viewport { position: relative; overflow: hidden; border-radius: 14px; }
+/* The notice carousel: one slim banner at a time, about one line tall, so it does not take the page.
+   The level color fills the banner, its border, and its main button. The dots stay black and white. */
+.notices { margin-bottom: 16px; }
+.notice-viewport { position: relative; overflow: hidden; border-radius: 10px; }
 .notice-track { display: flex; }
-.notice { --level: var(--level-4); flex: 0 0 100%; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 12px; align-items: center;
-  padding: 12px 14px; background: var(--bg); border: 1px solid var(--border); border-radius: 14px; }
+.notice { --level: var(--level-4); flex: 0 0 100%; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; align-items: center;
+  min-height: 44px; padding: 6px 8px 6px 10px; background: color-mix(in srgb, var(--level) 9%, var(--bg)); border: 1px solid color-mix(in srgb, var(--level) 30%, transparent); border-radius: 10px; }
 .notice.level-paused { --level: var(--level-1); }
 .notice.level-all { --level: var(--level-2); }
 .notice.level-new { --level: var(--level-3); }
-.notices.many .notice { padding-bottom: 42px; }
-.notice-icon { width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center; align-self: start; color: var(--level); background: color-mix(in srgb, var(--level) 9%, var(--bg)); }
+.notices.many .notice { padding-right: 172px; }
+.notice-icon { display: grid; place-items: center; color: var(--level); }
 .notice-icon .icon { width: 16px; height: 16px; }
-.notice-copy { display: grid; gap: 3px; min-width: 0; }
+.notice-copy { display: flex; align-items: baseline; gap: 8px; min-width: 0; font-size: 13px; }
 .notice-copy p { margin: 0; }
-.notice-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.notice-head b { font-size: 14px; font-weight: 600; }
-.notice-body { color: var(--muted); font-size: 13px; max-width: 64ch; }
-.notice-tag { font-size: 11px; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; padding: 1px 8px; border-radius: 99px; white-space: nowrap;
-  color: var(--level); background: color-mix(in srgb, var(--level) 9%, transparent); }
-.notice-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
-.notice-actions .button, .notice-actions button { background: transparent; }
-.notice-actions .primary { background: var(--invert-bg); color: var(--invert-text); border-color: transparent; }
-.notice-foot { position: absolute; left: 58px; right: 12px; bottom: 10px; display: flex; align-items: center; gap: 6px; pointer-events: none; }
+.notice-head { display: flex; align-items: baseline; gap: 8px; flex: none; }
+.notice-head b { font-weight: 600; }
+.notice-body { color: var(--muted); min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.notice-tag { align-self: center; font-size: 10px; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; padding: 0 6px; border-radius: 99px; white-space: nowrap;
+  color: var(--level); background: color-mix(in srgb, var(--level) 14%, transparent); }
+.notice-actions { display: flex; gap: 6px; justify-content: flex-end; }
+.notice-actions .button, .notice-actions button { min-height: 28px; padding: 0 10px; font-size: 13px; background: transparent; border-color: color-mix(in srgb, var(--level) 40%, var(--control-border)); }
+.notice-actions .primary { background: var(--level); color: var(--invert-text); border-color: transparent; }
+.notice.level-update .notice-actions .primary { background: var(--invert-bg); }
+.notice-foot { position: absolute; top: 0; bottom: 0; right: 8px; width: 156px; display: flex; align-items: center; gap: 4px; pointer-events: none; }
 .notice-foot > * { pointer-events: auto; }
-.notice-dots { display: flex; align-items: center; gap: 6px; flex: 1; }
-.notice-dot { position: relative; width: 8px; min-width: 0; height: 8px; min-height: 0; padding: 0; border: 0; border-radius: 99px; background: color-mix(in srgb, var(--text) 22%, transparent); }
-.notice-dot.active { width: 36px; }
+.notice-dots { display: flex; align-items: center; justify-content: flex-end; gap: 4px; flex: 1; min-width: 0; }
+.notice-dot { position: relative; width: 6px; min-width: 0; height: 6px; min-height: 0; padding: 0; border: 0; border-radius: 99px; background: color-mix(in srgb, var(--text) 22%, transparent); }
+.notice-dot.active { width: 20px; }
 .notice-dot.active::after { content: ""; position: absolute; inset: 0 auto 0 0; width: 0; border-radius: inherit; background: var(--text); animation: notice-fill var(--notice-seconds, 6s) linear forwards; }
-/* A larger target than the 8px dot (WCAG 2.5.8). */
-.notice-dot::before { content: ""; position: absolute; inset: -8px -3px; }
+/* A larger target than the 6px dot (WCAG 2.5.8). */
+.notice-dot::before { content: ""; position: absolute; inset: -9px -2px; }
 .notices:hover .notice-dot.active::after, .notices:focus-within .notice-dot.active::after { animation-play-state: paused; }
 @keyframes notice-fill { to { width: 100%; } }
-.notice-count { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; margin-right: 2px; }
-.notice-step { width: 26px; min-width: 26px; height: 26px; min-height: 26px; padding: 0; border: 0; border-radius: 99px; background: transparent; color: var(--muted); display: grid; place-items: center; }
+.notice-count { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; margin-right: 2px; }
+.notice-step { width: 24px; min-width: 24px; height: 24px; min-height: 24px; padding: 0; border: 0; border-radius: 99px; background: transparent; color: var(--muted); display: grid; place-items: center; }
 .notice-step:hover { background: var(--hover); color: var(--text); }
 @media (prefers-reduced-motion: no-preference) {
   .notice-track { transition: transform 0.5s cubic-bezier(0.3, 0.7, 0.2, 1); }
@@ -1283,10 +1284,17 @@ dialog > .toast:empty { height: 0; margin: 0; padding: 0; overflow: hidden; }
 @media (prefers-reduced-motion: reduce) {
   .notice-dot.active::after { animation: none; width: 100%; }
 }
+/* On a narrow page the text wraps, the buttons go below it, and the dots go to the bottom row. */
 @media (max-width: 640px) {
-  .notice { grid-template-columns: auto minmax(0, 1fr); }
+  .notice { grid-template-columns: auto minmax(0, 1fr); align-items: start; padding: 8px 10px; }
+  .notices.many .notice { padding-right: 10px; padding-bottom: 36px; }
+  .notice-icon { padding-top: 2px; }
+  .notice-copy { flex-wrap: wrap; row-gap: 2px; }
+  .notice-head { flex-wrap: wrap; }
+  .notice-body { white-space: normal; }
   .notice-actions { grid-column: 1 / -1; justify-content: flex-start; }
-  .notice-foot { left: 16px; }
+  .notice-foot { top: auto; bottom: 4px; left: 10px; right: 8px; width: auto; height: 28px; }
+  .notice-dots { justify-content: flex-start; }
 }
 
 /* The connect switch on each product of the Providers page. */

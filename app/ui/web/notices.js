@@ -118,7 +118,7 @@ function draw() {
         el("span", { className: "notice-icon", ariaHidden: "true" }, icon(LEVEL[n.level].icon)),
         el("div", { className: "notice-copy" },
           el("p", { className: "notice-head" }, el("span", { className: "notice-tag" }, LEVEL[n.level].tag), el("b", {}, n.title)),
-          el("p", { className: "notice-body" }, n.body)),
+          el("p", { className: "notice-body", title: n.body }, n.body)),
         el("div", { className: "notice-actions" }, ...n.actions.map(action)));
       slide.setAttribute("aria-hidden", String(i !== at));
       return slide;
