@@ -1300,7 +1300,11 @@ dialog > .toast:empty { height: 0; margin: 0; padding: 0; overflow: hidden; }
   .notice { transition: opacity 0.6s cubic-bezier(0.4, 0, 0.6, 1), transform 0.8s cubic-bezier(0.4, 0, 0.6, 1), filter 0.6s ease-in-out, visibility 0s linear 0.8s; }
   .notice.current { transition: opacity 0.9s cubic-bezier(0.25, 0.1, 0.25, 1) 0.25s, transform 1.2s cubic-bezier(0.22, 1, 0.36, 1) 0.25s, filter 0.9s ease-out 0.25s, visibility 0s; }
   .notice.jump { transition: none; }
-  .notice-dot { transition: width 0.6s cubic-bezier(0.22, 1, 0.36, 1); }
+  /* The pills move with the banners: the old pill shrinks with the old banner, and the new pill grows with
+     the new banner, with the same delay, length, and curve. Its fill starts when the pill starts to grow. */
+  .notice-dot { transition: width 0.8s cubic-bezier(0.4, 0, 0.6, 1); }
+  .notice-dot.active { transition: width 1.2s cubic-bezier(0.22, 1, 0.36, 1) 0.25s; }
+  .notice-dot.active::after { animation-delay: 0.25s; }
 }
 /* With reduced motion, the banner does not move by itself: the pill shows full, so no fill ends. */
 @media (prefers-reduced-motion: reduce) {
