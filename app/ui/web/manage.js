@@ -1566,7 +1566,7 @@ const KINDS = [
   { id: "own", label: "No, use my own stack", line: "Clone your stack from its git URL into ~/.whystack, or link ~/.whystack to a stack folder on this computer.", wait: "A git URL gets a clone, which can take a minute." },
 ];
 
-// The agents that the setup found installed and signed in. Each starts checked. whystack uses only the checked ones.
+// The agents that the setup found installed and signed in. whystack uses only the checked ones.
 function setupAgents() {
   const boxes = [];
   const list = el("div", { className: "setup-agents" }, el("p", { className: "muted small-text" }, "Looking for agents on this computer."));
@@ -1582,7 +1582,8 @@ function setupAgents() {
       return;
     }
     list.replaceChildren(...rows.map((p) => {
-      const box = el("input", { type: "checkbox", checked: true, value: p.id, id: `setup-agent-${p.id}` });
+      // Only an agent whose sign-in check says signed in starts checked. One with no check starts not used.
+      const box = el("input", { type: "checkbox", checked: p.auth?.state === "signed_in", value: p.id, id: `setup-agent-${p.id}` });
       boxes.push(box);
       return el("label", { className: "setup-agent", htmlFor: box.id }, box,
         el("span", {}, p.name),

@@ -119,14 +119,20 @@ impl State {
         self.done(id);
     }
 
-    /// The first read after this update, on a computer that used whystack before: it keeps the
-    /// agents that whystack already used, and one notice says so.
+    /// The first read after this update, on a computer that used whystack before. It keeps only the
+    /// agents whose sign-in check says signed in, and one notice says so. An agent with no sign-in
+    /// check starts as not used: it gets a notice that asks you to connect it.
     pub fn moved_from(found: &[String]) -> State {
+        let (checked, unchecked): (Vec<String>, Vec<String>) =
+            found.iter().cloned().partition(|id| checks_login(id));
         State {
-            connected: found.to_vec(),
+            connected: checked.clone(),
             seen: found.to_vec(),
-            events: Vec::new(),
-            moved: found.to_vec(),
+            events: unchecked
+                .into_iter()
+                .map(|id| Event { id, kind: "new" })
+                .collect(),
+            moved: checked,
         }
     }
 }
@@ -408,6 +414,22 @@ mod tests {
     }
 
     #[test]
+    fn the_move_keeps_only_signed_in_agents() {
+        // Cursor has no sign-in check, so the move does not use it. A notice asks you instead.
+        let state = State::moved_from(&ids(&["claude", "cursor"]));
+        assert_eq!(state.connected, ids(&["claude"]));
+        assert_eq!(state.moved, ids(&["claude"]));
+        assert_eq!(
+            state.events,
+            vec![Event {
+                id: "cursor".into(),
+                kind: "new"
+            }]
+        );
+        assert!(!state.usable("cursor"));
+    }
+
+    #[test]
     fn a_change_waits_for_you() {
         let mut state = State::moved_from(&ids(&["claude", "codex"]));
         assert!(state.usable("codex"));
@@ -444,6 +466,7 @@ mod tests {
     #[test]
     fn a_disconnected_agent_asks_only_after_a_change() {
         let mut state = State::moved_from(&ids(&["claude", "cursor"]));
+        state.set("cursor", true);
         state.set("cursor", false);
         // While Cursor stays as it is, only the Providers page shows it. Its removal is no notice either.
         state.detect(&ids(&["claude", "cursor"]));

@@ -85,7 +85,7 @@ export function noticesOf(answer) {
     actions: [{ label: "OK", run: () => dismiss(a.id), primary: true }] });
   const moved = answer?.moved ?? [];
   if (moved.length) list.push({ key: "moved", level: "update", title: "Agents connected",
-    body: `whystack connected the ${moved.length === 1 ? "agent" : `${moved.length} agents`} that it already used: ${names(moved)}. Disconnect any on the Providers page.`,
+    body: `whystack connected the ${moved.length === 1 ? "agent" : `${moved.length} agents`} that are signed in: ${names(moved)}. It asks before it uses any other agent. Disconnect any on the Providers page.`,
     actions: [
       { label: "OK", run: () => send("api/connections/dismiss", { moved: true }), primary: true },
       { label: "Open Providers", href: "#/providers", run: () => send("api/connections/dismiss", { moved: true }) },
