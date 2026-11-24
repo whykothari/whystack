@@ -295,7 +295,7 @@ h4 { font-size: 13px; font-weight: 600; color: var(--text); margin: 20px 0 6px; 
 .home { container-type: inline-size; display: grid; gap: 22px; }
 .home-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
 .home-head h1 { font-size: 28px; margin: 0 8px 0 0; }
-.home-head p { margin: 0; font-size: 15px; }
+.home-head p { margin: 0; max-width: 640px; font-size: 15px; }
 .home-mark { flex: none; width: 40px; height: 40px; background: url("icons/mark.svg") center / contain no-repeat; }
 @media (prefers-color-scheme: dark) { .home-mark { background-image: url("icons/mark-dark.svg"); } }
 
@@ -317,6 +317,12 @@ h4 { font-size: 13px; font-weight: 600; color: var(--text); margin: 20px 0 6px; 
 .tile:hover { border-color: var(--strong-border); background: var(--hover); }
 .tile-label, .tile-line { font-size: 12px; color: var(--muted); }
 .tile-value { font-size: 22px; font-weight: 600; letter-spacing: -0.02em; line-height: 1.3; overflow-wrap: anywhere; }
+/* The limit tile of the "All providers" step: one row for each provider, the least left first. */
+.tile-rows { display: grid; gap: 6px; margin-top: 2px; }
+.tile-row { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 6px; line-height: 1.3; }
+.tile-row-value { font-size: 17px; font-weight: 600; letter-spacing: -0.01em; }
+.tile-row-name { font-size: 13px; }
+.tile-row .tile-line { flex-basis: 100%; }
 
 .home-cols { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 5fr); gap: 22px 32px; align-items: stretch; }
 @container (max-width: 760px) { .home-cols { grid-template-columns: minmax(0, 1fr); } }
@@ -344,20 +350,48 @@ h4 { font-size: 13px; font-weight: 600; color: var(--text); margin: 20px 0 6px; 
 .quick-link:focus-visible { border-radius: 2px; }
 .quick-note { color: var(--muted); }
 
-.stack-box { display: flex; flex-direction: column; gap: 12px; min-height: 260px; padding: 20px 24px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
-.stack-box > :last-child { margin-block: auto; }
-.lanes { width: calc(100% + 20px); border-collapse: separate; border-spacing: 10px 8px; margin: -8px -10px; font-size: 13px; table-layout: fixed; }
-.lanes th[scope="col"] { padding: 0; font-size: 12px; font-weight: 400; color: var(--muted); text-align: left; }
+/* Your stack: no box, the same small title as Quick links. Core, roles, and sub-roles are links in one style,
+   and the arrows in the column labels show the flow from core to role to sub-role. */
+.stack { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.lanes { width: calc(100% + 12px); border-collapse: separate; border-spacing: 6px; margin: -6px; font-size: 13px; table-layout: fixed; }
+.lanes th[scope="col"] { padding: 0 0 0 2px; font-size: 12px; font-weight: 400; color: var(--muted); text-align: left; }
+.lanes:not(.counts) th[scope="col"]:not(:last-child)::after { content: "\2192" / ""; margin-left: 6px; }
 .lanes th[scope="col"]:first-child { width: 72px; }
 .lanes.counts th[scope="col"]:nth-child(n + 3) { width: 56px; }
-.lane-core { border-radius: 8px; background: var(--invert-bg); color: var(--invert-text); font-weight: 600; text-align: center; }
-.lanes .lane-role { padding: 8px 10px; border: 1px solid var(--strong-border); border-radius: 6px; background: var(--bg); font-weight: 600; text-align: left; vertical-align: middle; overflow-wrap: anywhere; }
-.lane-sub { padding: 7px 9px; border: 1px dashed var(--control-border); border-radius: 6px; overflow-wrap: anywhere; }
-.lane-empty { padding: 0; }
-.lane-count { padding: 0; font-variant-numeric: tabular-nums; }
+/* height: 1px lets the link fill a cell that spans rows. */
+.lanes td, .lanes th[scope="rowgroup"] { height: 1px; padding: 0; font-weight: 400; text-align: left; vertical-align: middle; }
+.lane-link {
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  height: 100%;
+  min-height: 32px;
+  padding: 4px 10px;
+  border: 1px solid var(--strong-border);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+  font-weight: 500;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+.lane-link:hover { border-color: var(--control-border); background: var(--hover); text-decoration: underline; text-underline-offset: 3px; }
+.lane-empty { padding-left: 11px !important; }
+.lane-count { padding-left: 2px !important; font-variant-numeric: tabular-nums; }
+/* Narrow: one column. Core on top, each role under it, and its sub-roles set in under the role. */
+@container (max-width: 420px) {
+  .lanes:not(.counts), .lanes:not(.counts) tbody, .lanes:not(.counts) tr, .lanes:not(.counts) td, .lanes:not(.counts) th[scope="rowgroup"] { display: block; width: auto; height: auto; }
+  .lanes:not(.counts) { margin: 0; }
+  .lanes:not(.counts) thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .lanes:not(.counts) tbody, .lanes:not(.counts) tr { display: grid; gap: 6px; }
+  .lanes:not(.counts) .lane-role { margin-left: 16px; }
+  .lanes:not(.counts) .lane-sub, .lanes:not(.counts) .lane-empty { margin-left: 40px; }
+  .lanes:not(.counts) .lane-empty { padding: 0 0 0 11px; }
+}
 
 .core-pills { display: grid; grid-template-columns: 80px minmax(0, 1fr); gap: 16px; flex: 1; min-height: 0; }
-.core-pills > .lane-core { display: flex; align-items: center; justify-content: center; min-height: 120px; }
+.core-pills > .lane-core { display: flex; min-height: 120px; }
+.core-pills > .lane-core .lane-link { flex: 1; }
 .pill-area { display: flex; flex-direction: column; gap: 12px; min-height: 0; }
 /* contain: size keeps the pills out of the box height, so the box takes the height of the row and the pills fill it. */
 .pills { flex: 1; min-height: 172px; contain: size; display: flex; flex-wrap: wrap; align-content: flex-start; gap: 8px; margin: 0; padding: 0; list-style: none; overflow: hidden; }

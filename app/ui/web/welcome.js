@@ -82,11 +82,20 @@ function scopes(L) {
   return [make("all"), ...ids.map(make)];
 }
 
+// The limit rows of the "All providers" step: the fullest window of each provider, the least left first, at most two.
+function limitRows(L) {
+  return L.limitList().map((p) => fullest([p])).filter(Boolean)
+    .sort((a, b) => b.percent - a.percent).slice(0, 2)
+    .map((w) => ({ name: `${w.provider.name} ${afterName(w.label)}`, percent: Math.round(w.percent), reset: L.resetText(w.resetsAt) }));
+}
+
 // Each tile gives its label, value, and an optional line for one scope, or null when the scope has no data for it.
+// The limit tile of the "All providers" step gives rows instead, one for each provider. Each row names its
+// provider, so that tile has no scope line.
 const TILES = [
   (L, s) => s.week && L.tokensOf(s.week.total) > 0 ? { label: "Tokens, 7 days", value: L.tokensText(L.tokensOf(s.week.total)) } : null,
   (L, s) => s.week && L.tokensOf(s.week.total) > 0 && !L.noPrice(s.week.total) ? { label: "Cost, 7 days", value: L.costText(s.week.total) } : null,
-  (L, s) => s.limit ? {
+  (L, s) => s.id === "all" && s.limit ? { label: "Plan limits used", rows: limitRows(L) } : s.limit ? {
     label: `${s.id === "all" ? `${s.limit.provider.name} ${afterName(s.limit.label)}` : s.limit.label} limit`,
     value: `${Math.round(s.limit.percent)}%`,
     spoken: `${Math.round(s.limit.percent)}% used`,
@@ -99,8 +108,8 @@ let scopeId = "all";
 
 function usageTiles(L) {
   const buttons = TILES.map(() => {
-    const parts = { label: el("span", { className: "tile-label" }), value: el("span", { className: "tile-value" }), line: el("span", { className: "tile-line" }), scope: el("span", { className: "tile-line" }) };
-    const button = el("button", { type: "button", className: "tile", hidden: true }, parts.label, parts.value, parts.line, parts.scope);
+    const parts = { label: el("span", { className: "tile-label" }), value: el("span", { className: "tile-value" }), rows: el("span", { className: "tile-rows" }), line: el("span", { className: "tile-line" }), scope: el("span", { className: "tile-line" }) };
+    const button = el("button", { type: "button", className: "tile", hidden: true }, parts.label, parts.value, parts.rows, parts.line, parts.scope);
     return { button, parts };
   });
   const holder = el("div", { className: "tiles" }, ...buttons.map((b) => b.button));
@@ -117,13 +126,24 @@ function usageTiles(L) {
       const tile = TILES[i](L, scope);
       button.hidden = !tile;
       if (!tile) return;
+      const show = (text) => (text ? text[0].toUpperCase() + text.slice(1) : "");
+      const nextText = list.length > 1 ? ` Show ${next.name}.` : "";
       parts.label.textContent = tile.label;
-      parts.value.textContent = tile.value;
-      parts.line.textContent = tile.line ? tile.line[0].toUpperCase() + tile.line.slice(1) : "";
+      parts.value.hidden = parts.scope.hidden = !!tile.rows;
+      parts.rows.hidden = !tile.rows;
       parts.line.hidden = !tile.line;
-      parts.scope.textContent = scope.name;
       // The name starts with the text on the tile, so a voice command that reads the tile finds it (WCAG 2.5.3).
-      button.ariaLabel = `${tile.label}: ${tile.spoken ?? tile.value}${tile.line ? `, ${tile.line}` : ""}. ${scope.name}.${list.length > 1 ? ` Show ${next.name}.` : ""}`;
+      if (tile.rows) {
+        parts.rows.replaceChildren(...tile.rows.map((r) => el("span", { className: "tile-row" },
+          el("span", { className: "tile-row-value" }, `${r.percent}%`), el("span", { className: "tile-row-name" }, r.name),
+          r.reset ? el("span", { className: "tile-line" }, show(r.reset)) : null)));
+        button.ariaLabel = `${tile.label}: ${tile.rows.map((r) => `${r.name}, ${r.percent}% used${r.reset ? `, ${r.reset}` : ""}`).join("; ")}.${nextText}`;
+        return;
+      }
+      parts.value.textContent = tile.value;
+      parts.line.textContent = show(tile.line);
+      parts.scope.textContent = scope.name;
+      button.ariaLabel = `${tile.label}: ${tile.spoken ?? tile.value}${tile.line ? `, ${tile.line}` : ""}. ${scope.name}.${nextText}`;
     });
     holder.hidden = buttons.every((b) => b.button.hidden);
   };
@@ -172,25 +192,36 @@ function quickLinks(model) {
 
 const hiddenText = (text) => el("span", { className: "visually-hidden" }, text);
 
+// Each part of the stack is a link to its page, in one style for core, roles, and sub-roles.
+// The name says what the part is, as "marketing role" or "cmo sub-role of marketing".
+const roleHref = (name) => `#/roles/${encodeURIComponent(name)}`;
+const laneLink = (text, href, name) => el("a", { className: "lane-link", href, ariaLabel: name }, text);
+const coreLink = () => laneLink("core", roleHref("core"), "core role, shared by every role");
+
 // State 1: core, role, and sub-role lanes. State 2: core, role, and the skill and tool counts of each role.
-// A table, so a screen reader reads each role with its core and its sub-roles.
+// A table, so a screen reader reads each role with its core and its sub-roles. The cells keep their table
+// roles in the markup, because the narrow layout shows the cells as blocks, and blocks lose the roles.
 function laneTable(roles, withSubRoles) {
   const subRoles = (role) => role.skills.filter((s) => s.kind === "sub-role").map((s) => s.name);
   const rows = roles.flatMap((role) => {
     const subs = withSubRoles ? subRoles(role) : [];
     const span = Math.max(1, subs.length);
-    return Array.from({ length: span }, (_, i) => ({ role: i === 0 ? role : null, span, sub: subs[i] ?? null }));
+    return Array.from({ length: span }, (_, i) => ({ owner: role, role: i === 0 ? role : null, span, sub: subs[i] ?? null }));
   });
   const head = withSubRoles ? ["core", "role", "sub-role"] : ["core", "role", "skills", "tools"];
-  return el("table", { className: `lanes${withSubRoles ? "" : " counts"}` },
+  const cell = (className, ...children) => el("td", { className, role: "cell" }, ...children);
+  return el("table", { className: `lanes${withSubRoles ? "" : " counts"}`, role: "table" },
     el("caption", { className: "visually-hidden" }, withSubRoles ? "Core, the roles, and their sub-roles" : "Core, the roles, and the skills and tools of each role"),
-    el("thead", {}, el("tr", {}, ...head.map((h) => el("th", { scope: "col" }, h)))),
-    el("tbody", {}, ...rows.map((row, i) => el("tr", {},
-      i === 0 ? el("td", { className: "lane-core", rowSpan: rows.length }, "core") : null,
-      row.role ? el("th", { scope: "rowgroup", className: "lane-role", rowSpan: row.span }, row.role.name) : null,
+    el("thead", { role: "rowgroup" }, el("tr", { role: "row" }, ...head.map((h) => el("th", { scope: "col", role: "columnheader" }, h)))),
+    el("tbody", { role: "rowgroup" }, ...rows.map((row, i) => el("tr", { role: "row" },
+      i === 0 ? el("td", { className: "lane-core", role: "cell", rowSpan: rows.length, ariaRowSpan: String(rows.length) }, coreLink()) : null,
+      row.role ? el("th", { scope: "rowgroup", role: "rowheader", className: "lane-role", rowSpan: row.span, ariaRowSpan: String(row.span) },
+        laneLink(row.role.name, roleHref(row.role.name), `${row.role.name} role`)) : null,
       ...(withSubRoles
-        ? [el("td", { className: row.sub ? "lane-sub" : "lane-empty" }, row.sub ?? hiddenText("No sub-role"))]
-        : [el("td", { className: "lane-count" }, String(row.role.skills.length)), el("td", { className: "lane-count" }, String(row.role.tools.length))])))));
+        ? [row.sub
+          ? cell("lane-sub", laneLink(row.sub, `#/skills/roles/${encodeURIComponent(row.owner.name)}/${encodeURIComponent(row.sub)}`, `${row.sub} sub-role of ${row.owner.name}`))
+          : cell("lane-empty", el("span", { className: "muted" }, "none"))]
+        : [cell("lane-count", String(row.role.skills.length)), cell("lane-count", String(row.role.tools.length))])))));
 }
 
 // State 3: core with one set of pills. Dark pills are tools, light pills are skills. The most used come first.
@@ -226,7 +257,7 @@ function pills(model, core, L) {
   const observer = new ResizeObserver(() => (list.isConnected ? fit() : observer.disconnect()));
   observer.observe(list);
   return el("div", { className: "core-pills" },
-    el("span", { className: "lane-core" }, "core"),
+    el("div", { className: "lane-core" }, coreLink()),
     el("div", { className: "pill-area" },
       list,
       el("p", { className: "pill-key muted" },
@@ -242,7 +273,7 @@ function stackGraph(model, L) {
     if (!roles.length) return pills(model, core, L);
     return laneTable(roles, roles.some((r) => r.skills.some((s) => s.kind === "sub-role")));
   };
-  return el("section", { className: "stack-box" },
+  return el("section", { className: "stack" },
     el("h2", {}, "Your stack"),
     body());
 }
@@ -250,7 +281,7 @@ function stackGraph(model, L) {
 function manageWelcome(model) {
   // The tiles and the graph draw when the local modules load. In the local app app.js has loaded them already.
   const tiles = el("div");
-  const graph = el("section", { className: "stack-box" }, el("h2", {}, "Your stack"));
+  const graph = el("section", { className: "stack" }, el("h2", {}, "Your stack"));
   loadLocal().then((L) => {
     tiles.replaceWith(usageTiles(L));
     graph.replaceWith(stackGraph(model, L));
@@ -260,7 +291,7 @@ function manageWelcome(model) {
       el("div", { className: "home-head" },
         el("span", { className: "home-mark", ariaHidden: "true" }),
         el("h1", {}, "whystack"),
-        el("p", { className: "muted" }, "The agentic stack manager.")),
+        el("p", { className: "muted" }, "One stack of roles, skills, and tools for Claude Code, Codex, and your other agents. Set it up once, and pick a mode for each project.")),
       tiles,
       el("div", { className: "home-cols" }, quickLinks(model), graph)),
   ];
