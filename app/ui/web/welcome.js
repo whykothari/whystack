@@ -283,8 +283,8 @@ const hiddenText = (text) => el("span", { className: "visually-hidden" }, text);
 const roleHref = (name) => `#/roles/${encodeURIComponent(name)}`;
 const laneLink = (className, text, href, kind, note) => el("a", { className: `lane-link ${className}`, href },
   el("span", { className: "lane-name" }, text), hiddenText(note ? `${kind}, ` : kind), note ? el("span", { className: "lane-note" }, note) : null);
-// Core opens the Roles page. With more roles than show, the core pill gives the total.
-const coreLink = (roleCount, shown) => laneLink("chip-core", roleCount > shown ? `core \u00b7 ${roleCount} roles` : "core", "#/roles", ", the shared role. See all roles");
+// Core opens its own role page, like the other roles. With more roles than show, the core pill gives the total.
+const coreLink = (roleCount, shown) => laneLink("chip-core", roleCount > shown ? `core \u00b7 ${roleCount} roles` : "core", roleHref("core"), ", the shared role");
 
 // At most 5 roles show, and at most 10 lane rows. When the sub-roles do not fit in 10 rows, each role shows the
 // same number of sub-roles, at least one, and a "+N more" pill for the rest opens the role page.
