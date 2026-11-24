@@ -460,14 +460,15 @@ button.journey-choice:focus-visible { outline: 2px solid var(--focus, var(--text
 .journey-bar li:nth-child(2) { flex-shrink: 0; max-width: 45%; }
 .journey-bar li:last-child, .journey-bar li:has(.current) { flex-shrink: 0; }
 .journey-bar li + li::before { content: ""; flex-shrink: 0; width: 14px; height: 1px; background: var(--strong-border); }
-.journey-bar-item { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; min-height: 30px; padding: 3px 10px; border: 1px solid var(--border); border-radius: 999px; font: inherit; font-size: 13px; color: var(--muted); background: none; }
+.journey-bar-item { display: inline-flex; align-items: center; gap: 6px; line-height: 1.2; min-width: 0; max-width: 100%; min-height: 30px; padding: 3px 10px; border: 1px solid var(--border); border-radius: 999px; font: inherit; font-size: 13px; color: var(--muted); background: none; }
 .journey-bar-item .icon { width: 14px; height: 14px; flex-shrink: 0; }
 .journey-bar-item.current { color: var(--text); border-color: var(--text); font-weight: 500; }
 .journey-bar-item.done { color: var(--text); }
 button.journey-bar-item { cursor: pointer; }
 button.journey-bar-item:hover { background: var(--hover); }
 button.journey-bar-item:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-.journey-bar-n { display: grid; place-items: center; width: 18px; height: 18px; box-sizing: border-box; border: 1px solid var(--control-border); border-radius: 50%; font-size: 12px; color: var(--text); }
+/* line-height: 1 keeps the digit in the middle: the page line height is taller than the circle. */
+.journey-bar-n { display: grid; place-items: center; flex-shrink: 0; width: 18px; height: 18px; box-sizing: border-box; border: 1px solid var(--control-border); border-radius: 50%; font-size: 11px; line-height: 1; font-variant-numeric: tabular-nums; color: var(--text); }
 .journey-bar-item.current .journey-bar-n { background: var(--invert-bg); color: var(--invert-text); border-color: var(--invert-bg); }
 .journey-bar-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .journey-search { width: 100%; box-sizing: border-box; }
