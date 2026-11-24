@@ -1085,6 +1085,8 @@ dialog > .toast:empty { height: 0; margin: 0; padding: 0; overflow: hidden; }
 .run-line { display: flex; justify-content: space-between; gap: 12px; }
 .run-line > :last-child { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .run-failure { overflow-wrap: anywhere; }
+/* The reason a row's update failed: one line under Retry, cut with an ellipsis. */
+.row-failure { display: block; max-width: 100%; margin-top: 4px; overflow: hidden; color: var(--warn); font-size: 0.8125rem; white-space: nowrap; text-overflow: ellipsis; }
 .run-failed { color: var(--warn); }
 .run-actions { display: flex; justify-content: flex-end; gap: 4px; padding-top: 6px; }
 .run-retry { justify-self: start; margin-top: 2px; }
