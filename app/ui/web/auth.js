@@ -52,6 +52,8 @@
   const locked = () => {
     if (said) return;
     said = true;
+    // A signed-out browser shows only this note. The agent notices hide, since their buttons would fail.
+    document.documentElement.classList.add("signed-out");
     // role="alert" reads the banner when it shows and reads each new state.
     const note = make("div", "warn signin");
     note.setAttribute("role", "alert");
@@ -131,7 +133,8 @@
       body: "Open a dialog on your Mac to sign in.",
       button: "signin",
     });
-    const place = () => document.body.prepend(note);
+    // The note goes at the top of the page column, like the notices, and not across the sidebar.
+    const place = () => (document.getElementById("main") ?? document.body).prepend(note);
     if (document.body) place();
     else addEventListener("DOMContentLoaded", place, { once: true });
   };

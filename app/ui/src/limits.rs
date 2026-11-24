@@ -348,7 +348,7 @@ pub fn limits_json(id: Option<&str>, fresh: bool) -> Result<String, String> {
         // A provider with no CLI on this computer has no limits to show.
         let providers: Vec<Value> = LIST
             .iter()
-            .filter(|(id, _)| find_bin(id).is_some())
+            .filter(|(id, _)| find_bin(id).is_some() && crate::connected::usable(id))
             .map(|(id, name)| {
                 all.get(*id)
                     .cloned()
@@ -361,6 +361,7 @@ pub fn limits_json(id: Option<&str>, fresh: bool) -> Result<String, String> {
         .iter()
         .find(|(known, _)| *known == id)
         .ok_or("no such provider")?;
+    crate::connected::require(id)?;
     let last = all.get(id);
     let age = last
         .and_then(|l| l["readAt"].as_u64())
