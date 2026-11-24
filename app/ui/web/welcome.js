@@ -257,10 +257,9 @@ function usageTiles(L) {
 
 // A plain list. The whole row is the link: an icon, the text, a muted note only where the text alone does not
 // say enough, and an arrow that shows on hover and focus. The icons are the sidebar icons of each page.
-// "See the stack" shows only when the page has no room for Stack.
 function quickLinks(model) {
   const roles = model ? model.roles.filter((r) => r.name !== "core") : [];
-  const row = (tag, props, name, text, className) => el("li", className ? { className } : {},
+  const row = (tag, props, name, text) => el("li", {},
     el(tag, { className: "quick-link", ...props },
       icon(name), el("span", {}, text),
       el("span", { className: "quick-arrow", ariaHidden: "true" }, "\u2192")));
@@ -270,8 +269,7 @@ function quickLinks(model) {
       row("button", { type: "button", onclick: () => openCheck(true) }, "check", "Check stack"),
       row("a", { href: "#/projects" }, "folder", "Add a workspace"),
       row("a", { href: "#/providers" }, "plug", "Add a provider"),
-      roles.length ? row("button", { type: "button", onclick: () => import("./pickmode.js").then((m) => m.openPickMode(model)) }, "stack", "Pick a mode") : null,
-      model ? row("a", { href: "#/roles" }, "stack", "See the stack", "quick-see") : null));
+      roles.length ? row("button", { type: "button", onclick: () => import("./pickmode.js").then((m) => m.openPickMode(model)) }, "stack", "Pick a mode") : null));
 }
 
 // --- Manage view: the stack graph ---------------------------------------------------

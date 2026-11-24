@@ -364,10 +364,8 @@ h4 { font-size: 13px; font-weight: 600; color: var(--text); margin: 20px 0 6px; 
 .tile-bar > span { display: block; height: 100%; border-radius: 3px; background: var(--text); }
 .tile-bar > span.warn { background: var(--warn); }
 
-/* Quick links and Stack. Stack shows only when it fits beside Quick links. Then "See the stack"
-   in Quick links takes its place. */
+/* Quick links and Stack. Stack shows only when it fits beside Quick links. */
 .home-cols { container: cols / inline-size; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 22px 32px; align-items: start; }
-.quick-see { display: none; }
 /* Quick links sit in the middle of their column, both ways, next to the height of Stack. The grid track takes
    the width of the list, so the title and the rows keep one left edge. */
 .quick { align-self: stretch; display: grid; place-content: center; }
@@ -470,7 +468,6 @@ button.journey-choice:focus-visible { outline: 2px solid var(--focus, var(--text
 @container cols (max-width: 680px) {
   .stack { display: none; }
   .quick { grid-column: 1 / -1; place-content: start stretch; }
-  .quick-see { display: block; }
   .quick-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr)); column-gap: 16px; }
 }
 
