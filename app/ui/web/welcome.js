@@ -108,8 +108,8 @@ const share = (part, whole) => {
 // The limit tile and the top models tile give rows instead, each with a bar. The head chip names the scope.
 const TILES = [
   (L, s) => s.week && L.tokensOf(s.week.total) > 0 ? { value: L.tokensText(L.tokensOf(s.week.total)) } : null,
-  (L, s) => s.week && L.tokensOf(s.week.total) > 0 && !L.noPrice(s.week.total)
-    ? { value: L.costAmount(s.week.total), line: s.week.total.unpriced ? "some use has no price" : null } : null,
+  // Cost shows only the amount. The Usage page says when some use has no price.
+  (L, s) => s.week && L.tokensOf(s.week.total) > 0 && !L.noPrice(s.week.total) ? { value: L.costAmount(s.week.total) } : null,
   (L, s) => !s.limit ? null : s.id === "all" ? { rows: limitRows(L), bars: "limit" } : {
     rows: [{ name: s.limit.label, percent: Math.round(s.limit.percent), reset: L.resetText(s.limit.resetsAt) }], bars: "limit",
   },
