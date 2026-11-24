@@ -468,6 +468,12 @@ expect "mode in a git sub-project" "$whystack" mode engineering "$ws/acme/site/s
 expect "mode in a sub-project with no git" "$whystack" mode design "$ws/acme/api"
 has "$ws/acme/api/.whystack/config.toml" 'mode = "design"' && [ ! -e "$ws/acme/.whystack" ] &&
 	pass "a .whystack sub-project is its own top" || fail "a .whystack sub-project is its own top"
+# A folder with agent setup, such as AGENTS.md, is a sub-project too.
+mkdir -p "$ws/acme/guide/pages"
+printf '# Guide\n' >"$ws/acme/guide/AGENTS.md"
+expect "mode in a sub-project with AGENTS.md" "$whystack" mode engineering "$ws/acme/guide/pages"
+[ -f "$ws/acme/guide/.whystack/config.toml" ] && [ ! -e "$ws/acme/.whystack" ] &&
+	pass "an AGENTS.md sub-project is its own top" || fail "an AGENTS.md sub-project is its own top"
 expect "mode two levels down" "$whystack" mode engineering "$ws/acme/docs/deep/lib"
 [ -f "$ws/acme/.whystack/config.toml" ] && has "$ws/acme/docs/deep/.whystack/config.toml" 'mode = "engineering"' &&
 	pass "only one level of sub-projects counts" || fail "only one level of sub-projects counts"

@@ -163,10 +163,12 @@ fn subdirs(dir: &Path) -> Vec<PathBuf> {
     dirs
 }
 
-/// A sub-project is a folder right inside a project that has its own git repo or its own whystack mode.
-/// bin/whystack keeps the same rule in workspace_top.
+/// A sub-project is a folder right inside a project that has its own git repo, its own whystack mode, or its own
+/// agent setup, such as AGENTS.md. bin/whystack keeps the same rule in is_sub_project.
 fn is_sub_project(dir: &Path) -> bool {
-    dir.join(".git").exists() || dir.join(".whystack/config.toml").is_file()
+    dir.join(".git").exists()
+        || dir.join(".whystack/config.toml").is_file()
+        || !markers(dir).is_empty()
 }
 
 fn project_row(dir: &Path, name: String) -> Value {
@@ -687,6 +689,7 @@ mod tests {
         fs::create_dir_all(space.join("acme/docs")).unwrap();
         fs::write(space.join("acme/docs/AGENTS.md"), "# Docs\n").unwrap();
         fs::create_dir_all(space.join("acme/docs/deep/.git")).unwrap();
+        fs::create_dir_all(space.join("acme/empty/deep/.git")).unwrap();
 
         let names: Vec<Value> = projects_in(&space)
             .iter()
@@ -697,6 +700,7 @@ mod tests {
             vec![
                 json!("acme"),
                 json!("acme/api"),
+                json!("acme/docs"),
                 json!("acme/site"),
                 json!("notes")
             ]

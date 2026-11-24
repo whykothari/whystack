@@ -230,19 +230,41 @@ md_files() { # the Markdown files of the stack, relative to it: git's list, or e
 	fi
 }
 
-workspace_top() { # workspace_top <dir>: the project or sub-project in the deepest workspace that holds <dir>
-	# whystack-ui keeps the workspaces, one path per line. Each folder right inside a workspace is a project,
-	# with git or without. A folder right inside a project is a sub-project when it has .git or .whystack/config.toml.
-	# Only that one level counts, as in whystack-ui, so nothing walks a whole tree.
-	local dir="$1" line w best="" rest top sub
-	[ -f "$WORKSPACES" ] || return 1
+workspaces() { # workspaces: the real path of each workspace that whystack-ui keeps, one per line
+	local line
+	[ -f "$WORKSPACES" ] || return 0
 	while IFS= read -r line || [ -n "$line" ]; do
 		line="${line#"${line%%[![:space:]]*}"}"
 		line="${line%"${line##*[![:space:]]}"}"
 		case "$line" in "~") line="$HOME" ;; "~/"*) line="$HOME/${line#\~/}" ;; /*) ;; *) continue ;; esac
-		w="$(cd "$line" 2>/dev/null && pwd -P)" || continue
-		case "$dir/" in "${w%/}/"?*) [ ${#w} -le ${#best} ] || best="$w" ;; esac
+		(cd "$line" 2>/dev/null && pwd -P) || true
 	done <"$WORKSPACES"
+}
+
+is_sub_project() { # is_sub_project <dir>: true when <dir> has .git, .whystack/config.toml, or agent setup
+	# whystack-ui keeps the same rule in is_sub_project, with the same files and folders.
+	local f
+	[ ! -e "$1/.git" ] || return 0
+	for f in AGENTS.md AGENTS.override.md CLAUDE.md CLAUDE.local.md GEMINI.md .mcp.json .cursorrules .windsurfrules \
+		opencode.json .github/copilot-instructions.md .whystack/config.toml; do
+		[ ! -f "$1/$f" ] || return 0
+	done
+	for f in .whystack .claude .codex .agents .cursor .gemini .opencode .windsurf .github/instructions .github/prompts; do
+		[ -L "$1/$f" ] || [ ! -d "$1/$f" ] || return 0
+	done
+	return 1
+}
+
+workspace_top() { # workspace_top <dir>: the project or sub-project in the deepest workspace that holds <dir>
+	# whystack-ui keeps the workspaces, one path per line. Each folder right inside a workspace is a project,
+	# with git or without. A folder right inside a project is a sub-project when is_sub_project says so.
+	# Only that one level counts, as in whystack-ui, so nothing walks a whole tree.
+	local dir="$1" w best="" rest top sub
+	while IFS= read -r w; do
+		case "$dir/" in "${w%/}/"?*) [ ${#w} -le ${#best} ] || best="$w" ;; esac
+	done <<EOF
+$(workspaces)
+EOF
 	[ -n "$best" ] || return 1
 	rest="${dir#"${best%/}"/}"
 	# whystack-ui lists no hidden folder, so a hidden folder is no project of the workspace.
@@ -252,7 +274,7 @@ workspace_top() { # workspace_top <dir>: the project or sub-project in the deepe
 		*/*)
 			rest="${rest#*/}"
 			sub="$top/${rest%%/*}"
-			case "${rest%%/*}" in .*) ;; *) { [ -e "$sub/.git" ] || [ -f "$sub/.whystack/config.toml" ]; } && top="$sub" ;; esac
+			case "${rest%%/*}" in .*) ;; *) ! is_sub_project "$sub" || top="$sub" ;; esac
 			;;
 	esac
 	printf '%s\n' "$top"
@@ -290,10 +312,17 @@ codex_files() { # codex_files <top>: each file in a .codex folder of the project
 	if git -C "$1" rev-parse --git-dir >/dev/null 2>&1; then
 		git -C "$1" ls-files -co -- ':(glob)**/.codex/**'
 	else
-		# A sub-project keeps its own .codex files and asks for them itself, as git leaves a nested repo out.
+		# In a workspace, a sub-project keeps its own .codex files and asks for them itself, as git leaves a nested repo out.
+		local subs="" list
+		list="$(workspaces)"
+		case "
+$list
+" in *"
+$(dirname "$1")
+"*) subs=1 ;; esac
 		(cd "$1" && { find . -path '*/.codex/*' ! -type d -print 2>/dev/null || true; } | sed 's|^\./||' |
 			while IFS= read -r f; do
-				case "$f" in */*/*) [ ! -e "${f%%/*}/.git" ] && [ ! -f "${f%%/*}/.whystack/config.toml" ] || continue ;; esac
+				case "$subs:$f" in 1:*/*/*) ! is_sub_project "${f%%/*}" || continue ;; esac
 				printf '%s\n' "$f"
 			done | LC_ALL=C sort)
 	fi
@@ -1829,8 +1858,8 @@ Usage: whystack <command>
   mode <name> [folder] [--yes]  Pick the mode of a project: a role, or a sub-role such as software-engineer. It writes
                  .whystack/config.toml at the top of the project and sets up Claude and Codex there. "none" removes it.
                  In a workspace, the top is the folder right inside it, or a sub-project one level deeper
-                 with .git or .whystack/config.toml. Elsewhere, it is the top of the git repo, else the nearest
-                 folder with .whystack/config.toml, else the folder.
+                 with .git, .whystack/config.toml, or agent setup such as AGENTS.md. Elsewhere, it is the
+                 top of the git repo, else the nearest folder with .whystack/config.toml, else the folder.
                  No name prints the current mode. Start a new agent session after a switch. use is the old name.
   migrate [--yes] Move an older setup into ~/.whystack: the stack, the state of each project, and the workspaces.
                  Then it runs whystack link and applies the mode of each project again.
