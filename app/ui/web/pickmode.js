@@ -238,8 +238,9 @@ export function openPickMode(model) {
           const before = open;
           state.mode = m.name;
           drawBar();
-          // A new role opens its sub-roles, so the list draws again with the focus kept on this choice.
-          if ((m.of ?? m.name) !== before && subsOf(m.of ?? m.name).length) {
+          // Another role closes the sub-roles of the old one and opens its own, so the list draws again with the
+          // focus kept on this choice.
+          if ((m.of ?? m.name) !== before) {
             drawMode();
             steps.mode.querySelector(`input[value="${CSS.escape(m.name)}"]`)?.focus();
           }
