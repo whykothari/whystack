@@ -254,22 +254,6 @@ pub fn changes_json(dir: &str) -> Result<String, String> {
         .to_string())
 }
 
-/// The project files that whystack mode writes, and which of them exist now, so the page can say new or changed.
-pub fn files_json(dir: &str) -> Result<String, String> {
-    let root = crate::workspace::allowed(dir)?;
-    let git = root.join(".git").is_dir();
-    let files: Vec<Value> = PROJECT_FILES
-        .iter()
-        .filter(|rel| git || !rel.starts_with(".git/"))
-        .map(|rel| json!({ "path": rel, "exists": root.join(rel).is_file() }))
-        .collect();
-    let codex = home()
-        .and_then(|h| fs::read_to_string(h.join(".codex/config.toml")).ok())
-        .unwrap_or_default();
-    let trusted = codex.contains(&format!("[projects.\"{}\"]", root.display()));
-    Ok(json!({ "files": files, "codexTrusted": trusted }).to_string())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

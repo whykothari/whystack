@@ -430,6 +430,8 @@ body > .signin { margin: 12px; }
 .journey-step { display: grid; gap: 10px; }
 .journey-step[hidden] { display: none; }
 .journey-step:not([hidden]) ~ .journey-step:not([hidden]) { padding-top: 18px; border-top: 1px solid var(--border); }
+/* The Next button needs no line above it: the sticky bar has its own. */
+.journey-step:not([hidden]) ~ .journey-step.bare:not([hidden]) { padding-top: 0; border-top: 0; }
 .journey-mark { display: grid; place-items: center; width: 22px; height: 22px; flex-shrink: 0; border-radius: 50%; font-size: 12px; background: var(--invert-bg); color: var(--invert-text); }
 .journey-mark.done { background: none; color: var(--text); border: 1px solid var(--strong-border); }
 .journey-title { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 15px; font-weight: 600; }
@@ -472,10 +474,6 @@ button.journey-bar-item:focus-visible { outline: 2px solid var(--focus); outline
 .journey-groups { display: grid; gap: 14px; }
 .journey-group { display: grid; gap: 6px; }
 .journey-group-name { margin: 0; font-size: 12px; font-weight: 500; color: var(--muted); overflow-wrap: anywhere; }
-.journey-files { display: grid; gap: 4px; margin: 6px 0 0; padding: 0; list-style: none; }
-.journey-files li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 6px 10px; border: 1px solid var(--border); border-radius: 8px; }
-.journey-file { flex: 1; min-width: 0; font-family: var(--mono); font-size: 12px; overflow-wrap: anywhere; }
-.journey-files li > .small-text { order: 3; flex-basis: 100%; }
 .journey-sub { margin: 4px 0 0; font-size: 13px; font-weight: 600; }
 .journey-next { display: grid; gap: 8px; margin: 0; padding-left: 22px; }
 .journey-next li { padding-left: 4px; }

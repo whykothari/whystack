@@ -29,14 +29,13 @@ function modeList(model, names) {
       name: role.name,
       about: firstSentence(role.description),
       meta: [plural(skills, "skill"), tools ? plural(tools, "tool") : null].filter(Boolean).join(" · "),
-      servers: role.mcpServers?.length ?? 0,
     });
     for (const sub of role.skills.filter((s) => s.kind === "sub-role" && known.has(s.name))) {
-      list.push({ name: sub.name, of: role.name, about: firstSentence(sub.description), meta: `sub-role of ${role.name}`, servers: role.mcpServers?.length ?? 0 });
+      list.push({ name: sub.name, of: role.name, about: firstSentence(sub.description), meta: `sub-role of ${role.name}` });
     }
   }
   const listed = new Set(list.map((m) => m.name));
-  return [...list, ...names.filter((n) => n !== "none" && !listed.has(n)).map((name) => ({ name, about: "", meta: "", servers: 0 }))];
+  return [...list, ...names.filter((n) => n !== "none" && !listed.has(n)).map((name) => ({ name, about: "", meta: "" }))];
 }
 
 // Each project once, with its mode, under the workspace that holds it. A known project outside every workspace goes
@@ -108,7 +107,7 @@ function linkButton() {
 }
 
 export function openPickMode(model) {
-  const state = { groups: null, modes: [], project: null, mode: null, run: null, files: null, query: "", picker: false, error: null };
+  const state = { groups: null, modes: [], project: null, mode: null, run: null, query: "", picker: false, error: null };
   const body = el("div", { className: "journey" });
   const bar = el("ol", { className: "journey-bar", ariaLabel: "Steps" });
   const steps = { project: el("section", { className: "journey-step" }), mode: el("section", { className: "journey-step" }), apply: el("section", { className: "journey-step" }) };
@@ -127,7 +126,7 @@ export function openPickMode(model) {
   const allProjects = () => state.groups.flatMap((g) => g.items);
 
   function backToProject() {
-    state.project = state.mode = state.run = state.files = null;
+    state.project = state.mode = state.run = null;
     drawAll();
     focus(steps.project);
   }
@@ -259,39 +258,18 @@ export function openPickMode(model) {
       choices);
   }
 
-  // The files that whystack mode writes, each on its own row, with new or changes.
-  function fileRows() {
-    const mode = state.modes.find((m) => m.name === state.mode);
-    if (!state.files) {
-      return el("p", {}, "whystack mode writes the pick in .whystack/config.toml, writes .claude/settings.local.json and .codex/config.toml in the project, and adds MCP servers to Claude.");
-    }
-    const row = (path, tag, note) => el("li", {}, el("span", { className: "journey-file" }, path), note ? el("span", { className: "muted small-text" }, note) : null, el("span", { className: "journey-tag muted" }, tag));
-    const rows = [
-      ...state.files.files.map((f) => f.path),
-      state.files.codexTrusted ? null : "~/.codex/config.toml",
-      mode?.servers ? "Claude MCP servers" : null,
-    ].filter(Boolean).length;
-    return el("details", { className: "journey-more" },
-      el("summary", {}, `See the ${plural(rows, "file")} it writes`),
-      el("ul", { className: "journey-files" },
-        ...state.files.files.map((f) => row(f.path, f.exists ? "changes" : "new", f.path === ".git/info/exclude" ? "keeps the local files out of git" : null)),
-        state.files.codexTrusted ? null : row("~/.codex/config.toml", "adds trust", "so Codex reads .codex/config.toml"),
-        mode?.servers ? row("Claude MCP servers", "adds", plural(mode.servers, "server")) : null));
-  }
-
   function drawApply() {
     const p = state.project;
+    // Before a run the step has no heading and no text: only the Next button, which runs whystack mode.
+    steps.apply.classList.toggle("bare", !state.run);
     if (!p || !p.git || !state.mode) return show(steps.apply);
     if (!state.run && state.mode === p.role) {
-      return show(steps.apply, heading(3, "Apply"), el("p", { className: "muted" }, `${p.name} uses ${state.mode} now. Pick another mode to change it.`));
+      return show(steps.apply, el("p", { className: "muted" }, `${p.name} uses ${state.mode} now. Pick another mode to change it.`));
     }
     const status = el("p", { role: "status", className: "journey-status" });
     if (!state.run) {
-      return show(steps.apply, heading(3, `Apply ${state.mode}`),
-        el("p", {}, `whystack sets up ${p.name} for ${state.mode}. You can see the full diff after.`),
-        fileRows(),
-        status,
-        el("div", { className: "journey-foot sticky" }, button(`Apply ${state.mode}`, (event) => apply(false, status, event.currentTarget), true)));
+      return show(steps.apply, status,
+        el("div", { className: "journey-foot sticky" }, button("Next", (event) => apply(false, status, event.currentTarget), true)));
     }
     const { result, files, asks } = state.run;
     if (result.ok) {
@@ -336,17 +314,10 @@ export function openPickMode(model) {
 
   function pickProject(p) {
     state.project = p;
-    state.run = state.files = null;
+    state.run = null;
     state.mode = hasMode(p) && state.modes.some((m) => m.name === p.role) ? p.role : null;
     drawAll();
     focus(steps.mode);
-    getJson(`api/use/files?dir=${encodeURIComponent(p.dir)}`)
-      .then((files) => {
-        if (state.project !== p) return;
-        state.files = files;
-        if (state.mode && !state.run) drawApply();
-      })
-      .catch(() => {});
   }
 
   async function apply(yes, status, button) {
