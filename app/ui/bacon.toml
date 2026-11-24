@@ -1,8 +1,8 @@
 # Dev server for whystack-ui. bacon rebuilds and restarts it on each Rust change.
 # The page itself reloads when a file in web/ changes, so web/ needs no restart.
 # A rebuild also gives the binary a new ad-hoc signature, and macOS then asks again for the Keychain.
-# Each start makes a new page secret, so each restart signs out the open pages. Click Sign in on the page
-# and Allow on the Mac to sign in again.
+# The dev server keeps its page secret across restarts, so an open page stays signed in. To test the sign-in,
+# run it once with --new-token: that start makes a new secret and signs out the open pages.
 default_job = "dev"
 
 [jobs.dev]
