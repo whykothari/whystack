@@ -107,9 +107,10 @@ const TILES = [
 let scopeId = "all";
 
 function usageTiles(L) {
-  const buttons = TILES.map(() => {
+  // The class names let the page hide Top model, then Cost, so the tiles stay in one row on a narrow page.
+  const buttons = ["tile-tokens", "tile-cost", "tile-limit", "tile-model"].map((kind) => {
     const parts = { label: el("span", { className: "tile-label" }), value: el("span", { className: "tile-value" }), rows: el("span", { className: "tile-rows" }), line: el("span", { className: "tile-line" }), scope: el("span", { className: "tile-line" }) };
-    const button = el("button", { type: "button", className: "tile", hidden: true }, parts.label, parts.value, parts.rows, parts.line, parts.scope);
+    const button = el("button", { type: "button", className: `tile ${kind}`, hidden: true }, parts.label, parts.value, parts.rows, parts.line, parts.scope);
     return { button, parts };
   });
   const holder = el("div", { className: "tiles" }, ...buttons.map((b) => b.button));
@@ -138,7 +139,9 @@ function usageTiles(L) {
         // The percent text stays, so the bar is not the only cue (WCAG 1.4.1).
         parts.rows.replaceChildren(...tile.rows.map((r) => el("span", { className: "tile-row" },
           el("span", { className: "tile-row-head" }, el("span", { className: "tile-row-name" }, r.name), el("span", { className: "tile-row-value" }, `${r.percent}%`)),
-          el("span", { className: "tile-bar", ariaHidden: "true" }, el("span", { style: `width: ${Math.min(100, Math.max(0, r.percent))}%` })),
+          // Amber only for a limit that is more than 60% used.
+          el("span", { className: "tile-bar", ariaHidden: "true" },
+            el("span", { className: r.percent > 60 ? "warn" : "", style: `width: ${Math.min(100, Math.max(0, r.percent))}%` })),
           r.reset ? el("span", { className: "tile-line" }, show(r.reset)) : null)));
         button.ariaLabel = `${tile.label}: ${tile.rows.map((r) => `${r.name}, ${r.percent}% used${r.reset ? `, ${r.reset}` : ""}`).join("; ")}.${nextText}`;
         return;
@@ -176,56 +179,81 @@ function usageTiles(L) {
 
 // --- Manage view: quick links -------------------------------------------------------
 
+// A plain list. The whole row is the link: an icon, the text, a muted note only where the text alone does not
+// say enough, and an arrow that shows on hover and focus. The icons are the sidebar icons of each page.
+// "See your stack" shows only when the page has no room for Your stack.
 function quickLinks(model) {
   const roles = model ? model.roles.filter((r) => r.name !== "core") : [];
-  // A plain list: an icon, the link, and a muted note only where the link text alone does not say enough.
-  // The icons are the sidebar icons of the page that each link opens.
-  const item = (name, control, note) => el("li", {},
-    icon(name), control, note ? el("span", { className: "quick-note" }, note) : null);
+  const row = (tag, props, name, text, note, className) => el("li", className ? { className } : {},
+    el(tag, { className: "quick-link", ...props },
+      icon(name), el("span", {}, text), note ? el("span", { className: "quick-note" }, note) : null,
+      el("span", { className: "quick-arrow", ariaHidden: "true" }, "\u2192")));
   return el("section", { className: "quick" },
     el("h2", {}, "Quick links"),
     el("ul", { className: "quick-list" },
-      item("check", el("button", { type: "button", className: "quick-link", onclick: () => openCheck(true) }, "Check stack")),
-      item("folder", el("a", { className: "quick-link", href: "#/projects" }, "Add a project workspace")),
-      item("plug", el("a", { className: "quick-link", href: "#/providers" }, "Add a provider")),
-      roles.length ? item("stack", el("a", { className: "quick-link", href: "#/projects" }, "Pick a mode"), "for one git repo") : null));
+      row("button", { type: "button", onclick: () => openCheck(true) }, "check", "Check stack"),
+      row("a", { href: "#/projects" }, "folder", "Add a workspace"),
+      row("a", { href: "#/providers" }, "plug", "Add a provider"),
+      roles.length ? row("a", { href: "#/projects" }, "stack", "Pick a mode", "for one git repo") : null,
+      model ? row("a", { href: "#/roles" }, "stack", "See your stack", null, "quick-see") : null));
 }
 
 // --- Manage view: the stack graph ---------------------------------------------------
 
 const hiddenText = (text) => el("span", { className: "visually-hidden" }, text);
 
-// Each part of the stack is a link to its page, in one chip style for core, roles, and sub-roles.
-// Hidden text says what the part is, so a screen reader hears "marketing role" or "cmo sub-role of marketing".
-// The name starts with the text on the chip (WCAG 2.5.3).
+// Each part of the stack is a link to its page. Hidden text says what the part is, so a screen reader hears
+// "marketing role" or "cmo sub-role of marketing". The name starts with the text on the pill (WCAG 2.5.3).
 const roleHref = (name) => `#/roles/${encodeURIComponent(name)}`;
 const laneLink = (className, text, href, kind, note) => el("a", { className: `lane-link ${className}`, href },
   el("span", { className: "lane-name" }, text), hiddenText(note ? `${kind}, ` : kind), note ? el("span", { className: "lane-note" }, note) : null);
-const coreLink = () => laneLink("chip-core", "core", roleHref("core"), " role", "in every mode");
+// Core opens the Roles page. With more roles than show, the core pill gives the total.
+const coreLink = (roleCount, shown) => laneLink("chip-core", roleCount > shown ? `core \u00b7 ${roleCount} roles` : "core", "#/roles", ", the shared role. See all roles");
+
+// At most 5 roles show, and at most 10 lane rows. When the sub-roles do not fit in 10 rows, each role shows the
+// same number of sub-roles, at least one, and a "+N more" pill for the rest opens the role page.
+const MAX_ROLES = 5;
+const MAX_ROWS = 10;
+function subRoleCap(lists) {
+  const rowsAt = (cap) => lists.reduce((sum, subs) => sum + Math.max(1, Math.min(subs.length, cap) + (subs.length > cap ? 1 : 0)), 0);
+  const most = Math.max(0, ...lists.map((subs) => subs.length));
+  if (rowsAt(most) <= MAX_ROWS) return most;
+  let cap = most - 1;
+  while (cap > 1 && rowsAt(cap) > MAX_ROWS) cap -= 1;
+  return cap;
+}
 
 // State 1: core, role, and sub-role lanes. State 2: core, role, and the skill and tool counts of each role.
 // A table, so a screen reader reads each role with its core and its sub-roles. The cells keep their table
-// roles in the markup, because the narrow layout shows the cells as blocks, and blocks lose the roles.
-function laneTable(roles, withSubRoles) {
-  const subRoles = (role) => role.skills.filter((s) => s.kind === "sub-role").map((s) => s.name);
+// roles in the markup as well.
+function laneTable(allRoles, withSubRoles) {
+  const roles = allRoles.slice(0, MAX_ROLES);
+  const subRoles = (role) => withSubRoles ? role.skills.filter((s) => s.kind === "sub-role").map((s) => s.name) : [];
+  const cap = subRoleCap(roles.map(subRoles));
   const rows = roles.flatMap((role) => {
-    const subs = withSubRoles ? subRoles(role) : [];
-    const span = Math.max(1, subs.length);
-    return Array.from({ length: span }, (_, i) => ({ owner: role, role: i === 0 ? role : null, span, sub: subs[i] ?? null }));
+    const subs = subRoles(role);
+    const cells = subs.slice(0, cap).map((name) => ({ name }));
+    if (subs.length > cap) cells.push({ more: subs.length - cap });
+    const span = Math.max(1, cells.length);
+    return Array.from({ length: span }, (_, i) => ({ owner: role, role: i === 0 ? role : null, span, count: subs.length, cell: cells[i] ?? null }));
   });
   const head = withSubRoles ? ["core", "role", "sub-role"] : ["core", "role", "skills", "tools"];
   const cell = (className, ...children) => el("td", { className, role: "cell" }, ...children);
+  const subCell = (row) => {
+    if (!row.cell) return cell("lane-empty", el("span", { className: "muted" }, "none"));
+    const owner = row.owner.name;
+    if (row.cell.more) return cell("lane-sub", laneLink("chip-sub chip-more", `+${row.cell.more} more`, roleHref(owner), ` sub-roles of ${owner}`));
+    return cell("lane-sub", laneLink("chip-sub", row.cell.name, `#/skills/roles/${encodeURIComponent(owner)}/${encodeURIComponent(row.cell.name)}`, ` sub-role of ${owner}`));
+  };
   return el("table", { className: `lanes${withSubRoles ? "" : " counts"}`, role: "table" },
     el("caption", { className: "visually-hidden" }, withSubRoles ? "Core, the roles, and their sub-roles" : "Core, the roles, and the skills and tools of each role"),
     el("thead", { role: "rowgroup" }, el("tr", { role: "row" }, ...head.map((h) => el("th", { scope: "col", role: "columnheader" }, h)))),
     el("tbody", { role: "rowgroup" }, ...rows.map((row, i) => el("tr", { role: "row" },
-      i === 0 ? el("td", { className: "lane-core", role: "cell", rowSpan: rows.length, ariaRowSpan: String(rows.length) }, coreLink()) : null,
+      i === 0 ? el("td", { className: "lane-core", role: "cell", rowSpan: rows.length, ariaRowSpan: String(rows.length) }, coreLink(allRoles.length, roles.length)) : null,
       row.role ? el("th", { scope: "rowgroup", role: "rowheader", className: "lane-role", rowSpan: row.span, ariaRowSpan: String(row.span) },
-        laneLink("chip-role", row.role.name, roleHref(row.role.name), " role", row.span > 1 ? `${row.span} sub-roles` : null)) : null,
+        laneLink("chip-role", row.role.name, roleHref(row.role.name), " role", row.count > 1 ? `${row.count} sub-roles` : null)) : null,
       ...(withSubRoles
-        ? [row.sub
-          ? cell("lane-sub", laneLink("chip-sub", row.sub, `#/skills/roles/${encodeURIComponent(row.owner.name)}/${encodeURIComponent(row.sub)}`, ` sub-role of ${row.owner.name}`))
-          : cell("lane-empty", el("span", { className: "muted" }, "none"))]
+        ? [subCell(row)]
         : [cell("lane-count", String(row.role.skills.length)), cell("lane-count", String(row.role.tools.length))])))));
 }
 
@@ -262,7 +290,7 @@ function pills(model, core, L) {
   const observer = new ResizeObserver(() => (list.isConnected ? fit() : observer.disconnect()));
   observer.observe(list);
   return el("div", { className: "core-pills" },
-    el("div", { className: "lane-core" }, coreLink()),
+    el("div", { className: "lane-core" }, coreLink(0, 0)),
     el("div", { className: "pill-area" },
       list,
       el("p", { className: "pill-key muted" },
