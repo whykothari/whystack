@@ -152,6 +152,8 @@ fn projects_in(workspace: &Path) -> Vec<Value> {
         .flatten()
         .map(|e| e.path())
         .filter(|p| is_dir_not_link(p))
+        // A worktree is part of its main project, so it gets no row of its own.
+        .filter(|p| crate::repo::main_clone(p).is_none())
         .filter(|p| {
             !p.file_name()
                 .is_some_and(|n| n.to_string_lossy().starts_with('.'))
@@ -624,6 +626,20 @@ pub fn file_json(dir: &str, path: &str) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_worktree_is_no_project_of_its_own() {
+        let space = std::env::temp_dir().join(format!("whystack-space-{}", std::process::id()));
+        let git_dir = space.join("main/.git/worktrees/tree");
+        fs::create_dir_all(&git_dir).unwrap();
+        fs::create_dir_all(space.join("tree")).unwrap();
+        fs::write(git_dir.join("commondir"), "../..\n").unwrap();
+        fs::write(space.join("tree/.git"), format!("gitdir: {}\n", git_dir.display())).unwrap();
+
+        let names: Vec<Value> = projects_in(&space).iter().map(|p| p["name"].clone()).collect();
+        assert_eq!(names, vec![json!("main")]);
+        fs::remove_dir_all(&space).unwrap();
+    }
 
     #[test]
     fn keeps_a_line_that_is_no_full_path() {

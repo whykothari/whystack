@@ -57,21 +57,18 @@ fn link_row(place: &Path, want: &Path) -> Value {
     json!({ "place": short(place), "target": short(want), "now": now, "state": link_state(place, want) })
 }
 
-/// The folder name of the stack when it is a git worktree, such as one that an agent made. A fix then points the links there.
-fn worktree_name() -> Option<String> {
-    if !repo::is_git() {
-        return None;
-    }
-    let out = repo::lines(&repo::git(&["rev-parse", "--git-dir", "--git-common-dir"]).ok()?);
-    let [dir, common] = out.as_slice() else {
-        return None;
-    };
-    let root = root().ok()?;
-    let full = |p: &str| fs::canonicalize(root.join(p)).ok();
-    if full(dir) == full(common) {
-        return None;
-    }
-    root.file_name().map(|n| n.to_string_lossy().into_owned())
+/// The repo that the links point into: the main clone when the repo is a worktree.
+fn link_root() -> Result<PathBuf, String> {
+    let root = root()?;
+    Ok(repo::main_clone(&root).unwrap_or(root))
+}
+
+fn link_stack() -> Result<PathBuf, String> {
+    let root = link_root()?;
+    Ok(match crate::setup::stack_prefix(&root) {
+        "" => root,
+        prefix => root.join(prefix.trim_end_matches('/')),
+    })
 }
 
 fn on_path(tool: &str) -> bool {
@@ -86,7 +83,7 @@ pub fn linked_roles() -> Result<Vec<String>, String> {
 
 /// The folders under `<repo>/<kind>/` that have a skill linked in ~/.agents/skills.
 fn linked_in(kind: &str) -> Result<Vec<String>, String> {
-    let base = stack()?.join(kind);
+    let base = link_stack()?.join(kind);
     let mut found = BTreeSet::new();
     if let Ok(entries) = fs::read_dir(home_dir()?.join(".agents/skills")) {
         for entry in entries.flatten() {
@@ -120,7 +117,7 @@ fn skill_folders(role: &Path) -> Vec<PathBuf> {
 }
 
 pub fn mac_json() -> Result<String, String> {
-    let (root, stack) = (root()?, stack()?);
+    let (root, link_root, stack) = (root()?, link_root()?, link_stack()?);
     let home = home_dir()?;
     // A stack can leave out a file, such as the status line or the privacy guard. whystack link then makes no
     // link for it, so the page expects none. A file of your own in that place is yours. An old link to the
@@ -134,7 +131,7 @@ pub fn mac_json() -> Result<String, String> {
         .map(|(place, target)| link_row(&home.join(place), &stack.join(target)))
         .collect();
     // The whystack repo links its own command. A stack repo of its own uses the installed one.
-    let bin = root.join("app/bin/whystack");
+    let bin = link_root.join("app/bin/whystack");
     if bin.is_file() {
         links.push(link_row(&home.join(".local/bin/whystack"), &bin));
     }
@@ -199,7 +196,6 @@ pub fn mac_json() -> Result<String, String> {
     Ok(json!({
         "repo": short(&root),
         "branch": repo::current_branch()?,
-        "worktree": worktree_name(),
         "changed": changed,
         "roles": roles,
         "links": links,
@@ -262,6 +258,10 @@ fn projects() -> Result<Vec<Project>, String> {
                     true,
                 ),
             };
+            // A worktree is part of its main project, so it gets no row of its own.
+            if repo::main_clone(&dir).is_some() {
+                return None;
+            }
             Some(Project {
                 dir,
                 guessed,
@@ -395,8 +395,12 @@ pub fn run_json(body: &str) -> Result<String, String> {
     match value["command"].as_str() {
         Some("status") => repo::whystack(&["status"]),
         Some("log") => repo::whystack(&["log"]),
-        // The computer gets core only, so link needs no roles.
-        Some("link") => repo::whystack(&["link"]),
+        // The computer gets core only, so link needs no roles. In a worktree, the main clone's whystack points the links
+        // into the main clone, never into the worktree.
+        Some("link") => match link_root()?.join("app/bin/whystack") {
+            cli if link_root()? != root()? && cli.is_file() => repo::whystack_with(&cli, &["link"]),
+            _ => repo::whystack(&["link"]),
+        },
         _ => Err("unknown command".to_string()),
     }
 }

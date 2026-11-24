@@ -256,21 +256,18 @@ function linkRows(rows) {
   }));
 }
 
-// Fix runs whystack link. First it lists each link that moves, from where to where, and names the worktree when the repo is one.
-function confirmLink(data, bad, onDone) {
+// Fix runs whystack link. First it lists each link that moves, from where to where.
+function confirmLink(bad, onDone) {
   const command = COMMANDS.find((c) => c.id === "link");
   const yes = el("button", { type: "button", className: "primary" }, `Run whystack link`);
   yes.onclick = () => runCommand(command, onDone);
-  const where = data.worktree
-    ? el("p", { className: "warn wrap-any" }, `The repo here is the worktree ${data.worktree}, at ${data.repo}. After the fix, your agents on this computer read their files from this worktree. When the worktree goes, these links break.`)
-    : el("p", { className: "wrap-any" }, `The links will point into ${data.repo}.`);
   if (!bad.length) return askCommand(command, onDone);
   const moves = el("ul", { className: "moves" }, ...bad.map((row) =>
     el("li", {},
       el("b", {}, row.place),
       el("span", { className: "muted" }, "from"), el("span", {}, nowText(row)),
       el("span", { className: "muted" }, "to"), el("span", {}, moveText(row)))));
-  openInspector("Fix with whystack link", where,
+  openInspector("Fix with whystack link",
     el("p", {}, `whystack link changes ${plural(bad.length, "link")}:`), moves,
     el("p", { className: "warn" }, command.confirm), yes);
 }
@@ -286,8 +283,8 @@ export function macArea(rerender) {
       stat(`${skillsOk}/${data.skills.length}`, "skill links ok"),
       // The repo path is long, so it goes on its own line under the counts. The count names the branch only.
       stat(data.changed, data.branch ? `changed files on ${data.branch}` : "changed files in the repo"));
-    const repoLine = el("p", { className: "meta wrap-any" }, `Repo: ${data.repo}${data.worktree ? `, the worktree ${data.worktree}` : ""}`);
-    const fix = el("button", { type: "button", onclick: () => confirmLink(data, bad, reload) }, icon("link"), "Fix with whystack link");
+    const repoLine = el("p", { className: "meta wrap-any" }, `Repo: ${data.repo}`);
+    const fix = el("button", { type: "button", onclick: () => confirmLink(bad, reload) }, icon("link"), "Fix with whystack link");
     // After the fix the button can be gone, so closing the inspector puts the focus on the Needs a fix heading.
     fix.dataset.focusKey = "fix-link";
     fix.dataset.fallback = "#needs-fix";
@@ -312,7 +309,7 @@ export function macArea(rerender) {
       missingTools.length ? el("p", { className: "meta" }, `Install ${missingTools.join(", ")} to use every whystack command.`) : null,
       el("h2", {}, "Commands"),
       // Link again changes the same links as Fix, so it lists them first too.
-      commandList(reload, { link: () => confirmLink(data, bad, reload) }),
+      commandList(reload, { link: () => confirmLink(bad, reload) }),
       el("div", { className: "button-row gap" }, again(mac, rerender)),
     ];
   }, rerender);
