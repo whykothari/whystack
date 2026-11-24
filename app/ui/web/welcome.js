@@ -105,19 +105,20 @@ const share = (part, whole) => {
 };
 
 // Each tile gives its value and an optional line for one scope, or null when the scope has no data for it.
-// The limit tile and the top models tile give rows instead. The limit rows name their provider at the
-// "All providers" step, so that tile has no scope line there.
+// The limit tile and the top models tile give rows instead, each with a bar. The head chip names the scope.
 const TILES = [
   (L, s) => s.week && L.tokensOf(s.week.total) > 0 ? { value: L.tokensText(L.tokensOf(s.week.total)) } : null,
   (L, s) => s.week && L.tokensOf(s.week.total) > 0 && !L.noPrice(s.week.total)
     ? { value: L.costAmount(s.week.total), line: s.week.total.unpriced ? "some use has no price" : null } : null,
-  (L, s) => !s.limit ? null : s.id === "all" ? { rows: limitRows(L), bars: true, noScope: true } : {
-    rows: [{ name: s.limit.label, percent: Math.round(s.limit.percent), reset: L.resetText(s.limit.resetsAt) }], bars: true,
+  (L, s) => !s.limit ? null : s.id === "all" ? { rows: limitRows(L), bars: "limit" } : {
+    rows: [{ name: s.limit.label, percent: Math.round(s.limit.percent), reset: L.resetText(s.limit.resetsAt) }], bars: "limit",
   },
   (L, s) => {
     const models = s.week?.models ?? [];
     const total = L.tokensOf(s.week?.total ?? { uncached: 0, cached: 0, write: 0, output: 0 });
-    return models.length && total > 0 ? { rows: models.slice(0, 2).map((m) => ({ name: m.model, value: share(m.tokens, total) })) } : null;
+    return models.length && total > 0
+      ? { rows: models.slice(0, 2).map((m) => ({ name: m.model, value: share(m.tokens, total), percent: (m.tokens / total) * 100 })), bars: "share" }
+      : null;
   },
 ];
 
@@ -127,11 +128,11 @@ function usageTiles(L) {
   // The class names let the page hide Top model, then Cost, so the tiles stay in one row on a narrow page.
   const buttons = ["tile-tokens", "tile-cost", "tile-limit", "tile-model"].map((kind) => {
     const head = HEADS[["tile-tokens", "tile-cost", "tile-limit", "tile-model"].indexOf(kind)];
-    const parts = { value: el("span", { className: "tile-value" }), rows: el("span", { className: "tile-rows" }), line: el("span", { className: "tile-line" }), scope: el("span", { className: "tile-line" }) };
-    const label = el("span", { className: "tile-head" }, icon(head.icon), el("span", { className: "tile-name" }, head.name), el("span", { className: "tile-chip" }, head.chip));
+    const parts = { chip: el("span", { className: "tile-chip" }), value: el("span", { className: "tile-value" }), rows: el("span", { className: "tile-rows" }), line: el("span", { className: "tile-line" }) };
+    const label = el("span", { className: "tile-head" }, icon(head.icon), el("span", { className: "tile-name" }, head.name), parts.chip);
     // The head stays at the top. The body under it centres up and down, so the tiles in a row line up.
     const button = el("button", { type: "button", className: `tile ${kind}`, hidden: true }, label,
-      el("span", { className: "tile-body" }, parts.value, parts.rows, parts.line, parts.scope));
+      el("span", { className: "tile-body" }, parts.value, parts.rows, parts.line));
     return { button, parts };
   });
   const holder = el("div", { className: "tiles" }, ...buttons.map((b) => b.button));
@@ -152,22 +153,22 @@ function usageTiles(L) {
       const nextText = list.length > 1 ? ` Show ${next.name}.` : "";
       const label = HEADS[i].spoken;
       parts.value.hidden = !!tile.rows;
-      parts.scope.hidden = !!tile.noScope;
       parts.rows.hidden = !tile.rows;
       parts.line.hidden = !tile.line;
-      parts.scope.textContent = scope.name;
+      // The chip names the step of the cycle and the time range, such as "All · 7d" or "Codex · 7d".
+      parts.chip.textContent = `${scope.id === "all" ? "All" : scope.name} \u00b7 ${HEADS[i].chip}`;
       // The name starts with the text on the tile, so a voice command that reads the tile finds it (WCAG 2.5.3).
       if (tile.rows) {
-        // Each row: the name and the value on one line. A limit row adds a bar filled to the percent and the
+        // Each row: the name and the value on one line, then a bar filled to the percent. A limit row adds the
         // reset time. The percent text stays, so the bar is not the only cue (WCAG 1.4.1).
         parts.rows.replaceChildren(...tile.rows.map((r) => el("span", { className: "tile-row" },
           el("span", { className: "tile-row-head" }, el("span", { className: "tile-row-name" }, r.name), el("span", { className: "tile-row-value" }, r.value ?? `${r.percent}%`)),
-          // Amber only for a limit that is more than 60% used.
-          tile.bars ? el("span", { className: "tile-bar", ariaHidden: "true" },
-            el("span", { className: r.percent > 60 ? "warn" : "", style: `width: ${Math.min(100, Math.max(0, r.percent))}%` })) : null,
+          // Amber only for a limit that is more than 60% used. A share bar stays neutral.
+          el("span", { className: "tile-bar", ariaHidden: "true" },
+            el("span", { className: tile.bars === "limit" && r.percent > 60 ? "warn" : "", style: `width: ${Math.min(100, Math.max(0, r.percent))}%` })),
           r.reset ? el("span", { className: "tile-line" }, show(r.reset)) : null)));
-        const spoken = tile.rows.map((r) => tile.bars ? `${r.name}, ${r.percent}% used${r.reset ? `, ${r.reset}` : ""}` : `${r.name}, ${r.value} of tokens`).join("; ");
-        button.ariaLabel = `${label}: ${spoken}.${tile.noScope ? "" : ` ${scope.name}.`}${nextText}`;
+        const spoken = tile.rows.map((r) => tile.bars === "limit" ? `${r.name}, ${r.percent}% used${r.reset ? `, ${r.reset}` : ""}` : `${r.name}, ${r.value} of tokens`).join("; ");
+        button.ariaLabel = `${label}: ${spoken}. ${scope.name}.${nextText}`;
         return;
       }
       parts.value.textContent = tile.value;
