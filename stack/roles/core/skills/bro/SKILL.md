@@ -1,12 +1,19 @@
 ---
 name: bro
-description: Say the last reply again as one big picture with few plain words, the way one person talks to another. Use for /bro.
+description: Say all replies since the last /bro again as one big picture with few plain words, the way one person talks to another. Use for /bro.
 disable-model-invocation: true
 ---
 
 Adapted from cursor/plugins pstack bro (MIT, Lauren Tan). See LICENSE.
 
-Say your last reply again as one big picture. The picture replaces the words. It does not repeat them.
+Say your replies again as one big picture. The picture replaces the words. It does not repeat them.
+
+## Which replies
+
+- Cover every reply since the last /bro in this conversation, not only the last one. With no /bro before, cover every reply since my last request that started new work.
+- Include the notes from other sessions that you passed on in those replies.
+- Merge the replies by topic, such as one PR or one server. When a later reply changed a fact, show only the latest fact.
+- Keep what is still open or waits on me, even when an older reply said it.
 
 ## Words
 
@@ -18,7 +25,7 @@ Say your last reply again as one big picture. The picture replaces the words. It
 
 ## What goes in the picture
 
-- Use 2 to 6 cards. Give each card a title of 2 to 4 words and at most 3 lines of 8 words or fewer.
+- Use 2 to 6 cards. With many topics, give each topic one card and drop finished details that change nothing. Give each card a title of 2 to 4 words and at most 3 lines of 8 words or fewer.
 - Give each card one tone, with one colour per tone:
   - done (green): finished.
   - open (yellow): not done.
@@ -28,7 +35,7 @@ Say your last reply again as one big picture. The picture replaces the words. It
 - Put a question or a step for me in one next card, last. State my step in plain words.
 - When the reply holds a flow, an order, or a structure, draw that shape instead of cards: boxes and arrows, a tree, or before and after.
 - Link to a visual result, such as a page or a file. Do not describe it in words.
-- If the reply held a picture already, merge its content with the text into the one picture.
+- If a reply held a picture already, merge its content with the text into the one picture.
 
 ## Where to draw it
 
