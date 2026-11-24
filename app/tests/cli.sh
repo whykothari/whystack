@@ -450,6 +450,8 @@ expect "mode in a plain sub-folder" "$whystack" mode engineering "$work/plain-pa
 # In a workspace, the folder right inside it is the top of a project with no git.
 ws="$work/workspace"
 mkdir -p "$ws/notes/deep/er" "$ws/group/inner/app/src"
+printf '# Notes\n' >"$ws/notes/AGENTS.md"
+printf '# Inner\n' >"$ws/group/inner/AGENTS.md"
 printf '%s\n' "$ws" "$ws/group" >"$HOME/.whystack/state/workspaces"
 expect "mode deep in a workspace project" "$whystack" mode engineering "$ws/notes/deep/er"
 [ -f "$ws/notes/.whystack/config.toml" ] && [ ! -e "$ws/notes/deep/.whystack" ] && [ ! -e "$ws/.whystack" ] &&
@@ -457,6 +459,15 @@ expect "mode deep in a workspace project" "$whystack" mode engineering "$ws/note
 expect "mode in a nested workspace" "$whystack" mode engineering "$ws/group/inner/app/src"
 [ -f "$ws/group/inner/.whystack/config.toml" ] && [ ! -e "$ws/group/.whystack" ] &&
 	pass "the deepest workspace wins" || fail "the deepest workspace wins"
+# A folder in a workspace that is no project groups projects, so the folder right inside it is the top.
+mkdir -p "$ws/owner/site/src" "$ws/owner/fresh/deep"
+printf '# Site\n' >"$ws/owner/site/AGENTS.md"
+expect "mode in a project of a group folder" "$whystack" mode engineering "$ws/owner/site/src"
+[ -f "$ws/owner/site/.whystack/config.toml" ] && [ ! -e "$ws/owner/.whystack" ] && [ ! -e "$ws/owner/site/src/.whystack" ] &&
+	pass "a group folder holds the project" || fail "a group folder holds the project"
+expect "mode in a new folder of a group folder" "$whystack" mode engineering "$ws/owner/fresh/deep"
+[ -f "$ws/owner/fresh/.whystack/config.toml" ] && [ ! -e "$ws/owner/fresh/deep/.whystack" ] &&
+	pass "a new folder in a group folder is the top" || fail "a new folder in a group folder is the top"
 rm -f "$HOME/.whystack/state/workspaces"
 
 # With no git to say where a file came from, a file that this computer has not approved needs --yes.

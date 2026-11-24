@@ -230,9 +230,23 @@ md_files() { # the Markdown files of the stack, relative to it: git's list, or e
 	fi
 }
 
-workspace_top() { # workspace_top <dir>: the folder right inside the deepest workspace that holds <dir>
-	# whystack-ui keeps the workspaces, one path per line. Each folder right inside a workspace is a project.
-	local dir="$1" line w best="" rest
+is_project() { # is_project <dir>: true when <dir> is a git repo or has agent setup. whystack-ui keeps the same rule.
+	local f
+	[ ! -e "$1/.git" ] || return 0
+	for f in AGENTS.md AGENTS.override.md CLAUDE.md CLAUDE.local.md GEMINI.md .mcp.json .cursorrules .windsurfrules \
+		opencode.json .github/copilot-instructions.md; do
+		[ ! -f "$1/$f" ] || return 0
+	done
+	for f in .whystack .claude .codex .agents .cursor .gemini .opencode .windsurf .github/instructions .github/prompts; do
+		[ -L "$1/$f" ] || [ ! -d "$1/$f" ] || return 0
+	done
+	return 1
+}
+
+workspace_top() { # workspace_top <dir>: the project folder in the deepest workspace that holds <dir>
+	# whystack-ui keeps the workspaces, one path per line. Each folder right inside a workspace is a project,
+	# unless it is no project and groups projects: then each folder right inside it is a project.
+	local dir="$1" line w best="" rest top
 	[ -f "$WORKSPACES" ] || return 1
 	while IFS= read -r line || [ -n "$line" ]; do
 		line="${line#"${line%%[![:space:]]*}"}"
@@ -243,11 +257,15 @@ workspace_top() { # workspace_top <dir>: the folder right inside the deepest wor
 	done <"$WORKSPACES"
 	[ -n "$best" ] || return 1
 	rest="${dir#"${best%/}"/}"
-	printf '%s/%s\n' "${best%/}" "${rest%%/*}"
+	top="${best%/}/${rest%%/*}"
+	rest="${rest#*/}"
+	# A run in the group folder itself keeps that folder as the top.
+	[ "$rest" = "${dir#"${best%/}"/}" ] || is_project "$top" || top="$top/${rest%%/*}"
+	printf '%s\n' "$top"
 }
 
 project_top() { # project_top <dir>: the top folder of the project that holds <dir>, so one project gets one mode
-	# In a git repo, it is the top of the repo. With no git, it is the folder right inside a workspace.
+	# In a git repo, it is the top of the repo. With no git, it is the project folder in a workspace.
 	# Outside a workspace, .whystack/config.toml marks the top, as .git does: the nearest folder above <dir>
 	# that has one, or <dir> itself. The walk stops below the home folder.
 	local dir home top d
@@ -1809,7 +1827,8 @@ Usage: whystack <command>
   deps           Write the dependencies of each role in .claude-plugin/marketplace.json from inherit in its config.
   mode <name> [folder] [--yes]  Pick the mode of a project: a role, or a sub-role such as software-engineer. It writes
                  .whystack/config.toml at the top of the project and sets up Claude and Codex there. "none" removes it.
-                 The top is the top of the git repo. With no git, it is the folder right inside a workspace.
+                 The top is the top of the git repo. With no git, it is the project folder in a workspace:
+                 the folder right inside it, or one level deeper when that folder only groups projects.
                  Outside a workspace, it is the nearest folder with .whystack/config.toml, or the folder.
                  No name prints the current mode. Start a new agent session after a switch. use is the old name.
   migrate [--yes] Move an older setup into ~/.whystack: the stack, the state of each project, and the workspaces.
