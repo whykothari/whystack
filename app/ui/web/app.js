@@ -10,9 +10,9 @@ import { navOrder, dragToReorder, ordered } from "./navorder.js";
 import { installArea, changesArea as historyArea, feedbackArea } from "./hosted.js";
 
 // Only the local app runs these parts, so the hosted page does not load them.
-const [edit, plugins, projects, manage, sidefoot, usage] = local
-  ? await Promise.all([import("./edit.js"), import("./plugins.js"), import("./projects.js"), import("./manage.js"), import("./sidefoot.js"), import("./usagemodal.js")])
-  : [{}, {}, {}, {}, {}, {}];
+const [edit, plugins, projects, manage, sidefoot, usage, notices] = local
+  ? await Promise.all([import("./edit.js"), import("./plugins.js"), import("./projects.js"), import("./manage.js"), import("./sidefoot.js"), import("./usagemodal.js"), import("./notices.js")])
+  : [{}, {}, {}, {}, {}, {}, {}];
 const { rolesArea, rolePage, skillsArea, newSkillPage, skillPage, toolsArea, hooksArea, hasDrafts } = edit;
 const { pluginsArea } = plugins;
 const { workspacesSection, projectAtPage } = projects;
@@ -27,7 +27,7 @@ const AREAS = {
   skills: { name: "Skills", icon: "bolt" },
   tools: { name: "Tools", icon: "terminal" },
   plugins: { name: "Plugins", icon: "link" },
-  hooks: { name: "Hooks", icon: "branch" },
+  hooks: { name: "Hooks", icon: "hook" },
   mac: { name: "This computer", icon: "mac" },
   providers: { name: "Providers", icon: "plug" },
   projects: { name: "Projects", icon: "folder" },
@@ -339,11 +339,16 @@ async function start() {
   }
   if (!hasRepo) {
     hideStatusBar();
+    // The first-run setup has no sidebar: there is no stack yet to go to.
+    document.documentElement.classList.add("first-run");
+    document.querySelector(".sidebar").hidden = true;
+    document.querySelector('[data-resize="sidebar"]').hidden = true;
     document.getElementById("palette-open").hidden = true;
     state.view = "setup";
     return render();
   }
   setupCheck();
+  notices.setupNotices(document.getElementById("notices"));
   prefetchUsage();
   prefetchTokens();
   setupFooter({ onUsage: () => (location.hash = "#/usage") });

@@ -504,7 +504,11 @@ mod tests {
         fs::create_dir_all(&git_dir).unwrap();
         fs::create_dir_all(&tree).unwrap();
         fs::write(git_dir.join("commondir"), "../..\n").unwrap();
-        fs::write(tree.join(".git"), format!("gitdir: {}\n", git_dir.display())).unwrap();
+        fs::write(
+            tree.join(".git"),
+            format!("gitdir: {}\n", git_dir.display()),
+        )
+        .unwrap();
 
         assert_eq!(main_clone(&tree), Some(fs::canonicalize(&main).unwrap()));
         assert_eq!(main_clone(&main), None);
