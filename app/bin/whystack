@@ -264,7 +264,11 @@ project_top() { # project_top <dir>: the top folder of the project that holds <d
 		done
 	fi
 	# The home folder holds ~/.claude and ~/.codex, the config of the whole computer. The computer holds core only.
-	case "$home/" in "${top%/}/"*) say "$(short "$top") holds the home folder, so it gets no mode. Pick a project folder" >&2; return 1 ;; esac
+	case "$home/" in "${top%/}/"*)
+		if [ "$top" = "$home" ]; then d="~"; else d="$top"; fi
+		say "$d holds the home folder, so it gets no mode. Pick a project folder" >&2
+		return 1 ;;
+	esac
 	printf '%s\n' "$top"
 }
 
@@ -1273,7 +1277,11 @@ cmd_mode() { # mode <role or sub-role> [folder]: the mode of a project, picked i
 
 	[ ! -f "$project" ] || { shasum <"$project" 2>/dev/null || sha256sum <"$project"; } >"$state/approved"
 	say "$(short "$dir") now uses the mode $name. Start a new agent session there: Claude and Codex read the mode when a session starts."
-	say "$(short "$project") holds the pick. Commit it, or leave it out of git: that is your call."
+	if git -C "$dir" rev-parse --git-dir >/dev/null 2>&1; then
+		say "$(short "$project") holds the pick. Commit it, or leave it out of git: that is your call."
+	else
+		say "$(short "$project") holds the pick."
+	fi
 	return 0
 }
 
