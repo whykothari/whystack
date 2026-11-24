@@ -117,7 +117,7 @@ input[type="checkbox"], input[type="radio"] { width: 16px; height: 16px; margin:
 
 .muted { color: var(--muted); }
 
-.icon { width: 16px; height: 16px; flex-shrink: 0; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+.icon { width: 16px; height: 16px; flex-shrink: 0; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 
 /* Shell: sidebar, main, and inspector. The status bar sits at the foot of the main column. */
 
@@ -176,7 +176,6 @@ input[type="checkbox"], input[type="radio"] { width: 16px; height: 16px; margin:
 .nav-item:hover { color: var(--text); background: var(--hover); }
 /* A grip shows on hover or focus, so each area says that it can move. The whole area drags. */
 .nav-grip { margin-left: auto; display: inline-grid; place-items: center; color: var(--faint); opacity: 0; cursor: grab; }
-.nav-grip .icon { stroke-width: 3; }
 .nav-item:hover .nav-grip, .nav-item:focus-visible .nav-grip, .nav-item.dragging .nav-grip { opacity: 1; }
 /* While a drag runs, the other areas slide to make room, and the dragged area rides above them. */
 .nav.sorting { user-select: none; }
