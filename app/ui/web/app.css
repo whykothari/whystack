@@ -400,6 +400,36 @@ h4 { font-size: 13px; font-weight: 600; color: var(--text); margin: 20px 0 6px; 
 .quick-link:hover, .quick-link:focus-visible { background: var(--hover); }
 .quick-link:hover .icon, .quick-link:focus-visible .icon { color: var(--text); }
 .quick-link:hover .quick-arrow, .quick-link:focus-visible .quick-arrow { opacity: 1; transform: none; }
+
+/* Pick a mode, in the right panel: one screen with three numbered steps. A step shows when the step before it is done. */
+.journey { display: grid; gap: 22px; }
+.journey-step { display: grid; gap: 10px; }
+.journey-step[hidden] { display: none; }
+.journey-step + .journey-step:not([hidden]) { padding-top: 18px; border-top: 1px solid var(--border); }
+.journey-mark { display: grid; place-items: center; width: 22px; height: 22px; flex-shrink: 0; border-radius: 50%; font-size: 12px; background: var(--invert-bg); color: var(--invert-text); }
+.journey-mark.done { background: none; color: var(--text); border: 1px solid var(--strong-border); }
+.journey-title { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 15px; font-weight: 600; }
+.journey-title:focus { outline: none; }
+.journey p { margin: 0; }
+.journey-choices { display: grid; gap: 6px; margin: 0; padding: 0; border: 0; min-width: 0; }
+.journey-choice { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; cursor: pointer; }
+button.journey-choice { width: 100%; background: none; color: inherit; font: inherit; text-align: left; }
+.journey-choice:hover { background: var(--hover); }
+button.journey-choice:focus-visible { outline: 2px solid var(--focus, var(--text)); outline-offset: 2px; }
+.journey-choice:has(input:checked) { border-color: var(--text); }
+.journey-choice:has(input:focus-visible) { outline: 2px solid var(--focus, var(--text)); outline-offset: 2px; }
+.journey-choice.sub { margin-left: 20px; }
+.journey-choice input { margin: 0; flex-shrink: 0; accent-color: var(--text); }
+.journey-choice-text { flex: 1; min-width: 0; display: grid; gap: 1px; overflow-wrap: anywhere; }
+.journey-choice-name { font-weight: 500; }
+.journey-tag { flex-shrink: 0; padding: 1px 8px; border: 1px solid var(--border); border-radius: 999px; font-size: 11px; color: var(--muted); }
+.journey-picked { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; }
+.journey-add { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 8px; }
+.journey-add label { display: grid; gap: 4px; }
+.journey-add [role=status] { grid-column: 1 / -1; margin: 0; }
+.journey-foot { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; padding-top: 4px; }
+.journey-done { font-weight: 600; }
+.journey .pre, .journey pre { max-height: 16rem; overflow: auto; }
 @media (prefers-reduced-motion: reduce) { .quick-arrow { transform: none; transition: none; } }
 
 /* Stack: core, roles, and sub-roles are pills in three shades of the neutral ramp, from core, the
@@ -437,11 +467,13 @@ h4 { font-size: 13px; font-weight: 600; color: var(--text); margin: 20px 0 6px; 
 .lane-note { font-size: 12px; color: var(--muted); }
 .lane-empty { padding-left: 14px !important; font-size: 13px; }
 .lane-count { font-size: 13px; font-variant-numeric: tabular-nums; }
-/* This comes after the .stack rule, so it wins when the row is too narrow for Stack. */
+/* This comes after the .stack rule, so it wins when the row is too narrow for Stack. Quick links then take the
+   full row from the left edge, and the links go in two columns where they fit. */
 @container cols (max-width: 680px) {
   .stack { display: none; }
-  .quick { grid-column: 1 / -1; }
+  .quick { grid-column: 1 / -1; place-content: start stretch; }
   .quick-see { display: block; }
+  .quick-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr)); column-gap: 16px; }
 }
 
 .core-pills { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 8px; flex: 1; min-height: 0; }

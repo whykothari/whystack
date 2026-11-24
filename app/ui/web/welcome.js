@@ -270,7 +270,7 @@ function quickLinks(model) {
       row("button", { type: "button", onclick: () => openCheck(true) }, "check", "Check stack"),
       row("a", { href: "#/projects" }, "folder", "Add a workspace"),
       row("a", { href: "#/providers" }, "plug", "Add a provider"),
-      roles.length ? row("a", { href: "#/projects" }, "stack", "Pick a mode") : null,
+      roles.length ? row("button", { type: "button", onclick: () => import("./pickmode.js").then((m) => m.openPickMode(model)) }, "stack", "Pick a mode") : null,
       model ? row("a", { href: "#/roles" }, "stack", "See the stack", "quick-see") : null));
 }
 
