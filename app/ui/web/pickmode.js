@@ -140,18 +140,23 @@ export function openPickMode(model) {
   // The bar: Project, Mode, Apply. A done step shows its pick with a check mark and opens that step again.
   function drawBar() {
     const open = !state.project ? 0 : applied() ? 2 : 1;
-    const item = (n, label, done, onclick) => {
+    // A screen reader hears "Step 1 of 3, project: blog, done" and the button says what a click does.
+    const item = (n, step, label, done, onclick) => {
       const current = n - 1 === open && !done;
+      const said = el("span", { className: "visually-hidden" }, label === step ? `Step ${n} of 3, ` : `Step ${n} of 3, ${step}: `);
+      const state_ = el("span", { className: "visually-hidden" }, done ? ", done" : current ? ", now" : "");
+      const text = el("span", { className: "journey-bar-text" }, label === step ? step : label);
       const inner = done && onclick
-        ? el("button", { type: "button", className: "journey-bar-item done", onclick, title: label, ariaLabel: `${label}. Change it` }, icon("check"), el("span", {}, label))
-        : el("span", { className: `journey-bar-item${done ? " done" : ""}${current ? " current" : ""}`, title: label },
-          done ? icon("check") : el("span", { className: "journey-bar-n", ariaHidden: "true" }, String(n)), el("span", {}, label));
+        ? el("button", { type: "button", className: "journey-bar-item done", onclick, title: `Change the ${step.toLowerCase()}` },
+          icon("check"), said, text, state_, el("span", { className: "visually-hidden" }, `. Change the ${step.toLowerCase()}`))
+        : el("span", { className: `journey-bar-item${done ? " done" : ""}${current ? " current" : ""}` },
+          done ? icon("check") : el("span", { className: "journey-bar-n", ariaHidden: "true" }, String(n)), said, text, state_);
       return el("li", { ariaCurrent: current ? "step" : null }, inner);
     };
     bar.replaceChildren(
-      item(1, state.project ? state.project.name : "Project", Boolean(state.project), backToProject),
-      item(2, applied() ? state.mode : state.mode && state.project ? state.mode : "Mode", applied(), backToMode),
-      item(3, applied() ? "Applied" : "Apply", applied(), null));
+      item(1, "Project", state.project ? state.project.name : "Project", Boolean(state.project), backToProject),
+      item(2, "Mode", applied() ? state.mode : "Mode", applied(), backToMode),
+      item(3, "Apply", applied() ? "Applied" : "Apply", applied(), null));
   }
 
   function choiceList(items) {
@@ -176,6 +181,7 @@ export function openPickMode(model) {
     if (state.project) return show(steps.project);
     const count = allProjects().length;
     const list = el("div", {}, projectList());
+    const found = el("p", { className: "visually-hidden", role: "status" });
     const search = count > SEARCH_FROM
       ? el("input", { type: "search", className: "search journey-search", placeholder: "Find a project", ariaLabel: "Find a project", value: state.query, spellcheck: false, autocomplete: "off" })
       : null;
@@ -183,12 +189,15 @@ export function openPickMode(model) {
       search.oninput = () => {
         state.query = search.value;
         list.replaceChildren(projectList());
+        const shown = list.querySelectorAll(".journey-choice").length;
+        found.textContent = state.query.trim() ? `${plural(shown, "project")} found.` : "";
       };
     }
     show(steps.project,
       heading(1, "Pick a project"),
       el("p", { className: "muted" }, count ? "Each project has its own mode." : "No project is in your workspaces yet. Add the folder that holds your projects."),
       search,
+      search ? found : null,
       count ? list : null,
       addWorkspace());
   }
@@ -218,20 +227,35 @@ export function openPickMode(model) {
       return show(steps.mode, heading(2, "Pick a mode"),
         el("p", { className: "warn" }, `${p.name} is not a git repo, so whystack mode cannot set it up. Run git init in it, then pick it again.`));
     }
+    const picked = state.modes.find((m) => m.name === state.mode);
+    const open = picked?.of ?? picked?.name;
+    const subsOf = (role) => state.modes.filter((m) => m.of === role);
+    const shown = state.modes.filter((m) => !m.of || m.of === open);
     const choices = el("fieldset", { className: "journey-choices" },
       el("legend", { className: "visually-hidden" }, `Mode for ${p.name}`),
-      ...state.modes.map((m) => {
+      ...shown.map((m) => {
         const input = el("input", { type: "radio", name: "pick-mode", value: m.name, checked: m.name === state.mode });
-        input.onchange = () => { state.mode = m.name; drawBar(); drawApply(); };
+        input.onchange = () => {
+          const before = open;
+          state.mode = m.name;
+          drawBar();
+          // A new role opens its sub-roles, so the list draws again with the focus kept on this choice.
+          if ((m.of ?? m.name) !== before && subsOf(m.of ?? m.name).length) {
+            drawMode();
+            steps.mode.querySelector(`input[value="${CSS.escape(m.name)}"]`)?.focus();
+          }
+          drawApply();
+        };
+        const subs = m.of ? 0 : subsOf(m.name).length;
         return el("label", { className: `journey-choice${m.of ? " sub" : ""}` }, input,
           el("span", { className: "journey-choice-text" },
             el("span", { className: "journey-choice-name" }, m.name),
             m.about ? el("span", { className: "small-text" }, m.about) : null,
-            m.meta ? el("span", { className: "muted small-text" }, m.meta) : null),
+            !m.of && (m.meta || subs) ? el("span", { className: "muted small-text" }, [m.meta, subs && open !== m.name ? `${plural(subs, "sub-role")} inside` : null].filter(Boolean).join(" · ")) : null),
           m.name === p.role ? el("span", { className: "journey-tag mode" }, "now") : null);
       }));
     show(steps.mode, heading(2, `Pick a mode for ${p.name}`),
-      el("p", { className: "muted" }, "A mode is a role or a sub-role. It decides the skills and tools that agents get in this project."),
+      el("p", { className: "muted" }, "The mode decides the skills and tools that agents get in this project."),
       choices);
   }
 
@@ -242,8 +266,13 @@ export function openPickMode(model) {
       return el("p", {}, "whystack mode writes the pick in .whystack/config.toml, writes .claude/settings.local.json and .codex/config.toml in the project, and adds MCP servers to Claude.");
     }
     const row = (path, tag, note) => el("li", {}, el("span", { className: "journey-file" }, path), note ? el("span", { className: "muted small-text" }, note) : null, el("span", { className: "journey-tag muted" }, tag));
-    return el("div", {},
-      el("p", { className: "muted small-text" }, "whystack mode can write these files:"),
+    const rows = [
+      ...state.files.files.map((f) => f.path),
+      state.files.codexTrusted ? null : "~/.codex/config.toml",
+      mode?.servers ? "Claude MCP servers" : null,
+    ].filter(Boolean).length;
+    return el("details", { className: "journey-more" },
+      el("summary", {}, `See the ${plural(rows, "file")} it writes`),
       el("ul", { className: "journey-files" },
         ...state.files.files.map((f) => row(f.path, f.exists ? "changes" : "new", f.path === ".git/info/exclude" ? "keeps the local files out of git" : null)),
         state.files.codexTrusted ? null : row("~/.codex/config.toml", "adds trust", "so Codex reads .codex/config.toml"),
@@ -259,31 +288,40 @@ export function openPickMode(model) {
     const status = el("p", { role: "status", className: "journey-status" });
     if (!state.run) {
       return show(steps.apply, heading(3, `Apply ${state.mode}`),
+        el("p", {}, `whystack sets up ${p.name} for ${state.mode}. You can see the full diff after.`),
         fileRows(),
         status,
-        el("div", { className: "journey-foot" }, button(`Apply ${state.mode}`, () => apply(false, status), true)));
+        el("div", { className: "journey-foot sticky" }, button(`Apply ${state.mode}`, (event) => apply(false, status, event.currentTarget), true)));
     }
     const { result, files, asks } = state.run;
     if (result.ok) {
       const changed = result.changed ?? 0;
+      const all = nextSteps(result.output || "");
+      // A step that needs the person comes first. A note that only says what whystack did waits behind a disclosure.
+      const todo = all.filter((s) => s.tone === "warn" || /^Start a new agent session/.test(s.text));
+      const notes = all.filter((s) => !todo.includes(s));
       return show(steps.apply,
         el("h3", { className: "journey-title journey-done", tabIndex: -1 }, icon("check"), el("span", {}, `Done: ${p.name} uses ${state.mode}.`)),
-        el("ul", { className: "journey-next" }, ...nextSteps(result.output || "").map((s) => el("li", { className: s.tone },
-          icon(s.tone === "warn" ? "warn" : "info"), el("span", {}, s.text), s.link ? linkButton() : null))),
-        el("details", {}, el("summary", {}, "What whystack printed"), pre(result.output || "(no output)")),
+        el("h4", { className: "journey-sub" }, "Next"),
+        el("ol", { className: "journey-next" }, ...todo.map((s) => el("li", { className: s.tone },
+          el("span", {}, s.tone === "warn" ? el("strong", {}, "Needed: ") : null, s.text), s.link ? linkButton() : null))),
+        notes.length || result.output
+          ? el("details", { className: "journey-more" }, el("summary", {}, notes.length ? `${plural(notes.length, "more note")} and the full output` : "The full output"),
+            notes.length ? el("ul", { className: "journey-notes" }, ...notes.map((s) => el("li", {}, s.text))) : null,
+            pre(result.output || "(no output)"))
+          : null,
         el("div", { className: "journey-foot" },
           changed
-            ? el("a", { className: "button", href: `${projectHref(p.dir)}/changes`, onclick: () => closeInspector() }, `See the diff (${plural(changed, "file")})`)
-            : el("span", { className: "muted small-text" }, "whystack changed no file."),
-          el("a", { className: "button", href: projectHref(p.dir), onclick: () => closeInspector() }, "Open the project"),
-          button("Pick another project", backToProject, true)));
+            ? el("a", { className: "button primary", href: `${projectHref(p.dir)}/changes`, onclick: () => closeInspector() }, `See what changed (${plural(changed, "file")})`)
+            : el("a", { className: "button primary", href: projectHref(p.dir), onclick: () => closeInspector() }, "Open the project"),
+          button("Pick another project", backToProject)));
     }
     const named = files.join(" and ") || "the files that whystack names below";
     show(steps.apply, heading(3, `Apply ${state.mode}`),
       el("p", { className: "warn" }, asks ? `The project has ${named}, so it can come from someone else. Read it in the project first.` : "whystack mode failed."),
       pre(result.output || "(no output)"),
       status,
-      asks ? el("div", { className: "journey-foot" }, button(`I read ${named}. Apply it`, () => apply(true, status), true)) : null);
+      asks ? el("div", { className: "journey-foot sticky" }, button(`I read ${named}. Apply it`, (event) => apply(true, status, event.currentTarget), true)) : null);
   }
 
   function drawAll() {
@@ -298,7 +336,8 @@ export function openPickMode(model) {
 
   function pickProject(p) {
     state.project = p;
-    state.mode = state.run = state.files = null;
+    state.run = state.files = null;
+    state.mode = hasMode(p) && state.modes.some((m) => m.name === p.role) ? p.role : null;
     drawAll();
     focus(steps.mode);
     getJson(`api/use/files?dir=${encodeURIComponent(p.dir)}`)
@@ -310,7 +349,14 @@ export function openPickMode(model) {
       .catch(() => {});
   }
 
-  async function apply(yes, status) {
+  async function apply(yes, status, button) {
+    // One run at a time: the button says it is busy, and a second click does nothing.
+    if (button?.ariaDisabled === "true") return;
+    const label = button?.textContent;
+    if (button) {
+      button.ariaDisabled = "true";
+      button.textContent = "Applying…";
+    }
     status.textContent = `Running whystack mode ${state.mode}.`;
     try {
       const result = await postJson("api/use", { dir: state.project.dir, role: state.mode, yes });
@@ -324,6 +370,10 @@ export function openPickMode(model) {
       focus(steps.apply);
     } catch (error) {
       status.textContent = error.message;
+      if (button) {
+        button.ariaDisabled = null;
+        button.textContent = label;
+      }
     }
   }
 

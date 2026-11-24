@@ -447,7 +447,7 @@ button.journey-choice:focus-visible { outline: 2px solid var(--focus, var(--text
 .journey-choice-text { flex: 1; min-width: 0; display: grid; gap: 1px; overflow-wrap: anywhere; }
 .journey-choice-name { font-weight: 500; }
 .journey-choice-text > .small-text { margin: 0; }
-.journey-tag { flex-shrink: 0; display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px; border: 1px solid var(--border); border-radius: 999px; font-size: 11px; color: var(--muted); }
+.journey-tag { flex-shrink: 0; display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px; border: 1px solid var(--border); border-radius: 999px; font-size: 12px; color: var(--muted); }
 .journey-tag .icon { width: 12px; height: 12px; }
 /* The mode of a project is a filled tag. No mode and not a git repo stay muted. */
 .journey-tag.mode { background: var(--invert-bg); color: var(--invert-text); border-color: var(--invert-bg); font-weight: 500; }
@@ -459,15 +459,15 @@ button.journey-choice:focus-visible { outline: 2px solid var(--focus, var(--text
 .journey-bar li:last-child, .journey-bar li:has(.current) { flex-shrink: 0; }
 .journey-bar li + li::before { content: ""; flex-shrink: 0; width: 14px; height: 1px; background: var(--strong-border); }
 .journey-bar-item { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; min-height: 30px; padding: 3px 10px; border: 1px solid var(--border); border-radius: 999px; font: inherit; font-size: 13px; color: var(--muted); background: none; }
-.journey-bar-item > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .journey-bar-item .icon { width: 14px; height: 14px; flex-shrink: 0; }
 .journey-bar-item.current { color: var(--text); border-color: var(--text); font-weight: 500; }
 .journey-bar-item.done { color: var(--text); }
 button.journey-bar-item { cursor: pointer; }
 button.journey-bar-item:hover { background: var(--hover); }
 button.journey-bar-item:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-.journey-bar-n { display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; font-size: 11px; background: var(--hover); }
-.journey-bar-item.current .journey-bar-n { background: var(--invert-bg); color: var(--invert-text); }
+.journey-bar-n { display: grid; place-items: center; width: 18px; height: 18px; box-sizing: border-box; border: 1px solid var(--control-border); border-radius: 50%; font-size: 12px; color: var(--text); }
+.journey-bar-item.current .journey-bar-n { background: var(--invert-bg); color: var(--invert-text); border-color: var(--invert-bg); }
+.journey-bar-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .journey-search { width: 100%; box-sizing: border-box; }
 .journey-groups { display: grid; gap: 14px; }
 .journey-group { display: grid; gap: 6px; }
@@ -476,13 +476,19 @@ button.journey-bar-item:focus-visible { outline: 2px solid var(--focus); outline
 .journey-files li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 6px 10px; border: 1px solid var(--border); border-radius: 8px; }
 .journey-file { flex: 1; min-width: 0; font-family: var(--mono); font-size: 12px; overflow-wrap: anywhere; }
 .journey-files li > .small-text { order: 3; flex-basis: 100%; }
-.journey-next { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
-.journey-next li { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; }
-.journey-next li > span:not(.journey-next-act) { flex: 1; min-width: 12rem; }
-.journey-next li .icon { width: 16px; height: 16px; flex-shrink: 0; margin-top: 2px; }
-.journey-next li.warn { background: var(--warn-bg); border-color: transparent; color: var(--text); }
-.journey-next li.warn > .icon { color: var(--warn); }
-.journey-next-act { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; flex-basis: 100%; padding-left: 24px; }
+.journey-sub { margin: 4px 0 0; font-size: 13px; font-weight: 600; }
+.journey-next { display: grid; gap: 8px; margin: 0; padding-left: 22px; }
+.journey-next li { padding-left: 4px; }
+.journey-next li::marker { font-weight: 600; }
+.journey-next li.warn > span:first-child { display: block; padding: 8px 10px; margin-left: -4px; border-radius: 8px; background: var(--warn-bg); }
+.journey-next-act { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 6px; }
+.journey-more > summary { cursor: pointer; color: var(--muted); font-size: 13px; padding: 4px 0; }
+.journey-more > summary:hover { color: var(--text); }
+.journey-more[open] > summary { margin-bottom: 8px; }
+.journey-notes { display: grid; gap: 6px; margin: 0 0 10px; padding-left: 18px; font-size: 13px; }
+/* The Apply button stays in view at the bottom of the panel while the list above it scrolls. */
+/* bottom: -24px covers the bottom padding of .inspector, so no text shows under the bar. */
+.journey-foot.sticky { position: sticky; bottom: -24px; z-index: 1; margin: 0 0 -24px; padding: 10px 0 24px; background: var(--side); border-top: 1px solid var(--border); }
 .journey-done .icon { width: 18px; height: 18px; }
 .journey-picked { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; }
 .journey .form.workspace-adder { margin-top: 0; }
