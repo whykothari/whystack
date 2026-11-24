@@ -7,6 +7,8 @@ license = "MIT"
 publish = false
 
 [dependencies]
+# Only "std": the "hash" feature adds twox-hash, and ruzstd never compares the checksum.
+ruzstd = { version = "0.9.1", default-features = false, features = ["std"] }
 serde_json = "1.0.154"
 toml = { version = "1.2.1", default-features = false, features = ["std", "parse", "serde"] }
 ureq = { version = "3.5.2", default-features = false, features = ["rustls", "platform-verifier"] }
