@@ -4,7 +4,7 @@ use crate::setup::{root, stack_prefix};
 use serde_json::{Value, json};
 use std::fs;
 use std::io::{Read, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{Mutex, MutexGuard};
 use std::thread;
@@ -434,6 +434,20 @@ fn part_of(path: &str) -> String {
     }
 }
 
+/// The main clone of a git worktree: the folder that holds its .git folder. None for any other folder.
+/// A worktree is part of its main project, so the links and the project list use the main clone.
+/// It reads only files, so a long list of projects costs no git command.
+pub fn main_clone(dir: &Path) -> Option<PathBuf> {
+    let text = fs::read_to_string(dir.join(".git")).ok()?;
+    let git_dir = dir.join(text.strip_prefix("gitdir:")?.trim());
+    let common = git_dir.join(fs::read_to_string(git_dir.join("commondir")).ok()?.trim());
+    let common = fs::canonicalize(common).ok()?;
+    if common.file_name()? != ".git" {
+        return None;
+    }
+    common.parent().map(Path::to_path_buf)
+}
+
 // --- bin/whystack ---------------------------------------------------------
 
 /// Runs the whystack command with these arguments and no terminal. It returns {"ok","output"}.
@@ -446,10 +460,19 @@ pub fn whystack(args: &[&str]) -> Result<String, String> {
     whystack_held(&lock, args)
 }
 
+/// whystack, but this copy of the command, such as the one in another clone.
+pub fn whystack_with(cli: &Path, args: &[&str]) -> Result<String, String> {
+    run_cli(&stack_writer()?, cli, args)
+}
+
 /// whystack, for a caller that already holds the lock of the stack.
 pub fn whystack_held(held: &RunLock, args: &[&str]) -> Result<String, String> {
+    run_cli(held, &crate::setup::cli(), args)
+}
+
+fn run_cli(held: &RunLock, cli: &Path, args: &[&str]) -> Result<String, String> {
     let root = root()?;
-    let mut command = Command::new(crate::setup::cli());
+    let mut command = Command::new(cli);
     if held.holds_file() {
         command.env("WHYSTACK_LOCKED", "1");
     }
@@ -472,6 +495,24 @@ pub fn check_json() -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn main_clone_finds_the_clone_of_a_worktree() {
+        let dir = std::env::temp_dir().join(format!("whystack-wt-{}", std::process::id()));
+        let (main, tree) = (dir.join("main"), dir.join("tree"));
+        let git_dir = main.join(".git/worktrees/tree");
+        fs::create_dir_all(&git_dir).unwrap();
+        fs::create_dir_all(&tree).unwrap();
+        fs::write(git_dir.join("commondir"), "../..\n").unwrap();
+        fs::write(tree.join(".git"), format!("gitdir: {}\n", git_dir.display())).unwrap();
+
+        assert_eq!(main_clone(&tree), Some(fs::canonicalize(&main).unwrap()));
+        assert_eq!(main_clone(&main), None);
+        // A submodule also has a .git file, but its git folder has no commondir.
+        fs::remove_file(git_dir.join("commondir")).unwrap();
+        assert_eq!(main_clone(&tree), None);
+        fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn knows_the_commands_that_write() {
