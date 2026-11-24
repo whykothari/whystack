@@ -104,12 +104,38 @@ const share = (part, whole) => {
   return p > 0 && p < 1 ? "<1%" : `${Math.round(p)}%`;
 };
 
-// Each tile gives its value and an optional line for one scope, or null when the scope has no data for it.
+// The change against the 7 days before, or null when those days have no use.
+function change(now, before) {
+  if (!(before > 0)) return null;
+  const pct = Math.round(((now - before) / before) * 100);
+  return { pct: Math.abs(pct), dir: pct > 0 ? "up" : pct < 0 ? "down" : "same" };
+}
+
+// Two parts of a total, each with its share, for a split bar. Null when the total is 0.
+function split(a, b, [nameA, nameB]) {
+  const total = a + b;
+  return total > 0 ? [{ name: nameA, value: share(a, total), percent: (a / total) * 100 }, { name: nameB, value: share(b, total), percent: (b / total) * 100 }] : null;
+}
+
+// The All providers step shows the change against the 7 days before and a bar for each day. A provider step shows
+// what the total is made of: cached and new tokens, or the cost of output and of input.
+function weekParts(L, s, of, parts) {
+  if (s.id === "all") return { change: change(of(s.week.total), s.week.before?.[of === L.tokensOf ? "tokens" : "cost"]), days: s.week.days?.map((d) => ({ at: d.at, value: of === L.tokensOf ? d.tokens : d.cost })) };
+  return { split: parts(s.week.total) };
+}
+
+// Each tile gives its value and optional extras for one scope, or null when the scope has no data for it.
 // The limit tile and the top models tile give rows instead, each with a bar. The head chip names the scope.
 const TILES = [
-  (L, s) => s.week && L.tokensOf(s.week.total) > 0 ? { value: L.tokensText(L.tokensOf(s.week.total)) } : null,
+  (L, s) => s.week && L.tokensOf(s.week.total) > 0 ? {
+    value: L.tokensText(L.tokensOf(s.week.total)),
+    ...weekParts(L, s, L.tokensOf, (t) => split(t.cached, t.uncached + t.write + t.output, ["Cached", "New"])),
+  } : null,
   // Cost shows only the amount. The Usage page says when some use has no price.
-  (L, s) => s.week && L.tokensOf(s.week.total) > 0 && !L.noPrice(s.week.total) ? { value: L.costAmount(s.week.total) } : null,
+  (L, s) => s.week && L.tokensOf(s.week.total) > 0 && !L.noPrice(s.week.total) ? {
+    value: L.costAmount(s.week.total),
+    ...weekParts(L, s, L.costValue, (t) => split(t.cost[3], t.cost[0] + t.cost[1] + t.cost[2], ["Output", "Input"])),
+  } : null,
   (L, s) => !s.limit ? null : s.id === "all" ? { rows: limitRows(L), bars: "limit" } : {
     rows: [{ name: s.limit.label, percent: Math.round(s.limit.percent), reset: L.resetText(s.limit.resetsAt) }], bars: "limit",
   },
@@ -128,11 +154,11 @@ function usageTiles(L) {
   // The class names let the page hide Top model, then Cost, so the tiles stay in one row on a narrow page.
   const buttons = ["tile-tokens", "tile-cost", "tile-limit", "tile-model"].map((kind) => {
     const head = HEADS[["tile-tokens", "tile-cost", "tile-limit", "tile-model"].indexOf(kind)];
-    const parts = { chip: el("span", { className: "tile-chip" }), value: el("span", { className: "tile-value" }), rows: el("span", { className: "tile-rows" }), line: el("span", { className: "tile-line" }) };
+    const parts = { chip: el("span", { className: "tile-chip" }), value: el("span", { className: "tile-value" }), extra: el("span", { className: "tile-extra" }), rows: el("span", { className: "tile-rows" }), line: el("span", { className: "tile-line" }) };
     const label = el("span", { className: "tile-head" }, icon(head.icon), el("span", { className: "tile-name" }, head.name), parts.chip);
     // The head stays at the top. The body under it centres up and down, so the tiles in a row line up.
     const button = el("button", { type: "button", className: `tile ${kind}`, hidden: true }, label,
-      el("span", { className: "tile-body" }, parts.value, parts.rows, parts.line));
+      el("span", { className: "tile-body" }, parts.value, parts.extra, parts.rows, parts.line));
     return { button, parts };
   });
   const holder = el("div", { className: "tiles" }, ...buttons.map((b) => b.button));
@@ -153,6 +179,7 @@ function usageTiles(L) {
       const nextText = list.length > 1 ? ` Show ${next.name}.` : "";
       const label = HEADS[i].spoken;
       parts.value.hidden = !!tile.rows;
+      parts.extra.hidden = !(tile.change || tile.days || tile.split);
       parts.rows.hidden = !tile.rows;
       parts.line.hidden = !tile.line;
       // The chip names the step of the cycle and the time range, such as "All · 7d" or "Codex · 7d".
@@ -173,7 +200,30 @@ function usageTiles(L) {
       }
       parts.value.textContent = tile.value;
       parts.line.textContent = show(tile.line);
-      button.ariaLabel = `${label}: ${tile.value}${tile.line ? `, ${tile.line}` : ""}. ${scope.name}.${nextText}`;
+      const said = [];
+      parts.extra.replaceChildren();
+      if (tile.change) {
+        // The arrow is a picture of the words next to it, so the words carry the meaning (WCAG 1.4.1).
+        const { pct, dir } = tile.change;
+        parts.extra.append(dir === "same" ? el("span", { className: "tile-change" }, "Same as the 7 days before")
+          : el("span", { className: "tile-change" }, el("span", { ariaHidden: "true" }, dir === "up" ? "\u25B2 " : "\u25BC "), `${pct}% vs the 7 days before`));
+        said.push(dir === "same" ? "the same as the 7 days before" : `${dir} ${pct}% from the 7 days before`);
+      }
+      if (tile.days?.length) {
+        // One bar for each day, the oldest first. Today is the last bar and the darkest.
+        const top = Math.max(...tile.days.map((d) => d.value));
+        parts.extra.append(el("span", { className: "tile-spark", ariaHidden: "true" },
+          ...tile.days.map((d) => el("span", { style: `height: ${top > 0 ? Math.max(4, (d.value / top) * 100) : 4}%` }))));
+        const most = tile.days.reduce((a, d) => (d.value > a.value ? d : a));
+        if (most.value > 0) said.push(`most on ${most.at.toLocaleDateString(undefined, { weekday: "long" })}`);
+      }
+      if (tile.split) {
+        parts.extra.append(
+          el("span", { className: "tile-split", ariaHidden: "true" }, ...tile.split.map((p) => el("span", { style: `width: ${p.percent}%` }))),
+          el("span", { className: "tile-split-key" }, ...tile.split.map((p) => el("span", {}, `${p.name} ${p.value}`))));
+        said.push(tile.split.map((p) => `${p.name.toLowerCase()} ${p.value}`).join(", "));
+      }
+      button.ariaLabel = `${label}: ${tile.value}${said.length ? `, ${said.join(", ")}` : ""}${tile.line ? `, ${tile.line}` : ""}. ${scope.name}.${nextText}`;
     });
     holder.hidden = buttons.every((b) => b.button.hidden);
   };

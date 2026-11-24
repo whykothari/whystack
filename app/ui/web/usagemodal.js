@@ -138,6 +138,8 @@ function buckets(days) {
 const emptyTotals = () => ({ uncached: 0, cached: 0, write: 0, output: 0, reasoning: 0, cost: [0, 0, 0, 0], fastCost: 0, savings: 0, unpriced: 0, unpricedCached: 0 });
 export const tokensOf = (t) => t.uncached + t.cached + t.write + t.output;
 const costOf = (t) => t.cost[0] + t.cost[1] + t.cost[2] + t.cost[3];
+// The cost as a number, for a page that compares two costs.
+export const costValue = (t) => costOf(t);
 
 function addRow(t, r) {
   const [, , , fast, uncached, cached, write, output, reasoning, cost, savings] = r;
@@ -687,5 +689,14 @@ export function weekUsage() {
     // Tokens by model name, the most used first. A model that two providers serve counts once.
     models: [...sum.byModel.reduce((m, x) => m.set(x.model, (m.get(x.model) ?? 0) + tokensOf(x.totals)), new Map())]
       .map(([model, tokens]) => ({ model, tokens })).filter((m) => m.tokens > 0).sort((a, b) => b.tokens - a.tokens),
+    // The tokens and the cost of each of the 7 days, the oldest first, and of the 7 days before them.
+    days: sum.byBucket.map((b, i) => ({ at: sum.period.list[i].at, tokens: tokensOf(b.totals), cost: costOf(b.totals) })),
+    before: weekBefore(id),
   }]));
+}
+
+// The tokens and the cost of the 7 days before the last 7, from the 14-day rows.
+function weekBefore(provider) {
+  const first = summary({ days: 14, provider }).byBucket.slice(0, 7);
+  return { tokens: first.reduce((n, b) => n + tokensOf(b.totals), 0), cost: first.reduce((n, b) => n + costOf(b.totals), 0) };
 }
