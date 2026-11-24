@@ -320,22 +320,25 @@ h4 { font-size: 13px; font-weight: 600; color: var(--text); margin: 20px 0 6px; 
   background: var(--surface);
   color: var(--text);
   font: inherit;
-  text-align: left;
+  text-align: center;
 }
 @container (max-width: 820px) { .tile-model { display: none; } }
 @container (max-width: 520px) { .tile-cost { display: none; } }
 .tile:hover { border-color: var(--strong-border); background: var(--hover); }
-/* The tile head: an icon, a short name, and a chip for the time range on the right. */
-.tile-head { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; font-size: 13px; line-height: 1.3; }
-.tile-head .icon { flex: none; width: 14px; height: 14px; color: var(--muted); }
-.tile-name { min-width: 0; font-weight: 500; color: var(--text); overflow-wrap: anywhere; }
-.tile-chip { flex: none; margin-left: auto; padding: 1px 6px; border: 1px solid var(--border); border-radius: 999px; font-size: 11px; line-height: 1.4; color: var(--muted); }
-.tile-line { font-size: 12px; color: var(--muted); }
-.tile-value { font-size: 17px; font-weight: 600; letter-spacing: -0.01em; line-height: 1.35; overflow-wrap: anywhere; }
+/* Each tile centres its content. The sizes are in rem, so the text grows with the browser text size
+   (WCAG 1.4.4). Each part can wrap, so no text is cut at 320px wide (WCAG 1.4.10). */
+/* The tile head: an icon, a short name, and a chip for the time range. The chip goes to its own line when the
+   tile is narrow. */
+.tile-head { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 4px 6px; margin-bottom: 0.375rem; font-size: 0.9375rem; line-height: 1.3; }
+.tile-head .icon { flex: none; width: 1em; height: 1em; color: var(--muted); }
+.tile-name { min-width: 0; font-weight: 600; color: var(--text); overflow-wrap: anywhere; }
+.tile-chip { flex: none; padding: 1px 6px; border: 1px solid var(--border); border-radius: 999px; font-size: 0.6875rem; font-weight: 400; line-height: 1.4; color: var(--muted); }
+.tile-line { font-size: 0.75rem; color: var(--muted); }
+.tile-value { font-size: 1.0625rem; font-weight: 600; letter-spacing: -0.01em; line-height: 1.35; overflow-wrap: anywhere; }
 /* The limit tile and the top models tile: one row for each limit or model. Only a limit row has a bar. */
 .tile-rows { display: grid; gap: 8px; margin-top: 4px; }
 .tile-row { display: grid; gap: 3px; line-height: 1.3; }
-.tile-row-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 13px; }
+.tile-row-head { display: flex; flex-wrap: wrap; justify-content: center; align-items: baseline; gap: 0 8px; font-size: 0.8125rem; }
 .tile-row-name { min-width: 0; overflow-wrap: anywhere; }
 .tile-row-value { flex: none; font-weight: 600; font-variant-numeric: tabular-nums; }
 .tile-bar { display: block; height: 6px; border-radius: 3px; background: var(--strong-border); overflow: hidden; }
