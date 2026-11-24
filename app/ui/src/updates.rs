@@ -861,9 +861,8 @@ pub fn run_json(body: &str) -> Result<String, String> {
         .into_iter()
         .find(|i| i.id == id)
         .ok_or_else(|| format!("no provider CLI or app named {id}"))?;
-    if self_updating_cask(&info, &item.source) {
-        return Err(format!("{} updates itself", item.name));
-    }
+    // A cask that updates itself, such as ChatGPT, still updates here: its command uses --greedy, and the list
+    // offers the same command. Before, this refused it, so each Update and Retry of such an app failed at once.
     let (mut command, _) =
         update_command(&item).ok_or_else(|| format!("whystack cannot update {}", item.name))?;
     {
