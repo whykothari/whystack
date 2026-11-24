@@ -251,7 +251,7 @@ export function openPickMode(model) {
           el("span", { className: "journey-choice-text" },
             el("span", { className: "journey-choice-name" }, m.name),
             m.about ? el("span", { className: "small-text" }, m.about) : null,
-            !m.of && (m.meta || subs) ? el("span", { className: "muted small-text" }, [m.meta, subs && open !== m.name ? `${plural(subs, "sub-role")} inside` : null].filter(Boolean).join(" · ")) : null),
+            m.of ? null : el("span", { className: "muted small-text" }, [m.meta, subs ? plural(subs, "sub-role") : "no sub-roles"].filter(Boolean).join(" · "))),
           m.name === p.role ? el("span", { className: "journey-tag mode" }, "now") : null);
       }));
     show(steps.mode, heading(2, `Pick a mode for ${p.name}`),
