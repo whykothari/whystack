@@ -163,12 +163,10 @@ fn subdirs(dir: &Path) -> Vec<PathBuf> {
     dirs
 }
 
-/// A sub-project is a folder right inside a project that has its own git repo, its own whystack mode, or its own
-/// agent setup, such as AGENTS.md. bin/whystack keeps the same rule in is_sub_project.
-fn is_sub_project(dir: &Path) -> bool {
-    dir.join(".git").exists()
-        || dir.join(".whystack/config.toml").is_file()
-        || !markers(dir).is_empty()
+/// A sub-project is a git repo right inside a project that is no git repo. Nothing else counts, and only that one
+/// level, so the page never walks a whole tree. bin/whystack keeps the same rule in workspace_top.
+fn is_sub_project(project: &Path, dir: &Path) -> bool {
+    !project.join(".git").exists() && dir.join(".git").exists()
 }
 
 fn project_row(dir: &Path, name: String) -> Value {
@@ -180,8 +178,7 @@ fn project_row(dir: &Path, name: String) -> Value {
     })
 }
 
-/// The projects in a workspace: each folder right inside it, with git or without. A project can hold
-/// sub-projects, one level down only, so the page never walks a whole tree.
+/// The projects in a workspace: each folder right inside it, with git or without, and the sub-projects of each.
 fn projects_in(workspace: &Path) -> Vec<Value> {
     let file_name = |p: &Path| {
         p.file_name()
@@ -191,7 +188,10 @@ fn projects_in(workspace: &Path) -> Vec<Value> {
     let mut rows = Vec::new();
     for dir in subdirs(workspace) {
         rows.push(project_row(&dir, file_name(&dir)));
-        for inner in subdirs(&dir).into_iter().filter(|d| is_sub_project(d)) {
+        for inner in subdirs(&dir)
+            .into_iter()
+            .filter(|d| is_sub_project(&dir, d))
+        {
             rows.push(project_row(
                 &inner,
                 format!("{}/{}", file_name(&dir), file_name(&inner)),
@@ -286,7 +286,7 @@ pub(crate) fn workspace_project(dir: &str) -> Result<PathBuf, String> {
     let full =
         fs::canonicalize(expand(dir)?).map_err(|_| format!("{dir} is not on this computer"))?;
     let parent = full.parent();
-    let project = parent.filter(|_| is_sub_project(&full));
+    let project = parent.filter(|p| is_sub_project(p, &full));
     let in_workspace = saved()?
         .iter()
         .filter_map(|w| fs::canonicalize(w).ok())
@@ -676,33 +676,34 @@ mod tests {
     }
 
     #[test]
-    fn a_project_lists_its_sub_projects_one_level_down() {
+    fn a_folder_with_no_git_lists_its_git_repos_one_level_down() {
         let space = std::env::temp_dir().join(format!("whystack-nest-{}", std::process::id()));
         fs::create_dir_all(space.join("notes")).unwrap();
         fs::create_dir_all(space.join("acme/site/.git")).unwrap();
         fs::create_dir_all(space.join("acme/api/.whystack")).unwrap();
         fs::write(
             space.join("acme/api/.whystack/config.toml"),
-            "mode = \"design\"\n",
+            "mode = \"x\"\n",
         )
         .unwrap();
         fs::create_dir_all(space.join("acme/docs")).unwrap();
         fs::write(space.join("acme/docs/AGENTS.md"), "# Docs\n").unwrap();
-        fs::create_dir_all(space.join("acme/docs/deep/.git")).unwrap();
-        fs::create_dir_all(space.join("acme/empty/deep/.git")).unwrap();
+        fs::create_dir_all(space.join("acme/src/lib/.git")).unwrap();
+        fs::create_dir_all(space.join("repo/.git")).unwrap();
+        fs::create_dir_all(space.join("repo/inner/.git")).unwrap();
 
         let names: Vec<Value> = projects_in(&space)
             .iter()
             .map(|p| p["name"].clone())
             .collect();
+        // Only git counts, one level down, and only in a project that is no git repo.
         assert_eq!(
             names,
             vec![
                 json!("acme"),
-                json!("acme/api"),
-                json!("acme/docs"),
                 json!("acme/site"),
-                json!("notes")
+                json!("notes"),
+                json!("repo")
             ]
         );
         fs::remove_dir_all(&space).unwrap();
