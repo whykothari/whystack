@@ -35,14 +35,9 @@
   --warn-bg: #fbf3e0;
   /* The notice levels, most important first: paused, new agents, new agent, update. Only notices use them. */
   --level-1: #b42318;
-  --level-1-bg: #fdeeec;
   --level-2: #8a5a00;
-  --level-2-bg: #fbf3e0;
   --level-3: #2457c5;
-  --level-3-bg: #eaf0fc;
   --level-4: #595959;
-  --level-4-bg: #f4f4f4;
-  --on-level: #ffffff;
   --radius: 12px;
   --status-height: 26px;
   --sidebar-width: 220px;
@@ -73,14 +68,9 @@
     --warn: #e8b85c;
     --warn-bg: #2a2214;
     --level-1: #ff8a80;
-    --level-1-bg: #2a1513;
     --level-2: #e8b85c;
-    --level-2-bg: #2a2214;
     --level-3: #8fb0f5;
-    --level-3-bg: #16223a;
     --level-4: #a3a3a3;
-    --level-4-bg: #161616;
-    --on-level: #0a0a0a;
   }
 }
 
@@ -1246,30 +1236,31 @@ dialog > .toast:empty { height: 0; margin: 0; padding: 0; overflow: hidden; }
 /* In dark mode the phone sheet's top edge is the strongest line, as the dialog edge is on a desktop. */
 @media (max-width: 600px) and (prefers-color-scheme: dark) { .app-modal.update-modal { border-top-color: var(--control-border); } }
 
-/* The notice carousel: one banner at a time, colored by the level of its notice. The dots stay black and white. */
+/* The notice carousel: one banner at a time. The banner is neutral like the rest of the page. Only a thin bar at
+   the left, the icon, and the tag show the level of the notice. The dots stay black and white. */
 .notices { margin-bottom: 18px; }
 .notice-viewport { position: relative; overflow: hidden; border-radius: 14px; }
 .notice-track { display: flex; }
-.notice { --level: var(--level-4); --level-bg: var(--level-4-bg); flex: 0 0 100%; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 14px; align-items: center;
-  padding: 14px 16px; background: var(--level-bg); border: 1px solid color-mix(in srgb, var(--level) 28%, transparent); border-radius: 14px; }
-.notice.level-paused { --level: var(--level-1); --level-bg: var(--level-1-bg); }
-.notice.level-all { --level: var(--level-2); --level-bg: var(--level-2-bg); }
-.notice.level-new { --level: var(--level-3); --level-bg: var(--level-3-bg); }
-.notices.many .notice { padding-bottom: 48px; }
-.notice-icon { width: 38px; height: 38px; border-radius: 11px; display: grid; place-items: center; align-self: start; color: var(--level); background: color-mix(in srgb, var(--level) 15%, var(--bg)); }
-.notice-icon .icon { width: 18px; height: 18px; }
+.notice { --level: var(--level-4); flex: 0 0 100%; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 12px; align-items: center;
+  padding: 12px 14px 12px 16px; background: var(--bg); border: 1px solid var(--border); border-radius: 14px;
+  box-shadow: inset 3px 0 0 color-mix(in srgb, var(--level) 70%, transparent); }
+.notice.level-paused { --level: var(--level-1); }
+.notice.level-all { --level: var(--level-2); }
+.notice.level-new { --level: var(--level-3); }
+.notices.many .notice { padding-bottom: 42px; }
+.notice-icon { width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center; align-self: start; color: var(--level); background: color-mix(in srgb, var(--level) 9%, var(--bg)); }
+.notice-icon .icon { width: 16px; height: 16px; }
 .notice-copy { display: grid; gap: 3px; min-width: 0; }
 .notice-copy p { margin: 0; }
 .notice-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.notice-head b { font-size: 15px; font-weight: 600; }
+.notice-head b { font-size: 14px; font-weight: 600; }
 .notice-body { color: var(--muted); font-size: 13px; max-width: 64ch; }
 .notice-tag { font-size: 11px; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; padding: 1px 8px; border-radius: 99px; white-space: nowrap;
-  color: var(--level); background: color-mix(in srgb, var(--level) 14%, transparent); }
+  color: var(--level); background: color-mix(in srgb, var(--level) 9%, transparent); }
 .notice-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
-.notice-actions .button, .notice-actions button { background: transparent; border-color: color-mix(in srgb, var(--level) 45%, var(--control-border)); }
-.notice-actions .primary { background: var(--level); color: var(--on-level); border-color: transparent; }
-.notice.level-update .notice-actions .primary { background: var(--invert-bg); color: var(--invert-text); }
-.notice-foot { position: absolute; left: 70px; right: 12px; bottom: 10px; display: flex; align-items: center; gap: 6px; pointer-events: none; }
+.notice-actions .button, .notice-actions button { background: transparent; }
+.notice-actions .primary { background: var(--invert-bg); color: var(--invert-text); border-color: transparent; }
+.notice-foot { position: absolute; left: 58px; right: 12px; bottom: 10px; display: flex; align-items: center; gap: 6px; pointer-events: none; }
 .notice-foot > * { pointer-events: auto; }
 .notice-dots { display: flex; align-items: center; gap: 6px; flex: 1; }
 .notice-dot { position: relative; width: 8px; min-width: 0; height: 8px; min-height: 0; padding: 0; border: 0; border-radius: 99px; background: color-mix(in srgb, var(--text) 22%, transparent); }
