@@ -43,7 +43,7 @@ const AREAS = {
 // Setup: the local app before the owner picks a folder for the repo.
 const VIEWS = {
   hosted: { name: "Hosted", areas: ["welcome", "stack", "install", "changes", "feedback"] },
-  manage: { name: "Manage", areas: ["welcome", "roles", "skills", "tools", "plugins", "hooks", "providers", "projects", "mac"] },
+  manage: { name: "Manage", areas: ["welcome", "mac", "projects", "roles", "plugins", "skills", "tools", "hooks", "providers"] },
   setup: { name: "Setup", areas: ["setup"] },
 };
 
