@@ -202,7 +202,7 @@ input[type="checkbox"], input[type="radio"] { width: 16px; height: 16px; margin:
 main { flex: 1; min-width: 0; min-height: 0; overflow: auto; padding: 32px 40px 48px; container: main / inline-size; }
 
 /* A narrow window keeps the sidebar and scrolls main sideways, so the content never gets too narrow to read. */
-.crumbs, #view { max-width: 1040px; margin-inline: auto; }
+.crumbs, .notices, #view { max-width: 1040px; margin-inline: auto; }
 
 .crumbs { color: var(--muted); margin-bottom: 16px; font-size: 13px; }
 /* Each crumb is at least 24px high, so it is easy to hit (WCAG 2.5.8). */
@@ -724,7 +724,7 @@ dialog > .toast:empty { height: 0; margin: 0; padding: 0; overflow: hidden; }
   .resizer { display: none; }
   .workspace { min-height: 0; }
   main { padding: 20px 16px 32px; }
-  .crumbs, #view { min-width: 0; }
+  .crumbs, .notices, #view { min-width: 0; }
   .inspector { position: fixed; inset: 0; width: auto; z-index: 10; }
   .row.skill-row, .row.hook-row, .row.stack-row, .usage-row, .row.mcp-row, .change-row { grid-template-columns: minmax(0, 1fr); gap: 4px; }
   .row.mcp-row:not(.head) > .mcp-cell::before { content: attr(data-agent) ":"; color: var(--muted); font-size: 12px; }
@@ -1299,4 +1299,4 @@ dialog > .toast:empty { height: 0; margin: 0; padding: 0; overflow: hidden; }
 .form .setup-agent input { width: 16px; height: 16px; margin: 0; padding: 0; accent-color: var(--text); }
 .setup-agent > span:first-of-type { flex: 1; }
 /* The first-run setup has no sidebar, so its page sits in the middle. */
-.first-run #view { max-width: 560px; margin-inline: auto; }
+.first-run #view, .first-run .notices { max-width: 560px; margin-inline: auto; }
