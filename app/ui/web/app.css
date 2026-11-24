@@ -251,8 +251,8 @@ h4 { font-size: 13px; font-weight: 600; color: var(--text); margin: 20px 0 6px; 
 .warn { color: var(--warn); background: var(--warn-bg); padding: 8px 12px; border-radius: 8px; }
 
 /* Sign-in banner of auth.js: shows when this browser has no page secret. */
-.signin { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; max-width: 1040px; margin: 0 auto 18px; padding: 12px 12px 12px 16px; border-radius: 14px;
-  color: var(--text); background: var(--bg); border: 1px solid var(--border); box-shadow: inset 3px 0 0 color-mix(in srgb, var(--warn) 70%, transparent); }
+.signin { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; max-width: 1040px; margin: 0 auto 18px; padding: 12px 12px 12px 14px; border-radius: 14px;
+  color: var(--text); background: var(--bg); border: 1px solid var(--border); }
 body > .signin { margin: 12px; }
 .first-run .signin { max-width: 560px; }
 .signin > .icon { width: 20px; height: 20px; color: var(--warn); }
@@ -1239,14 +1239,13 @@ dialog > .toast:empty { height: 0; margin: 0; padding: 0; overflow: hidden; }
 /* In dark mode the phone sheet's top edge is the strongest line, as the dialog edge is on a desktop. */
 @media (max-width: 600px) and (prefers-color-scheme: dark) { .app-modal.update-modal { border-top-color: var(--control-border); } }
 
-/* The notice carousel: one banner at a time. The banner is neutral like the rest of the page. Only a thin bar at
-   the left, the icon, and the tag show the level of the notice. The dots stay black and white. */
+/* The notice carousel: one banner at a time. The banner is neutral like the rest of the page. Only the icon and
+   the tag show the level of the notice. The dots stay black and white. */
 .notices { margin-bottom: 18px; }
 .notice-viewport { position: relative; overflow: hidden; border-radius: 14px; }
 .notice-track { display: flex; }
 .notice { --level: var(--level-4); flex: 0 0 100%; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 12px; align-items: center;
-  padding: 12px 14px 12px 16px; background: var(--bg); border: 1px solid var(--border); border-radius: 14px;
-  box-shadow: inset 3px 0 0 color-mix(in srgb, var(--level) 70%, transparent); }
+  padding: 12px 14px; background: var(--bg); border: 1px solid var(--border); border-radius: 14px; }
 .notice.level-paused { --level: var(--level-1); }
 .notice.level-all { --level: var(--level-2); }
 .notice.level-new { --level: var(--level-3); }
