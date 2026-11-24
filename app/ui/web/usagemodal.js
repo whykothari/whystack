@@ -689,14 +689,23 @@ export function weekUsage() {
     // Tokens by model name, the most used first. A model that two providers serve counts once.
     models: [...sum.byModel.reduce((m, x) => m.set(x.model, (m.get(x.model) ?? 0) + tokensOf(x.totals)), new Map())]
       .map(([model, tokens]) => ({ model, tokens })).filter((m) => m.tokens > 0).sort((a, b) => b.tokens - a.tokens),
-    // The tokens and the cost of each of the 7 days, the oldest first, and of the 7 days before them.
+    // The tokens and the cost of each of the 7 days, the oldest first, and the weekly average of the 3 weeks before.
     days: sum.byBucket.map((b, i) => ({ at: sum.period.list[i].at, tokens: tokensOf(b.totals), cost: costOf(b.totals) })),
-    before: weekBefore(id),
+    before: weekAverage(id),
   }]));
 }
 
-// The tokens and the cost of the 7 days before the last 7, from the 14-day rows.
-function weekBefore(provider) {
-  const first = summary({ days: 14, provider }).byBucket.slice(0, 7);
-  return { tokens: first.reduce((n, b) => n + tokensOf(b.totals), 0), cost: first.reduce((n, b) => n + costOf(b.totals), 0) };
+// The weekly average tokens and cost of the 3 weeks before the last 7 days, from the 28-day rows. One light week
+// then does not make a large change. Weeks before the first use do not count, so a new setup is not compared with
+// empty weeks. `weeks` is how many weeks the average has: 0 to 3.
+function weekAverage(provider) {
+  const days = summary({ days: 28, provider }).byBucket.slice(0, 21);
+  const weeks = [0, 7, 14].map((i) => days.slice(i, i + 7)).map((w) => ({
+    tokens: w.reduce((n, b) => n + tokensOf(b.totals), 0),
+    cost: w.reduce((n, b) => n + costOf(b.totals), 0),
+  }));
+  const used = weeks.slice(Math.max(0, weeks.findIndex((w) => w.tokens > 0)));
+  if (!used.some((w) => w.tokens > 0)) return { tokens: 0, cost: 0, weeks: 0 };
+  const avg = (key) => used.reduce((n, w) => n + w[key], 0) / used.length;
+  return { tokens: avg("tokens"), cost: avg("cost"), weeks: used.length };
 }

@@ -104,11 +104,13 @@ const share = (part, whole) => {
   return p > 0 && p < 1 ? "<1%" : `${Math.round(p)}%`;
 };
 
-// The change against the 7 days before, or null when those days have no use.
-function change(now, before) {
+// The change against the weekly average of the weeks before, or null when those weeks have no use. With one week,
+// the average is that week, so the text names it as the 7 days before.
+function change(now, before, weeks) {
   if (!(before > 0)) return null;
   const pct = Math.round(((now - before) / before) * 100);
-  return { pct: Math.abs(pct), dir: pct > 0 ? "up" : pct < 0 ? "down" : "same" };
+  const against = weeks > 1 ? `the ${weeks}-week average` : "the 7 days before";
+  return { pct: Math.abs(pct), dir: pct > 0 ? "up" : pct < 0 ? "down" : "same", against };
 }
 
 // Two parts of a total, each with its share, for a split bar. Null when the total is 0.
@@ -117,10 +119,10 @@ function split(a, b, [nameA, nameB]) {
   return total > 0 ? [{ name: nameA, value: share(a, total), percent: (a / total) * 100 }, { name: nameB, value: share(b, total), percent: (b / total) * 100 }] : null;
 }
 
-// The All providers step shows the change against the 7 days before and a bar for each day. A provider step shows
+// The All providers step shows the change against the 3-week average and a bar for each day. A provider step shows
 // what the total is made of: cached and new tokens, or the cost of output and of input.
 function weekParts(L, s, of, parts) {
-  if (s.id === "all") return { change: change(of(s.week.total), s.week.before?.[of === L.tokensOf ? "tokens" : "cost"]), days: s.week.days?.map((d) => ({ at: d.at, value: of === L.tokensOf ? d.tokens : d.cost })) };
+  if (s.id === "all") return { change: change(of(s.week.total), s.week.before?.[of === L.tokensOf ? "tokens" : "cost"], s.week.before?.weeks), days: s.week.days?.map((d) => ({ at: d.at, value: of === L.tokensOf ? d.tokens : d.cost })) };
   return { split: parts(s.week.total) };
 }
 
@@ -204,10 +206,10 @@ function usageTiles(L) {
       parts.extra.replaceChildren();
       if (tile.change) {
         // The arrow is a picture of the words next to it, so the words carry the meaning (WCAG 1.4.1).
-        const { pct, dir } = tile.change;
-        parts.extra.append(dir === "same" ? el("span", { className: "tile-change" }, "Same as the 7 days before")
-          : el("span", { className: "tile-change" }, el("span", { ariaHidden: "true" }, dir === "up" ? "\u25B2 " : "\u25BC "), `${pct}% vs the 7 days before`));
-        said.push(dir === "same" ? "the same as the 7 days before" : `${dir} ${pct}% from the 7 days before`);
+        const { pct, dir, against } = tile.change;
+        parts.extra.append(dir === "same" ? el("span", { className: "tile-change" }, `Same as ${against}`)
+          : el("span", { className: "tile-change" }, el("span", { ariaHidden: "true" }, dir === "up" ? "\u25B2 " : "\u25BC "), `${pct}% vs ${against}`));
+        said.push(dir === "same" ? `the same as ${against}` : `${dir} ${pct}% from ${against}`);
       }
       if (tile.days?.length) {
         // One bar for each day, the oldest first. Today is the last bar and the darkest.
