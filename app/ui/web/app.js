@@ -27,7 +27,7 @@ const AREAS = {
   skills: { name: "Skills", icon: "bolt" },
   tools: { name: "Tools", icon: "terminal" },
   plugins: { name: "Plugins", icon: "link" },
-  hooks: { name: "Hooks", icon: "branch" },
+  hooks: { name: "Hooks", icon: "hook" },
   mac: { name: "This computer", icon: "mac" },
   providers: { name: "Providers", icon: "plug" },
   projects: { name: "Projects", icon: "folder" },
