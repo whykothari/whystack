@@ -98,6 +98,7 @@ The app runs these programs. It does not ship them. A missing program turns off 
 | Item | Who provides it | Use | License or pin |
 | --- | --- | --- | --- |
 | Inter font, `web/fonts/inter-latin-wght.woff2` | Rasmus Andersson | Page text | SIL Open Font License, `web/fonts/Inter-LICENSE.txt` |
+| Lucide icons 1.70.0, copied into `web/dom.js` and `web/auth.js` | Lucide Icons and Contributors | Page icons | ISC, some icons MIT from Feather. Notices in `web/dom.js`. No package, copied by hand. |
 | bacon | crates.io, dev only | Dev server restarts on change | Not shipped |
 | cargo-deny | Embark Studios, CI | License, ban, source, and advisory checks | Action pinned to a commit, v2.1.1 |
 | actions/checkout, upload-artifact, download-artifact, upload-pages-artifact, deploy-pages | GitHub, CI | Build, release, and the hosted page | Pinned to a major version |

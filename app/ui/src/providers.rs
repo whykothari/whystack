@@ -14,7 +14,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 pub struct Provider {
     pub id: &'static str,
     /// The company that makes it. The page shows one card per company.
-    company: &'static str,
+    pub company: &'static str,
     pub name: &'static str,
     /// The CLI names, first match wins. An editor app can also hold its CLI in the bundle.
     pub bins: &'static [&'static str],
@@ -360,7 +360,7 @@ pub fn install_command(id: &str) -> Option<(&'static str, &'static str)> {
 }
 
 /// The CLIs whose sign-in the page checks.
-fn checks_login(id: &str) -> bool {
+pub fn checks_login(id: &str) -> bool {
     matches!(id, "claude" | "codex" | "grok")
 }
 
@@ -587,11 +587,19 @@ pub fn load(path: &Path) -> Option<Value> {
         .and_then(|t| serde_json::from_str(&t).ok())
 }
 
+/// The last saved read of the providers, if any.
+pub fn saved() -> Option<Value> {
+    let text = fs::read_to_string(cache_file().ok()?).ok()?;
+    serde_json::from_str(&text).ok()
+}
+
 /// The last saved read, at once. With `fresh`, or with no saved read, it reads each provider again and saves that.
 pub fn providers_json(fresh: bool) -> Result<String, String> {
     let file = cache_file()?;
     let saved = load(&file);
     if !fresh && let Some(mut saved) = saved.clone() {
+        crate::connected::after_read(&saved);
+        crate::connected::annotate(&mut saved);
         saved["cached"] = json!(true);
         saved["jobs"] = json!(login_jobs());
         return Ok(saved.to_string());
@@ -647,6 +655,9 @@ pub fn providers_json(fresh: bool) -> Result<String, String> {
     if let Err(e) = save(&file, &result.to_string()) {
         result["saveError"] = json!(e);
     }
+    // Each read can find a new agent, or lose a connected one. The connected list keeps that as a notice.
+    crate::connected::after_read(&result);
+    crate::connected::annotate(&mut result);
     result["cached"] = json!(false);
     result["jobs"] = json!(login_jobs());
     Ok(result.to_string())

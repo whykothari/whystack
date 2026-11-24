@@ -417,6 +417,7 @@ fn confirm(id: &str) -> Option<Value> {
 pub fn reset_json(body: &str) -> Result<String, String> {
     let request: Value = serde_json::from_str(body).map_err(|_| "bad request")?;
     let id = request["id"].as_str().ok_or("no provider")?;
+    crate::connected::require(id)?;
     let resets = saved_entry(id)
         .map(|e| e["resets"].clone())
         .unwrap_or(Value::Null);

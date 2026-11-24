@@ -535,7 +535,10 @@ fn count_tokens(fresh_prices: bool) -> Result<Value, String> {
     let home = home().ok_or("cannot find your home folder")?;
     let since = SystemTime::now() - Duration::from_secs(DAYS * 24 * 60 * 60);
     let mut files: Vec<LogFile> = Vec::new();
-    for (i, (_, dir, _)) in SOURCES.iter().enumerate() {
+    for (i, (id, dir, _)) in SOURCES.iter().enumerate() {
+        if !crate::connected::usable(id) {
+            continue;
+        }
         logs(&home.join(dir), since, i, &mut files);
     }
     let first_hour = nanos(since) / 3_600_000_000_000;

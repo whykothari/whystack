@@ -2,6 +2,7 @@
 
 mod acp;
 mod atomic;
+mod connected;
 mod edit;
 mod keychain;
 mod limits;
@@ -59,7 +60,7 @@ macro_rules! page {
 }
 
 /// Each page: its URL path, its file in ui/web/, and the copy built into the binary.
-const PAGES: [(&str, &str, &str); 23] = [
+const PAGES: [(&str, &str, &str); 24] = [
     page!("/", "index.html"),
     page!("/app.css", "app.css"),
     page!("/app.js", "app.js"),
@@ -72,6 +73,7 @@ const PAGES: [(&str, &str, &str); 23] = [
     page!("/mode.js", "mode.js"),
     page!("/model.js", "model.js"),
     page!("/navorder.js", "navorder.js"),
+    page!("/notices.js", "notices.js"),
     page!("/palette.js", "palette.js"),
     page!("/pickmode.js", "pickmode.js"),
     page!("/sidefoot.js", "sidefoot.js"),
@@ -519,6 +521,7 @@ fn route(path: &str, query: &str) -> (&'static str, &'static str, String) {
         "/api/usage" => usage::usage_json(get("fresh").is_some()),
         "/api/tokens" => tokens::tokens_json(get("fresh").is_some()),
         "/api/providers" => providers::providers_json(get("fresh").is_some()),
+        "/api/connections" => connected::status_json(get("fresh").is_some()),
         "/api/stack/hooks" => edit::hooks_json(),
         "/api/stack/skill/copy" => edit::skill_copy_json(
             &get("owner").unwrap_or_default(),
@@ -555,6 +558,9 @@ fn post(path: &str, body: &str) -> (&'static str, &'static str, String) {
         "/api/mcp/logout" => mcp::logout_json(body),
         "/api/mcp/toggle" => mcpsync::toggle_json(body),
         "/api/plugins/set" => toolplugins::set_json(body),
+        "/api/connections/set" => connected::set_json(body),
+        "/api/connections/dismiss" => connected::dismiss_json(body),
+        "/api/connections/setup" => connected::setup_json(body),
         "/api/providers/login" => providers::login_json(body),
         "/api/providers/logout" => providers::logout_json(body),
         "/api/providers/install" => updates::install_json(body),
@@ -690,7 +696,10 @@ mod tests {
     #[test]
     fn each_file_has_its_own_type() {
         for (path, source, built_in) in FILES {
-            assert!(!content_type(source).starts_with("text/javascript"), "{path}");
+            assert!(
+                !content_type(source).starts_with("text/javascript"),
+                "{path}"
+            );
             assert!(!built_in.is_empty(), "{path}");
         }
     }

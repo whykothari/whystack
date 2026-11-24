@@ -17,8 +17,19 @@ const emit = () => listeners.forEach((listener) => listener(run));
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 const versions = (item) => `${shortVersion(item.from) ?? "?"} → ${shortVersion(item.to) ?? "newest"}`;
 
-// The last line of the installer output says the most about a failure.
-const lastLine = (text) => (text ?? "").trim().split("\n").filter(Boolean).at(-1)?.slice(0, 300) ?? "";
+// The last error line of the installer output says the most about a failure, else its last line.
+// A footer such as "See the log for details" comes after the error, so the error line goes first.
+const lastLine = (text) => {
+  const lines = (text ?? "").trim().split("\n").map((l) => l.trim()).filter(Boolean);
+  return (lines.findLast((l) => /^(error|fatal)\b|\berror:/i.test(l)) ?? lines.at(-1))?.slice(0, 300) ?? "";
+};
+
+// The failed jobs that the server kept, by item id, so a reload of the page still shows each reason.
+let saved = new Map();
+const loadSaved = () => getJson("api/updates/jobs").then((r) => {
+  saved = new Map(r.jobs.filter((j) => j.state === "failed").map((j) => [j.id, lastLine(j.output) || "The update failed."]));
+  emit();
+}, () => {});
 
 export function elapsed(ms) {
   const s = Math.max(0, Math.round(ms / 1000));
@@ -76,7 +87,7 @@ async function go(items, onDone) {
   run.finished = true;
   emit();
   const failed = items.filter((i) => i.status === "failed").length;
-  toast(failed ? `${failed} of ${items.length} ${items.length === 1 ? "update" : "updates"} failed. Open the update button for the reason.` : `Updated ${items.map((i) => i.name).join(", ")}. Start new agent sessions to use the new versions.`);
+  toast(failed ? `${failed} of ${items.length} ${items.length === 1 ? "update" : "updates"} failed. The reason is under Retry.` : `Updated ${items.map((i) => i.name).join(", ")}. Start new agent sessions to use the new versions.`);
   onDone?.();
 }
 
@@ -253,20 +264,27 @@ const line = (name, tag, version, how, url, { lead = false, hand = false, getUrl
   // The download link is the next step of a by-hand row, so it sits under how the row updates.
   cell(el("span", { className: "muted" }, how), command ? el("code", { className: "update-command" }, command) : "", copy && command ? copyButton(fullName(name, tag), command, key) : "", getUrl ? getLink(fullName(name, tag), getUrl, key) : "",
     // A ready row can update on its own, as the Providers page does.
-    onUpdate ? rowButton(fullName(name, tag), key, onUpdate) : ""),
+    onUpdate ? rowButton(fullName(name, tag), key, onUpdate) : "", onUpdate ? rowFailure(key) : ""),
   // A row with a new version links to what is new in it. Other rows keep a quiet changelog link.
   // A row with no changelog says so to a screen reader, so the cell is not read as blank.
   cell(changelogLink(fullName(name, tag), url, key, news, strong) || el("span", { className: "visually-hidden" }, "No changelog")));
 
 // The Update button of a ready row. During a run it shows the state of its item, with a spinner while it runs.
 function rowButton(name, key, onUpdate) {
-  const item = run?.items.find((i) => i.id === key);
+  const item = run?.items.find((i) => i.id === key) ?? (saved.has(key) ? { status: "failed" } : null);
   const busy = item && (item.status === "running" || item.status === "waiting");
   const text = !item ? "Update" : busy ? (item.status === "running" ? `Updating ${elapsed(Date.now() - item.startedAt)}` : "Waiting") : item.status === "done" ? "Updated" : "Retry";
   const button = el("button", { type: "button", className: `small update-row${busy ? " spinning" : ""}`, ariaLabel: `${text.replace(/ \d.*$/, "")} ${name}`, dataset: { focusKey: `update:${key}` }, disabled: Boolean(busy) || item?.status === "done", onclick: onUpdate },
     busy ? icon("sync") : item?.status === "done" ? icon("check") : item?.status === "failed" ? icon("warn") : "", text);
   if (busy) button.ariaBusy = "true";
   return button;
+}
+
+// The reason a row's update failed, in one line under its Retry button. The full line is in the title.
+function rowFailure(key) {
+  const item = run?.items.find((i) => i.id === key);
+  const failure = item ? item.status === "failed" && item.failure : saved.get(key);
+  return failure ? el("span", { className: "row-failure", title: failure }, failure) : "";
 }
 
 // What changes: the old version, an arrow, and the new version in bold.
@@ -782,6 +800,8 @@ export function openUpdates(known, check, onDone, knownAt = null) {
     else fill(false);
     wasRunning = running;
   });
+  // A failed update from before a reload keeps its reason and its Retry button.
+  loadSaved();
   dialog.addEventListener("close", () => {
     stopRun();
     window.removeEventListener("pointerdown", elsewhere, true);

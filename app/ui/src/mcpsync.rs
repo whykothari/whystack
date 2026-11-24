@@ -1225,6 +1225,7 @@ pub fn toggle_json(body: &str) -> Result<String, String> {
             "the page cannot turn servers on and off in {agent}"
         ));
     }
+    crate::connected::require(&agent)?;
     let listed = SWITCHES
         .lock()
         .unwrap_or_else(|p| p.into_inner())

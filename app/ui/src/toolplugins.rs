@@ -228,7 +228,7 @@ pub fn status_json(dir: &str) -> Result<String, String> {
     let mut agents = Map::new();
     let mut states = Vec::new();
     for agent in AGENTS {
-        let found = find_bin(agent).is_some();
+        let found = find_bin(agent).is_some() && crate::connected::usable(agent);
         let state = if agent == "claude" {
             read_claude(&home, &m, &repo)
         } else {
@@ -272,6 +272,7 @@ pub fn status_json(dir: &str) -> Result<String, String> {
 
 /// Runs an agent CLI. Its output names only plugins and paths, so the last line comes back with an error.
 fn run(agent: &str, dir: &Path, args: &[&str]) -> Result<(), String> {
+    crate::connected::require(agent)?;
     let bin =
         find_bin(agent).ok_or_else(|| format!("cannot find the {agent} CLI on this computer"))?;
     let mut command = Command::new(bin);

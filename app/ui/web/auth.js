@@ -24,22 +24,21 @@
   // A request with no valid secret gets 401. The page then shows, once, a banner with a sign-in button. The button
   // asks the server for a code, and the Mac shows a dialog with the same code. Allow there gives this browser
   // the secret. See pair.rs. Codex wrote the copy.
+  // Lucide 1.70.0. The licence notice is in dom.js.
   const ICONS = {
-    lock: "M5.5 9h9v8h-9zM7.5 9V6.5a2.5 2.5 0 0 1 5 0V9",
-    signin: "M3 10h9M9 7l3 3-3 3M13 4h4v12h-4",
-    again: "M16 7a6.5 6.5 0 0 0-11.5-1.5M4 13a6.5 6.5 0 0 0 11.5 1.5M4.5 2.5v3h3M15.5 17.5v-3h-3",
-    spinner: "M10 3a7 7 0 1 1-7 7",
-    check: "M4 10.5 8 14.5 16 6",
+    lock: '<rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
+    signin: '<path d="m10 17 5-5-5-5"/><path d="M15 12H3"/><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/>',
+    again: '<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>',
+    spinner: '<path d="M21 12a9 9 0 1 1-6.219-8.56"/>',
+    check: '<path d="M20 6 9 17l-5-5"/>',
   };
   const icon = (name, spin) => {
     const ns = "http://www.w3.org/2000/svg";
     const svg = document.createElementNS(ns, "svg");
-    svg.setAttribute("viewBox", "0 0 20 20");
+    svg.setAttribute("viewBox", "0 0 24 24");
     svg.setAttribute("class", spin ? "icon spin" : "icon");
     svg.setAttribute("aria-hidden", "true");
-    const path = document.createElementNS(ns, "path");
-    path.setAttribute("d", ICONS[name]);
-    svg.append(path);
+    svg.innerHTML = ICONS[name];
     return svg;
   };
   const make = (tag, className, ...children) => {
@@ -53,6 +52,8 @@
   const locked = () => {
     if (said) return;
     said = true;
+    // A signed-out browser shows only this note. The agent notices hide, since their buttons would fail.
+    document.documentElement.classList.add("signed-out");
     // role="alert" reads the banner when it shows and reads each new state.
     const note = make("div", "warn signin");
     note.setAttribute("role", "alert");
@@ -132,7 +133,8 @@
       body: "Open a dialog on your Mac to sign in.",
       button: "signin",
     });
-    const place = () => document.body.prepend(note);
+    // The note goes at the top of the page column, like the notices, and not across the sidebar.
+    const place = () => (document.getElementById("main") ?? document.body).prepend(note);
     if (document.body) place();
     else addEventListener("DOMContentLoaded", place, { once: true });
   };
