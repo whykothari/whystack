@@ -426,7 +426,7 @@ body > .signin { margin: 12px; }
 .quick-link:hover .quick-arrow, .quick-link:focus-visible .quick-arrow { opacity: 1; transform: none; }
 
 /* Pick a mode, in the right panel: one screen with three numbered steps. A step shows when the step before it is done. */
-.journey { display: grid; grid-template-columns: minmax(0, 1fr); gap: 22px; }
+.journey { container-type: inline-size; display: grid; grid-template-columns: minmax(0, 1fr); gap: 22px; }
 .journey-step { display: grid; gap: 10px; }
 .journey-step[hidden] { display: none; }
 .journey-step:not([hidden]) ~ .journey-step:not([hidden]) { padding-top: 18px; border-top: 1px solid var(--border); }
@@ -475,6 +475,15 @@ button.journey-bar-item:focus-visible { outline: 2px solid var(--focus); outline
 .journey-groups { display: grid; gap: 14px; }
 .journey-group { display: grid; gap: 6px; }
 .journey-group-name { margin: 0; font-size: 12px; font-weight: 500; color: var(--muted); overflow-wrap: anywhere; }
+/* The summary of the pick on the Apply page: a term column and a value column, one column on a narrow panel. */
+.journey-summary { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 10px 16px; margin: 0; padding: 12px 14px; border: 1px solid var(--border); border-radius: 8px; }
+.journey-summary dt { color: var(--muted); font-size: 13px; }
+.journey-summary dd { display: grid; gap: 2px; margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.journey-names { display: flex; flex-wrap: wrap; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.journey-names li { padding: 1px 8px; border: 1px solid var(--border); border-radius: 999px; font-size: 12px; }
+.journey-writes { display: grid; gap: 4px; margin: 0; padding-left: 16px; font-size: 13px; }
+.journey-writes code { font-size: 12px; }
+@container (max-width: 360px) { .journey-summary { grid-template-columns: minmax(0, 1fr); gap: 2px; } .journey-summary dd { margin-bottom: 8px; } }
 .journey-sub { margin: 4px 0 0; font-size: 13px; font-weight: 600; }
 .journey-next { display: grid; gap: 8px; margin: 0; padding-left: 22px; }
 .journey-next li { padding-left: 4px; }

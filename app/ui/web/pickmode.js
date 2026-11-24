@@ -29,9 +29,10 @@ function modeList(model, names) {
       name: role.name,
       about: firstSentence(role.description),
       meta: [plural(skills, "skill"), tools ? plural(tools, "tool") : null].filter(Boolean).join(" · "),
+      role,
     });
     for (const sub of role.skills.filter((s) => s.kind === "sub-role" && known.has(s.name))) {
-      list.push({ name: sub.name, of: role.name, about: firstSentence(sub.description), meta: `sub-role of ${role.name}` });
+      list.push({ name: sub.name, of: role.name, about: firstSentence(sub.description), meta: `sub-role of ${role.name}`, role, sub });
     }
   }
   const listed = new Set(list.map((m) => m.name));
@@ -104,6 +105,36 @@ function linkButton() {
     button.ariaDisabled = null;
   };
   return el("span", { className: "journey-next-act" }, button, status);
+}
+
+// All that the Apply page knows about the pick: the project, the change of mode, and what the mode gives. A sub-role
+// builds on its role, so it shows the skills, tools, and MCP servers of that role too.
+function pickSummary(p, mode) {
+  const role = mode?.role;
+  const skills = role ? role.skills.filter((s) => s.kind !== "sub-role").map((s) => s.name) : [];
+  if (mode?.sub) skills.push(mode.sub.name);
+  const tools = role?.tools ?? [];
+  const servers = role?.mcpServers ?? [];
+  const list = (names, none) => names.length
+    ? el("ul", { className: "journey-names" }, ...names.map((n) => el("li", {}, n)))
+    : el("span", { className: "muted" }, none);
+  const row = (term, ...value) => [el("dt", {}, term), el("dd", {}, ...value)];
+  const about = mode?.sub?.description || role?.description || "";
+  return el("dl", { className: "journey-summary" },
+    ...row("Project", el("span", { className: "journey-choice-name" }, p.name), el("span", { className: "muted small-text" }, p.dir)),
+    ...row("Mode", el("span", {}, hasMode(p) ? `${p.role} → ` : "No mode → ", el("strong", {}, mode?.name ?? ""))),
+    ...row("Kind", mode?.of ? `Sub-role of ${mode.of}. It builds on ${mode.of}.` : "Role"),
+    ...(about ? row("About", about) : []),
+    ...row(`Skills (${skills.length})`, list(skills, "No skills")),
+    ...row(`Tools (${tools.length})`, list(tools, "No tools")),
+    ...row(`MCP servers (${servers.length})`, list(servers, "No MCP servers")),
+    ...row("whystack writes", el("ul", { className: "journey-writes" },
+      el("li", {}, el("code", {}, ".whystack/config.toml"), " the pick"),
+      el("li", {}, el("code", {}, ".claude/settings.local.json"), " the plugins and settings for Claude"),
+      el("li", {}, el("code", {}, ".codex/config.toml"), " the settings for Codex"),
+      p.git ? el("li", {}, el("code", {}, ".git/info/exclude"), " keeps the local files out of git") : null,
+      el("li", {}, el("code", {}, "~/.codex/config.toml"), " trust for this project, if Codex does not trust it yet"),
+      servers.length ? el("li", {}, "Claude: the MCP servers above, for this project") : null)));
 }
 
 export function openPickMode(model) {
@@ -278,7 +309,7 @@ export function openPickMode(model) {
     }
     if (!state.run) {
       return show(steps.apply, heading(3, `Apply ${state.mode} to ${p.name}`),
-        el("p", {}, `whystack mode writes the pick in .whystack/config.toml, sets up .claude and .codex in ${p.name}, and adds the MCP servers of ${state.mode} to Claude.`),
+        pickSummary(p, state.modes.find((m) => m.name === state.mode)),
         el("p", { className: "muted" }, "Nothing changes until you press Apply. After it, you can see the full diff."),
         status,
         el("div", { className: "journey-foot sticky" },
