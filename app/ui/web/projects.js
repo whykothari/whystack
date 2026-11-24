@@ -29,17 +29,24 @@ function projectCard(project) {
       project.git ? null : badge("no git")));
 }
 
-function addForm(rerender, placeholder = "~/workspace") {
-  const input = el("input", { type: "text", placeholder, spellcheck: false, autocomplete: "off", required: true });
+// The two lists that the page keeps: workspaces, which hold projects, and projects that you add one by one.
+const LISTS = {
+  workspace: { label: "A folder that holds projects", button: "Add workspace", placeholder: "~/workspace", add: "api/workspaces/add", remove: "api/workspaces/remove" },
+  project: { label: "One project folder, with git or without", button: "Add project", placeholder: "~/notes", add: "api/workspaces/add-project", remove: "api/workspaces/remove-project" },
+};
+
+function addForm(rerender, kind = "workspace") {
+  const list = LISTS[kind];
+  const input = el("input", { type: "text", placeholder: list.placeholder, spellcheck: false, autocomplete: "off", required: true });
   const status = el("p", { className: "small-text", role: "status" });
   const form = el("form", { className: "form inline-form" },
-    el("label", {}, el("span", { className: "muted" }, "A folder that holds projects"), input),
-    el("button", { type: "submit" }, "Add workspace"),
+    el("label", {}, el("span", { className: "muted" }, list.label), input),
+    el("button", { type: "submit" }, list.button),
     status);
   form.onsubmit = async (event) => {
     event.preventDefault();
     try {
-      workspaces = Promise.resolve(await postJson("api/workspaces/add", { path: input.value }));
+      workspaces = Promise.resolve(await postJson(list.add, { path: input.value }));
       rerender();
     } catch (error) {
       status.className = "small-text warn";
@@ -49,12 +56,12 @@ function addForm(rerender, placeholder = "~/workspace") {
   return form;
 }
 
-function removeButton(path, rerender, report) {
-  const button = el("button", { type: "button", className: "small", ariaLabel: `Remove the workspace ${path}` }, "Remove");
+function removeButton(path, rerender, report, kind = "workspace") {
+  const button = el("button", { type: "button", className: "small", ariaLabel: `Remove the ${kind} ${path} from the list` }, "Remove");
   button.onclick = async () => {
     const at = [...document.querySelectorAll(".workspace-head button")].indexOf(button);
     try {
-      workspaces = Promise.resolve(await postJson("api/workspaces/remove", { path }));
+      workspaces = Promise.resolve(await postJson(LISTS[kind].remove, { path }));
     } catch (error) {
       report(`The page could not remove ${path}: ${error.message}`);
       return;
@@ -75,14 +82,25 @@ export function workspacesSection(rerender) {
   readWorkspaces()
     .then((data) => {
       const list = data.workspaces;
+      const added = data.added ?? [];
+      const count = (n) => badge(`${n} ${n === 1 ? "project" : "projects"}`);
       holder.replaceChildren(...[
         list.length ? null : el("p", {}, "Add the folders that hold your projects, such as ~/workspace. The page then lists each project in them."),
         ...list.flatMap((w) => [
           el("div", { className: "workspace-head" },
-            el("h3", {}, w.path), badge(`${w.projects.length} ${w.projects.length === 1 ? "project" : "projects"}`), w.exists ? null : badge("missing", "warning"), removeButton(w.path, rerender, report)),
-          w.projects.length ? el("div", { className: "grid" }, ...w.projects.map(projectCard)) : el("p", { className: "muted" }, "No git repos in this folder."),
+            el("h3", {}, w.path), count(w.projects.length), w.exists ? null : badge("missing", "warning"), removeButton(w.path, rerender, report)),
+          w.projects.length ? el("div", { className: "grid" }, ...w.projects.map(projectCard)) : el("p", { className: "muted" }, "No folders in this workspace."),
         ]),
-        addForm(rerender)].filter(Boolean));
+        addForm(rerender),
+        el("h3", {}, "Projects you added"),
+        added.length ? null : el("p", { className: "muted" }, "Add one project folder that is in no workspace, with git or without."),
+        // Each added project shows with its sub-projects: the git repos right inside it, when it is no git repo.
+        ...added.flatMap((p) => [
+          el("div", { className: "workspace-head" },
+            el("h3", {}, p.path), p.projects.length > 1 ? count(p.projects.length) : null, p.exists ? null : badge("missing", "warning"), removeButton(p.path, rerender, report, "project")),
+          p.projects.length ? el("div", { className: "grid" }, ...p.projects.map(projectCard)) : null,
+        ]),
+        addForm(rerender, "project")].filter(Boolean));
       if (removedAt !== null) {
         const removes = holder.querySelectorAll(".workspace-head button");
         (removes[Math.min(removedAt, removes.length - 1)] ?? holder.querySelector("input"))?.focus();

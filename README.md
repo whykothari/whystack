@@ -170,7 +170,7 @@ whystack-ui is a local page that shows a stack and runs the `whystack` commands.
 
 On first run, whystack-ui asks "Use the default stack?": yes copies the default stack into `~/.whystack`, no starts an empty stack there, or you clone or link your own stack. The page runs `whystack init`, so the command and the page make the same home. Both commands look first in the whystack home, `~/.whystack` (or `$WHYSTACK_HOME`), and use it when it has `roles/`. An older stack saved in `~/.config/whystack/repo` still works until you have a home. It also asks for the folders that hold your projects. `--first-run` shows this page in a build from a clone, to test it with a scratch `HOME`.
 
-The Projects page lists each folder in each workspace as a project, and the sub-projects one level inside it. Its explorer shows, edits, makes, and deletes only agent setup files, such as `AGENTS.md`, `CLAUDE.md`, `.mcp.json`, and the files in `.claude/` and `.codex/`. It never lists a file that looks like a secret, and it asks before a delete.
+The Projects page lists each folder in each workspace as a project, with its sub-projects. You can also add one project folder that is in no workspace, with git or without. Its explorer shows, edits, makes, and deletes only agent setup files, such as `AGENTS.md`, `CLAUDE.md`, `.mcp.json`, and the files in `.claude/` and `.codex/`. It never lists a file that looks like a secret, and it asks before a delete.
 
 To run it from a clone: `cargo run --release --manifest-path app/ui/Cargo.toml`. To work on the page: `bacon --project app/ui`. It rebuilds after a Rust change, and the page reloads after a change in `app/ui/web/`.
 

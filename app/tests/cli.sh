@@ -477,6 +477,18 @@ expect "mode in a worktree of a sub-project" "$whystack" mode engineering "$ws/a
 [ -f "$ws/acme/site/.trees/one/.whystack/config.toml" ] && pass "a deeper git repo is its own top" || fail "a deeper git repo is its own top"
 rm -f "$HOME/.whystack/state/workspaces"
 
+# A project that you added in whystack-ui is a top, with git or without, in a workspace or not.
+ad="$work/added-project"
+mkdir -p "$ad/notes/today" "$ad/repo/src" "$ad/plain/deep"
+new_repo "$ad/repo"
+printf '%s\n' "$ad" >"$HOME/.whystack/state/projects"
+expect "mode deep in an added project" "$whystack" mode engineering "$ad/notes/today"
+[ -f "$ad/.whystack/config.toml" ] && [ ! -e "$ad/notes/.whystack" ] &&
+	pass "an added project is the top" || fail "an added project is the top"
+expect "mode in a git repo in an added project" "$whystack" mode engineering "$ad/repo/src"
+[ -f "$ad/repo/.whystack/config.toml" ] && pass "a git repo in an added project is a sub-project" || fail "a git repo in an added project is a sub-project"
+rm -f "$HOME/.whystack/state/projects"
+
 # With no git to say where a file came from, a file that this computer has not approved needs --yes.
 k="$work/plain-keys"
 mkdir -p "$k/.whystack"
@@ -523,6 +535,7 @@ echo "old line" >"$old/changelog"
 echo x >"$old/plugins/whystack.engineering"
 printf '%s\n' "$repo" >"$HOME/.config/whystack/repo"
 printf '%s\n' "$work" >"$HOME/.config/whystack/workspaces"
+printf '%s\n' "$work/added" >"$HOME/.config/whystack/projects"
 refuse "migrate with no terminal needs --yes" "$whystack" migrate </dev/null
 [ -d "$old/use" ] && pass "a refused migrate changes nothing" || fail "a refused migrate changes nothing"
 # The old .codex file needs approval, so migrate moves the rest, then stops and changes no trust choice.
@@ -534,6 +547,7 @@ h="$HOME/.whystack"
 has "$h/state/changelog" "old line" && pass "migrate keeps the changelog" || fail "migrate keeps the changelog"
 [ -d "$h/state/old/plugins" ] && pass "the old plugin hashes go to state/old" || fail "the old plugin hashes go to state/old"
 [ -f "$h/state/workspaces" ] && pass "migrate moves the workspaces" || fail "migrate moves the workspaces"
+[ -f "$h/state/projects" ] && pass "migrate moves the added projects" || fail "migrate moves the added projects"
 [ ! -e "$old" ] && pass "the old state folder is gone" || fail "the old state folder is gone"
 has "$o/.whystack/config.toml" "old.example" && pass "migrate copies the old domains" || fail "migrate copies the old domains"
 has "$work/out" "approve: .codex/config.toml" && pass "the mode names the file to approve" || fail "the mode names the file to approve"

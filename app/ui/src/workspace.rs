@@ -56,14 +56,21 @@ const MAX_DEPTH: usize = 5;
 const MAX_PARTS: usize = MAX_DEPTH + 1;
 const MAX_TEXT: u64 = 256 * 1024;
 
-fn list_file() -> Result<PathBuf, String> {
+/// The list of workspaces: folders that hold projects.
+const WORKSPACES: &str = "workspaces";
+/// The list of projects that you added one by one, outside a workspace or in one.
+const ADDED: &str = "projects";
+
+/// A list file: `name` is WORKSPACES or ADDED. bin/whystack reads the same files.
+fn list_file(name: &str) -> Result<PathBuf, String> {
     // In the whystack home, the list is a machine file in state/.
     if crate::setup::in_home() {
-        return Ok(crate::mac::state_dir()?.join("workspaces"));
+        return Ok(crate::mac::state_dir()?.join(name));
     }
     Ok(home()
         .ok_or("cannot find your home folder")?
-        .join(".config/whystack/workspaces"))
+        .join(".config/whystack")
+        .join(name))
 }
 
 fn expand(path: &str) -> Result<PathBuf, String> {
@@ -82,11 +89,11 @@ fn expand(path: &str) -> Result<PathBuf, String> {
 
 /// The saved list as text. Only a missing list starts empty. Any other read error stops the request, so a change
 /// never saves a short list over one that the page could not read.
-fn list_text() -> Result<String, String> {
-    match fs::read_to_string(list_file()?) {
+fn list_text(name: &str) -> Result<String, String> {
+    match fs::read_to_string(list_file(name)?) {
         Ok(text) => Ok(text),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
-        Err(e) => Err(format!("cannot read the list of workspaces: {e}")),
+        Err(e) => Err(format!("cannot read the list of {name}: {e}")),
     }
 }
 
@@ -105,7 +112,12 @@ fn parse(text: &str) -> (Vec<PathBuf>, Vec<String>) {
 
 /// The saved workspaces that the page can read.
 fn saved() -> Result<Vec<PathBuf>, String> {
-    Ok(parse(&list_text()?).0)
+    Ok(parse(&list_text(WORKSPACES)?).0)
+}
+
+/// The projects that you added one by one.
+fn added() -> Result<Vec<PathBuf>, String> {
+    Ok(parse(&list_text(ADDED)?).0)
 }
 
 /// The text of the list: the workspaces, then the kept lines.
@@ -117,8 +129,8 @@ fn joined(list: &[PathBuf], kept: &[String]) -> String {
         .collect()
 }
 
-fn store(list: &[PathBuf], kept: &[String]) -> Result<(), String> {
-    let file = list_file()?;
+fn store(name: &str, list: &[PathBuf], kept: &[String]) -> Result<(), String> {
+    let file = list_file(name)?;
     if let Some(dir) = file.parent() {
         fs::create_dir_all(dir).map_err(|e| format!("cannot make {}: {e}", dir.display()))?;
     }
@@ -178,27 +190,30 @@ fn project_row(dir: &Path, name: String) -> Value {
     })
 }
 
-/// The projects in a workspace: each folder right inside it, with git or without, and the sub-projects of each.
-fn projects_in(workspace: &Path) -> Vec<Value> {
-    let file_name = |p: &Path| {
-        p.file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_default()
-    };
-    let mut rows = Vec::new();
-    for dir in subdirs(workspace) {
-        rows.push(project_row(&dir, file_name(&dir)));
-        for inner in subdirs(&dir)
-            .into_iter()
-            .filter(|d| is_sub_project(&dir, d))
-        {
-            rows.push(project_row(
-                &inner,
-                format!("{}/{}", file_name(&dir), file_name(&inner)),
-            ));
-        }
+fn file_name(p: &Path) -> String {
+    p.file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
+/// A project and its sub-projects, the project first.
+fn with_sub_projects(dir: &Path) -> Vec<Value> {
+    let mut rows = vec![project_row(dir, file_name(dir))];
+    for inner in subdirs(dir).into_iter().filter(|d| is_sub_project(dir, d)) {
+        rows.push(project_row(
+            &inner,
+            format!("{}/{}", file_name(dir), file_name(&inner)),
+        ));
     }
     rows
+}
+
+/// The projects in a workspace: each folder right inside it, with git or without, and the sub-projects of each.
+fn projects_in(workspace: &Path) -> Vec<Value> {
+    subdirs(workspace)
+        .iter()
+        .flat_map(|dir| with_sub_projects(dir))
+        .collect()
 }
 
 pub fn workspaces_json() -> Result<String, String> {
@@ -212,7 +227,17 @@ pub fn workspaces_json() -> Result<String, String> {
             })
         })
         .collect();
-    Ok(json!({ "workspaces": list }).to_string())
+    let projects: Vec<Value> = added()?
+        .iter()
+        .map(|p| {
+            json!({
+                "path": short(p),
+                "exists": p.is_dir(),
+                "projects": if p.is_dir() { with_sub_projects(p) } else { Vec::new() },
+            })
+        })
+        .collect();
+    Ok(json!({ "workspaces": list, "added": projects }).to_string())
 }
 
 fn path_of(body: &str) -> Result<PathBuf, String> {
@@ -229,29 +254,51 @@ fn list_lock() -> std::sync::MutexGuard<'static, ()> {
 }
 
 pub fn add_json(body: &str) -> Result<String, String> {
+    add_to(WORKSPACES, body)
+}
+
+pub fn remove_json(body: &str) -> Result<String, String> {
+    remove_from(WORKSPACES, body)
+}
+
+/// Adds one project folder, with git or without.
+pub fn add_project_json(body: &str) -> Result<String, String> {
+    add_to(ADDED, body)
+}
+
+pub fn remove_project_json(body: &str) -> Result<String, String> {
+    remove_from(ADDED, body)
+}
+
+fn add_to(name: &str, body: &str) -> Result<String, String> {
     let path = path_of(body)?;
     let _lock = list_lock();
     if !path.is_dir() {
         return Err(format!("{} is not a folder", short(&path)));
     }
     let path = fs::canonicalize(&path).map_err(|e| e.to_string())?;
-    if home().is_some_and(|h| fs::canonicalize(h).is_ok_and(|h| h == path)) {
+    // The home folder holds the config of the whole computer, so it is no workspace and no project.
+    let home_real = home().and_then(|h| fs::canonicalize(h).ok());
+    if name == ADDED && home_real.as_ref().is_some_and(|h| h.starts_with(&path)) {
+        return Err("pick a project folder, not your home folder or a folder above it".to_string());
+    }
+    if name == WORKSPACES && home_real.as_ref() == Some(&path) {
         return Err("pick a folder that holds projects, not your home folder".to_string());
     }
-    let (mut list, kept) = parse(&list_text()?);
+    let (mut list, kept) = parse(&list_text(name)?);
     if !list.contains(&path) {
         list.push(path);
-        store(&list, &kept)?;
+        store(name, &list, &kept)?;
     }
     workspaces_json()
 }
 
-pub fn remove_json(body: &str) -> Result<String, String> {
+fn remove_from(name: &str, body: &str) -> Result<String, String> {
     let path = path_of(body)?;
     let _lock = list_lock();
-    let (mut list, kept) = parse(&list_text()?);
+    let (mut list, kept) = parse(&list_text(name)?);
     drop_folder(&mut list, &path);
-    store(&list, &kept)?;
+    store(name, &list, &kept)?;
     workspaces_json()
 }
 
@@ -262,41 +309,36 @@ fn drop_folder(list: &mut Vec<PathBuf>, path: &Path) {
     list.retain(|p| p != path && (real.is_none() || fs::canonicalize(p).ok() != real));
 }
 
-/// A project folder that the page may read: a folder in a workspace, or a project of `whystack mode`.
+/// A project folder that the page may read: a project of `whystack mode`, or a listed project.
 pub(crate) fn allowed(dir: &str) -> Result<PathBuf, String> {
-    if let Ok(found) = project_dir(dir) {
-        return Ok(found);
-    }
-    let full =
-        fs::canonicalize(expand(dir)?).map_err(|_| format!("{dir} is not on this computer"))?;
-    let in_workspace = saved()?
-        .iter()
-        .filter_map(|w| fs::canonicalize(w).ok())
-        .any(|w| full.parent() == Some(w.as_path()));
-    if in_workspace {
-        Ok(full)
-    } else {
-        Err(format!("{dir} is not a project in a workspace"))
-    }
+    project_dir(dir).or_else(|_| workspace_project(dir))
 }
 
-/// A project in a listed workspace, with git or without: a folder right inside the workspace, or a sub-project
-/// right inside such a folder. `whystack mode` can give it its first mode, before whystack knows it.
+/// A listed project, with git or without: a folder right inside a workspace, a project that you added, or a
+/// sub-project right inside either. `whystack mode` can give it its first mode, before whystack knows it.
 pub(crate) fn workspace_project(dir: &str) -> Result<PathBuf, String> {
     let full =
         fs::canonicalize(expand(dir)?).map_err(|_| format!("{dir} is not on this computer"))?;
-    let parent = full.parent();
-    let project = parent.filter(|p| is_sub_project(p, &full));
-    let in_workspace = saved()?
-        .iter()
-        .filter_map(|w| fs::canonicalize(w).ok())
-        .any(|w| {
-            parent == Some(w.as_path()) || project.and_then(Path::parent) == Some(w.as_path())
-        });
-    if !in_workspace {
-        return Err(format!("{dir} is not a project in a workspace"));
+    let real = |list: Vec<PathBuf>| -> Vec<PathBuf> {
+        list.iter()
+            .filter_map(|p| fs::canonicalize(p).ok())
+            .collect()
+    };
+    let in_workspace = |d: &Path| {
+        real(saved().unwrap_or_default())
+            .iter()
+            .any(|w| d.parent() == Some(w.as_path()))
+    };
+    let projects = real(added()?);
+    let is_project = |d: &Path| in_workspace(d) || projects.iter().any(|p| p == d);
+    let sub = full
+        .parent()
+        .is_some_and(|p| is_project(p) && is_sub_project(p, &full));
+    if is_project(&full) || sub {
+        Ok(full)
+    } else {
+        Err(format!("{dir} is not a listed project"))
     }
-    Ok(full)
 }
 
 /// A file name that can hold a secret, such as .env.local, credentials.json, or auth.json, where Codex keeps

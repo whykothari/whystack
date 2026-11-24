@@ -186,10 +186,10 @@ if [ -d "$REPO/stack/roles" ]; then ROOT="$REPO/stack" PREFIX="stack/"; else ROO
 # In a whystack home, machine files stay in state/ and projects/, which its .gitignore keeps out of a user's git.
 # An old whystack clone at ~/.whystack has stack/roles, not roles/, so it is not a home.
 if [ -d "$HOME_DIR/roles" ] && [ "$REPO" = "$(cd "$HOME_DIR" && pwd -P)" ]; then
-	STATE="$REPO/state" PROJECTS="$REPO/projects" WORKSPACES="$REPO/state/workspaces"
+	STATE="$REPO/state" PROJECTS="$REPO/projects" WORKSPACES="$REPO/state/workspaces" ADDED="$REPO/state/projects"
 else
 	STATE="${XDG_STATE_HOME:-$HOME/.local/state}/whystack" PROJECTS="${XDG_STATE_HOME:-$HOME/.local/state}/whystack/use"
-	WORKSPACES="$HOME/.config/whystack/workspaces"
+	WORKSPACES="$HOME/.config/whystack/workspaces" ADDED="$HOME/.config/whystack/projects"
 fi
 CHANGELOG="$STATE/changelog"
 
@@ -230,39 +230,46 @@ md_files() { # the Markdown files of the stack, relative to it: git's list, or e
 	fi
 }
 
-workspaces() { # workspaces: the real path of each workspace that whystack-ui keeps, one per line
+list_paths() { # list_paths <file>: the real path of each folder in a list that whystack-ui keeps, one per line
 	local line
-	[ -f "$WORKSPACES" ] || return 0
+	[ -f "$1" ] || return 0
 	while IFS= read -r line || [ -n "$line" ]; do
 		line="${line#"${line%%[![:space:]]*}"}"
 		line="${line%"${line##*[![:space:]]}"}"
 		case "$line" in "~") line="$HOME" ;; "~/"*) line="$HOME/${line#\~/}" ;; /*) ;; *) continue ;; esac
 		(cd "$line" 2>/dev/null && pwd -P) || true
-	done <"$WORKSPACES"
+	done <"$1"
 }
 
-workspace_top() { # workspace_top <dir>: the project or sub-project in the deepest workspace that holds <dir>
-	# whystack-ui keeps the workspaces, one path per line. Each folder right inside a workspace is a project,
-	# with git or without. In a project that is no git repo, a git repo right inside it is a sub-project.
-	# Nothing else counts, and only that one level, as in whystack-ui, so nothing walks a whole tree.
-	local dir="$1" w best="" rest top sub
+workspace_top() { # workspace_top <dir>: the listed project or sub-project that holds <dir>
+	# whystack-ui keeps two lists: workspaces, and projects that you added one by one. Each folder right inside a
+	# workspace is a project, with git or without, and so is each added project. The deepest project wins.
+	# In a project that is no git repo, a git repo right inside it is a sub-project. Nothing else counts, and only
+	# that one level, as in whystack-ui, so nothing walks a whole tree.
+	local dir="$1" w rest top="" sub
 	while IFS= read -r w; do
-		case "$dir/" in "${w%/}/"?*) [ ${#w} -le ${#best} ] || best="$w" ;; esac
+		[ -n "$w" ] || continue
+		case "$dir/" in "${w%/}/"?*) ;; *) continue ;; esac
+		rest="${dir#"${w%/}"/}"
+		# whystack-ui lists no hidden folder, so a hidden folder is no project of the workspace.
+		case "$rest" in .*) continue ;; esac
+		sub="${w%/}/${rest%%/*}"
+		[ ${#sub} -le ${#top} ] || top="$sub"
 	done <<EOF
-$(workspaces)
+$(list_paths "$WORKSPACES")
 EOF
-	[ -n "$best" ] || return 1
-	rest="${dir#"${best%/}"/}"
-	# whystack-ui lists no hidden folder, so a hidden folder is no project of the workspace.
-	case "$rest" in .*) return 1 ;; esac
-	top="${best%/}/${rest%%/*}"
-	case "$rest" in
-		*/*)
-			rest="${rest#*/}"
-			sub="$top/${rest%%/*}"
-			case "${rest%%/*}" in .*) ;; *) [ -e "$top/.git" ] || [ ! -e "$sub/.git" ] || top="$sub" ;; esac
-			;;
-	esac
+	while IFS= read -r w; do
+		[ -n "$w" ] || continue
+		case "$dir/" in "${w%/}/"*) [ ${#w} -le ${#top} ] || top="$w" ;; esac
+	done <<EOF
+$(list_paths "$ADDED")
+EOF
+	[ -n "$top" ] || return 1
+	if [ "$dir" != "$top" ] && [ ! -e "$top/.git" ]; then
+		rest="${dir#"$top"/}"
+		sub="$top/${rest%%/*}"
+		case "${rest%%/*}" in .*) ;; *) [ ! -e "$sub/.git" ] || top="$sub" ;; esac
+	fi
 	printf '%s\n' "$top"
 }
 
@@ -1449,7 +1456,7 @@ cmd_migrate() { # migrate [--yes]: move an older whystack setup into the whystac
 	# An older clone of whystack can sit at the home path with roles/ at its top, but it has bin/whystack too.
 	if [ -d "$HOME_DIR/roles" ] && [ ! -f "$HOME_DIR/bin/whystack" ] && [ ! -f "$HOME_DIR/app/bin/whystack" ]; then
 		home_real="$(cd "$HOME_DIR" && pwd -P)"
-		[ -d "$old_state" ] || [ -f "$HOME/.config/whystack/workspaces" ] || [ -s "$home_real/state/migrate-pending" ] || [ -f "$home_real/state/migrate-link" ] || { say "$(short "$HOME_DIR") is your home, and no older state is left. Nothing to migrate"; return 0; }
+		[ -d "$old_state" ] || [ -f "$HOME/.config/whystack/workspaces" ] || [ -f "$HOME/.config/whystack/projects" ] || [ -s "$home_real/state/migrate-pending" ] || [ -f "$home_real/state/migrate-link" ] || { say "$(short "$HOME_DIR") is your home, and no older state is left. Nothing to migrate"; return 0; }
 	elif [ -e "$HOME_DIR" ] && [ -n "$(ls -A "$HOME_DIR/" 2>/dev/null)" ]; then
 		say "$(short "$HOME_DIR") is an older whystack clone, not a home. Move it to another folder, point ~/.config/whystack/repo at it, then run whystack migrate again"
 		exit 1
@@ -1483,6 +1490,7 @@ cmd_migrate() { # migrate [--yes]: move an older whystack setup into the whystac
 	[ "$projects" -eq 0 ] || say "  move the state of $projects project(s) into $(short "$HOME_DIR")/projects, then apply each mode again"
 	[ -d "$old_state" ] && say "  move the files of $(short "$old_state") to $(short "$HOME_DIR")/state. The old plugin hashes go to state/old"
 	[ -f "$HOME/.config/whystack/workspaces" ] && say "  move ~/.config/whystack/workspaces to $(short "$HOME_DIR")/state/workspaces"
+	[ -f "$HOME/.config/whystack/projects" ] && say "  move ~/.config/whystack/projects to $(short "$HOME_DIR")/state/projects"
 	say "  run whystack link: it removes the role links of the computer, and installs the plugins for Claude and Codex"
 	if [ -z "$yes" ]; then
 		[ -t 0 ] || { say "run whystack migrate --yes to do these steps"; exit 1; }
@@ -1552,10 +1560,13 @@ print(found.pop() if len(found) == 1 else "")' "$(basename "$st")")"
 		rmdir "$old_state" 2>/dev/null || true
 		rmdir "$home_real/state/old" 2>/dev/null || true
 	fi
-	if [ -f "$HOME/.config/whystack/workspaces" ]; then
-		if [ -e "$home_real/state/workspaces" ]; then say "$(short "$home_real")/state/workspaces is there already, so ~/.config/whystack/workspaces stays"
-		else mv "$HOME/.config/whystack/workspaces" "$home_real/state/workspaces"; fi
-	fi
+	# whystack-ui keeps two lists: the workspaces, and the projects that you added one by one.
+	local ui_list
+	for ui_list in workspaces projects; do
+		[ -f "$HOME/.config/whystack/$ui_list" ] || continue
+		if [ -e "$home_real/state/$ui_list" ]; then say "$(short "$home_real")/state/$ui_list is there already, so ~/.config/whystack/$ui_list stays"
+		else mv "$HOME/.config/whystack/$ui_list" "$home_real/state/$ui_list"; fi
+	done
 
 	# The projects whose mode is still to apply again stay in a file, so a migrate that stops can go on next time.
 	local pending="$home_real/state/migrate-pending"
@@ -1836,9 +1847,10 @@ Usage: whystack <command>
   deps           Write the dependencies of each role in .claude-plugin/marketplace.json from inherit in its config.
   mode <name> [folder] [--yes]  Pick the mode of a project: a role, or a sub-role such as software-engineer. It writes
                  .whystack/config.toml at the top of the project and sets up Claude and Codex there. "none" removes it.
-                 In a workspace, the top is the folder right inside it. When that folder is no git repo,
-                 a git repo right inside it is a project too. Elsewhere, it is the top of the git repo,
-                 else the nearest folder with .whystack/config.toml, else the folder.
+                 In a workspace, the top is the folder right inside it. A project that you added in
+                 whystack-ui is a top too. When a project is no git repo, a git repo right inside it is a
+                 project too. Elsewhere, it is the top of the git repo, else the nearest folder with
+                 .whystack/config.toml, else the folder.
                  No name prints the current mode. Start a new agent session after a switch. use is the old name.
   migrate [--yes] Move an older setup into ~/.whystack: the stack, the state of each project, and the workspaces.
                  Then it runs whystack link and applies the mode of each project again.
