@@ -1,6 +1,5 @@
 import { el, icon, badge, loadBadge, pre, field, openInspector } from "./dom.js";
-import { headings, lineCount, skillLoad } from "./model.js";
-import { offLists } from "./edit.js";
+import { headings, lineCount, skillLoad, offLists } from "./model.js";
 
 const KINDS = [
   ["role", "Role skill", "Loads by itself and routes to its sub-roles."],
