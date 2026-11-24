@@ -514,7 +514,8 @@ function diffStat(added, removed) {
     ...Array.from({ length: 5 }, (_, i) => el("span", { className: i < green ? "add" : i < green + red ? "del" : "" })));
 }
 
-// The rows of one diff: the --- and +++ lines go, because the header names the file. Each hunk gets a band with
+// The rows of one diff, each as a function that makes the row, so a long diff makes only the rows that show. The
+// --- and +++ lines go, because the header names the file. Each hunk gets a band with
 // the line range, and each line gets its old and new line numbers, a sign, and its text.
 function diffRows(text) {
   let old = 0;
@@ -528,7 +529,7 @@ function diffRows(text) {
       now = Number(hunk[3]);
       const count = Number(hunk[4] ?? 1);
       const range = count ? `Lines ${now} to ${now + count - 1}` : "No lines";
-      rows.push(el("div", { className: "diff-row diff-hunk" }, el("span", { className: "diff-hunk-text" }, range, el("span", { className: "diff-hunk-raw" }, line.split(" @@")[0] + " @@"))));
+      rows.push(() => el("div", { className: "diff-row diff-hunk" }, el("span", { className: "diff-hunk-text" }, range, el("span", { className: "diff-hunk-raw" }, line.split(" @@")[0] + " @@"))));
       if (old === 0) old = 1;
       if (now === 0) now = 1;
       continue;
@@ -536,18 +537,32 @@ function diffRows(text) {
     const kind = line[0] === "+" ? "add" : line[0] === "-" ? "del" : "same";
     const num = (n) => el("span", { className: "diff-num", ariaHidden: "true" }, n ? String(n) : "");
     const said = kind === "add" ? "Added: " : kind === "del" ? "Removed: " : "";
-    rows.push(el("div", { className: `diff-row diff-${kind}` },
-      num(kind === "add" ? 0 : old), num(kind === "del" ? 0 : now),
+    const [a, b] = [kind === "add" ? 0 : old, kind === "del" ? 0 : now];
+    rows.push(() => el("div", { className: `diff-row diff-${kind}` },
+      num(a), num(b),
       el("span", { className: "diff-sign", ariaHidden: "true" }, kind === "add" ? "+" : kind === "del" ? "\u2212" : ""),
       el("span", { className: "diff-text" }, said ? el("span", { className: "visually-hidden" }, said) : null, line.slice(1) || " ")));
     if (kind !== "add") old += 1;
     if (kind !== "del") now += 1;
   }
+  // The width of the widest line number, so each number column fits it.
+  rows.digits = String(Math.max(old, now)).length;
   return rows;
 }
 
+// A long diff shows its first rows only, so the page stays fast. A button adds the rest on request.
+const DIFF_ROWS = 400;
+
 // One file of a diff: a header with the path, its status, and the count of lines, then the rows.
 function diffFile(change, index) {
+  const rows = diffRows(change.diff);
+  const body = el("div", { className: "diff", role: "region", ariaLabel: `Diff of ${change.path}`, tabIndex: 0, style: `--digits: ${rows.digits}ch` }, ...rows.slice(0, DIFF_ROWS).map((row) => row()));
+  const more = rows.length > DIFF_ROWS
+    ? el("button", { type: "button", className: "small diff-more", onclick: () => {
+      body.append(...rows.slice(DIFF_ROWS).map((row) => row()));
+      more.remove();
+    } }, `Show ${rows.length - DIFF_ROWS} more lines`)
+    : null;
   return el("details", { className: "diff-file", open: true, id: `diff-${index}` },
     el("summary", {},
       icon("chevron"),
@@ -558,7 +573,7 @@ function diffFile(change, index) {
         el("span", { className: "diff-minus" }, `\u2212${change.removed}`),
         el("span", { className: "visually-hidden" }, ` lines: ${change.added} in, ${change.removed} out`),
         diffStat(change.added, change.removed))),
-    el("div", { className: "diff", role: "region", ariaLabel: `Diff of ${change.path}`, tabIndex: 0 }, ...diffRows(change.diff)));
+    body, more);
 }
 
 // The list of changed files above the diff, as GitHub shows it. A click on a file opens its diff and goes to it.

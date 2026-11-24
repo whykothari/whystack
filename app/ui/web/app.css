@@ -536,17 +536,20 @@ button.journey-bar-item:focus-visible { outline: 2px solid var(--focus); outline
 .diff-count .diff-stat { margin-left: 2px; }
 .diff-plus { color: var(--diff-add-text); }
 .diff-minus { color: var(--diff-del-text); }
-.diff { display: grid; grid-template-columns: max-content max-content max-content minmax(max-content, 1fr); overflow-x: auto; font: 12px/1.6 var(--mono); border-top: 1px solid var(--border); }
-.diff:focus-visible { outline: 2px solid var(--focus, currentColor); outline-offset: -2px; }
-.diff-row { display: contents; }
-.diff-row > span { padding: 0 8px; white-space: pre; }
-.diff-num { min-width: 3ch; text-align: right; color: var(--muted); user-select: none; border-right: 1px solid var(--border); }
-.diff-sign { padding-right: 0 !important; user-select: none; font-weight: 700; }
-.diff-text { padding-right: 16px !important; }
-.diff-add > span { background: var(--diff-add-bg); color: var(--diff-add-text); }
-.diff-del > span { background: var(--diff-del-bg); color: var(--diff-del-text); }
+/* Each row is its own flex box, and a row off screen skips layout (content-visibility), so a diff of thousands of
+   lines stays fast. A long line wraps, so the diff never scrolls to the side. */
+.diff { font: 12px/1.6 var(--mono); border-top: 1px solid var(--border); }
+.diff:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.diff-row { display: flex; content-visibility: auto; contain-intrinsic-size: auto 19px; }
+.diff-row > span { padding: 0 8px; }
+.diff-num { flex: none; box-sizing: content-box; width: var(--digits, 3ch); text-align: right; color: var(--muted); user-select: none; border-right: 1px solid var(--border); }
+.diff-sign { flex: none; box-sizing: content-box; width: 1ch; padding-right: 0 !important; user-select: none; font-weight: 700; }
+.diff-text { flex: 1; min-width: 0; padding-right: 16px !important; white-space: pre-wrap; overflow-wrap: anywhere; }
+.diff-add { background: var(--diff-add-bg); color: var(--diff-add-text); }
+.diff-del { background: var(--diff-del-bg); color: var(--diff-del-text); }
 .diff-add > .diff-num, .diff-del > .diff-num { color: inherit; opacity: 0.85; }
-.diff-hunk > .diff-hunk-text { grid-column: 1 / -1; display: flex; gap: 12px; padding: 2px 12px; color: var(--diff-hunk); background: var(--hover); font-family: var(--sans); font-size: 12px; }
+.diff-hunk > .diff-hunk-text { flex: 1; display: flex; flex-wrap: wrap; gap: 0 12px; padding: 2px 12px; color: var(--diff-hunk); background: var(--hover); font-family: var(--sans); font-size: 12px; }
+.diff-more { display: block; margin: 0; width: 100%; border-radius: 0; border-width: 1px 0 0; }
 .diff-hunk-raw { font-family: var(--mono); color: var(--muted); }
 .journey .pre, .journey pre { max-height: 16rem; overflow: auto; }
 @media (prefers-reduced-motion: reduce) { .quick-arrow { transform: none; transition: none; } }

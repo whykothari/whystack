@@ -105,7 +105,26 @@ fn hide_secrets(servers: &mut Value) {
 }
 
 /// Each line as kept (' '), taken out ('-'), or put in ('+'), from the longest run of lines that the two have in common.
+/// The lines that both start with and end with stay out of the table, so a small change in a long file costs only the
+/// lines that differ.
 fn ops<'a>(old: &[&'a str], new: &[&'a str]) -> Vec<(char, &'a str)> {
+    let head = old.iter().zip(new).take_while(|(a, b)| a == b).count();
+    let tail = old[head..]
+        .iter()
+        .rev()
+        .zip(new[head..].iter().rev())
+        .take_while(|(a, b)| a == b)
+        .count();
+    let mut out: Vec<(char, &str)> = old[..head].iter().map(|l| (' ', *l)).collect();
+    out.extend(middle(
+        &old[head..old.len() - tail],
+        &new[head..new.len() - tail],
+    ));
+    out.extend(old[old.len() - tail..].iter().map(|l| (' ', *l)));
+    out
+}
+
+fn middle<'a>(old: &[&'a str], new: &[&'a str]) -> Vec<(char, &'a str)> {
     let (n, m) = (old.len(), new.len());
     if n.saturating_mul(m) > MAX_CELLS {
         return old
@@ -173,6 +192,8 @@ fn unified(seen: &Seen, old: Option<&str>, new: Option<&str>) -> (String, usize,
     );
     let changed: Vec<usize> = (0..ops.len()).filter(|&i| ops[i].0 != ' ').collect();
     let count = |part: &[(char, &str)], not: char| part.iter().filter(|(c, _)| *c != not).count();
+    // The old and new line counts before the current hunk, carried from one hunk to the next, so each line counts once.
+    let (mut done, mut old_before, mut new_before) = (0, 0, 0);
     let mut k = 0;
     while k < changed.len() {
         let start = changed[k].saturating_sub(seen.context);
@@ -184,11 +205,17 @@ fn unified(seen: &Seen, old: Option<&str>, new: Option<&str>) -> (String, usize,
         }
         let end = (last + seen.context + 1).min(ops.len());
         let part = &ops[start..end];
+        old_before += count(&ops[done..start], '+');
+        new_before += count(&ops[done..start], '-');
+        let (old_len, new_len) = (count(part, '+'), count(part, '-'));
         out.push_str(&format!(
             "@@ -{} +{} @@\n",
-            span(count(&ops[..start], '+'), count(part, '+')),
-            span(count(&ops[..start], '-'), count(part, '-')),
+            span(old_before, old_len),
+            span(new_before, new_len),
         ));
+        old_before += old_len;
+        new_before += new_len;
+        done = end;
         for (c, line) in part {
             out.push(*c);
             out.push_str(line);
@@ -345,5 +372,26 @@ mod tests {
         assert_eq!(servers["x"]["env"]["KEY"], "(hidden)");
         assert_eq!(servers["x"]["headers"]["Auth"], "(hidden)");
         assert_eq!(servers["x"]["command"], "run");
+    }
+
+    #[test]
+    fn long_file_with_one_change_stays_small_and_fast() {
+        let old: Vec<String> = (0..50_000).map(|i| format!("line {i}")).collect();
+        let mut new = old.clone();
+        new[25_000] = "changed".into();
+        let (old, new) = (old.join("\n"), new.join("\n"));
+        let seen = Seen {
+            old_name: "a".into(),
+            new_name: "b".into(),
+            path: "p".into(),
+            text: None,
+            context: CONTEXT,
+        };
+        let start = std::time::Instant::now();
+        let (diff, added, removed) = unified(&seen, Some(&old), Some(&new));
+        assert!(start.elapsed().as_millis() < 500);
+        assert_eq!((added, removed), (1, 1));
+        assert!(diff.contains("@@ -24998,7 +24998,7 @@"));
+        assert_eq!(diff.lines().count(), 2 + 1 + 3 + 2 + 3);
     }
 }
