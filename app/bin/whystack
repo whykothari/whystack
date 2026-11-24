@@ -230,23 +230,11 @@ md_files() { # the Markdown files of the stack, relative to it: git's list, or e
 	fi
 }
 
-is_project() { # is_project <dir>: true when <dir> is a git repo or has agent setup. whystack-ui keeps the same rule.
-	local f
-	[ ! -e "$1/.git" ] || return 0
-	for f in AGENTS.md AGENTS.override.md CLAUDE.md CLAUDE.local.md GEMINI.md .mcp.json .cursorrules .windsurfrules \
-		opencode.json .github/copilot-instructions.md; do
-		[ ! -f "$1/$f" ] || return 0
-	done
-	for f in .whystack .claude .codex .agents .cursor .gemini .opencode .windsurf .github/instructions .github/prompts; do
-		[ -L "$1/$f" ] || [ ! -d "$1/$f" ] || return 0
-	done
-	return 1
-}
-
-workspace_top() { # workspace_top <dir>: the project folder in the deepest workspace that holds <dir>
+workspace_top() { # workspace_top <dir>: the project or sub-project in the deepest workspace that holds <dir>
 	# whystack-ui keeps the workspaces, one path per line. Each folder right inside a workspace is a project,
-	# unless it is no project and groups projects: then each folder right inside it is a project.
-	local dir="$1" line w best="" rest top
+	# with git or without. A folder right inside a project is a sub-project when it has .git or .whystack/config.toml.
+	# Only that one level counts, as in whystack-ui, so nothing walks a whole tree.
+	local dir="$1" line w best="" rest top sub
 	[ -f "$WORKSPACES" ] || return 1
 	while IFS= read -r line || [ -n "$line" ]; do
 		line="${line#"${line%%[![:space:]]*}"}"
@@ -257,23 +245,31 @@ workspace_top() { # workspace_top <dir>: the project folder in the deepest works
 	done <"$WORKSPACES"
 	[ -n "$best" ] || return 1
 	rest="${dir#"${best%/}"/}"
+	# whystack-ui lists no hidden folder, so a hidden folder is no project of the workspace.
+	case "$rest" in .*) return 1 ;; esac
 	top="${best%/}/${rest%%/*}"
-	rest="${rest#*/}"
-	# A run in the group folder itself keeps that folder as the top.
-	[ "$rest" = "${dir#"${best%/}"/}" ] || is_project "$top" || top="$top/${rest%%/*}"
+	case "$rest" in
+		*/*)
+			rest="${rest#*/}"
+			sub="$top/${rest%%/*}"
+			case "${rest%%/*}" in .*) ;; *) { [ -e "$sub/.git" ] || [ -f "$sub/.whystack/config.toml" ]; } && top="$sub" ;; esac
+			;;
+	esac
 	printf '%s\n' "$top"
 }
 
 project_top() { # project_top <dir>: the top folder of the project that holds <dir>, so one project gets one mode
-	# In a git repo, it is the top of the repo. With no git, it is the project folder in a workspace.
-	# Outside a workspace, .whystack/config.toml marks the top, as .git does: the nearest folder above <dir>
-	# that has one, or <dir> itself. The walk stops below the home folder.
-	local dir home top d
+	# In a workspace, it is the project or sub-project that holds <dir>, or a git repo deeper in it.
+	# Outside a workspace, it is the top of the git repo. With no git, .whystack/config.toml marks the top,
+	# as .git does: the nearest folder above <dir> that has one, or <dir> itself. The walk stops below home.
+	local dir home top d git_top=""
 	dir="$(cd "$1" && pwd -P)" home="$(cd "$HOME" && pwd -P)"
-	if top="$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null)"; then
-		top="$(cd "$top" && pwd -P)"
-	elif top="$(workspace_top "$dir")"; then
-		:
+	git_top="$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null)" && git_top="$(cd "$git_top" && pwd -P)" || git_top=""
+	if top="$(workspace_top "$dir")"; then
+		# A git repo deeper in the project, such as a worktree or a nested repo, is a project of its own.
+		case "$git_top/" in "$top/"?*) top="$git_top" ;; esac
+	elif [ -n "$git_top" ]; then
+		top="$git_top"
 	else
 		top="$dir" d="$dir"
 		while [ "$d" != / ] && [ "$d" != "$home" ]; do
@@ -294,7 +290,12 @@ codex_files() { # codex_files <top>: each file in a .codex folder of the project
 	if git -C "$1" rev-parse --git-dir >/dev/null 2>&1; then
 		git -C "$1" ls-files -co -- ':(glob)**/.codex/**'
 	else
-		(cd "$1" && { find . -path '*/.codex/*' ! -type d -print 2>/dev/null || true; } | sed 's|^\./||' | LC_ALL=C sort)
+		# A sub-project keeps its own .codex files and asks for them itself, as git leaves a nested repo out.
+		(cd "$1" && { find . -path '*/.codex/*' ! -type d -print 2>/dev/null || true; } | sed 's|^\./||' |
+			while IFS= read -r f; do
+				case "$f" in */*/*) [ ! -e "${f%%/*}/.git" ] && [ ! -f "${f%%/*}/.whystack/config.toml" ] || continue ;; esac
+				printf '%s\n' "$f"
+			done | LC_ALL=C sort)
 	fi
 }
 
@@ -1827,9 +1828,9 @@ Usage: whystack <command>
   deps           Write the dependencies of each role in .claude-plugin/marketplace.json from inherit in its config.
   mode <name> [folder] [--yes]  Pick the mode of a project: a role, or a sub-role such as software-engineer. It writes
                  .whystack/config.toml at the top of the project and sets up Claude and Codex there. "none" removes it.
-                 The top is the top of the git repo. With no git, it is the project folder in a workspace:
-                 the folder right inside it, or one level deeper when that folder only groups projects.
-                 Outside a workspace, it is the nearest folder with .whystack/config.toml, or the folder.
+                 In a workspace, the top is the folder right inside it, or a sub-project one level deeper
+                 with .git or .whystack/config.toml. Elsewhere, it is the top of the git repo, else the nearest
+                 folder with .whystack/config.toml, else the folder.
                  No name prints the current mode. Start a new agent session after a switch. use is the old name.
   migrate [--yes] Move an older setup into ~/.whystack: the stack, the state of each project, and the workspaces.
                  Then it runs whystack link and applies the mode of each project again.

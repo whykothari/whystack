@@ -447,11 +447,9 @@ expect "mode in a plain sub-folder" "$whystack" mode engineering "$work/plain-pa
 [ -f "$work/plain-parent/child/.whystack/config.toml" ] && [ ! -e "$work/plain-parent/.whystack" ] &&
 	pass "the sub-folder is its own top" || fail "the sub-folder is its own top"
 
-# In a workspace, the folder right inside it is the top of a project with no git.
+# In a workspace, each folder right inside it is a project, with git or without.
 ws="$work/workspace"
 mkdir -p "$ws/notes/deep/er" "$ws/group/inner/app/src"
-printf '# Notes\n' >"$ws/notes/AGENTS.md"
-printf '# Inner\n' >"$ws/group/inner/AGENTS.md"
 printf '%s\n' "$ws" "$ws/group" >"$HOME/.whystack/state/workspaces"
 expect "mode deep in a workspace project" "$whystack" mode engineering "$ws/notes/deep/er"
 [ -f "$ws/notes/.whystack/config.toml" ] && [ ! -e "$ws/notes/deep/.whystack" ] && [ ! -e "$ws/.whystack" ] &&
@@ -459,15 +457,25 @@ expect "mode deep in a workspace project" "$whystack" mode engineering "$ws/note
 expect "mode in a nested workspace" "$whystack" mode engineering "$ws/group/inner/app/src"
 [ -f "$ws/group/inner/.whystack/config.toml" ] && [ ! -e "$ws/group/.whystack" ] &&
 	pass "the deepest workspace wins" || fail "the deepest workspace wins"
-# A folder in a workspace that is no project groups projects, so the folder right inside it is the top.
-mkdir -p "$ws/owner/site/src" "$ws/owner/fresh/deep"
-printf '# Site\n' >"$ws/owner/site/AGENTS.md"
-expect "mode in a project of a group folder" "$whystack" mode engineering "$ws/owner/site/src"
-[ -f "$ws/owner/site/.whystack/config.toml" ] && [ ! -e "$ws/owner/.whystack" ] && [ ! -e "$ws/owner/site/src/.whystack" ] &&
-	pass "a group folder holds the project" || fail "a group folder holds the project"
-expect "mode in a new folder of a group folder" "$whystack" mode engineering "$ws/owner/fresh/deep"
-[ -f "$ws/owner/fresh/.whystack/config.toml" ] && [ ! -e "$ws/owner/fresh/deep/.whystack" ] &&
-	pass "a new folder in a group folder is the top" || fail "a new folder in a group folder is the top"
+# A project can hold sub-projects, one level down: a folder with .git or .whystack/config.toml.
+mkdir -p "$ws/acme/site/src" "$ws/acme/api/.whystack" "$ws/acme/docs/deep/.whystack" "$ws/acme/docs/deep/lib"
+new_repo "$ws/acme/site"
+printf 'mode = "engineering"\n' >"$ws/acme/api/.whystack/config.toml"
+printf 'mode = "engineering"\n' >"$ws/acme/docs/deep/.whystack/config.toml"
+expect "mode in a git sub-project" "$whystack" mode engineering "$ws/acme/site/src"
+[ -f "$ws/acme/site/.whystack/config.toml" ] && [ ! -e "$ws/acme/.whystack" ] &&
+	pass "a git sub-project is its own top" || fail "a git sub-project is its own top"
+expect "mode in a sub-project with no git" "$whystack" mode design "$ws/acme/api"
+has "$ws/acme/api/.whystack/config.toml" 'mode = "design"' && [ ! -e "$ws/acme/.whystack" ] &&
+	pass "a .whystack sub-project is its own top" || fail "a .whystack sub-project is its own top"
+expect "mode two levels down" "$whystack" mode engineering "$ws/acme/docs/deep/lib"
+[ -f "$ws/acme/.whystack/config.toml" ] && has "$ws/acme/docs/deep/.whystack/config.toml" 'mode = "engineering"' &&
+	pass "only one level of sub-projects counts" || fail "only one level of sub-projects counts"
+# A git worktree deeper in a project keeps its own mode.
+git -C "$ws/acme/site" commit -q --allow-empty -m first
+git -C "$ws/acme/site" worktree add -q "$ws/acme/site/.trees/one" 2>/dev/null
+expect "mode in a worktree of a sub-project" "$whystack" mode engineering "$ws/acme/site/.trees/one"
+[ -f "$ws/acme/site/.trees/one/.whystack/config.toml" ] && pass "a deeper git repo is its own top" || fail "a deeper git repo is its own top"
 rm -f "$HOME/.whystack/state/workspaces"
 
 # With no git to say where a file came from, a file that this computer has not approved needs --yes.

@@ -163,9 +163,10 @@ fn subdirs(dir: &Path) -> Vec<PathBuf> {
     dirs
 }
 
-/// A project is a folder that is a git repo or has agent setup. bin/whystack keeps the same rule in is_project.
-fn is_project(dir: &Path) -> bool {
-    dir.join(".git").exists() || !markers(dir).is_empty()
+/// A sub-project is a folder right inside a project that has its own git repo or its own whystack mode.
+/// bin/whystack keeps the same rule in workspace_top.
+fn is_sub_project(dir: &Path) -> bool {
+    dir.join(".git").exists() || dir.join(".whystack/config.toml").is_file()
 }
 
 fn project_row(dir: &Path, name: String) -> Value {
@@ -177,8 +178,8 @@ fn project_row(dir: &Path, name: String) -> Value {
     })
 }
 
-/// The projects in a workspace: each folder in it that is a project. A folder in it that is no project can group
-/// projects, such as one folder per GitHub owner, so each project right inside that folder counts too.
+/// The projects in a workspace: each folder right inside it, with git or without. A project can hold
+/// sub-projects, one level down only, so the page never walks a whole tree.
 fn projects_in(workspace: &Path) -> Vec<Value> {
     let file_name = |p: &Path| {
         p.file_name()
@@ -187,11 +188,8 @@ fn projects_in(workspace: &Path) -> Vec<Value> {
     };
     let mut rows = Vec::new();
     for dir in subdirs(workspace) {
-        if is_project(&dir) {
-            rows.push(project_row(&dir, file_name(&dir)));
-            continue;
-        }
-        for inner in subdirs(&dir).into_iter().filter(|d| is_project(d)) {
+        rows.push(project_row(&dir, file_name(&dir)));
+        for inner in subdirs(&dir).into_iter().filter(|d| is_sub_project(d)) {
             rows.push(project_row(
                 &inner,
                 format!("{}/{}", file_name(&dir), file_name(&inner)),
@@ -280,18 +278,19 @@ pub(crate) fn allowed(dir: &str) -> Result<PathBuf, String> {
     }
 }
 
-/// A project in a listed workspace, with git or without: a folder right inside the workspace, or a folder right
-/// inside a folder of the workspace that is no project. `whystack mode` can give it its first mode, before whystack
-/// knows it.
+/// A project in a listed workspace, with git or without: a folder right inside the workspace, or a sub-project
+/// right inside such a folder. `whystack mode` can give it its first mode, before whystack knows it.
 pub(crate) fn workspace_project(dir: &str) -> Result<PathBuf, String> {
     let full =
         fs::canonicalize(expand(dir)?).map_err(|_| format!("{dir} is not on this computer"))?;
     let parent = full.parent();
-    let group = parent.filter(|p| !is_project(p));
+    let project = parent.filter(|_| is_sub_project(&full));
     let in_workspace = saved()?
         .iter()
         .filter_map(|w| fs::canonicalize(w).ok())
-        .any(|w| parent == Some(w.as_path()) || group.and_then(Path::parent) == Some(w.as_path()));
+        .any(|w| {
+            parent == Some(w.as_path()) || project.and_then(Path::parent) == Some(w.as_path())
+        });
     if !in_workspace {
         return Err(format!("{dir} is not a project in a workspace"));
     }
@@ -675,14 +674,19 @@ mod tests {
     }
 
     #[test]
-    fn a_folder_that_is_no_project_groups_projects() {
-        let space = std::env::temp_dir().join(format!("whystack-group-{}", std::process::id()));
-        fs::create_dir_all(space.join("owner/app/.git")).unwrap();
-        fs::create_dir_all(space.join("owner/notes")).unwrap();
-        fs::write(space.join("owner/notes/AGENTS.md"), "# Notes\n").unwrap();
-        fs::create_dir_all(space.join("owner/empty")).unwrap();
-        fs::create_dir_all(space.join("repo/.git")).unwrap();
-        fs::create_dir_all(space.join("repo/inner/.git")).unwrap();
+    fn a_project_lists_its_sub_projects_one_level_down() {
+        let space = std::env::temp_dir().join(format!("whystack-nest-{}", std::process::id()));
+        fs::create_dir_all(space.join("notes")).unwrap();
+        fs::create_dir_all(space.join("acme/site/.git")).unwrap();
+        fs::create_dir_all(space.join("acme/api/.whystack")).unwrap();
+        fs::write(
+            space.join("acme/api/.whystack/config.toml"),
+            "mode = \"design\"\n",
+        )
+        .unwrap();
+        fs::create_dir_all(space.join("acme/docs")).unwrap();
+        fs::write(space.join("acme/docs/AGENTS.md"), "# Docs\n").unwrap();
+        fs::create_dir_all(space.join("acme/docs/deep/.git")).unwrap();
 
         let names: Vec<Value> = projects_in(&space)
             .iter()
@@ -690,7 +694,12 @@ mod tests {
             .collect();
         assert_eq!(
             names,
-            vec![json!("owner/app"), json!("owner/notes"), json!("repo")]
+            vec![
+                json!("acme"),
+                json!("acme/api"),
+                json!("acme/site"),
+                json!("notes")
+            ]
         );
         fs::remove_dir_all(&space).unwrap();
     }
