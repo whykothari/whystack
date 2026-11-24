@@ -136,8 +136,9 @@ fn known(id: &str) -> bool {
 }
 
 /// The agents in a providers read that are installed and signed in. An agent with a sign-in check
-/// counts unless the check says signed out. A failed check proves nothing, and the providers read
-/// already keeps one good result over one failure.
+/// (Claude, Codex, Grok) counts only when the check says signed in, so a failed check pauses it.
+/// The providers read keeps one good result over one failure, so one slow check does not.
+/// An agent with no sign-in check counts when it is installed.
 pub fn found_ids(read: &Value) -> Vec<String> {
     read["companies"]
         .as_array()
@@ -146,7 +147,10 @@ pub fn found_ids(read: &Value) -> Vec<String> {
         .filter_map(|c| c["products"].as_array())
         .flatten()
         .filter(|p| !p["path"].is_null() || !p["app"].is_null())
-        .filter(|p| p["auth"]["state"] != "signed_out")
+        .filter(|p| {
+            let id = p["id"].as_str().unwrap_or_default();
+            !checks_login(id) || p["auth"]["state"] == "signed_in"
+        })
         .filter_map(|p| p["id"].as_str())
         .filter(|id| known(id))
         .map(str::to_string)
@@ -208,7 +212,8 @@ pub fn require(id: &str) -> Result<(), String> {
     ))
 }
 
-/// The state of an agent in the last saved read: signed_in, signed_out, installed, or missing.
+/// The state of an agent in the last saved read: signed_in, signed_out, unchecked (its sign-in check
+/// failed), installed (it has no sign-in check), or missing.
 fn shown_state(read: Option<&Value>, id: &str) -> &'static str {
     let row = read
         .and_then(|r| r["companies"].as_array())
@@ -224,6 +229,7 @@ fn shown_state(read: Option<&Value>, id: &str) -> &'static str {
     match row["auth"]["state"].as_str() {
         Some("signed_in") => "signed_in",
         Some("signed_out") => "signed_out",
+        _ if checks_login(id) => "unchecked",
         _ => "installed",
     }
 }
@@ -242,6 +248,7 @@ fn agent_json(read: Option<&Value>, id: &str) -> Value {
 /// Marks each product of a providers read with whether it is connected, for the Providers page.
 pub fn annotate(read: &mut Value) {
     let state = current().unwrap_or_default();
+    let found = found_ids(read);
     let mut count = 0;
     for company in read["companies"].as_array_mut().into_iter().flatten() {
         for row in company["products"].as_array_mut().into_iter().flatten() {
@@ -249,7 +256,7 @@ pub fn annotate(read: &mut Value) {
             let on = state.connected.contains(&id);
             count += usize::from(on);
             row["connected"] = json!(on);
-            row["found"] = json!(state.seen.contains(&id));
+            row["found"] = json!(found.contains(&id));
         }
     }
     read["connectedCount"] = json!(count);
@@ -389,11 +396,14 @@ mod tests {
                 { "id": "codex", "path": "~/bin/codex", "auth": { "state": "signed_out" } },
             ] },
             { "products": [
+                { "id": "grok", "path": "~/bin/grok", "auth": { "state": "unknown" } },
                 { "id": "cursor", "path": null, "app": "/Applications/Cursor.app", "auth": { "state": "unknown" } },
                 { "id": "opencode", "path": null, "app": null, "auth": null },
                 { "id": "nobody", "path": "~/bin/nobody" },
             ] },
         ] });
+        // Codex is signed out, and the sign-in check of Grok failed, so neither counts.
+        // Cursor has no sign-in check, so its install counts.
         assert_eq!(found_ids(&read), ids(&["claude", "cursor"]));
     }
 

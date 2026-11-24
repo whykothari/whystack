@@ -40,17 +40,27 @@ async function send(url, body, done) {
 const connect = (ids, done) => send("api/connections/set", { ids, on: true }, done);
 const dismiss = (id) => send("api/connections/dismiss", { id });
 
+// Why an agent is not found now, from its state in the last read.
+const WHY = {
+  signed_out: "It is signed out.",
+  unchecked: "whystack could not check its sign-in.",
+  missing: "It is not installed now.",
+  installed: "It is not installed now.",
+};
+
 // The notices of the last answer, most important first.
 export function noticesOf(answer) {
   const list = [];
   const events = answer?.events ?? [];
   for (const a of events.filter((e) => e.kind === "gone" && !e.found)) {
     const signedOut = a.state === "signed_out";
+    const unchecked = a.state === "unchecked";
     list.push({ key: `gone-${a.id}`, level: "paused", title: `${a.name} is paused`,
-      body: `It is ${signedOut ? "signed out" : "not installed now"}. whystack stops using it until it is back.`,
+      body: `${WHY[a.state] ?? WHY.missing} whystack stops using it until it is back.`,
       actions: [
         signedOut ? { label: "Sign in", href: providersLink(a), primary: true } : null,
-        { label: "OK", run: () => dismiss(a.id), primary: !signedOut },
+        unchecked ? { label: "Check again", href: providersLink(a), primary: true } : null,
+        { label: "OK", run: () => dismiss(a.id), primary: !signedOut && !unchecked },
         { label: "Disconnect", run: () => send("api/connections/set", { id: a.id, on: false }, `${a.name} is disconnected.`) },
       ].filter(Boolean) });
   }
@@ -68,7 +78,7 @@ export function noticesOf(answer) {
       { label: "Not now", run: () => dismiss(a.id) },
     ] });
   for (const a of events.filter((e) => e.kind === "new" && !e.found)) list.push({ key: `left-${a.id}`, level: "update",
-    title: `${a.name} is gone`, body: `It is ${a.state === "signed_out" ? "signed out" : "not installed"} now, so there is nothing to connect.`,
+    title: `${a.name} is gone`, body: `${WHY[a.state] ?? WHY.missing} There is nothing to connect.`,
     actions: [{ label: "OK", run: () => dismiss(a.id), primary: true }] });
   for (const a of events.filter((e) => e.kind === "gone" && e.found)) list.push({ key: `back-${a.id}`, level: "update",
     title: `${a.name} is back`, body: "whystack uses it again.",

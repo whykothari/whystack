@@ -1575,7 +1575,8 @@ function setupAgents() {
     el("p", { className: "muted small-text" }, "whystack uses only the agents that you connect. It asks before it uses a new one."),
     list);
   getJson("api/providers?fresh=1").then((data) => {
-    const rows = data.companies.flatMap((c) => c.products).filter((p) => found(p) && p.auth?.state !== "signed_out");
+    // The server marks an agent found when it is installed, and signed in where it has a sign-in check.
+    const rows = data.companies.flatMap((c) => c.products).filter((p) => p.found);
     if (!rows.length) {
       list.replaceChildren(el("p", { className: "muted small-text" }, "No agent found. You can connect one later on the Providers page."));
       return;
