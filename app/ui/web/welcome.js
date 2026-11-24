@@ -16,7 +16,7 @@ const EXPLORE = [
   { icon: "stack", title: "Manage roles", href: "#/roles", views: ["manage"] },
   { icon: "bolt", title: "Manage skills", href: "#/skills", views: ["manage"] },
   { icon: "terminal", title: "Manage tools", href: "#/tools", views: ["manage"] },
-  { icon: "branch", title: "Manage hooks", href: "#/hooks", views: ["manage"] },
+  { icon: "hook", title: "Manage hooks", href: "#/hooks", views: ["manage"] },
   { icon: "mac", title: "See this computer", href: "#/mac", views: ["manage"] },
   { icon: "folder", title: "See projects", href: "#/projects", views: ["manage"] },
   { icon: "chart", title: "See usage", href: "#/usage", views: ["manage"] },
