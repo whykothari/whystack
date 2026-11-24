@@ -260,9 +260,9 @@ function usageTiles(L) {
 // "See the stack" shows only when the page has no room for Stack.
 function quickLinks(model) {
   const roles = model ? model.roles.filter((r) => r.name !== "core") : [];
-  const row = (tag, props, name, text, note, className) => el("li", className ? { className } : {},
+  const row = (tag, props, name, text, className) => el("li", className ? { className } : {},
     el(tag, { className: "quick-link", ...props },
-      icon(name), el("span", {}, text), note ? el("span", { className: "quick-note" }, note) : null,
+      icon(name), el("span", {}, text),
       el("span", { className: "quick-arrow", ariaHidden: "true" }, "\u2192")));
   return el("section", { className: "quick" },
     el("h2", {}, "Quick links"),
@@ -270,8 +270,8 @@ function quickLinks(model) {
       row("button", { type: "button", onclick: () => openCheck(true) }, "check", "Check stack"),
       row("a", { href: "#/projects" }, "folder", "Add a workspace"),
       row("a", { href: "#/providers" }, "plug", "Add a provider"),
-      roles.length ? row("a", { href: "#/projects" }, "stack", "Pick a mode", "for one git repo") : null,
-      model ? row("a", { href: "#/roles" }, "stack", "See the stack", null, "quick-see") : null));
+      roles.length ? row("a", { href: "#/projects" }, "stack", "Pick a mode") : null,
+      model ? row("a", { href: "#/roles" }, "stack", "See the stack", "quick-see") : null));
 }
 
 // --- Manage view: the stack graph ---------------------------------------------------

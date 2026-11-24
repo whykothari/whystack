@@ -396,7 +396,6 @@ h4 { font-size: 13px; font-weight: 600; color: var(--text); margin: 20px 0 6px; 
   text-decoration: none;
 }
 .quick-link .icon { flex: none; width: 16px; height: 16px; color: var(--muted); }
-.quick-note { color: var(--muted); font-weight: 400; }
 .quick-arrow { margin-left: auto; opacity: 0; transform: translateX(-4px); transition: opacity 0.15s, transform 0.15s; }
 .quick-link:hover, .quick-link:focus-visible { background: var(--hover); }
 .quick-link:hover .icon, .quick-link:focus-visible .icon { color: var(--text); }
