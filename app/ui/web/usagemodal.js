@@ -55,6 +55,9 @@ export function costText(t) {
 }
 
 // Every token has no price. Some models have a real price of 0, so a cost of 0 alone does not say this.
+// The cost with no "known" after it, for a place that gives the note on its own line.
+export const costAmount = (t) => usd(costOf(t));
+
 export function noPrice(t) {
   return t.unpriced > 0 && t.unpriced >= tokensOf(t);
 }
@@ -681,5 +684,8 @@ export function weekUsage() {
   return new Map([...scopes].map(([id, sum]) => [id, {
     total: sum.total,
     top: [...sum.byModel].sort((a, b) => tokensOf(b.totals) - tokensOf(a.totals))[0] ?? null,
+    // Tokens by model name, the most used first. A model that two providers serve counts once.
+    models: [...sum.byModel.reduce((m, x) => m.set(x.model, (m.get(x.model) ?? 0) + tokensOf(x.totals)), new Map())]
+      .map(([model, tokens]) => ({ model, tokens })).filter((m) => m.tokens > 0).sort((a, b) => b.tokens - a.tokens),
   }]));
 }

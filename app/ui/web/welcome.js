@@ -89,19 +89,36 @@ function limitRows(L) {
     .map((w) => ({ name: `${w.provider.name} ${afterName(w.label)}`, percent: Math.round(w.percent), reset: L.resetText(w.resetsAt) }));
 }
 
-// Each tile gives its label, value, and an optional line for one scope, or null when the scope has no data for it.
-// The limit tile of the "All providers" step gives rows instead, one for each provider. Each row names its
-// provider, so that tile has no scope line.
+// Each tile head has an icon, a short name, and a chip for the time range. The spoken label says the range in
+// full words. These icons are the closest in the app's own set: it has no coin or gauge icon.
+const HEADS = [
+  { icon: "bolt", name: "Tokens", chip: "7d", spoken: "Tokens, 7 days" },
+  { icon: "chart", name: "Cost", chip: "7d", spoken: "Cost, 7 days" },
+  { icon: "history", name: "Plan limits", chip: "used", spoken: "Plan limits used" },
+  { icon: "message", name: "Top models", chip: "7d", spoken: "Top models, 7 days" },
+];
+
+// A share of the tokens as a percent. A share under 1% does not read as 0%.
+const share = (part, whole) => {
+  const p = (part / whole) * 100;
+  return p > 0 && p < 1 ? "<1%" : `${Math.round(p)}%`;
+};
+
+// Each tile gives its value and an optional line for one scope, or null when the scope has no data for it.
+// The limit tile and the top models tile give rows instead. The limit rows name their provider at the
+// "All providers" step, so that tile has no scope line there.
 const TILES = [
-  (L, s) => s.week && L.tokensOf(s.week.total) > 0 ? { label: "Tokens, 7 days", value: L.tokensText(L.tokensOf(s.week.total)) } : null,
-  (L, s) => s.week && L.tokensOf(s.week.total) > 0 && !L.noPrice(s.week.total) ? { label: "Cost, 7 days", value: L.costText(s.week.total) } : null,
-  (L, s) => s.id === "all" && s.limit ? { label: "Plan limits used", rows: limitRows(L) } : s.limit ? {
-    label: `${s.id === "all" ? `${s.limit.provider.name} ${afterName(s.limit.label)}` : s.limit.label} limit`,
-    value: `${Math.round(s.limit.percent)}%`,
-    spoken: `${Math.round(s.limit.percent)}% used`,
-    line: L.resetText(s.limit.resetsAt),
-  } : null,
-  (L, s) => s.week?.top ? { label: "Top model, 7 days", value: s.week.top.model } : null,
+  (L, s) => s.week && L.tokensOf(s.week.total) > 0 ? { value: L.tokensText(L.tokensOf(s.week.total)) } : null,
+  (L, s) => s.week && L.tokensOf(s.week.total) > 0 && !L.noPrice(s.week.total)
+    ? { value: L.costAmount(s.week.total), line: s.week.total.unpriced ? "some use has no price" : null } : null,
+  (L, s) => !s.limit ? null : s.id === "all" ? { rows: limitRows(L), bars: true, noScope: true } : {
+    rows: [{ name: s.limit.label, percent: Math.round(s.limit.percent), reset: L.resetText(s.limit.resetsAt) }], bars: true,
+  },
+  (L, s) => {
+    const models = s.week?.models ?? [];
+    const total = L.tokensOf(s.week?.total ?? { uncached: 0, cached: 0, write: 0, output: 0 });
+    return models.length && total > 0 ? { rows: models.slice(0, 2).map((m) => ({ name: m.model, value: share(m.tokens, total) })) } : null;
+  },
 ];
 
 let scopeId = "all";
@@ -109,8 +126,10 @@ let scopeId = "all";
 function usageTiles(L) {
   // The class names let the page hide Top model, then Cost, so the tiles stay in one row on a narrow page.
   const buttons = ["tile-tokens", "tile-cost", "tile-limit", "tile-model"].map((kind) => {
-    const parts = { label: el("span", { className: "tile-label" }), value: el("span", { className: "tile-value" }), rows: el("span", { className: "tile-rows" }), line: el("span", { className: "tile-line" }), scope: el("span", { className: "tile-line" }) };
-    const button = el("button", { type: "button", className: `tile ${kind}`, hidden: true }, parts.label, parts.value, parts.rows, parts.line, parts.scope);
+    const head = HEADS[["tile-tokens", "tile-cost", "tile-limit", "tile-model"].indexOf(kind)];
+    const parts = { value: el("span", { className: "tile-value" }), rows: el("span", { className: "tile-rows" }), line: el("span", { className: "tile-line" }), scope: el("span", { className: "tile-line" }) };
+    const label = el("span", { className: "tile-head" }, icon(head.icon), el("span", { className: "tile-name" }, head.name), el("span", { className: "tile-chip" }, head.chip));
+    const button = el("button", { type: "button", className: `tile ${kind}`, hidden: true }, label, parts.value, parts.rows, parts.line, parts.scope);
     return { button, parts };
   });
   const holder = el("div", { className: "tiles" }, ...buttons.map((b) => b.button));
@@ -129,27 +148,29 @@ function usageTiles(L) {
       if (!tile) return;
       const show = (text) => (text ? text[0].toUpperCase() + text.slice(1) : "");
       const nextText = list.length > 1 ? ` Show ${next.name}.` : "";
-      parts.label.textContent = tile.label;
-      parts.value.hidden = parts.scope.hidden = !!tile.rows;
+      const label = HEADS[i].spoken;
+      parts.value.hidden = !!tile.rows;
+      parts.scope.hidden = !!tile.noScope;
       parts.rows.hidden = !tile.rows;
       parts.line.hidden = !tile.line;
+      parts.scope.textContent = scope.name;
       // The name starts with the text on the tile, so a voice command that reads the tile finds it (WCAG 2.5.3).
       if (tile.rows) {
-        // Each row: the name and the percent on one line, a bar filled to the percent, and the reset time.
-        // The percent text stays, so the bar is not the only cue (WCAG 1.4.1).
+        // Each row: the name and the value on one line. A limit row adds a bar filled to the percent and the
+        // reset time. The percent text stays, so the bar is not the only cue (WCAG 1.4.1).
         parts.rows.replaceChildren(...tile.rows.map((r) => el("span", { className: "tile-row" },
-          el("span", { className: "tile-row-head" }, el("span", { className: "tile-row-name" }, r.name), el("span", { className: "tile-row-value" }, `${r.percent}%`)),
+          el("span", { className: "tile-row-head" }, el("span", { className: "tile-row-name" }, r.name), el("span", { className: "tile-row-value" }, r.value ?? `${r.percent}%`)),
           // Amber only for a limit that is more than 60% used.
-          el("span", { className: "tile-bar", ariaHidden: "true" },
-            el("span", { className: r.percent > 60 ? "warn" : "", style: `width: ${Math.min(100, Math.max(0, r.percent))}%` })),
+          tile.bars ? el("span", { className: "tile-bar", ariaHidden: "true" },
+            el("span", { className: r.percent > 60 ? "warn" : "", style: `width: ${Math.min(100, Math.max(0, r.percent))}%` })) : null,
           r.reset ? el("span", { className: "tile-line" }, show(r.reset)) : null)));
-        button.ariaLabel = `${tile.label}: ${tile.rows.map((r) => `${r.name}, ${r.percent}% used${r.reset ? `, ${r.reset}` : ""}`).join("; ")}.${nextText}`;
+        const spoken = tile.rows.map((r) => tile.bars ? `${r.name}, ${r.percent}% used${r.reset ? `, ${r.reset}` : ""}` : `${r.name}, ${r.value} of tokens`).join("; ");
+        button.ariaLabel = `${label}: ${spoken}.${tile.noScope ? "" : ` ${scope.name}.`}${nextText}`;
         return;
       }
       parts.value.textContent = tile.value;
       parts.line.textContent = show(tile.line);
-      parts.scope.textContent = scope.name;
-      button.ariaLabel = `${tile.label}: ${tile.spoken ?? tile.value}${tile.line ? `, ${tile.line}` : ""}. ${scope.name}.${nextText}`;
+      button.ariaLabel = `${label}: ${tile.value}${tile.line ? `, ${tile.line}` : ""}. ${scope.name}.${nextText}`;
     });
     holder.hidden = buttons.every((b) => b.button.hidden);
   };
@@ -181,7 +202,7 @@ function usageTiles(L) {
 
 // A plain list. The whole row is the link: an icon, the text, a muted note only where the text alone does not
 // say enough, and an arrow that shows on hover and focus. The icons are the sidebar icons of each page.
-// "See your stack" shows only when the page has no room for Your stack.
+// "See the stack" shows only when the page has no room for Stack.
 function quickLinks(model) {
   const roles = model ? model.roles.filter((r) => r.name !== "core") : [];
   const row = (tag, props, name, text, note, className) => el("li", className ? { className } : {},
@@ -195,7 +216,7 @@ function quickLinks(model) {
       row("a", { href: "#/projects" }, "folder", "Add a workspace"),
       row("a", { href: "#/providers" }, "plug", "Add a provider"),
       roles.length ? row("a", { href: "#/projects" }, "stack", "Pick a mode", "for one git repo") : null,
-      model ? row("a", { href: "#/roles" }, "stack", "See your stack", null, "quick-see") : null));
+      model ? row("a", { href: "#/roles" }, "stack", "See the stack", null, "quick-see") : null));
 }
 
 // --- Manage view: the stack graph ---------------------------------------------------
@@ -245,7 +266,7 @@ function laneTable(allRoles, withSubRoles) {
     if (row.cell.more) return cell("lane-sub", laneLink("chip-sub chip-more", `+${row.cell.more} more`, roleHref(owner), ` sub-roles of ${owner}`));
     return cell("lane-sub", laneLink("chip-sub", row.cell.name, `#/skills/roles/${encodeURIComponent(owner)}/${encodeURIComponent(row.cell.name)}`, ` sub-role of ${owner}`));
   };
-  return el("table", { className: `lanes${withSubRoles ? "" : " counts"}`, role: "table" },
+  return el("table", { className: `lanes${withSubRoles ? "" : " counts"}`, role: "table", ariaLabel: "Stack" },
     el("caption", { className: "visually-hidden" }, withSubRoles ? "Core, the roles, and their sub-roles" : "Core, the roles, and the skills and tools of each role"),
     el("thead", { role: "rowgroup" }, el("tr", { role: "row" }, ...head.map((h) => el("th", { scope: "col", role: "columnheader" }, h)))),
     el("tbody", { role: "rowgroup" }, ...rows.map((row, i) => el("tr", { role: "row" },
@@ -307,14 +328,14 @@ function stackGraph(model, L) {
     return laneTable(roles, roles.some((r) => r.skills.some((s) => s.kind === "sub-role")));
   };
   return el("section", { className: "stack" },
-    el("h2", {}, "Your stack"),
+    el("h2", {}, "Stack"),
     body());
 }
 
 function manageWelcome(model) {
   // The tiles and the graph draw when the local modules load. In the local app app.js has loaded them already.
   const tiles = el("div");
-  const graph = el("section", { className: "stack" }, el("h2", {}, "Your stack"));
+  const graph = el("section", { className: "stack" }, el("h2", {}, "Stack"));
   loadLocal().then((L) => {
     tiles.replaceWith(usageTiles(L));
     graph.replaceWith(stackGraph(model, L));
