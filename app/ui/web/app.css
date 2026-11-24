@@ -489,7 +489,9 @@ button.journey-bar-item:focus-visible { outline: 2px solid var(--focus); outline
 .journey-foot.sticky { position: sticky; bottom: -24px; z-index: 1; margin: 0 0 -24px; padding: 10px 0 24px; background: var(--side); border-top: 1px solid var(--border); }
 .journey-done .icon { width: 18px; height: 18px; }
 .journey-picked { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; }
-.journey .form.workspace-adder { margin-top: 0; }
+/* In Pick a mode the hint sits close to its button, with room above it to part it from the list. */
+.journey .form.workspace-adder { margin-top: 12px; }
+.journey .workspace-adder > .small-text:first-child { margin: 0 0 -4px; }
 .journey-foot { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; padding-top: 4px; }
 .journey-done { font-weight: 600; }
 /* A diff as git shows it: the lines put in are green and the lines taken out are red. Each pair passes WCAG 1.4.3. */
