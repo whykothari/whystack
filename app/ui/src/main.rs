@@ -145,7 +145,9 @@ const FONT_LICENSE: &str = include_str!("../web/fonts/Inter-LICENSE.txt");
 
 fn fail(message: &str) -> ! {
     eprintln!("whystack-ui: {message}");
-    eprintln!("Usage: whystack-ui [--port <number>] [--no-open] [--watch] [--first-run]");
+    eprintln!(
+        "Usage: whystack-ui [--port <number>] [--no-open] [--watch [--new-token]] [--first-run]"
+    );
     eprintln!("       whystack-ui --export <folder>");
     std::process::exit(2);
 }
@@ -154,12 +156,14 @@ fn main() {
     let mut port = DEFAULT_PORT;
     let mut open = true;
     let mut watch = false;
+    let mut new_secret = false;
     let mut args = std::env::args().skip(1);
     setup::load();
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--no-open" => open = false,
             "--watch" => watch = true,
+            "--new-token" => new_secret = true,
             "--first-run" => setup::forget_own(),
             "--port" => {
                 port = args
@@ -182,9 +186,16 @@ fn main() {
     }
     PORT.set(port).expect("the port is set once");
     WATCH.set(watch).expect("watch is set once");
-    // Each start makes a new secret, so a restart signs out every browser. A program that took the port while the
-    // server was down and got the secret from an open page then holds a useless one.
-    let token = new_token().unwrap_or_else(|e| {
+    // The app makes a new secret at each start, so a restart signs out every browser. A program that took the port
+    // while the server was down and got the secret from an open page then holds a useless one.
+    // The dev server (--watch) restarts on each Rust change, so it keeps the secret of its last start, and an open
+    // page stays signed in. --new-token makes a new one, to test the sign-in.
+    let kept = if watch && !new_secret {
+        saved_token()
+    } else {
+        None
+    };
+    let token = kept.map_or_else(new_token, Ok).unwrap_or_else(|e| {
         eprintln!("whystack-ui: {e}");
         std::process::exit(1);
     });
@@ -228,6 +239,18 @@ fn main() {
         let _ = Command::new(opener).arg(&opener_file).status();
     }
     serve(ipv4);
+}
+
+/// The secret in ui-token-<port>, when it is one that new_token made: 64 hex characters.
+fn saved_token() -> Option<String> {
+    let file = mac::state_dir().ok()?.join(token_name());
+    let text = std::fs::read_to_string(file).ok()?;
+    let token = text.trim();
+    is_token(token).then(|| token.to_string())
+}
+
+fn is_token(text: &str) -> bool {
+    text.len() == 64 && text.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
 /// A new secret: 32 random bytes as hex.
@@ -506,7 +529,7 @@ fn route(path: &str, query: &str) -> (&'static str, &'static str, String) {
             &get("dir").unwrap_or_default(),
             &get("path").unwrap_or_default(),
         ),
-        "/api/mcp" => mcp::status_json(&get("dir").unwrap_or_default()),
+        "/api/mcp" => mcp::status_json(&get("dir").unwrap_or_default(), get("fresh").is_some()),
         "/api/mcp/jobs" => mcp::jobs_json(&get("dir").unwrap_or_default()),
         "/api/plugins" => toolplugins::status_json(&get("dir").unwrap_or_default()),
         "/api/providers/jobs" => providers::login_jobs_json(),
@@ -672,5 +695,14 @@ mod tests {
     #[test]
     fn the_link_card_is_in_the_kit() {
         assert!(crate_dir().join(LINK_CARD).is_file());
+    }
+
+    // The dev server keeps only a secret that new_token could have made.
+    #[test]
+    fn a_kept_secret_is_64_hex() {
+        assert!(is_token(&new_token().unwrap()));
+        assert!(!is_token(""));
+        assert!(!is_token(&"a".repeat(63)));
+        assert!(!is_token(&"g".repeat(64)));
     }
 }

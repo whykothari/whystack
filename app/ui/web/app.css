@@ -560,6 +560,18 @@ button.switch[aria-disabled="true"] { opacity: 0.5; cursor: progress; }
 .stack-row .inline-badges .badge.warning { color: var(--warn); }
 .row { display: flex; justify-content: space-between; gap: 16px; padding: 10px 16px; text-align: left; }
 .row > span:first-child { font-family: var(--mono); font-size: 13px; }
+/* A link row: the place and its badge on one line, and under them where the link points now and where it should point. */
+.row.link-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; align-items: start; }
+.link-row .link-place { overflow-wrap: anywhere; }
+.row.link-row > .badge { justify-self: end; }
+.row.link-row > .link-to { grid-column: 1 / -1; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 8px; max-width: none; color: inherit; font: 12px var(--mono); }
+.link-row .link-to > .muted { font-family: var(--sans); }
+.row.link-row .link-to > span:last-child { max-width: none; color: inherit; }
+.moves { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.moves li { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 8px; padding: 8px 12px; border: 1px solid var(--border); border-radius: 10px; font: 12px var(--mono); overflow-wrap: anywhere; }
+.moves b { grid-column: 1 / -1; font: 500 13px var(--mono); }
+.moves .muted { font-family: var(--sans); }
+.wrap-any { overflow-wrap: anywhere; }
 .row.skill-row .usage-name { font-size: 14px; font-weight: 500; }
 /* The last cell wraps and never clips, so no text is lost at 200% zoom or with wider text spacing (WCAG 1.4.4, 1.4.12). */
 .row span:last-child { overflow-wrap: anywhere; max-width: 60%; color: var(--muted); }

@@ -51,8 +51,24 @@ fn link_state(place: &Path, want: &Path) -> &'static str {
     }
 }
 
+/// target is where whystack link wants the link to point. now is where it points today, or null for no link.
 fn link_row(place: &Path, want: &Path) -> Value {
-    json!({ "place": short(place), "target": short(want), "state": link_state(place, want) })
+    let now = fs::read_link(place).ok().map(|t| short(&t));
+    json!({ "place": short(place), "target": short(want), "now": now, "state": link_state(place, want) })
+}
+
+/// The repo that the links point into: the main clone when the repo is a worktree.
+fn link_root() -> Result<PathBuf, String> {
+    let root = root()?;
+    Ok(repo::main_clone(&root).unwrap_or(root))
+}
+
+fn link_stack() -> Result<PathBuf, String> {
+    let root = link_root()?;
+    Ok(match crate::setup::stack_prefix(&root) {
+        "" => root,
+        prefix => root.join(prefix.trim_end_matches('/')),
+    })
 }
 
 fn on_path(tool: &str) -> bool {
@@ -67,7 +83,7 @@ pub fn linked_roles() -> Result<Vec<String>, String> {
 
 /// The folders under `<repo>/<kind>/` that have a skill linked in ~/.agents/skills.
 fn linked_in(kind: &str) -> Result<Vec<String>, String> {
-    let base = stack()?.join(kind);
+    let base = link_stack()?.join(kind);
     let mut found = BTreeSet::new();
     if let Ok(entries) = fs::read_dir(home_dir()?.join(".agents/skills")) {
         for entry in entries.flatten() {
@@ -101,7 +117,7 @@ fn skill_folders(role: &Path) -> Vec<PathBuf> {
 }
 
 pub fn mac_json() -> Result<String, String> {
-    let (root, stack) = (root()?, stack()?);
+    let (root, link_root, stack) = (root()?, link_root()?, link_stack()?);
     let home = home_dir()?;
     // A stack can leave out a file, such as the status line or the privacy guard. whystack link then makes no
     // link for it, so the page expects none. A file of your own in that place is yours. An old link to the
@@ -115,7 +131,7 @@ pub fn mac_json() -> Result<String, String> {
         .map(|(place, target)| link_row(&home.join(place), &stack.join(target)))
         .collect();
     // The whystack repo links its own command. A stack repo of its own uses the installed one.
-    let bin = root.join("app/bin/whystack");
+    let bin = link_root.join("app/bin/whystack");
     if bin.is_file() {
         links.push(link_row(&home.join(".local/bin/whystack"), &bin));
     }
@@ -162,7 +178,7 @@ pub fn mac_json() -> Result<String, String> {
             let is_link = fs::symlink_metadata(&place).is_ok_and(|m| m.file_type().is_symlink());
             if is_link && !place.exists() {
                 let target = fs::read_link(&place).unwrap_or_default();
-                skills.push(json!({ "place": short(&place), "target": short(&target), "state": "broken", "role": "" }));
+                skills.push(json!({ "place": short(&place), "target": short(&target), "now": short(&target), "state": "broken", "role": "" }));
             }
         }
     }
@@ -242,6 +258,10 @@ fn projects() -> Result<Vec<Project>, String> {
                     true,
                 ),
             };
+            // A worktree is part of its main project, so it gets no row of its own.
+            if repo::main_clone(&dir).is_some() {
+                return None;
+            }
             Some(Project {
                 dir,
                 guessed,
@@ -375,16 +395,44 @@ pub fn run_json(body: &str) -> Result<String, String> {
     match value["command"].as_str() {
         Some("status") => repo::whystack(&["status"]),
         Some("log") => repo::whystack(&["log"]),
-        // The computer gets core only, so link needs no roles.
-        Some("link") => repo::whystack(&["link"]),
+        // The computer gets core only, so link needs no roles. In a worktree, the main clone's whystack points the links
+        // into the main clone, never into the worktree.
+        Some("link") => match link_root()?.join("app/bin/whystack") {
+            cli if link_root()? != root()? && cli.is_file() => repo::whystack_with(&cli, &["link"]),
+            _ => repo::whystack(&["link"]),
+        },
         _ => Err("unknown command".to_string()),
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::picked_mode;
+    use super::{link_row, picked_mode};
     use std::fs;
+
+    #[test]
+    fn link_row_sends_where_the_link_points_now() {
+        let dir = std::env::temp_dir().join(format!("whystack-link-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let (want, other, place) = (dir.join("want"), dir.join("other"), dir.join("place"));
+        fs::write(&want, "").unwrap();
+        fs::write(&other, "").unwrap();
+
+        let row = link_row(&place, &want);
+        assert_eq!(row["state"], "missing");
+        assert!(row["now"].is_null());
+
+        std::os::unix::fs::symlink(&other, &place).unwrap();
+        let row = link_row(&place, &want);
+        assert_eq!(row["state"], "other");
+        assert_eq!(row["now"], other.display().to_string());
+        assert_eq!(row["target"], want.display().to_string());
+
+        fs::remove_file(&place).unwrap();
+        std::os::unix::fs::symlink(&want, &place).unwrap();
+        assert_eq!(link_row(&place, &want)["now"], want.display().to_string());
+        fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn picked_mode_reads_the_top_level_key() {

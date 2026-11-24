@@ -233,3 +233,31 @@ export function buildModel(files) {
     skillCount: [...roles, ...tools].reduce((sum, owner) => sum + owner.skills.length, 0),
   };
 }
+
+export const OFF_TABLES = [
+  ["skills", "Off in every harness"],
+  ["claude.skills", "Off in Claude"],
+  ["codex.skills", "Off in Codex"],
+];
+
+// The off lists of [skills], [claude.skills], and [codex.skills] in stack.toml.
+export function offLists(model) {
+  const lists = Object.fromEntries(OFF_TABLES.map(([table]) => [table, []]));
+  let table = null;
+  let inList = false;
+  for (const line of (model.stack?.text ?? "").split("\n")) {
+    const head = /^\s*\[([^\][]+)\]\s*$/.exec(line);
+    if (head) {
+      table = head[1].trim();
+      inList = false;
+      continue;
+    }
+    if (!(table in lists)) continue;
+    const start = /^\s*off\s*=\s*\[(.*)$/.exec(line);
+    const part = start ? start[1] : inList ? line : null;
+    if (part === null) continue;
+    for (const match of part.replace(/#.*$/, "").matchAll(/"([^"]*)"/g)) lists[table].push(match[1]);
+    inList = !part.replace(/#.*$/, "").includes("]");
+  }
+  return lists;
+}

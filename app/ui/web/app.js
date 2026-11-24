@@ -5,15 +5,20 @@ import { setupCheck } from "./check.js";
 import { local, hasRepo, watchStamp } from "./mode.js";
 import { stackRoute } from "./stack.js";
 import { welcome } from "./welcome.js";
-import { rolesArea, rolePage, skillsArea, newSkillPage, skillPage, toolsArea, hooksArea, hasDrafts } from "./edit.js";
 import { setupPalette } from "./palette.js";
 import { navOrder, dragToReorder, ordered } from "./navorder.js";
-import { pluginsArea } from "./plugins.js";
-import { workspacesSection, projectAtPage } from "./projects.js";
-import { macArea, providersArea, projectsArea, projectPage, usageArea, updatesArea, setupPage, prefetchUsage } from "./manage.js";
-import { setupFooter } from "./sidefoot.js";
-import { openUsage, closeUsage, prefetchTokens } from "./usagemodal.js";
 import { installArea, changesArea as historyArea, feedbackArea } from "./hosted.js";
+
+// Only the local app runs these parts, so the hosted page does not load them.
+const [edit, plugins, projects, manage, sidefoot, usage] = local
+  ? await Promise.all([import("./edit.js"), import("./plugins.js"), import("./projects.js"), import("./manage.js"), import("./sidefoot.js"), import("./usagemodal.js")])
+  : [{}, {}, {}, {}, {}, {}];
+const { rolesArea, rolePage, skillsArea, newSkillPage, skillPage, toolsArea, hooksArea, hasDrafts } = edit;
+const { pluginsArea } = plugins;
+const { workspacesSection, projectAtPage } = projects;
+const { macArea, providersArea, projectsArea, projectPage, usageArea, updatesArea, setupPage, prefetchUsage } = manage;
+const { setupFooter } = sidefoot;
+const { openUsage, closeUsage, prefetchTokens } = usage;
 
 const AREAS = {
   welcome: { name: "Welcome", icon: "home" },
@@ -71,7 +76,7 @@ const USAGE_TABS = ["tokens", "cost", "limits", "skills"];
 // #/usage/analytics/<provider> is the older link to the skill counts, so it opens the Skills tab.
 function usageRoute(parts) {
   if (parts[0] !== "usage" || !local || !hasRepo) {
-    closeUsage();
+    closeUsage?.();
     state.behind = location.hash || "#/";
     return parts;
   }
@@ -367,7 +372,7 @@ dragToReorder(nav, { move: () => navMove });
 setupPalette(paletteEntries);
 // A reload or a closed tab would lose typed text that is not saved, so the browser asks first.
 window.addEventListener("beforeunload", (event) => {
-  if (hasDrafts()) event.preventDefault();
+  if (hasDrafts?.()) event.preventDefault();
 });
 window.addEventListener("hashchange", () => {
   navigated = true;

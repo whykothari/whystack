@@ -3,7 +3,8 @@
 
 use crate::limits::ask_in;
 use crate::mac::project_dir;
-use crate::providers::{PROVIDERS, find_bin, run_capped};
+use crate::mac::state_dir;
+use crate::providers::{PROVIDERS, find_bin, load, run_capped, save_with, seconds_now};
 use crate::setup::home;
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -601,8 +602,37 @@ fn dir_from(value: &Value) -> Result<PathBuf, String> {
 
 /// The MCP servers of a project in each agent. All agents are read at the same time. An agent that is
 /// not on this computer gets no column, and on a project page neither does an agent that lists no server.
-pub fn status_json(dir: &str) -> Result<String, String> {
-    let dir = resolve(dir)?;
+/// The servers of your user are saved after each check, so the Tools page can show them at once.
+/// Without `fresh`, the saved check comes back with `cached`. The page then asks with `fresh` and draws that.
+pub fn status_json(dir: &str, fresh: bool) -> Result<String, String> {
+    let path = resolve(dir)?;
+    let file = (dir == "~")
+        .then(|| state_dir().map(|d| d.join(SAVED)))
+        .transpose()?;
+    if !fresh && let Some(mut saved) = file.as_deref().and_then(load) {
+        saved["cached"] = json!(true);
+        saved["jobs"] = json!(jobs_for(&path));
+        return Ok(saved.to_string());
+    }
+    let mut result = read_all(&path);
+    result["checkedAt"] = json!(seconds_now());
+    // Jobs live only in this process, so they are added after the save.
+    // The file holds the server URLs, so only you can read it, as with the saved server copies.
+    if let Some(file) = file
+        && let Err(e) = save_with(&file, &result.to_string(), Some(0o600))
+    {
+        result["saveError"] = json!(e);
+    }
+    result["cached"] = json!(false);
+    result["jobs"] = json!(jobs_for(&path));
+    Ok(result.to_string())
+}
+
+/// The last check of the servers of your user, in the state folder.
+const SAVED: &str = "mcp-status.json";
+
+fn read_all(dir: &Path) -> Value {
+    let dir = dir.to_path_buf();
     let results: Vec<(&str, Result<Option<Rows>, String>)> = thread::scope(|scope| {
         let handles: Vec<_> = READERS
             .iter()
@@ -675,8 +705,7 @@ pub fn status_json(dir: &str) -> Result<String, String> {
         .iter()
         .map(|a| (a.to_string(), json!(check_kind(a))))
         .collect();
-    Ok(json!({ "agents": agents, "checks": checks, "servers": servers, "errors": errors, "jobs": jobs_for(&dir), "switches": user })
-        .to_string())
+    json!({ "agents": agents, "checks": checks, "servers": servers, "errors": errors, "switches": user })
 }
 
 pub fn jobs_json(dir: &str) -> Result<String, String> {
@@ -751,6 +780,32 @@ pub fn logout_json(body: &str) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn saves_and_reads_the_last_check() {
+        let dir = std::env::temp_dir().join(format!("whystack-mcp-saved-{}", std::process::id()));
+        let file = dir.join("state").join(SAVED);
+        assert_eq!(load(&file), None);
+        let first = json!({ "agents": ["claude"], "servers": [{ "name": "a", "claude": { "state": "ok" } }], "checkedAt": 1 });
+        save_with(&file, &first.to_string(), Some(0o600)).unwrap();
+        assert_eq!(load(&file), Some(first));
+        // A new check replaces the saved one.
+        let second = json!({ "agents": ["claude", "codex"], "servers": [], "checkedAt": 2 });
+        save_with(&file, &second.to_string(), Some(0o600)).unwrap();
+        assert_eq!(load(&file), Some(second));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(
+                std::fs::metadata(&file).unwrap().permissions().mode() & 0o777,
+                0o600
+            );
+        }
+        // A broken file counts as no saved check, so the page asks each agent again.
+        std::fs::write(&file, "{ not json").unwrap();
+        assert_eq!(load(&file), None);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn reads_claude_list() {

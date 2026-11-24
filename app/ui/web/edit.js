@@ -2,37 +2,9 @@
 // Each edit saves a stack file through the server. whystack link applies it to this computer.
 
 import { el, icon, badge, loadBadge, field, pre, getJson, postJson, focusLost } from "./dom.js";
-import { skillLoad } from "./model.js";
+import { skillLoad, OFF_TABLES, offLists } from "./model.js";
 import { mcpSection, lastToolCheck, TOOLS_KEY } from "./manage.js";
 import { pluginSwitches } from "./toolswitch.js";
-
-const OFF_TABLES = [
-  ["skills", "Off in every harness"],
-  ["claude.skills", "Off in Claude"],
-  ["codex.skills", "Off in Codex"],
-];
-
-// The off lists of [skills], [claude.skills], and [codex.skills] in stack.toml.
-export function offLists(model) {
-  const lists = Object.fromEntries(OFF_TABLES.map(([table]) => [table, []]));
-  let table = null;
-  let inList = false;
-  for (const line of (model.stack?.text ?? "").split("\n")) {
-    const head = /^\s*\[([^\][]+)\]\s*$/.exec(line);
-    if (head) {
-      table = head[1].trim();
-      inList = false;
-      continue;
-    }
-    if (!(table in lists)) continue;
-    const start = /^\s*off\s*=\s*\[(.*)$/.exec(line);
-    const part = start ? start[1] : inList ? line : null;
-    if (part === null) continue;
-    for (const match of part.replace(/#.*$/, "").matchAll(/"([^"]*)"/g)) lists[table].push(match[1]);
-    inList = !part.replace(/#.*$/, "").includes("]");
-  }
-  return lists;
-}
 
 function allSkills(model) {
   return [
