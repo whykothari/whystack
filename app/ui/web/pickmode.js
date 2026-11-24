@@ -108,15 +108,23 @@ function linkButton() {
 }
 
 // All that the Apply page knows about the pick: the project, the change of mode, and what the mode gives. A sub-role
-// builds on its role, so it shows the skills, tools, and MCP servers of that role too.
-function pickSummary(p, mode) {
+// builds on its role, so it shows the skills, tools, and MCP servers of that role too. A tool can bring its own MCP
+// servers, such as pencil, so the list names the tool after each of those.
+function pickSummary(p, mode, model) {
   const role = mode?.role;
   const skills = role ? role.skills.filter((s) => s.kind !== "sub-role").map((s) => s.name) : [];
   if (mode?.sub) skills.push(mode.sub.name);
   const tools = role?.tools ?? [];
-  const servers = role?.mcpServers ?? [];
-  const list = (names, none) => names.length
-    ? el("ul", { className: "journey-names" }, ...names.map((n) => el("li", {}, n)))
+  const own = role?.mcpServers ?? [];
+  const servers = [
+    ...own.map((name) => ({ name })),
+    ...(model?.tools ?? []).filter((t) => tools.includes(t.name))
+      .flatMap((t) => (t.mcpServers ?? []).map((name) => ({ name, from: t.name }))),
+  ];
+  const list = (items, none) => items.length
+    ? el("ul", { className: "journey-names" }, ...items.map((n) => typeof n === "string"
+      ? el("li", {}, n)
+      : el("li", {}, n.name, n.from && n.from !== n.name ? el("span", { className: "muted" }, ` from ${n.from}`) : null)))
     : el("span", { className: "muted" }, none);
   const row = (term, ...value) => [el("dt", {}, term), el("dd", {}, ...value)];
   const about = mode?.sub?.description || role?.description || "";
@@ -128,13 +136,22 @@ function pickSummary(p, mode) {
     ...row(`Skills (${skills.length})`, list(skills, "No skills")),
     ...row(`Tools (${tools.length})`, list(tools, "No tools")),
     ...row(`MCP servers (${servers.length})`, list(servers, "No MCP servers")),
-    ...row("whystack writes", el("ul", { className: "journey-writes" },
-      el("li", {}, el("code", {}, ".whystack/config.toml"), " the pick"),
-      el("li", {}, el("code", {}, ".claude/settings.local.json"), " the plugins and settings for Claude"),
-      el("li", {}, el("code", {}, ".codex/config.toml"), " the settings for Codex"),
-      p.git ? el("li", {}, el("code", {}, ".git/info/exclude"), " keeps the local files out of git") : null,
-      el("li", {}, el("code", {}, "~/.codex/config.toml"), " trust for this project, if Codex does not trust it yet"),
-      servers.length ? el("li", {}, "Claude: the MCP servers above, for this project") : null)));
+    ...row("Changes", changeList(p, own.length > 0)));
+}
+
+// The files that Apply writes, in the style of git: a green + for a new file, and a green + with a red − for a file
+// that changes. The server says which files exist. The Claude file changes only when the role has MCP servers.
+function changeList(p, mcp) {
+  const items = el("ul", { className: "journey-changes", ariaLabel: "Files that Apply writes" },
+    el("li", { className: "muted" }, "Checking the files…"));
+  getJson(`api/use/files?dir=${encodeURIComponent(p.dir)}`).then(({ files }) => {
+    items.replaceChildren(...files.filter((f) => !f.mcp || mcp).map((f) => el("li", {},
+      el("span", { className: "journey-change-mark", ariaHidden: "true" },
+        el("span", { className: "diff-add-mark" }, "+"), f.exists ? el("span", { className: "diff-del-mark" }, "−") : null),
+      el("code", {}, f.path),
+      el("span", { className: "visually-hidden" }, f.exists ? ", changed" : ", new"))));
+  }).catch((error) => items.replaceChildren(el("li", { className: "muted" }, error.message)));
+  return items;
 }
 
 export function openPickMode(model) {
@@ -309,8 +326,8 @@ export function openPickMode(model) {
     }
     if (!state.run) {
       return show(steps.apply, heading(3, `Apply ${state.mode} to ${p.name}`),
-        pickSummary(p, state.modes.find((m) => m.name === state.mode)),
-        el("p", { className: "muted" }, "Nothing changes until you press Apply. After it, you can see the full diff."),
+        pickSummary(p, state.modes.find((m) => m.name === state.mode), model),
+        el("p", { className: "muted" }, "Nothing changes until you press Apply. Then the button See the full diff shows each line that changed."),
         status,
         el("div", { className: "journey-foot sticky" },
           button("Back", backToMode),
@@ -335,7 +352,7 @@ export function openPickMode(model) {
           : null,
         el("div", { className: "journey-foot" },
           changed
-            ? el("a", { className: "button primary", href: `${projectHref(p.dir)}/changes`, onclick: () => closeInspector() }, `See what changed (${plural(changed, "file")})`)
+            ? el("a", { className: "button primary", href: `${projectHref(p.dir)}/changes`, onclick: () => closeInspector() }, `See the full diff (${plural(changed, "file")})`)
             : el("a", { className: "button primary", href: projectHref(p.dir), onclick: () => closeInspector() }, "Open the project"),
           button("Pick another project", backToProject)));
     }

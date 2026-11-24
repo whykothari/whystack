@@ -481,8 +481,11 @@ button.journey-bar-item:focus-visible { outline: 2px solid var(--focus); outline
 .journey-summary dd { display: grid; gap: 2px; margin: 0; min-width: 0; overflow-wrap: anywhere; }
 .journey-names { display: flex; flex-wrap: wrap; gap: 4px; margin: 0; padding: 0; list-style: none; }
 .journey-names li { padding: 1px 8px; border: 1px solid var(--border); border-radius: 999px; font-size: 12px; }
-.journey-writes { display: grid; gap: 4px; margin: 0; padding-left: 16px; font-size: 13px; }
-.journey-writes code { font-size: 12px; }
+.journey-changes { display: grid; gap: 4px; margin: 0; padding-left: 18px; font-size: 13px; list-style: disc; }
+.journey-changes code { font-size: 12px; }
+.journey-change-mark { display: inline-flex; gap: 2px; min-width: 2.2em; font: 600 13px/1 ui-monospace, SFMono-Regular, Menlo, monospace; }
+.diff-add-mark { color: var(--diff-add-text); }
+.diff-del-mark { color: var(--diff-del-text); }
 @container (max-width: 360px) { .journey-summary { grid-template-columns: minmax(0, 1fr); gap: 2px; } .journey-summary dd { margin-bottom: 8px; } }
 .journey-sub { margin: 4px 0 0; font-size: 13px; font-weight: 600; }
 .journey-next { display: grid; gap: 8px; margin: 0; padding-left: 22px; }

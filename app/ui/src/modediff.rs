@@ -254,6 +254,31 @@ pub fn changes_json(dir: &str) -> Result<String, String> {
         .to_string())
 }
 
+/// The files that whystack mode can write for a project, and which exist now, so the Apply page can mark each one new
+/// or changed before anything runs.
+pub fn files_json(dir: &str) -> Result<String, String> {
+    let root = crate::workspace::allowed(dir)?;
+    let git = root.join(".git").is_dir();
+    let mut files: Vec<Value> = PROJECT_FILES
+        .iter()
+        .filter(|rel| git || !rel.starts_with(".git/"))
+        .map(|rel| json!({ "path": rel, "exists": root.join(rel).is_file() }))
+        .collect();
+    let codex = home().map(|h| h.join(".codex/config.toml"));
+    let text = codex
+        .as_deref()
+        .and_then(|f| fs::read_to_string(f).ok())
+        .unwrap_or_default();
+    // Codex trusts the project already when its table is in the file. Then whystack leaves the file as it is.
+    if !text.contains(&format!("[projects.\"{}\"]", root.display())) {
+        files.push(
+            json!({ "path": "~/.codex/config.toml", "exists": codex.is_some_and(|f| f.is_file()) }),
+        );
+    }
+    files.push(json!({ "path": "~/.claude.json", "exists": claude_file().is_some_and(|f| f.is_file()), "mcp": true }));
+    Ok(json!({ "files": files }).to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
