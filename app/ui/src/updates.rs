@@ -471,6 +471,23 @@ fn self_updating_cask(info: &Value, source: &Source) -> bool {
         .any(|c| c["token"] == token.as_str() && c["auto_updates"] == true)
 }
 
+/// The versions of a cask that updates itself. Homebrew does not know the installed version, but the
+/// app bundle or the CLI does. The index still knows the newest version of the cask, so the two compare.
+fn own_versions(info: &Value, item: &Item) -> (Option<String>, Option<String>) {
+    let installed = if item.kind == "app" {
+        app_version(&item.path)
+    } else {
+        cli_version(&item.path)
+    };
+    let latest = at_least(
+        brew_versions(info, &item.source)
+            .1
+            .map(|v| v.split(',').next().unwrap_or(&v).to_string()),
+        &installed,
+    );
+    (installed, latest)
+}
+
 /// The installed and newest version that Homebrew knows.
 fn brew_versions(info: &Value, source: &Source) -> (Option<String>, Option<String>) {
     let s = |v: &Value| v.as_str().map(str::to_string);
@@ -655,19 +672,7 @@ pub fn updates_json() -> Result<String, String> {
                 let claude_npm = &claude_npm;
                 scope.spawn(move || {
                     if self_updating_cask(info, &item.source) {
-                        // Homebrew does not know the installed version, but the app bundle or the CLI does.
-                        // The index still knows the newest version of the cask, so the check compares the two.
-                        let installed = if item.kind == "app" {
-                            app_version(&item.path)
-                        } else {
-                            cli_version(&item.path)
-                        };
-                        let latest = at_least(
-                            brew_versions(info, &item.source)
-                                .1
-                                .map(|v| v.split(',').next().unwrap_or(&v).to_string()),
-                            &installed,
-                        );
+                        let (installed, latest) = own_versions(info, item);
                         let outdated =
                             matches!((&latest, &installed), (Some(l), Some(i)) if newer(l, i));
                         return json!({
@@ -804,7 +809,9 @@ fn read_jobs(text: &str) -> Vec<Job> {
 /// The job list, with the saved jobs read in once.
 fn job_list() -> MutexGuard<'static, Vec<Job>> {
     LOADED.call_once(|| {
+        // Only a plain file: a pipe in its place would stop each request here.
         let saved = jobs_file()
+            .filter(|f| fs::symlink_metadata(f).is_ok_and(|m| m.is_file()))
             .and_then(|f| fs::read_to_string(f).ok())
             .map(|t| read_jobs(&t))
             .unwrap_or_default();
@@ -827,8 +834,7 @@ pub fn jobs_json() -> Result<String, String> {
     Ok(json!({ "jobs": jobs() }).to_string())
 }
 
-fn set_job(id: &str, state: &'static str, output: String) {
-    let mut list = job_list();
+fn put_job(list: &mut Vec<Job>, id: &str, state: &'static str, output: String) {
     list.retain(|j| j.id != id);
     list.push(Job {
         id: id.to_string(),
@@ -837,11 +843,26 @@ fn set_job(id: &str, state: &'static str, output: String) {
     });
     // The output can name folders of this computer, so only you can read the file.
     if let Some(file) = jobs_file() {
-        let text = json!({ "jobs": jobs_value(&list) }).to_string();
+        let text = json!({ "jobs": jobs_value(list) }).to_string();
         if let Err(e) = save_with(&file, &text, Some(0o600)) {
             eprintln!("whystack-ui: {e}");
         }
     }
+}
+
+fn set_job(id: &str, state: &'static str, output: String) {
+    put_job(&mut job_list(), id, state, output);
+}
+
+/// Marks a job as running, or gives `busy` when it runs already. One lock holds the check and the
+/// mark, so two requests at the same time cannot both start the installer.
+fn start_job(id: &str, busy: String) -> Result<(), String> {
+    let mut list = job_list();
+    if list.iter().any(|j| j.id == id && j.state == "running") {
+        return Err(busy);
+    }
+    put_job(&mut list, id, "running", String::new());
+    Ok(())
 }
 
 fn tail(text: &str) -> String {
@@ -861,23 +882,45 @@ pub fn run_json(body: &str) -> Result<String, String> {
         .into_iter()
         .find(|i| i.id == id)
         .ok_or_else(|| format!("no provider CLI or app named {id}"))?;
-    // A cask that updates itself, such as ChatGPT, still updates here: its command uses --greedy, and the list
-    // offers the same command. Before, this refused it, so each Update and Retry of such an app failed at once.
+    // A cask that updates itself, such as ChatGPT, still updates here, with the --greedy command that the
+    // list offers. Homebrew compares its own record, not the app, so the app version is read before and after.
+    let own = self_updating_cask(&info, &item.source).then(|| own_versions(&info, &item));
+    if let Some((Some(installed), Some(latest))) = &own
+        && !newer(latest, installed)
+    {
+        return Err(format!(
+            "{} is at {installed} already, the newest version that Homebrew knows. Check again.",
+            item.name
+        ));
+    }
     let (mut command, _) =
         update_command(&item).ok_or_else(|| format!("whystack cannot update {}", item.name))?;
-    {
-        let list = job_list();
-        if list.iter().any(|j| j.id == id && j.state == "running") {
-            return Err(format!("{} is updating already", item.name));
-        }
-    }
-    set_job(&id, "running", String::new());
+    start_job(&id, format!("{} is updating already", item.name))?;
     thread::spawn(move || {
-        let (state, output) = match run_capped_all(&mut command, UPDATE_LIMIT) {
+        let (mut state, mut output) = match run_capped_all(&mut command, UPDATE_LIMIT) {
             Ok((true, text)) => ("done", tail(&text)),
             Ok((false, text)) => ("failed", tail(&text)),
             Err(e) => ("failed", e),
         };
+        if state == "done"
+            && let Some((_, Some(latest))) = &own
+            && let Source::Cask(token) = &item.source
+        {
+            let now = if item.kind == "app" {
+                app_version(&item.path)
+            } else {
+                cli_version(&item.path)
+            };
+            if let Some(at) = &now
+                && newer(latest, at)
+            {
+                state = "failed";
+                output.push_str(&format!(
+                    "\nHomebrew did not update {}: it is still at {at}. Run brew reinstall --cask {token}",
+                    item.name
+                ));
+            }
+        }
         set_job(&id, state, output);
     });
     Ok(json!({ "ok": true }).to_string())
@@ -905,18 +948,12 @@ pub fn install_json(body: &str) -> Result<String, String> {
         ));
     }
     let job = format!("install:{id}");
-    {
-        let list = job_list();
-        if list.iter().any(|j| j.id == job && j.state == "running") {
-            return Err(format!("{name} is installing already"));
-        }
-    }
     let mut command = Command::new("/bin/bash");
     // pipefail: a failed download in `curl ... | bash` fails the job.
     command
         .args(["-o", "pipefail", "-c", line])
         .env("PATH", search_path());
-    set_job(&job, "running", String::new());
+    start_job(&job, format!("{name} is installing already"))?;
     thread::spawn(move || {
         let (state, output) = match run_capped_all(&mut command, UPDATE_LIMIT) {
             Ok((true, text)) => ("done", tail(&text)),

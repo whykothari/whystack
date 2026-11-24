@@ -17,8 +17,19 @@ const emit = () => listeners.forEach((listener) => listener(run));
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 const versions = (item) => `${shortVersion(item.from) ?? "?"} → ${shortVersion(item.to) ?? "newest"}`;
 
-// The last line of the installer output says the most about a failure.
-const lastLine = (text) => (text ?? "").trim().split("\n").filter(Boolean).at(-1)?.slice(0, 300) ?? "";
+// The last error line of the installer output says the most about a failure, else its last line.
+// A footer such as "See the log for details" comes after the error, so the error line goes first.
+const lastLine = (text) => {
+  const lines = (text ?? "").trim().split("\n").map((l) => l.trim()).filter(Boolean);
+  return (lines.findLast((l) => /^(error|fatal)\b|\berror:/i.test(l)) ?? lines.at(-1))?.slice(0, 300) ?? "";
+};
+
+// The failed jobs that the server kept, by item id, so a reload of the page still shows each reason.
+let saved = new Map();
+const loadSaved = () => getJson("api/updates/jobs").then((r) => {
+  saved = new Map(r.jobs.filter((j) => j.state === "failed").map((j) => [j.id, lastLine(j.output) || "The update failed."]));
+  emit();
+}, () => {});
 
 export function elapsed(ms) {
   const s = Math.max(0, Math.round(ms / 1000));
@@ -260,7 +271,7 @@ const line = (name, tag, version, how, url, { lead = false, hand = false, getUrl
 
 // The Update button of a ready row. During a run it shows the state of its item, with a spinner while it runs.
 function rowButton(name, key, onUpdate) {
-  const item = run?.items.find((i) => i.id === key);
+  const item = run?.items.find((i) => i.id === key) ?? (saved.has(key) ? { status: "failed" } : null);
   const busy = item && (item.status === "running" || item.status === "waiting");
   const text = !item ? "Update" : busy ? (item.status === "running" ? `Updating ${elapsed(Date.now() - item.startedAt)}` : "Waiting") : item.status === "done" ? "Updated" : "Retry";
   const button = el("button", { type: "button", className: `small update-row${busy ? " spinning" : ""}`, ariaLabel: `${text.replace(/ \d.*$/, "")} ${name}`, dataset: { focusKey: `update:${key}` }, disabled: Boolean(busy) || item?.status === "done", onclick: onUpdate },
@@ -271,8 +282,9 @@ function rowButton(name, key, onUpdate) {
 
 // The reason a row's update failed, in one line under its Retry button. The full line is in the title.
 function rowFailure(key) {
-  const item = run?.items.find((i) => i.id === key && i.status === "failed");
-  return item?.failure ? el("span", { className: "row-failure", title: item.failure }, item.failure) : "";
+  const item = run?.items.find((i) => i.id === key);
+  const failure = item ? item.status === "failed" && item.failure : saved.get(key);
+  return failure ? el("span", { className: "row-failure", title: failure }, failure) : "";
 }
 
 // What changes: the old version, an arrow, and the new version in bold.
@@ -788,6 +800,8 @@ export function openUpdates(known, check, onDone, knownAt = null) {
     else fill(false);
     wasRunning = running;
   });
+  // A failed update from before a reload keeps its reason and its Retry button.
+  loadSaved();
   dialog.addEventListener("close", () => {
     stopRun();
     window.removeEventListener("pointerdown", elsewhere, true);
