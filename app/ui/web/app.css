@@ -1258,8 +1258,8 @@ dialog > .toast:empty { height: 0; margin: 0; padding: 0; overflow: hidden; }
    only its color moves to the level of the next banner. */
 .notice-viewport, .notice { --l-bg: var(--lv4-bg); --l-bd: var(--lv4-bd); --l-ti: var(--lv4-ti); --l-bo: var(--lv4-bo); --l-tg: var(--lv4-tg); --l-tgt: var(--lv4-tgt); --l-btn: var(--lv4-btn); --l-btt: var(--lv4-btt); --l-ic: var(--lv4-ic); }
 .notice-viewport, .signin { background: var(--l-bg); border: 1px solid var(--l-bd); }
-.notice.before { opacity: 0; transform: translateX(-24px); filter: blur(1.5px); visibility: hidden; }
-.notice.after { opacity: 0; transform: translateX(24px); filter: blur(1.5px); visibility: hidden; }
+.notice.before { opacity: 0; transform: translateX(-16px); filter: blur(1px); visibility: hidden; }
+.notice.after { opacity: 0; transform: translateX(16px); filter: blur(1px); visibility: hidden; }
 .notice-viewport.level-fix, .notice.level-fix { --l-bg: var(--lv1-bg); --l-bd: var(--lv1-bd); --l-ti: var(--lv1-ti); --l-bo: var(--lv1-bo); --l-tg: var(--lv1-tg); --l-tgt: var(--lv1-tgt); --l-btn: var(--lv1-btn); --l-btt: var(--lv1-btt); --l-ic: var(--lv1-ic); }
 .notice-viewport.level-decide, .notice.level-decide { --l-bg: var(--lv2-bg); --l-bd: var(--lv2-bd); --l-ti: var(--lv2-ti); --l-bo: var(--lv2-bo); --l-tg: var(--lv2-tg); --l-tgt: var(--lv2-tgt); --l-btn: var(--lv2-btn); --l-btt: var(--lv2-btt); --l-ic: var(--lv2-ic); }
 .notice-viewport.level-change, .notice.level-change { --l-bg: var(--lv3-bg); --l-bd: var(--lv3-bd); --l-ti: var(--lv3-ti); --l-bo: var(--lv3-bo); --l-tg: var(--lv3-tg); --l-tgt: var(--lv3-tgt); --l-btn: var(--lv3-btn); --l-btt: var(--lv3-btt); --l-ic: var(--lv3-ic); }
@@ -1294,11 +1294,11 @@ dialog > .toast:empty { height: 0; margin: 0; padding: 0; overflow: hidden; }
 .notice-step:hover { background: var(--hover); color: var(--text); }
 @media (prefers-reduced-motion: no-preference) {
   /* The old banner fades fast. The new one slides in a short way and settles. visibility waits for the fade. */
-  .notice-viewport { transition: background-color 0.7s ease-in-out, border-color 0.7s ease-in-out; }
-  /* The old banner leaves fast and speeds up as it goes. The new one starts a moment later, from the side of
-     the move, and slows down as it settles, so the two overlap only a little. */
-  .notice { transition: opacity 0.3s cubic-bezier(0.4, 0, 1, 1), transform 0.36s cubic-bezier(0.4, 0, 1, 1), filter 0.3s ease-in, visibility 0s linear 0.36s; }
-  .notice.current { transition: opacity 0.5s ease-out 0.14s, transform 0.75s cubic-bezier(0.16, 1, 0.3, 1) 0.14s, filter 0.5s ease-out 0.14s, visibility 0s; }
+  .notice-viewport { transition: background-color 1s ease-in-out, border-color 1s ease-in-out; }
+  /* The old banner eases out over a short way. The new one starts a moment later, from the side of the move,
+     and glides to a soft stop, so the two cross-fade for a short time. */
+  .notice { transition: opacity 0.6s cubic-bezier(0.4, 0, 0.6, 1), transform 0.8s cubic-bezier(0.4, 0, 0.6, 1), filter 0.6s ease-in-out, visibility 0s linear 0.8s; }
+  .notice.current { transition: opacity 0.9s cubic-bezier(0.25, 0.1, 0.25, 1) 0.25s, transform 1.2s cubic-bezier(0.22, 1, 0.36, 1) 0.25s, filter 0.9s ease-out 0.25s, visibility 0s; }
   .notice.jump { transition: none; }
   .notice-dot { transition: width 0.6s cubic-bezier(0.22, 1, 0.36, 1); }
 }
