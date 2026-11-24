@@ -400,7 +400,7 @@ function manageWelcome(model) {
       el("div", { className: "home-head" },
         el("span", { className: "home-mark", ariaHidden: "true" }),
         el("h1", {}, "whystack"),
-        el("p", { className: "muted" }, "One stack of roles, skills, and tools for Claude Code, Codex, and your other agents. Set it up once, and pick a mode for each project.")),
+        el("p", { className: "muted" }, "Manage Agentic Stack across Providers")),
       tiles,
       el("div", { className: "home-cols" }, quickLinks(model), graph)),
   ];
