@@ -227,23 +227,18 @@ const CHOOSE_SECONDS: u64 = 600;
 /// True while a folder dialog is open, so one request shows one dialog and no program can open dialog after dialog.
 static CHOOSING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// The Mac folder dialog, in JavaScript for Automation, as the sign-in dialog of pair.rs. It starts in the home
-/// folder and picks one folder. It prints the path, or nothing on Cancel.
-const FOLDER_DIALOG: &str = r#"ObjC.import("Cocoa");
-function run() {
-  const app = $.NSApplication.sharedApplication;
-  app.setActivationPolicy($.NSApplicationActivationPolicyAccessory);
-  const panel = $.NSOpenPanel.openPanel;
-  panel.canChooseFiles = false;
-  panel.canChooseDirectories = true;
-  panel.allowsMultipleSelection = false;
-  panel.message = "Pick the folder that holds your projects.";
-  panel.prompt = "Add workspace";
-  panel.directoryURL = $.NSURL.fileURLWithPath($.NSHomeDirectory());
-  app.activateIgnoringOtherApps(true);
-  panel.level = $.NSFloatingWindowLevel;
-  return panel.runModal == $.NSModalResponseOK ? ObjC.unwrap(panel.URL.path) : "";
-}"#;
+/// The Mac folder dialog, in AppleScript: choose folder starts much faster than an NSOpenPanel through the
+/// JavaScript Cocoa bridge. It starts in the home folder and picks one folder. It prints the path, or nothing on
+/// Cancel (error -128). Each line goes to osascript as its own -e.
+const FOLDER_DIALOG: [&str; 7] = [
+    "activate",
+    "try",
+    "set picked to choose folder with prompt \"Pick the folder that holds your projects.\" default location (path to home folder)",
+    "return POSIX path of picked",
+    "on error number -128",
+    "return \"\"",
+    "end try",
+];
 
 /// Opens the Mac folder dialog and adds the folder that the person picks as a workspace. Cancel adds nothing and
 /// gives {"cancelled": true}. Only a person at the Mac can pick, so a program that calls this cannot add a folder.
@@ -269,7 +264,7 @@ fn folder_dialog() -> Result<String, String> {
     use std::process::{Command, Stdio};
     use std::time::{Duration, Instant};
     let mut child = Command::new(crate::pair::OSASCRIPT)
-        .args(["-l", "JavaScript", "-e", FOLDER_DIALOG])
+        .args(FOLDER_DIALOG.iter().flat_map(|line| ["-e", line]))
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
