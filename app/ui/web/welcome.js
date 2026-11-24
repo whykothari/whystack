@@ -155,12 +155,17 @@ function usageTiles(L) {
 
 function quickLinks(model) {
   const roles = model ? model.roles.filter((r) => r.name !== "core") : [];
+  // A plain list: an icon, the link, and a muted note only where the link text alone does not say enough.
+  // The icons are the sidebar icons of the page that each link opens.
+  const item = (name, control, note) => el("li", {},
+    icon(name), control, note ? el("span", { className: "quick-note" }, note) : null);
   return el("section", { className: "quick" },
     el("h2", {}, "Quick links"),
-    el("button", { type: "button", className: "quick-link", onclick: () => openCheck(true) }, "Check stack"),
-    el("a", { className: "quick-link", href: "#/projects" }, "Add a project workspace"),
-    el("a", { className: "quick-link", href: "#/providers" }, "Add a provider"),
-    roles.length ? el("a", { className: "quick-link", href: "#/projects" }, "Pick a mode") : null);
+    el("ul", { className: "quick-list" },
+      item("check", el("button", { type: "button", className: "quick-link", onclick: () => openCheck(true) }, "Check stack")),
+      item("folder", el("a", { className: "quick-link", href: "#/projects" }, "Add a project workspace")),
+      item("plug", el("a", { className: "quick-link", href: "#/providers" }, "Add a provider")),
+      roles.length ? item("stack", el("a", { className: "quick-link", href: "#/projects" }, "Pick a mode"), "for one git repo") : null));
 }
 
 // --- Manage view: the stack graph ---------------------------------------------------

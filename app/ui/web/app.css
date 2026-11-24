@@ -321,24 +321,28 @@ h4 { font-size: 13px; font-weight: 600; color: var(--text); margin: 20px 0 6px; 
 .home-cols { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 5fr); gap: 22px 32px; align-items: stretch; }
 @container (max-width: 760px) { .home-cols { grid-template-columns: minmax(0, 1fr); } }
 .home h2 { margin: 0 0 4px; font-size: 13px; color: var(--muted); }
-.quick { display: grid; align-content: start; justify-items: start; gap: 2px; }
+/* Quick links: a plain list with no cards. The link colour is --text, the accent of this monochrome theme.
+   Each link is 26px tall, above the 24px target size (WCAG 2.5.8). */
+.quick { align-self: start; }
+.quick-list { margin: 0; padding: 0; list-style: none; font-size: 13px; }
+.quick-list li { display: flex; align-items: center; gap: 8px; min-height: 26px; }
+.quick-list .icon { flex: none; width: 16px; height: 16px; color: var(--muted); }
 .quick-link {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  min-height: 44px;
-  padding: 0 10px;
-  margin-left: -10px;
+  min-height: 24px;
+  padding: 0;
   border: 0;
-  border-radius: 8px;
   background: none;
   color: var(--text);
   font: inherit;
-  font-size: 15px;
+  font-weight: 500;
   text-align: left;
-  text-decoration: underline;
-  text-underline-offset: 3px;
+  text-decoration: none;
 }
-.quick-link:hover { background: var(--hover); }
+.quick-link:hover { text-decoration: underline; text-underline-offset: 3px; }
+.quick-link:focus-visible { border-radius: 2px; }
+.quick-note { color: var(--muted); }
 
 .stack-box { display: flex; flex-direction: column; gap: 12px; min-height: 260px; padding: 20px 24px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
 .stack-box > :last-child { margin-block: auto; }
