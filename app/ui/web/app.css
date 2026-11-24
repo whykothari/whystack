@@ -251,19 +251,21 @@ h4 { font-size: 13px; font-weight: 600; color: var(--text); margin: 20px 0 6px; 
 .warn { color: var(--warn); background: var(--warn-bg); padding: 8px 12px; border-radius: 8px; }
 
 /* Sign-in banner of auth.js: shows when this browser has no page secret. */
-.signin { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; max-width: 1040px; margin: 0 auto 18px; padding: 12px 12px 12px 14px; border-radius: 14px;
-  color: var(--warn); background: var(--warn-bg); border: 1px solid color-mix(in srgb, var(--warn) 30%, transparent); }
+/* The sign-in note has the same slim look as the agent notices, in the amber of a warning. */
+.signin { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; max-width: 1040px; min-height: 44px; margin: 0 auto 16px; padding: 6px 8px 6px 10px; border-radius: 10px; font-size: 13px;
+  color: var(--text); background: color-mix(in srgb, var(--warn) 9%, var(--bg)); border: 1px solid color-mix(in srgb, var(--warn) 30%, transparent); }
 body > .signin { margin: 12px; }
 .first-run .signin { max-width: 560px; }
-.signin > .icon { width: 20px; height: 20px; }
-.signin-text { flex: 1 1 260px; min-width: 0; line-height: 1.45; }
-.signin-text b { display: block; font-weight: 600; }
-.signin-code { font-family: var(--mono); font-size: 22px; font-weight: 600; letter-spacing: 0.22em; padding: 4px 8px 4px 14px; border-radius: 10px; background: var(--bg); color: var(--text); border: 1px solid var(--control-border); }
-/* The buttons: 36 pixels tall. The fill of "Sign in" and the border of "Try again" both reach 3:1 on the banner (WCAG 1.4.11). */
-.signin button { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 16px 0 13px; border-radius: 10px; font-weight: 600; white-space: nowrap; }
-.signin button .icon { width: 17px; height: 17px; }
-.signin button.primary { background: var(--text); color: var(--bg); border: 0; box-shadow: inset 0 1px 0 color-mix(in srgb, var(--bg) 22%, transparent), 0 1px 2px rgb(0 0 0 / 0.25); }
-.signin button.primary:hover { background: color-mix(in srgb, var(--text) 86%, var(--bg)); box-shadow: inset 0 1px 0 color-mix(in srgb, var(--bg) 22%, transparent), 0 3px 8px rgb(0 0 0 / 0.28); }
+.signin > .icon { width: 16px; height: 16px; color: var(--warn); }
+.signin-text { flex: 1 1 260px; min-width: 0; line-height: 1.45; color: var(--muted); }
+.signin-text b { font-weight: 600; color: var(--text); margin-right: 8px; }
+.signin-code { font-family: var(--mono); font-size: 18px; font-weight: 600; letter-spacing: 0.22em; padding: 2px 6px 2px 12px; border-radius: 8px; background: var(--bg); color: var(--text); border: 1px solid var(--control-border); }
+/* The buttons match the notice buttons. The amber fill of "Sign in" reaches 4.5:1 with its white text (WCAG 1.4.3). */
+.signin button { display: inline-flex; align-items: center; gap: 6px; min-height: 28px; padding: 0 10px; border-radius: 8px; font-size: 13px; font-weight: 600; white-space: nowrap;
+  background: transparent; border-color: color-mix(in srgb, var(--warn) 40%, var(--control-border)); }
+.signin button .icon { width: 15px; height: 15px; }
+.signin button.primary { background: var(--warn); color: var(--invert-text); border-color: transparent; }
+.signin button.primary:hover { background: color-mix(in srgb, var(--warn) 86%, var(--text)); }
 .signin button.primary:active { background: color-mix(in srgb, var(--text) 70%, var(--bg)); box-shadow: inset 0 2px 4px rgb(0 0 0 / 0.3); }
 .signin button.again { background: var(--bg); color: var(--text); border: 1px solid var(--control-border); box-shadow: 0 1px 2px rgb(0 0 0 / 0.12); }
 .signin button.again:hover { background: var(--surface); border-color: var(--muted); box-shadow: 0 3px 8px rgb(0 0 0 / 0.16); }
@@ -1243,10 +1245,13 @@ dialog > .toast:empty { height: 0; margin: 0; padding: 0; overflow: hidden; }
    buttons. Line 2 holds the dots, the count, and the arrows.
    The level color fills the banner, its border, and its main button. The dots stay black and white. */
 .notices { margin-bottom: 16px; }
+.signed-out .notices { display: none; }
 .notice-viewport { position: relative; overflow: hidden; border-radius: 10px; }
-.notice-track { display: flex; }
-.notice { --level: var(--level-4); flex: 0 0 100%; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; align-items: center;
+.notice-track { display: grid; }
+.notice { --level: var(--level-4); grid-area: 1 / 1; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; align-items: center;
   min-height: 44px; padding: 6px 8px 6px 10px; background: color-mix(in srgb, var(--level) 9%, var(--bg)); border: 1px solid color-mix(in srgb, var(--level) 30%, transparent); border-radius: 10px; }
+.notice.before { opacity: 0; transform: translateX(-16px); visibility: hidden; }
+.notice.after { opacity: 0; transform: translateX(16px); visibility: hidden; }
 .notice.level-fix { --level: var(--level-1); }
 .notice.level-decide { --level: var(--level-2); }
 .notice.level-change { --level: var(--level-3); }
@@ -1278,8 +1283,10 @@ dialog > .toast:empty { height: 0; margin: 0; padding: 0; overflow: hidden; }
 .notice-step { width: 24px; min-width: 24px; height: 24px; min-height: 24px; padding: 0; border: 0; border-radius: 99px; background: transparent; color: var(--muted); display: grid; place-items: center; }
 .notice-step:hover { background: var(--hover); color: var(--text); }
 @media (prefers-reduced-motion: no-preference) {
-  .notice-track { transition: transform 0.5s cubic-bezier(0.3, 0.7, 0.2, 1); }
-  .notice-dot { transition: width 0.45s cubic-bezier(0.3, 0.7, 0.2, 1); }
+  /* The old banner fades fast. The new one slides in a short way and settles. visibility waits for the fade. */
+  .notice { transition: opacity 0.5s ease-out, transform 0.8s cubic-bezier(0.22, 1, 0.36, 1), visibility 0s linear 0.5s; }
+  .notice.current { transition: opacity 0.6s ease-in-out 0.15s, transform 0.8s cubic-bezier(0.22, 1, 0.36, 1) 0.15s, visibility 0s; }
+  .notice-dot { transition: width 0.6s cubic-bezier(0.22, 1, 0.36, 1); }
 }
 /* With reduced motion, the banner does not move by itself: the pill shows full, so no fill ends. */
 @media (prefers-reduced-motion: reduce) {

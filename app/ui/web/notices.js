@@ -15,7 +15,7 @@ const LEVEL = {
   info: { rank: 4, icon: "info" },
 };
 
-const SECONDS = 6;
+const SECONDS = 8;
 // The providers are read again now and then while the app is open, so a change shows without a reload.
 const READ_EVERY = 15 * 60 * 1000;
 
@@ -114,9 +114,9 @@ function draw() {
   at = found >= 0 ? found : Math.min(at, list.length - 1);
   atKey = list[at].key;
   const many = list.length > 1;
-  const track = el("div", { className: "notice-track", style: `transform: translateX(-${at * 100}%)` },
+  const track = el("div", { className: "notice-track" },
     ...list.map((n, i) => {
-      const slide = el("div", { className: `notice level-${n.level}`, role: "group", ariaRoleDescription: "notice",
+      const slide = el("div", { className: `notice level-${n.level} ${place(i)}`, role: "group", ariaRoleDescription: "notice",
         ariaLabel: `${i + 1} of ${list.length}: ${n.tag}`, inert: i !== at },
         el("span", { className: "notice-icon", ariaHidden: "true" }, icon(LEVEL[n.level].icon)),
         el("div", { className: "notice-copy" },
@@ -143,14 +143,19 @@ function draw() {
   root.replaceChildren(el("div", { className: "notice-viewport" }, track, foot));
 }
 
-// Moves without a full redraw, so the banner glides and the pill grows.
+// The banners lie on top of each other. The current one shows, and the others wait at the side they come
+// from, so a move fades the old banner out and slides the new one in a short way.
+const place = (k) => (k === at ? "current" : k < at ? "before" : "after");
+
+// Moves without a full redraw, so the banners fade and the pill grows.
 function show(i, byHand) {
   const list = noticesOf(data);
   if (!list.length || !root) return;
   at = (i + list.length) % list.length;
   atKey = list[at].key;
-  root.querySelector(".notice-track").style.transform = `translateX(-${at * 100}%)`;
   root.querySelectorAll(".notice").forEach((n, k) => {
+    n.classList.remove("current", "before", "after");
+    n.classList.add(place(k));
     n.inert = k !== at;
     n.setAttribute("aria-hidden", String(k !== at));
   });

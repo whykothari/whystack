@@ -53,6 +53,8 @@
   const locked = () => {
     if (said) return;
     said = true;
+    // A signed-out browser shows only this note. The agent notices hide, since their buttons would fail.
+    document.documentElement.classList.add("signed-out");
     // role="alert" reads the banner when it shows and reads each new state.
     const note = make("div", "warn signin");
     note.setAttribute("role", "alert");
