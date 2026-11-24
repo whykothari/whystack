@@ -506,7 +506,7 @@ fn route(path: &str, query: &str) -> (&'static str, &'static str, String) {
             &get("dir").unwrap_or_default(),
             &get("path").unwrap_or_default(),
         ),
-        "/api/mcp" => mcp::status_json(&get("dir").unwrap_or_default()),
+        "/api/mcp" => mcp::status_json(&get("dir").unwrap_or_default(), get("fresh").is_some()),
         "/api/mcp/jobs" => mcp::jobs_json(&get("dir").unwrap_or_default()),
         "/api/plugins" => toolplugins::status_json(&get("dir").unwrap_or_default()),
         "/api/providers/jobs" => providers::login_jobs_json(),
