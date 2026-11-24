@@ -135,8 +135,78 @@ function pickSummary(p, mode, model) {
     ...(about ? row("About", about) : []),
     ...row(`Skills (${skills.length})`, list(skills, "No skills")),
     ...row(`Tools (${tools.length})`, list(tools, "No tools")),
-    ...row(`MCP servers (${servers.length})`, list(servers, "No MCP servers")),
+    ...row(`MCP servers (${servers.length})`, servers.length ? mcpList(p, servers) : list(servers, "No MCP servers")),
     ...row("Changes", changeList(p, own.length > 0)));
+}
+
+// The state of each MCP server in the project, from the same check as the MCP page. A chip shows the worst state over
+// all agents: a dot only when each agent connects, and a word for any other state, so the color is never the only sign.
+// The check starts each server, so it takes a few seconds, and one check serves the project while this page is open.
+const MCP_STATES = {
+  ok: [0, "ok", "connected"],
+  listed: [1, "muted", "set up"],
+  disabled: [2, "muted", "off"],
+  off: [2, "muted", "off"],
+  unknown: [3, "muted", "unknown"],
+  absent: [4, "muted", "not on yet"],
+  pending: [5, "warn", "not approved"],
+  needs_login: [6, "warn", "sign in"],
+  failed: [7, "fail", "failed"],
+};
+const AGENT_LABELS = { claude: "Claude", codex: "Codex", opencode: "OpenCode", antigravity: "Antigravity", cursor: "Cursor", vscode: "VS Code", copilot: "Copilot" };
+const mcpChecks = new Map();
+
+// Claude names a plugin server "plugin:<plugin>:<server>" and a connector "claude.ai <name>". Both count as <server>.
+const serverKey = (name) => name.replace(/^plugin:[^:]+:/, "").replace(/^claude\.ai /, "").toLowerCase();
+
+function mcpList(p, servers) {
+  const chips = servers.map((server) => {
+    const dot = el("span", { className: "journey-dot checking", ariaHidden: "true" });
+    const word = el("span", { className: "journey-dot-word muted" }, " · checking");
+    const chip = el("li", { className: "journey-mcp" }, dot, server.name,
+      server.from && server.from !== server.name ? el("span", { className: "muted" }, ` from ${server.from}`) : null, word);
+    return { server, chip, dot, word };
+  });
+  const others = el("p", { className: "muted small-text journey-mcp-others", hidden: true });
+  const holder = el("div", {}, el("ul", { className: "journey-names" }, ...chips.map((c) => c.chip)), others);
+  if (!mcpChecks.has(p.dir)) {
+    const check = getJson(`api/mcp?dir=${encodeURIComponent(p.dir)}`);
+    check.catch(() => mcpChecks.delete(p.dir));
+    mcpChecks.set(p.dir, check);
+  }
+  mcpChecks.get(p.dir).then((data) => {
+    const agents = data.agents ?? [];
+    const found = new Set();
+    for (const { server, chip, dot, word } of chips) {
+      const row = (data.servers ?? []).find((s) => serverKey(s.name) === server.name.toLowerCase());
+      if (row) found.add(row.name);
+      // Each agent's state, and the worst one for the chip.
+      const each = agents.map((a) => [a, row?.[a]?.state ?? "absent"]).filter(([, st]) => MCP_STATES[st]);
+      const worst = each.reduce((w, [, st]) => (MCP_STATES[st][0] > MCP_STATES[w][0] ? st : w), each.length ? each[0][1] : "absent");
+      const [, tone, label] = MCP_STATES[worst];
+      dot.className = `journey-dot t-${tone}`;
+      word.className = worst === "ok" ? "visually-hidden" : `journey-dot-word ${tone === "muted" ? "muted" : `t-${tone}`}`;
+      word.textContent = worst === "ok" ? ", connected" : ` · ${label}`;
+      chip.title = each.length ? each.map(([a, st]) => `${AGENT_LABELS[a] ?? a}: ${MCP_STATES[st][2]}`).join(", ") : "No agent checked";
+    }
+    // Servers that the stack does not set, such as one that an app adds (Pencil), are on in the project too.
+    const extra = (data.servers ?? []).filter((s) => !found.has(s.name) && agents.some((a) => s[a]?.state === "ok"))
+      .map((s) => serverKey(s.name));
+    const unique = [...new Set(extra)];
+    if (unique.length) {
+      others.hidden = false;
+      others.textContent = `Also connected here, from your user or an app: ${unique.slice(0, 8).join(", ")}${unique.length > 8 ? `, and ${unique.length - 8} more` : ""}.`;
+    }
+  }).catch((error) => {
+    for (const { dot, word } of chips) {
+      dot.className = "journey-dot t-muted";
+      word.className = "journey-dot-word muted";
+      word.textContent = " · not checked";
+    }
+    others.hidden = false;
+    others.textContent = `Cannot check the servers: ${error.message}`;
+  });
+  return holder;
 }
 
 // The files that Apply writes, in the style of git: a green + for a new file, and a green + with a red − for a file

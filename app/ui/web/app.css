@@ -481,6 +481,20 @@ button.journey-bar-item:focus-visible { outline: 2px solid var(--focus); outline
 .journey-summary dd { display: grid; gap: 2px; margin: 0; min-width: 0; overflow-wrap: anywhere; }
 .journey-names { display: flex; flex-wrap: wrap; gap: 4px; margin: 0; padding: 0; list-style: none; }
 .journey-names li { padding: 1px 8px; border: 1px solid var(--border); border-radius: 999px; font-size: 12px; }
+/* The state dot of an MCP server. A state other than connected also has a word, so the color is never the only sign. */
+.journey-mcp { display: inline-flex; align-items: center; gap: 5px; }
+.journey-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--muted); }
+.journey-dot.t-ok { background: var(--diff-add-text); }
+.journey-dot.t-warn { background: var(--warn); }
+.journey-dot.t-fail { background: var(--diff-del-text); }
+.journey-dot.t-muted { background: transparent; border: 1.5px solid var(--muted); width: 5px; height: 5px; }
+.journey-dot.checking { animation: journey-pulse 1.2s ease-in-out infinite; }
+@keyframes journey-pulse { 50% { opacity: 0.3; } }
+@media (prefers-reduced-motion: reduce) { .journey-dot.checking { animation: none; } }
+.journey-dot-word { margin-left: -2px; }
+.journey-dot-word.t-warn { color: var(--warn); }
+.journey-dot-word.t-fail { color: var(--diff-del-text); }
+.journey-mcp-others { margin: 6px 0 0; }
 .journey-changes { display: grid; gap: 4px; margin: 0; padding-left: 18px; font-size: 13px; list-style: disc; }
 .journey-changes code { font-size: 12px; }
 .journey-change-mark { display: inline-flex; gap: 2px; min-width: 2.2em; font: 600 13px/1 ui-monospace, SFMono-Regular, Menlo, monospace; }
