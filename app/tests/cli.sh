@@ -418,6 +418,62 @@ new_repo "$v"
 [ "$(stat -c %a "$v/.claude/settings.local.json" 2>/dev/null || stat -f %Lp "$v/.claude/settings.local.json")" = 600 ] &&
 	pass "a new settings file is 0600" || fail "a new settings file is 0600"
 
+# --- A folder with no git --------------------------------------------------
+# With no git, the folder is the top, and .whystack/config.toml marks it for its sub-folders.
+w="$work/plain"
+mkdir -p "$w/docs"
+expect "mode in a folder with no git" "$whystack" mode engineering "$w"
+has "$w/.whystack/config.toml" 'mode = "engineering"' && pass "the pick is in the plain folder" || fail "the pick is in the plain folder"
+jq -e '.enabledPlugins["engineering@whystack-home"] == true' "$w/.claude/settings.local.json" >/dev/null &&
+	pass "Claude gets the plugin in a plain folder" || fail "Claude gets the plugin in a plain folder"
+has "$w/.codex/config.toml" '"engineering@whystack-home"' && pass "Codex gets the plugin in a plain folder" || fail "Codex gets the plugin in a plain folder"
+"$whystack" mode "$w/docs" >"$work/out" 2>&1
+has "$work/out" "uses the mode engineering" && pass "a sub-folder finds the top by .whystack" || fail "a sub-folder finds the top by .whystack"
+expect "switch from a sub-folder" "$whystack" mode design "$w/docs"
+[ ! -e "$w/docs/.whystack" ] && has "$w/.whystack/config.toml" 'mode = "design"' &&
+	pass "the switch goes to the top" || fail "the switch goes to the top"
+expect "allow in a plain folder" "$whystack" allow plain.example "$w"
+jq -e '.sandbox.network.allowedDomains | index("plain.example")' "$w/.claude/settings.local.json" >/dev/null &&
+	pass "the domain reaches Claude in a plain folder" || fail "the domain reaches Claude in a plain folder"
+expect "mode none in a plain folder" "$whystack" mode none "$w"
+jq -e '.enabledPlugins // {} | has("design@whystack-home") | not' "$w/.claude/settings.local.json" >/dev/null &&
+	pass "none takes out the plugins in a plain folder" || fail "none takes out the plugins in a plain folder"
+"$whystack" mode "$w" >"$work/out" 2>&1
+has "$work/out" "uses no mode" && pass "the plain folder uses no mode" || fail "the plain folder uses no mode"
+
+# A plain sub-folder with no .whystack above it is a top of its own.
+mkdir -p "$work/plain-parent/child"
+expect "mode in a plain sub-folder" "$whystack" mode engineering "$work/plain-parent/child"
+[ -f "$work/plain-parent/child/.whystack/config.toml" ] && [ ! -e "$work/plain-parent/.whystack" ] &&
+	pass "the sub-folder is its own top" || fail "the sub-folder is its own top"
+
+# With no git to say where a file came from, a file that this computer has not approved needs --yes.
+k="$work/plain-keys"
+mkdir -p "$k/.whystack"
+printf 'mode = "engineering"\n\n[claude]\nmodel = "x"\n' >"$k/.whystack/config.toml"
+refuse "a plain folder file with keys needs --yes" "$whystack" mode engineering "$k" </dev/null
+has "$work/out" "approve: .whystack/config.toml" && pass "mode names the plain file" || fail "mode names the plain file"
+[ ! -e "$k/.claude" ] && pass "a refused plain switch changes nothing" || fail "a refused plain switch changes nothing"
+expect "--yes applies the plain file" "$whystack" mode --yes engineering "$k" </dev/null
+jq -e '.model == "x"' "$k/.claude/settings.local.json" >/dev/null && pass "the plain file key wins" || fail "the plain file key wins"
+
+# find lists each .codex file of a plain folder, as git ls-files does in a repo.
+x="$work/plain-codex"
+mkdir -p "$x/.codex" "$x/tools/.codex/rules"
+printf 'model = "x"\n' >"$x/.codex/config.toml"
+printf 'x\n' >"$x/tools/.codex/rules/default.rules"
+refuse "a plain Codex file needs --yes" "$whystack" mode engineering "$x" </dev/null
+has "$work/out" "approve: .codex/config.toml" && has "$work/out" "approve: tools/.codex/rules/default.rules" &&
+	pass "mode names each plain Codex file" || fail "mode names each plain Codex file"
+expect "--yes trusts the plain folder" "$whystack" mode --yes engineering "$x" </dev/null
+has "$HOME/.codex/config.toml" "$x" && pass "Codex trusts the plain folder" || fail "Codex trusts the plain folder"
+
+# The home folder holds the config of the whole computer, so it gets no mode.
+refuse "mode in the home folder stops" "$whystack" mode engineering "$HOME"
+has "$work/out" "holds the home folder" && pass "mode names the home folder" || fail "mode names the home folder"
+[ ! -e "$HOME/.claude/settings.local.json" ] && pass "the home folder stays as it was" || fail "the home folder stays as it was"
+refuse "allow in the home folder stops" "$whystack" allow home.example "$HOME"
+
 # --- Migrate ----------------------------------------------------------------
 # An older setup: the stack in a clone, the state in ~/.local/state/whystack, with a project state that has no dir file.
 fresh old

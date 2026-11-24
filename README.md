@@ -96,12 +96,12 @@ A tool holds the skills and MCP servers for one outside program or service. Each
 | Where | Do this |
 | --- | --- |
 | Any session | Ask in plain words, or call a sub-role with a task: `/copywriter headline` in Claude, `$copywriter headline` in Codex. |
-| A project | In the repo, run `whystack mode software-engineer`, then start a new session there. |
+| A project | In the project folder, run `whystack mode software-engineer`, then start a new session there. |
 | A project, from Claude | Run `/mode software-engineer` in a session. The whystack-ui mod adds `/mode`. It runs `whystack mode` in the folder of the session. `/mode` alone shows the mode. |
 | A project, from the page | Open the project in whystack-ui and pick a mode. |
 | Stop | `whystack mode none` |
 
-Each role is a group of skills, and `config/<role>.toml` is its mode. A sub-role adds a profile in that mode: `config/<sub-role>.toml` and a skill of the same name. `whystack mode` merges core, the role file, the profile file, and the project's `.whystack/config.toml` into `.claude/settings.local.json` and `.codex/config.toml`, at the top folder of the repo. The project wins. Lists replace, except `inherit` and `[network] allow`, which add up. `.whystack/config.toml` holds the mode pick and the project's own changes. whystack hides none of these files from git: you decide what to commit. A switch takes out the keys of the old mode and keeps your own. Start a new agent session after a switch. The Claude status line shows the mode of the repo, and an arrow to a pick in `.whystack/config.toml` that is not applied yet.
+Each role is a group of skills, and `config/<role>.toml` is its mode. A sub-role adds a profile in that mode: `config/<sub-role>.toml` and a skill of the same name. `whystack mode` merges core, the role file, the profile file, and the project's `.whystack/config.toml` into `.claude/settings.local.json` and `.codex/config.toml`, at the top folder of the project. That is the top of the git repo. A folder with no git can get a mode too: its top is the nearest folder with `.whystack/config.toml`, or the folder itself. The home folder gets no mode, as it holds the config of the whole computer. The project wins. Lists replace, except `inherit` and `[network] allow`, which add up. `.whystack/config.toml` holds the mode pick and the project's own changes. whystack hides none of these files from git: you decide what to commit. A switch takes out the keys of the old mode and keeps your own. Start a new agent session after a switch. The Claude status line shows the mode of the repo, and an arrow to a pick in `.whystack/config.toml` that is not applied yet.
 
 `.whystack/config.toml` can change any Claude or Codex key, and the file can come from someone else, in git or from a setup script of the repo. Each file in a `.codex` folder needs the same approval before whystack trusts the repo in Codex. So `whystack mode` lists the keys of the file other than `mode`, and asks before it applies a file that this computer has not approved, tracked by git or not. With no terminal, it stops: read the file, then run `whystack mode <name> --yes`, `/mode <name> --yes`, or click "I read the file. Apply it" in whystack-ui.
 
@@ -130,7 +130,7 @@ Agent shell commands run in a sandbox and reach only the listed domains. A role 
 | Command | What it does |
 | --- | --- |
 | `whystack link` | Link the agent files, and the core skills and their tools, into this computer. A role is never linked to the computer. Unpack `stack.toml`. `--dry-run` writes nothing. |
-| `whystack mode <name> [folder]` | Pick the mode of a repo. `none` removes it. No name shows the mode. `whystack use` is the old name, for one release. |
+| `whystack mode <name> [folder]` | Pick the mode of a project, with git or without. `none` removes it. No name shows the mode. `whystack use` is the old name, for one release. |
 | `whystack allow <domain> [dir]` | Let agent shell commands in a project reach a domain. |
 | `whystack migrate [--yes]` | Move an older setup, a clone with state in `~/.local/state/whystack`, into `~/.whystack`. Then it runs `whystack link` and applies the mode of each project again. In an older clone, the first run after the pull is `app/bin/whystack migrate`, because the old link points to `bin/whystack`, which is gone. |
 | `whystack check` | Check every skill, config, link, and marketplace. CI runs it on each pull request to main that is ready for review. |

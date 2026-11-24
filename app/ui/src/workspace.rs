@@ -255,8 +255,8 @@ pub(crate) fn allowed(dir: &str) -> Result<PathBuf, String> {
     }
 }
 
-/// A git repo in a listed workspace. `whystack mode` can give it its first mode, before whystack knows it.
-pub(crate) fn workspace_repo(dir: &str) -> Result<PathBuf, String> {
+/// A project in a listed workspace, with git or without. `whystack mode` can give it its first mode, before whystack knows it.
+pub(crate) fn workspace_project(dir: &str) -> Result<PathBuf, String> {
     let full =
         fs::canonicalize(expand(dir)?).map_err(|_| format!("{dir} is not on this computer"))?;
     let in_workspace = saved()?
@@ -265,9 +265,6 @@ pub(crate) fn workspace_repo(dir: &str) -> Result<PathBuf, String> {
         .any(|w| full.parent() == Some(w.as_path()));
     if !in_workspace {
         return Err(format!("{dir} is not a project in a workspace"));
-    }
-    if !full.join(".git").exists() {
-        return Err(format!("{dir} is not a git repo"));
     }
     Ok(full)
 }

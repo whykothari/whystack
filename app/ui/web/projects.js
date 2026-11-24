@@ -26,7 +26,7 @@ function projectCard(project) {
     el("p", { className: "muted small-text" }, project.dir),
     el("div", { className: "badges" },
       ...(project.setup.length ? project.setup.map((m) => badge(m)) : [badge("no agent setup")]),
-      project.git ? null : badge("not a git repo", "warning")));
+      project.git ? null : badge("no git")));
 }
 
 function addForm(rerender, placeholder = "~/workspace") {
@@ -431,7 +431,7 @@ export function approvalFiles(output) {
 }
 
 // The mode of a workspace project. A project with a mode links to its project page, where the mode changes.
-// A git repo with no mode yet gets a picker, which runs whystack mode through the same api/use as that page.
+// A project with no mode yet, with git or without, gets a picker, which runs whystack mode through the same api/use as that page.
 function modeSection(dir) {
   const holder = el("div", {}, el("p", { className: "muted" }, "Reading the mode."));
   const status = el("p", { role: "status" });
@@ -440,7 +440,7 @@ function modeSection(dir) {
     status.textContent = `Running whystack mode ${role}.`;
     try {
       const result = await postJson("api/use", { dir, role, yes });
-      // whystack stops when the repo has a file that can come from someone else, and names each one.
+      // whystack stops when the project has a file that can come from someone else, and names each one.
       const output = result.output || "";
       const files = approvalFiles(output);
       const asks = !result.ok && !yes && (files.length > 0 || /--yes/.test(output));
@@ -448,28 +448,26 @@ function modeSection(dir) {
       const again = el("button", { type: "button" }, `I read ${named}. Apply it`);
       again.onclick = () => run(role, true);
       status.textContent = result.ok ? `Done: the project uses ${role}. Start a new agent session in it.` : asks
-        ? `The repo has ${named}, so it can come from someone else. Read it in the project first.`
+        ? `The project has ${named}, so it can come from someone else. Read it in the project first.`
         : "whystack mode failed.";
       show(pre(result.output || "(no output)"), asks ? again : el("a", { href: "#/projects" }, "Back to Projects"));
     } catch (error) {
       status.textContent = error.message;
     }
   };
-  Promise.all([getJson("api/projects"), getJson("api/workspaces")])
-    .then(([data, spaces]) => {
+  getJson("api/projects")
+    .then((data) => {
       const index = data.projects.findIndex((p) => p.dir === dir);
       if (index >= 0) {
         const project = data.projects[index];
         return show(el("p", {}, `This project uses the mode ${project.role}. `, el("a", { href: `#/projects/${index}` }, "Change it on its project page")));
       }
-      const git = spaces.workspaces.some((w) => w.projects.some((p) => p.dir === dir && p.git));
-      if (!git) return show(el("p", { className: "muted" }, "This folder is not a git repo, so whystack mode cannot set it up."));
       const modes = data.roles.filter((r) => r !== "none");
       const select = el("select", { ariaLabel: "Mode" }, ...modes.map((m) => el("option", { value: m }, m)));
       const apply = el("button", { type: "button", className: "primary" }, "Set mode");
       apply.onclick = () => run(select.value, false);
       show(
-        el("p", { className: "muted" }, "This repo has no mode yet. Pick one: whystack mode writes the pick in .whystack/config.toml, writes .claude/settings.local.json and .codex/config.toml in the project, and adds MCP servers to Claude."),
+        el("p", { className: "muted" }, "This project has no mode yet. Pick one: whystack mode writes the pick in .whystack/config.toml, writes .claude/settings.local.json and .codex/config.toml in the project, and adds MCP servers to Claude."),
         el("div", { className: "button-row" }, select, apply),
       );
     })

@@ -356,16 +356,16 @@ fn picked_mode(dir: &Path) -> String {
     String::new()
 }
 
-/// Runs `whystack mode <name> <dir>` for a project that whystack already knows, or a git repo in a workspace,
+/// Runs `whystack mode <name> <dir>` for a project that whystack already knows, or a project in a workspace,
 /// with a mode that the stack has.
 /// With "yes": true it adds --yes, so whystack applies the keys of a project file that git tracks.
 pub fn use_json(body: &str) -> Result<String, String> {
     let value: Value = serde_json::from_str(body).map_err(|e| format!("not valid JSON: {e}"))?;
     let dir = value["dir"].as_str().ok_or("dir is missing")?;
     let role = value["role"].as_str().ok_or("role is missing")?;
-    // A project that whystack knows, or a git repo in a workspace that gets its first mode.
+    // A project that whystack knows, or a project in a workspace that gets its first mode.
     let project = project_dir(dir).or_else(|known| {
-        crate::workspace::workspace_repo(dir).map_err(|e| format!("{known}, and {e}"))
+        crate::workspace::workspace_project(dir).map_err(|e| format!("{known}, and {e}"))
     })?;
     if role != "none" && !use_names()?.iter().any(|n| n == role) {
         return Err(format!("no mode named {role}"));
