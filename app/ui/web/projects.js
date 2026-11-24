@@ -35,6 +35,9 @@ export function workspaceAdder({ picker, hint = "A folder that holds projects", 
   const status = el("p", { className: "small-text", role: "status" });
   const fail = (error) => { status.className = "small-text warn"; status.textContent = error.message; };
   if (picker) {
+    // The server starts the slow part of the dialog now, so the click shows it at once.
+    const ready = () => postJson("api/workspaces/ready").catch(() => {});
+    ready();
     const button = el("button", { type: "button" }, "Choose folder");
     button.onclick = async () => {
       status.className = "small-text";
@@ -51,6 +54,7 @@ export function workspaceAdder({ picker, hint = "A folder that holds projects", 
         fail(error);
       } finally {
         button.disabled = false;
+        ready();
       }
     };
     return el("div", { className: "form workspace-adder" }, el("span", { className: "muted small-text" }, hint), button, status);

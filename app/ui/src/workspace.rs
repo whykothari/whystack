@@ -224,21 +224,77 @@ pub fn add_json(body: &str) -> Result<String, String> {
 
 /// Seconds that the folder dialog stays open. After that the server closes it, and nothing changes.
 const CHOOSE_SECONDS: u64 = 600;
+/// Seconds that a ready dialog helper waits for a click. After that the server stops it.
+const READY_SECONDS: u64 = 300;
 /// True while a folder dialog is open, so one request shows one dialog and no program can open dialog after dialog.
 static CHOOSING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// The dialog helper that is ready for the next click, if any.
+static READY: std::sync::Mutex<Option<std::process::Child>> = std::sync::Mutex::new(None);
 
-/// The Mac folder dialog, in AppleScript: choose folder starts much faster than an NSOpenPanel through the
-/// JavaScript Cocoa bridge. It starts in the home folder and picks one folder. It prints the path, or nothing on
-/// Cancel (error -128). Each line goes to osascript as its own -e.
-const FOLDER_DIALOG: [&str; 7] = [
-    "activate",
-    "try",
-    "set picked to choose folder with prompt \"Pick the folder that holds your projects.\" default location (path to home folder)",
-    "return POSIX path of picked",
-    "on error number -128",
-    "return \"\"",
-    "end try",
-];
+/// The Mac folder dialog, in JavaScript for Automation. A new osascript takes seconds to load AppKit and to
+/// connect to the screen, so the helper does that first, without a window and without taking the focus. Then it
+/// waits for one line on stdin. On that line it shows the dialog at once. It prints the path, or nothing on
+/// Cancel. An empty read means the server stopped or gave up, and the helper ends.
+const FOLDER_DIALOG: &str = r#"ObjC.import("Cocoa");
+function run() {
+  const app = $.NSApplication.sharedApplication;
+  app.setActivationPolicy($.NSApplicationActivationPolicyAccessory);
+  const panel = $.NSOpenPanel.openPanel;
+  panel.canChooseFiles = false;
+  panel.canChooseDirectories = true;
+  panel.allowsMultipleSelection = false;
+  panel.message = "Pick the folder that holds your projects.";
+  panel.prompt = "Add workspace";
+  panel.directoryURL = $.NSURL.fileURLWithPath($.NSHomeDirectory());
+  if ($.NSFileHandle.fileHandleWithStandardInput.availableData.length == 0) return "";
+  app.activateIgnoringOtherApps(true);
+  panel.level = $.NSFloatingWindowLevel;
+  return panel.runModal == $.NSModalResponseOK ? ObjC.unwrap(panel.URL.path) : "";
+}"#;
+
+fn ready_lock() -> std::sync::MutexGuard<'static, Option<std::process::Child>> {
+    READY.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+fn spawn_helper() -> Result<std::process::Child, String> {
+    use std::process::{Command, Stdio};
+    Command::new(crate::pair::OSASCRIPT)
+        .args(["-l", "JavaScript", "-e", FOLDER_DIALOG])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("cannot open the folder dialog: {e}"))
+}
+
+/// Starts a dialog helper for the next click, when none is ready. The page asks for one when it shows the
+/// Choose folder button. A helper that gets no click in READY_SECONDS stops, so at most one waits at a time.
+pub fn ready_json() -> Result<String, String> {
+    if !cfg!(target_os = "macos") {
+        return Ok(json!({ "ready": false }).to_string());
+    }
+    let mut ready = ready_lock();
+    if let Some(child) = ready.as_mut()
+        && matches!(child.try_wait(), Ok(None))
+    {
+        return Ok(json!({ "ready": true }).to_string());
+    }
+    let child = spawn_helper()?;
+    let pid = child.id();
+    *ready = Some(child);
+    drop(ready);
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_secs(READY_SECONDS));
+        let mut ready = ready_lock();
+        if ready.as_ref().is_some_and(|c| c.id() == pid)
+            && let Some(mut child) = ready.take()
+        {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+    });
+    Ok(json!({ "ready": true }).to_string())
+}
 
 /// Opens the Mac folder dialog and adds the folder that the person picks as a workspace. Cancel adds nothing and
 /// gives {"cancelled": true}. Only a person at the Mac can pick, so a program that calls this cannot add a folder.
@@ -260,15 +316,20 @@ pub fn choose_json() -> Result<String, String> {
 }
 
 fn folder_dialog() -> Result<String, String> {
-    use std::io::Read;
-    use std::process::{Command, Stdio};
+    use std::io::{Read, Write};
     use std::time::{Duration, Instant};
-    let mut child = Command::new(crate::pair::OSASCRIPT)
-        .args(FOLDER_DIALOG.iter().flat_map(|line| ["-e", line]))
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|e| format!("cannot open the folder dialog: {e}"))?;
+    // The ready helper, if it still runs. Else a new one: the dialog then shows after the slow start.
+    let ready = ready_lock().take().and_then(|mut c| match c.try_wait() {
+        Ok(None) => Some(c),
+        _ => None,
+    });
+    let mut child = match ready {
+        Some(child) => child,
+        None => spawn_helper()?,
+    };
+    if let Some(mut stdin) = child.stdin.take() {
+        let _ = stdin.write_all(b"open\n");
+    }
     let until = Instant::now() + Duration::from_secs(CHOOSE_SECONDS);
     loop {
         match child.try_wait() {
@@ -286,7 +347,7 @@ fn folder_dialog() -> Result<String, String> {
                 // osascript ends its output with a newline. A path can end with a space, so only the newline goes.
                 return Ok(out.strip_suffix('\n').unwrap_or(&out).to_string());
             }
-            Ok(None) if Instant::now() < until => std::thread::sleep(Duration::from_millis(200)),
+            Ok(None) if Instant::now() < until => std::thread::sleep(Duration::from_millis(50)),
             _ => {
                 let _ = child.kill();
                 let _ = child.wait();
