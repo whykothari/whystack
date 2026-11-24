@@ -76,7 +76,7 @@ async function go(items, onDone) {
   run.finished = true;
   emit();
   const failed = items.filter((i) => i.status === "failed").length;
-  toast(failed ? `${failed} of ${items.length} ${items.length === 1 ? "update" : "updates"} failed. Open the update button for the reason.` : `Updated ${items.map((i) => i.name).join(", ")}. Start new agent sessions to use the new versions.`);
+  toast(failed ? `${failed} of ${items.length} ${items.length === 1 ? "update" : "updates"} failed. The reason is under Retry.` : `Updated ${items.map((i) => i.name).join(", ")}. Start new agent sessions to use the new versions.`);
   onDone?.();
 }
 
@@ -253,7 +253,7 @@ const line = (name, tag, version, how, url, { lead = false, hand = false, getUrl
   // The download link is the next step of a by-hand row, so it sits under how the row updates.
   cell(el("span", { className: "muted" }, how), command ? el("code", { className: "update-command" }, command) : "", copy && command ? copyButton(fullName(name, tag), command, key) : "", getUrl ? getLink(fullName(name, tag), getUrl, key) : "",
     // A ready row can update on its own, as the Providers page does.
-    onUpdate ? rowButton(fullName(name, tag), key, onUpdate) : ""),
+    onUpdate ? rowButton(fullName(name, tag), key, onUpdate) : "", onUpdate ? rowFailure(key) : ""),
   // A row with a new version links to what is new in it. Other rows keep a quiet changelog link.
   // A row with no changelog says so to a screen reader, so the cell is not read as blank.
   cell(changelogLink(fullName(name, tag), url, key, news, strong) || el("span", { className: "visually-hidden" }, "No changelog")));
@@ -267,6 +267,12 @@ function rowButton(name, key, onUpdate) {
     busy ? icon("sync") : item?.status === "done" ? icon("check") : item?.status === "failed" ? icon("warn") : "", text);
   if (busy) button.ariaBusy = "true";
   return button;
+}
+
+// The reason a row's update failed, in one line under its Retry button. The full line is in the title.
+function rowFailure(key) {
+  const item = run?.items.find((i) => i.id === key && i.status === "failed");
+  return item?.failure ? el("span", { className: "row-failure", title: item.failure }, item.failure) : "";
 }
 
 // What changes: the old version, an arrow, and the new version in bold.

@@ -2,8 +2,10 @@
 //! The page finds how each one was installed from its real path, and updates it only through that
 //! installer. The page never takes a command from the browser: it builds each command here.
 
+use crate::mac::state_dir;
 use crate::providers::{
-    PROVIDERS, app_path, find_bin, install_command, run_capped, run_capped_all, search_path,
+    PROVIDERS, app_path, find_bin, install_command, run_capped, run_capped_all, save_with,
+    search_path,
 };
 use crate::setup::{home, short};
 use serde_json::{Value, json};
@@ -11,7 +13,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::Mutex;
+use std::sync::{Mutex, MutexGuard, Once};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
@@ -756,13 +758,69 @@ struct Job {
 }
 
 static JOBS: Mutex<Vec<Job>> = Mutex::new(Vec::new());
+static LOADED: Once = Once::new();
 
-fn jobs() -> Vec<Value> {
-    JOBS.lock()
-        .unwrap_or_else(|p| p.into_inner())
-        .iter()
+/// The output of a job that was running when whystack-ui stopped. Its installer may have stopped too.
+const CUT_SHORT: &str = "whystack-ui stopped during this update, so its result is unknown. Check again to read the installed version.";
+
+/// The results of updates and installs, in update-jobs-<port> in the state folder, so a restart keeps them.
+fn jobs_file() -> Option<PathBuf> {
+    state_dir()
+        .ok()
+        .map(|d| d.join(format!("update-jobs-{}.json", crate::port())))
+}
+
+/// The jobs of the last start. A job that was running then has no result.
+fn read_jobs(text: &str) -> Vec<Job> {
+    let value: Value = serde_json::from_str(text).unwrap_or(Value::Null);
+    value["jobs"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|j| {
+            let id = j["id"].as_str()?.to_string();
+            let output = j["output"].as_str().unwrap_or("").to_string();
+            Some(match j["state"].as_str()? {
+                "done" => Job {
+                    id,
+                    state: "done",
+                    output,
+                },
+                "failed" => Job {
+                    id,
+                    state: "failed",
+                    output,
+                },
+                _ => Job {
+                    id,
+                    state: "failed",
+                    output: CUT_SHORT.to_string(),
+                },
+            })
+        })
+        .collect()
+}
+
+/// The job list, with the saved jobs read in once.
+fn job_list() -> MutexGuard<'static, Vec<Job>> {
+    LOADED.call_once(|| {
+        let saved = jobs_file()
+            .and_then(|f| fs::read_to_string(f).ok())
+            .map(|t| read_jobs(&t))
+            .unwrap_or_default();
+        JOBS.lock().unwrap_or_else(|p| p.into_inner()).extend(saved);
+    });
+    JOBS.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+fn jobs_value(list: &[Job]) -> Vec<Value> {
+    list.iter()
         .map(|j| json!({ "id": j.id, "state": j.state, "output": j.output }))
         .collect()
+}
+
+fn jobs() -> Vec<Value> {
+    jobs_value(&job_list())
 }
 
 pub fn jobs_json() -> Result<String, String> {
@@ -770,13 +828,20 @@ pub fn jobs_json() -> Result<String, String> {
 }
 
 fn set_job(id: &str, state: &'static str, output: String) {
-    let mut list = JOBS.lock().unwrap_or_else(|p| p.into_inner());
+    let mut list = job_list();
     list.retain(|j| j.id != id);
     list.push(Job {
         id: id.to_string(),
         state,
         output,
     });
+    // The output can name folders of this computer, so only you can read the file.
+    if let Some(file) = jobs_file() {
+        let text = json!({ "jobs": jobs_value(&list) }).to_string();
+        if let Err(e) = save_with(&file, &text, Some(0o600)) {
+            eprintln!("whystack-ui: {e}");
+        }
+    }
 }
 
 fn tail(text: &str) -> String {
@@ -802,7 +867,7 @@ pub fn run_json(body: &str) -> Result<String, String> {
     let (mut command, _) =
         update_command(&item).ok_or_else(|| format!("whystack cannot update {}", item.name))?;
     {
-        let list = JOBS.lock().unwrap_or_else(|p| p.into_inner());
+        let list = job_list();
         if list.iter().any(|j| j.id == id && j.state == "running") {
             return Err(format!("{} is updating already", item.name));
         }
@@ -842,7 +907,7 @@ pub fn install_json(body: &str) -> Result<String, String> {
     }
     let job = format!("install:{id}");
     {
-        let list = JOBS.lock().unwrap_or_else(|p| p.into_inner());
+        let list = job_list();
         if list.iter().any(|j| j.id == job && j.state == "running") {
             return Err(format!("{name} is installing already"));
         }
@@ -867,6 +932,43 @@ pub fn install_json(body: &str) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // A restart keeps each result, and a job that was running then fails with a reason, not "no record".
+    #[test]
+    fn saved_jobs_survive_a_restart() {
+        let list = vec![
+            Job {
+                id: "a".into(),
+                state: "done",
+                output: "ok".into(),
+            },
+            Job {
+                id: "b".into(),
+                state: "failed",
+                output: "Error: no space".into(),
+            },
+            Job {
+                id: "c".into(),
+                state: "running",
+                output: String::new(),
+            },
+        ];
+        let text = json!({ "jobs": jobs_value(&list) }).to_string();
+        let back = read_jobs(&text);
+        let seen: Vec<(&str, &str, &str)> = back
+            .iter()
+            .map(|j| (j.id.as_str(), j.state, j.output.as_str()))
+            .collect();
+        assert_eq!(
+            seen,
+            vec![
+                ("a", "done", "ok"),
+                ("b", "failed", "Error: no space"),
+                ("c", "failed", CUT_SHORT)
+            ]
+        );
+        assert!(read_jobs("not json").is_empty());
+    }
 
     #[test]
     fn cli_version_line() {
