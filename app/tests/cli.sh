@@ -447,6 +447,18 @@ expect "mode in a plain sub-folder" "$whystack" mode engineering "$work/plain-pa
 [ -f "$work/plain-parent/child/.whystack/config.toml" ] && [ ! -e "$work/plain-parent/.whystack" ] &&
 	pass "the sub-folder is its own top" || fail "the sub-folder is its own top"
 
+# In a workspace, the folder right inside it is the top of a project with no git.
+ws="$work/workspace"
+mkdir -p "$ws/notes/deep/er" "$ws/group/inner/app/src"
+printf '%s\n' "$ws" "$ws/group" >"$HOME/.whystack/state/workspaces"
+expect "mode deep in a workspace project" "$whystack" mode engineering "$ws/notes/deep/er"
+[ -f "$ws/notes/.whystack/config.toml" ] && [ ! -e "$ws/notes/deep/.whystack" ] && [ ! -e "$ws/.whystack" ] &&
+	pass "the folder right inside the workspace is the top" || fail "the folder right inside the workspace is the top"
+expect "mode in a nested workspace" "$whystack" mode engineering "$ws/group/inner/app/src"
+[ -f "$ws/group/inner/.whystack/config.toml" ] && [ ! -e "$ws/group/.whystack" ] &&
+	pass "the deepest workspace wins" || fail "the deepest workspace wins"
+rm -f "$HOME/.whystack/state/workspaces"
+
 # With no git to say where a file came from, a file that this computer has not approved needs --yes.
 k="$work/plain-keys"
 mkdir -p "$k/.whystack"

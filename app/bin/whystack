@@ -186,9 +186,10 @@ if [ -d "$REPO/stack/roles" ]; then ROOT="$REPO/stack" PREFIX="stack/"; else ROO
 # In a whystack home, machine files stay in state/ and projects/, which its .gitignore keeps out of a user's git.
 # An old whystack clone at ~/.whystack has stack/roles, not roles/, so it is not a home.
 if [ -d "$HOME_DIR/roles" ] && [ "$REPO" = "$(cd "$HOME_DIR" && pwd -P)" ]; then
-	STATE="$REPO/state" PROJECTS="$REPO/projects"
+	STATE="$REPO/state" PROJECTS="$REPO/projects" WORKSPACES="$REPO/state/workspaces"
 else
 	STATE="${XDG_STATE_HOME:-$HOME/.local/state}/whystack" PROJECTS="${XDG_STATE_HOME:-$HOME/.local/state}/whystack/use"
+	WORKSPACES="$HOME/.config/whystack/workspaces"
 fi
 CHANGELOG="$STATE/changelog"
 
@@ -229,13 +230,32 @@ md_files() { # the Markdown files of the stack, relative to it: git's list, or e
 	fi
 }
 
+workspace_top() { # workspace_top <dir>: the folder right inside the deepest workspace that holds <dir>
+	# whystack-ui keeps the workspaces, one path per line. Each folder right inside a workspace is a project.
+	local dir="$1" line w best="" rest
+	[ -f "$WORKSPACES" ] || return 1
+	while IFS= read -r line || [ -n "$line" ]; do
+		line="${line#"${line%%[![:space:]]*}"}"
+		line="${line%"${line##*[![:space:]]}"}"
+		case "$line" in "~") line="$HOME" ;; "~/"*) line="$HOME/${line#\~/}" ;; /*) ;; *) continue ;; esac
+		w="$(cd "$line" 2>/dev/null && pwd -P)" || continue
+		case "$dir/" in "${w%/}/"?*) [ ${#w} -le ${#best} ] || best="$w" ;; esac
+	done <"$WORKSPACES"
+	[ -n "$best" ] || return 1
+	rest="${dir#"${best%/}"/}"
+	printf '%s/%s\n' "${best%/}" "${rest%%/*}"
+}
+
 project_top() { # project_top <dir>: the top folder of the project that holds <dir>, so one project gets one mode
-	# In a git repo, it is the top of the repo. With no git, .whystack/config.toml marks the top, as .git does:
-	# the nearest folder above <dir> that has one, or <dir> itself. The walk stops below the home folder.
+	# In a git repo, it is the top of the repo. With no git, it is the folder right inside a workspace.
+	# Outside a workspace, .whystack/config.toml marks the top, as .git does: the nearest folder above <dir>
+	# that has one, or <dir> itself. The walk stops below the home folder.
 	local dir home top d
 	dir="$(cd "$1" && pwd -P)" home="$(cd "$HOME" && pwd -P)"
 	if top="$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null)"; then
 		top="$(cd "$top" && pwd -P)"
+	elif top="$(workspace_top "$dir")"; then
+		:
 	else
 		top="$dir" d="$dir"
 		while [ "$d" != / ] && [ "$d" != "$home" ]; do
@@ -1781,7 +1801,8 @@ Usage: whystack <command>
   deps           Write the dependencies of each role in .claude-plugin/marketplace.json from inherit in its config.
   mode <name> [folder] [--yes]  Pick the mode of a project: a role, or a sub-role such as software-engineer. It writes
                  .whystack/config.toml at the top of the project and sets up Claude and Codex there. "none" removes it.
-                 The top is the top of the git repo. With no git, it is the nearest folder with .whystack/config.toml, or the folder.
+                 The top is the top of the git repo. With no git, it is the folder right inside a workspace.
+                 Outside a workspace, it is the nearest folder with .whystack/config.toml, or the folder.
                  No name prints the current mode. Start a new agent session after a switch. use is the old name.
   migrate [--yes] Move an older setup into ~/.whystack: the stack, the state of each project, and the workspaces.
                  Then it runs whystack link and applies the mode of each project again.
