@@ -140,7 +140,7 @@ function draw() {
   root.hidden = false;
   root.className = many ? "notices many" : "notices";
   root.style.setProperty("--notice-seconds", `${SECONDS}s`);
-  root.replaceChildren(el("div", { className: "notice-viewport" }, track, foot));
+  root.replaceChildren(el("div", { className: `notice-viewport level-${list[at].level}` }, track, foot));
 }
 
 // The banners lie on top of each other. The current one shows, and the others wait at the side they come
@@ -153,6 +153,8 @@ function show(i, byHand) {
   if (!list.length || !root) return;
   at = (i + list.length) % list.length;
   atKey = list[at].key;
+  // The surface takes the color of the new banner, and the color moves there over the change.
+  root.querySelector(".notice-viewport").className = `notice-viewport level-${list[at].level}`;
   root.querySelectorAll(".notice").forEach((n, k) => {
     n.classList.remove("current", "before", "after");
     n.classList.add(place(k));
