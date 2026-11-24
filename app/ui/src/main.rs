@@ -562,6 +562,7 @@ fn post(path: &str, body: &str) -> (&'static str, &'static str, String) {
         "/api/limits/reset" => resets::reset_json(body),
         "/api/setup" => setup::setup_json(body),
         "/api/workspaces/add" => workspace::add_json(body),
+        "/api/workspaces/choose" => workspace::choose_json(),
         "/api/workspaces/remove" => workspace::remove_json(body),
         "/api/project/write" => workspace::write_json(body),
         "/api/project/delete" => workspace::delete_json(body),

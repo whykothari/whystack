@@ -2,7 +2,7 @@
 // when the step before it is done. The apply runs whystack mode through api/use, the same call as a project page.
 
 import { el, getJson, postJson, pre, openInspector, closeInspector } from "./dom.js";
-import { approvalFiles, forgetWorkspaces, projectHref } from "./projects.js";
+import { approvalFiles, projectHref, workspaceAdder } from "./projects.js";
 
 // The modes in stack order: each role, then its sub-roles. A name that the stack model does not show comes last.
 function modeList(model, names) {
@@ -69,34 +69,22 @@ export function openPickMode(model) {
         button("Change", () => { state.project = state.mode = state.run = null; drawAll(); focus(steps.project); })));
   }
 
-  // The text box for a workspace path. After the add, the list shows the projects in the new workspace.
+  // The control that adds a workspace: the Mac folder dialog, or a text box elsewhere. After the add, the list shows
+  // the projects in the new workspace, and the status line says how many are new.
   function addWorkspace() {
-    const input = el("input", { type: "text", placeholder: "~/workspace", spellcheck: false, autocomplete: "off", required: true });
-    const status = el("p", { className: "small-text", role: "status" });
-    const form = el("form", { className: "form journey-add" },
-      el("label", {}, el("span", { className: "muted small-text" }, state.projects.length ? "Project not here? Add the folder that holds it." : "Workspace folder"), input),
-      el("button", { type: "submit" }, "Add workspace"),
-      status);
-    form.onsubmit = async (event) => {
-      event.preventDefault();
-      status.className = "small-text";
-      status.textContent = "Adding the workspace.";
-      try {
+    return workspaceAdder({
+      picker: state.picker,
+      hint: state.projects.length ? "Project not here? Add the folder that holds it." : "Add the folder that holds your projects.",
+      onAdded: async () => {
         const before = new Set(state.projects.map((p) => p.dir));
-        await postJson("api/workspaces/add", { path: input.value });
-        forgetWorkspaces();
         await load();
         const added = state.projects.filter((p) => !before.has(p.dir)).length;
         drawAll();
-        const now = steps.project.querySelector(".journey-add [role=status]");
-        now.textContent = added ? `Added ${added} project${added === 1 ? "" : "s"}.` : "The workspace has no new project.";
-        steps.project.querySelector(".journey-add input")?.focus();
-      } catch (error) {
-        status.className = "small-text warn";
-        status.textContent = error.message;
-      }
-    };
-    return form;
+        const adder = steps.project.querySelector(".workspace-adder");
+        adder.querySelector("[role=status]").textContent = added ? `Added ${added} project${added === 1 ? "" : "s"}.` : "The workspace has no new project.";
+        adder.querySelector("button, input")?.focus();
+      },
+    });
   }
 
   function drawMode() {
@@ -198,6 +186,7 @@ export function openPickMode(model) {
     const [projects, spaces] = await Promise.all([getJson("api/projects"), getJson("api/workspaces")]);
     state.projects = projectList(projects, spaces);
     state.modes = modeList(model, projects.roles);
+    state.picker = Boolean(spaces.picker);
   }
 
   openInspector("Pick a mode", body);

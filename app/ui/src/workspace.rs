@@ -187,7 +187,8 @@ pub fn workspaces_json() -> Result<String, String> {
             })
         })
         .collect();
-    Ok(json!({ "workspaces": list }).to_string())
+    // picker: the page can open the Mac folder dialog through choose_json, so it shows a button and no text box.
+    Ok(json!({ "workspaces": list, "picker": cfg!(target_os = "macos") }).to_string())
 }
 
 fn path_of(body: &str) -> Result<PathBuf, String> {
@@ -219,6 +220,85 @@ pub fn add_json(body: &str) -> Result<String, String> {
         store(&list, &kept)?;
     }
     workspaces_json()
+}
+
+/// Seconds that the folder dialog stays open. After that the server closes it, and nothing changes.
+const CHOOSE_SECONDS: u64 = 600;
+/// True while a folder dialog is open, so one request shows one dialog and no program can open dialog after dialog.
+static CHOOSING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The Mac folder dialog, in JavaScript for Automation, as the sign-in dialog of pair.rs. It starts in the home
+/// folder and picks one folder. It prints the path, or nothing on Cancel.
+const FOLDER_DIALOG: &str = r#"ObjC.import("Cocoa");
+function run() {
+  const app = $.NSApplication.sharedApplication;
+  app.setActivationPolicy($.NSApplicationActivationPolicyAccessory);
+  const panel = $.NSOpenPanel.openPanel;
+  panel.canChooseFiles = false;
+  panel.canChooseDirectories = true;
+  panel.allowsMultipleSelection = false;
+  panel.message = "Pick the folder that holds your projects.";
+  panel.prompt = "Add workspace";
+  panel.directoryURL = $.NSURL.fileURLWithPath($.NSHomeDirectory());
+  app.activateIgnoringOtherApps(true);
+  panel.level = $.NSFloatingWindowLevel;
+  return panel.runModal == $.NSModalResponseOK ? ObjC.unwrap(panel.URL.path) : "";
+}"#;
+
+/// Opens the Mac folder dialog and adds the folder that the person picks as a workspace. Cancel adds nothing and
+/// gives {"cancelled": true}. Only a person at the Mac can pick, so a program that calls this cannot add a folder.
+pub fn choose_json() -> Result<String, String> {
+    use std::sync::atomic::Ordering;
+    if !cfg!(target_os = "macos") {
+        return Err("This computer can’t show a folder dialog. Type the path of the folder.".into());
+    }
+    if CHOOSING.swap(true, Ordering::SeqCst) {
+        return Err("A folder dialog is open on your Mac already.".into());
+    }
+    let picked = folder_dialog();
+    CHOOSING.store(false, Ordering::SeqCst);
+    let path = picked?;
+    if path.is_empty() {
+        return Ok(json!({ "cancelled": true }).to_string());
+    }
+    add_json(&json!({ "path": path }).to_string())
+}
+
+fn folder_dialog() -> Result<String, String> {
+    use std::io::Read;
+    use std::process::{Command, Stdio};
+    use std::time::{Duration, Instant};
+    let mut child = Command::new(crate::pair::OSASCRIPT)
+        .args(["-l", "JavaScript", "-e", FOLDER_DIALOG])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("cannot open the folder dialog: {e}"))?;
+    let until = Instant::now() + Duration::from_secs(CHOOSE_SECONDS);
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => {
+                let (mut out, mut err) = (String::new(), String::new());
+                if let Some(mut s) = child.stdout.take() {
+                    let _ = s.read_to_string(&mut out);
+                }
+                if let Some(mut s) = child.stderr.take() {
+                    let _ = s.read_to_string(&mut err);
+                }
+                if !status.success() {
+                    return Err(format!("the folder dialog failed: {}", err.trim()));
+                }
+                // osascript ends its output with a newline. A path can end with a space, so only the newline goes.
+                return Ok(out.strip_suffix('\n').unwrap_or(&out).to_string());
+            }
+            Ok(None) if Instant::now() < until => std::thread::sleep(Duration::from_millis(200)),
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Ok(String::new());
+            }
+        }
+    }
 }
 
 pub fn remove_json(body: &str) -> Result<String, String> {

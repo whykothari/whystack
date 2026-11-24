@@ -424,9 +424,7 @@ button.journey-choice:focus-visible { outline: 2px solid var(--focus, var(--text
 .journey-choice-name { font-weight: 500; }
 .journey-tag { flex-shrink: 0; padding: 1px 8px; border: 1px solid var(--border); border-radius: 999px; font-size: 11px; color: var(--muted); }
 .journey-picked { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; }
-.journey-add { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 8px; }
-.journey-add label { display: grid; gap: 4px; }
-.journey-add [role=status] { grid-column: 1 / -1; margin: 0; }
+.journey .form.workspace-adder { margin-top: 0; }
 .journey-foot { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; padding-top: 4px; }
 .journey-done { font-weight: 600; }
 .journey .pre, .journey pre { max-height: 16rem; overflow: auto; }
@@ -854,7 +852,7 @@ button.danger { color: var(--warn); border-color: var(--warn); }
 .workspace-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 20px 0 8px; }
 .workspace-head h3 { margin: 0; font: 14px var(--mono); min-width: 0; overflow-wrap: anywhere; }
 .workspace-head button { margin-left: auto; }
-.form.inline-form { margin-top: 20px; max-width: 480px; }
+.form.workspace-adder { margin-top: 20px; max-width: 480px; }
 .form textarea { font: 13px var(--mono); color: inherit; background: var(--bg); border: 1px solid var(--control-border); border-radius: 8px; padding: 6px 10px; resize: vertical; }
 .explorer { display: grid; grid-template-columns: minmax(200px, 280px) minmax(0, 1fr); height: 560px; margin-top: 12px; border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
 .explorer-tree { overflow: auto; padding: 6px 0; background: var(--side); border-right: 1px solid var(--border); font-size: 13px; }

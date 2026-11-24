@@ -29,21 +29,45 @@ function projectCard(project) {
       project.git ? null : badge("not a git repo", "warning")));
 }
 
-function addForm(rerender, placeholder = "~/workspace") {
-  const input = el("input", { type: "text", placeholder, spellcheck: false, autocomplete: "off", required: true });
+// The control that adds a workspace. On a Mac it is one button that opens the Mac folder dialog, and the folder
+// that the person picks is added. Elsewhere it is a text box for the path. onAdded gets the new workspaces list.
+export function workspaceAdder({ picker, hint = "A folder that holds projects", onAdded }) {
   const status = el("p", { className: "small-text", role: "status" });
-  const form = el("form", { className: "form inline-form" },
-    el("label", {}, el("span", { className: "muted" }, "A folder that holds projects"), input),
+  const fail = (error) => { status.className = "small-text warn"; status.textContent = error.message; };
+  if (picker) {
+    const button = el("button", { type: "button" }, "Choose folder");
+    button.onclick = async () => {
+      status.className = "small-text";
+      status.textContent = "Pick a folder in the dialog on your Mac.";
+      button.disabled = true;
+      try {
+        const result = await postJson("api/workspaces/choose");
+        status.textContent = "";
+        if (!result.cancelled) {
+          workspaces = Promise.resolve(result);
+          await onAdded(result);
+        }
+      } catch (error) {
+        fail(error);
+      } finally {
+        button.disabled = false;
+      }
+    };
+    return el("div", { className: "form workspace-adder" }, el("span", { className: "muted small-text" }, hint), button, status);
+  }
+  const input = el("input", { type: "text", placeholder: "~/workspace", spellcheck: false, autocomplete: "off", required: true });
+  const form = el("form", { className: "form workspace-adder" },
+    el("label", {}, el("span", { className: "muted small-text" }, hint), input),
     el("button", { type: "submit" }, "Add workspace"),
     status);
   form.onsubmit = async (event) => {
     event.preventDefault();
     try {
-      workspaces = Promise.resolve(await postJson("api/workspaces/add", { path: input.value }));
-      rerender();
+      const result = await postJson("api/workspaces/add", { path: input.value });
+      workspaces = Promise.resolve(result);
+      await onAdded(result);
     } catch (error) {
-      status.className = "small-text warn";
-      status.textContent = error.message;
+      fail(error);
     }
   };
   return form;
@@ -82,7 +106,7 @@ export function workspacesSection(rerender) {
             el("h3", {}, w.path), badge(`${w.projects.length} ${w.projects.length === 1 ? "project" : "projects"}`), w.exists ? null : badge("missing", "warning"), removeButton(w.path, rerender, report)),
           w.projects.length ? el("div", { className: "grid" }, ...w.projects.map(projectCard)) : el("p", { className: "muted" }, "No git repos in this folder."),
         ]),
-        addForm(rerender)].filter(Boolean));
+        workspaceAdder({ picker: data.picker, onAdded: rerender })].filter(Boolean));
       if (removedAt !== null) {
         const removes = holder.querySelectorAll(".workspace-head button");
         (removes[Math.min(removedAt, removes.length - 1)] ?? holder.querySelector("input"))?.focus();
