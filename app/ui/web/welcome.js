@@ -1,7 +1,11 @@
 import { el, icon } from "./dom.js";
 import { openCheck } from "./check.js";
-import { limitList, readUsage, resetText } from "./manage.js";
-import { PROVIDERS, weekUsage, tokensText, tokensOf, costText, noPrice } from "./usagemodal.js";
+
+// The tiles and the pills read data that only the local app has. The hosted page does not load
+// manage.js or usagemodal.js, so the manage view imports them when it draws.
+let localParts = null;
+const loadLocal = () => (localParts ??= Promise.all([import("./manage.js"), import("./usagemodal.js")])
+  .then(([manage, usage]) => ({ ...manage, ...usage })));
 
 const EXPLORE = [
   { icon: "stack", title: "Browse the stack", href: "#/stack" },
@@ -64,11 +68,11 @@ function fullest(entries) {
 const afterName = (label) => label.replace(/^(Weekly|Monthly)\b/, (m) => m.toLowerCase());
 
 // The scopes that the tiles go through: all providers, then each provider with tokens or a plan limit.
-function scopes() {
-  const week = weekUsage();
-  const limits = limitList().filter((p) => p.windows?.length);
+function scopes(L) {
+  const week = L.weekUsage();
+  const limits = L.limitList().filter((p) => p.windows?.length);
   const ids = [...new Set([...(week ? [...week.keys()].filter((id) => id !== "all") : []), ...limits.map((p) => p.id)])];
-  const names = (id) => PROVIDERS[id] ?? limits.find((p) => p.id === id)?.name ?? id;
+  const names = (id) => L.PROVIDERS[id] ?? limits.find((p) => p.id === id)?.name ?? id;
   const make = (id) => ({
     id,
     name: id === "all" ? "All providers" : names(id),
@@ -80,20 +84,20 @@ function scopes() {
 
 // Each tile gives its label, value, and an optional line for one scope, or null when the scope has no data for it.
 const TILES = [
-  (s) => s.week && tokensOf(s.week.total) > 0 ? { label: "Tokens, 7 days", value: tokensText(tokensOf(s.week.total)) } : null,
-  (s) => s.week && tokensOf(s.week.total) > 0 && !noPrice(s.week.total) ? { label: "Cost, 7 days", value: costText(s.week.total) } : null,
-  (s) => s.limit ? {
+  (L, s) => s.week && L.tokensOf(s.week.total) > 0 ? { label: "Tokens, 7 days", value: L.tokensText(L.tokensOf(s.week.total)) } : null,
+  (L, s) => s.week && L.tokensOf(s.week.total) > 0 && !L.noPrice(s.week.total) ? { label: "Cost, 7 days", value: L.costText(s.week.total) } : null,
+  (L, s) => s.limit ? {
     label: `${s.id === "all" ? `${s.limit.provider.name} ${afterName(s.limit.label)}` : s.limit.label} limit`,
     value: `${Math.round(s.limit.percent)}%`,
     spoken: `${Math.round(s.limit.percent)}% used`,
-    line: resetText(s.limit.resetsAt),
+    line: L.resetText(s.limit.resetsAt),
   } : null,
-  (s) => s.week?.top ? { label: "Top model, 7 days", value: s.week.top.model } : null,
+  (L, s) => s.week?.top ? { label: "Top model, 7 days", value: s.week.top.model } : null,
 ];
 
 let scopeId = "all";
 
-function usageTiles() {
+function usageTiles(L) {
   const buttons = TILES.map(() => {
     const parts = { label: el("span", { className: "tile-label" }), value: el("span", { className: "tile-value" }), line: el("span", { className: "tile-line" }), scope: el("span", { className: "tile-line" }) };
     const button = el("button", { type: "button", className: "tile", hidden: true }, parts.label, parts.value, parts.line, parts.scope);
@@ -101,7 +105,7 @@ function usageTiles() {
   });
   const holder = el("div", { className: "tiles" }, ...buttons.map((b) => b.button));
   const draw = () => {
-    const list = scopes();
+    const list = scopes(L);
     let at = list.findIndex((s) => s.id === scopeId);
     if (at < 0) {
       at = 0;
@@ -110,7 +114,7 @@ function usageTiles() {
     const scope = list[at];
     const next = list[(at + 1) % list.length];
     buttons.forEach(({ button, parts }, i) => {
-      const tile = TILES[i](scope);
+      const tile = TILES[i](L, scope);
       button.hidden = !tile;
       if (!tile) return;
       parts.label.textContent = tile.label;
@@ -124,7 +128,7 @@ function usageTiles() {
     holder.hidden = buttons.every((b) => b.button.hidden);
   };
   const step = (from) => {
-    const list = scopes();
+    const list = scopes(L);
     const at = Math.max(0, list.findIndex((s) => s.id === scopeId));
     scopeId = list[(at + 1) % list.length].id;
     draw();
@@ -185,7 +189,7 @@ function laneTable(roles, withSubRoles) {
 }
 
 // State 3: core with one set of pills. Dark pills are tools, light pills are skills. The most used come first.
-function pills(model, core) {
+function pills(model, core, L) {
   const items = [
     ...model.tools.map((t) => ({ name: t.name, kind: "tool" })),
     ...(core?.skills ?? []).map((s) => ({ name: s.name, kind: "skill" })),
@@ -206,14 +210,16 @@ function pills(model, core) {
     fit();
   };
   draw(new Map());
-  readUsage().then((data) => {
+  L.readUsage().then((data) => {
     const counts = new Map([
       ...data.tools.map((t) => [`tool:${t.name}`, t.total]),
       ...data.skills.filter((s) => s.kind === "role" && s.owner === core?.name).map((s) => [`skill:${s.name}`, s.total]),
     ]);
     if (list.isConnected) draw(counts);
   }, () => {});
-  new ResizeObserver(() => list.isConnected && fit()).observe(list);
+  // The observer also fires when the page leaves Welcome, as the list then has no size. It stops there.
+  const observer = new ResizeObserver(() => (list.isConnected ? fit() : observer.disconnect()));
+  observer.observe(list);
   return el("div", { className: "core-pills" },
     el("span", { className: "lane-core" }, "core"),
     el("div", { className: "pill-area" },
@@ -223,12 +229,12 @@ function pills(model, core) {
         el("span", {}, el("span", { className: "swatch skill", ariaHidden: "true" }), "Skill"))));
 }
 
-function stackGraph(model) {
+function stackGraph(model, L) {
   const body = () => {
     if (!model) return el("p", { className: "muted" }, "Reading the stack.");
     const core = model.roles.find((r) => r.name === "core");
     const roles = model.roles.filter((r) => r.name !== "core");
-    if (!roles.length) return pills(model, core);
+    if (!roles.length) return pills(model, core, L);
     return laneTable(roles, roles.some((r) => r.skills.some((s) => s.kind === "sub-role")));
   };
   return el("section", { className: "stack-box" },
@@ -237,14 +243,21 @@ function stackGraph(model) {
 }
 
 function manageWelcome(model) {
+  // The tiles and the graph draw when the local modules load. In the local app app.js has loaded them already.
+  const tiles = el("div");
+  const graph = el("section", { className: "stack-box" }, el("h2", {}, "Your stack"));
+  loadLocal().then((L) => {
+    tiles.replaceWith(usageTiles(L));
+    graph.replaceWith(stackGraph(model, L));
+  });
   return [
     el("div", { className: "welcome home" },
       el("div", { className: "home-head" },
         el("span", { className: "home-mark", ariaHidden: "true" }),
         el("h1", {}, "whystack"),
         el("p", { className: "muted" }, "The agentic stack manager.")),
-      usageTiles(),
-      el("div", { className: "home-cols" }, quickLinks(model), stackGraph(model))),
+      tiles,
+      el("div", { className: "home-cols" }, quickLinks(model), graph)),
   ];
 }
 
