@@ -1,16 +1,18 @@
 // The notice carousel at the top of each page of the local app. It shows the changes to the agents on
-// this computer that wait for you: a connected agent that whystack paused, or a new agent to connect.
-// A notice stays until you act on it. One banner shows at a time, and it moves to the next after a few
+// this computer. They go in order of how much they need you: a failed check to fix, then a choice to
+// make, then a change, then plain news. In each level the newest goes first. Your own action in whystack
+// makes no notice, and a notice stays until you click one of its buttons. One banner shows at a time, and it moves to the next after a few
 // seconds. The dots in the banner show the place: the current dot grows into a pill that fills up.
 
 import { el, icon, getJson, postJson, toast, announce } from "./dom.js";
 
-// Most important first. The color of a level shows on its banner, its tag, and its main button.
+// The levels, most need of you first. The color of a level shows on its banner, its tag, and its main button.
+// fix (red): a check failed. decide (yellow): a choice waits. change (blue): a change. info (gray): plain news.
 const LEVEL = {
-  paused: { rank: 1, tag: "Paused", icon: "warn" },
-  all: { rank: 2, tag: "New agents", icon: "plug" },
-  new: { rank: 3, tag: "New agent", icon: "plug" },
-  update: { rank: 4, tag: "Update", icon: "info" },
+  fix: { rank: 1, icon: "warn" },
+  decide: { rank: 2, icon: "plug" },
+  change: { rank: 3, icon: "info" },
+  info: { rank: 4, icon: "info" },
 };
 
 const SECONDS = 6;
@@ -48,15 +50,16 @@ const WHY = {
   installed: "It is not installed now.",
 };
 
-// The notices of the last answer, most important first.
+// The notices of the last answer: the level with the most need of you first, and the newest first in a level.
+// "when" is the place of the event in the list, where a later place is a newer event.
 export function noticesOf(answer) {
   const list = [];
-  const events = answer?.events ?? [];
+  const events = (answer?.events ?? []).map((e, when) => ({ ...e, when }));
   for (const a of events.filter((e) => e.kind === "gone" && !e.found)) {
     const signedOut = a.state === "signed_out";
     const unchecked = a.state === "unchecked";
-    list.push({ key: `gone-${a.id}`, level: "paused", title: `${a.name} is paused`,
-      body: `${WHY[a.state] ?? WHY.missing} whystack stops using it until it is back.`,
+    list.push({ key: `gone-${a.id}`, level: unchecked ? "fix" : "decide", tag: unchecked ? "Check failed" : "Paused", when: a.when,
+      title: `${a.name} is paused`, body: `${WHY[a.state] ?? WHY.missing} whystack stops using it until it is back.`,
       actions: [
         signedOut ? { label: "Sign in", href: providersLink(a), primary: true } : null,
         unchecked ? { label: "Check again", href: providersLink(a), primary: true } : null,
@@ -65,32 +68,32 @@ export function noticesOf(answer) {
       ].filter(Boolean) });
   }
   const ask = events.filter((e) => e.kind === "new" && e.found && !e.connected);
-  if (ask.length > 1) list.push({ key: "all", level: "all", title: `${ask.length} new agents found`,
-    body: `${names(ask)}. Connect all of them to whystack?`,
+  if (ask.length > 1) list.push({ key: "all", level: "decide", tag: "New agents", when: Math.max(...ask.map((a) => a.when)) + 0.5,
+    title: `${ask.length} new agents found`, body: `${names(ask)}. Connect all of them to whystack?`,
     actions: [
       { label: "Connect all", run: () => connect(ask.map((a) => a.id), `${names(ask)} connected.`), primary: true },
-      { label: "One by one", run: () => show(at + 1, true) },
+      { label: "Not now", run: () => send("api/connections/dismiss", { ids: ask.map((a) => a.id) }) },
     ] });
-  for (const a of ask) list.push({ key: `new-${a.id}`, level: "new", title: `Connect ${a.name}?`,
-    body: `${a.name} ${a.checks ? "is now signed in" : "is now installed"}. whystack does not use it until you say yes.`,
+  for (const a of ask) list.push({ key: `new-${a.id}`, level: "decide", tag: "New agent", when: a.when,
+    title: `Connect ${a.name}?`, body: `${a.name} ${a.checks ? "is now signed in" : "is now installed"}. whystack does not use it until you say yes.`,
     actions: [
       { label: "Connect", run: () => connect([a.id], `${a.name} connected.`), primary: true },
       { label: "Not now", run: () => dismiss(a.id) },
     ] });
-  for (const a of events.filter((e) => e.kind === "new" && !e.found)) list.push({ key: `left-${a.id}`, level: "update",
+  for (const a of events.filter((e) => e.kind === "new" && !e.found)) list.push({ key: `left-${a.id}`, level: "change", tag: "Change", when: a.when,
     title: `${a.name} is gone`, body: `${WHY[a.state] ?? WHY.missing} There is nothing to connect.`,
     actions: [{ label: "OK", run: () => dismiss(a.id), primary: true }] });
-  for (const a of events.filter((e) => e.kind === "gone" && e.found)) list.push({ key: `back-${a.id}`, level: "update",
+  for (const a of events.filter((e) => e.kind === "gone" && e.found)) list.push({ key: `back-${a.id}`, level: "change", tag: "Change", when: a.when,
     title: `${a.name} is back`, body: "whystack uses it again.",
     actions: [{ label: "OK", run: () => dismiss(a.id), primary: true }] });
   const moved = answer?.moved ?? [];
-  if (moved.length) list.push({ key: "moved", level: "update", title: "Agents connected",
+  if (moved.length) list.push({ key: "moved", level: "info", tag: "Info", when: -1, title: "Agents connected",
     body: `whystack connected the ${moved.length === 1 ? "agent" : `${moved.length} agents`} that are signed in: ${names(moved)}. It asks before it uses any other agent. Disconnect any on the Providers page.`,
     actions: [
       { label: "OK", run: () => send("api/connections/dismiss", { moved: true }), primary: true },
       { label: "Open Providers", href: "#/providers", run: () => send("api/connections/dismiss", { moved: true }) },
     ] });
-  return list.sort((a, b) => LEVEL[a.level].rank - LEVEL[b.level].rank);
+  return list.sort((a, b) => LEVEL[a.level].rank - LEVEL[b.level].rank || b.when - a.when);
 }
 
 function action(a) {
@@ -114,10 +117,10 @@ function draw() {
   const track = el("div", { className: "notice-track", style: `transform: translateX(-${at * 100}%)` },
     ...list.map((n, i) => {
       const slide = el("div", { className: `notice level-${n.level}`, role: "group", ariaRoleDescription: "notice",
-        ariaLabel: `${i + 1} of ${list.length}: ${LEVEL[n.level].tag}`, inert: i !== at },
+        ariaLabel: `${i + 1} of ${list.length}: ${n.tag}`, inert: i !== at },
         el("span", { className: "notice-icon", ariaHidden: "true" }, icon(LEVEL[n.level].icon)),
         el("div", { className: "notice-copy" },
-          el("p", { className: "notice-head" }, el("span", { className: "notice-tag" }, LEVEL[n.level].tag), el("b", {}, n.title)),
+          el("p", { className: "notice-head" }, el("span", { className: "notice-tag" }, n.tag), el("b", {}, n.title)),
           el("p", { className: "notice-body", title: n.body }, n.body)),
         el("div", { className: "notice-actions" }, ...n.actions.map(action)));
       slide.setAttribute("aria-hidden", String(i !== at));

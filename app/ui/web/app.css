@@ -1247,9 +1247,9 @@ dialog > .toast:empty { height: 0; margin: 0; padding: 0; overflow: hidden; }
 .notice-track { display: flex; }
 .notice { --level: var(--level-4); flex: 0 0 100%; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; align-items: center;
   min-height: 44px; padding: 6px 8px 6px 10px; background: color-mix(in srgb, var(--level) 9%, var(--bg)); border: 1px solid color-mix(in srgb, var(--level) 30%, transparent); border-radius: 10px; }
-.notice.level-paused { --level: var(--level-1); }
-.notice.level-all { --level: var(--level-2); }
-.notice.level-new { --level: var(--level-3); }
+.notice.level-fix { --level: var(--level-1); }
+.notice.level-decide { --level: var(--level-2); }
+.notice.level-change { --level: var(--level-3); }
 .notices.many .notice { padding-bottom: 30px; }
 .notice-icon { display: grid; place-items: center; color: var(--level); }
 .notice-icon .icon { width: 16px; height: 16px; }
@@ -1262,8 +1262,8 @@ dialog > .toast:empty { height: 0; margin: 0; padding: 0; overflow: hidden; }
   color: var(--level); background: color-mix(in srgb, var(--level) 14%, transparent); }
 .notice-actions { display: flex; gap: 6px; justify-content: flex-end; }
 .notice-actions .button, .notice-actions button { min-height: 28px; padding: 0 10px; font-size: 13px; background: transparent; border-color: color-mix(in srgb, var(--level) 40%, var(--control-border)); }
-.notice-actions .primary { background: var(--level); color: var(--invert-text); border-color: transparent; }
-.notice.level-update .notice-actions .primary { background: var(--invert-bg); }
+.notice-actions .primary, .notice-actions a.button.primary { background: var(--level); color: var(--invert-text); border-color: transparent; }
+.notice.level-info .notice-actions .primary { background: var(--invert-bg); }
 .notice-foot { position: absolute; left: 36px; right: 8px; bottom: 4px; height: 24px; display: flex; align-items: center; gap: 4px; pointer-events: none; }
 .notice-foot > * { pointer-events: auto; }
 .notice-dots { display: flex; align-items: center; gap: 4px; flex: 1; min-width: 0; }
