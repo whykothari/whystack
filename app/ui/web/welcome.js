@@ -134,8 +134,11 @@ function usageTiles(L) {
       parts.line.hidden = !tile.line;
       // The name starts with the text on the tile, so a voice command that reads the tile finds it (WCAG 2.5.3).
       if (tile.rows) {
+        // Each row: the name and the percent on one line, a bar filled to the percent, and the reset time.
+        // The percent text stays, so the bar is not the only cue (WCAG 1.4.1).
         parts.rows.replaceChildren(...tile.rows.map((r) => el("span", { className: "tile-row" },
-          el("span", { className: "tile-row-value" }, `${r.percent}%`), el("span", { className: "tile-row-name" }, r.name),
+          el("span", { className: "tile-row-head" }, el("span", { className: "tile-row-name" }, r.name), el("span", { className: "tile-row-value" }, `${r.percent}%`)),
+          el("span", { className: "tile-bar", ariaHidden: "true" }, el("span", { style: `width: ${Math.min(100, Math.max(0, r.percent))}%` })),
           r.reset ? el("span", { className: "tile-line" }, show(r.reset)) : null)));
         button.ariaLabel = `${tile.label}: ${tile.rows.map((r) => `${r.name}, ${r.percent}% used${r.reset ? `, ${r.reset}` : ""}`).join("; ")}.${nextText}`;
         return;
@@ -192,11 +195,13 @@ function quickLinks(model) {
 
 const hiddenText = (text) => el("span", { className: "visually-hidden" }, text);
 
-// Each part of the stack is a link to its page, in one style for core, roles, and sub-roles.
-// The name says what the part is, as "marketing role" or "cmo sub-role of marketing".
+// Each part of the stack is a link to its page, in one chip style for core, roles, and sub-roles.
+// Hidden text says what the part is, so a screen reader hears "marketing role" or "cmo sub-role of marketing".
+// The name starts with the text on the chip (WCAG 2.5.3).
 const roleHref = (name) => `#/roles/${encodeURIComponent(name)}`;
-const laneLink = (text, href, name) => el("a", { className: "lane-link", href, ariaLabel: name }, text);
-const coreLink = () => laneLink("core", roleHref("core"), "core role, shared by every role");
+const laneLink = (className, text, href, kind, note) => el("a", { className: `lane-link ${className}`, href },
+  el("span", { className: "lane-name" }, text), hiddenText(note ? `${kind}, ` : kind), note ? el("span", { className: "lane-note" }, note) : null);
+const coreLink = () => laneLink("chip-core", "core", roleHref("core"), " role", "in every mode");
 
 // State 1: core, role, and sub-role lanes. State 2: core, role, and the skill and tool counts of each role.
 // A table, so a screen reader reads each role with its core and its sub-roles. The cells keep their table
@@ -216,10 +221,10 @@ function laneTable(roles, withSubRoles) {
     el("tbody", { role: "rowgroup" }, ...rows.map((row, i) => el("tr", { role: "row" },
       i === 0 ? el("td", { className: "lane-core", role: "cell", rowSpan: rows.length, ariaRowSpan: String(rows.length) }, coreLink()) : null,
       row.role ? el("th", { scope: "rowgroup", role: "rowheader", className: "lane-role", rowSpan: row.span, ariaRowSpan: String(row.span) },
-        laneLink(row.role.name, roleHref(row.role.name), `${row.role.name} role`)) : null,
+        laneLink("chip-role", row.role.name, roleHref(row.role.name), " role", row.span > 1 ? `${row.span} sub-roles` : null)) : null,
       ...(withSubRoles
         ? [row.sub
-          ? cell("lane-sub", laneLink(row.sub, `#/skills/roles/${encodeURIComponent(row.owner.name)}/${encodeURIComponent(row.sub)}`, `${row.sub} sub-role of ${row.owner.name}`))
+          ? cell("lane-sub", laneLink("chip-sub", row.sub, `#/skills/roles/${encodeURIComponent(row.owner.name)}/${encodeURIComponent(row.sub)}`, ` sub-role of ${row.owner.name}`))
           : cell("lane-empty", el("span", { className: "muted" }, "none"))]
         : [cell("lane-count", String(row.role.skills.length)), cell("lane-count", String(row.role.tools.length))])))));
 }

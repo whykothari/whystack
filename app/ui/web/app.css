@@ -163,7 +163,6 @@ input[type="checkbox"], input[type="radio"] { width: 16px; height: 16px; margin:
   letter-spacing: -0.01em;
   text-align: left;
 }
-.brand:hover { background: var(--hover); }
 /* The flat mark from assets/brand. On dark, its Graphite part is #5B7083, so it keeps 3:1 against the sidebar. */
 .brand::before {
   content: "";
@@ -318,11 +317,13 @@ h4 { font-size: 13px; font-weight: 600; color: var(--text); margin: 20px 0 6px; 
 .tile-label, .tile-line { font-size: 12px; color: var(--muted); }
 .tile-value { font-size: 22px; font-weight: 600; letter-spacing: -0.02em; line-height: 1.3; overflow-wrap: anywhere; }
 /* The limit tile of the "All providers" step: one row for each provider, the least left first. */
-.tile-rows { display: grid; gap: 6px; margin-top: 2px; }
-.tile-row { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 6px; line-height: 1.3; }
-.tile-row-value { font-size: 17px; font-weight: 600; letter-spacing: -0.01em; }
-.tile-row-name { font-size: 13px; }
-.tile-row .tile-line { flex-basis: 100%; }
+.tile-rows { display: grid; gap: 8px; margin-top: 4px; }
+.tile-row { display: grid; gap: 3px; line-height: 1.3; }
+.tile-row-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 13px; }
+.tile-row-name { min-width: 0; overflow-wrap: anywhere; }
+.tile-row-value { flex: none; font-weight: 600; font-variant-numeric: tabular-nums; }
+.tile-bar { display: block; height: 6px; border-radius: 3px; background: var(--strong-border); overflow: hidden; }
+.tile-bar > span { display: block; height: 100%; border-radius: 3px; background: var(--text); }
 
 .home-cols { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 5fr); gap: 22px 32px; align-items: stretch; }
 @container (max-width: 760px) { .home-cols { grid-template-columns: minmax(0, 1fr); } }
@@ -350,46 +351,52 @@ h4 { font-size: 13px; font-weight: 600; color: var(--text); margin: 20px 0 6px; 
 .quick-link:focus-visible { border-radius: 2px; }
 .quick-note { color: var(--muted); }
 
-/* Your stack: no box, the same small title as Quick links. Core, roles, and sub-roles are links in one style,
-   and the arrows in the column labels show the flow from core to role to sub-role. */
+/* Your stack: no box, the same small title as Quick links. Core, roles, and sub-roles are chips in one style,
+   and each chip is a link to its page. The column labels line up with the left edge of their chips. */
 .stack { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
-.lanes { width: calc(100% + 12px); border-collapse: separate; border-spacing: 6px; margin: -6px; font-size: 13px; table-layout: fixed; }
-.lanes th[scope="col"] { padding: 0 0 0 2px; font-size: 12px; font-weight: 400; color: var(--muted); text-align: left; }
-.lanes:not(.counts) th[scope="col"]:not(:last-child)::after { content: "\2192" / ""; margin-left: 6px; }
-.lanes th[scope="col"]:first-child { width: 72px; }
+.lanes { width: calc(100% + 16px); border-collapse: separate; border-spacing: 8px; margin: -8px; table-layout: fixed; }
+.lanes th[scope="col"] { padding: 0; font-size: 12px; font-weight: 400; color: var(--muted); text-align: left; }
+.lanes th[scope="col"]:first-child { width: 112px; }
 .lanes.counts th[scope="col"]:nth-child(n + 3) { width: 56px; }
-/* height: 1px lets the link fill a cell that spans rows. */
-.lanes td, .lanes th[scope="rowgroup"] { height: 1px; padding: 0; font-weight: 400; text-align: left; vertical-align: middle; }
+/* height: 1px lets the chip fill a cell that spans rows. */
+.lanes td, .lanes th[scope="rowgroup"] { height: 1px; padding: 0; font-weight: 400; text-align: left; vertical-align: top; }
 .lane-link {
   display: flex;
-  align-items: center;
+  flex-direction: column;
+  justify-content: flex-start;
+  gap: 2px;
   box-sizing: border-box;
   height: 100%;
-  min-height: 32px;
-  padding: 4px 10px;
-  border: 1px solid var(--strong-border);
+  min-height: 24px;
+  padding: 10px 14px;
+  border: 1px solid var(--border);
   border-radius: 8px;
   background: var(--bg);
   color: var(--text);
-  font-weight: 500;
+  font-size: 13px;
   text-decoration: none;
   overflow-wrap: anywhere;
+  cursor: pointer;
 }
-.lane-link:hover { border-color: var(--control-border); background: var(--hover); text-decoration: underline; text-underline-offset: 3px; }
-.lane-empty { padding-left: 11px !important; }
-.lane-count { padding-left: 2px !important; font-variant-numeric: tabular-nums; }
+.lane-link:hover { border-color: var(--control-border); background: var(--hover); }
+.chip-core { background: var(--surface); }
+.chip-role .lane-name, .chip-core .lane-name { font-size: 14px; font-weight: 600; }
+.lane-note { font-size: 12px; color: var(--muted); }
+.lane-empty, .lane-count { vertical-align: middle !important; }
+.lane-empty { padding-left: 14px !important; font-size: 13px; }
+.lane-count { font-size: 13px; font-variant-numeric: tabular-nums; }
 /* Narrow: one column. Core on top, each role under it, and its sub-roles set in under the role. */
 @container (max-width: 420px) {
   .lanes:not(.counts), .lanes:not(.counts) tbody, .lanes:not(.counts) tr, .lanes:not(.counts) td, .lanes:not(.counts) th[scope="rowgroup"] { display: block; width: auto; height: auto; }
   .lanes:not(.counts) { margin: 0; }
   .lanes:not(.counts) thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  .lanes:not(.counts) tbody, .lanes:not(.counts) tr { display: grid; gap: 6px; }
+  .lanes:not(.counts) tbody, .lanes:not(.counts) tr { display: grid; gap: 8px; }
   .lanes:not(.counts) .lane-role { margin-left: 16px; }
   .lanes:not(.counts) .lane-sub, .lanes:not(.counts) .lane-empty { margin-left: 40px; }
-  .lanes:not(.counts) .lane-empty { padding: 0 0 0 11px; }
+  .lanes:not(.counts) .lane-empty { padding: 0 0 0 14px; }
 }
 
-.core-pills { display: grid; grid-template-columns: 80px minmax(0, 1fr); gap: 16px; flex: 1; min-height: 0; }
+.core-pills { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 8px; flex: 1; min-height: 0; }
 .core-pills > .lane-core { display: flex; min-height: 120px; }
 .core-pills > .lane-core .lane-link { flex: 1; }
 .pill-area { display: flex; flex-direction: column; gap: 12px; min-height: 0; }
