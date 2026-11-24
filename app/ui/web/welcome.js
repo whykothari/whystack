@@ -129,7 +129,9 @@ function usageTiles(L) {
     const head = HEADS[["tile-tokens", "tile-cost", "tile-limit", "tile-model"].indexOf(kind)];
     const parts = { value: el("span", { className: "tile-value" }), rows: el("span", { className: "tile-rows" }), line: el("span", { className: "tile-line" }), scope: el("span", { className: "tile-line" }) };
     const label = el("span", { className: "tile-head" }, icon(head.icon), el("span", { className: "tile-name" }, head.name), el("span", { className: "tile-chip" }, head.chip));
-    const button = el("button", { type: "button", className: `tile ${kind}`, hidden: true }, label, parts.value, parts.rows, parts.line, parts.scope);
+    // The head stays at the top. The body under it centres up and down, so the tiles in a row line up.
+    const button = el("button", { type: "button", className: `tile ${kind}`, hidden: true }, label,
+      el("span", { className: "tile-body" }, parts.value, parts.rows, parts.line, parts.scope));
     return { button, parts };
   });
   const holder = el("div", { className: "tiles" }, ...buttons.map((b) => b.button));
