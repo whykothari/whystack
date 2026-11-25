@@ -522,33 +522,51 @@ export function openPickMode(model) {
       choices);
   }
 
-  // The project file's config, in the same rows and pills as the Apply summary: mcp_off under MCP servers, inherit
-  // under Tools, one row for each other key, and the Codex files of the repo, which Codex reads when it trusts it.
+  // The existing project config, in the rows and pills of the Apply summary, with only the rows that have something:
+  // the mode in the file with its about, skills, tools, and MCP servers, then the providers and models that the file
+  // sets, each other key, and the Codex files of the repo, which Codex reads when it trusts it.
   function drawSettings() {
+    const p = state.project;
     if (state.step !== 2 || applied() || !hasSettings()) return show(steps.settings);
     const { settings, codex } = state.check;
     const pills = (items) => el("ul", { className: "journey-names" }, ...items.map((item) => el("li", {}, item)));
     const values = (v) => (Array.isArray(v) ? v : [v]).map((x) => (typeof x === "string" ? x : JSON.stringify(x)));
-    const row = (term, items) => [el("dt", {}, term), el("dd", {}, pills(items))];
-    // A key such as claude.model reads as Claude model, and one value shows as text, as on the Apply page.
+    const row = (term, ...value) => [el("dt", {}, term), el("dd", {}, ...value)];
+    const list = (term, items) => (items.length ? row(`${term} (${items.length})`, pills(items)) : []);
     const label = (key) => key.replace(/[._]/g, " ").replace(/^./, (c) => c.toUpperCase());
-    const setting = (s) => (Array.isArray(s.value) ? row(label(s.key), values(s.value)) : [el("dt", {}, label(s.key)), el("dd", {}, values(s.value)[0])]);
+    const provider = (key) => AGENT_LABELS[key.split(".")[0]];
     const off = settings.find((s) => s.key === "mcp_off");
-    const tools = settings.find((s) => s.key === "inherit");
+    const inherit = settings.find((s) => s.key === "inherit");
+    const models = settings.filter((s) => s.key.split(".").pop() === "model");
+    const other = settings.filter((s) => s !== off && s !== inherit && !models.includes(s));
+    const mode = hasMode(p) ? state.modes.find((m) => m.name === p.role) : null;
+    const role = mode?.role;
+    const skills = role ? [...role.skills.filter((s) => s.kind !== "sub-role").map((s) => s.name), ...(mode.sub ? [mode.sub.name] : [])] : [];
+    const tools = [...new Set([...(role?.tools ?? []), ...(inherit ? values(inherit.value) : [])])];
     const offList = off ? values(off.value) : [];
-    const toolList = tools ? values(tools.value) : [];
+    const servers = [...new Set([...(role?.mcpServers ?? []),
+      ...(model?.tools ?? []).filter((t) => tools.includes(t.name)).flatMap((t) => t.mcpServers ?? [])])].filter((n) => !offList.includes(n));
+    const providers = [...new Set(settings.map((s) => provider(s.key)).filter(Boolean))];
+    const about = mode?.sub?.description || role?.description || "";
     const option = (text, line, onclick, primary) => el("button", { type: "button", className: primary ? "primary" : "", onclick },
       el("span", {}, text), line ? el("span", { className: "small-text" }, line) : null);
     const pickChoice = (choice) => () => { state.choice = choice; go(3); };
     show(steps.settings, heading(3, "Unknown config already exists"),
       el("p", { className: "muted" }, ".whystack/config.toml"),
       el("dl", { className: "journey-summary" },
-        ...(off ? [el("dt", {}, `MCP servers (${offList.length})`), el("dd", {}, el("ul", { className: "journey-names" },
+        el("div", { className: "journey-summary-title" }, "Existing config"),
+        ...(mode ? row("Mode", el("strong", {}, mode.name)) : []),
+        ...(about ? row("About", about) : []),
+        ...list("Skills", skills),
+        ...list("Tools", tools),
+        ...(servers.length || offList.length ? row(`MCP servers (${servers.length + offList.length})`, el("ul", { className: "journey-names" },
+          ...servers.map((name) => el("li", {}, name)),
           ...offList.map((name) => el("li", { className: "journey-mcp" }, el("span", { className: "journey-dot t-muted", ariaHidden: "true" }),
-            name, el("span", { className: "journey-dot-word muted" }, " · off")))))] : []),
-        ...(tools ? row(`Tools (${toolList.length})`, toolList) : []),
-        ...settings.filter((s) => s !== off && s !== tools).flatMap(setting),
-        ...(codex.length ? row(`Codex files (${codex.length})`, codex) : [])),
+            name, el("span", { className: "journey-dot-word muted" }, " · off"))))) : []),
+        ...list("Providers", providers),
+        ...list("Models", models.flatMap((s) => values(s.value).map((v) => (provider(s.key) ? `${v} · ${provider(s.key)}` : v)))),
+        ...other.flatMap((s) => (Array.isArray(s.value) ? list(label(s.key), values(s.value)) : row(label(s.key), values(s.value)[0]))),
+        ...list("Files", codex)),
       el("div", { className: "journey-options" },
         option("Cancel", "Change nothing.", () => go(1)),
         option("Merge", "Mode config + existing config.", pickChoice("keep"), true),
