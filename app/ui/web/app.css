@@ -501,6 +501,7 @@ button.journey-bar-item:focus-visible { outline: 2px solid var(--focus); outline
 .journey-config > .journey-summary { border: 0; border-radius: 0; }
 .journey-config-tag { margin-left: 6px; padding: 0 5px; border-radius: 4px; background: var(--hover); color: var(--muted); font-size: 11px; }
 .journey-summary dd { display: grid; gap: 2px; margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.journey-summary dd .small-text { margin: 0; }
 .journey-names { display: flex; flex-wrap: wrap; gap: 4px; margin: 0; padding: 0; list-style: none; }
 .journey-names li { padding: 1px 8px; border: 1px solid var(--border); border-radius: 999px; font-size: 12px; }
 /* The state dot of an MCP server. A state other than connected also has a word, so the color is never the only sign. */

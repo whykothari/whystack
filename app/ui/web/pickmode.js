@@ -284,7 +284,7 @@ function mcpList(p, servers, onOff, configOff = []) {
     };
     others.hidden = false;
     others.replaceChildren(
-      el("p", { className: "muted small-text" }, "Not from this mode, on in every mode. Click one to leave it off in this project:"),
+      el("p", { className: "muted small-text" }, "Also on in every mode. Click one to turn it off here."),
       el("ul", { className: "journey-names" }, ...names.map(pill)));
   }).catch((error) => {
     for (const { dot, word } of chips) {
