@@ -186,9 +186,10 @@ if [ -d "$REPO/stack/roles" ]; then ROOT="$REPO/stack" PREFIX="stack/"; else ROO
 # In a whystack home, machine files stay in state/ and projects/, which its .gitignore keeps out of a user's git.
 # An old whystack clone at ~/.whystack has stack/roles, not roles/, so it is not a home.
 if [ -d "$HOME_DIR/roles" ] && [ "$REPO" = "$(cd "$HOME_DIR" && pwd -P)" ]; then
-	STATE="$REPO/state" PROJECTS="$REPO/projects"
+	STATE="$REPO/state" PROJECTS="$REPO/projects" WORKSPACES="$REPO/state/workspaces" ADDED="$REPO/state/projects"
 else
 	STATE="${XDG_STATE_HOME:-$HOME/.local/state}/whystack" PROJECTS="${XDG_STATE_HOME:-$HOME/.local/state}/whystack/use"
+	WORKSPACES="$HOME/.config/whystack/workspaces" ADDED="$HOME/.config/whystack/projects"
 fi
 CHANGELOG="$STATE/changelog"
 
@@ -226,6 +227,90 @@ md_files() { # the Markdown files of the stack, relative to it: git's list, or e
 		git -C "$REPO" ls-files '*.md'
 	else
 		(cd "$REPO" && find . \( -name node_modules -o -path ./state -o -path ./projects -o -name '.?*' \) -prune -o -name '*.md' -print | sed 's|^\./||')
+	fi
+}
+
+list_paths() { # list_paths <file>: the real path of each folder in a list that whystack-ui keeps, one per line
+	local line
+	[ -f "$1" ] || return 0
+	while IFS= read -r line || [ -n "$line" ]; do
+		line="${line#"${line%%[![:space:]]*}"}"
+		line="${line%"${line##*[![:space:]]}"}"
+		case "$line" in "~") line="$HOME" ;; "~/"*) line="$HOME/${line#\~/}" ;; /*) ;; *) continue ;; esac
+		(cd "$line" 2>/dev/null && pwd -P) || true
+	done <"$1"
+}
+
+workspace_top() { # workspace_top <dir>: the listed project or sub-project that holds <dir>
+	# whystack-ui keeps two lists: workspaces, and projects that you added one by one. Each folder right inside a
+	# workspace is a project, with git or without, and so is each added project. The deepest project wins.
+	# In a project that is no git repo, a git repo right inside it is a sub-project. Nothing else counts, and only
+	# that one level, as in whystack-ui, so nothing walks a whole tree.
+	local dir="$1" w rest top="" sub
+	while IFS= read -r w; do
+		[ -n "$w" ] || continue
+		case "$dir/" in "${w%/}/"?*) ;; *) continue ;; esac
+		rest="${dir#"${w%/}"/}"
+		# whystack-ui lists no hidden folder, so a hidden folder is no project of the workspace.
+		case "$rest" in .*) continue ;; esac
+		sub="${w%/}/${rest%%/*}"
+		[ ${#sub} -le ${#top} ] || top="$sub"
+	done <<EOF
+$(list_paths "$WORKSPACES")
+EOF
+	while IFS= read -r w; do
+		[ -n "$w" ] || continue
+		case "$dir/" in "${w%/}/"*) [ ${#w} -le ${#top} ] || top="$w" ;; esac
+	done <<EOF
+$(list_paths "$ADDED")
+EOF
+	[ -n "$top" ] || return 1
+	if [ "$dir" != "$top" ] && [ ! -e "$top/.git" ]; then
+		rest="${dir#"$top"/}"
+		sub="$top/${rest%%/*}"
+		case "${rest%%/*}" in .*) ;; *) [ ! -e "$sub/.git" ] || top="$sub" ;; esac
+	fi
+	printf '%s\n' "$top"
+}
+
+project_top() { # project_top <dir>: the top folder of the project that holds <dir>, so one project gets one mode
+	# In a workspace, it is the project or sub-project that holds <dir>, or a git repo deeper in it.
+	# Outside a workspace, it is the top of the git repo. With no git, .whystack/config.toml marks the top,
+	# as .git does: the nearest folder above <dir> that has one, or <dir> itself. The walk stops below home.
+	local dir home top d git_top=""
+	dir="$(cd "$1" && pwd -P)" home="$(cd "$HOME" && pwd -P)"
+	git_top="$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null)" && git_top="$(cd "$git_top" && pwd -P)" || git_top=""
+	if top="$(workspace_top "$dir")"; then
+		# A git repo deeper in the project, such as a worktree or a nested repo, is a project of its own.
+		case "$git_top/" in "$top/"?*) top="$git_top" ;; esac
+	elif [ -n "$git_top" ]; then
+		top="$git_top"
+	else
+		top="$dir" d="$dir"
+		while [ "$d" != / ] && [ "$d" != "$home" ]; do
+			[ -f "$d/.whystack/config.toml" ] && { top="$d"; break; }
+			d="$(dirname "$d")"
+		done
+	fi
+	# The home folder holds ~/.claude and ~/.codex, the config of the whole computer. The computer holds core only.
+	case "$home/" in "${top%/}/"*)
+		if [ "$top" = "$home" ]; then d="~"; else d="$top"; fi
+		say "$d holds the home folder, so it gets no mode. Pick a project folder" >&2
+		return 1 ;;
+	esac
+	printf '%s\n' "$top"
+}
+
+codex_files() { # codex_files <top>: each file in a .codex folder of the project, as a path from the top
+	if git -C "$1" rev-parse --git-dir >/dev/null 2>&1; then
+		git -C "$1" ls-files -co -- ':(glob)**/.codex/**'
+	else
+		# A git repo right inside keeps its own .codex files and asks for them itself, as git leaves a nested repo out.
+		(cd "$1" && { find . -path '*/.codex/*' ! -type d -print 2>/dev/null || true; } | sed 's|^\./||' |
+			while IFS= read -r f; do
+				case "$f" in */*/*) [ ! -e "${f%%/*}/.git" ] || continue ;; esac
+				printf '%s\n' "$f"
+			done | LC_ALL=C sort)
 	fi
 }
 
@@ -1037,10 +1122,9 @@ cmd_mode() { # mode <role or sub-role> [folder]: the mode of a project, picked i
 	# whystack mode <folder> shows the mode of that folder.
 	if [ -n "$name" ] && [ "$dir" = . ] && [ -d "$name" ] && [ -z "$(config_of "$name")" ]; then dir="$name" name=""; fi
 	dir="$(cd "$dir" && pwd -P)"
-	# One mode per repo, at the top folder of git.
-	top="$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null)" || { say "$(short "$dir") is not in a git repo"; exit 1; }
+	# One mode per project, at its top folder.
+	top="$(project_top "$dir")" || exit 1
 	dir="$top"
-	dir="$(cd "$dir" && pwd -P)"
 	state="$(project_state "$dir")"
 	# The state folder names its project in dir. Another project in it is a bug, so stop before an undo goes wrong.
 	if [ -f "$state/dir" ] && [ "$(head -n 1 "$state/dir")" != "$dir" ]; then
@@ -1109,11 +1193,11 @@ cmd_mode() { # mode <role or sub-role> [folder]: the mode of a project, picked i
 	local tracked_codex
 	# A trusted repo also gives Codex its .codex/rules, which can let commands run outside the sandbox, so every file in a .codex folder counts.
 	# A file that git ignores counts too, as a setup script of the repo can write one.
-	tracked_codex="$(git -C "$dir" ls-files -co -- ':(glob)**/.codex/**' | paste -sd ' ' -)"
+	tracked_codex="$(codex_files "$dir" | paste -sd ' ' -)"
 	if [ -z "$codex_trust" ] && [ -n "$tracked_codex" ] && [ -z "$yes" ]; then
-		say "the repo has $tracked_codex, so it can come from someone else. Codex reads these files only when whystack trusts the repo, and then it uses all of them"
+		say "the project has $tracked_codex, so it can come from someone else. Codex reads these files only when whystack trusts the project, and then it uses all of them"
 		# One line per file, so whystack-ui can name each file that --yes approves.
-		git -C "$dir" ls-files -co -- ':(glob)**/.codex/**' | while IFS= read -r f; do say "approve: $f"; done
+		codex_files "$dir" | while IFS= read -r f; do say "approve: $f"; done
 		asks="$asks codex"
 	fi
 	# A file that whystack cannot read stops the switch before it changes anything or asks a question.
@@ -1124,10 +1208,10 @@ cmd_mode() { # mode <role or sub-role> [folder]: the mode of a project, picked i
 	if [ -n "$asks" ]; then
 		[ -t 0 ] || { say "read each file named above, then run again with --yes"; exit 1; }
 		case " $asks " in *" project "*)
-			case "$(ask "Apply the keys of .whystack/config.toml from the repo?" "y/N")" in y | Y) ;; *) say "stopped. Nothing changed"; exit 1 ;; esac ;;
+			case "$(ask "Apply the keys of .whystack/config.toml from the project?" "y/N")" in y | Y) ;; *) say "stopped. Nothing changed"; exit 1 ;; esac ;;
 		esac
 		case " $asks " in *" codex "*)
-			case "$(ask "Trust this repo in Codex, so it reads $tracked_codex?" "y/N")" in y | Y) ;; *) say "stopped. Nothing changed"; exit 1 ;; esac ;;
+			case "$(ask "Trust this project in Codex, so it reads $tracked_codex?" "y/N")" in y | Y) ;; *) say "stopped. Nothing changed"; exit 1 ;; esac ;;
 		esac
 	fi
 
@@ -1254,7 +1338,18 @@ cmd_mode() { # mode <role or sub-role> [folder]: the mode of a project, picked i
 
 	[ ! -f "$project" ] || { shasum <"$project" 2>/dev/null || sha256sum <"$project"; } >"$state/approved"
 	say "$(short "$dir") now uses the mode $name. Start a new agent session there: Claude and Codex read the mode when a session starts."
-	say "$(short "$project") holds the pick. Commit it, or leave it out of git: that is your call."
+	if git -C "$dir" rev-parse --git-dir >/dev/null 2>&1; then
+		say "$(short "$project") holds the pick. Commit it, or leave it out of git: that is your call."
+	else
+		say "$(short "$project") holds the pick."
+		# Claude Code finds the top of a project by its .git only. With no git, it reads only the folder where it starts.
+		# Codex also finds the top by .whystack, through project_root_markers in stack.toml.
+		# claude --settings loads the top settings file from a subfolder too. Claude keeps the local MCP servers under
+		# the folder where a session starts, so a session in a subfolder gets none of them, with --settings or without.
+		say "The project has no git, so start Claude in $(short "$dir") itself. A Claude session in a subfolder gets no mode."
+		say "To start Claude in a subfolder, run: claude --settings $(short "$dir")/.claude/settings.local.json"
+		say "That gives the settings of the mode, but not its MCP servers."
+	fi
 	return 0
 }
 
@@ -1408,6 +1503,7 @@ PY
 
 unhide() { # unhide <dir>: an older whystack hid the agent files from git. Now git sees them, and the user decides.
 	local exclude line
+	git -C "$1" rev-parse --git-dir >/dev/null 2>&1 || return 0
 	exclude="$(git -C "$1" rev-parse --git-path info/exclude)"
 	case "$exclude" in /*) ;; *) exclude="$1/$exclude" ;; esac
 	[ -f "$exclude" ] || return 0
@@ -1490,7 +1586,7 @@ cmd_migrate() { # migrate [--yes]: move an older whystack setup into the whystac
 	# An older clone of whystack can sit at the home path with roles/ at its top, but it has bin/whystack too.
 	if [ -d "$HOME_DIR/roles" ] && [ ! -f "$HOME_DIR/bin/whystack" ] && [ ! -f "$HOME_DIR/app/bin/whystack" ]; then
 		home_real="$(cd "$HOME_DIR" && pwd -P)"
-		[ -d "$old_state" ] || [ -f "$HOME/.config/whystack/workspaces" ] || [ -s "$home_real/state/migrate-pending" ] || [ -f "$home_real/state/migrate-link" ] || { say "$(short "$HOME_DIR") is your home, and no older state is left. Nothing to migrate"; return 0; }
+		[ -d "$old_state" ] || [ -f "$HOME/.config/whystack/workspaces" ] || [ -f "$HOME/.config/whystack/projects" ] || [ -s "$home_real/state/migrate-pending" ] || [ -f "$home_real/state/migrate-link" ] || { say "$(short "$HOME_DIR") is your home, and no older state is left. Nothing to migrate"; return 0; }
 	elif [ -e "$HOME_DIR" ] && [ -n "$(ls -A "$HOME_DIR/" 2>/dev/null)" ]; then
 		say "$(short "$HOME_DIR") is an older whystack clone, not a home. Move it to another folder, point ~/.config/whystack/repo at it, then run whystack migrate again"
 		exit 1
@@ -1524,6 +1620,7 @@ cmd_migrate() { # migrate [--yes]: move an older whystack setup into the whystac
 	[ "$projects" -eq 0 ] || say "  move the state of $projects project(s) into $(short "$HOME_DIR")/projects, then apply each mode again"
 	[ -d "$old_state" ] && say "  move the files of $(short "$old_state") to $(short "$HOME_DIR")/state. The old plugin hashes go to state/old"
 	[ -f "$HOME/.config/whystack/workspaces" ] && say "  move ~/.config/whystack/workspaces to $(short "$HOME_DIR")/state/workspaces"
+	[ -f "$HOME/.config/whystack/projects" ] && say "  move ~/.config/whystack/projects to $(short "$HOME_DIR")/state/projects"
 	say "  run whystack link: it removes the role links of the computer, and installs the plugins for Claude and Codex"
 	if [ -z "$yes" ]; then
 		[ -t 0 ] || { say "run whystack migrate --yes to do these steps"; exit 1; }
@@ -1593,10 +1690,13 @@ print(found.pop() if len(found) == 1 else "")' "$(basename "$st")")"
 		rmdir "$old_state" 2>/dev/null || true
 		rmdir "$home_real/state/old" 2>/dev/null || true
 	fi
-	if [ -f "$HOME/.config/whystack/workspaces" ]; then
-		if [ -e "$home_real/state/workspaces" ]; then say "$(short "$home_real")/state/workspaces is there already, so ~/.config/whystack/workspaces stays"
-		else mv "$HOME/.config/whystack/workspaces" "$home_real/state/workspaces"; fi
-	fi
+	# whystack-ui keeps two lists: the workspaces, and the projects that you added one by one.
+	local ui_list
+	for ui_list in workspaces projects; do
+		[ -f "$HOME/.config/whystack/$ui_list" ] || continue
+		if [ -e "$home_real/state/$ui_list" ]; then say "$(short "$home_real")/state/$ui_list is there already, so ~/.config/whystack/$ui_list stays"
+		else mv "$HOME/.config/whystack/$ui_list" "$home_real/state/$ui_list"; fi
+	done
 
 	# The projects whose mode is still to apply again stay in a file, so a migrate that stops can go on next time.
 	local pending="$home_real/state/migrate-pending"
@@ -1623,9 +1723,8 @@ print(found.pop() if len(found) == 1 else "")' "$(basename "$st")")"
 		local old_st top
 		old_st="$(PROJECTS="$home_real/projects" project_state "$dir")"
 		name="$(cat "$old_st/name")"
-		top="$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null)" ||
-			{ say "$(short "$dir") is not in a git repo, so its mode is not applied again"; errors=$((errors + 1)); continue; }
-		top="$(cd "$top" && pwd -P)"
+		top="$(project_top "$dir")" ||
+			{ say "so the mode of $(short "$dir") is not applied again"; errors=$((errors + 1)); continue; }
 		# A link in the repo stops the migrate of this project before any write.
 		if ! (no_links "$top") || { [ "$dir" != "$top" ] && ! (no_links "$dir"); }; then errors=$((errors + 1)); continue; fi
 		local new_st before=""
@@ -1693,7 +1792,7 @@ cmd_allow() { # allow <domain> [dir]: let agent shell commands in a project reac
 		{ say "not a domain: $domain"; exit 2; }
 	dir="$(cd "$dir" && pwd -P)"
 	local top
-	top="$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null)" || { say "$(short "$dir") is not in a git repo"; exit 1; }
+	top="$(project_top "$dir")" || exit 1
 	dir="$top"
 	local code=0 state before
 	no_links "$dir"
@@ -1920,12 +2019,16 @@ Usage: whystack <command>
   log [part]     Show the changelog of this device. Parts: agents stack skills styles claude codex mods.
   check          Check skills, links, role configs, agents/stack.toml, MCP files, and both marketplaces.
   deps           Write the dependencies of each role in .claude-plugin/marketplace.json from inherit in its config.
-  mode <name> [folder] [--yes]  Pick the mode of a git repo: a role, or a sub-role such as software-engineer. It writes
-                 .whystack/config.toml at the top of the repo and sets up Claude and Codex there. "none" removes it.
+  mode <name> [folder] [--yes]  Pick the mode of a project: a role, or a sub-role such as software-engineer. It writes
+                 .whystack/config.toml at the top of the project and sets up Claude and Codex there. "none" removes it.
+                 In a workspace, the top is the folder right inside it. A project that you added in
+                 whystack-ui is a top too. When a project is no git repo, a git repo right inside it is a
+                 project too. Elsewhere, it is the top of the git repo, else the nearest folder with
+                 .whystack/config.toml, else the folder.
                  No name prints the current mode. Start a new agent session after a switch. use is the old name.
   migrate [--yes] Move an older setup into ~/.whystack: the stack, the state of each project, and the workspaces.
                  Then it runs whystack link and applies the mode of each project again.
-  allow <domain> [folder]  Let agent shell commands in a repo reach a domain. It adds the domain to .whystack/config.toml.
+  allow <domain> [folder]  Let agent shell commands in a project reach a domain. It adds the domain to .whystack/config.toml.
   stats          Count how often agents loaded each skill in the last 30 days.
   init [--default | --empty | --from <git URL or folder>] [folder]
                  Make a stack. --default copies the default stack. --empty makes roles/core, tools/, agents/, and both

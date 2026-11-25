@@ -327,7 +327,7 @@ function projectCard(project, index) {
 }
 
 export function projectsArea(rerender) {
-  return asyncArea(projects, "Projects", "Repos with a mode from whystack mode. Click one to see what it loads and to change its mode.", (data) => [
+  return asyncArea(projects, "Projects", "Projects with a mode from whystack mode. Click one to see what it loads and to change its mode.", (data) => [
     data.projects.length
       ? el("div", { className: "grid" }, ...data.projects.map(projectCard))
       : el("p", {}, "No repo has a mode yet. Run whystack mode <name> in one of the workspace projects below, then read again."),

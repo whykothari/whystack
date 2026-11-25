@@ -45,15 +45,16 @@ function projectGroups(projects, spaces) {
   const roleOf = new Map(projects.projects.filter((p) => p.exists).map((p) => [p.dir, p.role]));
   const seen = new Set();
   const groups = [];
-  for (const w of spaces.workspaces) {
+  // A workspace and a project that you added each make one group, with the projects in it.
+  for (const w of [...spaces.workspaces, ...(spaces.added ?? [])]) {
     const items = w.projects
       .filter((p) => !seen.has(p.dir) && seen.add(p.dir))
-      .map((p) => ({ dir: p.dir, name: p.name, git: p.git, role: roleOf.get(p.dir) ?? null }));
+      .map((p) => ({ dir: p.dir, name: p.name, role: roleOf.get(p.dir) ?? null }));
     if (items.length) groups.push({ name: w.path, items });
   }
   const other = projects.projects
     .filter((p) => p.exists && !seen.has(p.dir))
-    .map((p) => ({ dir: p.dir, name: p.name, git: true, role: p.role }));
+    .map((p) => ({ dir: p.dir, name: p.name, role: p.role }));
   if (other.length) groups.push({ name: "Other projects", items: other });
   for (const g of groups) g.items.sort((a, b) => a.name.localeCompare(b.name));
   return groups;
@@ -61,9 +62,8 @@ function projectGroups(projects, spaces) {
 
 const hasMode = (project) => Boolean(project.role && project.role !== "none");
 
-// The tag of a project: its mode as a filled tag, or a muted tag when it has none or is not a git repo.
+// The tag of a project: its mode as a filled tag, or a muted tag when it has none.
 function projectTag(p) {
-  if (!p.git) return el("span", { className: "journey-tag muted" }, icon("folder"), "not a git repo");
   if (hasMode(p)) return el("span", { className: "journey-tag mode" }, p.role);
   return el("span", { className: "journey-tag muted" }, "no mode");
 }
@@ -422,10 +422,6 @@ export function openPickMode(model) {
   function drawMode() {
     const p = state.project;
     if (!p || state.review || applied()) return show(steps.mode);
-    if (!p.git) {
-      return show(steps.mode, heading(2, "Pick a mode"),
-        el("p", { className: "warn" }, `${p.name} is not a git repo, so whystack mode cannot set it up. Run git init in it, then pick it again.`));
-    }
     const picked = state.modes.find((m) => m.name === state.mode);
     const open = picked?.of ?? picked?.name;
     const subsOf = (role) => state.modes.filter((m) => m.of === role);
@@ -464,7 +460,7 @@ export function openPickMode(model) {
     // Under the mode list the step is only the Next button. Next changes nothing: it opens the Apply page, and only
     // Apply there runs whystack mode.
     steps.apply.classList.toggle("bare", !state.review);
-    if (!p || !p.git || !state.mode) return show(steps.apply);
+    if (!p || !state.mode) return show(steps.apply);
     if (!state.run && state.mode === p.role) {
       return show(steps.apply, el("p", { className: "muted" }, `${p.name} uses ${state.mode} now. Pick another mode to change it.`));
     }
