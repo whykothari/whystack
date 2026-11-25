@@ -317,6 +317,8 @@ export function openPickMode(model) {
   // choices keep working.
   const focus = (section) => section.querySelector(".journey-title")?.focus();
   const button = (text, onclick, primary) => el("button", { type: "button", className: primary ? "primary" : "", onclick }, text);
+  // Try again looks the same as on the other pages of the app: the sync icon, then the words.
+  const retryButton = (onclick, primary) => el("button", { type: "button", className: primary ? "primary" : "", onclick }, icon("sync"), "Try again");
   const applied = () => Boolean(state.run?.result.ok);
   const allProjects = () => state.groups.flatMap((g) => g.items);
 
@@ -512,13 +514,14 @@ export function openPickMode(model) {
         button("Back", backToMode),
         asks
           ? button(`I read ${named}. Apply it`, (event) => apply(true, status, event.currentTarget), true)
-          : button("Try again", (event) => apply(false, status, event.currentTarget), true)));
+          : retryButton((event) => apply(false, status, event.currentTarget), true)));
   }
 
   function drawAll() {
     if (state.error) {
-      return body.replaceChildren(el("p", { className: "warn" }, `Cannot read the projects: ${state.error}`),
-        el("div", { className: "journey-foot" }, button("Try again", start, true)));
+      // The button sits under the message it answers, as on the other pages. A click shows "Reading your projects."
+      return body.replaceChildren(el("p", { className: "warn", role: "alert" }, `Cannot read the projects: ${state.error}`),
+        el("div", { className: "button-row" }, retryButton(start)));
     }
     if (!state.groups) return body.replaceChildren(el("p", { className: "muted" }, "Reading your projects."));
     if (!bar.isConnected) body.replaceChildren(bar, steps.project, steps.mode, steps.apply);
