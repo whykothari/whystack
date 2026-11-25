@@ -715,7 +715,7 @@ export function openUpdates(known, check, onDone, knownAt = null) {
     // A ready item that is not in the run yet can join it, so Update stays on for it.
     const extra = busyRun ? ready.filter((i) => !run.items.some((r) => r.id === i.id && ACTIVE.has(r.status))) : [];
     confirm.classList.toggle("spinning", Boolean(busyRun) && !extra.length);
-    if (busyRun && extra.length && !off) confirm.textContent = extra.length > 1 ? `Update ${extra.length} more` : `Update ${label(extra[0])}`;
+    if (busyRun && extra.length && !off) confirm.textContent = extra.length > 1 ? `Add ${extra.length} more` : `Update ${label(extra[0])}`;
     else if (busyRun) {
       confirm.replaceChildren(icon("sync"), ` Updating, ${busyRun.done} of ${busyRun.total} done`);
       confirm.setAttribute("aria-disabled", "true");
