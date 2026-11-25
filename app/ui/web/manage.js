@@ -2,7 +2,7 @@
 
 import { el, icon, badge, pre, field, getJson, postJson, openInspector, closeInspector, focusLost, toast, keepFocus, announce, shortVersion } from "./dom.js";
 import { explorer, saveWorkspaces, approvalFiles } from "./projects.js";
-import { enqueue, updateControl, resumeRun, onRun, updatedSoFar, via, commandTip, chip, change, kind } from "./updaterun.js";
+import { enqueue, updateControl, resumeRun, onRun, updatedSoFar, via, commandTip, chip, change, kind, changelogLink } from "./updaterun.js";
 
 const STATE = {
   ok: ["ok", "on"],
@@ -1216,7 +1216,7 @@ export function skillsUsage(rerender, provider) {
 
 const updates = cached("api/updates");
 
-// Each update asks first, as it changes the computer. The server builds the command, not the page.
+// On the Providers page each update asks first, as it changes the computer. The server builds the command, not the page.
 // Yes puts the item in the queue of its installer. The row then shows Queued, Updating, and the result.
 function askUpdate(item, onDone) {
   const yes = el("button", { type: "button", className: "primary" }, icon("download"), `Update ${item.name}`);
@@ -1263,9 +1263,12 @@ function updateRow(item) {
     el("div", { className: "update-who" },
       el("div", { className: "product-head" }, el("strong", {}, item.name), chip(kind(item))),
       el("span", { className: "update-how small-text" }, el("span", { className: "muted" }, via(item)), item.command ? commandTip(item.command, `page-${item.id}`) : "")),
-    el("div", { className: "update-version" }, version),
+    // A row with nothing to do has its changelog under the version, as the dialog has a changelog link on each row.
+    el("div", { className: "update-version" }, version, item.outdated ? "" : changelogLink(item.name, item.changelog, item.id)),
     // A row with nothing to do has no button, so its version sits at the right end.
-    item.outdated ? el("div", { className: "update-act" }, item.command ? updateControl(item, () => askUpdate(item, refreshUpdates)) : badge("Update manually")) : null);
+    // Update starts at once, as it does in the update dialog. What's new sits under the button, as in the dialog.
+    item.outdated ? el("div", { className: "update-act" }, item.command ? updateControl(item, () => enqueue([item], refreshUpdates)) : badge("Update manually"),
+      changelogLink(item.name, item.changelog, item.id, true)) : null);
 }
 
 export function updatesArea(rerender) {
@@ -1277,9 +1280,9 @@ export function updatesArea(rerender) {
     const rest = data.items.filter((i) => !i.outdated);
     return [
       // Check again sits next to the first heading, so you can read the list again without a scroll to the end.
-      el("div", { className: "section-head" }, el("h2", {}, outdated.length ? "New versions" : "Installed"), again(updates, rerender, "Check again")),
+      el("div", { className: "section-head" }, el("h2", {}, outdated.length ? "Ready to update" : "Up to date"), again(updates, rerender, "Check again")),
       outdated.length ? el("div", { className: "rows" }, ...outdated.map((i) => updateRow(i))) : el("p", {}, "Everything that the page can check is up to date."),
-      outdated.length ? el("h2", {}, "Installed") : null,
+      outdated.length ? el("h2", {}, "Up to date") : null,
       el("div", { className: "rows" }, ...rest.map((i) => updateRow(i))),
     ];
   }, rerender);

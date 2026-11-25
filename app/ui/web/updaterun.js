@@ -291,7 +291,7 @@ const outIcon = () => {
 };
 
 // A strong link is the next step of its row, so it looks like "What's new" but keeps the "Changelog" label.
-function changelogLink(name, url, key, news = false, strong = false) {
+export function changelogLink(name, url, key, news = false, strong = false) {
   if (!url) return "";
   const link = el("a", { className: news || strong ? "changelog news" : "changelog", href: url, target: "_blank", rel: "noopener noreferrer", ariaLabel: `${news ? `What's new in ${name}` : `Changelog for ${name}`} (opens in a new tab)` }, el("span", { className: "changelog-text" }, news ? "What's new" : "Changelog"), outIcon());
   link.dataset.focusKey = `changelog:${key}`;

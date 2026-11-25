@@ -1002,12 +1002,13 @@ dialog > .toast:empty { height: 0; margin: 0; padding: 0; overflow: hidden; }
 /* The title takes the focus when a focused row goes away, so it shows a ring. */
 .update-modal #update-title:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 4px; }
 .changelog { display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-width: 28px; min-height: 28px; padding: 0 6px; margin: -4px -6px -4px 0; border-radius: 6px; color: var(--muted); font-size: 12px; text-decoration: none; white-space: nowrap; }
-.changelog:hover { color: var(--text); background: var(--hover); }
+/* A changelog link has no fill on hover. Only its text gets an underline, and the arrow stays at the side. */
+.changelog:hover { color: var(--text); }
 .changelog .icon { width: 13px; height: 13px; }
 /* The link text is underlined, so it reads as a link and not as row text. */
 .changelog-text { text-decoration: underline; text-decoration-color: transparent; text-underline-offset: 2px; }
 /* The download link is the next step, so it keeps its underline. It sits under the words in the How cell. */
-.get-link .changelog-text, .changelog.news .changelog-text { text-decoration-color: color-mix(in srgb, currentColor 40%, transparent); }
+.get-link .changelog-text { text-decoration-color: color-mix(in srgb, currentColor 40%, transparent); }
 .changelog.news { color: var(--text); }
 .update-line .copy-command { display: flex; white-space: normal; text-align: left; width: fit-content; margin: 2px 0 0 -6px; border: 0; background: none; font: inherit; font-size: 12px; cursor: pointer; }
 /* Close and Cancel have different widths, so a fixed width keeps the footer still when one becomes the other. */
@@ -1018,6 +1019,11 @@ dialog > .toast:empty { height: 0; margin: 0; padding: 0; overflow: hidden; }
 /* A by-hand row lines up its cells on the first text line, as its how cell has two lines. */
 
 .changelog:hover .changelog-text, .changelog:focus-visible .changelog-text { text-decoration-color: currentColor; }
+/* A changelog link draws a thin line under its text from the left on hover. The arrow at the side gets no line.
+   The download link keeps its faint underline at rest, as it is the next step of its row. */
+.changelog:not(.get-link) .changelog-text { text-decoration: none; background: linear-gradient(currentColor, currentColor) 0 100% / 0 1px no-repeat; padding-bottom: 1px; transition: background-size 0.2s ease-out; }
+.changelog:not(.get-link):is(:hover, :focus-visible) .changelog-text { background-size: 100% 1px; }
+@media (prefers-reduced-motion: reduce) { .changelog-text { transition: none; } }
 /* On a narrow screen each row has two lines: the name and the version, then how it updates and the link. */
 /* The four columns need 38.5rem plus 60px of gaps. When the list is narrower, at any base font size, each row takes two lines. */
 @container update-list (max-width: 42.5rem) {
@@ -1402,7 +1408,10 @@ dialog > .toast:empty { height: 0; margin: 0; padding: 0; overflow: hidden; }
 .rows > .row.update-row { grid-column: 1 / -1; grid-template-columns: subgrid; grid-template-areas: "who version act"; align-items: center; }
 .update-row > .update-who { grid-area: who; }
 .update-row > .update-version { grid-area: version; min-width: 0; }
-.update-row > .update-act { grid-area: act; display: flex; justify-content: flex-end; }
+.update-row > .update-act { grid-area: act; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
+.update-row:not(:has(> .update-act)) > .update-version { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
+/* Versions use the mono font of the update dialog. */
+.update-row .mono { font: 13px var(--mono); }
 .update-row:not(:has(> .update-act)) > .update-version { grid-column: 2 / -1; justify-self: end; }
 @media (max-width: 600px) {
   .update-row:not(:has(> .update-act)) > .update-version { grid-area: 1 / 2 / 3 / 3; }
