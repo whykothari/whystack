@@ -776,7 +776,7 @@ static TASKS: Mutex<Vec<(String, Task)>> = Mutex::new(Vec::new());
 static LOADED: Once = Once::new();
 
 /// The output of a job that was running when whystack-ui stopped. Its installer may have stopped too.
-const CUT_SHORT: &str = "whystack-ui stopped during this update, so its result is unknown. Check again to read the installed version.";
+const CUT_SHORT: &str = "whystack-ui stopped during this update, so the result is unknown. The installer may still be running. Wait a few minutes, then check again.";
 /// A queued job never installs after a restart, so a restart does not change the computer by itself.
 /// It fails with this reason, so the page shows why and offers Retry.
 const NOT_STARTED: &str = "whystack-ui closed before this update started. Start the update again.";
@@ -963,9 +963,28 @@ fn finish(id: &str, state: &'static str, output: String) {
     let mut list = job_list();
     if let Some(job) = list.iter_mut().find(|j| j.id == id) {
         job.state = state;
-        job.output = output;
+        job.output = if state == "failed" && brew_locked(&output) {
+            format!("{output}\n{BREW_LOCKED}")
+        } else {
+            output
+        };
     }
     save(&list);
+}
+
+/// Shown under a Homebrew lock error. The page shows the last error line, so this line comes last.
+const BREW_LOCKED: &str = "Error: Another Homebrew process is blocking this update. It may be an update whystack-ui started before restarting. Wait for it to finish, then click Retry.";
+
+/// Homebrew stops at once when another brew process holds its update lock or the lock of a package.
+/// The lock goes away when that process ends, so a Retry then works.
+fn brew_locked(output: &str) -> bool {
+    [
+        "`brew update` process is already running",
+        "process has already locked",
+        "Homebrew update process is already in progress",
+    ]
+    .iter()
+    .any(|m| output.contains(m))
 }
 
 /// Takes a queued job out of its lane. A running installer is not stopped, as an install that
@@ -1146,6 +1165,18 @@ mod tests {
     }
 
     // Homebrew items share one lane, npm items share a lane per prefix, and each other updater has its own.
+    // A Homebrew lock error gets one more line that says to wait and click Retry. Other errors do not.
+    #[test]
+    fn names_a_held_homebrew_lock() {
+        assert!(brew_locked(
+            "Error: Another `brew update` process is already running.\nPlease wait"
+        ));
+        assert!(brew_locked(
+            "Error: A `brew upgrade claude` process has already locked /opt/homebrew/Caskroom/claude."
+        ));
+        assert!(!brew_locked("Error: Download failed"));
+    }
+
     #[test]
     fn picks_a_lane_per_installer() {
         assert_eq!(lane(&Source::Cask("claude".into()), "claude-app"), "brew");
