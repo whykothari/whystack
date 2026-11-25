@@ -486,9 +486,19 @@ button.journey-bar-item:focus-visible { outline: 2px solid var(--focus); outline
 /* The summary of the pick on the Apply page: a term column and a value column, one column on a narrow panel. */
 .journey-summary { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 10px 16px; margin: 0; padding: 12px 14px; border: 1px solid var(--border); border-radius: 8px; }
 .journey-summary dt { color: var(--muted); font-size: 13px; }
-.journey-config { border: 1px solid var(--border); border-radius: 8px; }
-.journey-config > summary { padding: 10px 14px; font-weight: 600; cursor: pointer; }
-.journey-config > .journey-summary { border: 0; padding-top: 0; }
+.journey-config { border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+.journey-config > summary { display: flex; align-items: center; gap: 12px; padding: 10px 14px; cursor: pointer; list-style: none; }
+.journey-config > summary::-webkit-details-marker { display: none; }
+.journey-config > summary:hover { background: var(--hover); }
+.journey-config > summary:focus-visible { outline-offset: -2px; }
+.journey-config[open] > summary { border-bottom: 1px solid var(--border); }
+.journey-config-head { display: grid; gap: 2px; flex: 1; min-width: 0; }
+.journey-config-title { font-weight: 600; }
+.journey-config-head .small-text { margin: 0; font-size: 12px; }
+.journey-config > summary > svg { flex: none; width: 16px; height: 16px; color: var(--muted); transform: rotate(90deg); transition: transform 0.15s; }
+.journey-config[open] > summary > svg { transform: rotate(-90deg); }
+@media (prefers-reduced-motion: reduce) { .journey-config > summary > svg { transition: none; } }
+.journey-config > .journey-summary { border: 0; border-radius: 0; }
 .journey-summary dd { display: grid; gap: 2px; margin: 0; min-width: 0; overflow-wrap: anywhere; }
 .journey-names { display: flex; flex-wrap: wrap; gap: 4px; margin: 0; padding: 0; list-style: none; }
 .journey-names li { padding: 1px 8px; border: 1px solid var(--border); border-radius: 999px; font-size: 12px; }
