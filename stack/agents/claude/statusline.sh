@@ -6,10 +6,22 @@ input=$(cat)
 # One jq call reads every field, because the status line redraws often.
 # The fields are joined with the unit separator: a tab would let read merge empty fields.
 IFS=$'\x1f' read -r cwd project_dir model output_style remaining used_tokens window_size rate_5h rate_7d cost < <(
-  printf '%s' "$input" | jq -r '[
+  # Claude Code can send a display name with no version, such as "Opus". Then the model id gives the name and the version:
+  # claude-opus-5-5 becomes "Opus 5.5". The id can have a date, a [1m] tag, a cloud prefix, or a -v1:0 suffix.
+  printf '%s' "$input" | jq -r '
+  def model_name:
+    (.model.display_name // "") as $shown
+    | if ($shown | test("[0-9]")) then $shown
+      else ((.model.id // "") | sub("^.*claude-"; "") | sub("\\[.*$"; "") | sub("-v[0-9]+(:[0-9]+)?$"; "")
+        | sub("-[0-9]{8}$"; "") | split("-")) as $parts
+      | ([$parts[] | select(test("^[a-z]+$")) | (.[:1] | ascii_upcase) + .[1:]] | join(" ")) as $name
+      | ([$parts[] | select(test("^[0-9]+$"))] | join(".")) as $version
+      | if $name == "" or $version == "" then $shown else "\($name) \($version)" end
+      end;
+  [
     (.workspace.current_dir // .cwd // ""),
     (.workspace.project_dir // ""),
-    (.model.display_name // ""),
+    model_name,
     (.output_style.name // ""),
     (.context_window.remaining_percentage // ""),
     (.context_window.total_input_tokens // ""),

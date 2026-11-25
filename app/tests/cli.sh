@@ -441,6 +441,15 @@ has "$work/out" "no git, so start Claude in" && has "$work/out" "claude --settin
 statusline() { printf '{"workspace":{"current_dir":"%s","project_dir":"%s"}}' "$1" "$1" | bash "$repo/stack/agents/claude/statusline.sh"; }
 case "$(statusline "$w")" in *"◆ design"*"not loaded"*) fail "the status line shows the mode at the top" ;; *"◆ design"*) pass "the status line shows the mode at the top" ;; *) fail "the status line shows the mode at the top" ;; esac
 case "$(statusline "$w/docs")" in *"start in"*) fail "the status line warns in a sub-folder" ;; *"◆ design"*"✗ not loaded"*) pass "the status line warns in a sub-folder" ;; *) fail "the status line warns in a sub-folder" ;; esac
+# Claude Code can send a display name with no version. The status line then takes the name and the version from the model id.
+for m in 'claude-opus-5-5|Opus|Opus 5.5' 'us.anthropic.claude-sonnet-4-5-20250929-v1:0|Sonnet|Sonnet 4.5' 'claude-fable-5-2[1m]|Fable 5.2 (1M context)|Fable 5.2 (1M context)'; do
+	IFS='|' read -r id shown want <<EOF
+$m
+EOF
+	case "$(printf '{"model":{"id":"%s","display_name":"%s"}}' "$id" "$shown" | bash "$repo/stack/agents/claude/statusline.sh")" in
+		*"✦ $want"*) pass "the status line shows $want" ;; *) fail "the status line shows $want" ;;
+	esac
+done
 expect "allow in a plain folder" "$whystack" allow plain.example "$w"
 jq -e '.sandbox.network.allowedDomains | index("plain.example")' "$w/.claude/settings.local.json" >/dev/null &&
 	pass "the domain reaches Claude in a plain folder" || fail "the domain reaches Claude in a plain folder"
