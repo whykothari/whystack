@@ -2,6 +2,7 @@
 
 import { el, icon, badge, pre, field, getJson, postJson, openInspector, closeInspector, focusLost, toast, keepFocus, announce, shortVersion } from "./dom.js";
 import { explorer, saveWorkspaces, approvalFiles } from "./projects.js";
+import { enqueue, updateControl, resumeRun, onRun, updatedSoFar, via, commandTip, chip, change, kind, changelogLink, sort, fullName, unreadVersion } from "./updaterun.js";
 
 const STATE = {
   ok: ["ok", "on"],
@@ -537,6 +538,7 @@ function connectRow(p, refresh) {
 }
 
 const JOB_STATE = {
+  queued: "Queued. Another install with the same installer goes first.",
   running: "Installing.",
   done: "Installed. Reading the providers again.",
   failed: "The install failed.",
@@ -552,7 +554,7 @@ function installButton(p, onDone) {
       try {
         const job = (await getJson("api/updates/jobs")).jobs.find((j) => j.id === `install:${p.id}`);
         status.textContent = JOB_STATE[job?.state] ?? "";
-        if (job?.state === "running") return setTimeout(poll, 2000);
+        if (job?.state === "running" || job?.state === "queued") return setTimeout(poll, 2000);
         if (job?.output) output.replaceChildren(pre(job.output));
         if (job?.state === "done") onDone();
         else yes.disabled = false;
@@ -1214,73 +1216,76 @@ export function skillsUsage(rerender, provider) {
 
 const updates = cached("api/updates");
 
-const UPDATE_STATE = {
-  running: "Updating.",
-  done: "Updated.",
-  failed: "The update failed.",
-};
-
-// Each update asks first, as it changes the computer. The server builds the command, not the page.
+// On the Providers page each update asks first, as it changes the computer. The server builds the command, not the page.
+// Yes puts the item in the queue of its installer. The row then shows Queued, Updating, and the result.
 function askUpdate(item, onDone) {
   const yes = el("button", { type: "button", className: "primary" }, icon("download"), `Update ${item.name}`);
-  const status = el("p", { className: "muted", role: "status" });
-  const output = el("div", {});
-  const poll = async () => {
-    try {
-      const job = (await getJson("api/updates/jobs")).jobs.find((j) => j.id === item.id);
-      status.textContent = UPDATE_STATE[job?.state] ?? "";
-      if (job?.state === "running") return setTimeout(poll, 2000);
-      if (job?.output) output.replaceChildren(pre(job.output));
-      onDone();
-    } catch (error) {
-      status.textContent = error.message;
-    }
-  };
-  yes.onclick = async () => {
-    yes.disabled = true;
-    try {
-      await postJson("api/updates/run", { id: item.id });
-      status.textContent = UPDATE_STATE.running;
-      poll();
-    } catch (error) {
-      status.textContent = error.message;
-      yes.disabled = false;
-    }
+  yes.onclick = () => {
+    closeInspector();
+    enqueue([item], onDone);
+    // The Updates page row shows the state. Other pages say where to follow it.
+    if (location.hash !== "#/updates") toast(`The update for ${item.name} is queued. Check its progress with the update button at the bottom of the sidebar.`);
   };
   openInspector(`Update ${item.name}`,
     el("p", {}, `${shortVersion(item.installed) ?? "?"} to ${shortVersion(item.latest) ?? "the newest version"}, through ${item.source}.`),
     el("p", {}, el("code", {}, item.command)),
     el("p", { className: "warn" }, "This changes programs on this computer. Close the agent sessions that use it first."),
-    yes, status, output);
+    el("p", { className: "muted" }, "Updates run one at a time for Homebrew and for each npm prefix. Updates with different installers or npm prefixes can run at the same time."),
+    yes);
 }
 
-function updateRow(item, rerender) {
-  const version = item.installed
-    ? item.outdated ? `${shortVersion(item.installed)} → ${shortVersion(item.latest)}` : shortVersion(item.installed)
-    : "version unknown";
+// One stable callback, so a run reads the list again once when it ends, however often the page redraws.
+let pageRerender = null;
+// Calls close together, such as the last item and the end of its run, redraw once.
+// The sidebar footer reads the list again after each update, and the page shares that read, so the page does not read it again.
+let refreshTimer = null;
+const refreshUpdates = () => {
+  clearTimeout(refreshTimer);
+  refreshTimer = setTimeout(() => {
+    if (location.hash.startsWith("#/updates")) pageRerender?.();
+  }, 300);
+};
+// Each item that updates makes the page read the list again, so the item moves out of Updates at once.
+let updatedSeen = 0;
+onRun(() => {
+  if (updatedSoFar() === updatedSeen) return;
+  updatedSeen = updatedSoFar();
+  refreshUpdates();
+});
+
+// A row reads like a row of the update dialog: the name and kind, the version, then the installer.
+// The command sits in a tip next to the installer, so each row stays two short lines.
+// A row that was not checked shows its version as the dialog does, with the copy icon for its command.
+function updateRow(item, unread = false) {
+  const version = item.outdated ? change(item) : unread ? unreadVersion(item)
+    : el("span", { className: "mono muted" }, item.installed ? shortVersion(item.installed) : "version unknown");
+  // Three columns, as in the dialog: the name and installer, the version, then the button.
   return el("div", { className: "row update-row" },
-    el("div", {},
-      el("div", { className: "product-head" }, el("strong", {}, item.name), el("span", { className: "muted small-text" }, version)),
-      el("p", { className: "muted small-text" }, item.note ?? `${item.source} · ${item.path}`)),
-    el("div", { className: "badges" },
-      badge(item.kind === "app" ? "app" : "CLI"),
-      item.outdated
-        ? el("button", { type: "button", className: "small primary", onclick: () => askUpdate(item, () => { updates.forget(); rerender(); }) }, "Update")
-        : item.command && item.latest ? badge("up to date") : null));
+    el("div", { className: "update-who" },
+      el("div", { className: "product-head" }, el("strong", {}, item.name), chip(kind(item))),
+      el("span", { className: "update-how small-text" }, el("span", { className: "muted" }, via(item)), item.command ? commandTip(item.command, `page-${item.id}`) : "")),
+    // A row with nothing to do has its changelog under the version, as the dialog has a changelog link on each row.
+    el("div", { className: "update-version" }, version, item.outdated ? "" : changelogLink(fullName(item.name, kind(item)), item.changelog, item.id)),
+    // A row with nothing to do has no button, so its version sits at the right end.
+    // Update starts at once, as it does in the update dialog. What's new sits under the button, as in the dialog.
+    item.outdated ? el("div", { className: "update-act" }, item.command ? updateControl(item, () => enqueue([item], refreshUpdates)) : badge("Update manually"),
+      changelogLink(fullName(item.name, kind(item)), item.changelog, item.id, true)) : null);
 }
 
 export function updatesArea(rerender) {
-  return asyncArea(updates, "Updates", "The agent CLIs and desktop apps of each provider. The page finds how each one was installed and updates it only through that installer.", (data) => {
-    const outdated = data.items.filter((i) => i.outdated);
-    const rest = data.items.filter((i) => !i.outdated);
+  // The queue lives on the server, so a reload shows the updates that wait or run.
+  pageRerender = rerender;
+  resumeRun(refreshUpdates);
+  return asyncArea(updates, "Updates", "Agent CLIs and apps. whystack updates each one with its installer.", (data) => {
+    // The groups and names are those of the update dialog, so an item that was not read never shows as up to date.
+    const parts = sort(data);
+    const outdated = [...parts.ready, ...parts.byHand];
+    const groups = [["Ready to update", outdated], ["Not checked", parts.unknown], ["Up to date", parts.current], ["Update themselves", parts.self]].filter(([, list]) => list.length);
     return [
-      el("div", { className: "stats" }, stat(outdated.length, "updates"), stat(data.items.length, "CLIs and apps")),
-      data.brew ? el("p", { className: "meta" }, "Homebrew versions come from its last brew update.") : null,
-      outdated.length ? el("h2", {}, "Updates") : null,
-      outdated.length ? el("div", { className: "rows" }, ...outdated.map((i) => updateRow(i, rerender))) : el("p", {}, "Everything that the page can check is up to date."),
-      el("h2", {}, outdated.length ? "Everything else" : "Installed"),
-      el("div", { className: "rows" }, ...rest.map((i) => updateRow(i, rerender))),
-      el("div", { className: "button-row gap" }, again(updates, rerender, "Check again")),
+      // Check again sits next to the first heading, so you can read the list again without a scroll to the end.
+      el("div", { className: "section-head" }, el("h2", {}, groups[0]?.[0] ?? "Up to date"), again(updates, rerender, "Check again")),
+      outdated.length || parts.unknown.length ? null : el("p", {}, "Everything that the page can check is up to date."),
+      ...groups.flatMap(([name, list], n) => [n ? el("h2", {}, name) : null, el("div", { className: "rows" }, ...list.map((i) => updateRow(i, list === parts.unknown)))]),
     ];
   }, rerender);
 }

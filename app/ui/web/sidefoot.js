@@ -3,7 +3,7 @@
 
 import { el, icon, announce, shortVersion } from "./dom.js";
 import { readUpdates } from "./manage.js";
-import { openUpdates, currentRun, onRun, runLabel, runList } from "./updaterun.js";
+import { openUpdates, currentRun, onRun, runLabel, runList, resumeRun, stableHtml, tickElapsed, updatedSoFar } from "./updaterun.js";
 
 const DISMISS_KEY = "whystack-ui.updates-dismissed";
 
@@ -61,7 +61,8 @@ export function setupFooter({ onUsage }) {
   const drawPop = () => {
     const key = pop.contains(document.activeElement) ? document.activeElement.dataset.focusKey : null;
     const next = el("div", {}, el("p", { className: "pop-title", tabIndex: -1, dataset: { focusKey: "title" } }, "Updates"), ...runList(() => check(true)));
-    if (pop.innerHTML === next.innerHTML) return;
+    // The time of a running update does not count as a change, so a Cancel button stays put between polls.
+    if (stableHtml(pop.innerHTML) === stableHtml(next.innerHTML)) return tickElapsed(pop);
     pop.replaceChildren(...next.childNodes);
     if (!key) return;
     const find = (k) => pop.querySelector(`[data-focus-key="${CSS.escape(k)}"]`);
@@ -215,7 +216,13 @@ export function setupFooter({ onUsage }) {
     }
   }
 
+  // Each item that updates reads the list again, so the count and the pill drop at once.
+  let updatedSeen = updatedSoFar();
   onRun(() => {
+    if (updatedSoFar() > updatedSeen) {
+      updatedSeen = updatedSoFar();
+      check(true);
+    }
     draw();
     if (pop.matches(":popover-open")) {
       if (currentRun()) drawPop();
@@ -234,4 +241,6 @@ export function setupFooter({ onUsage }) {
   usageButton.replaceChildren(icon("chart"), el("span", { className: "foot-label", ariaHidden: "true" }, "Usage"));
   foot.hidden = false;
   check(false);
+  // The server keeps the update queue, so after a reload the button shows the run again and checks when it ends.
+  resumeRun(() => check(true));
 }

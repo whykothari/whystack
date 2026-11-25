@@ -2,7 +2,6 @@
 //! The page finds how each one was installed from its real path, and updates it only through that
 //! installer. The page never takes a command from the browser: it builds each command here.
 
-use crate::mac::state_dir;
 use crate::providers::{
     PROVIDERS, app_path, find_bin, install_command, run_capped, run_capped_all, save_with,
     search_path,
@@ -15,7 +14,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Mutex, MutexGuard, Once};
 use std::thread;
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const QUERY_LIMIT: Duration = Duration::from_secs(20);
 /// A package manager can download a lot, so an update gets more time.
@@ -144,6 +143,8 @@ struct Item {
     kind: &'static str,
     path: PathBuf,
     source: Source,
+    /// The app ships a CLI inside its bundle, so its row stands for both.
+    with_cli: bool,
 }
 
 fn source_of(real: &Path, home: &Path) -> Source {
@@ -289,6 +290,7 @@ fn items(home: &Path, casks: &HashMap<String, (String, bool)>) -> Vec<Item> {
             kind,
             path: real,
             source,
+            with_cli: false,
         });
     };
     for p in &PROVIDERS {
@@ -310,7 +312,24 @@ fn items(home: &Path, casks: &HashMap<String, (String, bool)>) -> Vec<Item> {
             add(id, name, "app", app);
         }
     }
+    fold_bundled(&mut list);
     list
+}
+
+/// A CLI that ships inside an app bundle, such as `code` in Visual Studio Code.app, has the
+/// installer and updater of that app. Its row would only repeat the app row, so the app row
+/// stands for both.
+fn fold_bundled(list: &mut Vec<Item>) {
+    let inside = |cli: &Item, app: &Item| cli.kind != "app" && cli.path.starts_with(&app.path);
+    let folded: Vec<PathBuf> = list
+        .iter()
+        .filter(|app| app.kind == "app" && list.iter().any(|cli| inside(cli, app)))
+        .map(|app| app.path.clone())
+        .collect();
+    list.retain(|i| i.kind == "app" || !folded.iter().any(|app| i.path.starts_with(app)));
+    for app in list.iter_mut().filter(|i| folded.contains(&i.path)) {
+        app.with_cli = true;
+    }
 }
 
 /// One Homebrew call gives the installed and newest version of the formulas and casks of the
@@ -679,6 +698,7 @@ pub fn updates_json() -> Result<String, String> {
                             "id": item.id,
                             "name": item.name,
                             "kind": item.kind,
+                            "withCli": item.with_cli,
                             "path": short(&item.path),
                             "source": source_name(&item.source),
                             "installed": installed,
@@ -728,6 +748,7 @@ pub fn updates_json() -> Result<String, String> {
                         "id": item.id,
                         "name": item.name,
                         "kind": item.kind,
+                        "withCli": item.with_cli,
                         "path": short(&item.path),
                         "source": source_name(&item.source),
                         "installed": installed,
@@ -756,26 +777,89 @@ pub fn updates_json() -> Result<String, String> {
     .to_string())
 }
 
+/// One update or install. Jobs in one lane run one at a time, in the order you asked for them.
+/// Jobs in different lanes run at the same time.
 struct Job {
     id: String,
+    name: String,
+    lane: String,
     state: &'static str,
     output: String,
+    /// When the job started to run, in milliseconds since 1970, or 0 while it waits.
+    started: u64,
 }
 
+/// The work of a queued job: it runs the installer and gives the state and the output.
+type Task = Box<dyn FnOnce() -> (&'static str, String) + Send>;
+
 static JOBS: Mutex<Vec<Job>> = Mutex::new(Vec::new());
+/// The work of each queued job, by job id. Only this process can run it, so a restart drops it.
+static TASKS: Mutex<Vec<(String, Task)>> = Mutex::new(Vec::new());
 static LOADED: Once = Once::new();
 
 /// The output of a job that was running when whystack-ui stopped. Its installer may have stopped too.
-const CUT_SHORT: &str = "whystack-ui stopped during this update, so its result is unknown. Check again to read the installed version.";
+const CUT_SHORT: &str = "whystack-ui stopped during this update, so the result is unknown. The installer may still be running. Wait a few minutes, then check again.";
+/// A queued job never installs after a restart, so a restart does not change the computer by itself.
+/// It fails with this reason, so the page shows why and offers Retry.
+const NOT_STARTED: &str = "whystack-ui closed before this update started. Start the update again.";
+const CANCELLED: &str = "You cancelled the update before it started.";
+
+/// The lane of an update, from its installer.
+fn lane(source: &Source, id: &str) -> String {
+    match source {
+        // Homebrew stops at once when another brew process holds its update lock or the lock of a cask.
+        Source::Formula(_) | Source::Cask(_) | Source::SiteCask(_) => "brew".to_string(),
+        // Two npm -g installs into one prefix can break the files of each other.
+        Source::Npm(prefix, _) => format!("npm:{}", prefix.display()),
+        // Each other updater changes only its own files.
+        _ => id.to_string(),
+    }
+}
+
+/// The lane of an install, from the command in the maker's docs.
+fn install_lane(line: &str, job: &str) -> String {
+    if line.starts_with("brew ") {
+        return "brew".to_string();
+    }
+    if line.starts_with("npm ") {
+        return npm_lane(npm_prefix());
+    }
+    job.to_string()
+}
+
+/// The global prefix of the npm on PATH, as npm itself gives it. A shim, such as the one of asdf, sits
+/// outside that prefix, so the folder above its bin folder is not the prefix.
+fn npm_prefix() -> Option<PathBuf> {
+    let mut command = Command::new(find_bin("npm")?);
+    command.args(["prefix", "-g"]).env("PATH", search_path());
+    let text = run_capped(&mut command, QUERY_LIMIT).ok().filter(|(ok, _)| *ok)?.1;
+    Some(PathBuf::from(text.trim()))
+}
+
+/// The npm lane of a prefix. An update reads its prefix from a real path, so the prefix is made real too,
+/// and an install and an update into one prefix share one lane.
+fn npm_lane(prefix: Option<PathBuf>) -> String {
+    prefix
+        .filter(|p| !p.as_os_str().is_empty())
+        .map(|p| fs::canonicalize(&p).unwrap_or(p))
+        .map_or_else(|| "npm".to_string(), |p| format!("npm:{}", p.display()))
+}
 
 /// The results of updates and installs, in update-jobs-<port> in the state folder, so a restart keeps them.
+#[cfg(not(test))]
 fn jobs_file() -> Option<PathBuf> {
-    state_dir()
+    crate::mac::state_dir()
         .ok()
         .map(|d| d.join(format!("update-jobs-{}.json", crate::port())))
 }
 
-/// The jobs of the last start. A job that was running then has no result.
+/// Tests never read or write the jobs file of this computer.
+#[cfg(test)]
+fn jobs_file() -> Option<PathBuf> {
+    None
+}
+
+/// The jobs of the last start. A job that was running or waiting then has no result.
 fn read_jobs(text: &str) -> Vec<Job> {
     let value: Value = serde_json::from_str(text).unwrap_or(Value::Null);
     value["jobs"]
@@ -783,24 +867,22 @@ fn read_jobs(text: &str) -> Vec<Job> {
         .into_iter()
         .flatten()
         .filter_map(|j| {
-            let id = j["id"].as_str()?.to_string();
             let output = j["output"].as_str().unwrap_or("").to_string();
-            Some(match j["state"].as_str()? {
-                "done" => Job {
-                    id,
-                    state: "done",
-                    output,
-                },
-                "failed" => Job {
-                    id,
-                    state: "failed",
-                    output,
-                },
-                _ => Job {
-                    id,
-                    state: "failed",
-                    output: CUT_SHORT.to_string(),
-                },
+            let (state, output) = match j["state"].as_str()? {
+                "done" => ("done", output),
+                "failed" => ("failed", output),
+                "cancelled" => ("cancelled", output),
+                // A failed state shows the reason and a Retry button on the page.
+                "queued" => ("failed", NOT_STARTED.to_string()),
+                _ => ("failed", CUT_SHORT.to_string()),
+            };
+            Some(Job {
+                id: j["id"].as_str()?.to_string(),
+                name: j["name"].as_str().unwrap_or("").to_string(),
+                lane: j["lane"].as_str().unwrap_or("").to_string(),
+                state,
+                output,
+                started: j["started"].as_u64().unwrap_or(0),
             })
         })
         .collect()
@@ -820,9 +902,15 @@ fn job_list() -> MutexGuard<'static, Vec<Job>> {
     JOBS.lock().unwrap_or_else(|p| p.into_inner())
 }
 
+fn tasks() -> MutexGuard<'static, Vec<(String, Task)>> {
+    TASKS.lock().unwrap_or_else(|p| p.into_inner())
+}
+
 fn jobs_value(list: &[Job]) -> Vec<Value> {
     list.iter()
-        .map(|j| json!({ "id": j.id, "state": j.state, "output": j.output }))
+        .map(|j| {
+            json!({ "id": j.id, "name": j.name, "lane": j.lane, "state": j.state, "output": j.output, "started": j.started })
+        })
         .collect()
 }
 
@@ -834,14 +922,8 @@ pub fn jobs_json() -> Result<String, String> {
     Ok(json!({ "jobs": jobs() }).to_string())
 }
 
-fn put_job(list: &mut Vec<Job>, id: &str, state: &'static str, output: String) {
-    list.retain(|j| j.id != id);
-    list.push(Job {
-        id: id.to_string(),
-        state,
-        output,
-    });
-    // The output can name folders of this computer, so only you can read the file.
+/// Saves the list. The output can name folders of this computer, so only you can read the file.
+fn save(list: &[Job]) {
     if let Some(file) = jobs_file() {
         let text = json!({ "jobs": jobs_value(list) }).to_string();
         if let Err(e) = save_with(&file, &text, Some(0o600)) {
@@ -850,19 +932,123 @@ fn put_job(list: &mut Vec<Job>, id: &str, state: &'static str, output: String) {
     }
 }
 
-fn set_job(id: &str, state: &'static str, output: String) {
-    put_job(&mut job_list(), id, state, output);
+fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis().try_into().unwrap_or(u64::MAX))
 }
 
-/// Marks a job as running, or gives `busy` when it runs already. One lock holds the check and the
-/// mark, so two requests at the same time cannot both start the installer.
-fn start_job(id: &str, busy: String) -> Result<(), String> {
-    let mut list = job_list();
-    if list.iter().any(|j| j.id == id && j.state == "running") {
-        return Err(busy);
+/// Puts a job at the end of its lane, or gives `busy` when it waits or runs already. One lock holds
+/// the check and the add, so two requests at the same time cannot both add it.
+fn enqueue(id: &str, name: &str, lane: String, task: Task, busy: String) -> Result<(), String> {
+    {
+        let mut list = job_list();
+        if list
+            .iter()
+            .any(|j| j.id == id && matches!(j.state, "queued" | "running"))
+        {
+            return Err(busy);
+        }
+        list.retain(|j| j.id != id);
+        list.push(Job {
+            id: id.to_string(),
+            name: name.to_string(),
+            lane: lane.clone(),
+            state: "queued",
+            output: String::new(),
+            started: 0,
+        });
+        tasks().push((id.to_string(), task));
+        save(&list);
     }
-    put_job(&mut list, id, "running", String::new());
+    next(&lane);
     Ok(())
+}
+
+/// Starts the first queued job of a lane when no job of that lane runs.
+fn next(lane: &str) {
+    let mut list = job_list();
+    if list.iter().any(|j| j.lane == lane && j.state == "running") {
+        return;
+    }
+    let Some(job) = list
+        .iter_mut()
+        .find(|j| j.lane == lane && j.state == "queued")
+    else {
+        return;
+    };
+    let mut queue = tasks();
+    let Some(at) = queue.iter().position(|(id, _)| *id == job.id) else {
+        return;
+    };
+    let (id, task) = queue.remove(at);
+    drop(queue);
+    job.state = "running";
+    job.started = now_ms();
+    save(&list);
+    drop(list);
+    let lane = lane.to_string();
+    thread::spawn(move || {
+        // A panic fails only this job, so the lane goes on to the next one.
+        let (state, output) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(task))
+            .unwrap_or_else(|_| ("failed", "The update stopped with an error.".to_string()));
+        finish(&id, state, output);
+        next(&lane);
+    });
+}
+
+fn finish(id: &str, state: &'static str, output: String) {
+    let mut list = job_list();
+    if let Some(job) = list.iter_mut().find(|j| j.id == id) {
+        job.state = state;
+        job.output = if state == "failed" && brew_locked(&output) {
+            format!("{output}\n{BREW_LOCKED}")
+        } else {
+            output
+        };
+    }
+    save(&list);
+}
+
+/// Shown under a Homebrew lock error. The page shows the last error line, so this line comes last.
+const BREW_LOCKED: &str = "Error: Another Homebrew process is blocking this update. It may be an update whystack-ui started before restarting. Wait for it to finish, then click Retry.";
+
+/// Homebrew stops at once when another brew process holds its update lock or the lock of a package.
+/// The lock goes away when that process ends, so a Retry then works.
+fn brew_locked(output: &str) -> bool {
+    [
+        "`brew update` process is already running",
+        "process has already locked",
+        "Homebrew update process is already in progress",
+    ]
+    .iter()
+    .any(|m| output.contains(m))
+}
+
+/// Takes a queued job out of its lane. A running installer is not stopped, as an install that
+/// stops halfway can break the program.
+pub fn cancel_json(body: &str) -> Result<String, String> {
+    let value: Value = serde_json::from_str(body).map_err(|e| format!("not valid JSON: {e}"))?;
+    let id = value["id"].as_str().ok_or("id is missing")?;
+    let mut list = job_list();
+    let job = list
+        .iter_mut()
+        .find(|j| j.id == id)
+        .ok_or_else(|| format!("No queued update for {id}."))?;
+    match job.state {
+        "queued" => {
+            job.state = "cancelled";
+            job.output = CANCELLED.to_string();
+            tasks().retain(|(t, _)| t != id);
+            save(&list);
+            Ok(json!({ "ok": true }).to_string())
+        }
+        "running" => Err(format!(
+            "You cannot cancel the update for {} because it has started. Stopping an install midway can break the program.",
+            job.name
+        )),
+        _ => Err(format!("No queued update for {}.", job.name)),
+    }
 }
 
 fn tail(text: &str) -> String {
@@ -872,7 +1058,7 @@ fn tail(text: &str) -> String {
         .collect()
 }
 
-/// Starts the update of one item in the background. The page asks for its state later.
+/// Puts the update of one item in its lane. The page asks for its state later.
 pub fn run_json(body: &str) -> Result<String, String> {
     let value: Value = serde_json::from_str(body).map_err(|e| format!("not valid JSON: {e}"))?;
     let id = value["id"].as_str().ok_or("id is missing")?.to_string();
@@ -895,8 +1081,9 @@ pub fn run_json(body: &str) -> Result<String, String> {
     }
     let (mut command, _) =
         update_command(&item).ok_or_else(|| format!("whystack cannot update {}", item.name))?;
-    start_job(&id, format!("{} is updating already", item.name))?;
-    thread::spawn(move || {
+    let busy = format!("{} is updating already", item.name);
+    let (name, lane) = (item.name.clone(), lane(&item.source, &id));
+    let task: Task = Box::new(move || {
         let (mut state, mut output) = match run_capped_all(&mut command, UPDATE_LIMIT) {
             Ok((true, text)) => ("done", tail(&text)),
             Ok((false, text)) => ("failed", tail(&text)),
@@ -921,8 +1108,9 @@ pub fn run_json(body: &str) -> Result<String, String> {
                 ));
             }
         }
-        set_job(&id, state, output);
+        (state, output)
     });
+    enqueue(&id, &name, lane, task, busy)?;
     Ok(json!({ "ok": true }).to_string())
 }
 
@@ -953,15 +1141,18 @@ pub fn install_json(body: &str) -> Result<String, String> {
     command
         .args(["-o", "pipefail", "-c", line])
         .env("PATH", search_path());
-    start_job(&job, format!("{name} is installing already"))?;
-    thread::spawn(move || {
-        let (state, output) = match run_capped_all(&mut command, UPDATE_LIMIT) {
-            Ok((true, text)) => ("done", tail(&text)),
-            Ok((false, text)) => ("failed", tail(&text)),
-            Err(e) => ("failed", e),
-        };
-        set_job(&job, state, output);
+    let task: Task = Box::new(move || match run_capped_all(&mut command, UPDATE_LIMIT) {
+        Ok((true, text)) => ("done", tail(&text)),
+        Ok((false, text)) => ("failed", tail(&text)),
+        Err(e) => ("failed", e),
     });
+    enqueue(
+        &job,
+        name,
+        install_lane(line, &job),
+        task,
+        format!("{name} is installing already"),
+    )?;
     Ok(json!({ "ok": true }).to_string())
 }
 
@@ -969,41 +1160,182 @@ pub fn install_json(body: &str) -> Result<String, String> {
 mod tests {
     use super::*;
 
-    // A restart keeps each result, and a job that was running then fails with a reason, not "no record".
+    fn job(id: &str, state: &'static str, output: &str) -> Job {
+        Job {
+            id: id.into(),
+            name: id.to_uppercase(),
+            lane: "brew".into(),
+            state,
+            output: output.into(),
+            started: 0,
+        }
+    }
+
+    // A restart keeps each result. A job that was running then fails with a reason, not "no record".
+    // A job that waited fails with a reason, so a restart never starts an install by itself.
     #[test]
     fn saved_jobs_survive_a_restart() {
         let list = vec![
-            Job {
-                id: "a".into(),
-                state: "done",
-                output: "ok".into(),
-            },
-            Job {
-                id: "b".into(),
-                state: "failed",
-                output: "Error: no space".into(),
-            },
-            Job {
-                id: "c".into(),
-                state: "running",
-                output: String::new(),
-            },
+            job("a", "done", "ok"),
+            job("b", "failed", "Error: no space"),
+            job("c", "running", ""),
+            job("d", "queued", ""),
+            job("e", "cancelled", CANCELLED),
         ];
         let text = json!({ "jobs": jobs_value(&list) }).to_string();
         let back = read_jobs(&text);
-        let seen: Vec<(&str, &str, &str)> = back
+        let seen: Vec<(&str, &str, &str, &str)> = back
             .iter()
-            .map(|j| (j.id.as_str(), j.state, j.output.as_str()))
+            .map(|j| (j.id.as_str(), j.name.as_str(), j.state, j.output.as_str()))
             .collect();
         assert_eq!(
             seen,
             vec![
-                ("a", "done", "ok"),
-                ("b", "failed", "Error: no space"),
-                ("c", "failed", CUT_SHORT)
+                ("a", "A", "done", "ok"),
+                ("b", "B", "failed", "Error: no space"),
+                ("c", "C", "failed", CUT_SHORT),
+                ("d", "D", "failed", NOT_STARTED),
+                ("e", "E", "cancelled", CANCELLED),
             ]
         );
+        assert!(back.iter().all(|j| j.lane == "brew"));
         assert!(read_jobs("not json").is_empty());
+    }
+
+    // Homebrew items share one lane, npm items share a lane per prefix, and each other updater has its own.
+    // A Homebrew lock error gets one more line that says to wait and click Retry. Other errors do not.
+    #[test]
+    fn names_a_held_homebrew_lock() {
+        assert!(brew_locked(
+            "Error: Another `brew update` process is already running.\nPlease wait"
+        ));
+        assert!(brew_locked(
+            "Error: A `brew upgrade claude` process has already locked /opt/homebrew/Caskroom/claude."
+        ));
+        assert!(!brew_locked("Error: Download failed"));
+    }
+
+    #[test]
+    fn picks_a_lane_per_installer() {
+        assert_eq!(lane(&Source::Cask("claude".into()), "claude-app"), "brew");
+        assert_eq!(lane(&Source::Formula("gh".into()), "gh"), "brew");
+        assert_eq!(
+            lane(&Source::SiteCask("cursor".into()), "cursor-app"),
+            "brew"
+        );
+        let npm = |prefix: &str| Source::Npm(PathBuf::from(prefix), "pkg".into());
+        assert_eq!(
+            lane(&npm("/opt/homebrew"), "codex"),
+            lane(&npm("/opt/homebrew"), "copilot")
+        );
+        assert_ne!(
+            lane(&npm("/opt/homebrew"), "codex"),
+            lane(&npm("/usr/local"), "codex")
+        );
+        assert_eq!(
+            lane(&Source::SelfCli("update"), "antigravity"),
+            "antigravity"
+        );
+        assert_eq!(lane(&Source::ClaudeNative, "claude"), "claude");
+        assert_eq!(install_lane("brew install --cask x", "install:x"), "brew");
+        // An install into a prefix whose path holds a symlink shares the lane of an update into the real prefix.
+        let real = std::env::temp_dir().join("whystack-lane-real");
+        let link = std::env::temp_dir().join("whystack-lane-link");
+        fs::create_dir_all(&real).unwrap();
+        let _ = fs::remove_file(&link);
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        assert_eq!(
+            npm_lane(Some(link.clone())),
+            lane(&Source::Npm(fs::canonicalize(&real).unwrap(), "pkg".into()), "codex")
+        );
+        assert_eq!(npm_lane(None), "npm");
+        assert_eq!(
+            install_lane("curl -fsSL https://x | bash", "install:x"),
+            "install:x"
+        );
+    }
+
+    fn state_of(id: &str) -> &'static str {
+        job_list()
+            .iter()
+            .find(|j| j.id == id)
+            .map_or("none", |j| j.state)
+    }
+
+    fn wait_for(id: &str, state: &str) {
+        let end = Instant::now() + Duration::from_secs(5);
+        while state_of(id) != state {
+            assert!(
+                Instant::now() < end,
+                "{id} is {} and not {state}",
+                state_of(id)
+            );
+            thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    // One lane runs one job at a time, in order. Other lanes run at the same time. A failed job does
+    // not stop its lane, and a cancelled job never runs.
+    #[test]
+    fn lanes_queue_and_run_in_parallel() {
+        let (release, hold) = std::sync::mpsc::channel::<()>();
+        let ran = std::sync::Arc::new(Mutex::new(Vec::new()));
+        let task = |id: &'static str, state: &'static str| -> Task {
+            let ran = ran.clone();
+            Box::new(move || {
+                ran.lock().unwrap().push(id);
+                (state, String::new())
+            })
+        };
+        let first: Task = Box::new(move || {
+            hold.recv().ok();
+            ("failed", "Error: lock".into())
+        });
+        enqueue("q1", "Q1", "test-a".into(), first, "busy".into()).unwrap();
+        enqueue(
+            "q2",
+            "Q2",
+            "test-a".into(),
+            task("q2", "done"),
+            "busy".into(),
+        )
+        .unwrap();
+        enqueue(
+            "q3",
+            "Q3",
+            "test-a".into(),
+            task("q3", "done"),
+            "busy".into(),
+        )
+        .unwrap();
+        enqueue(
+            "q4",
+            "Q4",
+            "test-b".into(),
+            task("q4", "done"),
+            "busy".into(),
+        )
+        .unwrap();
+        // The same item twice is refused while it waits.
+        assert_eq!(
+            enqueue(
+                "q2",
+                "Q2",
+                "test-a".into(),
+                task("q2", "done"),
+                "busy".into()
+            ),
+            Err("busy".into())
+        );
+        wait_for("q4", "done");
+        assert_eq!((state_of("q1"), state_of("q2")), ("running", "queued"));
+        assert!(cancel_json(r#"{"id":"q1"}"#).is_err());
+        cancel_json(r#"{"id":"q3"}"#).unwrap();
+        release.send(()).unwrap();
+        wait_for("q2", "done");
+        assert_eq!(state_of("q1"), "failed");
+        assert_eq!(state_of("q3"), "cancelled");
+        assert_eq!(*ran.lock().unwrap(), vec!["q4", "q2"]);
     }
 
     #[test]
@@ -1061,7 +1393,38 @@ mod tests {
             kind,
             path: PathBuf::from(path),
             source,
+            with_cli: false,
         }
+    }
+
+    #[test]
+    fn folds_a_cli_inside_an_app_into_the_app() {
+        let mut list = vec![
+            item(
+                "vscode",
+                "cli",
+                "/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code",
+                Source::Unknown,
+            ),
+            item(
+                "vscode-app",
+                "app",
+                "/Applications/Visual Studio Code.app",
+                Source::Cask("visual-studio-code".into()),
+            ),
+            item("codex", "cli", "/opt/homebrew/bin/codex", Source::Unknown),
+            item(
+                "other",
+                "cli",
+                "/Applications/Visual Studio Code Insiders.app/bin/code",
+                Source::Unknown,
+            ),
+        ];
+        fold_bundled(&mut list);
+        let ids: Vec<&str> = list.iter().map(|i| i.id.as_str()).collect();
+        assert_eq!(ids, ["vscode-app", "codex", "other"]);
+        assert!(list[0].with_cli);
+        assert!(!list[1].with_cli);
     }
 
     #[test]

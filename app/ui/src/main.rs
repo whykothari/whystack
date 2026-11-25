@@ -564,6 +564,7 @@ fn post(path: &str, body: &str) -> (&'static str, &'static str, String) {
         "/api/providers/logout" => providers::logout_json(body),
         "/api/providers/install" => updates::install_json(body),
         "/api/updates/run" => updates::run_json(body),
+        "/api/updates/cancel" => updates::cancel_json(body),
         "/api/limits/reset" => resets::reset_json(body),
         "/api/setup" => setup::setup_json(body),
         "/api/workspaces/add" => workspace::add_json(body),
