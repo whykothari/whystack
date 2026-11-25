@@ -528,7 +528,7 @@ button.journey-bar-item:focus-visible { outline: 2px solid var(--focus); outline
 .journey-warn { padding: 8px 10px; border-radius: 8px; background: var(--warn-bg); }
 .journey-warn > p { margin: 0; padding: 0; }
 /* The choices on the Settings step: one button each, with a line that says what it does. */
-.journey-options { display: grid; gap: 8px; margin-top: 12px; }
+.journey-options { display: grid; grid-auto-rows: 1fr; gap: 8px; margin-top: 12px; }
 .journey-options button { display: grid; gap: 2px; height: auto; padding: 8px 12px; text-align: left; }
 .journey-options .small-text { font-weight: 400; opacity: .8; }
 /* The output of a failure, closed at first: the message says what to do, and the feedback has the output. */

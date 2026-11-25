@@ -538,6 +538,7 @@ export function openPickMode(model) {
       el("span", {}, text), line ? el("span", { className: "small-text" }, line) : null);
     const pickChoice = (choice) => () => { state.choice = choice; go(3); };
     show(steps.settings, heading(3, "Unknown config already exists"),
+      el("p", { className: "muted" }, ".whystack/config.toml"),
       el("dl", { className: "journey-summary" },
         ...(off ? [el("dt", {}, `MCP servers (${offList.length})`), el("dd", {}, el("ul", { className: "journey-names" },
           ...offList.map((name) => el("li", {}, name, el("span", { className: "journey-dot-word muted" }, " · off")))))] : []),
@@ -545,9 +546,9 @@ export function openPickMode(model) {
         ...settings.filter((s) => s !== off && s !== tools).flatMap((s) => row(s.key, values(s.value))),
         ...(codex.length ? row(`Codex files (${codex.length})`, codex) : [])),
       el("div", { className: "journey-options" },
-        option("Cancel", null, () => go(1)),
-        option("Merge", "Your mode plus this config.", pickChoice("keep"), true),
-        option("Override", "Only your mode, on this computer. The file stays as it is.", pickChoice("only"))));
+        option("Cancel", "Change nothing.", () => go(1)),
+        option("Merge", "Mode and config.", pickChoice("keep"), true),
+        option("Override", "Mode only, on this computer.", pickChoice("only"))));
   }
 
   function drawApply() {
