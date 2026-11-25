@@ -398,8 +398,14 @@ expect "a switch with mcp_off in the file" "$whystack" mode design "$o"
 expect "--mcp-off with an empty list" "$whystack" mode design "$o" --mcp-off '[]'
 ! has "$o/.whystack/config.toml" mcp_off && pass "an empty list takes mcp_off out of the file" || fail "an empty list takes mcp_off out of the file"
 [ "$(off_list)" = '["mine"]' ] && pass "an empty list turns the servers on again" || fail "an empty list turns the servers on again: $(off_list)"
-expect "--mcp-off again" "$whystack" mode design "$o" --mcp-off '["pencil"]'
+printf '\n[mcp_servers.pencil]\ncommand = "pencil-mcp"\n' >>"$HOME/.codex/config.toml"
+expect "--mcp-off again" "$whystack" mode design "$o" --mcp-off '["pencil", "claude.ai Gmail"]'
+has "$o/.codex/config.toml" '[mcp_servers.pencil]' && has "$o/.codex/config.toml" 'enabled = false' &&
+	pass "Codex leaves a server of the user off" || fail "Codex leaves a server of the user off"
+! has "$o/.codex/config.toml" 'Gmail' && pass "Codex gets no table for a server that it lacks" || fail "Codex gets no table for a server that it lacks"
 expect "mode none with mcp_off" "$whystack" mode none "$o"
+{ [ ! -f "$o/.codex/config.toml" ] || ! has "$o/.codex/config.toml" pencil; } && pass "mode none turns the Codex server on again" || fail "mode none turns the Codex server on again"
+perl -0pi -e 's/\n\[mcp_servers\.pencil\]\ncommand = "pencil-mcp"\n//' "$HOME/.codex/config.toml"
 [ "$(off_list)" = '["mine"]' ] && pass "mode none keeps only the user's names" || fail "mode none keeps only the user's names: $(off_list)"
 rm -f "$HOME/.claude.json"
 

@@ -1206,7 +1206,13 @@ cmd_mode() { # mode <role or sub-role> [folder]: the mode of a project, picked i
 	claude_off "$dir" "$state" "$(printf '%s' "$cfg" | jq -c '.mcp_off // []')"
 
 	# Codex reads .codex/config.toml only in a trusted project.
-	local codex
+	local codex codex_off='{}'
+	# Codex merges the project file over ~/.codex/config.toml, so enabled = false alone turns a server of the user off.
+	# A table with no server under it stops Codex, so only a name that ~/.codex/config.toml has gets one.
+	if [ -f "$HOME/.codex/config.toml" ]; then
+		codex_off="$(as_json "$HOME/.codex/config.toml" | jq -c --argjson off "$(printf '%s' "$cfg" | jq -c '.mcp_off // []')" \
+			'(.mcp_servers // {} | keys) as $have | [$off[] | select(IN($have[]))] | map({key: ., value: {enabled: false}}) | from_entries')"
+	fi
 	# Codex infers the transport and names the header field http_headers.
 	# The docs do not say how Codex merges a project table with the home one, so the project gets the whole proxy table.
 	codex="$(printf '%s' "$cfg" | jq -c --slurpfile mcp <(printf '%s' "$mcp") --argjson d "$domains" --argjson proxy "$(stack_prefs codex | jq -c '.features.network_proxy // {}')" \
@@ -1216,6 +1222,7 @@ cmd_mode() { # mode <role or sub-role> [folder]: the mode of a project, picked i
 		* (if $d == [] then {} else {features: {network_proxy: ($proxy + {enabled: true, domains: ($d | map({key: ., value: "allow"}) | from_entries)})}} end)
 		* (($pick.plugins | map({key: ., value: {enabled: true}})) + ($pick.offPlugins | map({key: ., value: {enabled: false}}))
 			| if . == [] then {} else {plugins: from_entries} end)')"
+	[ "$codex_off" = '{}' ] || codex="$(printf '%s' "$codex" | jq -c --argjson off "$codex_off" '. * {mcp_servers: $off}')"
 	# whystack hides nothing, so it writes the file whether git tracks it or not.
 	if [ "$codex" != "{}" ]; then
 		local file="$dir/.codex/config.toml" have='{}'
