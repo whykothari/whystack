@@ -35,7 +35,8 @@ fi
 # A folder with .git is a project of its own, so the walk stops there. It also stops below the home folder, which gets no mode.
 # Claude Code reads .claude/ at the top of a git repo, but with no git only in the folder where the session started.
 # So a session that started below the top of a project with no git has no mode, and the status line says where to start.
-mode="" mode_pick="" mode_off=""
+# claude --settings with the top settings file also loads the mode in a sub-folder, so the status line gives that path too.
+mode="" mode_pick="" mode_off="" mode_rel=""
 whystack_home="${WHYSTACK_HOME:-$HOME/.whystack}"
 user_home=$(cd "$HOME" 2>/dev/null && pwd -P)
 start=$(cd "${project_dir:-$cwd}" 2>/dev/null && pwd -P)
@@ -51,7 +52,11 @@ while [ -n "$d" ] && [ "$d" != / ] && [ "$d" != "$user_home" ]; do
     [ -f "$applied" ] && mode=$(cat "$applied")
     [ -f "$d/.whystack/config.toml" ] &&
       mode_pick=$(sed -n -e '/^[[:space:]]*\[/q' -e 's/^[[:space:]]*["'\'']\{0,1\}mode["'\'']\{0,1\}[[:space:]]*=[[:space:]]*["'\'']\([^"'\'']*\)["'\''].*/\1/p' "$d/.whystack/config.toml" | head -n 1)
-    [ "$d" = "$start" ] || [ -e "$d/.git" ] || mode_off=$(basename "$d")
+    if [ "$d" != "$start" ] && [ ! -e "$d/.git" ]; then
+      mode_off=$(basename "$d")
+      s="$start"
+      while [ "$s" != "$d" ] && [ "$s" != / ]; do mode_rel="../$mode_rel" s=$(dirname "$s"); done
+    fi
     break
   fi
   d=$(dirname "$d")
@@ -141,7 +146,7 @@ segments=()
 if [ -n "$mode" ] || [ -n "$mode_pick" ]; then
   mode_seg="${CYAN}◆ ${mode:-no mode}"
   [ -n "$mode_pick" ] && mode_seg="${mode_seg} ${YELLOW}→ ${mode_pick}"
-  [ -n "$mode_off" ] && mode_seg="${mode_seg} ${RED}✗ not loaded, start in ${mode_off}"
+  [ -n "$mode_off" ] && mode_seg="${mode_seg} ${RED}✗ not loaded, start in ${mode_off} or run claude --settings ${mode_rel}.claude/settings.local.json"
   segments+=("${mode_seg}${RESET}")
 fi
 [ -n "$model" ] && segments+=("${MAGENTA}✦ ${model}${RESET}")

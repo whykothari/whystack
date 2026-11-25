@@ -435,12 +435,12 @@ has "$work/out" "uses the mode engineering" && pass "a sub-folder finds the top 
 expect "switch from a sub-folder" "$whystack" mode design "$w/docs"
 [ ! -e "$w/docs/.whystack" ] && has "$w/.whystack/config.toml" 'mode = "design"' &&
 	pass "the switch goes to the top" || fail "the switch goes to the top"
-has "$work/out" "no git, so start Claude in" && pass "a plain folder says where to start a session" ||
+has "$work/out" "no git, so start Claude in" && has "$work/out" "claude --settings" && pass "a plain folder says where to start a session" ||
 	{ fail "a plain folder says where to start a session"; sed 's/^/     /' "$work/out"; }
 # Claude Code reads .claude/ only in the folder where a session starts when there is no git, so the status line says so.
 statusline() { printf '{"workspace":{"current_dir":"%s","project_dir":"%s"}}' "$1" "$1" | bash "$repo/stack/agents/claude/statusline.sh"; }
 case "$(statusline "$w")" in *"◆ design"*"not loaded"*) fail "the status line shows the mode at the top" ;; *"◆ design"*) pass "the status line shows the mode at the top" ;; *) fail "the status line shows the mode at the top" ;; esac
-case "$(statusline "$w/docs")" in *"◆ design"*"not loaded, start in plain"*) pass "the status line warns in a sub-folder" ;; *) fail "the status line warns in a sub-folder" ;; esac
+case "$(statusline "$w/docs")" in *"◆ design"*"not loaded, start in plain or run claude --settings ../.claude/settings.local.json"*) pass "the status line warns in a sub-folder" ;; *) fail "the status line warns in a sub-folder" ;; esac
 expect "allow in a plain folder" "$whystack" allow plain.example "$w"
 jq -e '.sandbox.network.allowedDomains | index("plain.example")' "$w/.claude/settings.local.json" >/dev/null &&
 	pass "the domain reaches Claude in a plain folder" || fail "the domain reaches Claude in a plain folder"
