@@ -568,6 +568,8 @@ fn post(path: &str, body: &str) -> (&'static str, &'static str, String) {
         "/api/setup" => setup::setup_json(body),
         "/api/workspaces/add" => workspace::add_json(body),
         "/api/workspaces/remove" => workspace::remove_json(body),
+        "/api/workspaces/add-project" => workspace::add_project_json(body),
+        "/api/workspaces/remove-project" => workspace::remove_project_json(body),
         "/api/project/write" => workspace::write_json(body),
         "/api/project/delete" => workspace::delete_json(body),
         "/api/stack/write" => edit::write_json(body),

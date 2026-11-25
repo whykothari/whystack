@@ -26,20 +26,27 @@ function projectCard(project) {
     el("p", { className: "muted small-text" }, project.dir),
     el("div", { className: "badges" },
       ...(project.setup.length ? project.setup.map((m) => badge(m)) : [badge("no agent setup")]),
-      project.git ? null : badge("not a git repo", "warning")));
+      project.git ? null : badge("no git")));
 }
 
-function addForm(rerender, placeholder = "~/workspace") {
-  const input = el("input", { type: "text", placeholder, spellcheck: false, autocomplete: "off", required: true });
+// The two lists that the page keeps: workspaces, which hold projects, and projects that you add one by one.
+const LISTS = {
+  workspace: { label: "A folder that holds projects", button: "Add workspace", placeholder: "~/workspace", add: "api/workspaces/add", remove: "api/workspaces/remove" },
+  project: { label: "One project folder, with git or without", button: "Add project", placeholder: "~/notes", add: "api/workspaces/add-project", remove: "api/workspaces/remove-project" },
+};
+
+function addForm(rerender, kind = "workspace") {
+  const list = LISTS[kind];
+  const input = el("input", { type: "text", placeholder: list.placeholder, spellcheck: false, autocomplete: "off", required: true });
   const status = el("p", { className: "small-text", role: "status" });
   const form = el("form", { className: "form inline-form" },
-    el("label", {}, el("span", { className: "muted" }, "A folder that holds projects"), input),
-    el("button", { type: "submit" }, "Add workspace"),
+    el("label", {}, el("span", { className: "muted" }, list.label), input),
+    el("button", { type: "submit" }, list.button),
     status);
   form.onsubmit = async (event) => {
     event.preventDefault();
     try {
-      workspaces = Promise.resolve(await postJson("api/workspaces/add", { path: input.value }));
+      workspaces = Promise.resolve(await postJson(list.add, { path: input.value }));
       rerender();
     } catch (error) {
       status.className = "small-text warn";
@@ -49,12 +56,12 @@ function addForm(rerender, placeholder = "~/workspace") {
   return form;
 }
 
-function removeButton(path, rerender, report) {
-  const button = el("button", { type: "button", className: "small", ariaLabel: `Remove the workspace ${path}` }, "Remove");
+function removeButton(path, rerender, report, kind = "workspace") {
+  const button = el("button", { type: "button", className: "small", ariaLabel: `Remove the ${kind} ${path} from the list` }, "Remove");
   button.onclick = async () => {
     const at = [...document.querySelectorAll(".workspace-head button")].indexOf(button);
     try {
-      workspaces = Promise.resolve(await postJson("api/workspaces/remove", { path }));
+      workspaces = Promise.resolve(await postJson(LISTS[kind].remove, { path }));
     } catch (error) {
       report(`The page could not remove ${path}: ${error.message}`);
       return;
@@ -75,14 +82,25 @@ export function workspacesSection(rerender) {
   readWorkspaces()
     .then((data) => {
       const list = data.workspaces;
+      const added = data.added ?? [];
+      const count = (n) => badge(`${n} ${n === 1 ? "project" : "projects"}`);
       holder.replaceChildren(...[
         list.length ? null : el("p", {}, "Add the folders that hold your projects, such as ~/workspace. The page then lists each project in them."),
         ...list.flatMap((w) => [
           el("div", { className: "workspace-head" },
-            el("h3", {}, w.path), badge(`${w.projects.length} ${w.projects.length === 1 ? "project" : "projects"}`), w.exists ? null : badge("missing", "warning"), removeButton(w.path, rerender, report)),
-          w.projects.length ? el("div", { className: "grid" }, ...w.projects.map(projectCard)) : el("p", { className: "muted" }, "No git repos in this folder."),
+            el("h3", {}, w.path), count(w.projects.length), w.exists ? null : badge("missing", "warning"), removeButton(w.path, rerender, report)),
+          w.projects.length ? el("div", { className: "grid" }, ...w.projects.map(projectCard)) : el("p", { className: "muted" }, "No folders in this workspace."),
         ]),
-        addForm(rerender)].filter(Boolean));
+        addForm(rerender),
+        el("h3", {}, "Projects you added"),
+        added.length ? null : el("p", { className: "muted" }, "Add one project folder that is in no workspace, with git or without."),
+        // Each added project shows with its sub-projects: the git repos right inside it, when it is no git repo.
+        ...added.flatMap((p) => [
+          el("div", { className: "workspace-head" },
+            el("h3", {}, p.path), p.projects.length > 1 ? count(p.projects.length) : null, p.exists ? null : badge("missing", "warning"), removeButton(p.path, rerender, report, "project")),
+          p.projects.length ? el("div", { className: "grid" }, ...p.projects.map(projectCard)) : null,
+        ]),
+        addForm(rerender, "project")].filter(Boolean));
       if (removedAt !== null) {
         const removes = holder.querySelectorAll(".workspace-head button");
         (removes[Math.min(removedAt, removes.length - 1)] ?? holder.querySelector("input"))?.focus();
@@ -431,7 +449,7 @@ export function approvalFiles(output) {
 }
 
 // The mode of a workspace project. A project with a mode links to its project page, where the mode changes.
-// A git repo with no mode yet gets a picker, which runs whystack mode through the same api/use as that page.
+// A project with no mode yet, with git or without, gets a picker, which runs whystack mode through the same api/use as that page.
 function modeSection(dir) {
   const holder = el("div", {}, el("p", { className: "muted" }, "Reading the mode."));
   const status = el("p", { role: "status" });
@@ -440,7 +458,7 @@ function modeSection(dir) {
     status.textContent = `Running whystack mode ${role}.`;
     try {
       const result = await postJson("api/use", { dir, role, yes });
-      // whystack stops when the repo has a file that can come from someone else, and names each one.
+      // whystack stops when the project has a file that can come from someone else, and names each one.
       const output = result.output || "";
       const files = approvalFiles(output);
       const asks = !result.ok && !yes && (files.length > 0 || /--yes/.test(output));
@@ -448,28 +466,26 @@ function modeSection(dir) {
       const again = el("button", { type: "button" }, `I read ${named}. Apply it`);
       again.onclick = () => run(role, true);
       status.textContent = result.ok ? `Done: the project uses ${role}. Start a new agent session in it.` : asks
-        ? `The repo has ${named}, so it can come from someone else. Read it in the project first.`
+        ? `The project has ${named}, so it can come from someone else. Read it in the project first.`
         : "whystack mode failed.";
       show(pre(result.output || "(no output)"), asks ? again : el("a", { href: "#/projects" }, "Back to Projects"));
     } catch (error) {
       status.textContent = error.message;
     }
   };
-  Promise.all([getJson("api/projects"), getJson("api/workspaces")])
-    .then(([data, spaces]) => {
+  getJson("api/projects")
+    .then((data) => {
       const index = data.projects.findIndex((p) => p.dir === dir);
       if (index >= 0) {
         const project = data.projects[index];
         return show(el("p", {}, `This project uses the mode ${project.role}. `, el("a", { href: `#/projects/${index}` }, "Change it on its project page")));
       }
-      const git = spaces.workspaces.some((w) => w.projects.some((p) => p.dir === dir && p.git));
-      if (!git) return show(el("p", { className: "muted" }, "This folder is not a git repo, so whystack mode cannot set it up."));
       const modes = data.roles.filter((r) => r !== "none");
       const select = el("select", { ariaLabel: "Mode" }, ...modes.map((m) => el("option", { value: m }, m)));
       const apply = el("button", { type: "button", className: "primary" }, "Set mode");
       apply.onclick = () => run(select.value, false);
       show(
-        el("p", { className: "muted" }, "This repo has no mode yet. Pick one: whystack mode writes the pick in .whystack/config.toml, writes .claude/settings.local.json and .codex/config.toml in the project, and adds MCP servers to Claude."),
+        el("p", { className: "muted" }, "This project has no mode yet. Pick one: whystack mode writes the pick in .whystack/config.toml, writes .claude/settings.local.json and .codex/config.toml in the project, and adds MCP servers to Claude."),
         el("div", { className: "button-row" }, select, apply),
       );
     })

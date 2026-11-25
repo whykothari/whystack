@@ -7,7 +7,7 @@ function actions(model) {
   return [
     { icon: "check", title: "Run check", run: () => openCheck(true) },
     { icon: "link", title: "Link core to this computer", line: "Link the agent files and the core skills. A role is never linked to the computer.", command: "whystack link" },
-    { icon: "use", title: "Pick the mode of a project", line: "Pick a role or sub-role for a git repo. It writes .whystack/config.toml there. \"none\" removes it.", command: "whystack mode <name> <folder>" },
+    { icon: "use", title: "Pick the mode of a project", line: "Pick a role or sub-role for a project, with git or without. It writes .whystack/config.toml there. \"none\" removes it.", command: "whystack mode <name> <folder>" },
   ];
 }
 
