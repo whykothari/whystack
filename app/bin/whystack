@@ -1204,6 +1204,7 @@ cmd_mode() { # mode <role or sub-role> [folder]: the mode of a project, picked i
 	done
 	IFS="$_ifs"
 	claude_off "$dir" "$state" "$(printf '%s' "$cfg" | jq -c '.mcp_off // []')"
+	copilot_off "$dir" "$state" "$(printf '%s' "$cfg" | jq -c '.mcp_off // []')"
 
 	# Codex reads .codex/config.toml only in a trusted project.
 	local codex codex_off='{}'
@@ -1295,6 +1296,25 @@ claude_off() { # claude_off <dir> <state dir> <JSON list>: Claude leaves these M
 		mv "$file.new" "$file" || { rm -f "$file.new"; say "warning: whystack could not write $(short "$file")"; return 0; }
 	printf '%s' "$names" >"$2/claude-off"
 	say "Claude leaves these MCP servers off in $(short "$1"): $(printf '%s' "$names" | jq -r 'join(", ")')"
+}
+
+copilot_off() { # copilot_off <dir> <state dir> <JSON list>: Copilot CLI leaves these MCP servers off in the project
+	# Copilot CLI adds the disabledMcpServers list of .github/copilot/settings.local.json to the lists of the user.
+	# whystack notes each name that it adds, so unuse takes out only those, and a name that was there stays the user's.
+	local file="$1/.github/copilot/settings.local.json" names
+	[ "$3" != "[]" ] || return 0
+	[ ! -f "$file" ] || jq empty "$file" 2>/dev/null ||
+		{ say "warning: $(short "$file") is not valid JSON, so Copilot CLI does not leave the servers off"; return 0; }
+	names="$3"
+	[ ! -f "$file" ] || names="$(jq -c --argjson n "$3" '$n - (.disabledMcpServers // [])' "$file")"
+	[ "$names" != "[]" ] || return 0
+	mkdir -p "$(dirname "$file")"
+	[ -f "$file" ] || (umask 077 && echo '{}' >"$file")
+	new_file "$file" || return 0
+	jq --argjson n "$names" '.disabledMcpServers = ((.disabledMcpServers // []) + $n)' "$file" >"$file.new" &&
+		mv "$file.new" "$file" || { rm -f "$file.new"; say "warning: whystack could not write $(short "$file")"; return 0; }
+	printf '%s' "$names" >"$2/copilot-off"
+	say "Copilot CLI leaves these MCP servers off in $(short "$1"): $(printf '%s' "$names" | jq -r 'join(", ")')"
 }
 
 set_mode() { # set_mode <project config> <name or none>: write the mode line, and keep the rest of the file as it is
@@ -1695,6 +1715,11 @@ undo_ready() { # undo_ready <dir> [state dir]: fail when unuse cannot read a fil
 		say "$(short "$(claude_json)") is not valid JSON, so whystack cannot undo the mode. Fix the file, then run again"
 		return 1
 	fi
+	if [ -n "${2:-}" ] && [ -s "$2/copilot-off" ] && [ -f "$1/.github/copilot/settings.local.json" ] &&
+		! jq empty "$1/.github/copilot/settings.local.json" 2>/dev/null; then
+		say "$(short "$1")/.github/copilot/settings.local.json is not valid JSON, so whystack cannot undo the mode. Fix the file, then run again"
+		return 1
+	fi
 	# unuse writes each file through <file>.new in the same folder, so each folder must take a new file.
 	for f in "$settings" "$codex"; do
 		[ ! -f "$f" ] || [ -w "$(dirname "$f")" ] || { say "$(short "$(dirname "$f")") is read-only, so whystack cannot undo the mode. Nothing changed"; return 1; }
@@ -1771,6 +1796,16 @@ unuse() { # unuse <dir> <state dir>: undo what the last whystack mode wrote. UNU
 		jq --arg d "$dir" --slurpfile n "$state/claude-off" \
 			'if .projects[$d].disabledMcpServers then .projects[$d].disabledMcpServers -= $n[0] else . end' "$claude_file" >"$claude_file.new" &&
 			mv "$claude_file.new" "$claude_file" || return 1
+	fi
+	# The same for Copilot CLI. A file that whystack made and that holds nothing else goes away.
+	local copilot="$dir/.github/copilot/settings.local.json"
+	if [ -s "$state/copilot-off" ] && [ -f "$copilot" ]; then
+		left="$(jq -c --slurpfile n "$state/copilot-off" 'if .disabledMcpServers then .disabledMcpServers -= $n[0] else . end
+			| if .disabledMcpServers == [] then del(.disabledMcpServers) else . end' "$copilot")" || return 1
+		if [ "$left" = "{}" ]; then
+			rm -f "$copilot"
+			rmdir "$dir/.github/copilot" "$dir/.github" 2>/dev/null || true
+		else new_file "$copilot" && printf '%s' "$left" | jq . >"$copilot.new" && mv "$copilot.new" "$copilot" || return 1; fi
 	fi
 	# Take out the Codex trust that whystack added, unless the user changed it since.
 	if [ -f "$state/codex-trust" ] && [ -f "$HOME/.codex/config.toml" ]; then

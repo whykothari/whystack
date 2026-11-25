@@ -247,7 +247,8 @@ function mcpList(p, servers, onOff) {
     others.hidden = false;
     others.replaceChildren(
       el("p", { className: "muted small-text" }, "Not from this mode, on in every mode. Click one to leave it off in this project:"),
-      el("ul", { className: "journey-names" }, ...names.map(pill)));
+      el("ul", { className: "journey-names" }, ...names.map(pill)),
+      el("p", { className: "muted small-text" }, "Claude, Codex, and Copilot CLI leave it off. Cursor and Antigravity have no setting for this in a project, so turn it off in their own settings."));
   }).catch((error) => {
     for (const { dot, word } of chips) {
       dot.className = "journey-dot t-muted";
@@ -268,6 +269,7 @@ const FILE_NOTES = {
   ".git/info/exclude": "keeps the local files out of git",
   "~/.codex/config.toml": "Codex trust for this project",
   "~/.claude.json": "MCP servers for this project, and the ones it leaves off",
+  ".github/copilot/settings.local.json": "MCP servers that Copilot CLI leaves off",
 };
 
 // The files that Apply writes, as GitHub lists changed files: one row per path, with the folder in gray and one small
@@ -279,7 +281,7 @@ function changeList(p, mcp) {
   let files = null;
   const draw = () => {
     // The Claude file changes when the role has MCP servers, or when the list of servers to leave off changes.
-    const shown = files.filter((f) => !f.mcp || mcp || offChange(p.dir));
+    const shown = files.filter((f) => (!f.mcp || mcp || offChange(p.dir)) && (!f.off || offChange(p.dir)));
     const made = shown.filter((f) => !f.exists).length;
     holder.replaceChildren(
       el("p", { className: "muted small-text" }, `${plural(shown.length, "file")}: ${made} new, ${shown.length - made} changed`),

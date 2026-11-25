@@ -403,7 +403,15 @@ expect "--mcp-off again" "$whystack" mode design "$o" --mcp-off '["pencil", "cla
 has "$o/.codex/config.toml" '[mcp_servers.pencil]' && has "$o/.codex/config.toml" 'enabled = false' &&
 	pass "Codex leaves a server of the user off" || fail "Codex leaves a server of the user off"
 ! has "$o/.codex/config.toml" 'Gmail' && pass "Codex gets no table for a server that it lacks" || fail "Codex gets no table for a server that it lacks"
+cop="$o/.github/copilot/settings.local.json"
+[ "$(jq -c .disabledMcpServers "$cop")" = '["pencil","claude.ai Gmail"]' ] && pass "Copilot CLI leaves the servers off" || fail "Copilot CLI leaves the servers off"
+jq '.disabledMcpServers += ["own"] | .model = "x"' "$cop" >"$cop.t" && mv "$cop.t" "$cop"
 expect "mode none with mcp_off" "$whystack" mode none "$o"
+[ "$(jq -c . "$cop")" = '{"disabledMcpServers":["own"],"model":"x"}' ] && pass "mode none keeps the user's Copilot keys" || fail "mode none keeps the user's Copilot keys: $(cat "$cop")"
+rm -rf "$o/.github"
+expect "--mcp-off for the Copilot cleanup" "$whystack" mode design "$o" --mcp-off '["pencil"]' --yes
+expect "mode none for the Copilot cleanup" "$whystack" mode none "$o"
+[ ! -e "$o/.github" ] && pass "mode none takes out a Copilot file that whystack made" || fail "mode none takes out a Copilot file that whystack made"
 { [ ! -f "$o/.codex/config.toml" ] || ! has "$o/.codex/config.toml" pencil; } && pass "mode none turns the Codex server on again" || fail "mode none turns the Codex server on again"
 perl -0pi -e 's/\n\[mcp_servers\.pencil\]\ncommand = "pencil-mcp"\n//' "$HOME/.codex/config.toml"
 [ "$(off_list)" = '["mine"]' ] && pass "mode none keeps only the user's names" || fail "mode none keeps only the user's names: $(off_list)"

@@ -10,12 +10,15 @@ use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// The files in the project that whystack mode writes.
-const PROJECT_FILES: [&str; 4] = [
+const PROJECT_FILES: [&str; 5] = [
     ".whystack/config.toml",
     ".claude/settings.local.json",
     ".codex/config.toml",
     ".git/info/exclude",
+    COPILOT,
 ];
+/// Copilot CLI's file, which whystack mode writes only for the MCP servers that a project leaves off.
+const COPILOT: &str = ".github/copilot/settings.local.json";
 /// Lines of context around a change. A file in home gets none, so its diff shows only the lines that whystack wrote.
 const CONTEXT: usize = 3;
 /// Above this many cells the line match takes too long, so the diff shows all old lines out and all new lines in.
@@ -289,7 +292,7 @@ pub fn files_json(dir: &str) -> Result<String, String> {
     let mut files: Vec<Value> = PROJECT_FILES
         .iter()
         .filter(|rel| git || !rel.starts_with(".git/"))
-        .map(|rel| json!({ "path": rel, "exists": root.join(rel).is_file() }))
+        .map(|rel| json!({ "path": rel, "exists": root.join(rel).is_file(), "off": *rel == COPILOT }))
         .collect();
     let codex = home().map(|h| h.join(".codex/config.toml"));
     let text = codex
