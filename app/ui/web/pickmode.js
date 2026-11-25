@@ -530,6 +530,9 @@ export function openPickMode(model) {
     const pills = (items) => el("ul", { className: "journey-names" }, ...items.map((item) => el("li", {}, item)));
     const values = (v) => (Array.isArray(v) ? v : [v]).map((x) => (typeof x === "string" ? x : JSON.stringify(x)));
     const row = (term, items) => [el("dt", {}, term), el("dd", {}, pills(items))];
+    // A key such as claude.model reads as Claude model, and one value shows as text, as on the Apply page.
+    const label = (key) => key.replace(/[._]/g, " ").replace(/^./, (c) => c.toUpperCase());
+    const setting = (s) => (Array.isArray(s.value) ? row(label(s.key), values(s.value)) : [el("dt", {}, label(s.key)), el("dd", {}, values(s.value)[0])]);
     const off = settings.find((s) => s.key === "mcp_off");
     const tools = settings.find((s) => s.key === "inherit");
     const offList = off ? values(off.value) : [];
@@ -541,9 +544,10 @@ export function openPickMode(model) {
       el("p", { className: "muted" }, ".whystack/config.toml"),
       el("dl", { className: "journey-summary" },
         ...(off ? [el("dt", {}, `MCP servers (${offList.length})`), el("dd", {}, el("ul", { className: "journey-names" },
-          ...offList.map((name) => el("li", {}, name, el("span", { className: "journey-dot-word muted" }, " · off")))))] : []),
+          ...offList.map((name) => el("li", { className: "journey-mcp" }, el("span", { className: "journey-dot t-muted", ariaHidden: "true" }),
+            name, el("span", { className: "journey-dot-word muted" }, " · off")))))] : []),
         ...(tools ? row(`Tools (${toolList.length})`, toolList) : []),
-        ...settings.filter((s) => s !== off && s !== tools).flatMap((s) => row(s.key, values(s.value))),
+        ...settings.filter((s) => s !== off && s !== tools).flatMap(setting),
         ...(codex.length ? row(`Codex files (${codex.length})`, codex) : [])),
       el("div", { className: "journey-options" },
         option("Cancel", "Change nothing.", () => go(1)),
