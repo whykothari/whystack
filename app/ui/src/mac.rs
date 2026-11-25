@@ -359,6 +359,7 @@ fn picked_mode(dir: &Path) -> String {
 /// Runs `whystack mode <name> <dir>` for a project that whystack already knows, or a project in a workspace,
 /// with a mode that the stack has.
 /// With "yes": true it adds --yes, so whystack applies the keys of a project file that git tracks.
+/// With "check": true it adds --check, so whystack names each file to approve and changes nothing.
 pub fn use_json(body: &str) -> Result<String, String> {
     let value: Value = serde_json::from_str(body).map_err(|e| format!("not valid JSON: {e}"))?;
     let dir = value["dir"].as_str().ok_or("dir is missing")?;
@@ -371,6 +372,10 @@ pub fn use_json(body: &str) -> Result<String, String> {
         return Err(format!("no mode named {role}"));
     }
     let full = project.display().to_string();
+    // The Apply page runs the check when it opens, so it asks for each approval before Apply.
+    if value["check"].as_bool() == Some(true) {
+        return repo::whystack(&["mode", "--check", role, full.as_str()]);
+    }
     let yes = value["yes"].as_bool() == Some(true);
     // mcpOff: the MCP servers from outside the stack that agents leave off in this project. whystack mode keeps
     // the list in the project file. No list leaves the file as it is.

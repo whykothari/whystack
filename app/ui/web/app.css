@@ -524,7 +524,9 @@ button.journey-bar-item:focus-visible { outline: 2px solid var(--focus); outline
 /* A step that the person must take after Apply, such as a plugin that whystack could not install. */
 .journey-warn { padding: 8px 10px; border-radius: 8px; background: var(--warn-bg); }
 .journey-warn > p { margin: 0; padding: 0; }
-.journey-next-act { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 6px; }
+/* The output of a failure, closed at first: the message says what to do, and the feedback has the output. */
+.journey-details summary { cursor: pointer; color: var(--muted); font-size: 13px; }
+.journey-details pre { max-height: 200px; overflow: auto; }
 /* The Apply button stays in view at the bottom of the panel while the list above it scrolls. */
 /* bottom: -24px covers the bottom padding of .inspector, so no text shows under the bar. */
 /* The sticky footer covers the bottom of the step, so a status line that scrolls into view stops above it. */

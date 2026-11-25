@@ -55,6 +55,12 @@ export function changesArea() {
   return [holder];
 }
 
+// A bug report with its fields filled in. The person reads it on GitHub before they send it.
+export function feedbackHref({ title, what, where, output }) {
+  const query = new URLSearchParams({ template: "bug.yml", title, what, where, output: (output || "").slice(-1500) });
+  return `${REPO}/issues/new?${query}`;
+}
+
 const FORMS = [
   { title: "Report a bug", line: "Something in whystack or the app does not work as it should.", template: "bug.yml", icon: "warn" },
   { title: "Ask for a skill", line: "A job that a new skill, or a change to a skill, could do.", template: "skill-request.yml", icon: "message" },

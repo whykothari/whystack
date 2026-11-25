@@ -4,6 +4,7 @@
 
 import { el, icon, getJson, postJson, pre, openInspector, closeInspector } from "./dom.js";
 import { approvalFiles, projectHref, workspaceAdder } from "./projects.js";
+import { feedbackHref } from "./hosted.js";
 
 // The search box shows only when the list is longer than this.
 const SEARCH_FROM = 6;
@@ -69,38 +70,40 @@ function projectTag(p) {
 }
 
 // whystack prints a problem as a "whystack: warning: ..." line. The Done page shows only those, as the person must act
-// on them. A line that only says what whystack did stays out, so the page stays short.
+// on them. A line that only says what whystack did stays out, so the page stays short. A plugin that did not install
+// stays out too: the mode is on, and the next whystack mode or whystack link installs it again.
 function warnings(output) {
   return output.split("\n")
     .map((line) => line.match(/^whystack: warning: (.+)$/)?.[1])
-    .filter(Boolean)
+    .filter((text) => text && !/could not install the plugins/.test(text))
     // The name whystack stays in small letters, as in the CLI.
-    .map((text) => ({ text: (/^whystack\b/.test(text) ? text : text.charAt(0).toUpperCase() + text.slice(1)) + ".", link: /whystack link/.test(text) }));
+    .map((text) => (/^whystack\b/.test(text) ? text : text.charAt(0).toUpperCase() + text.slice(1)) + ".");
 }
 
-// A button that runs whystack link, with its own status line.
-function linkButton() {
-  const status = el("span", { className: "small-text", role: "status" });
-  const button = el("button", { type: "button" }, icon("link"), "Run whystack link");
-  button.onclick = async () => {
-    if (button.ariaDisabled === "true") return;
-    button.ariaDisabled = "true";
-    status.textContent = "Running whystack link.";
-    try {
-      const result = await postJson("api/run", { command: "link" });
-      status.textContent = result.ok ? "Linked." : "whystack link failed. Run it in a terminal to see why.";
-      if (result.ok) button.remove();
-    } catch (error) {
-      status.textContent = error.message;
-    }
-    button.ariaDisabled = null;
-  };
-  return el("span", { className: "journey-next-act" }, button, status);
+// A failure that the person cannot fix: a call to whystack-ui that did not answer two times, or a run of whystack
+// that failed. One message for each, with Try again and a bug report that has the steps and the error in it.
+// The project folder becomes <project> in the report, so the report does not show the folder name.
+function broke({ steps, output, dir, buttons }) {
+  const text = dir ? output.split(dir).join("<project>") : output;
+  return [
+    el("h3", { className: "journey-title", tabIndex: -1 }, "Something broke"),
+    el("p", {}, "Try again later. If it keeps happening, send feedback, so we can fix it."),
+    text ? el("details", { className: "journey-details" }, el("summary", {}, "Details"), pre(text)) : null,
+    el("div", { className: "journey-foot sticky" }, ...buttons,
+      el("a", { className: "button", href: feedbackHref({ title: "Pick a mode: something broke", what: `${steps.map((s, i) => `${i + 1}. ${s}`).join("\n")}\n\nI saw: Something broke.`, where: "Pick a mode in whystack-ui", output: text }), target: "_blank", rel: "noopener" }, icon("message"), "Send feedback")),
+  ];
 }
 
-// All that the Apply page knows about the pick: the project, the change of mode, and what the mode gives. A sub-role
-// builds on its role, so it shows the skills, tools, and MCP servers of that role too. A tool can bring its own MCP
-// servers, such as pencil, so the list names the tool after each of those.
+// A call to whystack-ui that does not answer runs again once, after a short wait, before the page says it broke.
+async function twice(call) {
+  try {
+    return await call();
+  } catch {
+    await new Promise((resolve) => setTimeout(resolve, 800));
+    return call();
+  }
+}
+
 function pickSummary(p, mode, model) {
   const role = mode?.role;
   const skills = role ? role.skills.filter((s) => s.kind !== "sub-role").map((s) => s.name) : [];
@@ -293,7 +296,7 @@ function changeList(p, mcp) {
 }
 
 export function openPickMode(model) {
-  const state = { groups: null, modes: [], project: null, mode: null, run: null, step: 0, query: "", picker: false, error: null };
+  const state = { groups: null, modes: [], project: null, mode: null, run: null, check: null, step: 0, query: "", picker: false, error: null };
   const body = el("div", { className: "journey" });
   const bar = el("ol", { className: "journey-bar", ariaLabel: "Steps" });
   const steps = { project: el("section", { className: "journey-step" }), mode: el("section", { className: "journey-step" }), apply: el("section", { className: "journey-step" }) };
@@ -319,8 +322,10 @@ export function openPickMode(model) {
   // Apply opens only with a new mode: the mode that the project has now has nothing to apply.
   const reach = (n) => n === 0 || (n === 1 && Boolean(state.project)) || (n === 2 && Boolean(state.project && state.mode && state.mode !== state.project.role));
   function go(n) {
-    // A run that did not work belongs to the Apply page. A new visit there starts with Apply again.
+    // A run that did not work belongs to the Apply page. A new visit there starts with Apply again, and the check
+    // runs again, as a file in the project can change in between.
     if (state.run && !applied()) state.run = null;
+    if (n === 2) state.check = null;
     state.step = n;
     drawAll();
     focus(sections[n]);
@@ -473,26 +478,40 @@ export function openPickMode(model) {
     if (!state.run && state.mode === p.role) {
       return show(steps.apply, el("p", { className: "muted" }, `${p.name} uses ${state.mode} now. Pick another mode to change it.`));
     }
-    const status = el("p", { role: "status", className: "journey-status" });
     if (state.step !== 2) {
       return show(steps.apply, el("div", { className: "journey-foot sticky" }, button("Next", () => go(2), true)));
     }
+    const steps_ = ["Open Pick a mode.", "Pick a project.", `Pick the mode ${state.mode}.`, "Press Next, then Apply."];
     if (!state.run) {
+      // The check runs once each time the page opens. It names each file to approve, so the approval comes before
+      // Apply, and a run never stops to ask.
+      if (!state.check) runCheck();
+      const check = state.check;
+      if (check.broke) {
+        return show(steps.apply, ...broke({ steps: steps_.slice(0, 3).concat("Press Next."), output: check.output, dir: p.dir, buttons: [button("Back", () => go(1)), retryButton(() => go(2), true)] }));
+      }
+      const named = check.files?.join(" and ");
+      const applyButton = check.busy
+        ? el("button", { type: "button", className: "primary", ariaDisabled: "true" }, "Checking…")
+        : button(named ? "I read it. Apply" : "Apply", () => apply(Boolean(named)), true);
       return show(steps.apply, heading(3, `Apply ${state.mode} to ${p.name}`),
         pickSummary(p, state.modes.find((m) => m.name === state.mode), model),
-        el("p", { className: "muted" }, "Nothing changes until you press Apply. Then the button See the full diff shows each line that changed."),
-        status,
-        el("div", { className: "journey-foot sticky" },
-          button("Back", () => go(1)),
-          button("Apply", (event) => apply(false, status, event.currentTarget), true)));
+        named
+          ? el("div", { className: "journey-warn" }, el("p", { className: "warn" }, el("strong", {}, "Read first: "),
+            `${named} in ${p.name}. It can come from someone else, and Apply uses it as it is.`))
+          : el("p", { className: "muted" }, "Nothing changes until you press Apply. Then the button See the full diff shows each line that changed."),
+        el("div", { className: "journey-foot sticky" }, button("Back", () => go(1)), applyButton));
     }
-    const { result, files, asks } = state.run;
+    const { result, busy } = state.run;
+    if (busy) {
+      return show(steps.apply, heading(3, `Apply ${state.mode} to ${p.name}`), el("p", { role: "status" }, `Running whystack mode ${state.mode}.`));
+    }
     if (result.ok) {
       const changed = result.changed ?? 0;
       return show(steps.apply,
         el("h3", { className: "journey-title journey-done", tabIndex: -1 }, icon("check"), el("span", {}, `Done: ${p.name} uses ${state.mode}.`)),
-        ...warnings(result.output || "").map((w) => el("div", { className: "journey-warn" },
-          el("p", { className: "warn" }, el("strong", {}, "Needed: "), w.text), w.link ? linkButton() : null)),
+        ...warnings(result.output || "").map((text) => el("div", { className: "journey-warn" },
+          el("p", { className: "warn" }, el("strong", {}, "Needed: "), text))),
         el("p", {}, `Start a new agent session in ${p.name}, so the agent loads ${state.mode}.`),
         el("div", { className: "journey-foot" },
           changed
@@ -500,23 +519,30 @@ export function openPickMode(model) {
             : el("a", { className: "button primary", href: projectHref(p.dir), onclick: () => closeInspector() }, "Open the project"),
           button("Pick another project", backToProject)));
     }
-    const named = files.join(" and ") || "the files that whystack names below";
-    show(steps.apply, heading(3, `Apply ${state.mode}`),
-      el("p", { className: "warn" }, asks ? `The project has ${named}, so it can come from someone else. Read it in the project first.` : "whystack mode failed."),
-      pre(result.output || "(no output)"),
-      status,
-      el("div", { className: "journey-foot sticky" },
-        button("Back", () => go(1)),
-        asks
-          ? button(`I read ${named}. Apply it`, (event) => apply(true, status, event.currentTarget), true)
-          : retryButton((event) => apply(false, status, event.currentTarget), true)));
+    show(steps.apply, ...broke({ steps: steps_, output: result.output || "", dir: p.dir, buttons: [button("Back", () => go(1)), retryButton(() => go(2), true)] }));
+  }
+
+  async function runCheck() {
+    const token = { busy: true };
+    state.check = token;
+    const p = state.project;
+    let check;
+    try {
+      const result = await twice(() => postJson("api/use", { dir: p.dir, role: state.mode, check: true }));
+      check = result.ok ? { files: approvalFiles(result.output || "") } : { broke: true, output: result.output || "" };
+    } catch (error) {
+      check = { broke: true, output: error.message };
+    }
+    // A newer check, or another step, wins.
+    if (state.check !== token || state.step !== 2) return;
+    state.check = check;
+    drawApply();
   }
 
   function drawAll() {
     if (state.error) {
-      // The button sits under the message it answers, as on the other pages. A click shows "Reading your projects."
-      return body.replaceChildren(el("p", { className: "warn", role: "alert" }, `Cannot read the projects: ${state.error}`),
-        el("div", { className: "button-row" }, retryButton(start)));
+      // A click on Try again shows "Reading your projects."
+      return body.replaceChildren(...broke({ steps: ["Open Pick a mode."], output: state.error, buttons: [retryButton(start, true)] }).filter(Boolean));
     }
     if (!state.groups) return body.replaceChildren(el("p", { className: "muted" }, "Reading your projects."));
     if (!bar.isConnected) body.replaceChildren(bar, steps.project, steps.mode, steps.apply);
@@ -536,47 +562,37 @@ export function openPickMode(model) {
     go(1);
   }
 
-  async function apply(yes, status, button) {
-    // One run at a time: the button says it is busy, and a second click does nothing.
-    if (button?.ariaDisabled === "true") return;
-    const label = button?.textContent;
-    if (button) {
-      button.ariaDisabled = "true";
-      button.textContent = "Applying…";
-    }
-    status.classList.remove("warn");
-    status.textContent = `Running whystack mode ${state.mode}.`;
+  async function apply(yes) {
+    const p = state.project;
+    state.run = { busy: true };
+    drawApply();
+    let result;
     try {
-      const off = offChange(state.project.dir);
-      const result = await postJson("api/use", { dir: state.project.dir, role: state.mode, yes, ...(off ? { mcpOff: off } : {}) });
-      // whystack stops when the project has a file that can come from someone else, and names each one.
-      const output = result.output || "";
-      const files = approvalFiles(output);
-      const asks = !result.ok && !yes && (files.length > 0 || /--yes/.test(output));
-      if (result.ok) {
-        state.project.role = state.mode;
-        // The project file holds the list now, so the next check reads it again.
-        offPicks.delete(state.project.dir);
-        fileChecks.delete(state.project.dir);
-        mcpChecks.delete(state.project.dir);
-      }
-      state.run = { result, files, asks };
-      drawAll();
-      focus(steps.apply);
+      const off = offChange(p.dir);
+      result = await twice(() => postJson("api/use", { dir: p.dir, role: state.mode, yes, ...(off ? { mcpOff: off } : {}) }));
     } catch (error) {
-      // The run did not start, or its answer did not come back. Say so where the person looks: next to the button.
-      status.classList.add("warn");
-      status.textContent = `Apply did not finish: ${error.message}. Check that whystack-ui still runs, then try again.`;
-      status.scrollIntoView({ block: "nearest" });
-      if (button) {
-        button.ariaDisabled = null;
-        button.textContent = label;
-      }
+      result = { ok: false, output: error.message };
     }
+    if (result.ok) {
+      p.role = state.mode;
+      // The project file holds the list now, so the next check reads it again.
+      offPicks.delete(p.dir);
+      fileChecks.delete(p.dir);
+      mcpChecks.delete(p.dir);
+    } else if (!yes && approvalFiles(result.output || "").length) {
+      // A file changed after the check, so whystack stopped to ask. The page asks for it, as the check would.
+      state.run = null;
+      state.check = { files: approvalFiles(result.output || "") };
+      drawAll();
+      return focus(steps.apply);
+    }
+    state.run = { result };
+    drawAll();
+    focus(steps.apply);
   }
 
   async function load() {
-    const [projects, spaces] = await Promise.all([getJson("api/projects"), getJson("api/workspaces")]);
+    const [projects, spaces] = await twice(() => Promise.all([getJson("api/projects"), getJson("api/workspaces")]));
     state.groups = projectGroups(projects, spaces);
     state.modes = modeList(model, projects.roles);
     state.picker = Boolean(spaces.picker);

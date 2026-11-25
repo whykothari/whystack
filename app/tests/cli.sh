@@ -188,6 +188,15 @@ printf 'model = "x"\n' >"$t/.codex/config.toml"
 printf 'mode = "engineering"\n\n[claude]\nmodel = "y"\n' >"$t/.whystack/config.toml"
 git -C "$t" add .codex/config.toml .whystack/config.toml
 git -C "$t" commit -qm two
+# --check names both files before a run, and changes nothing.
+expect "--check passes with files to approve" "$whystack" mode --check design "$t" </dev/null
+has "$work/out" ".codex/config.toml" && has "$work/out" "approve: .whystack/config.toml" && pass "--check names both files" || fail "--check names both files"
+[ ! -e "$t/.claude" ] && ! has "$HOME/.codex/config.toml" "$t" && pass "--check changes nothing" || fail "--check changes nothing"
+b="$work/bad-json"
+new_repo "$b"
+mkdir -p "$b/.claude"
+printf '{' >"$b/.claude/settings.local.json"
+refuse "--check stops on a file that whystack cannot read" "$whystack" mode --check design "$b" </dev/null
 "$whystack" mode design "$t" </dev/null >"$work/out" 2>&1 && fail "two tracked files need --yes" || pass "two tracked files need --yes"
 has "$work/out" ".codex/config.toml" && has "$work/out" "approve: .whystack/config.toml" && pass "whystack names both files" || fail "whystack names both files"
 expect "one --yes approves both" "$whystack" mode --yes design "$t" </dev/null

@@ -1112,10 +1112,12 @@ put_back() { # put_back <file as JSON> <old>: the file with each old value back,
 }
 
 cmd_mode() { # mode <role or sub-role> [folder]: the mode of a project, picked in <project>/.whystack/config.toml
-	local name="" dir="." yes="" state cfg mcp project top asks="" mcp_off=""
+	local name="" dir="." yes="" check="" state cfg mcp project top asks="" mcp_off=""
 	while [ $# -gt 0 ]; do
 		case "$1" in
 			--yes) yes=1; shift ;;
+			# --check runs the checks that come before a change, names each file to approve, and changes nothing.
+			--check) check=1; shift ;;
 			# --mcp-off '["pencil"]': the MCP servers from outside the stack that agents leave off in this project.
 			--mcp-off)
 				[ $# -ge 2 ] && printf '%s' "$2" | jq -e 'type == "array" and all(.[]; type == "string" and length > 0)' >/dev/null 2>&1 ||
@@ -1154,6 +1156,7 @@ cmd_mode() { # mode <role or sub-role> [folder]: the mode of a project, picked i
 		# The undo goes before the pick, so an undo that stops keeps the old pick and its state for a retry.
 		[ ! -f "$state/name" ] || undo_ready "$dir" "$state" || exit 1
 		SET_MODE_CHECK=1 set_mode "$project" none || exit 1
+		[ -z "$check" ] || return 0
 		# The undo removes the state, and the new mode line changes the file. An approved file stays approved,
 		# so the next pick does not ask about the file that whystack itself wrote.
 		local approved=""
@@ -1210,6 +1213,11 @@ cmd_mode() { # mode <role or sub-role> [folder]: the mode of a project, picked i
 	[ ! -f "$codex_file" ] || as_json "$codex_file" >/dev/null 2>&1 || { say "$(short "$codex_file") is not valid TOML, so nothing changed"; exit 1; }
 	[ ! -f "$dir/.claude/settings.local.json" ] || jq empty "$dir/.claude/settings.local.json" 2>/dev/null ||
 		{ say "$(short "$dir")/.claude/settings.local.json is not valid JSON, so nothing changed"; exit 1; }
+	# --check stops here. whystack-ui runs it before Apply, so it asks for each approval before the run, not after.
+	if [ -n "$check" ]; then
+		role_config "$name" "$project" >/dev/null || exit 1
+		return 0
+	fi
 	# One --yes approves each file named above. With a terminal, whystack asks for each one.
 	if [ -n "$asks" ]; then
 		[ -t 0 ] || { say "read each file named above, then run again with --yes"; exit 1; }
@@ -2035,13 +2043,14 @@ Usage: whystack <command>
   log [part]     Show the changelog of this device. Parts: agents stack skills styles claude codex mods.
   check          Check skills, links, role configs, agents/stack.toml, MCP files, and both marketplaces.
   deps           Write the dependencies of each role in .claude-plugin/marketplace.json from inherit in its config.
-  mode <name> [folder] [--yes]  Pick the mode of a project: a role, or a sub-role such as software-engineer. It writes
+  mode <name> [folder] [--yes] [--check]  Pick the mode of a project: a role, or a sub-role such as software-engineer. It writes
                  .whystack/config.toml at the top of the project and sets up Claude and Codex there. "none" removes it.
                  In a workspace, the top is the folder right inside it. A project that you added in
                  whystack-ui is a top too. When a project is no git repo, a git repo right inside it is a
                  project too. Elsewhere, it is the top of the git repo, else the nearest folder with
                  .whystack/config.toml, else the folder.
                  No name prints the current mode. Start a new agent session after a switch. use is the old name.
+                 --check names each file to approve and each file that whystack cannot read, and changes nothing.
   migrate [--yes] Move an older setup into ~/.whystack: the stack, the state of each project, and the workspaces.
                  Then it runs whystack link and applies the mode of each project again.
   allow <domain> [folder]  Let agent shell commands in a project reach a domain. It adds the domain to .whystack/config.toml.
