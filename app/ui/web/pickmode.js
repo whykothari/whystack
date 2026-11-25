@@ -218,30 +218,24 @@ const FILE_NOTES = {
   "~/.claude.json": "MCP servers for this project",
 };
 
-// The files that Apply writes, as the full diff page lists them: a green + box for a new file and a blue ± box for a
-// file that changes. The project files come first, then the files in the home folder. The server says which exist.
-// The Claude file changes only when the role has MCP servers.
+// The files that Apply writes, as GitHub lists changed files: one row per path, with the folder in gray and one small
+// mark on the right. A square with a + is a new file, and a square with a dot is a file that changes, so the shape
+// tells the state without the color. The note on what the file holds shows on hover. The server says which files
+// exist. The Claude file changes only when the role has MCP servers.
 function changeList(p, mcp) {
   const holder = el("div", { className: "journey-changes" }, el("p", { className: "muted small-text" }, "Checking the files…"));
   getJson(`api/use/files?dir=${encodeURIComponent(p.dir)}`).then(({ files }) => {
     const shown = files.filter((f) => !f.mcp || mcp);
     const made = shown.filter((f) => !f.exists).length;
-    const item = (f) => {
-      const slash = f.path.lastIndexOf("/") + 1;
-      return el("li", {},
-        el("span", { className: `diff-index-mark ${f.exists ? "mod" : "add"}`, ariaHidden: "true" }, f.exists ? "\u00b1" : "+"),
-        el("span", { className: "journey-change-path" },
-          el("code", {}, el("span", { className: "muted" }, f.path.slice(0, slash)), f.path.slice(slash)),
-          FILE_NOTES[f.path] ? el("span", { className: "muted small-text" }, FILE_NOTES[f.path]) : null),
-        el("span", { className: `journey-change-kind ${f.exists ? "mod" : "add"}` }, f.exists ? "changed" : "new"));
-    };
-    const group = (title, list) => list.length
-      ? [el("p", { className: "journey-change-group" }, title), el("ul", { ariaLabel: title }, ...list.map(item))]
-      : [];
     holder.replaceChildren(
-      el("p", { className: "muted small-text" }, `${plural(shown.length, "file")}: ${made} new, ${shown.length - made} changed.`),
-      ...group("In the project", shown.filter((f) => !f.path.startsWith("~/"))),
-      ...group("In your home folder", shown.filter((f) => f.path.startsWith("~/"))));
+      el("p", { className: "muted small-text" }, `${plural(shown.length, "file")}: ${made} new, ${shown.length - made} changed`),
+      el("ul", { ariaLabel: "Files that Apply writes" }, ...shown.map((f) => {
+        const slash = f.path.lastIndexOf("/") + 1;
+        return el("li", { title: FILE_NOTES[f.path] ?? "" },
+          el("code", {}, el("span", { className: "muted" }, f.path.slice(0, slash)), f.path.slice(slash)),
+          el("span", { className: `journey-change-mark ${f.exists ? "mod" : "add"}`, ariaHidden: "true" }, f.exists ? el("span") : "+"),
+          el("span", { className: "visually-hidden" }, f.exists ? ", changed" : ", new"));
+      })));
   }).catch((error) => holder.replaceChildren(el("p", { className: "muted small-text" }, error.message)));
   return holder;
 }
