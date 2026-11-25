@@ -131,7 +131,6 @@ function pickSummary(p, mode, model) {
   return el("dl", { className: "journey-summary" },
     ...row("Project", el("span", { className: "journey-choice-name" }, p.name), el("span", { className: "muted small-text" }, p.dir)),
     ...row("Mode", el("span", {}, hasMode(p) ? `${p.role} → ` : "No mode → ", el("strong", {}, mode?.name ?? ""))),
-    ...row("Kind", mode?.of ? `Sub-role of ${mode.of}. It builds on ${mode.of}.` : "Role"),
     ...(about ? row("About", about) : []),
     ...row(`Skills (${skills.length})`, list(skills, "No skills")),
     ...row(`Tools (${tools.length})`, list(tools, "No tools")),
