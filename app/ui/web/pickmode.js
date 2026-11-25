@@ -119,7 +119,8 @@ async function twice(call) {
 const settingValues = (v) => (Array.isArray(v) ? v : [v]).map((x) => (typeof x === "string" ? x : JSON.stringify(x)));
 // The small word tag on a pill when the project has an existing config: new (Apply adds it), gone (Apply removes it),
 // or config (it comes from the existing config).
-const wordTag = (tag) => (tag ? el("span", { className: `journey-tag-word ${tag}` }, tag) : null);
+// A screen reader hears the tag after a comma, such as "design, new".
+const wordTag = (tag) => (tag ? el("span", { className: `journey-tag-word ${tag}` }, el("span", { className: "visually-hidden" }, ", "), tag) : null);
 const unique = (items) => items.filter((n, i) => items.findIndex((m) => m.name === n.name) === i);
 
 // The skills, tools, MCP servers, models, and other keys that a mode gives with a config's settings.
@@ -169,8 +170,8 @@ function pickSummary(p, mode, model, { choice = null, settings = [], oldMode = n
   const names = now.servers.map((s) => s.name);
   const extra = [
     ...now.off.map((name) => ({ name, off: true, tag: "config" })),
+    // A server that was off and that the new mode does not have changes nothing, so it does not show.
     ...(beforeServers ?? []).filter((n) => !names.includes(n) && !now.off.includes(n)).map((name) => ({ name, tag: "gone" })),
-    ...(before?.off ?? []).filter((n) => !now.off.includes(n)).map((name) => ({ name, off: true, tag: "gone" })),
   ];
   const models = tagged(now.models, now.models, before?.models);
   const keys = [...new Set([...now.other, ...(before?.other ?? [])].map((s) => s.key))];
