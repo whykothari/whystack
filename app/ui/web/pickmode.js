@@ -345,7 +345,7 @@ export function openPickMode(model) {
     drawAll();
     focus(sections[n]);
   }
-  // A new project or mode needs a new check, and a new choice about the project settings.
+  // A new project or mode needs a new check, and a new choice about the config.
   function forget() {
     state.check = state.choice = null;
   }
@@ -406,7 +406,7 @@ export function openPickMode(model) {
       const target = s.go ?? s.at;
       const onclick = s.at === 4 ? null : applied() ? s.to ?? null : reach(target) ? () => go(target) : null;
       const said = el("span", { className: "visually-hidden" }, label === s.step ? `Step ${n} of 4, ` : `Step ${n} of 4, ${s.step}: `);
-      const state_ = el("span", { className: "visually-hidden" }, s.half ? ", now, the project settings first" : current ? ", now" : done ? ", done" : "");
+      const state_ = el("span", { className: "visually-hidden" }, s.half ? ", now, the config first" : current ? ", now" : done ? ", done" : "");
       const parts = [
         el("span", { className: "journey-bar-dot", ariaHidden: "true" }, done ? icon("check") : el("span", {}, String(n))),
         said, el("span", { className: "journey-bar-text" }, label), state_,
@@ -522,32 +522,32 @@ export function openPickMode(model) {
       choices);
   }
 
-  // The settings of the project file, under the names that the summary uses: mcp_off under MCP servers, inherit under
-  // Tools, and each other key under Other. Then the Codex files of the repo, which Codex reads when it trusts it.
+  // The project file's config, in the same rows and pills as the Apply summary: mcp_off under MCP servers, inherit
+  // under Tools, one row for each other key, and the Codex files of the repo, which Codex reads when it trusts it.
   function drawSettings() {
-    const p = state.project;
     if (state.step !== 2 || applied() || !hasSettings()) return show(steps.settings);
     const { settings, codex } = state.check;
-    const value = (v) => (Array.isArray(v) ? v.join(", ") : typeof v === "string" ? v : JSON.stringify(v));
+    const pills = (items) => el("ul", { className: "journey-names" }, ...items.map((item) => el("li", {}, item)));
+    const values = (v) => (Array.isArray(v) ? v : [v]).map((x) => (typeof x === "string" ? x : JSON.stringify(x)));
+    const row = (term, items) => [el("dt", {}, term), el("dd", {}, pills(items))];
     const off = settings.find((s) => s.key === "mcp_off");
     const tools = settings.find((s) => s.key === "inherit");
-    const other = settings.filter((s) => s !== off && s !== tools);
-    const rows = [
-      off ? ["MCP servers", `${value(off.value)} off`] : null,
-      tools ? ["Tools", `+ ${value(tools.value)}`] : null,
-      other.length ? ["Other", el("ul", { className: "journey-names" }, ...other.map((s) => el("li", {}, el("code", {}, `${s.key} = ${JSON.stringify(s.value)}`))))] : null,
-      codex.length ? ["Codex files", el("ul", { className: "journey-names" }, ...codex.map((f) => el("li", {}, el("code", {}, f))))] : null,
-    ].filter(Boolean);
+    const offList = off ? values(off.value) : [];
+    const toolList = tools ? values(tools.value) : [];
     const option = (text, line, onclick, primary) => el("button", { type: "button", className: primary ? "primary" : "", onclick },
       el("span", {}, text), line ? el("span", { className: "small-text" }, line) : null);
     const pickChoice = (choice) => () => { state.choice = choice; go(3); };
-    show(steps.settings, heading(3, `${p.name} has extra settings`),
-      el("p", { className: "muted" }, "From .whystack/config.toml. A teammate may have added them."),
-      el("dl", { className: "journey-summary" }, ...rows.flatMap(([name, text]) => [el("dt", {}, name), el("dd", {}, text)])),
+    show(steps.settings, heading(3, "Unknown config already exists"),
+      el("dl", { className: "journey-summary" },
+        ...(off ? [el("dt", {}, `MCP servers (${offList.length})`), el("dd", {}, el("ul", { className: "journey-names" },
+          ...offList.map((name) => el("li", {}, name, el("span", { className: "journey-dot-word muted" }, " · off")))))] : []),
+        ...(tools ? row(`Tools (${toolList.length})`, toolList) : []),
+        ...settings.filter((s) => s !== off && s !== tools).flatMap((s) => row(s.key, values(s.value))),
+        ...(codex.length ? row(`Codex files (${codex.length})`, codex) : [])),
       el("div", { className: "journey-options" },
-        option("Keep them", null, pickChoice("keep"), true),
-        option("Skip them", "Only on this computer. The file stays as it is.", pickChoice("only")),
-        option("Cancel", null, () => go(1))));
+        option("Cancel", null, () => go(1)),
+        option("Merge", "Your mode plus this config.", pickChoice("keep"), true),
+        option("Override", "Only your mode, on this computer. The file stays as it is.", pickChoice("only"))));
   }
 
   function drawApply() {
@@ -573,7 +573,7 @@ export function openPickMode(model) {
       return show(steps.apply, heading(3, `Apply ${state.mode} to ${p.name}`),
         pickSummary(p, state.modes.find((m) => m.name === state.mode), model),
         hasSettings()
-          ? el("p", {}, el("strong", {}, "Extra settings: "), state.choice === "keep" ? "kept." : "skipped on this computer.")
+          ? el("p", {}, el("strong", {}, "Config: "), state.choice === "keep" ? "merged." : "overridden on this computer.")
           : null,
         el("p", { className: "muted" }, "Nothing changes until you press Apply. Then the button See the full diff shows each line that changed."),
         el("div", { className: "journey-foot sticky" }, button("Back", back), button("Apply", apply, true)));
