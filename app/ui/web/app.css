@@ -1359,7 +1359,8 @@ dialog > .toast:empty { height: 0; margin: 0; padding: 0; overflow: hidden; }
 .update-unread .faint { color: var(--faint); }
 .copy-tip { position: relative; }
 .copy-tip .command-tip-button { cursor: pointer; }
-.copy-tip .command-tip-text { left: auto; right: -4px; font-family: inherit; }
+/* A page row gives its last span 60% at most, so the tip sets its own width again. */
+.copy-tip span.command-tip-text { left: auto; right: -4px; max-width: 20rem; color: var(--text); font-family: inherit; }
 .copy-tip .command-tip-text code { display: block; font: 12px/1.5 var(--mono); }
 .command-tip-button { display: inline-grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--faint); cursor: help; }
 .command-tip-button:hover, .command-tip-button:focus-visible { color: var(--text); background: var(--hover); }
