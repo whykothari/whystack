@@ -304,19 +304,35 @@ export function changelogLink(name, url, key, news = false, strong = false) {
   return link;
 }
 
-// A command to run by hand has a copy button, so you do not have to select the text. Its label says when it is copied.
 // A link name says the kind once, so "GitHub Copilot CLI" does not become "GitHub Copilot CLI CLI".
 export const fullName = (name, tag) => (!tag || name.toLowerCase().endsWith(` ${String(tag).toLowerCase()}`) ? name : `${name} ${tag}`);
 
-function copyButton(name, command, key) {
-  const text = el("span", { ariaLive: "polite" }, "Copy command");
-  const button = el("button", { type: "button", className: "changelog copy-command", ariaLabel: `Copy command for ${name}` }, icon("copy"), text);
+// A row that was not checked has a copy icon next to its version. Its tip says to check the item yourself
+// with the command, and a click copies the command.
+function copyTip(name, command, key) {
+  const id = `copy-tip-${key.replace(/\W/g, "-")}`;
+  const ask = "Check it yourself with this command:";
+  const say = el("span", { className: "copy-tip-say", ariaLive: "polite" }, ask);
+  const button = el("button", { type: "button", className: "command-tip-button", ariaLabel: `Copy command for ${name}` }, icon("copy"));
+  button.setAttribute("aria-describedby", id);
   button.dataset.focusKey = `copy:${key}`;
-  // A browser with no clipboard API gets the same "select it" message as a failed copy.
+  const back = (ms) => setTimeout(() => { say.textContent = ask; }, ms);
   button.onclick = () => (navigator.clipboard ? navigator.clipboard.writeText(command) : Promise.reject(new Error("no clipboard"))).then(
-    () => { text.textContent = "Copied"; button.ariaLabel = null; setTimeout(() => { text.textContent = "Copy command"; button.ariaLabel = `Copy command for ${name}`; }, 2000); },
-    () => { text.textContent = "Select the command to copy it"; button.ariaLabel = null; setTimeout(() => { text.textContent = "Copy command"; button.ariaLabel = `Copy command for ${name}`; }, 4000); });
-  return button;
+    () => { say.textContent = "Copied:"; back(2000); },
+    () => { say.textContent = "Select the command to copy it:"; back(4000); });
+  return el("span", { className: "command-tip copy-tip" }, button, el("span", { className: "command-tip-text", role: "tooltip", id }, say, el("code", {}, command)));
+}
+
+// The version of a row that was not checked, in one short line: what was read, then the copy icon.
+export function unreadVersion(i, fresh = true) {
+  const lastOnly = !i.installed && Boolean(i.lastKnown);
+  // versionText gives a node, so each part is a list of words and nodes.
+  const latest = i.latest ? ["latest ", versionText(i.latest)] : via(i) !== NO_INSTALLER && LOOKUP.has(i.source) ? [`latest not read${fresh ? ". Check again" : ""}`] : null;
+  const bits = [lastOnly ? ["last known ", versionText(i.lastKnown)] : null, latest].filter(Boolean);
+  return el("span", { className: "update-unread" },
+    el("span", { className: "mono muted" }, i.installed ? versionText(i.installed) : "Not read"),
+    ...bits.map((bit) => el("span", { className: "mono faint" }, " · ", ...bit)),
+    i.command ? copyTip(fullName(i.name, kind(i)), i.command, i.id) : "");
 }
 
 // A by-hand row also links to the maker's download page, so it always has a next step.
@@ -335,15 +351,14 @@ export function commandTip(command, key) {
 }
 
 // A row with an update also shows the command it runs, so you see what changes on the computer.
-const line = (name, tag, version, how, url, { lead = false, hand = false, getUrl = null, key = name, command = null, copy = false, news = false, strong = false, groupName = "", onUpdate = null } = {}) => el("div", { className: `update-line${lead ? " act" : ""}${hand ? " hand" : ""}`, role: "row" },
+const line = (name, tag, version, how, url, { lead = false, hand = false, getUrl = null, key = name, command = null, news = false, strong = false, groupName = "", onUpdate = null } = {}) => el("div", { className: `update-line${lead ? " act" : ""}${hand ? " hand" : ""}`, role: "row" },
   // The group name is in each row header too, so a screen reader names it on each row.
   nameCell(el("span", { className: "update-name" }, name), tag && fullName(name, tag) !== name ? chip(tag) : "", groupName ? el("span", { className: "visually-hidden" }, `, ${groupName}`) : ""),
   cell(version),
   // The download link is the next step of a by-hand row, so it sits under how the row updates.
   // The command that whystack runs sits in a tip next to the installer, so the row stays one line.
-  // A by-hand row keeps the command in view, as you copy and run it yourself.
   // A row with a download link shows only the link, as the link already says where the update comes from.
-  cell(getUrl ? "" : el("span", { className: "update-how" }, el("span", { className: "muted" }, how), command && !copy ? commandTip(command, key) : ""), command && copy ? el("code", { className: "update-command" }, command) : "", copy && command ? copyButton(fullName(name, tag), command, key) : "", getUrl ? getLink(fullName(name, tag), getUrl, key) : "",
+  cell(getUrl ? "" : el("span", { className: "update-how" }, el("span", { className: "muted" }, how), command ? commandTip(command, key) : ""), getUrl ? getLink(fullName(name, tag), getUrl, key) : "",
   ),
   // A ready row can update on its own, as the Providers page does. Its button sits at the end of the row,
   // above the changelog link, so the row takes two lines and not three.
@@ -479,20 +494,10 @@ function versionTable(data, parts, fresh, folded, toggle, updateRow = null) {
   // A row the check could not read says so under how it updates, and links to the download page when there is one.
   const fold = parts.ready.length + parts.byHand.length > 0;
   const row = (groupName) => (i) => {
-    const unread = parts.unknown.includes(i);
-    // A missing latest version is a fact about the version, so it goes under the installed version.
-    // "Unknown installer" already says why the row was not checked, so the row does not say it twice.
-    // A version that this check could not read shows the last known one in its place, with a label, so the column still compares.
-    const lastOnly = unread && !i.installed && Boolean(i.lastKnown);
-    const missing = lastOnly ? "Last known. Not read this time." : unread && !i.installed && i.latest ? `Latest known: ${i.latest}` : unread && !i.latest && via(i) !== NO_INSTALLER ? (LOOKUP.has(i.source) ? `Could not read the latest version.${fresh ? " Check again." : ""}` : "Latest version not known") : "";
-    // In a list with rows to act on, every installed version is muted, so a dark version is always a new one.
-    const ver = lastOnly ? el("span", {}, version(i.lastKnown, fold), el("span", { className: "update-missing" }, missing), i.latest ? el("span", { className: "update-missing" }, "Latest: ", version(i.latest, true)) : "")
-      : missing ? el("span", {}, version(i.installed, fold), el("span", { className: "update-missing" }, missing)) : version(i.installed, fold);
-    const how = via(i) === NO_INSTALLER && i.changelog ? el("span", {}, NO_INSTALLER, el("span", { className: "update-missing" }, "Check the changelog for a newer version")) : via(i);
-    // An unread row keeps its command, so you can still run it by hand. It stays out of the bulk update.
-    // Update skips this row. Its command is a choice, not a required step, so the label says "Or run by hand".
-    const byHand = unread && i.command ? el("span", {}, how, el("span", { className: "update-missing" }, "Or run by hand:")) : how;
-    return line(i.name, kind(i), ver, byHand, i.changelog, { key: i.id, groupName, getUrl: unread && via(i) === "Website" ? i.site : null, command: unread ? i.command : undefined, copy: unread, strong: unread && via(i) === NO_INSTALLER });
+    // A row that was not checked takes two lines, as the other rows do. Its version line holds what was read
+    // and a copy icon for the command. Its strong changelog link is the next step when no installer is known.
+    if (parts.unknown.includes(i)) return line(i.name, kind(i), unreadVersion(i, fresh), via(i), i.changelog, { key: i.id, groupName, getUrl: via(i) === "Website" ? i.site : null, command: i.command, strong: via(i) === NO_INSTALLER });
+    return line(i.name, kind(i), version(i.installed, fold), via(i), i.changelog, { key: i.id, groupName });
   };
   // An old list says so on the groups to act on, so they do not look current.
   const part = (label, list) => (list.length ? [group(label, false, list.length), ...[...list].sort(byName).map(row(label))] : []);

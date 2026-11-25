@@ -915,9 +915,7 @@ dialog > .toast:empty { height: 0; margin: 0; padding: 0; overflow: hidden; }
 .update-line .update-change { display: inline-flex; flex-wrap: wrap; white-space: normal; max-width: 100%; }
 .update-change > * { min-width: 0; overflow-wrap: anywhere; }
 
-.update-missing { display: block; margin-top: 2px; color: var(--muted); font-size: 12px; text-wrap: balance; }
 /* In the version cell the note follows the version on the same line, and wraps only when the cell is narrow. */
-.update-line > :nth-child(2) .update-missing { display: inline-block; margin: 0 0 0 8px; }
 /* An Update that waits drops its fill, so it does not look like the main control. */
 .update-modal .primary:disabled, .update-modal .primary[aria-disabled="true"], .update-modal .modal-foot > button.again[aria-disabled="true"] { background: var(--surface); color: var(--faint); border: 1px solid transparent; opacity: 1; cursor: not-allowed; }
 /* In dark mode the off button keeps a border, so it does not blend into the footer. This rule comes after the shared one. */
@@ -960,7 +958,6 @@ dialog > .toast:empty { height: 0; margin: 0; padding: 0; overflow: hidden; }
 .update-line .mono { font: 13px var(--mono); overflow-wrap: anywhere; }
 .update-line strong { font-weight: 600; }
 /* The command of a ready row, under how it updates: small and muted, in full. It wraps only between words. */
-.update-command { display: block; margin-top: 2px; overflow-wrap: break-word; word-break: normal; color: var(--muted); font: 12px/1.5 var(--mono); }
 .update-name { font-weight: 500; }
 .update-arrow { color: var(--faint); }
 .kind-chip { display: inline-block; white-space: nowrap; margin-left: 6px; padding: 0 5px; border: 1px solid var(--border); border-radius: 5px; color: var(--muted); font-size: 11px; line-height: 16px; vertical-align: 1px; }
@@ -1010,7 +1007,6 @@ dialog > .toast:empty { height: 0; margin: 0; padding: 0; overflow: hidden; }
 /* The download link is the next step, so it keeps its underline. It sits under the words in the How cell. */
 .get-link .changelog-text, .changelog.strong .changelog-text { text-decoration-color: color-mix(in srgb, currentColor 40%, transparent); }
 .changelog.news { color: var(--text); }
-.update-line .copy-command { display: flex; white-space: normal; text-align: left; width: fit-content; margin: 2px 0 0 -6px; border: 0; background: none; font: inherit; font-size: 12px; cursor: pointer; }
 /* Close and Cancel have different widths, so a fixed width keeps the footer still when one becomes the other. */
 .update-modal .modal-foot > button { min-width: 4.5rem; }
 /* On a desktop, Update keeps room for its long label, so Close does not move when the first check ends. */
@@ -1065,14 +1061,12 @@ dialog > .toast:empty { height: 0; margin: 0; padding: 0; overflow: hidden; }
   /* The right-column link is a real 44px box inside its own row, so its tap area never reaches the next row. */
   .update-line > :nth-child(4) > .changelog { min-height: 44px; }
   .update-line > :nth-child(4) > .changelog::after { display: none; }
-  /* Copy command and Download page can sit one under the other, so each has its own 44px box and no shared tap area. */
+  /* Download page has its own 44px box. */
   /* The text sits at the top of its box, right under the line above, and the box reaches down. */
-  .update-line .copy-command, .update-line .get-link { min-height: 44px; margin-block: 0; align-items: flex-start; padding-top: 2px; }
-  .update-line .copy-command::after, .update-line .get-link::after { inset: 0; }
+  .update-line .get-link { min-height: 44px; margin-block: 0; align-items: flex-start; padding-top: 2px; }
+  .update-line .get-link::after { inset: 0; }
   /* The last link of a row lets its box reach into the row padding and the next row's top padding, so the row is not taller than its neighbours. */
-  .update-line .copy-command:last-child, .update-line .get-link:last-child { margin-bottom: -16px; }
-  /* Under Copy command, Download page keeps its own 44px box, so the two tap areas do not overlap. */
-  .update-line .copy-command + .get-link { margin-top: 0; }
+  .update-line .get-link:last-child { margin-bottom: -16px; }
   .update-head > .icon-button { width: 44px; height: 44px; margin: -8px -8px 0 0; }
   /* Phone rows hold 44px links and a 44px fold, so the skeleton rows are as tall, and the dialog does not grow when the list lands. */
   .update-skeleton div.two, .update-skeleton div.three { padding: 12px 0 61.3px; }
@@ -1360,6 +1354,13 @@ dialog > .toast:empty { height: 0; margin: 0; padding: 0; overflow: hidden; }
 /* The tip opens above the start of the line, so the edge of the list never cuts it. */
 .update-how { position: relative; display: inline-flex; align-items: center; gap: 2px; }
 .command-tip { display: inline-flex; }
+/* The copy icon of a row that was not checked sits after its version. Its tip opens above, from the right, and holds a short line and the command. */
+.update-unread { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 0 2px; }
+.update-unread .faint { color: var(--faint); }
+.copy-tip { position: relative; }
+.copy-tip .command-tip-button { cursor: pointer; }
+.copy-tip .command-tip-text { left: auto; right: -4px; font-family: inherit; }
+.copy-tip .command-tip-text code { display: block; font: 12px/1.5 var(--mono); }
 .command-tip-button { display: inline-grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--faint); cursor: help; }
 .command-tip-button:hover, .command-tip-button:focus-visible { color: var(--text); background: var(--hover); }
 .command-tip-button .icon { width: 13px; height: 13px; }

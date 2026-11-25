@@ -2,7 +2,7 @@
 
 import { el, icon, badge, pre, field, getJson, postJson, openInspector, closeInspector, focusLost, toast, keepFocus, announce, shortVersion } from "./dom.js";
 import { explorer, saveWorkspaces, approvalFiles } from "./projects.js";
-import { enqueue, updateControl, resumeRun, onRun, updatedSoFar, via, commandTip, chip, change, kind, changelogLink, sort, fullName } from "./updaterun.js";
+import { enqueue, updateControl, resumeRun, onRun, updatedSoFar, via, commandTip, chip, change, kind, changelogLink, sort, fullName, unreadVersion } from "./updaterun.js";
 
 const STATE = {
   ok: ["ok", "on"],
@@ -1255,8 +1255,9 @@ onRun(() => {
 
 // A row reads like a row of the update dialog: the name and kind, the version, then the installer.
 // The command sits in a tip next to the installer, so each row stays two short lines.
-function updateRow(item) {
-  const version = item.outdated ? change(item)
+// A row that was not checked shows its version as the dialog does, with the copy icon for its command.
+function updateRow(item, unread = false) {
+  const version = item.outdated ? change(item) : unread ? unreadVersion(item)
     : el("span", { className: "mono muted" }, item.installed ? shortVersion(item.installed) : "version unknown");
   // Three columns, as in the dialog: the name and installer, the version, then the button.
   return el("div", { className: "row update-row" },
@@ -1284,7 +1285,7 @@ export function updatesArea(rerender) {
       // Check again sits next to the first heading, so you can read the list again without a scroll to the end.
       el("div", { className: "section-head" }, el("h2", {}, groups[0]?.[0] ?? "Up to date"), again(updates, rerender, "Check again")),
       outdated.length || parts.unknown.length ? null : el("p", {}, "Everything that the page can check is up to date."),
-      ...groups.flatMap(([name, list], n) => [n ? el("h2", {}, name) : null, el("div", { className: "rows" }, ...list.map((i) => updateRow(i)))]),
+      ...groups.flatMap(([name, list], n) => [n ? el("h2", {}, name) : null, el("div", { className: "rows" }, ...list.map((i) => updateRow(i, list === parts.unknown)))]),
     ];
   }, rerender);
 }
