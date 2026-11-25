@@ -3,7 +3,7 @@
 
 import { el, icon, announce, shortVersion } from "./dom.js";
 import { readUpdates } from "./manage.js";
-import { openUpdates, currentRun, onRun, runLabel, runList, resumeRun, stableHtml, tickElapsed } from "./updaterun.js";
+import { openUpdates, currentRun, onRun, runLabel, runList, resumeRun, stableHtml, tickElapsed, updatedSoFar } from "./updaterun.js";
 
 const DISMISS_KEY = "whystack-ui.updates-dismissed";
 
@@ -216,7 +216,13 @@ export function setupFooter({ onUsage }) {
     }
   }
 
+  // Each item that updates reads the list again, so the count and the pill drop at once.
+  let updatedSeen = updatedSoFar();
   onRun(() => {
+    if (updatedSoFar() > updatedSeen) {
+      updatedSeen = updatedSoFar();
+      check(true);
+    }
     draw();
     if (pop.matches(":popover-open")) {
       if (currentRun()) drawPop();

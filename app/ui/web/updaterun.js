@@ -48,7 +48,7 @@ function settle() {
   const items = run.items.filter((i) => i.pass && i.status !== "cancelled");
   run.items.forEach((i) => { i.pass = false; });
   const failed = items.filter((i) => i.status === "failed").length;
-  if (items.length) toast(failed ? `${failed} of ${items.length} ${items.length === 1 ? "update" : "updates"} failed. The reason is under Retry.` : `Updated ${items.map((i) => i.name).join(", ")}. Start new agent sessions to use the new versions.`);
+  if (items.length) toast(failed ? `${failed} of ${items.length} ${items.length === 1 ? "update" : "updates"} failed. Point at Retry to see the reason.` : `Updated ${items.map((i) => i.name).join(", ")}. Start new agent sessions to use the new versions.`);
   run.done.forEach((done) => done());
   run.done.clear();
 }
@@ -89,6 +89,7 @@ async function track(item, post = true) {
       continue;
     }
     item.status = job?.state === "done" || job?.state === "cancelled" ? job.state : "failed";
+    if (item.status === "done") updatedCount += 1;
     if (!job) item.failure = "whystack has no record of this update. Check again to read the installed version.";
     if (job?.state === "failed") {
       item.output = job.output ?? "";
@@ -99,6 +100,11 @@ async function track(item, post = true) {
   emit();
   settle();
 }
+
+// The number of items that updated since the page loaded. Each list reads the new versions when it grows,
+// so an updated item leaves the update list at once and not only when the whole run ends.
+let updatedCount = 0;
+export const updatedSoFar = () => updatedCount;
 
 const fresh = () => ({ items: [], finished: false, done: new Set() });
 const entry = (i, status = "queued") => ({ id: i.id, name: i.name, from: i.installed ?? null, to: i.latest ?? null, command: i.command ?? null, status, startedAt: null, failure: null, pass: true });
@@ -179,18 +185,22 @@ const sentence = (text) => {
 const LOOKUP = new Set(["npm", "Homebrew", "Homebrew cask", "Claude installer", "Muse launcher"]);
 
 // With no installer and no site, the changelog is the one way to compare versions, so the row says so under this.
-const NO_INSTALLER = "installer not known";
+const NO_INSTALLER = "Unknown installer";
+// The column says "How it updates", so each cell names only the installer, in a few words.
+// A CLI from its maker's install script is named after the maker, as "Claude installer" is.
+const SOURCE_LABEL = { "the app": "The app" };
+const installer = (i) => (i.source === "its own updater" ? `${i.name} installer` : SOURCE_LABEL[i.source] ?? i.source);
 
-function via(i) {
+export function via(i) {
   // The group says "by hand", so the row says only where.
   // A row that whystack can update names the installer, even when the item also updates itself.
-  if (i.outdated && i.command) return `with ${i.source}`;
+  if (i.outdated && i.command) return installer(i);
   // An item that updates itself gets the new version when it restarts, so the row says that and not a download.
-  if (i.outdated && !i.command && selfUpdating(i)) return i.kind === "app" ? "restart the app" : "restart it";
-  if (i.outdated && !i.command) return i.site ? "from its site" : i.kind === "app" ? "in the app" : "with its installer";
-  if (selfUpdating(i)) return "by itself";
-  if (!i.source || i.source === "unknown") return i.site ? "from its site" : NO_INSTALLER;
-  return `with ${i.source}`;
+  if (i.outdated && !i.command && selfUpdating(i)) return i.kind === "app" ? "Restart the app" : "Restart";
+  if (i.outdated && !i.command) return i.site ? "Website" : i.kind === "app" ? "In the app" : "Its installer";
+  if (selfUpdating(i)) return "Automatic";
+  if (!i.source || i.source === "unknown") return i.site ? "Website" : NO_INSTALLER;
+  return installer(i);
 }
 // How long ago a time was, in words, such as "5 minutes ago".
 function ago(at) {
@@ -207,19 +217,19 @@ function hint(failure) {
   const missing = /^(\S+) is not on PATH/.exec(failure ?? "");
   // The Check again button is next to the hint, so the hint gives only what to do first.
   if (missing) return `Install ${missing[1]} or add it to PATH first.`;
-  // A timeout has no known cause, so the hint does not guess one.
-  if (/took more than|got no reply/.test(failure ?? "")) return "";
-  // The page could not reach the local server, so the server is the thing to check.
-  if (/fetch|network|load failed/i.test(failure ?? "")) return "Make sure whystack is running, then check again.";
-  // An unknown error has no known fix, so Check again is the next step.
-  return "";
+  // A timeout has no known cause, so the hint says only to try later.
+  if (/took more than|got no reply/.test(failure ?? "")) return "Timed out. Try again later.";
+  // The page works only while whystack runs, so a refresh shows whether it still runs.
+  if (/fetch|network|load failed/i.test(failure ?? "")) return "Refresh the page.";
+  return "Error. Try again later.";
 }
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 const cell = (...nodes) => el("span", { role: "cell" }, ...nodes);
 // The name cell heads its row, so a screen reader names the item in each column.
 const nameCell = (...nodes) => el("span", { role: "rowheader" }, ...nodes);
-const chip = (text) => el("span", { className: "kind-chip" }, text);
-const kind = (i) => (i.kind === "app" ? "App" : "CLI");
+export const chip = (text) => el("span", { className: "kind-chip" }, text);
+// An app that ships its CLI inside its bundle stands for both, so its tag names both.
+export const kind = (i) => (i.kind !== "app" ? "CLI" : i.withCli ? "App + CLI" : "App");
 const byName = (a, b) => a.name.localeCompare(b.name);
 // "CLI" and "CLIs", "app" and "apps", or both, for the kinds in a list.
 function kindWords(list) {
@@ -305,22 +315,35 @@ function getLink(name, url, key) {
   return link;
 }
 
+// A tip shows the command on hover, on keyboard focus, and on a tap, which gives the button the focus.
+export function commandTip(command, key) {
+  const id = `command-${key.replace(/\W/g, "-")}`;
+  const button = el("button", { type: "button", className: "command-tip-button", ariaLabel: "Command" }, icon("info"));
+  button.setAttribute("aria-describedby", id);
+  return el("span", { className: "command-tip" }, button, el("code", { className: "command-tip-text", role: "tooltip", id }, command));
+}
+
 // A row with an update also shows the command it runs, so you see what changes on the computer.
 const line = (name, tag, version, how, url, { lead = false, hand = false, getUrl = null, key = name, command = null, copy = false, news = false, strong = false, groupName = "", onUpdate = null } = {}) => el("div", { className: `update-line${lead ? " act" : ""}${hand ? " hand" : ""}`, role: "row" },
   // The group name is in each row header too, so a screen reader names it on each row.
   nameCell(el("span", { className: "update-name" }, name), tag && fullName(name, tag) !== name ? chip(tag) : "", groupName ? el("span", { className: "visually-hidden" }, `, ${groupName}`) : ""),
   cell(version),
   // The download link is the next step of a by-hand row, so it sits under how the row updates.
-  cell(el("span", { className: "muted" }, how), command ? el("code", { className: "update-command" }, command) : "", copy && command ? copyButton(fullName(name, tag), command, key) : "", getUrl ? getLink(fullName(name, tag), getUrl, key) : "",
-    // A ready row can update on its own, as the Providers page does.
-    onUpdate ? rowButton(fullName(name, tag), key, onUpdate) : "", onUpdate ? rowFailure(key) : ""),
+  // The command that whystack runs sits in a tip next to the installer, so the row stays one line.
+  // A by-hand row keeps the command in view, as you copy and run it yourself.
+  // A row with a download link shows only the link, as the link already says where the update comes from.
+  cell(getUrl ? "" : el("span", { className: "update-how" }, el("span", { className: "muted" }, how), command && !copy ? commandTip(command, key) : ""), command && copy ? el("code", { className: "update-command" }, command) : "", copy && command ? copyButton(fullName(name, tag), command, key) : "", getUrl ? getLink(fullName(name, tag), getUrl, key) : "",
+  ),
+  // A ready row can update on its own, as the Providers page does. Its button sits at the end of the row,
+  // above the changelog link, so the row takes two lines and not three.
   // A row with a new version links to what is new in it. Other rows keep a quiet changelog link.
   // A row with no changelog says so to a screen reader, so the cell is not read as blank.
-  cell(changelogLink(fullName(name, tag), url, key, news, strong) || el("span", { className: "visually-hidden" }, "No changelog")));
+  cell(onUpdate ? rowButton(fullName(name, tag), key, onUpdate, "list") : "",
+    changelogLink(fullName(name, tag), url, key, news, strong) || el("span", { className: "visually-hidden" }, "No changelog")));
 
 // The Update button of a ready row. During a run it shows the state of its item, with a spinner while it runs.
-// A queued item says Queued and has a Cancel button next to it.
-function rowButton(name, key, onUpdate) {
+// A queued item says Queued, and turns into Cancel on hover. See queuedButton.
+function rowButton(name, key, onUpdate, scope = "row") {
   const found = run?.items.find((i) => i.id === key);
   const item = found && found.status !== "cancelled" ? found : saved.has(key) && !found ? { status: "failed" } : null;
   const busy = item && ACTIVE.has(item.status);
@@ -329,16 +352,34 @@ function rowButton(name, key, onUpdate) {
     item?.status === "running" ? icon("sync") : item?.status === "queued" ? icon("history") : item?.status === "done" ? icon("check") : item?.status === "failed" ? icon("warn") : "", text,
     item?.status === "running" && item.startedAt ? clock(item.startedAt) : "");
   if (busy) button.ariaBusy = "true";
-  if (item?.status !== "queued") return button;
-  const cancel = el("button", { type: "button", className: "small quiet update-cancel", ariaLabel: `Cancel update for ${name}`, dataset: { focusKey: `cancel:${key}` }, onclick: () => cancelItem(key) }, "Cancel update");
-  return el("div", { className: "update-actions" }, button, cancel);
+  if (item?.status === "queued") return queuedButton(name, key);
+  return item?.status === "failed" ? withReason(button, key, scope) : button;
+}
+
+// A queued item is one quiet button that says Queued. A hover or the keyboard focus turns it into Cancel,
+// and a click takes the item out of the queue. A touch screen has no hover, so the first tap shows Cancel
+// and a second tap cancels.
+function queuedButton(name, key, small = true) {
+  const button = el("button", { type: "button", className: `${small ? "small " : ""}queued-toggle`, ariaLabel: `Queued. Cancel update for ${name}`, dataset: { focusKey: `update:${key}` } },
+    el("span", { className: "queued-idle", ariaHidden: "true" }, icon("history"), "Queued"),
+    el("span", { className: "queued-cancel", ariaHidden: "true" }, icon("close"), "Cancel"));
+  button.onclick = () => {
+    if (matchMedia("(hover: none)").matches && !button.classList.contains("armed")) {
+      button.classList.add("armed");
+      return;
+    }
+    cancelItem(key);
+  };
+  button.addEventListener("blur", () => button.classList.remove("armed"));
+  return button;
 }
 
 // The time a job runs, in a span that tickElapsed updates in place. A redraw that changes only
 // this time keeps the old buttons, so a click that lands between two polls is not lost.
 const clock = (startedAt) => el("span", { className: "elapsed", dataset: { started: String(startedAt) } }, ` ${elapsed(Date.now() - startedAt)}`);
 export const tickElapsed = (root) => root.querySelectorAll(".elapsed[data-started]").forEach((span) => { span.textContent = ` ${elapsed(Date.now() - Number(span.dataset.started))}`; });
-export const stableHtml = (html) => html.replace(/(<span class="elapsed"[^>]*>)[^<]*(<\/span>)/g, "$1$2");
+// The armed class of a tapped Queued button does not count either, so a poll does not undo the first tap.
+export const stableHtml = (html) => html.replace(/(<span class="elapsed"[^>]*>)[^<]*(<\/span>)/g, "$1$2").replace(/ armed"/g, '"');
 
 // The Update control of a row on the Updates page. It follows the run by itself, so the page does not redraw.
 const controls = new WeakMap();
@@ -352,7 +393,7 @@ function drawControl(node) {
   const spec = controls.get(node);
   if (!spec) return;
   // A redraw keeps the focus on the same control, or on the row's main button when that control went away.
-  const next = el("div", {}, rowButton(spec.name, node.dataset.queueId, spec.onUpdate), rowFailure(node.dataset.queueId));
+  const next = el("div", {}, rowButton(spec.name, node.dataset.queueId, spec.onUpdate));
   if (stableHtml(next.innerHTML) === stableHtml(node.innerHTML)) return tickElapsed(node);
   const key = node.contains(document.activeElement) ? document.activeElement.dataset.focusKey : null;
   node.replaceChildren(...next.childNodes);
@@ -364,15 +405,19 @@ function drawControl(node) {
 }
 listeners.add(() => document.querySelectorAll("[data-queue-id]").forEach(drawControl));
 
-// The reason a row's update failed, in one line under its Retry button. The full line is in the title.
-function rowFailure(key) {
+// A failed row shows only Retry. A hover or the keyboard focus on Retry opens the reason in a tip.
+function withReason(button, key, scope) {
   const item = run?.items.find((i) => i.id === key);
-  const failure = item ? item.status === "failed" && item.failure : saved.get(key);
-  return failure ? el("span", { className: "row-failure", title: failure }, failure) : "";
+  const failure = item ? item.failure : saved.get(key);
+  if (!failure) return button;
+  // The id comes from the item, so a redraw that changes nothing keeps the same markup and the open tip.
+  const id = `reason-${scope}-${key.replace(/\W/g, "-")}`;
+  button.setAttribute("aria-describedby", id);
+  return el("span", { className: "reason-tip" }, button, el("span", { className: "reason-tip-text", role: "tooltip", id }, failure));
 }
 
 // What changes: the old version, an arrow, and the new version in bold.
-const change = (i) => el("span", { className: "mono update-change" },
+export const change = (i) => el("span", { className: "mono update-change" },
   // A version that was not read is said in words, not as a question mark.
   el("span", { className: "muted" }, i.installed ? versionText(i.installed) : "not read"),
   // The arrow stays with the new version, so a wrap never leaves it alone on a line.
@@ -411,7 +456,7 @@ function versionTable(data, parts, fresh, folded, toggle, updateRow = null) {
   const row = (groupName) => (i) => {
     const unread = parts.unknown.includes(i);
     // A missing latest version is a fact about the version, so it goes under the installed version.
-    // "installer not known" already says why the row was not checked, so the row does not say it twice.
+    // "Unknown installer" already says why the row was not checked, so the row does not say it twice.
     // A version that this check could not read shows the last known one in its place, with a label, so the column still compares.
     const lastOnly = unread && !i.installed && Boolean(i.lastKnown);
     const missing = lastOnly ? "Last known. Not read this time." : unread && !i.installed && i.latest ? `Latest known: ${i.latest}` : unread && !i.latest && via(i) !== NO_INSTALLER ? (LOOKUP.has(i.source) ? `Could not read the latest version.${fresh ? " Check again." : ""}` : "Latest version not known") : "";
@@ -422,7 +467,7 @@ function versionTable(data, parts, fresh, folded, toggle, updateRow = null) {
     // An unread row keeps its command, so you can still run it by hand. It stays out of the bulk update.
     // Update skips this row. Its command is a choice, not a required step, so the label says "Or run by hand".
     const byHand = unread && i.command ? el("span", {}, how, el("span", { className: "update-missing" }, "Or run by hand:")) : how;
-    return line(i.name, kind(i), ver, byHand, i.changelog, { key: i.id, groupName, getUrl: unread && via(i) === "from its site" ? i.site : null, command: unread ? i.command : undefined, copy: unread, strong: unread && via(i) === NO_INSTALLER });
+    return line(i.name, kind(i), ver, byHand, i.changelog, { key: i.id, groupName, getUrl: unread && via(i) === "Website" ? i.site : null, command: unread ? i.command : undefined, copy: unread, strong: unread && via(i) === NO_INSTALLER });
   };
   // An old list says so on the groups to act on, so they do not look current.
   const part = (label, list) => (list.length ? [group(label, false, list.length), ...[...list].sort(byName).map(row(label))] : []);
@@ -430,7 +475,7 @@ function versionTable(data, parts, fresh, folded, toggle, updateRow = null) {
     ...part("Up to date", parts.current),
     ...part("Update themselves", parts.self),
     data.whystack ? group("This app") : null,
-    data.whystack ? line("whystack", "", version(data.whystack, fold), "with the whystack repo", null, { groupName: "This app" }) : null,
+    data.whystack ? line("whystack", "", version(data.whystack, fold), "whystack repo", null, { groupName: "This app" }) : null,
   ].filter(Boolean);
   // With nothing to act on, what the check could not read leads, as the title names it. What is current comes after.
   const unreadName = "Not checked";
@@ -514,7 +559,7 @@ export function openUpdates(known, check, onDone, knownAt = null) {
   // The footer says what to do next: restart sessions after an update, or how to fix a failed check.
   const note = el("p", { className: "muted fine update-note", id: "update-note" });
   // The link stays in place through each redraw, so it keeps the focus.
-  const more = el("a", { className: "fine update-more", href: "#/updates", onclick: () => dialog.close() }, "Open the Updates page");
+  const more = el("a", { className: "fine update-more", href: "#/updates", onclick: () => dialog.close() }, "Open Updates");
   const lead = el("div", { className: "update-foot-text" }, note, more);
   const body = el("div", { className: "modal-body" }, content);
   // A list that scrolls is a Tab stop, so a keyboard can scroll it when no link is in view.
@@ -550,7 +595,8 @@ export function openUpdates(known, check, onDone, knownAt = null) {
   const said = el("p", { className: "visually-hidden", role: "status" });
   const close = el("button", { type: "button", className: "icon-button", ariaLabel: "Close", title: "Close" }, icon("close"));
   const again = el("button", { type: "button", className: "again" }, "Check again");
-  const cancel = el("button", { type: "button" }, "Cancel");
+  // The footer button only closes the dialog, so it says Close. A queued row has its own Cancel update.
+  const cancel = el("button", { type: "button" }, "Close");
   const confirm = el("button", { type: "button", className: "primary" }, "Update");
   const foot = el("footer", { className: "modal-foot" }, lead, cancel, confirm, again);
   const dialog = el("dialog", { className: "app-modal update-modal" },
@@ -589,11 +635,10 @@ export function openUpdates(known, check, onDone, knownAt = null) {
   const recent = () => at && Date.now() - at < 60000;
   const checkingText = () => (slowNow ? "Still checking provider versions." : "") + (data ? `${slowNow ? " " : ""}${at ? `Showing the check from ${recent() ? "less than a minute ago" : ago(at)}` : "Showing the last check"}${slowNow ? "." : " while a new one runs."}` : slowNow ? "" : "Reading each provider CLI and app.");
   function noteText(ready, checking) {
-    const fix = /took more than/.test(failure) ? "" : hint(failure);
-    return phase === "failed" ? (data ? [fix, ready.length ? "Update is off until a check succeeds." : ""].filter(Boolean).join(" ") : "")
+    return phase === "failed" ? (data ? hint(failure) : "")
       // While a check runs, the line says why Update waits, so the footer keeps its height.
-      : checking ? (data && ready.length ? (pressed ? "The list was old, so whystack checks first. Press Update again when the check ends." : "Update waits for a fresh result.") : data ? "You can close this. The check keeps running." : "Update waits for the check. You can close this, and the check keeps running.")
-        : [afterPress && !changed ? (ready.length ? "Check complete. Press Update to install." : (sort(data).byHand.length ? "Check complete. No updates for whystack to install. See Update by hand." : "Check complete. No updates to install.")) : "", changed ? (ready.length ? "The update list changed. Review the ready rows." : "The update list changed. No updates are ready now.") : "", at ? `Checked ${ago(at)}.` : "", ready.length ? ready.every((i) => i.kind === "app") ? "After the update, reopen the updated apps." : ready.some((i) => i.kind === "app") ? "After the update, reopen updated apps and start new agent sessions." : "After the update, new agent sessions use the new versions." : ""].filter(Boolean).join(" ");
+      : checking ? (data && ready.length ? (pressed ? "Checking first. Then press Update again." : "Update waits for this check.") : data ? "" : "Checking. You can close this.")
+        : [afterPress && !changed ? (ready.length ? "Check complete. Press Update to install." : (sort(data).byHand.length ? "Nothing for whystack to install. Update the rest by hand." : "Check complete. No updates to install.")) : "", changed ? (ready.length ? "List changed. Review it, then press Update." : "List changed. Nothing to update.") : "", at ? `Checked ${ago(at)}.` : ""].filter(Boolean).join(" ");
   }
 
   function fill(speak = true) {
@@ -666,15 +711,10 @@ export function openUpdates(known, check, onDone, knownAt = null) {
     const underFold = row && everyItem.some((i) => i.id === row) ? content.querySelector('[data-focus-key="fold"]') : null;
     if (hadFocus) (find(key) || sameRow || underFold || title).focus();
     // A good result says when it was checked, so you know the list is fresh.
-    // After a failed check, the line gives the cause and why Update is off.
-    // With no list, the body gives the cause, so the footer holds only the controls.
-    // A timeout needs no fix, so the note gives only why Update is off. Other causes keep their fix.
+    // After a failed check, the line gives the next step. With no list, the body gives the cause.
     // The link keeps one name in every state, so a focused link does not change its name under you.
-    more.textContent = "Open the Updates page";
+    more.textContent = "Open Updates";
     setNote(noteNow(ready, checking));
-    // The note keeps two lines only when the two-line ready note can come back, so other states have no blank line.
-    // The first check keeps the same room, as most results have items to update.
-    foot.classList.toggle("has-ready", ready.length > 0 || (checking && !data));
     if (speak && !checking) said.textContent = phase === "failed" ? `${title.textContent}. ${sub.textContent} ${hint(failure)}`.trim() : spoken(parts);
     // After a failed check the list is old, so Check again leads and Update waits for a good check.
     // A partial result also offers Check again, as a plain button, so the unread item has a next step.
@@ -721,7 +761,6 @@ export function openUpdates(known, check, onDone, knownAt = null) {
       confirm.setAttribute("aria-disabled", "true");
     }
     // Close, not Cancel, while the check runs: it closes the dialog and does not stop the check.
-    cancel.textContent = confirm.hidden || off ? "Close" : "Cancel";
     confirm.onclick = () => {
       // A press that began while Update was off does not install, even if the check ends before the release.
       const began = pressOff;
@@ -731,7 +770,7 @@ export function openUpdates(known, check, onDone, knownAt = null) {
       // It keeps the focus on Update and says the next step, so the press does not end with no feedback.
       if (began && confirm.getAttribute("aria-disabled") !== "true") {
         // A list that changed while the button was off asks for a review first.
-        pressNote = changed ? (sort(data).ready.length ? "The update list changed. Review the ready rows, then press Update again." : "The update list changed. No updates are ready now.") : "Check complete. Press Update to install.";
+        pressNote = changed ? (sort(data).ready.length ? "List changed. Review it, then press Update." : "List changed. Nothing to update.") : "Check complete. Press Update to install.";
         setNote(pressNote);
         said.textContent = "";
         requestAnimationFrame(() => { said.textContent = note.textContent; });
@@ -740,7 +779,7 @@ export function openUpdates(known, check, onDone, knownAt = null) {
       // A list that changed during the press does not install. Update runs only the list that you saw.
       if (saw && saw !== readySig()) {
         changed = true;
-        pressNote = sort(data).ready.length ? "The update list changed. Review the ready rows, then press Update again." : "The update list changed. No updates are ready now.";
+        pressNote = sort(data).ready.length ? "List changed. Review it, then press Update." : "List changed. Nothing to update.";
         setNote(pressNote);
         said.textContent = "";
         requestAnimationFrame(() => { said.textContent = note.textContent; });
@@ -828,7 +867,7 @@ export function openUpdates(known, check, onDone, knownAt = null) {
       if ((changed || !readyWas) && phase === "ready" && !body.contains(document.activeElement)) content.querySelector(".update-line.act")?.scrollIntoView({ block: "nearest" });
       // After a press, the status line says one current next step. It does not add to the earlier "press again" line.
       if (afterPress) said.textContent = spoke ? `${said.textContent} ${note.textContent}` : note.textContent;
-      if (moved.length || (changed && !afterPress)) said.textContent = `${said.textContent} ${changed && !afterPress ? (sort(data).ready.length ? "The update list changed. Review the ready rows." : "The update list changed. No updates are ready now.") : ""} ${moved.map((i) => `${i.name} ${shortVersion(i.latest)} is out.`).join(" ")}`.replace(/\s+/g, " ").trim();
+      if (moved.length || (changed && !afterPress)) said.textContent = `${said.textContent} ${changed && !afterPress ? (sort(data).ready.length ? "List changed. Review it, then press Update." : "List changed. Nothing to update.") : ""} ${moved.map((i) => `${i.name} ${shortVersion(i.latest)} is out.`).join(" ")}`.replace(/\s+/g, " ").trim();
     });
   }
 
@@ -881,13 +920,16 @@ export function openUpdates(known, check, onDone, knownAt = null) {
     if (age && at) age.textContent = ` The list is from ${recent() ? "less than a minute ago" : ago(at)}.`;
   }, 60000);
   // Each change of the run redraws the rows. When the run ends, the dialog checks again to show the new versions.
+  // Each item that updates also checks again, so it leaves the list at once.
   let wasRunning = Boolean(run && !run.finished);
+  let seen = updatedCount;
   const stopRun = onRun(() => {
     if (!open) return;
     const running = Boolean(run && !run.finished);
-    if (wasRunning && !running) recheck(false, true);
+    if ((wasRunning && !running) || updatedCount > seen) recheck(false, true);
     else fill(false);
     wasRunning = running;
+    seen = updatedCount;
   });
   // A failed update from before a reload keeps its reason and its Retry button.
   loadSaved();
@@ -928,14 +970,12 @@ export function runList(onDone) {
   const rows = run.items.map((item) => el("div", { className: "run-item", tabIndex: -1, dataset: { focusKey: `row:${item.id}` } },
     el("div", { className: "run-line" },
       el("span", {}, item.name),
-      el("span", { className: item.status === "failed" ? "run-failed" : "muted" },
-        label[item.status], item.status === "running" && item.startedAt ? clock(item.startedAt) : "")),
+      item.status === "queued" ? queuedButton(item.name, item.id)
+        : el("span", { className: item.status === "failed" ? "run-failed" : "muted" },
+          label[item.status], item.status === "running" && item.startedAt ? clock(item.startedAt) : "")),
     // A run that came back after a reload has no versions, so the line is left out.
     item.from || item.to ? el("span", { className: "muted" }, versions(item)) : null,
     item.failure ? el("span", { className: "muted run-failure" }, item.failure) : null,
-    // A queued item can leave the queue before it starts.
-    item.status === "queued" ? el("div", { className: "run-item-actions" },
-      el("button", { type: "button", className: "small quiet", ariaLabel: `Cancel update for ${item.name}`, dataset: { focusKey: `cancel:${item.id}` }, onclick: () => cancelItem(item.id) }, "Cancel update")) : null,
     // Each failed item has its own Retry, so one failure does not run the others again.
     item.status === "failed" ? el("div", { className: "run-item-actions" },
       el("button", { type: "button", className: "small run-retry", ariaLabel: `Retry ${item.name}`, dataset: { focusKey: `retry:${item.id}` }, onclick: () => retryItem(item.id, onDone) }, "Retry"),

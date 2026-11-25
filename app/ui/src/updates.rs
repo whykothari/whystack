@@ -143,6 +143,8 @@ struct Item {
     kind: &'static str,
     path: PathBuf,
     source: Source,
+    /// The app ships a CLI inside its bundle, so its row stands for both.
+    with_cli: bool,
 }
 
 fn source_of(real: &Path, home: &Path) -> Source {
@@ -288,6 +290,7 @@ fn items(home: &Path, casks: &HashMap<String, (String, bool)>) -> Vec<Item> {
             kind,
             path: real,
             source,
+            with_cli: false,
         });
     };
     for p in &PROVIDERS {
@@ -309,7 +312,24 @@ fn items(home: &Path, casks: &HashMap<String, (String, bool)>) -> Vec<Item> {
             add(id, name, "app", app);
         }
     }
+    fold_bundled(&mut list);
     list
+}
+
+/// A CLI that ships inside an app bundle, such as `code` in Visual Studio Code.app, has the
+/// installer and updater of that app. Its row would only repeat the app row, so the app row
+/// stands for both.
+fn fold_bundled(list: &mut Vec<Item>) {
+    let inside = |cli: &Item, app: &Item| cli.kind != "app" && cli.path.starts_with(&app.path);
+    let folded: Vec<PathBuf> = list
+        .iter()
+        .filter(|app| app.kind == "app" && list.iter().any(|cli| inside(cli, app)))
+        .map(|app| app.path.clone())
+        .collect();
+    list.retain(|i| i.kind == "app" || !folded.iter().any(|app| i.path.starts_with(app)));
+    for app in list.iter_mut().filter(|i| folded.contains(&i.path)) {
+        app.with_cli = true;
+    }
 }
 
 /// One Homebrew call gives the installed and newest version of the formulas and casks of the
@@ -678,6 +698,7 @@ pub fn updates_json() -> Result<String, String> {
                             "id": item.id,
                             "name": item.name,
                             "kind": item.kind,
+                        "withCli": item.with_cli,
                             "path": short(&item.path),
                             "source": source_name(&item.source),
                             "installed": installed,
@@ -727,6 +748,7 @@ pub fn updates_json() -> Result<String, String> {
                         "id": item.id,
                         "name": item.name,
                         "kind": item.kind,
+                    "withCli": item.with_cli,
                         "path": short(&item.path),
                         "source": source_name(&item.source),
                         "installed": installed,
@@ -1344,7 +1366,38 @@ mod tests {
             kind,
             path: PathBuf::from(path),
             source,
+            with_cli: false,
         }
+    }
+
+    #[test]
+    fn folds_a_cli_inside_an_app_into_the_app() {
+        let mut list = vec![
+            item(
+                "vscode",
+                "cli",
+                "/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code",
+                Source::Unknown,
+            ),
+            item(
+                "vscode-app",
+                "app",
+                "/Applications/Visual Studio Code.app",
+                Source::Cask("visual-studio-code".into()),
+            ),
+            item("codex", "cli", "/opt/homebrew/bin/codex", Source::Unknown),
+            item(
+                "other",
+                "cli",
+                "/Applications/Visual Studio Code Insiders.app/bin/code",
+                Source::Unknown,
+            ),
+        ];
+        fold_bundled(&mut list);
+        let ids: Vec<&str> = list.iter().map(|i| i.id.as_str()).collect();
+        assert_eq!(ids, ["vscode-app", "codex", "other"]);
+        assert!(list[0].with_cli);
+        assert!(!list[1].with_cli);
     }
 
     #[test]
