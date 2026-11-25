@@ -324,21 +324,24 @@ pub(crate) fn workspace_project(dir: &str) -> Result<PathBuf, String> {
             .filter_map(|p| fs::canonicalize(p).ok())
             .collect()
     };
-    let in_workspace = |d: &Path| {
-        real(saved().unwrap_or_default())
-            .iter()
-            .any(|w| d.parent() == Some(w.as_path()))
-    };
-    let projects = real(added()?);
-    let is_project = |d: &Path| in_workspace(d) || projects.iter().any(|p| p == d);
-    let sub = full
-        .parent()
-        .is_some_and(|p| is_project(p) && is_sub_project(p, &full));
-    if is_project(&full) || sub {
+    if is_listed(&full, &real(saved().unwrap_or_default()), &real(added()?)) {
         Ok(full)
     } else {
         Err(format!("{dir} is not a listed project"))
     }
+}
+
+/// True when `dir` is a folder right inside one of `workspaces`, one of `projects`, or a sub-project right inside
+/// either. All paths are real paths.
+fn is_listed(dir: &Path, workspaces: &[PathBuf], projects: &[PathBuf]) -> bool {
+    let is_project = |d: &Path| {
+        workspaces.iter().any(|w| d.parent() == Some(w.as_path()))
+            || projects.iter().any(|p| p == d)
+    };
+    is_project(dir)
+        || dir
+            .parent()
+            .is_some_and(|p| is_project(p) && is_sub_project(p, dir))
 }
 
 /// A file name that can hold a secret, such as .env.local, credentials.json, or auth.json, where Codex keeps
@@ -748,6 +751,43 @@ mod tests {
                 json!("repo")
             ]
         );
+        fs::remove_dir_all(&space).unwrap();
+    }
+
+    #[test]
+    fn a_listed_project_can_get_a_mode() {
+        let space = std::env::temp_dir().join(format!("whystack-listed-{}", std::process::id()));
+        for dir in [
+            "work/notes/docs",
+            "work/acme/site/.git",
+            "work/acme/site/src",
+            "work/repo/.git",
+            "work/repo/inner/.git",
+            "solo/blog/.git",
+            "solo/drafts",
+            "other",
+        ] {
+            fs::create_dir_all(space.join(dir)).unwrap();
+        }
+        let space = fs::canonicalize(&space).unwrap();
+        let workspaces = [space.join("work")];
+        let projects = [space.join("solo")];
+        let listed = |d: &str| is_listed(&space.join(d), &workspaces, &projects);
+
+        // A folder right inside a workspace, with git or without, and an added project.
+        assert!(listed("work/notes"));
+        assert!(listed("work/repo"));
+        assert!(listed("solo"));
+        // A git repo right inside a project with no git.
+        assert!(listed("work/acme/site"));
+        assert!(listed("solo/blog"));
+        // Not the workspace, a plain subfolder, a folder two levels down, a repo inside a repo, or an unlisted folder.
+        assert!(!listed("work"));
+        assert!(!listed("work/notes/docs"));
+        assert!(!listed("solo/drafts"));
+        assert!(!listed("work/acme/site/src"));
+        assert!(!listed("work/repo/inner"));
+        assert!(!listed("other"));
         fs::remove_dir_all(&space).unwrap();
     }
 
