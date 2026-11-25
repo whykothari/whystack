@@ -293,7 +293,7 @@ function changeList(p, mcp) {
 }
 
 export function openPickMode(model) {
-  const state = { groups: null, modes: [], project: null, mode: null, run: null, review: false, query: "", picker: false, error: null };
+  const state = { groups: null, modes: [], project: null, mode: null, run: null, step: 0, query: "", picker: false, error: null };
   const body = el("div", { className: "journey" });
   const bar = el("ol", { className: "journey-bar", ariaLabel: "Steps" });
   const steps = { project: el("section", { className: "journey-step" }), mode: el("section", { className: "journey-step" }), apply: el("section", { className: "journey-step" }) };
@@ -313,49 +313,59 @@ export function openPickMode(model) {
   const applied = () => Boolean(state.run?.result.ok);
   const allProjects = () => state.groups.flatMap((g) => g.items);
 
+  // The step on screen: 0 Project, 1 Mode, 2 Apply. The picks stay when the step changes, so a click on the bar
+  // goes back and forth. They go only when the sidebar closes or after Apply worked.
+  const sections = [steps.project, steps.mode, steps.apply];
+  // Apply opens only with a new mode: the mode that the project has now has nothing to apply.
+  const reach = (n) => n === 0 || (n === 1 && Boolean(state.project)) || (n === 2 && Boolean(state.project && state.mode && state.mode !== state.project.role));
+  function go(n) {
+    // A run that did not work belongs to the Apply page. A new visit there starts with Apply again.
+    if (state.run && !applied()) state.run = null;
+    state.step = n;
+    drawAll();
+    focus(sections[n]);
+  }
+  // After Apply worked, the flow is complete, so the earlier steps start a new flow.
   function backToProject() {
     state.project = state.mode = state.run = null;
-    state.review = false;
-    drawAll();
-    focus(steps.project);
+    go(0);
   }
   function backToMode() {
     state.run = null;
-    state.review = false;
-    drawAll();
-    focus(steps.mode);
+    go(1);
   }
 
-  // The bar: Project, Mode, Apply, Done. A done step shows its pick with a check mark and opens that step again.
-  // Done is the last step: it lights up once Apply worked, so the bar shows that nothing is left to do.
+  // The bar: Project, Mode, Apply, Done. A step with a pick shows the pick with a check mark. A click on a step that
+  // the picks reach opens it. Done lights up once Apply worked, so the bar shows that nothing is left to do.
   function drawBar() {
-    // The Apply page counts as step 3 from Next on, so the mode is done there and a click on it goes back.
-    const open = !state.project ? 0 : applied() ? 3 : state.review ? 2 : 1;
+    const open = applied() ? 3 : state.step;
     // A screen reader hears "Step 1 of 4, project: blog, done" and the button says what a click does.
     const item = (n, step, label, done, onclick) => {
-      const current = n - 1 === open && (!done || n === 4);
+      const current = n - 1 === open;
       const said = el("span", { className: "visually-hidden" }, label === step ? `Step ${n} of 4, ` : `Step ${n} of 4, ${step}: `);
-      const state_ = el("span", { className: "visually-hidden" }, done ? ", done" : current ? ", now" : "");
-      const text = el("span", { className: "journey-bar-text" }, label === step ? step : label);
-      const inner = done && onclick
-        ? el("button", { type: "button", className: "journey-bar-item done", onclick, title: `Change the ${step.toLowerCase()}` },
-          icon("check"), said, text, state_, el("span", { className: "visually-hidden" }, `. Change the ${step.toLowerCase()}`))
-        : el("span", { className: `journey-bar-item${done ? " done" : ""}${current ? " current" : ""}` },
-          // Four steps fit in the inspector only when a step to come shows its name alone, so only the current step
-          // shows its number.
-          done ? icon("check") : current ? el("span", { className: "journey-bar-n", ariaHidden: "true" }, String(n)) : null, said, text, state_);
+      const state_ = el("span", { className: "visually-hidden" }, current ? ", now" : done ? ", done" : "");
+      const parts = [
+        el("span", { className: "journey-bar-dot", ariaHidden: "true" }, done ? icon("check") : String(n)),
+        said, el("span", { className: "journey-bar-text" }, label), state_,
+      ];
+      const className = `journey-bar-item${done ? " done" : ""}${current ? " current" : ""}`;
+      const inner = onclick && !current
+        ? el("button", { type: "button", className, onclick, title: `Open the ${step.toLowerCase()} step` },
+          ...parts, el("span", { className: "visually-hidden" }, `. Open the ${step.toLowerCase()} step`))
+        : el("span", { className }, ...parts);
       return el("li", { ariaCurrent: current ? "step" : null }, inner);
     };
+    const to = (n) => (applied() ? [backToProject, backToMode][n] : reach(n) ? () => go(n) : null);
     bar.replaceChildren(
-      item(1, "Project", state.project ? state.project.name : "Project", Boolean(state.project), backToProject),
-      item(2, "Mode", state.review || applied() ? state.mode : "Mode", state.review || applied(), backToMode),
-      item(3, "Apply", "Apply", applied(), null),
+      item(1, "Project", state.project ? state.project.name : "Project", Boolean(state.project), to(0)),
+      item(2, "Mode", state.mode ?? "Mode", Boolean(state.mode), to(1)),
+      item(3, "Apply", "Apply", applied(), applied() ? null : to(2)),
       item(4, "Done", "Done", applied(), null));
   }
 
   function choiceList(items) {
     return el("div", { className: "journey-choices", role: "group" }, ...items.map((p) => el("button", {
-      type: "button", className: "journey-choice", onclick: () => pickProject(p),
+      type: "button", className: "journey-choice", onclick: () => pickProject(p), ariaPressed: p.dir === state.project?.dir ? "true" : null,
     }, el("span", { className: "journey-choice-text" }, el("span", { className: "journey-choice-name" }, p.name), el("span", { className: "muted small-text" }, p.dir)),
     projectTag(p))));
   }
@@ -372,7 +382,7 @@ export function openPickMode(model) {
   }
 
   function drawProject() {
-    if (state.project) return show(steps.project);
+    if (state.step !== 0 || applied()) return show(steps.project);
     const count = allProjects().length;
     const list = el("div", {}, projectList());
     const found = el("p", { className: "visually-hidden", role: "status" });
@@ -416,7 +426,7 @@ export function openPickMode(model) {
 
   function drawMode() {
     const p = state.project;
-    if (!p || state.review || applied()) return show(steps.mode);
+    if (!p || state.step !== 1 || applied()) return show(steps.mode);
     const picked = state.modes.find((m) => m.name === state.mode);
     const open = picked?.of ?? picked?.name;
     const subsOf = (role) => state.modes.filter((m) => m.of === role);
@@ -454,15 +464,14 @@ export function openPickMode(model) {
     const p = state.project;
     // Under the mode list the step is only the Next button. Next changes nothing: it opens the Apply page, and only
     // Apply there runs whystack mode.
-    steps.apply.classList.toggle("bare", !state.review);
-    if (!p || !state.mode) return show(steps.apply);
+    steps.apply.classList.toggle("bare", state.step !== 2);
+    if (!p || !state.mode || state.step === 0) return show(steps.apply);
     if (!state.run && state.mode === p.role) {
       return show(steps.apply, el("p", { className: "muted" }, `${p.name} uses ${state.mode} now. Pick another mode to change it.`));
     }
     const status = el("p", { role: "status", className: "journey-status" });
-    if (!state.review) {
-      return show(steps.apply,
-        el("div", { className: "journey-foot sticky" }, button("Next", () => { state.review = true; drawAll(); focus(steps.apply); }, true)));
+    if (state.step !== 2) {
+      return show(steps.apply, el("div", { className: "journey-foot sticky" }, button("Next", () => go(2), true)));
     }
     if (!state.run) {
       return show(steps.apply, heading(3, `Apply ${state.mode} to ${p.name}`),
@@ -470,7 +479,7 @@ export function openPickMode(model) {
         el("p", { className: "muted" }, "Nothing changes until you press Apply. Then the button See the full diff shows each line that changed."),
         status,
         el("div", { className: "journey-foot sticky" },
-          button("Back", backToMode),
+          button("Back", () => go(1)),
           button("Apply", (event) => apply(false, status, event.currentTarget), true)));
     }
     const { result, files, asks } = state.run;
@@ -493,7 +502,7 @@ export function openPickMode(model) {
       pre(result.output || "(no output)"),
       status,
       el("div", { className: "journey-foot sticky" },
-        button("Back", backToMode),
+        button("Back", () => go(1)),
         asks
           ? button(`I read ${named}. Apply it`, (event) => apply(true, status, event.currentTarget), true)
           : retryButton((event) => apply(false, status, event.currentTarget), true)));
@@ -513,13 +522,14 @@ export function openPickMode(model) {
     drawApply();
   }
 
+  // The same project again keeps its mode pick. Another project starts at the mode that it has now.
   function pickProject(p) {
-    state.project = p;
-    state.run = null;
-    state.review = false;
-    state.mode = hasMode(p) && state.modes.some((m) => m.name === p.role) ? p.role : null;
-    drawAll();
-    focus(steps.mode);
+    if (p.dir !== state.project?.dir) {
+      state.project = p;
+      state.run = null;
+      state.mode = hasMode(p) && state.modes.some((m) => m.name === p.role) ? p.role : null;
+    }
+    go(1);
   }
 
   async function apply(yes, status, button) {

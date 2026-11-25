@@ -443,6 +443,8 @@ button.journey-choice { width: 100%; background: none; color: inherit; font: inh
 .journey-choice:hover { background: var(--hover); }
 button.journey-choice:focus-visible { outline: 2px solid var(--focus, var(--text)); outline-offset: 2px; }
 .journey-choice:has(input:checked) { border-color: var(--text); }
+/* The project that is picked now, when the bar opens the project step again. */
+button.journey-choice[aria-pressed="true"] { border-color: var(--text); }
 .journey-choice:has(input:focus-visible) { outline: 2px solid var(--focus, var(--text)); outline-offset: 2px; }
 .journey-choice.sub { margin-left: 20px; }
 .journey-choice input { margin: 0; flex-shrink: 0; accent-color: var(--text); }
@@ -454,25 +456,26 @@ button.journey-choice:focus-visible { outline: 2px solid var(--focus, var(--text
 /* The mode of a project is a filled tag. No mode stays muted. */
 .journey-tag.mode { background: var(--invert-bg); color: var(--invert-text); border-color: var(--invert-bg); font-weight: 500; }
 .journey-tag.muted { border-style: dashed; }
-/* The bar of steps: a done step is a button that opens that step again. */
-.journey-bar { display: flex; align-items: center; gap: 4px; margin: 0; padding: 0 0 14px; list-style: none; border-bottom: 1px solid var(--border); }
-.journey-bar li { display: flex; flex: 0 1 auto; align-items: center; gap: 4px; min-width: 0; }
-/* Only the project name gets shorter when the four steps do not fit. The mode name can take up to 45%. */
-.journey-bar li:nth-child(2) { flex-shrink: 0; max-width: 45%; }
-.journey-bar li:nth-child(3) { flex-shrink: 0; }
-.journey-bar li:last-child, .journey-bar li:has(.current) { flex-shrink: 0; }
-.journey-bar li + li::before { content: ""; flex-shrink: 0; width: 8px; height: 1px; background: var(--strong-border); }
-.journey-bar-item { display: inline-flex; align-items: center; gap: 4px; line-height: 1.2; min-width: 0; max-width: 100%; min-height: 30px; padding: 3px 7px; border: 1px solid var(--border); border-radius: 999px; font: inherit; font-size: 13px; color: var(--muted); background: none; }
-.journey-bar-item .icon { width: 13px; height: 13px; flex-shrink: 0; }
-.journey-bar-item.current { color: var(--text); border-color: var(--text); font-weight: 500; }
-.journey-bar-item.done { color: var(--text); }
-button.journey-bar-item { cursor: pointer; }
-button.journey-bar-item:hover { background: var(--hover); }
-button.journey-bar-item:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+/* The bar of steps: a circle for each step on one line, and the name under it. Each step gets a quarter of the
+   width, so four steps fit and no name moves. A done step is a button that opens that step again. */
+.journey-bar { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 0; padding: 0 0 12px; list-style: none; border-bottom: 1px solid var(--border); }
+.journey-bar li { position: relative; display: flex; justify-content: center; min-width: 0; }
+/* The line from the step before: from the middle of that circle to the middle of this one, behind the circles. */
+.journey-bar li + li::before { content: ""; position: absolute; top: 14px; right: 50%; width: 100%; height: 1px; background: var(--strong-border); }
+.journey-bar li:has(> .done) + li::before { background: var(--text); }
+.journey-bar-item { position: relative; display: grid; justify-items: center; gap: 4px; min-width: 0; max-width: 100%; padding: 2px 2px 0; border: 0; border-radius: 8px; font: inherit; font-size: 12px; line-height: 1.2; color: var(--muted); background: none; }
 /* line-height: 1 keeps the digit in the middle: the page line height is taller than the circle. */
-.journey-bar-n { display: grid; place-items: center; flex-shrink: 0; width: 18px; height: 18px; box-sizing: border-box; border: 1px solid var(--control-border); border-radius: 50%; font-size: 11px; line-height: 1; font-variant-numeric: tabular-nums; color: var(--text); }
-.journey-bar-item.current .journey-bar-n { background: var(--invert-bg); color: var(--invert-text); border-color: var(--invert-bg); }
-.journey-bar-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.journey-bar-dot { display: grid; place-items: center; width: 24px; height: 24px; box-sizing: border-box; border: 1px solid var(--control-border); border-radius: 50%; background: var(--side); font-size: 12px; line-height: 1; font-variant-numeric: tabular-nums; color: var(--muted); }
+.journey-bar-dot .icon { width: 13px; height: 13px; }
+.journey-bar-item.done { color: var(--text); }
+.journey-bar-item.done .journey-bar-dot { border-color: var(--text); color: var(--text); }
+.journey-bar-item.current { color: var(--text); font-weight: 500; }
+.journey-bar-item.current .journey-bar-dot { background: var(--invert-bg); color: var(--invert-text); border-color: var(--invert-bg); }
+button.journey-bar-item { cursor: pointer; }
+button.journey-bar-item:hover .journey-bar-dot { box-shadow: inset 0 0 0 12px var(--hover); }
+button.journey-bar-item:hover .journey-bar-text { text-decoration: underline; }
+button.journey-bar-item:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.journey-bar-text { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .journey-search { width: 100%; box-sizing: border-box; }
 .journey-groups { display: grid; gap: 14px; }
 .journey-group { display: grid; gap: 6px; }
