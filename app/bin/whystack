@@ -1315,6 +1315,8 @@ cmd_mode() { # mode <role or sub-role> [folder]: the mode of a project, picked i
 		say "$(short "$project") holds the pick. Commit it, or leave it out of git: that is your call."
 	else
 		say "$(short "$project") holds the pick."
+		# Claude and Codex find the top of a project by its .git. With no git, a session reads only the folder where it starts.
+		say "The project has no git, so start the session in $(short "$dir") itself. A session in a subfolder gets no mode."
 	fi
 	return 0
 }

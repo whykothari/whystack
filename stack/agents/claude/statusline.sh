@@ -5,9 +5,10 @@ input=$(cat)
 
 # One jq call reads every field, because the status line redraws often.
 # The fields are joined with the unit separator: a tab would let read merge empty fields.
-IFS=$'\x1f' read -r cwd model output_style remaining used_tokens window_size rate_5h rate_7d cost < <(
+IFS=$'\x1f' read -r cwd project_dir model output_style remaining used_tokens window_size rate_5h rate_7d cost < <(
   printf '%s' "$input" | jq -r '[
     (.workspace.current_dir // .cwd // ""),
+    (.workspace.project_dir // ""),
     (.model.display_name // ""),
     (.output_style.name // ""),
     (.context_window.remaining_percentage // ""),
@@ -27,27 +28,36 @@ if git -C "$cwd" rev-parse --git-dir > /dev/null 2>&1; then
     || git -C "$cwd" rev-parse --short HEAD 2>/dev/null)
 fi
 
-# The whystack mode of this repo: the mode that whystack applied, from the whystack home.
+# The whystack mode of this project: the mode that whystack applied, from the whystack home.
 # When the top-level mode key of .whystack/config.toml picks another mode, the status line shows that pick after an arrow.
-mode="" mode_pick=""
-if [ -n "$git_branch" ]; then
-  top=$(git -C "$cwd" rev-parse --show-toplevel 2>/dev/null)
-  if [ -n "$top" ]; then
-    top=$(cd "$top" && pwd -P)
-    # With a home, whystack keeps the state in its projects/ folder. Without one, in the older use/ folder.
-    home="${WHYSTACK_HOME:-$HOME/.whystack}"
-    if [ -d "$home/roles" ]; then
-      applied="$home/projects/$(printf '%s' "$top" | tr '/' '-')-$(printf '%s' "$top" | cksum | cut -d ' ' -f 1)/name"
-    else
-      applied="${XDG_STATE_HOME:-$HOME/.local/state}/whystack/use/$(printf '%s' "$top" | tr '/' '_')/name"
-    fi
-    [ -f "$applied" ] && mode=$(cat "$applied")
-    [ -f "$top/.whystack/config.toml" ] &&
-      mode_pick=$(sed -n -e '/^[[:space:]]*\[/q' -e 's/^[[:space:]]*["'\'']\{0,1\}mode["'\'']\{0,1\}[[:space:]]*=[[:space:]]*["'\'']\([^"'\'']*\)["'\''].*/\1/p' "$top/.whystack/config.toml" | head -n 1)
-    [ "$mode_pick" = "$mode" ] && mode_pick=""
-    [ "$mode_pick" = none ] && [ -z "$mode" ] && mode_pick=""
+# A project can have no git, so the walk goes up from the folder where the session started to the project top.
+# whystack applies a mode only at a project top, so the nearest folder with an applied mode or a .whystack/config.toml is the top.
+# A folder with .git is a project of its own, so the walk stops there. It also stops below the home folder, which gets no mode.
+# Claude Code reads .claude/ at the top of a git repo, but with no git only in the folder where the session started.
+# So a session that started below the top of a project with no git has no mode, and the status line says where to start.
+mode="" mode_pick="" mode_off=""
+whystack_home="${WHYSTACK_HOME:-$HOME/.whystack}"
+user_home=$(cd "$HOME" 2>/dev/null && pwd -P)
+start=$(cd "${project_dir:-$cwd}" 2>/dev/null && pwd -P)
+d="$start"
+while [ -n "$d" ] && [ "$d" != / ] && [ "$d" != "$user_home" ]; do
+  # With a home, whystack keeps the state in its projects/ folder. Without one, in the older use/ folder.
+  if [ -d "$whystack_home/roles" ]; then
+    applied="$whystack_home/projects/$(printf '%s' "$d" | tr '/' '-')-$(printf '%s' "$d" | cksum | cut -d ' ' -f 1)/name"
+  else
+    applied="${XDG_STATE_HOME:-$HOME/.local/state}/whystack/use/$(printf '%s' "$d" | tr '/' '_')/name"
   fi
-fi
+  if [ -f "$applied" ] || [ -f "$d/.whystack/config.toml" ] || [ -e "$d/.git" ]; then
+    [ -f "$applied" ] && mode=$(cat "$applied")
+    [ -f "$d/.whystack/config.toml" ] &&
+      mode_pick=$(sed -n -e '/^[[:space:]]*\[/q' -e 's/^[[:space:]]*["'\'']\{0,1\}mode["'\'']\{0,1\}[[:space:]]*=[[:space:]]*["'\'']\([^"'\'']*\)["'\''].*/\1/p' "$d/.whystack/config.toml" | head -n 1)
+    [ "$d" = "$start" ] || [ -e "$d/.git" ] || mode_off=$(basename "$d")
+    break
+  fi
+  d=$(dirname "$d")
+done
+[ "$mode_pick" = "$mode" ] && mode_pick=""
+[ "$mode_pick" = none ] && [ -z "$mode" ] && mode_pick=""
 
 git_dirty=""
 if [ -n "$git_branch" ]; then
@@ -131,6 +141,7 @@ segments=()
 if [ -n "$mode" ] || [ -n "$mode_pick" ]; then
   mode_seg="${CYAN}◆ ${mode:-no mode}"
   [ -n "$mode_pick" ] && mode_seg="${mode_seg} ${YELLOW}→ ${mode_pick}"
+  [ -n "$mode_off" ] && mode_seg="${mode_seg} ${RED}✗ not loaded, start in ${mode_off}"
   segments+=("${mode_seg}${RESET}")
 fi
 [ -n "$model" ] && segments+=("${MAGENTA}✦ ${model}${RESET}")
