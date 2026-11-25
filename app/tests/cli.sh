@@ -462,6 +462,25 @@ new_repo "$v"
 [ "$(stat -c %a "$v/.claude/settings.local.json" 2>/dev/null || stat -f %Lp "$v/.claude/settings.local.json")" = 600 ] &&
 	pass "a new settings file is 0600" || fail "a new settings file is 0600"
 
+# --- Plugins that link has not installed ------------------------------------
+# mode installs the missing plugins of its mode, turned off on the computer, and leaves the other plugins alone.
+rm -f "$HOME/.whystack/state/plugins/"*marketing*
+: >"$work/claude.log"
+m="$work/needs-plugins"
+new_repo "$m"
+"$whystack" mode marketing "$m" >"$work/out" 2>&1
+has "$work/out" "installs the plugins of this mode" && pass "mode says it installs the missing plugins" || { fail "mode says it installs the missing plugins"; cat "$work/out"; }
+has "$work/claude.log" "plugin install marketing@whystack-home --scope user" && pass "mode installs the marketing plugin in Claude" || fail "mode installs the marketing plugin in Claude"
+! grep -qE "plugin install (engineering|design)@" "$work/claude.log" && pass "mode installs no plugin of another mode" || fail "mode installs no plugin of another mode"
+jq -e '.enabledPlugins["marketing@whystack-home"] == false' "$HOME/.claude/settings.json" >/dev/null &&
+	pass "the plugin stays off on the computer" || fail "the plugin stays off on the computer"
+jq -e '.enabledPlugins["marketing@whystack-home"] == true' "$m/.claude/settings.local.json" >/dev/null &&
+	pass "the project turns the plugin on" || fail "the project turns the plugin on"
+! has "$work/out" "warning:" && pass "mode gives no link warning" || { fail "mode gives no link warning"; cat "$work/out"; }
+: >"$work/claude.log"
+"$whystack" mode marketing "$m" >"$work/out" 2>&1
+! has "$work/claude.log" "plugin install" && pass "a second pick installs nothing" || fail "a second pick installs nothing"
+
 # --- A folder with no git --------------------------------------------------
 # With no git, the folder is the top, and .whystack/config.toml marks it for its sub-folders.
 w="$work/plain"

@@ -516,16 +516,10 @@ button.journey-bar-item:focus-visible { outline: 2px solid var(--focus); outline
 .journey-change-mark.mod { color: var(--warn); }
 .journey-change-mark.mod > span { width: 4px; height: 4px; border-radius: 50%; background: currentColor; }
 @container (max-width: 360px) { .journey-summary { grid-template-columns: minmax(0, 1fr); gap: 2px; } .journey-summary dd { margin-bottom: 8px; } }
-.journey-sub { margin: 4px 0 0; font-size: 13px; font-weight: 600; }
-.journey-next { display: grid; gap: 8px; margin: 0; padding-left: 22px; }
-.journey-next li { padding-left: 4px; }
-.journey-next li::marker { font-weight: 600; }
-.journey-next li.warn > span:first-child { display: block; padding: 8px 10px; margin-left: -4px; border-radius: 8px; background: var(--warn-bg); }
+/* A step that the person must take after Apply, such as a plugin that whystack could not install. */
+.journey-warn { padding: 8px 10px; border-radius: 8px; background: var(--warn-bg); }
+.journey-warn > p { margin: 0; padding: 0; }
 .journey-next-act { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 6px; }
-.journey-more > summary { cursor: pointer; color: var(--muted); font-size: 13px; padding: 4px 0; }
-.journey-more > summary:hover { color: var(--text); }
-.journey-more[open] > summary { margin-bottom: 8px; }
-.journey-notes { display: grid; gap: 6px; margin: 0 0 10px; padding-left: 18px; font-size: 13px; }
 /* The Apply button stays in view at the bottom of the panel while the list above it scrolls. */
 /* bottom: -24px covers the bottom padding of .inspector, so no text shows under the bar. */
 /* The sticky footer covers the bottom of the step, so a status line that scrolls into view stops above it. */

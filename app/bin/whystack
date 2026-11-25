@@ -462,7 +462,7 @@ plugin_hash() { # plugin_hash <folder>: one hash of every file in a plugin folde
 	done | $sum | cut -c1-40)
 }
 
-register_plugins() { # add the stack as a marketplace in Claude and Codex, and install its role and tool plugins turned off
+register_plugins() { # register_plugins [plugin...]: add the stack as a marketplace in Claude and Codex, and install its role and tool plugins turned off
 	# A mode turns its plugins on in a project. On the computer they stay off: it holds core only.
 	# Both agents install a copy, so a plugin whose files changed since the last link is installed again.
 	local market list plugin have file cfg source hashes="$STATE/plugins" changed="" failed="" now claude_skip="" codex_skip="" list_claude list_codex
@@ -471,6 +471,12 @@ register_plugins() { # add the stack as a marketplace in Claude and Codex, and i
 	list="$(jq -r --arg p "./$PREFIX" --arg core "$(core_plugin)" '.plugins[]
 		| select(.source | type == "string" and (startswith($p + "roles/") or startswith($p + "tools/"))) | select(.name != $core) | .name' \
 		"$REPO/.claude-plugin/marketplace.json")"
+	# With names, only those plugins: whystack mode installs the missing plugins of one mode this way.
+	if [ $# -gt 0 ]; then
+		local all="$list"
+		list=""
+		for plugin in $all; do case " $* " in *" $plugin "*) list="$list$plugin"$'\n' ;; esac; done
+	fi
 	list_claude="$list" list_codex="$list"
 	mkdir -p "$hashes"
 	for plugin in $list; do
@@ -1220,15 +1226,25 @@ cmd_mode() { # mode <role or sub-role> [folder]: the mode of a project, picked i
 	if [ -n "$mcp_off" ]; then set_mcp_off "$project" "$mcp_off" || exit 1; fi
 	# Read the new mode first, so a mode that fails leaves the old one in place.
 	cfg="$(role_config "$name" "$project")" || exit 1
-	# The plugins come from link. Without it, the agents have nothing to turn on.
-	[ -f "$STATE/plugins/$(jq -r .name "$REPO/.claude-plugin/marketplace.json").$(role_plugin "$(printf '%s' "$cfg" | jq -r .role)")" ] ||
-		say "warning: run whystack link first, so Claude and Codex have the plugins of this mode"
 	local pick
 	pick="$(role_pick "$name" "$cfg" "$project")" || exit 1
 	local unknown
 	unknown="$(printf '%s' "$pick" | jq -r --slurpfile m "$REPO/.claude-plugin/marketplace.json" --arg mk "$(jq -r .name "$REPO/.claude-plugin/marketplace.json")" \
 		'[.plugins[] | select(endswith("@" + $mk)) | rtrimstr("@" + $mk) | select(IN($m[0].plugins[].name) | not)] | join(" ")')"
 	[ -z "$unknown" ] || say "warning: these names in inherit are no plugin in the stack: $unknown"
+	# The agents turn on only installed plugins. whystack installs the missing plugins of this mode now, turned off on
+	# the computer as link does, so only this project turns them on, and other projects stay as they are.
+	local market missing="" plugin
+	market="$(jq -r .name "$REPO/.claude-plugin/marketplace.json")"
+	for plugin in $(printf '%s' "$pick" | jq -r --slurpfile m "$REPO/.claude-plugin/marketplace.json" --arg mk "$market" \
+		'.plugins[] | select(endswith("@" + $mk)) | rtrimstr("@" + $mk) | select(IN($m[0].plugins[].name))'); do
+		[ -f "$STATE/plugins/$market.$plugin" ] || missing="$missing $plugin"
+	done
+	if [ -n "$missing" ]; then
+		say "installs the plugins of this mode in Claude and Codex, off outside this project:$missing"
+		# shellcheck disable=SC2086 # one word per plugin
+		register_plugins $missing || say "warning: whystack could not install the plugins of this mode. Run whystack link, then pick the mode again"
+	fi
 	mcp="$(printf '%s' "$pick" | jq -c .mcp)"
 	# A clean switch: unuse takes out the keys of the old mode, and keeps the keys that are the user's own.
 	# The undo goes first, so a switch that cannot undo the old mode keeps the old pick and its state for a retry.

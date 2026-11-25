@@ -68,23 +68,13 @@ function projectTag(p) {
   return el("span", { className: "journey-tag muted" }, "no mode");
 }
 
-// whystack prints its notes as "whystack: ..." lines. The done step shows each one that asks for a step, or says
-// what changed outside the project, as its own row.
-function nextSteps(output) {
-  const lines = output.split("\n");
-  const steps = [];
-  for (const line of lines) {
-    const warning = line.match(/^whystack: warning: (.+)$/)?.[1];
-    if (warning) steps.push({ tone: "warn", text: warning.charAt(0).toUpperCase() + warning.slice(1) + ".", link: /whystack link/.test(warning) });
-  }
-  if (/whystack added this to ~\/\.codex\/config\.toml/.test(output)) {
-    steps.push({ tone: "info", text: "Codex now trusts this project. whystack added it to ~/.codex/config.toml." });
-  }
-  if (/holds the pick\. Commit it/.test(output)) {
-    steps.push({ tone: "info", text: ".whystack/config.toml holds the pick. Commit it, or leave it out of git: that is your call." });
-  }
-  steps.push({ tone: "info", text: "Start a new agent session in the project, so the agent loads the mode." });
-  return steps;
+// whystack prints a problem as a "whystack: warning: ..." line. The Done page shows only those, as the person must act
+// on them. A line that only says what whystack did stays out, so the page stays short.
+function warnings(output) {
+  return output.split("\n")
+    .map((line) => line.match(/^whystack: warning: (.+)$/)?.[1])
+    .filter(Boolean)
+    .map((text) => ({ text: text.charAt(0).toUpperCase() + text.slice(1) + ".", link: /whystack link/.test(text) }));
 }
 
 // A button that runs whystack link, with its own status line.
@@ -481,20 +471,11 @@ export function openPickMode(model) {
     const { result, files, asks } = state.run;
     if (result.ok) {
       const changed = result.changed ?? 0;
-      const all = nextSteps(result.output || "");
-      // A step that needs the person comes first. A note that only says what whystack did waits behind a disclosure.
-      const todo = all.filter((s) => s.tone === "warn" || /^Start a new agent session/.test(s.text));
-      const notes = all.filter((s) => !todo.includes(s));
       return show(steps.apply,
         el("h3", { className: "journey-title journey-done", tabIndex: -1 }, icon("check"), el("span", {}, `Done: ${p.name} uses ${state.mode}.`)),
-        el("h4", { className: "journey-sub" }, "Next"),
-        el("ol", { className: "journey-next" }, ...todo.map((s) => el("li", { className: s.tone },
-          el("span", {}, s.tone === "warn" ? el("strong", {}, "Needed: ") : null, s.text), s.link ? linkButton() : null))),
-        notes.length || result.output
-          ? el("details", { className: "journey-more" }, el("summary", {}, notes.length ? `${plural(notes.length, "more note")} and the full output` : "The full output"),
-            notes.length ? el("ul", { className: "journey-notes" }, ...notes.map((s) => el("li", {}, s.text))) : null,
-            pre(result.output || "(no output)"))
-          : null,
+        ...warnings(result.output || "").map((w) => el("div", { className: "journey-warn" },
+          el("p", { className: "warn" }, el("strong", {}, "Needed: "), w.text), w.link ? linkButton() : null)),
+        el("p", {}, `Start a new agent session in ${p.name}, so the agent loads ${state.mode}.`),
         el("div", { className: "journey-foot" },
           changed
             ? el("a", { className: "button primary", href: `${projectHref(p.dir)}/changes`, onclick: () => closeInspector() }, `See the full diff (${plural(changed, "file")})`)
