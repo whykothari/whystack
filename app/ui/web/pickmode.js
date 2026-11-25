@@ -209,19 +209,42 @@ function mcpList(p, servers) {
   return holder;
 }
 
-// The files that Apply writes, in the style of git: a green + for a new file, and a green + with a red − for a file
-// that changes. The server says which files exist. The Claude file changes only when the role has MCP servers.
+// What each file holds for the mode, as a short note beside its path.
+const FILE_NOTES = {
+  ".whystack/config.toml": "the mode pick",
+  ".claude/settings.local.json": "plugins for Claude",
+  ".codex/config.toml": "settings for Codex",
+  ".git/info/exclude": "keeps the local files out of git",
+  "~/.codex/config.toml": "Codex trust for this project",
+  "~/.claude.json": "MCP servers for this project",
+};
+
+// The files that Apply writes, as the full diff page lists them: a green + box for a new file and a blue ± box for a
+// file that changes. The project files come first, then the files in the home folder. The server says which exist.
+// The Claude file changes only when the role has MCP servers.
 function changeList(p, mcp) {
-  const items = el("ul", { className: "journey-changes", ariaLabel: "Files that Apply writes" },
-    el("li", { className: "muted" }, "Checking the files…"));
+  const holder = el("div", { className: "journey-changes" }, el("p", { className: "muted small-text" }, "Checking the files…"));
   getJson(`api/use/files?dir=${encodeURIComponent(p.dir)}`).then(({ files }) => {
-    items.replaceChildren(...files.filter((f) => !f.mcp || mcp).map((f) => el("li", {},
-      el("span", { className: "journey-change-mark", ariaHidden: "true" },
-        el("span", { className: "diff-add-mark" }, "+"), f.exists ? el("span", { className: "diff-del-mark" }, "−") : null),
-      el("code", {}, f.path),
-      el("span", { className: "visually-hidden" }, f.exists ? ", changed" : ", new"))));
-  }).catch((error) => items.replaceChildren(el("li", { className: "muted" }, error.message)));
-  return items;
+    const shown = files.filter((f) => !f.mcp || mcp);
+    const made = shown.filter((f) => !f.exists).length;
+    const item = (f) => {
+      const slash = f.path.lastIndexOf("/") + 1;
+      return el("li", {},
+        el("span", { className: `diff-index-mark ${f.exists ? "mod" : "add"}`, ariaHidden: "true" }, f.exists ? "\u00b1" : "+"),
+        el("span", { className: "journey-change-path" },
+          el("code", {}, el("span", { className: "muted" }, f.path.slice(0, slash)), f.path.slice(slash)),
+          FILE_NOTES[f.path] ? el("span", { className: "muted small-text" }, FILE_NOTES[f.path]) : null),
+        el("span", { className: `journey-change-kind ${f.exists ? "mod" : "add"}` }, f.exists ? "changed" : "new"));
+    };
+    const group = (title, list) => list.length
+      ? [el("p", { className: "journey-change-group" }, title), el("ul", { ariaLabel: title }, ...list.map(item))]
+      : [];
+    holder.replaceChildren(
+      el("p", { className: "muted small-text" }, `${plural(shown.length, "file")}: ${made} new, ${shown.length - made} changed.`),
+      ...group("In the project", shown.filter((f) => !f.path.startsWith("~/"))),
+      ...group("In your home folder", shown.filter((f) => f.path.startsWith("~/"))));
+  }).catch((error) => holder.replaceChildren(el("p", { className: "muted small-text" }, error.message)));
+  return holder;
 }
 
 export function openPickMode(model) {
