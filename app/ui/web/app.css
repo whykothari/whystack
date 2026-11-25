@@ -455,13 +455,15 @@ button.journey-choice:focus-visible { outline: 2px solid var(--focus, var(--text
 .journey-tag.mode { background: var(--invert-bg); color: var(--invert-text); border-color: var(--invert-bg); font-weight: 500; }
 .journey-tag.muted { border-style: dashed; }
 /* The bar of steps: a done step is a button that opens that step again. */
-.journey-bar { display: flex; align-items: center; gap: 6px; margin: 0; padding: 0 0 14px; list-style: none; border-bottom: 1px solid var(--border); }
-.journey-bar li { display: flex; flex: 0 1 auto; align-items: center; gap: 6px; min-width: 0; }
+.journey-bar { display: flex; align-items: center; gap: 4px; margin: 0; padding: 0 0 14px; list-style: none; border-bottom: 1px solid var(--border); }
+.journey-bar li { display: flex; flex: 0 1 auto; align-items: center; gap: 4px; min-width: 0; }
+/* Only the project name gets shorter when the four steps do not fit. The mode name can take up to 45%. */
 .journey-bar li:nth-child(2) { flex-shrink: 0; max-width: 45%; }
+.journey-bar li:nth-child(3) { flex-shrink: 0; }
 .journey-bar li:last-child, .journey-bar li:has(.current) { flex-shrink: 0; }
-.journey-bar li + li::before { content: ""; flex-shrink: 0; width: 14px; height: 1px; background: var(--strong-border); }
-.journey-bar-item { display: inline-flex; align-items: center; gap: 6px; line-height: 1.2; min-width: 0; max-width: 100%; min-height: 30px; padding: 3px 10px; border: 1px solid var(--border); border-radius: 999px; font: inherit; font-size: 13px; color: var(--muted); background: none; }
-.journey-bar-item .icon { width: 14px; height: 14px; flex-shrink: 0; }
+.journey-bar li + li::before { content: ""; flex-shrink: 0; width: 8px; height: 1px; background: var(--strong-border); }
+.journey-bar-item { display: inline-flex; align-items: center; gap: 4px; line-height: 1.2; min-width: 0; max-width: 100%; min-height: 30px; padding: 3px 7px; border: 1px solid var(--border); border-radius: 999px; font: inherit; font-size: 13px; color: var(--muted); background: none; }
+.journey-bar-item .icon { width: 13px; height: 13px; flex-shrink: 0; }
 .journey-bar-item.current { color: var(--text); border-color: var(--text); font-weight: 500; }
 .journey-bar-item.done { color: var(--text); }
 button.journey-bar-item { cursor: pointer; }

@@ -74,7 +74,8 @@ function warnings(output) {
   return output.split("\n")
     .map((line) => line.match(/^whystack: warning: (.+)$/)?.[1])
     .filter(Boolean)
-    .map((text) => ({ text: text.charAt(0).toUpperCase() + text.slice(1) + ".", link: /whystack link/.test(text) }));
+    // The name whystack stays in small letters, as in the CLI.
+    .map((text) => ({ text: (/^whystack\b/.test(text) ? text : text.charAt(0).toUpperCase() + text.slice(1)) + ".", link: /whystack link/.test(text) }));
 }
 
 // A button that runs whystack link, with its own status line.
@@ -325,27 +326,31 @@ export function openPickMode(model) {
     focus(steps.mode);
   }
 
-  // The bar: Project, Mode, Apply. A done step shows its pick with a check mark and opens that step again.
+  // The bar: Project, Mode, Apply, Done. A done step shows its pick with a check mark and opens that step again.
+  // Done is the last step: it lights up once Apply worked, so the bar shows that nothing is left to do.
   function drawBar() {
     // The Apply page counts as step 3 from Next on, so the mode is done there and a click on it goes back.
-    const open = !state.project ? 0 : state.review || applied() ? 2 : 1;
-    // A screen reader hears "Step 1 of 3, project: blog, done" and the button says what a click does.
+    const open = !state.project ? 0 : applied() ? 3 : state.review ? 2 : 1;
+    // A screen reader hears "Step 1 of 4, project: blog, done" and the button says what a click does.
     const item = (n, step, label, done, onclick) => {
-      const current = n - 1 === open && !done;
-      const said = el("span", { className: "visually-hidden" }, label === step ? `Step ${n} of 3, ` : `Step ${n} of 3, ${step}: `);
+      const current = n - 1 === open && (!done || n === 4);
+      const said = el("span", { className: "visually-hidden" }, label === step ? `Step ${n} of 4, ` : `Step ${n} of 4, ${step}: `);
       const state_ = el("span", { className: "visually-hidden" }, done ? ", done" : current ? ", now" : "");
       const text = el("span", { className: "journey-bar-text" }, label === step ? step : label);
       const inner = done && onclick
         ? el("button", { type: "button", className: "journey-bar-item done", onclick, title: `Change the ${step.toLowerCase()}` },
           icon("check"), said, text, state_, el("span", { className: "visually-hidden" }, `. Change the ${step.toLowerCase()}`))
         : el("span", { className: `journey-bar-item${done ? " done" : ""}${current ? " current" : ""}` },
-          done ? icon("check") : el("span", { className: "journey-bar-n", ariaHidden: "true" }, String(n)), said, text, state_);
+          // Four steps fit in the inspector only when a step to come shows its name alone, so only the current step
+          // shows its number.
+          done ? icon("check") : current ? el("span", { className: "journey-bar-n", ariaHidden: "true" }, String(n)) : null, said, text, state_);
       return el("li", { ariaCurrent: current ? "step" : null }, inner);
     };
     bar.replaceChildren(
       item(1, "Project", state.project ? state.project.name : "Project", Boolean(state.project), backToProject),
       item(2, "Mode", state.review || applied() ? state.mode : "Mode", state.review || applied(), backToMode),
-      item(3, "Apply", applied() ? "Applied" : "Apply", applied(), null));
+      item(3, "Apply", "Apply", applied(), null),
+      item(4, "Done", "Done", applied(), null));
   }
 
   function choiceList(items) {
