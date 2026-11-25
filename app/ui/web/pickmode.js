@@ -405,7 +405,9 @@ export function openPickMode(model) {
       search,
       search ? found : null,
       count ? list : null,
-      addWorkspace());
+      addWorkspace(),
+      // Back on this step from the bar, Next keeps the project that is picked.
+      state.project ? el("div", { className: "journey-foot sticky" }, button("Next", () => go(1), true)) : null);
   }
 
   // The control that adds a workspace: the Mac folder dialog, or a text box elsewhere. After the add, the list shows
