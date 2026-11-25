@@ -81,6 +81,7 @@ async function track(item, post = true) {
     if (item.status === "cancelled") break;
     if (job !== "skip" && ACTIVE.has(job?.state)) {
       item.status = job.state;
+      item.seen = true;
       item.startedAt = job.started || null;
     }
     if (job === "skip" || ACTIVE.has(job?.state)) {
@@ -107,7 +108,7 @@ let updatedCount = 0;
 export const updatedSoFar = () => updatedCount;
 
 const fresh = () => ({ items: [], finished: false, done: new Set() });
-const entry = (i, status = "queued") => ({ id: i.id, name: i.name, from: i.installed ?? null, to: i.latest ?? null, command: i.command ?? null, status, startedAt: null, failure: null, pass: true });
+const entry = (i, status = "queued") => ({ id: i.id, name: i.name, from: i.installed ?? null, to: i.latest ?? null, command: i.command ?? null, status, startedAt: null, failure: null, pass: true, seen: false });
 
 // Adds items to the run. An item that waits or runs already stays as it is.
 // onDone runs once, when the whole run ends.
@@ -132,8 +133,12 @@ function follow(jobs, onDone) {
   if (!run || run.finished) run = fresh();
   if (onDone) run.done.add(onDone);
   for (const j of active) {
-    if (run.items.some((r) => r.id === j.id)) continue;
-    const item = entry({ id: j.id, name: j.name || j.id }, j.state);
+    // An item that ended here can run again from another tab or page, so the new job replaces the old result.
+    const old = run.items.find((r) => r.id === j.id);
+    if (old && ACTIVE.has(old.status)) continue;
+    if (old) run.items = run.items.filter((r) => r !== old);
+    const item = entry({ id: j.id, name: old?.name ?? (j.name || j.id), installed: old?.from, latest: old?.to, command: old?.command }, j.state);
+    item.seen = true;
     item.startedAt = j.started || null;
     run.items.push(item);
     track(item, false);
@@ -348,29 +353,43 @@ function rowButton(name, key, onUpdate, scope = "row") {
   const item = found && found.status !== "cancelled" ? found : saved.has(key) && !found ? { status: "failed" } : null;
   const busy = item && ACTIVE.has(item.status);
   const text = !item ? "Update" : item.status === "running" ? "Updating" : item.status === "queued" ? "Queued" : item.status === "done" ? "Updated" : "Retry";
-  const button = el("button", { type: "button", className: `small update-row${item?.status === "running" ? " spinning" : ""}${item?.status === "queued" ? " queued" : ""}`, ariaLabel: `${text} ${name}`, dataset: { focusKey: `update:${key}` }, disabled: Boolean(busy) || item?.status === "done", onclick: onUpdate },
+  // A busy or done button is off with aria-disabled, not disabled, so it keeps the keyboard focus when the state changes.
+  const off = Boolean(busy) || item?.status === "done";
+  const button = el("button", { type: "button", className: `small update-row${item?.status === "running" ? " spinning" : ""}${item?.status === "queued" ? " queued" : ""}`, ariaLabel: `${text} ${name}`, dataset: { focusKey: `update:${key}` }, onclick: () => { if (!off) onUpdate(); } },
     item?.status === "running" ? icon("sync") : item?.status === "queued" ? icon("history") : item?.status === "done" ? icon("check") : item?.status === "failed" ? icon("warn") : "", text,
     item?.status === "running" && item.startedAt ? clock(item.startedAt) : "");
+  if (off) button.setAttribute("aria-disabled", "true");
   if (busy) button.ariaBusy = "true";
-  if (item?.status === "queued") return queuedButton(name, key);
+  // Cancel shows only after the server says that the item waits. Before that, the item can start at once.
+  if (item?.status === "queued" && item.seen !== false) return queuedButton(name, key);
   return item?.status === "failed" ? withReason(button, key, scope) : button;
 }
 
 // A queued item is one quiet button that says Queued. A hover or the keyboard focus turns it into Cancel,
 // and a click takes the item out of the queue. A touch screen has no hover, so the first tap shows Cancel
 // and a second tap cancels.
+// The key of the Queued button that a first tap armed. A redraw arms the new button again.
+let armedKey = null;
 function queuedButton(name, key, small = true) {
   const button = el("button", { type: "button", className: `${small ? "small " : ""}queued-toggle`, ariaLabel: `Queued. Cancel update for ${name}`, dataset: { focusKey: `update:${key}` } },
     el("span", { className: "queued-idle", ariaHidden: "true" }, icon("history"), "Queued"),
     el("span", { className: "queued-cancel", ariaHidden: "true" }, icon("close"), "Cancel"));
+  if (armedKey === key) button.classList.add("armed");
   button.onclick = () => {
     if (matchMedia("(hover: none)").matches && !button.classList.contains("armed")) {
+      armedKey = key;
       button.classList.add("armed");
       return;
     }
+    armedKey = null;
     cancelItem(key);
   };
-  button.addEventListener("blur", () => button.classList.remove("armed"));
+  // A redraw removes the old button, which is not a tap somewhere else, so only a button still on the page disarms.
+  button.addEventListener("blur", () => setTimeout(() => {
+    if (!button.isConnected || button.contains(document.activeElement)) return;
+    if (armedKey === key) armedKey = null;
+    button.classList.remove("armed");
+  }));
   return button;
 }
 
@@ -970,7 +989,7 @@ export function runList(onDone) {
   const rows = run.items.map((item) => el("div", { className: "run-item", tabIndex: -1, dataset: { focusKey: `row:${item.id}` } },
     el("div", { className: "run-line" },
       el("span", {}, item.name),
-      item.status === "queued" ? queuedButton(item.name, item.id)
+      item.status === "queued" && item.seen !== false ? queuedButton(item.name, item.id)
         : el("span", { className: item.status === "failed" ? "run-failed" : "muted" },
           label[item.status], item.status === "running" && item.startedAt ? clock(item.startedAt) : "")),
     // A run that came back after a reload has no versions, so the line is left out.
