@@ -539,15 +539,15 @@ export function openPickMode(model) {
       codex.length ? ["Codex files", el("ul", { className: "journey-names" }, ...codex.map((f) => el("li", {}, el("code", {}, f))))] : null,
     ].filter(Boolean);
     const option = (text, line, onclick, primary) => el("button", { type: "button", className: primary ? "primary" : "", onclick },
-      el("span", {}, text), el("span", { className: "small-text" }, line));
+      el("span", {}, text), line ? el("span", { className: "small-text" }, line) : null);
     const pickChoice = (choice) => () => { state.choice = choice; go(3); };
-    show(steps.settings, heading(3, `${p.name} has its own settings`),
-      el("p", { className: "muted" }, "The project file can come from someone else, such as a teammate. Keep its settings, or use only your mode on this computer. The file stays as it is."),
+    show(steps.settings, heading(3, `${p.name} has extra settings`),
+      el("p", { className: "muted" }, "From .whystack/config.toml. A teammate may have added them."),
       el("dl", { className: "journey-summary" }, ...rows.flatMap(([name, text]) => [el("dt", {}, name), el("dd", {}, text)])),
       el("div", { className: "journey-options" },
-        option("Keep their settings", "Your mode, plus their settings", pickChoice("keep"), true),
-        option("Use only my mode", "Skip their settings on this computer", pickChoice("only")),
-        option("Cancel", "Back to the mode list", () => go(1))));
+        option("Keep them", null, pickChoice("keep"), true),
+        option("Skip them", "Only on this computer. The file stays as it is.", pickChoice("only")),
+        option("Cancel", null, () => go(1))));
   }
 
   function drawApply() {
@@ -573,7 +573,7 @@ export function openPickMode(model) {
       return show(steps.apply, heading(3, `Apply ${state.mode} to ${p.name}`),
         pickSummary(p, state.modes.find((m) => m.name === state.mode), model),
         hasSettings()
-          ? el("p", {}, el("strong", {}, "Project settings: "), state.choice === "keep" ? "their settings stay on." : "skipped on this computer.")
+          ? el("p", {}, el("strong", {}, "Extra settings: "), state.choice === "keep" ? "kept." : "skipped on this computer.")
           : null,
         el("p", { className: "muted" }, "Nothing changes until you press Apply. Then the button See the full diff shows each line that changed."),
         el("div", { className: "journey-foot sticky" }, button("Back", back), button("Apply", apply, true)));
