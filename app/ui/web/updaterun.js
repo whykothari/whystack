@@ -44,7 +44,9 @@ function settle() {
   if (!run || run.finished || !run.items.every((i) => ENDED.has(i.status))) return;
   run.finished = true;
   emit();
-  const items = run.items.filter((i) => i.status !== "cancelled");
+  // The toast names only the items of this pass, so a Retry does not list the earlier results again.
+  const items = run.items.filter((i) => i.pass && i.status !== "cancelled");
+  run.items.forEach((i) => { i.pass = false; });
   const failed = items.filter((i) => i.status === "failed").length;
   if (items.length) toast(failed ? `${failed} of ${items.length} ${items.length === 1 ? "update" : "updates"} failed. The reason is under Retry.` : `Updated ${items.map((i) => i.name).join(", ")}. Start new agent sessions to use the new versions.`);
   run.done.forEach((done) => done());
@@ -62,7 +64,8 @@ async function track(item, post = true) {
       await postJson("api/updates/run", { id: item.id });
     } catch (error) {
       // An update that another page started is the same job, so the run follows it.
-      if (!/already/.test(error.message)) {
+      // Only this error means that: "ChatGPT is at 1.2 already" is a real refusal with its own reason.
+      if (!/is updating already/.test(error.message)) {
         item.status = "failed";
         item.failure = error.message;
         emit();
@@ -98,7 +101,7 @@ async function track(item, post = true) {
 }
 
 const fresh = () => ({ items: [], finished: false, done: new Set() });
-const entry = (i, status = "queued") => ({ id: i.id, name: i.name, from: i.installed ?? null, to: i.latest ?? null, command: i.command ?? null, status, startedAt: null, failure: null });
+const entry = (i, status = "queued") => ({ id: i.id, name: i.name, from: i.installed ?? null, to: i.latest ?? null, command: i.command ?? null, status, startedAt: null, failure: null, pass: true });
 
 // Adds items to the run. An item that waits or runs already stays as it is.
 // onDone runs once, when the whole run ends.
@@ -707,10 +710,13 @@ export function openUpdates(known, check, onDone, knownAt = null) {
     if (off) confirm.setAttribute("aria-describedby", "update-note"); else confirm.removeAttribute("aria-describedby");
     // The off button keeps its label, as the title and the mark already say that a check runs.
     confirm.textContent = ready.length > 1 ? "Update all" : ready.length ? `Update ${label(ready[0])}` : "Update";
-    // During a run the button shows the count and a spinner, and a press does nothing.
+    // During a run the button shows the count and a spinner, unless a ready item is not in the run yet.
     const busyRun = run && !run.finished ? runLabel() : null;
-    confirm.classList.toggle("spinning", Boolean(busyRun));
-    if (busyRun) {
+    // A ready item that is not in the run yet can join it, so Update stays on for it.
+    const extra = busyRun ? ready.filter((i) => !run.items.some((r) => r.id === i.id && ACTIVE.has(r.status))) : [];
+    confirm.classList.toggle("spinning", Boolean(busyRun) && !extra.length);
+    if (busyRun && extra.length && !off) confirm.textContent = extra.length > 1 ? `Update ${extra.length} more` : `Update ${label(extra[0])}`;
+    else if (busyRun) {
       confirm.replaceChildren(icon("sync"), ` Updating, ${busyRun.done} of ${busyRun.total} done`);
       confirm.setAttribute("aria-disabled", "true");
     }
@@ -749,7 +755,7 @@ export function openUpdates(known, check, onDone, knownAt = null) {
       }
       // An old list checks again first, so Update never runs on old targets. The focus stays on Update.
       if (stale()) { pressed = true; staleCheck = true; recheck(); return; }
-      if (run && !run.finished) return;
+      // During a run, Update adds the ready items that are not in it yet. enqueue skips the others.
       enqueue(ready, onDone);
     };
   }

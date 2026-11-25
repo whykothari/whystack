@@ -778,6 +778,7 @@ static LOADED: Once = Once::new();
 /// The output of a job that was running when whystack-ui stopped. Its installer may have stopped too.
 const CUT_SHORT: &str = "whystack-ui stopped during this update, so its result is unknown. Check again to read the installed version.";
 /// A queued job never installs after a restart, so a restart does not change the computer by itself.
+/// It fails with this reason, so the page shows why and offers Retry.
 const NOT_STARTED: &str = "whystack-ui closed before this update started. Start the update again.";
 const CANCELLED: &str = "You cancelled the update before it started.";
 
@@ -833,7 +834,8 @@ fn read_jobs(text: &str) -> Vec<Job> {
                 "done" => ("done", output),
                 "failed" => ("failed", output),
                 "cancelled" => ("cancelled", output),
-                "queued" => ("cancelled", NOT_STARTED.to_string()),
+                // A failed state shows the reason and a Retry button on the page.
+                "queued" => ("failed", NOT_STARTED.to_string()),
                 _ => ("failed", CUT_SHORT.to_string()),
             };
             Some(Job {
@@ -1113,7 +1115,7 @@ mod tests {
     }
 
     // A restart keeps each result. A job that was running then fails with a reason, not "no record".
-    // A job that waited is cancelled, so a restart never starts an install by itself.
+    // A job that waited fails with a reason, so a restart never starts an install by itself.
     #[test]
     fn saved_jobs_survive_a_restart() {
         let list = vec![
@@ -1135,7 +1137,7 @@ mod tests {
                 ("a", "A", "done", "ok"),
                 ("b", "B", "failed", "Error: no space"),
                 ("c", "C", "failed", CUT_SHORT),
-                ("d", "D", "cancelled", NOT_STARTED),
+                ("d", "D", "failed", NOT_STARTED),
                 ("e", "E", "cancelled", CANCELLED),
             ]
         );
