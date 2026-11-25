@@ -1101,6 +1101,8 @@ dialog > .toast:empty { height: 0; margin: 0; padding: 0; overflow: hidden; }
 .row.update-row .badges { align-items: center; }
 .update-control { display: inline-flex; flex-direction: column; align-items: flex-end; flex-shrink: 0; max-width: 16rem; }
 .update-control button { white-space: nowrap; }
+/* On the Updates page, Cancel update sits under Queued, so the row text keeps its width on a phone. */
+.update-control .update-actions { flex-direction: column; align-items: flex-end; gap: 2px; }
 /* The plain .row span rules mute and narrow the last span, so the failure keeps its own colour and width. */
 .update-control .row-failure { max-width: 100%; color: var(--warn); text-align: right; }
 /* A touch screen gets 44 px targets: the list buttons grow, and the update button gets a larger hit area than it shows. */

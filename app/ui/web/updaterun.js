@@ -924,7 +924,8 @@ export function runList(onDone) {
       el("span", {}, item.name),
       el("span", { className: item.status === "failed" ? "run-failed" : "muted" },
         label[item.status], item.status === "running" && item.startedAt ? clock(item.startedAt) : "")),
-    el("span", { className: "muted" }, versions(item)),
+    // A run that came back after a reload has no versions, so the line is left out.
+    item.from || item.to ? el("span", { className: "muted" }, versions(item)) : null,
     item.failure ? el("span", { className: "muted run-failure" }, item.failure) : null,
     // A queued item can leave the queue before it starts.
     item.status === "queued" ? el("div", { className: "run-item-actions" },
