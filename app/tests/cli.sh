@@ -440,7 +440,7 @@ has "$work/out" "no git, so start Claude in" && has "$work/out" "claude --settin
 # Claude Code reads .claude/ only in the folder where a session starts when there is no git, so the status line says so.
 statusline() { printf '{"workspace":{"current_dir":"%s","project_dir":"%s"}}' "$1" "$1" | bash "$repo/stack/agents/claude/statusline.sh"; }
 case "$(statusline "$w")" in *"◆ design"*"not loaded"*) fail "the status line shows the mode at the top" ;; *"◆ design"*) pass "the status line shows the mode at the top" ;; *) fail "the status line shows the mode at the top" ;; esac
-case "$(statusline "$w/docs")" in *"◆ design"*"not loaded, start in plain or run claude --settings ../.claude/settings.local.json"*) pass "the status line warns in a sub-folder" ;; *) fail "the status line warns in a sub-folder" ;; esac
+case "$(statusline "$w/docs")" in *"start in"*) fail "the status line warns in a sub-folder" ;; *"◆ design"*"✗ not loaded"*) pass "the status line warns in a sub-folder" ;; *) fail "the status line warns in a sub-folder" ;; esac
 expect "allow in a plain folder" "$whystack" allow plain.example "$w"
 jq -e '.sandbox.network.allowedDomains | index("plain.example")' "$w/.claude/settings.local.json" >/dev/null &&
 	pass "the domain reaches Claude in a plain folder" || fail "the domain reaches Claude in a plain folder"
