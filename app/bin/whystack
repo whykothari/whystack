@@ -1317,9 +1317,11 @@ cmd_mode() { # mode <role or sub-role> [folder]: the mode of a project, picked i
 		say "$(short "$project") holds the pick."
 		# Claude Code finds the top of a project by its .git only. With no git, it reads only the folder where it starts.
 		# Codex also finds the top by .whystack, through project_root_markers in stack.toml.
-		# claude --settings loads the top settings file from a subfolder too.
+		# claude --settings loads the top settings file from a subfolder too. Claude keeps the local MCP servers under
+		# the folder where a session starts, so a session in a subfolder gets none of them, with --settings or without.
 		say "The project has no git, so start Claude in $(short "$dir") itself. A Claude session in a subfolder gets no mode."
 		say "To start Claude in a subfolder, run: claude --settings $(short "$dir")/.claude/settings.local.json"
+		say "That gives the settings of the mode, but not its MCP servers."
 	fi
 	return 0
 }

@@ -35,7 +35,8 @@ fi
 # A folder with .git is a project of its own, so the walk stops there. It also stops below the home folder, which gets no mode.
 # Claude Code reads .claude/ at the top of a git repo, but with no git only in the folder where the session started.
 # So a session that started below the top of a project with no git has no mode, and the status line says where to start.
-# claude --settings with the top settings file also loads the mode in a sub-folder, so the status line gives that path too.
+# claude --settings with the top settings file also loads the mode settings in a sub-folder, so the status line gives that path too.
+# It does not load the MCP servers of the mode: Claude keeps them under the top folder.
 mode="" mode_pick="" mode_off="" mode_rel=""
 whystack_home="${WHYSTACK_HOME:-$HOME/.whystack}"
 user_home=$(cd "$HOME" 2>/dev/null && pwd -P)

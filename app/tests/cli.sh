@@ -435,7 +435,7 @@ has "$work/out" "uses the mode engineering" && pass "a sub-folder finds the top 
 expect "switch from a sub-folder" "$whystack" mode design "$w/docs"
 [ ! -e "$w/docs/.whystack" ] && has "$w/.whystack/config.toml" 'mode = "design"' &&
 	pass "the switch goes to the top" || fail "the switch goes to the top"
-has "$work/out" "no git, so start Claude in" && has "$work/out" "claude --settings" && pass "a plain folder says where to start a session" ||
+has "$work/out" "no git, so start Claude in" && has "$work/out" "claude --settings" && has "$work/out" "not its MCP servers" && pass "a plain folder says where to start a session" ||
 	{ fail "a plain folder says where to start a session"; sed 's/^/     /' "$work/out"; }
 # Claude Code reads .claude/ only in the folder where a session starts when there is no git, so the status line says so.
 statusline() { printf '{"workspace":{"current_dir":"%s","project_dir":"%s"}}' "$1" "$1" | bash "$repo/stack/agents/claude/statusline.sh"; }
