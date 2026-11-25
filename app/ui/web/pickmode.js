@@ -508,11 +508,18 @@ export function openPickMode(model) {
       el("p", { className: "warn" }, asks ? `The project has ${named}, so it can come from someone else. Read it in the project first.` : "whystack mode failed."),
       pre(result.output || "(no output)"),
       status,
-      asks ? el("div", { className: "journey-foot sticky" }, button(`I read ${named}. Apply it`, (event) => apply(true, status, event.currentTarget), true)) : null);
+      el("div", { className: "journey-foot sticky" },
+        button("Back", backToMode),
+        asks
+          ? button(`I read ${named}. Apply it`, (event) => apply(true, status, event.currentTarget), true)
+          : button("Try again", (event) => apply(false, status, event.currentTarget), true)));
   }
 
   function drawAll() {
-    if (state.error) return body.replaceChildren(el("p", { className: "warn" }, `Cannot read the projects: ${state.error}`));
+    if (state.error) {
+      return body.replaceChildren(el("p", { className: "warn" }, `Cannot read the projects: ${state.error}`),
+        el("div", { className: "journey-foot" }, button("Try again", start, true)));
+    }
     if (!state.groups) return body.replaceChildren(el("p", { className: "muted" }, "Reading your projects."));
     if (!bar.isConnected) body.replaceChildren(bar, steps.project, steps.mode, steps.apply);
     drawBar();
@@ -538,6 +545,7 @@ export function openPickMode(model) {
       button.ariaDisabled = "true";
       button.textContent = "Applying…";
     }
+    status.classList.remove("warn");
     status.textContent = `Running whystack mode ${state.mode}.`;
     try {
       const off = offChange(state.project.dir);
@@ -557,7 +565,10 @@ export function openPickMode(model) {
       drawAll();
       focus(steps.apply);
     } catch (error) {
-      status.textContent = error.message;
+      // The run did not start, or its answer did not come back. Say so where the person looks: next to the button.
+      status.classList.add("warn");
+      status.textContent = `Apply did not finish: ${error.message}. Check that whystack-ui still runs, then try again.`;
+      status.scrollIntoView({ block: "nearest" });
       if (button) {
         button.ariaDisabled = null;
         button.textContent = label;
@@ -572,9 +583,16 @@ export function openPickMode(model) {
     state.picker = Boolean(spaces.picker);
   }
 
+  // Read the projects, and again after Try again.
+  function start() {
+    state.error = null;
+    state.groups = null;
+    drawAll();
+    load()
+      .catch((error) => (state.error = error.message))
+      .finally(() => body.isConnected && drawAll());
+  }
+
   openInspector("Pick a mode", body);
-  drawAll();
-  load()
-    .catch((error) => (state.error = error.message))
-    .finally(() => body.isConnected && drawAll());
+  start();
 }

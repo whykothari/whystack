@@ -415,7 +415,7 @@ expect "mode none with mcp_off" "$whystack" mode none "$o"
 [ "$(jq -c . "$cop")" = '{"disabledMcpServers":["own"],"model":"x"}' ] && pass "mode none keeps the user's Copilot keys" || fail "mode none keeps the user's Copilot keys: $(cat "$cop")"
 [ "$(jq -c . "$cur")" = '["own"]' ] && pass "mode none keeps the user's Cursor names" || fail "mode none keeps the user's Cursor names: $(cat "$cur")"
 rm -rf "$o/.github" "$cur"
-expect "--mcp-off for the Copilot cleanup" "$whystack" mode design "$o" --mcp-off '["pencil"]' --yes
+expect "a pick after mode none does not ask about the file that whystack wrote" "$whystack" mode design "$o" --mcp-off '["pencil"]'
 expect "mode none for the Copilot cleanup" "$whystack" mode none "$o"
 [ ! -e "$o/.github" ] && pass "mode none takes out a Copilot file that whystack made" || fail "mode none takes out a Copilot file that whystack made"
 [ ! -e "$(dirname "$cur")" ] && pass "mode none takes out a Cursor list that whystack made" || fail "mode none takes out a Cursor list that whystack made"

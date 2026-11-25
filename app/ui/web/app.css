@@ -528,6 +528,8 @@ button.journey-bar-item:focus-visible { outline: 2px solid var(--focus); outline
 .journey-notes { display: grid; gap: 6px; margin: 0 0 10px; padding-left: 18px; font-size: 13px; }
 /* The Apply button stays in view at the bottom of the panel while the list above it scrolls. */
 /* bottom: -24px covers the bottom padding of .inspector, so no text shows under the bar. */
+/* The sticky footer covers the bottom of the step, so a status line that scrolls into view stops above it. */
+.journey-status { scroll-margin-bottom: 96px; }
 .journey-foot.sticky { position: sticky; bottom: -24px; z-index: 1; margin: 0 0 -24px; padding: 10px 0 24px; background: var(--side); border-top: 1px solid var(--border); }
 .journey-done .icon { width: 18px; height: 18px; }
 .journey-picked { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; }

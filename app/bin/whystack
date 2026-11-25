@@ -1064,8 +1064,17 @@ cmd_mode() { # mode <role or sub-role> [folder]: the mode of a project, picked i
 		# The undo goes before the pick, so an undo that stops keeps the old pick and its state for a retry.
 		[ ! -f "$state/name" ] || undo_ready "$dir" "$state" || exit 1
 		SET_MODE_CHECK=1 set_mode "$project" none || exit 1
+		# The undo removes the state, and the new mode line changes the file. An approved file stays approved,
+		# so the next pick does not ask about the file that whystack itself wrote.
+		local approved=""
+		[ ! -f "$project" ] || [ "$(cat "$state/approved" 2>/dev/null)" != "$( { shasum <"$project" || sha256sum <"$project"; } 2>/dev/null)" ] || approved=1
 		unuse "$dir" "$state" || exit 1
 		set_mode "$project" none || exit 1
+		# set_mode removes a file that holds nothing else, and then there is nothing to approve.
+		if [ -n "$approved" ] && [ -f "$project" ]; then
+			mkdir -p "$state" && chmod 700 "$state"
+			{ shasum <"$project" 2>/dev/null || sha256sum <"$project"; } >"$state/approved"
+		fi
 		unhide "$dir"
 		say "removed the mode from $(short "$dir"). Start a new agent session there"
 		return 0
