@@ -1205,6 +1205,7 @@ cmd_mode() { # mode <role or sub-role> [folder]: the mode of a project, picked i
 	IFS="$_ifs"
 	claude_off "$dir" "$state" "$(printf '%s' "$cfg" | jq -c '.mcp_off // []')"
 	copilot_off "$dir" "$state" "$(printf '%s' "$cfg" | jq -c '.mcp_off // []')"
+	cursor_off "$dir" "$state" "$(printf '%s' "$cfg" | jq -c '.mcp_off // []')"
 
 	# Codex reads .codex/config.toml only in a trusted project.
 	local codex codex_off='{}'
@@ -1315,6 +1316,33 @@ copilot_off() { # copilot_off <dir> <state dir> <JSON list>: Copilot CLI leaves 
 		mv "$file.new" "$file" || { rm -f "$file.new"; say "warning: whystack could not write $(short "$file")"; return 0; }
 	printf '%s' "$names" >"$2/copilot-off"
 	say "Copilot CLI leaves these MCP servers off in $(short "$1"): $(printf '%s' "$names" | jq -r 'join(", ")')"
+}
+
+cursor_file() { # cursor_file <dir>: the file where the Cursor CLI keeps the MCP servers that it leaves off in the project
+	# The Cursor CLI names the folder after the project path: each run of other characters becomes one dash.
+	printf '%s/projects/%s/mcp-disabled.json' "${CURSOR_DATA_DIR:-$HOME/.cursor}" \
+		"$(printf '%s' "$1" | LC_ALL=C sed -e 's/[^a-zA-Z0-9]/-/g' -e 's/--*/-/g' -e 's/^-//' -e 's/-$//')"
+}
+
+cursor_off() { # cursor_off <dir> <state dir> <JSON list>: the Cursor CLI leaves these MCP servers off in the project
+	# The file is a JSON list, the same list that "agent mcp disable" changes. The Cursor app keeps its own list.
+	# whystack notes each name that it adds, so unuse takes out only those, and a name that was there stays the user's.
+	local file names
+	file="$(cursor_file "$1")"
+	[ "$3" != "[]" ] || return 0
+	[ -d "${CURSOR_DATA_DIR:-$HOME/.cursor}" ] || return 0
+	[ ! -f "$file" ] || jq -e 'type == "array"' "$file" >/dev/null 2>&1 ||
+		{ say "warning: $(short "$file") is not a JSON list, so the Cursor CLI does not leave the servers off"; return 0; }
+	names="$3"
+	[ ! -f "$file" ] || names="$(jq -c --argjson n "$3" '$n - .' "$file")"
+	[ "$names" != "[]" ] || return 0
+	mkdir -p "$(dirname "$file")"
+	[ -f "$file" ] || echo '[]' >"$file"
+	new_file "$file" || return 0
+	jq --argjson n "$names" '. + $n' "$file" >"$file.new" &&
+		mv "$file.new" "$file" || { rm -f "$file.new"; say "warning: whystack could not write $(short "$file")"; return 0; }
+	printf '%s' "$names" >"$2/cursor-off"
+	say "The Cursor CLI leaves these MCP servers off in $(short "$1"): $(printf '%s' "$names" | jq -r 'join(", ")')"
 }
 
 set_mode() { # set_mode <project config> <name or none>: write the mode line, and keep the rest of the file as it is
@@ -1720,6 +1748,11 @@ undo_ready() { # undo_ready <dir> [state dir]: fail when unuse cannot read a fil
 		say "$(short "$1")/.github/copilot/settings.local.json is not valid JSON, so whystack cannot undo the mode. Fix the file, then run again"
 		return 1
 	fi
+	if [ -n "${2:-}" ] && [ -s "$2/cursor-off" ] && [ -f "$(cursor_file "$1")" ] &&
+		! jq -e 'type == "array"' "$(cursor_file "$1")" >/dev/null 2>&1; then
+		say "$(short "$(cursor_file "$1")") is not a JSON list, so whystack cannot undo the mode. Fix the file, then run again"
+		return 1
+	fi
 	# unuse writes each file through <file>.new in the same folder, so each folder must take a new file.
 	for f in "$settings" "$codex"; do
 		[ ! -f "$f" ] || [ -w "$(dirname "$f")" ] || { say "$(short "$(dirname "$f")") is read-only, so whystack cannot undo the mode. Nothing changed"; return 1; }
@@ -1806,6 +1839,16 @@ unuse() { # unuse <dir> <state dir>: undo what the last whystack mode wrote. UNU
 			rm -f "$copilot"
 			rmdir "$dir/.github/copilot" "$dir/.github" 2>/dev/null || true
 		else new_file "$copilot" && printf '%s' "$left" | jq . >"$copilot.new" && mv "$copilot.new" "$copilot" || return 1; fi
+	fi
+	# The same for the Cursor CLI. An empty list goes away.
+	local cursor
+	cursor="$(cursor_file "$dir")"
+	if [ -s "$state/cursor-off" ] && [ -f "$cursor" ]; then
+		left="$(jq -c --slurpfile n "$state/cursor-off" '. - $n[0]' "$cursor")" || return 1
+		if [ "$left" = "[]" ]; then
+			rm -f "$cursor"
+			rmdir "$(dirname "$cursor")" 2>/dev/null || true
+		else new_file "$cursor" && printf '%s' "$left" | jq . >"$cursor.new" && mv "$cursor.new" "$cursor" || return 1; fi
 	fi
 	# Take out the Codex trust that whystack added, unless the user changed it since.
 	if [ -f "$state/codex-trust" ] && [ -f "$HOME/.codex/config.toml" ]; then

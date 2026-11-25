@@ -248,7 +248,7 @@ function mcpList(p, servers, onOff) {
     others.replaceChildren(
       el("p", { className: "muted small-text" }, "Not from this mode, on in every mode. Click one to leave it off in this project:"),
       el("ul", { className: "journey-names" }, ...names.map(pill)),
-      el("p", { className: "muted small-text" }, "Claude, Codex, and Copilot CLI leave it off. Cursor and Antigravity have no setting for this in a project, so turn it off in their own settings."));
+      el("p", { className: "muted small-text" }, "Claude, Codex, Copilot CLI, and the Cursor CLI leave it off. The Cursor app and Antigravity have no setting for this in a project, so turn it off in their own settings."));
   }).catch((error) => {
     for (const { dot, word } of chips) {
       dot.className = "journey-dot t-muted";
@@ -287,7 +287,7 @@ function changeList(p, mcp) {
       el("p", { className: "muted small-text" }, `${plural(shown.length, "file")}: ${made} new, ${shown.length - made} changed`),
       el("ul", { ariaLabel: "Files that Apply writes" }, ...shown.map((f) => {
         const slash = f.path.lastIndexOf("/") + 1;
-        return el("li", { title: FILE_NOTES[f.path] ?? "" },
+        return el("li", { title: FILE_NOTES[f.path] ?? (f.path.endsWith("/mcp-disabled.json") ? "MCP servers that the Cursor CLI leaves off" : "") },
           el("code", {}, el("span", { className: "muted" }, f.path.slice(0, slash)), f.path.slice(slash)),
           el("span", { className: `journey-change-mark ${f.exists ? "mod" : "add"}`, ariaHidden: "true" }, f.exists ? el("span") : "+"),
           el("span", { className: "visually-hidden" }, f.exists ? ", changed" : ", new"));

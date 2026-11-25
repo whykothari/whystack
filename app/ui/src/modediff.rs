@@ -61,11 +61,41 @@ fn snapshot(project: &Path) -> Vec<Seen> {
             fs::read_to_string(h.join(".codex/config.toml")).ok(),
         ));
     }
+    if let Some((file, name)) = cursor_file(project) {
+        seen.push(home_file(&name, fs::read_to_string(file).ok()));
+    }
     seen.push(home_file(
         "~/.claude.json (MCP servers of this project)",
         claude_servers(project),
     ));
     seen
+}
+
+/// The file where the Cursor CLI keeps the MCP servers that it leaves off in the project, and its ~ name. None when
+/// Cursor has no data folder, since whystack mode then writes no file.
+fn cursor_file(project: &Path) -> Option<(PathBuf, String)> {
+    let (base, shown) = match std::env::var_os("CURSOR_DATA_DIR") {
+        Some(d) => (PathBuf::from(&d), PathBuf::from(d).display().to_string()),
+        None => (home()?.join(".cursor"), "~/.cursor".to_string()),
+    };
+    if !base.is_dir() {
+        return None;
+    }
+    let rel = format!("projects/{}/mcp-disabled.json", cursor_slug(&project.display().to_string()));
+    Some((base.join(&rel), format!("{shown}/{rel}")))
+}
+
+/// The Cursor CLI names a project folder after its path: each run of other characters becomes one dash.
+fn cursor_slug(path: &str) -> String {
+    let mut out = String::new();
+    for c in path.chars() {
+        if c.is_ascii_alphanumeric() {
+            out.push(c);
+        } else if !out.ends_with('-') {
+            out.push('-');
+        }
+    }
+    out.trim_matches('-').to_string()
 }
 
 fn claude_file() -> Option<PathBuf> {
@@ -305,6 +335,9 @@ pub fn files_json(dir: &str) -> Result<String, String> {
             json!({ "path": "~/.codex/config.toml", "exists": codex.is_some_and(|f| f.is_file()) }),
         );
     }
+    if let Some((file, name)) = cursor_file(&root) {
+        files.push(json!({ "path": name, "exists": file.is_file(), "off": true }));
+    }
     files.push(json!({ "path": "~/.claude.json", "exists": claude_file().is_some_and(|f| f.is_file()), "mcp": true }));
     // The servers that the project leaves off now, so the page shows each one as off.
     let off: Vec<String> = fs::read_to_string(root.join(".whystack/config.toml"))
@@ -321,6 +354,12 @@ pub fn files_json(dir: &str) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cursor_slug_matches_the_cursor_cli() {
+        assert_eq!(cursor_slug("/Users/me/work/my_app"), "Users-me-work-my-app");
+        assert_eq!(cursor_slug("/tmp/a--b/é x/"), "tmp-a-b-x");
+    }
 
     fn seen(context: usize) -> Seen {
         Seen {
