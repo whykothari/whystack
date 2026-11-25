@@ -370,11 +370,13 @@ export function openPickMode(model) {
     projectTag(p))));
   }
 
-  // The project list, under the workspace that holds each project. The search filters by name and folder.
+  // The project list, under the workspace that holds each project. The search finds a project by its name, or a
+  // workspace by its name, which shows all the projects in it.
   function projectList() {
     const q = state.query.trim().toLowerCase();
+    const has = (text) => text.toLowerCase().includes(q);
     const groups = state.groups
-      .map((g) => ({ ...g, items: g.items.filter((p) => !q || `${p.name} ${p.dir}`.toLowerCase().includes(q)) }))
+      .map((g) => (!q || has(g.name) ? g : { ...g, items: g.items.filter((p) => has(p.name)) }))
       .filter((g) => g.items.length);
     if (!groups.length) return el("p", { className: "muted" }, `No project matches “${state.query.trim()}”.`);
     return el("div", { className: "journey-groups" }, ...groups.map((g) => el("div", { className: "journey-group", role: "group", ariaLabel: g.name },
@@ -387,7 +389,7 @@ export function openPickMode(model) {
     const list = el("div", {}, projectList());
     const found = el("p", { className: "visually-hidden", role: "status" });
     const search = count > SEARCH_FROM
-      ? el("input", { type: "search", className: "search journey-search", placeholder: "Find a project", ariaLabel: "Find a project", value: state.query, spellcheck: false, autocomplete: "off" })
+      ? el("input", { type: "search", className: "search journey-search", placeholder: "Find a project or workspace", ariaLabel: "Find a project or workspace", value: state.query, spellcheck: false, autocomplete: "off" })
       : null;
     if (search) {
       search.oninput = () => {
@@ -399,7 +401,7 @@ export function openPickMode(model) {
     }
     show(steps.project,
       heading(1, "Pick a project"),
-      el("p", { className: "muted" }, count ? "Each project has its own mode." : "No project is in your workspaces yet. Add the folder that holds your projects."),
+      count ? null : el("p", { className: "muted" }, "No project is in your workspaces yet. Add the folder that holds your projects."),
       search,
       search ? found : null,
       count ? list : null,

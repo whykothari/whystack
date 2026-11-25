@@ -463,7 +463,7 @@ button.journey-choice[aria-pressed="true"] { border-color: var(--text); }
 /* The line from the step before: from the middle of that circle to the middle of this one, behind the circles. */
 .journey-bar li + li::before { content: ""; position: absolute; top: 14px; right: 50%; width: 100%; height: 1px; background: var(--strong-border); }
 .journey-bar li:has(> .done) + li::before { background: var(--text); }
-.journey-bar-item { position: relative; display: grid; justify-items: center; gap: 4px; min-width: 0; max-width: 100%; padding: 2px 2px 0; border: 0; border-radius: 8px; font: inherit; font-size: 12px; line-height: 1.2; color: var(--muted); background: none; }
+.journey-bar-item { position: relative; z-index: 1; display: grid; justify-items: center; gap: 4px; min-width: 0; max-width: 100%; padding: 2px 2px 0; border: 0; border-radius: 8px; font: inherit; font-size: 12px; line-height: 1.2; color: var(--muted); background: none; }
 /* line-height: 1 keeps the digit in the middle: the page line height is taller than the circle. */
 .journey-bar-dot { display: grid; place-items: center; width: 24px; height: 24px; box-sizing: border-box; border: 1px solid var(--control-border); border-radius: 50%; background: var(--side); font-size: 12px; line-height: 1; font-variant-numeric: tabular-nums; color: var(--muted); }
 .journey-bar-dot .icon { width: 13px; height: 13px; }
