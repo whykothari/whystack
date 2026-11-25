@@ -1,6 +1,7 @@
 // Update everything, as in T3 Code: the update button opens a dialog at once, checks under it, and asks first.
 // After Update, the button shows the run, such as "Updating 1 of 3", and a click on it lists each item.
-// The items update at the same time, except Homebrew items, which run one at a time.
+// The server keeps one lane per installer. Lanes run at the same time, and the items of one lane run
+// one at a time, so two Homebrew or npm installs never collide. An Update during a run adds to the run.
 
 import { el, icon, getJson, postJson, toast, returnTo, shortVersion, versionText } from "./dom.js";
 
@@ -16,6 +17,8 @@ const emit = () => listeners.forEach((listener) => listener(run));
 
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 const versions = (item) => `${shortVersion(item.from) ?? "?"} → ${shortVersion(item.to) ?? "newest"}`;
+const ACTIVE = new Set(["queued", "running"]);
+const ENDED = new Set(["done", "failed", "cancelled"]);
 
 // The last error line of the installer output says the most about a failure, else its last line.
 // A footer such as "See the log for details" comes after the error, so the error line goes first.
@@ -26,9 +29,9 @@ const lastLine = (text) => {
 
 // The failed jobs that the server kept, by item id, so a reload of the page still shows each reason.
 let saved = new Map();
-const loadSaved = () => getJson("api/updates/jobs").then((r) => {
+const loadSaved = (onDone) => getJson("api/updates/jobs").then((r) => {
   saved = new Map(r.jobs.filter((j) => j.state === "failed").map((j) => [j.id, lastLine(j.output) || "The update failed."]));
-  emit();
+  follow(r.jobs, onDone);
 }, () => {});
 
 export function elapsed(ms) {
@@ -36,75 +39,118 @@ export function elapsed(ms) {
   return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${s % 60}s`;
 }
 
+// The run ends when each of its items ends. Then each page that asked for an update reads the new versions.
+function settle() {
+  if (!run || run.finished || !run.items.every((i) => ENDED.has(i.status))) return;
+  run.finished = true;
+  emit();
+  const items = run.items.filter((i) => i.status !== "cancelled");
+  const failed = items.filter((i) => i.status === "failed").length;
+  if (items.length) toast(failed ? `${failed} of ${items.length} ${items.length === 1 ? "update" : "updates"} failed. The reason is under Retry.` : `Updated ${items.map((i) => i.name).join(", ")}. Start new agent sessions to use the new versions.`);
+  run.done.forEach((done) => done());
+  run.done.clear();
+}
+
 // The server is on this computer, so the run asks it about the job every 2 seconds until the job ends.
-async function updateOne(item) {
-  item.status = "running";
-  item.startedAt = Date.now();
+// post: false follows a job that the server has already, such as after a page reload.
+async function track(item, post = true) {
   item.failure = null;
   item.output = "";
   emit();
-  try {
-    await getJson("api/updates/run", { method: "POST", body: JSON.stringify({ id: item.id }) });
-  } catch (error) {
-    // An update that the Updates page started is the same job, so the run waits for it.
-    if (!/updating already/.test(error.message)) {
-      item.status = "failed";
-      item.failure = error.message;
-      emit();
-      return;
+  if (post) {
+    try {
+      await postJson("api/updates/run", { id: item.id });
+    } catch (error) {
+      // An update that another page started is the same job, so the run follows it.
+      if (!/already/.test(error.message)) {
+        item.status = "failed";
+        item.failure = error.message;
+        emit();
+        settle();
+        return;
+      }
     }
   }
   for (;;) {
-    await sleep(2000);
     // A server restart during an update only skips a poll.
     const job = await getJson("api/updates/jobs").then((r) => r.jobs.find((j) => j.id === item.id), () => "skip");
-    if (job === "skip" || job?.state === "running") {
+    // A cancel on this page ends the item at once, so a late poll does not bring it back.
+    if (item.status === "cancelled") break;
+    if (job !== "skip" && ACTIVE.has(job?.state)) {
+      item.status = job.state;
+      item.startedAt = job.started || null;
+    }
+    if (job === "skip" || ACTIVE.has(job?.state)) {
       emit();
+      await sleep(2000);
       continue;
     }
-    item.status = job?.state === "done" ? "done" : "failed";
+    item.status = job?.state === "done" || job?.state === "cancelled" ? job.state : "failed";
     if (!job) item.failure = "whystack has no record of this update. Check again to read the installed version.";
     if (job?.state === "failed") {
       item.output = job.output ?? "";
       item.failure = lastLine(job.output) || "The update failed.";
     }
-    emit();
-    return;
+    break;
   }
+  emit();
+  settle();
 }
 
-async function go(items, onDone) {
-  run.finished = false;
-  // The count and the bar follow the items of this run only, so a Retry of one item shows "1/1".
-  run.batch = items;
+const fresh = () => ({ items: [], finished: false, done: new Set() });
+const entry = (i, status = "queued") => ({ id: i.id, name: i.name, from: i.installed ?? null, to: i.latest ?? null, command: i.command ?? null, status, startedAt: null, failure: null });
+
+// Adds items to the run. An item that waits or runs already stays as it is.
+// onDone runs once, when the whole run ends.
+export function enqueue(items, onDone) {
+  if (!run || run.finished) run = fresh();
+  if (onDone) run.done.add(onDone);
+  for (const i of items) {
+    if (run.items.some((r) => r.id === i.id && ACTIVE.has(r.status))) continue;
+    run.items = run.items.filter((r) => r.id !== i.id);
+    const item = entry(i);
+    run.items.push(item);
+    track(item);
+  }
   emit();
-  // The items update at the same time, as in T3 Code. Homebrew runs one install at a time, so its items share one lane.
-  const brew = items.filter((i) => /^brew /.test(i.command ?? ""));
-  await Promise.all([
-    (async () => { for (const item of brew) await updateOne(item); })(),
-    ...items.filter((i) => !brew.includes(i)).map(updateOne),
-  ]);
-  run.finished = true;
-  emit();
-  const failed = items.filter((i) => i.status === "failed").length;
-  toast(failed ? `${failed} of ${items.length} ${items.length === 1 ? "update" : "updates"} failed. The reason is under Retry.` : `Updated ${items.map((i) => i.name).join(", ")}. Start new agent sessions to use the new versions.`);
-  onDone?.();
 }
 
-function start(items, onDone) {
-  run = {
-    items: items.map((i) => ({ id: i.id, name: i.name, from: i.installed, to: i.latest, command: i.command, status: "waiting", startedAt: null, failure: null })),
-    finished: false,
-  };
-  go(run.items, onDone);
+// The server keeps the queue, so a reload of the page follows the jobs that wait or run.
+// An install from the Providers page has its own progress there, so the run leaves it out.
+function follow(jobs, onDone) {
+  const active = jobs.filter((j) => ACTIVE.has(j.state) && !j.id.startsWith("install:"));
+  if (!active.length) return emit();
+  if (!run || run.finished) run = fresh();
+  if (onDone) run.done.add(onDone);
+  for (const j of active) {
+    if (run.items.some((r) => r.id === j.id)) continue;
+    const item = entry({ id: j.id, name: j.name || j.id }, j.state);
+    item.startedAt = j.started || null;
+    run.items.push(item);
+    track(item, false);
+  }
+  emit();
+}
+export const resumeRun = loadSaved;
+
+// A queued item can leave the queue. A running install does not stop, as an install that stops halfway can break the program.
+export function cancelItem(id) {
+  const item = run?.items.find((i) => i.id === id && i.status === "queued");
+  if (!item) return;
+  postJson("api/updates/cancel", { id }).then(() => {
+    item.status = "cancelled";
+    emit();
+    settle();
+  }, (error) => toast(error.message));
 }
 
 // One failed item can run again on its own, as T3 Code offers Retry for each server.
 export function retryItem(id, onDone) {
-  const item = run?.finished ? run.items.find((i) => i.id === id && i.status === "failed") : null;
-  if (!item) return;
-  item.status = "waiting";
-  go([item], onDone);
+  const old = run?.items.find((i) => i.id === id && i.status === "failed");
+  if (!old) return;
+  // The run keeps its other results, so their Retry buttons stay.
+  run.finished = false;
+  enqueue([{ id: old.id, name: old.name, installed: old.from, latest: old.to, command: old.command }], onDone);
 }
 
 export function dismissRun() {
@@ -270,15 +316,50 @@ const line = (name, tag, version, how, url, { lead = false, hand = false, getUrl
   cell(changelogLink(fullName(name, tag), url, key, news, strong) || el("span", { className: "visually-hidden" }, "No changelog")));
 
 // The Update button of a ready row. During a run it shows the state of its item, with a spinner while it runs.
+// A queued item says Queued and has a Cancel button next to it.
 function rowButton(name, key, onUpdate) {
-  const item = run?.items.find((i) => i.id === key) ?? (saved.has(key) ? { status: "failed" } : null);
-  const busy = item && (item.status === "running" || item.status === "waiting");
-  const text = !item ? "Update" : busy ? (item.status === "running" ? `Updating ${elapsed(Date.now() - item.startedAt)}` : "Waiting") : item.status === "done" ? "Updated" : "Retry";
-  const button = el("button", { type: "button", className: `small update-row${busy ? " spinning" : ""}`, ariaLabel: `${text.replace(/ \d.*$/, "")} ${name}`, dataset: { focusKey: `update:${key}` }, disabled: Boolean(busy) || item?.status === "done", onclick: onUpdate },
-    busy ? icon("sync") : item?.status === "done" ? icon("check") : item?.status === "failed" ? icon("warn") : "", text);
+  const found = run?.items.find((i) => i.id === key);
+  const item = found && found.status !== "cancelled" ? found : saved.has(key) && !found ? { status: "failed" } : null;
+  const busy = item && ACTIVE.has(item.status);
+  const text = !item ? "Update" : item.status === "running" ? "Updating" : item.status === "queued" ? "Queued" : item.status === "done" ? "Updated" : "Retry";
+  const button = el("button", { type: "button", className: `small update-row${item?.status === "running" ? " spinning" : ""}${item?.status === "queued" ? " queued" : ""}`, ariaLabel: `${text} ${name}`, dataset: { focusKey: `update:${key}` }, disabled: Boolean(busy) || item?.status === "done", onclick: onUpdate },
+    item?.status === "running" ? icon("sync") : item?.status === "queued" ? icon("history") : item?.status === "done" ? icon("check") : item?.status === "failed" ? icon("warn") : "", text,
+    item?.status === "running" && item.startedAt ? clock(item.startedAt) : "");
   if (busy) button.ariaBusy = "true";
-  return button;
+  if (item?.status !== "queued") return button;
+  const cancel = el("button", { type: "button", className: "small quiet update-cancel", ariaLabel: `Cancel update for ${name}`, dataset: { focusKey: `cancel:${key}` }, onclick: () => cancelItem(key) }, "Cancel update");
+  return el("div", { className: "update-actions" }, button, cancel);
 }
+
+// The time a job runs, in a span that tickElapsed updates in place. A redraw that changes only
+// this time keeps the old buttons, so a click that lands between two polls is not lost.
+const clock = (startedAt) => el("span", { className: "elapsed", dataset: { started: String(startedAt) } }, ` ${elapsed(Date.now() - startedAt)}`);
+export const tickElapsed = (root) => root.querySelectorAll(".elapsed[data-started]").forEach((span) => { span.textContent = ` ${elapsed(Date.now() - Number(span.dataset.started))}`; });
+export const stableHtml = (html) => html.replace(/(<span class="elapsed"[^>]*>)[^<]*(<\/span>)/g, "$1$2");
+
+// The Update control of a row on the Updates page. It follows the run by itself, so the page does not redraw.
+const controls = new WeakMap();
+export function updateControl(item, onUpdate) {
+  const node = el("div", { className: "update-control", dataset: { queueId: item.id } });
+  controls.set(node, { name: item.name, onUpdate });
+  drawControl(node);
+  return node;
+}
+function drawControl(node) {
+  const spec = controls.get(node);
+  if (!spec) return;
+  // A redraw keeps the focus on the same control, or on the row's main button when that control went away.
+  const next = el("div", {}, rowButton(spec.name, node.dataset.queueId, spec.onUpdate), rowFailure(node.dataset.queueId));
+  if (stableHtml(next.innerHTML) === stableHtml(node.innerHTML)) return tickElapsed(node);
+  const key = node.contains(document.activeElement) ? document.activeElement.dataset.focusKey : null;
+  node.replaceChildren(...next.childNodes);
+  if (!key) return;
+  const find = (k) => node.querySelector(`[data-focus-key="${CSS.escape(k)}"]`);
+  const target = find(key) ?? find(`update:${node.dataset.queueId}`);
+  if (target && !target.disabled) target.focus();
+  else node.closest(".row")?.focus?.();
+}
+listeners.add(() => document.querySelectorAll("[data-queue-id]").forEach(drawControl));
 
 // The reason a row's update failed, in one line under its Retry button. The full line is in the title.
 function rowFailure(key) {
@@ -440,9 +521,9 @@ export function openUpdates(known, check, onDone, knownAt = null) {
   // Update on one ready row runs that item alone. An old list checks again first, as Update all does.
   // The dialog stays open during a run, and each row shows its progress. A new run waits for the one that runs.
   const updateRow = (item) => {
-    if (phase !== "ready" || (run && !run.finished)) return;
+    if (phase !== "ready") return;
     if (stale()) { recheck(); return; }
-    start([item], onDone);
+    enqueue([item], onDone);
   };
   const shade = () => foot.classList.toggle("more-below", body.scrollTop + body.clientHeight < body.scrollHeight - 1);
   body.addEventListener("scroll", shade, { passive: true });
@@ -570,7 +651,9 @@ export function openUpdates(known, check, onDone, knownAt = null) {
     }
     // A list that did not change stays in place, so a text selection or a copy in progress survives the refresh.
     // The handlers in the table are the fold toggle and Copy command, and the old ones do the same thing.
-    if (content.childElementCount !== 1 || content.firstElementChild.outerHTML !== view.outerHTML) content.replaceChildren(view);
+    // The time of a running update changes on each poll, so it does not count as a change. It updates in place.
+    if (content.childElementCount !== 1 || stableHtml(content.firstElementChild.outerHTML) !== stableHtml(view.outerHTML)) content.replaceChildren(view);
+    tickElapsed(content);
     body.scrollTop = scroll;
     // A link that went away gives the focus to the other link of the same row, if it is still there.
     const row = key && /^(get|changelog|copy):/.test(key) ? key.replace(/^[a-z]+:/, "") : null;
@@ -667,7 +750,7 @@ export function openUpdates(known, check, onDone, knownAt = null) {
       // An old list checks again first, so Update never runs on old targets. The focus stays on Update.
       if (stale()) { pressed = true; staleCheck = true; recheck(); return; }
       if (run && !run.finished) return;
-      start(ready, onDone);
+      enqueue(ready, onDone);
     };
   }
 
@@ -834,17 +917,20 @@ function copyOutput(item, button) {
 // The list of a run, in a popover over the update button.
 export function runList(onDone) {
   if (!run) return [];
-  const label = { waiting: "waiting", running: "updating", done: "done", failed: "failed" };
+  const label = { queued: "queued", running: "updating", done: "done", failed: "failed", cancelled: "cancelled" };
   // Each row and button has a key, so a redraw can give the focus back to the same control.
   const rows = run.items.map((item) => el("div", { className: "run-item", tabIndex: -1, dataset: { focusKey: `row:${item.id}` } },
     el("div", { className: "run-line" },
       el("span", {}, item.name),
       el("span", { className: item.status === "failed" ? "run-failed" : "muted" },
-        label[item.status], item.status === "running" ? ` ${elapsed(Date.now() - item.startedAt)}` : "")),
+        label[item.status], item.status === "running" && item.startedAt ? clock(item.startedAt) : "")),
     el("span", { className: "muted" }, versions(item)),
     item.failure ? el("span", { className: "muted run-failure" }, item.failure) : null,
+    // A queued item can leave the queue before it starts.
+    item.status === "queued" ? el("div", { className: "run-item-actions" },
+      el("button", { type: "button", className: "small quiet", ariaLabel: `Cancel update for ${item.name}`, dataset: { focusKey: `cancel:${item.id}` }, onclick: () => cancelItem(item.id) }, "Cancel update")) : null,
     // Each failed item has its own Retry, so one failure does not run the others again.
-    run.finished && item.status === "failed" ? el("div", { className: "run-item-actions" },
+    item.status === "failed" ? el("div", { className: "run-item-actions" },
       el("button", { type: "button", className: "small run-retry", ariaLabel: `Retry ${item.name}`, dataset: { focusKey: `retry:${item.id}` }, onclick: () => retryItem(item.id, onDone) }, "Retry"),
       // The whole installer output goes to the clipboard, as the row shows only its last line.
       item.output ? el("button", { type: "button", className: "small quiet", ariaLabel: `Copy the installer output for ${item.name}`, dataset: { focusKey: `copy:${item.id}` }, onclick: (event) => copyOutput(item, event.currentTarget) }, "Copy details") : null) : null));
@@ -855,15 +941,17 @@ export function runList(onDone) {
 // The short state for the update button: the count and name while it runs, then the result.
 export function runLabel() {
   if (!run) return null;
+  // A cancelled item is not part of the count.
+  const items = run.items.filter((i) => i.status !== "cancelled");
   if (run.finished) {
-    const failed = run.items.filter((i) => i.status === "failed").length;
-    const done = run.items.length - failed;
-    if (failed) return { short: `${failed} failed`, long: `${failed} of ${run.items.length} updates failed. Show why`, icon: "warn", busy: false, compact: `${failed} failed` };
-    return { short: `Updated ${done}`, long: `Updated ${done} of ${run.items.length}. Show the list`, icon: "check", busy: false, compact: "Done" };
+    const failed = items.filter((i) => i.status === "failed").length;
+    const done = items.length - failed;
+    if (failed) return { short: `${failed} failed`, long: `${failed} of ${items.length} updates failed. Show why`, icon: "warn", busy: false, compact: `${failed} failed` };
+    if (!done) return { short: "All cancelled", long: "You cancelled all updates. Show the update list.", icon: "check", busy: false, compact: "Done" };
+    return { short: `Updated ${done}`, long: `Updated ${done} of ${items.length}. Show the list`, icon: "check", busy: false, compact: "Done" };
   }
-  const items = run.batch ?? run.items;
   const total = items.length;
-  const ended = items.filter((i) => i.status === "done" || i.status === "failed").length;
+  const ended = items.filter((i) => ENDED.has(i.status)).length;
   const now = items.find((i) => i.status === "running");
   const at = Math.min(ended + 1, total);
   const running = items.filter((i) => i.status === "running").length;

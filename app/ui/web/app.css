@@ -1093,6 +1093,16 @@ dialog > .toast:empty { height: 0; margin: 0; padding: 0; overflow: hidden; }
 .run-item-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 2px; }
 .run-item-actions .run-retry { margin-top: 0; }
 .update-line .update-row { justify-self: start; margin-top: 4px; }
+/* A queued row: a quiet Queued state and its Cancel button, on one line that can wrap. */
+.update-actions { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
+.update-line .update-actions { margin-top: 4px; }
+.update-line .update-actions .update-row { margin-top: 0; }
+.update-row.queued:disabled { opacity: 1; color: var(--muted); border-style: dashed; }
+.row.update-row .badges { align-items: center; }
+.update-control { display: inline-flex; flex-direction: column; align-items: flex-end; flex-shrink: 0; max-width: 16rem; }
+.update-control button { white-space: nowrap; }
+/* The plain .row span rules mute and narrow the last span, so the failure keeps its own colour and width. */
+.update-control .row-failure { max-width: 100%; color: var(--warn); text-align: right; }
 /* A touch screen gets 44 px targets: the list buttons grow, and the update button gets a larger hit area than it shows. */
 @media (pointer: coarse) {
   .update-pop button { min-height: 44px; }

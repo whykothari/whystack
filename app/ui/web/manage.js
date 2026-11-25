@@ -2,6 +2,7 @@
 
 import { el, icon, badge, pre, field, getJson, postJson, openInspector, closeInspector, focusLost, toast, keepFocus, announce, shortVersion } from "./dom.js";
 import { explorer, saveWorkspaces, approvalFiles } from "./projects.js";
+import { enqueue, updateControl, resumeRun } from "./updaterun.js";
 
 const STATE = {
   ok: ["ok", "on"],
@@ -537,6 +538,7 @@ function connectRow(p, refresh) {
 }
 
 const JOB_STATE = {
+  queued: "Queued. Another install with the same installer goes first.",
   running: "Installing.",
   done: "Installed. Reading the providers again.",
   failed: "The install failed.",
@@ -552,7 +554,7 @@ function installButton(p, onDone) {
       try {
         const job = (await getJson("api/updates/jobs")).jobs.find((j) => j.id === `install:${p.id}`);
         status.textContent = JOB_STATE[job?.state] ?? "";
-        if (job?.state === "running") return setTimeout(poll, 2000);
+        if (job?.state === "running" || job?.state === "queued") return setTimeout(poll, 2000);
         if (job?.output) output.replaceChildren(pre(job.output));
         if (job?.state === "done") onDone();
         else yes.disabled = false;
@@ -1214,47 +1216,32 @@ export function skillsUsage(rerender, provider) {
 
 const updates = cached("api/updates");
 
-const UPDATE_STATE = {
-  running: "Updating.",
-  done: "Updated.",
-  failed: "The update failed.",
-};
-
 // Each update asks first, as it changes the computer. The server builds the command, not the page.
+// Yes puts the item in the queue of its installer. The row then shows Queued, Updating, and the result.
 function askUpdate(item, onDone) {
   const yes = el("button", { type: "button", className: "primary" }, icon("download"), `Update ${item.name}`);
-  const status = el("p", { className: "muted", role: "status" });
-  const output = el("div", {});
-  const poll = async () => {
-    try {
-      const job = (await getJson("api/updates/jobs")).jobs.find((j) => j.id === item.id);
-      status.textContent = UPDATE_STATE[job?.state] ?? "";
-      if (job?.state === "running") return setTimeout(poll, 2000);
-      if (job?.output) output.replaceChildren(pre(job.output));
-      onDone();
-    } catch (error) {
-      status.textContent = error.message;
-    }
-  };
-  yes.onclick = async () => {
-    yes.disabled = true;
-    try {
-      await postJson("api/updates/run", { id: item.id });
-      status.textContent = UPDATE_STATE.running;
-      poll();
-    } catch (error) {
-      status.textContent = error.message;
-      yes.disabled = false;
-    }
+  yes.onclick = () => {
+    closeInspector();
+    enqueue([item], onDone);
+    // The Updates page row shows the state. Other pages say where to follow it.
+    if (location.hash !== "#/updates") toast(`The update for ${item.name} is queued. Check its progress with the update button at the bottom of the sidebar.`);
   };
   openInspector(`Update ${item.name}`,
     el("p", {}, `${shortVersion(item.installed) ?? "?"} to ${shortVersion(item.latest) ?? "the newest version"}, through ${item.source}.`),
     el("p", {}, el("code", {}, item.command)),
     el("p", { className: "warn" }, "This changes programs on this computer. Close the agent sessions that use it first."),
-    yes, status, output);
+    el("p", { className: "muted" }, "Updates run one at a time for Homebrew and for each npm prefix. Updates with different installers or npm prefixes can run at the same time."),
+    yes);
 }
 
-function updateRow(item, rerender) {
+// One stable callback, so a run reads the list again once when it ends, however often the page redraws.
+let pageRerender = null;
+const refreshUpdates = () => {
+  updates.forget();
+  pageRerender?.();
+};
+
+function updateRow(item) {
   const version = item.installed
     ? item.outdated ? `${shortVersion(item.installed)} → ${shortVersion(item.latest)}` : shortVersion(item.installed)
     : "version unknown";
@@ -1264,12 +1251,16 @@ function updateRow(item, rerender) {
       el("p", { className: "muted small-text" }, item.note ?? `${item.source} · ${item.path}`)),
     el("div", { className: "badges" },
       badge(item.kind === "app" ? "app" : "CLI"),
-      item.outdated
-        ? el("button", { type: "button", className: "small primary", onclick: () => askUpdate(item, () => { updates.forget(); rerender(); }) }, "Update")
+      item.outdated && item.command
+        ? updateControl(item, () => askUpdate(item, refreshUpdates))
+        : item.outdated ? badge("Update manually")
         : item.command && item.latest ? badge("up to date") : null));
 }
 
 export function updatesArea(rerender) {
+  // The queue lives on the server, so a reload shows the updates that wait or run.
+  pageRerender = rerender;
+  resumeRun(refreshUpdates);
   return asyncArea(updates, "Updates", "The agent CLIs and desktop apps of each provider. The page finds how each one was installed and updates it only through that installer.", (data) => {
     const outdated = data.items.filter((i) => i.outdated);
     const rest = data.items.filter((i) => !i.outdated);
@@ -1277,9 +1268,9 @@ export function updatesArea(rerender) {
       el("div", { className: "stats" }, stat(outdated.length, "updates"), stat(data.items.length, "CLIs and apps")),
       data.brew ? el("p", { className: "meta" }, "Homebrew versions come from its last brew update.") : null,
       outdated.length ? el("h2", {}, "Updates") : null,
-      outdated.length ? el("div", { className: "rows" }, ...outdated.map((i) => updateRow(i, rerender))) : el("p", {}, "Everything that the page can check is up to date."),
+      outdated.length ? el("div", { className: "rows" }, ...outdated.map((i) => updateRow(i))) : el("p", {}, "Everything that the page can check is up to date."),
       el("h2", {}, outdated.length ? "Everything else" : "Installed"),
-      el("div", { className: "rows" }, ...rest.map((i) => updateRow(i, rerender))),
+      el("div", { className: "rows" }, ...rest.map((i) => updateRow(i))),
       el("div", { className: "button-row gap" }, again(updates, rerender, "Check again")),
     ];
   }, rerender);
