@@ -494,7 +494,16 @@ button.journey-bar-item:focus-visible { outline: 2px solid var(--focus); outline
 .journey-dot-word { margin-left: -2px; }
 .journey-dot-word.t-warn { color: var(--warn); }
 .journey-dot-word.t-fail { color: var(--diff-del-text); }
-.journey-mcp-others { margin: 6px 0 0; }
+.journey-mcp-others { display: grid; gap: 6px; margin: 8px 0 0; }
+.journey-mcp-others > p { margin: 0; }
+.journey-mcp-others .journey-names li { padding: 0; border: 0; }
+/* A server from outside the stack: on shows a filled dot, off shows a hollow dot and a struck-through name. */
+.journey-pill { display: inline-flex; align-items: center; gap: 5px; min-height: 24px; padding: 1px 8px; border: 1px solid var(--border); border-radius: 999px; background: none; color: inherit; font: inherit; font-size: 12px; cursor: pointer; }
+.journey-pill:hover { background: var(--hover); }
+.journey-pill .journey-dot { background: var(--diff-add-text); }
+.journey-pill.off { color: var(--muted); border-style: dashed; }
+.journey-pill.off .journey-pill-name { text-decoration: line-through; }
+.journey-pill.off .journey-dot { background: transparent; border: 1.5px solid var(--muted); width: 5px; height: 5px; }
 /* The Changes list, as GitHub lists changed files: a path and one mark per row. The mark's shape, not only its
    color, says new (+) or changed (dot). */
 .journey-changes { display: grid; gap: 4px; }

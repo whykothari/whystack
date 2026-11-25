@@ -128,14 +128,15 @@ function pickSummary(p, mode, model) {
     : el("span", { className: "muted" }, none);
   const row = (term, ...value) => [el("dt", {}, term), el("dd", {}, ...value)];
   const about = mode?.sub?.description || role?.description || "";
+  const changes = changeList(p, own.length > 0);
   return el("dl", { className: "journey-summary" },
     ...row("Project", el("span", { className: "journey-choice-name" }, p.name), el("span", { className: "muted small-text" }, p.dir)),
     ...row("Mode", el("span", {}, hasMode(p) ? `${p.role} → ` : "No mode → ", el("strong", {}, mode?.name ?? ""))),
     ...(about ? row("About", about) : []),
     ...row(`Skills (${skills.length})`, list(skills, "No skills")),
     ...row(`Tools (${tools.length})`, list(tools, "No tools")),
-    ...row(`MCP servers (${servers.length})`, servers.length ? mcpList(p, servers) : list(servers, "No MCP servers")),
-    ...row("Changes", changeList(p, own.length > 0)));
+    ...row(`MCP servers (${servers.length})`, mcpList(p, servers, () => changes.redraw())),
+    ...row("Changes", changes));
 }
 
 // The state of each MCP server in the project, from the same check as the MCP page. A chip shows the worst state over
@@ -158,7 +159,28 @@ const mcpChecks = new Map();
 // Claude names a plugin server "plugin:<plugin>:<server>" and a connector "claude.ai <name>". Both count as <server>.
 const serverKey = (name) => name.replace(/^plugin:[^:]+:/, "").replace(/^claude\.ai /, "").toLowerCase();
 
-function mcpList(p, servers) {
+// The files check of a project, once while the page is open: which files exist, and the servers it leaves off.
+const fileChecks = new Map();
+function filesOf(dir) {
+  if (!fileChecks.has(dir)) {
+    const check = getJson(`api/use/files?dir=${encodeURIComponent(dir)}`);
+    check.catch(() => fileChecks.delete(dir));
+    fileChecks.set(dir, check);
+  }
+  return fileChecks.get(dir);
+}
+
+// The servers from outside the stack that the person leaves off in a project: the list in the project file (start)
+// and the pick on this page (now). Apply sends the pick only when it differs from the file.
+const offPicks = new Map();
+export function offChange(dir) {
+  const pick = offPicks.get(dir);
+  if (!pick) return null;
+  const same = pick.start.size === pick.now.size && [...pick.now].every((n) => pick.start.has(n));
+  return same ? null : [...pick.now];
+}
+
+function mcpList(p, servers, onOff) {
   const chips = servers.map((server) => {
     const dot = el("span", { className: "journey-dot checking", ariaHidden: "true" });
     const word = el("span", { className: "journey-dot-word muted" }, " · checking");
@@ -166,14 +188,16 @@ function mcpList(p, servers) {
       server.from && server.from !== server.name ? el("span", { className: "muted" }, ` from ${server.from}`) : null, word);
     return { server, chip, dot, word };
   });
-  const others = el("p", { className: "muted small-text journey-mcp-others", hidden: true });
-  const holder = el("div", {}, el("ul", { className: "journey-names" }, ...chips.map((c) => c.chip)), others);
+  const others = el("div", { className: "journey-mcp-others", hidden: true });
+  const holder = el("div", {},
+    servers.length ? el("ul", { className: "journey-names" }, ...chips.map((c) => c.chip)) : el("span", { className: "muted" }, "None from this mode"),
+    others);
   if (!mcpChecks.has(p.dir)) {
     const check = getJson(`api/mcp?dir=${encodeURIComponent(p.dir)}`);
     check.catch(() => mcpChecks.delete(p.dir));
     mcpChecks.set(p.dir, check);
   }
-  mcpChecks.get(p.dir).then((data) => {
+  Promise.all([mcpChecks.get(p.dir), filesOf(p.dir).catch(() => ({}))]).then(([data, files]) => {
     const agents = data.agents ?? [];
     const found = new Set();
     for (const { server, chip, dot, word } of chips) {
@@ -188,14 +212,42 @@ function mcpList(p, servers) {
       word.textContent = worst === "ok" ? ", connected" : ` · ${label}`;
       chip.title = each.length ? each.map(([a, st]) => `${AGENT_LABELS[a] ?? a}: ${MCP_STATES[st][2]}`).join(", ") : "No agent checked";
     }
-    // Servers that the stack does not set, such as one that an app adds (Pencil), are on in the project too.
-    const extra = (data.servers ?? []).filter((s) => !found.has(s.name) && agents.some((a) => s[a]?.state === "ok"))
-      .map((s) => serverKey(s.name));
-    const unique = [...new Set(extra)];
-    if (unique.length) {
-      others.hidden = false;
-      others.textContent = `Also connected here, from your user or an app: ${unique.slice(0, 8).join(", ")}${unique.length > 8 ? `, and ${unique.length - 8} more` : ""}.`;
+    // The servers that the stack does not set, such as one that an app adds (Pencil) or a Claude.ai connector, are on
+    // in every mode. A click on one leaves it off in this project only, from the next Apply on.
+    if (!offPicks.has(p.dir)) {
+      const start = new Set(files.mcpOff ?? []);
+      offPicks.set(p.dir, { start, now: new Set(start) });
     }
+    const pick = offPicks.get(p.dir);
+    const names = [...new Set([
+      ...(data.servers ?? []).filter((s) => !found.has(s.name) && agents.some((a) => s[a]?.state === "ok")).map((s) => s.name),
+      ...pick.now,
+    ])];
+    if (!names.length) return;
+    const pill = (name) => {
+      const said = el("span", { className: "visually-hidden" });
+      const button = el("button", { type: "button", className: "journey-pill" },
+        el("span", { className: "journey-dot", ariaHidden: "true" }), el("span", { className: "journey-pill-name" }, serverKey(name)), said);
+      const draw = () => {
+        const off = pick.now.has(name);
+        button.classList.toggle("off", off);
+        button.ariaPressed = String(!off);
+        said.textContent = off ? ", off in this project" : ", on";
+        button.title = off ? `Turn ${name} on again in this project` : `Leave ${name} off in this project`;
+      };
+      button.onclick = () => {
+        if (pick.now.has(name)) pick.now.delete(name);
+        else pick.now.add(name);
+        draw();
+        onOff?.();
+      };
+      draw();
+      return el("li", {}, button);
+    };
+    others.hidden = false;
+    others.replaceChildren(
+      el("p", { className: "muted small-text" }, "Not from this mode, on in every mode. Click one to leave it off in this project:"),
+      el("ul", { className: "journey-names" }, ...names.map(pill)));
   }).catch((error) => {
     for (const { dot, word } of chips) {
       dot.className = "journey-dot t-muted";
@@ -203,7 +255,7 @@ function mcpList(p, servers) {
       word.textContent = " · not checked";
     }
     others.hidden = false;
-    others.textContent = `Cannot check the servers: ${error.message}`;
+    others.replaceChildren(el("p", { className: "muted small-text" }, `Cannot check the servers: ${error.message}`));
   });
   return holder;
 }
@@ -215,7 +267,7 @@ const FILE_NOTES = {
   ".codex/config.toml": "settings for Codex",
   ".git/info/exclude": "keeps the local files out of git",
   "~/.codex/config.toml": "Codex trust for this project",
-  "~/.claude.json": "MCP servers for this project",
+  "~/.claude.json": "MCP servers for this project, and the ones it leaves off",
 };
 
 // The files that Apply writes, as GitHub lists changed files: one row per path, with the folder in gray and one small
@@ -224,8 +276,10 @@ const FILE_NOTES = {
 // exist. The Claude file changes only when the role has MCP servers.
 function changeList(p, mcp) {
   const holder = el("div", { className: "journey-changes" }, el("p", { className: "muted small-text" }, "Checking the files…"));
-  getJson(`api/use/files?dir=${encodeURIComponent(p.dir)}`).then(({ files }) => {
-    const shown = files.filter((f) => !f.mcp || mcp);
+  let files = null;
+  const draw = () => {
+    // The Claude file changes when the role has MCP servers, or when the list of servers to leave off changes.
+    const shown = files.filter((f) => !f.mcp || mcp || offChange(p.dir));
     const made = shown.filter((f) => !f.exists).length;
     holder.replaceChildren(
       el("p", { className: "muted small-text" }, `${plural(shown.length, "file")}: ${made} new, ${shown.length - made} changed`),
@@ -236,6 +290,11 @@ function changeList(p, mcp) {
           el("span", { className: `journey-change-mark ${f.exists ? "mod" : "add"}`, ariaHidden: "true" }, f.exists ? el("span") : "+"),
           el("span", { className: "visually-hidden" }, f.exists ? ", changed" : ", new"));
       })));
+  };
+  holder.redraw = () => files && draw();
+  filesOf(p.dir).then((data) => {
+    files = data.files;
+    draw();
   }).catch((error) => holder.replaceChildren(el("p", { className: "muted small-text" }, error.message)));
   return holder;
 }
@@ -479,12 +538,19 @@ export function openPickMode(model) {
     }
     status.textContent = `Running whystack mode ${state.mode}.`;
     try {
-      const result = await postJson("api/use", { dir: state.project.dir, role: state.mode, yes });
+      const off = offChange(state.project.dir);
+      const result = await postJson("api/use", { dir: state.project.dir, role: state.mode, yes, ...(off ? { mcpOff: off } : {}) });
       // whystack stops when the project has a file that can come from someone else, and names each one.
       const output = result.output || "";
       const files = approvalFiles(output);
       const asks = !result.ok && !yes && (files.length > 0 || /--yes/.test(output));
-      if (result.ok) state.project.role = state.mode;
+      if (result.ok) {
+        state.project.role = state.mode;
+        // The project file holds the list now, so the next check reads it again.
+        offPicks.delete(state.project.dir);
+        fileChecks.delete(state.project.dir);
+        mcpChecks.delete(state.project.dir);
+      }
       state.run = { result, files, asks };
       drawAll();
       focus(steps.apply);

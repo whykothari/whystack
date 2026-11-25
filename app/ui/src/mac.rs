@@ -372,14 +372,29 @@ pub fn use_json(body: &str) -> Result<String, String> {
     }
     let full = project.display().to_string();
     let yes = value["yes"].as_bool() == Some(true);
-    // The page shows the diff of this run on the project page.
-    crate::modediff::record(&project, || {
-        if yes {
-            repo::whystack(&["mode", "--yes", role, &full])
-        } else {
-            repo::whystack(&["mode", role, &full])
+    // mcpOff: the MCP servers from outside the stack that agents leave off in this project. whystack mode keeps
+    // the list in the project file. No list leaves the file as it is.
+    let off = match &value["mcpOff"] {
+        Value::Null => None,
+        Value::Array(names)
+            if names
+                .iter()
+                .all(|n| n.as_str().is_some_and(|s| !s.is_empty())) =>
+        {
+            Some(Value::Array(names.clone()).to_string())
         }
-    })
+        _ => return Err("mcpOff is not a list of server names".into()),
+    };
+    let mut args = vec!["mode"];
+    if yes {
+        args.push("--yes");
+    }
+    args.extend([role, full.as_str()]);
+    if let Some(off) = off.as_deref() {
+        args.extend(["--mcp-off", off]);
+    }
+    // The page shows the diff of this run on the project page.
+    crate::modediff::record(&project, || repo::whystack(&args))
 }
 
 /// The full path of a project that whystack already knows, from the short path that the page shows.

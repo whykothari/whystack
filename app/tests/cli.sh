@@ -384,6 +384,25 @@ refuse "mode stops on a bad core mcp.json" "$whystack" mode engineering "$k"
 cp "$work/core-mcp.json" "$core_mcp"
 cp "$work/claude.ok" "$work/bin/claude"
 
+# --mcp-off keeps servers from outside the stack off in Claude for one project. A name that was on the list stays.
+o="$work/mcp-off"
+new_repo "$o"
+off_list() { jq -c --arg d "$o" '.projects[$d].disabledMcpServers' "$HOME/.claude.json"; }
+jq -n --arg d "$o" '{projects: {($d): {disabledMcpServers: ["mine"]}}}' >"$HOME/.claude.json"
+refuse "--mcp-off takes a JSON list" "$whystack" mode engineering "$o" --mcp-off pencil
+expect "mode with --mcp-off" "$whystack" mode engineering "$o" --mcp-off '["pencil", "claude.ai Gmail", "mine"]'
+has "$o/.whystack/config.toml" 'mcp_off = ["pencil", "claude.ai Gmail", "mine"]' && pass "the project file keeps mcp_off" || fail "the project file keeps mcp_off"
+[ "$(off_list)" = '["mine","pencil","claude.ai Gmail"]' ] && pass "Claude leaves the servers off" || fail "Claude leaves the servers off: $(off_list)"
+expect "a switch with mcp_off in the file" "$whystack" mode design "$o"
+[ "$(off_list)" = '["mine","pencil","claude.ai Gmail"]' ] && pass "a switch keeps the servers off" || fail "a switch keeps the servers off: $(off_list)"
+expect "--mcp-off with an empty list" "$whystack" mode design "$o" --mcp-off '[]'
+! has "$o/.whystack/config.toml" mcp_off && pass "an empty list takes mcp_off out of the file" || fail "an empty list takes mcp_off out of the file"
+[ "$(off_list)" = '["mine"]' ] && pass "an empty list turns the servers on again" || fail "an empty list turns the servers on again: $(off_list)"
+expect "--mcp-off again" "$whystack" mode design "$o" --mcp-off '["pencil"]'
+expect "mode none with mcp_off" "$whystack" mode none "$o"
+[ "$(off_list)" = '["mine"]' ] && pass "mode none keeps only the user's names" || fail "mode none keeps only the user's names: $(off_list)"
+rm -f "$HOME/.claude.json"
+
 # A project file that whystack cannot edit stops mode none before the undo.
 b="$work/bad-project"
 new_repo "$b"

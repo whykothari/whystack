@@ -303,7 +303,16 @@ pub fn files_json(dir: &str) -> Result<String, String> {
         );
     }
     files.push(json!({ "path": "~/.claude.json", "exists": claude_file().is_some_and(|f| f.is_file()), "mcp": true }));
-    Ok(json!({ "files": files }).to_string())
+    // The servers that the project leaves off now, so the page shows each one as off.
+    let off: Vec<String> = fs::read_to_string(root.join(".whystack/config.toml"))
+        .ok()
+        .and_then(|t| toml::from_str::<toml::Table>(&t).ok())
+        .and_then(|t| t.get("mcp_off").and_then(toml::Value::as_array).cloned())
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|v| v.as_str().map(str::to_string))
+        .collect();
+    Ok(json!({ "files": files, "mcpOff": off }).to_string())
 }
 
 #[cfg(test)]
