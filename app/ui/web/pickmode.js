@@ -547,8 +547,8 @@ export function openPickMode(model) {
         ...(codex.length ? row(`Codex files (${codex.length})`, codex) : [])),
       el("div", { className: "journey-options" },
         option("Cancel", "Change nothing.", () => go(1)),
-        option("Merge", "Mode and config.", pickChoice("keep"), true),
-        option("Override", "Mode only, on this computer.", pickChoice("only"))));
+        option("Merge", "Mode config + existing config.", pickChoice("keep"), true),
+        option("Override", "Mode config only.", pickChoice("only"))));
   }
 
   function drawApply() {
