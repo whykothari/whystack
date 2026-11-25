@@ -822,11 +822,27 @@ fn install_lane(line: &str, job: &str) -> String {
         return "brew".to_string();
     }
     if line.starts_with("npm ") {
-        // The npm on PATH installs into the prefix above its bin folder.
-        let prefix = find_bin("npm").and_then(|npm| npm.parent()?.parent().map(Path::to_path_buf));
-        return prefix.map_or_else(|| "npm".to_string(), |p| format!("npm:{}", p.display()));
+        return npm_lane(npm_prefix());
     }
     job.to_string()
+}
+
+/// The global prefix of the npm on PATH, as npm itself gives it. A shim, such as the one of asdf, sits
+/// outside that prefix, so the folder above its bin folder is not the prefix.
+fn npm_prefix() -> Option<PathBuf> {
+    let mut command = Command::new(find_bin("npm")?);
+    command.args(["prefix", "-g"]).env("PATH", search_path());
+    let text = run_capped(&mut command, QUERY_LIMIT).ok().filter(|(ok, _)| *ok)?.1;
+    Some(PathBuf::from(text.trim()))
+}
+
+/// The npm lane of a prefix. An update reads its prefix from a real path, so the prefix is made real too,
+/// and an install and an update into one prefix share one lane.
+fn npm_lane(prefix: Option<PathBuf>) -> String {
+    prefix
+        .filter(|p| !p.as_os_str().is_empty())
+        .map(|p| fs::canonicalize(&p).unwrap_or(p))
+        .map_or_else(|| "npm".to_string(), |p| format!("npm:{}", p.display()))
 }
 
 /// The results of updates and installs, in update-jobs-<port> in the state folder, so a restart keeps them.
@@ -1222,6 +1238,17 @@ mod tests {
         );
         assert_eq!(lane(&Source::ClaudeNative, "claude"), "claude");
         assert_eq!(install_lane("brew install --cask x", "install:x"), "brew");
+        // An install into a prefix whose path holds a symlink shares the lane of an update into the real prefix.
+        let real = std::env::temp_dir().join("whystack-lane-real");
+        let link = std::env::temp_dir().join("whystack-lane-link");
+        fs::create_dir_all(&real).unwrap();
+        let _ = fs::remove_file(&link);
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        assert_eq!(
+            npm_lane(Some(link.clone())),
+            lane(&Source::Npm(fs::canonicalize(&real).unwrap(), "pkg".into()), "codex")
+        );
+        assert_eq!(npm_lane(None), "npm");
         assert_eq!(
             install_lane("curl -fsSL https://x | bash", "install:x"),
             "install:x"

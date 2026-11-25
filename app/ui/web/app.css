@@ -1008,7 +1008,7 @@ dialog > .toast:empty { height: 0; margin: 0; padding: 0; overflow: hidden; }
 /* The link text is underlined, so it reads as a link and not as row text. */
 .changelog-text { text-decoration: underline; text-decoration-color: transparent; text-underline-offset: 2px; }
 /* The download link is the next step, so it keeps its underline. It sits under the words in the How cell. */
-.get-link .changelog-text { text-decoration-color: color-mix(in srgb, currentColor 40%, transparent); }
+.get-link .changelog-text, .changelog.strong .changelog-text { text-decoration-color: color-mix(in srgb, currentColor 40%, transparent); }
 .changelog.news { color: var(--text); }
 .update-line .copy-command { display: flex; white-space: normal; text-align: left; width: fit-content; margin: 2px 0 0 -6px; border: 0; background: none; font: inherit; font-size: 12px; cursor: pointer; }
 /* Close and Cancel have different widths, so a fixed width keeps the footer still when one becomes the other. */
@@ -1020,9 +1020,9 @@ dialog > .toast:empty { height: 0; margin: 0; padding: 0; overflow: hidden; }
 
 .changelog:hover .changelog-text, .changelog:focus-visible .changelog-text { text-decoration-color: currentColor; }
 /* A changelog link draws a thin line under its text from the left on hover. The arrow at the side gets no line.
-   The download link keeps its faint underline at rest, as it is the next step of its row. */
-.changelog:not(.get-link) .changelog-text { text-decoration: none; background: linear-gradient(currentColor, currentColor) 0 100% / 0 1px no-repeat; padding-bottom: 1px; transition: background-size 0.2s ease-out; }
-.changelog:not(.get-link):is(:hover, :focus-visible) .changelog-text { background-size: 100% 1px; }
+   The download link and a strong changelog link keep a faint underline at rest, as each is the next step of its row. */
+.changelog:not(.get-link, .strong) .changelog-text { text-decoration: none; background: linear-gradient(currentColor, currentColor) 0 100% / 0 1px no-repeat; padding-bottom: 1px; transition: background-size 0.2s ease-out; }
+.changelog:not(.get-link, .strong):is(:hover, :focus-visible) .changelog-text { background-size: 100% 1px; }
 @media (prefers-reduced-motion: reduce) { .changelog-text { transition: none; } }
 /* On a narrow screen each row has two lines: the name and the version, then how it updates and the link. */
 /* The four columns need 38.5rem plus 60px of gaps. When the list is narrower, at any base font size, each row takes two lines. */

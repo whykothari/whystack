@@ -60,8 +60,11 @@ async function track(item, post = true) {
   item.output = "";
   emit();
   if (post) {
+    // The POSTs go one after another, so the server queues a lane in the order of the list.
+    const send = posting.then(() => postJson("api/updates/run", { id: item.id }));
+    posting = send.catch(() => {});
     try {
-      await postJson("api/updates/run", { id: item.id });
+      await send;
     } catch (error) {
       // An update that another page started is the same job, so the run follows it.
       // Only this error means that: "ChatGPT is at 1.2 already" is a real refusal with its own reason.
@@ -101,6 +104,9 @@ async function track(item, post = true) {
   emit();
   settle();
 }
+
+// The last POST of a run. The next one waits for it.
+let posting = Promise.resolve();
 
 // The number of items that updated since the page loaded. Each list reads the new versions when it grows,
 // so an updated item leaves the update list at once and not only when the whole run ends.
@@ -248,7 +254,7 @@ const COLUMNS = 4;
 
 // The parts of a list: what whystack updates, what you update by hand, and the rest.
 // Up to date means that the check knows both versions. A self-updating app keeps itself current.
-function sort(data) {
+export function sort(data) {
   const items = data?.items ?? [];
   const outdated = items.filter((i) => i.outdated);
   const rest = items.filter((i) => !i.outdated);
@@ -293,14 +299,14 @@ const outIcon = () => {
 // A strong link is the next step of its row, so it looks like "What's new" but keeps the "Changelog" label.
 export function changelogLink(name, url, key, news = false, strong = false) {
   if (!url) return "";
-  const link = el("a", { className: news || strong ? "changelog news" : "changelog", href: url, target: "_blank", rel: "noopener noreferrer", ariaLabel: `${news ? `What's new in ${name}` : `Changelog for ${name}`} (opens in a new tab)` }, el("span", { className: "changelog-text" }, news ? "What's new" : "Changelog"), outIcon());
+  const link = el("a", { className: strong ? "changelog news strong" : news ? "changelog news" : "changelog", href: url, target: "_blank", rel: "noopener noreferrer", ariaLabel: `${news ? `What's new in ${name}` : `Changelog for ${name}`} (opens in a new tab)` }, el("span", { className: "changelog-text" }, news ? "What's new" : "Changelog"), outIcon());
   link.dataset.focusKey = `changelog:${key}`;
   return link;
 }
 
 // A command to run by hand has a copy button, so you do not have to select the text. Its label says when it is copied.
 // A link name says the kind once, so "GitHub Copilot CLI" does not become "GitHub Copilot CLI CLI".
-const fullName = (name, tag) => (!tag || name.toLowerCase().endsWith(` ${String(tag).toLowerCase()}`) ? name : `${name} ${tag}`);
+export const fullName = (name, tag) => (!tag || name.toLowerCase().endsWith(` ${String(tag).toLowerCase()}`) ? name : `${name} ${tag}`);
 
 function copyButton(name, command, key) {
   const text = el("span", { ariaLive: "polite" }, "Copy command");

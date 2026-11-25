@@ -2,7 +2,7 @@
 
 import { el, icon, badge, pre, field, getJson, postJson, openInspector, closeInspector, focusLost, toast, keepFocus, announce, shortVersion } from "./dom.js";
 import { explorer, saveWorkspaces, approvalFiles } from "./projects.js";
-import { enqueue, updateControl, resumeRun, onRun, updatedSoFar, via, commandTip, chip, change, kind, changelogLink } from "./updaterun.js";
+import { enqueue, updateControl, resumeRun, onRun, updatedSoFar, via, commandTip, chip, change, kind, changelogLink, sort, fullName } from "./updaterun.js";
 
 const STATE = {
   ok: ["ok", "on"],
@@ -1236,12 +1236,12 @@ function askUpdate(item, onDone) {
 
 // One stable callback, so a run reads the list again once when it ends, however often the page redraws.
 let pageRerender = null;
-// Calls close together, such as the last item and the end of its run, read the list once.
+// Calls close together, such as the last item and the end of its run, redraw once.
+// The sidebar footer reads the list again after each update, and the page shares that read, so the page does not read it again.
 let refreshTimer = null;
 const refreshUpdates = () => {
   clearTimeout(refreshTimer);
   refreshTimer = setTimeout(() => {
-    updates.forget();
     if (location.hash.startsWith("#/updates")) pageRerender?.();
   }, 300);
 };
@@ -1264,11 +1264,11 @@ function updateRow(item) {
       el("div", { className: "product-head" }, el("strong", {}, item.name), chip(kind(item))),
       el("span", { className: "update-how small-text" }, el("span", { className: "muted" }, via(item)), item.command ? commandTip(item.command, `page-${item.id}`) : "")),
     // A row with nothing to do has its changelog under the version, as the dialog has a changelog link on each row.
-    el("div", { className: "update-version" }, version, item.outdated ? "" : changelogLink(item.name, item.changelog, item.id)),
+    el("div", { className: "update-version" }, version, item.outdated ? "" : changelogLink(fullName(item.name, kind(item)), item.changelog, item.id)),
     // A row with nothing to do has no button, so its version sits at the right end.
     // Update starts at once, as it does in the update dialog. What's new sits under the button, as in the dialog.
     item.outdated ? el("div", { className: "update-act" }, item.command ? updateControl(item, () => enqueue([item], refreshUpdates)) : badge("Update manually"),
-      changelogLink(item.name, item.changelog, item.id, true)) : null);
+      changelogLink(fullName(item.name, kind(item)), item.changelog, item.id, true)) : null);
 }
 
 export function updatesArea(rerender) {
@@ -1276,14 +1276,15 @@ export function updatesArea(rerender) {
   pageRerender = rerender;
   resumeRun(refreshUpdates);
   return asyncArea(updates, "Updates", "Agent CLIs and apps. whystack updates each one with its installer.", (data) => {
-    const outdated = data.items.filter((i) => i.outdated);
-    const rest = data.items.filter((i) => !i.outdated);
+    // The groups and names are those of the update dialog, so an item that was not read never shows as up to date.
+    const parts = sort(data);
+    const outdated = [...parts.ready, ...parts.byHand];
+    const groups = [["Ready to update", outdated], ["Not checked", parts.unknown], ["Up to date", parts.current], ["Update themselves", parts.self]].filter(([, list]) => list.length);
     return [
       // Check again sits next to the first heading, so you can read the list again without a scroll to the end.
-      el("div", { className: "section-head" }, el("h2", {}, outdated.length ? "Ready to update" : "Up to date"), again(updates, rerender, "Check again")),
-      outdated.length ? el("div", { className: "rows" }, ...outdated.map((i) => updateRow(i))) : el("p", {}, "Everything that the page can check is up to date."),
-      outdated.length ? el("h2", {}, "Up to date") : null,
-      el("div", { className: "rows" }, ...rest.map((i) => updateRow(i))),
+      el("div", { className: "section-head" }, el("h2", {}, groups[0]?.[0] ?? "Up to date"), again(updates, rerender, "Check again")),
+      outdated.length || parts.unknown.length ? null : el("p", {}, "Everything that the page can check is up to date."),
+      ...groups.flatMap(([name, list], n) => [n ? el("h2", {}, name) : null, el("div", { className: "rows" }, ...list.map((i) => updateRow(i)))]),
     ];
   }, rerender);
 }
