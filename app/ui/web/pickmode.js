@@ -307,7 +307,7 @@ function changeList(p, mcp) {
 }
 
 export function openPickMode(model) {
-  const state = { groups: null, modes: [], project: null, mode: null, run: null, check: null, choice: null, step: 0, query: "", picker: false, error: null };
+  const state = { groups: null, modes: [], project: null, mode: null, run: null, check: null, choice: null, configOpen: false, step: 0, query: "", picker: false, error: null };
   const body = el("div", { className: "journey" });
   const bar = el("ol", { className: "journey-bar", ariaLabel: "Steps" });
   const steps = { project: el("section", { className: "journey-step" }), mode: el("section", { className: "journey-step" }), settings: el("section", { className: "journey-step" }), apply: el("section", { className: "journey-step" }) };
@@ -553,8 +553,9 @@ export function openPickMode(model) {
     const pickChoice = (choice) => () => { state.choice = choice; go(3); };
     show(steps.settings, heading(3, "Unknown config already exists"),
       el("p", { className: "muted" }, ".whystack/config.toml"),
-      el("dl", { className: "journey-summary" },
-        el("div", { className: "journey-summary-title" }, "Existing config"),
+      el("details", { className: "journey-config", open: state.configOpen, ontoggle: (e) => { state.configOpen = e.target.open; } },
+        el("summary", {}, "Existing config"),
+        el("dl", { className: "journey-summary" },
         ...(mode ? row("Mode", el("strong", {}, mode.name)) : []),
         ...(about ? row("About", about) : []),
         ...list("Skills", skills),
@@ -566,7 +567,11 @@ export function openPickMode(model) {
         ...list("Providers", providers),
         ...list("Models", models.flatMap((s) => values(s.value).map((v) => (provider(s.key) ? `${v} · ${provider(s.key)}` : v)))),
         ...other.flatMap((s) => (Array.isArray(s.value) ? list(label(s.key), values(s.value)) : row(label(s.key), values(s.value)[0]))),
-        ...list("Files", codex)),
+        ...(codex.length ? row(`Files (${codex.length})`, el("div", { className: "journey-changes" }, el("ul", { ariaLabel: "Files in the existing config" },
+          ...codex.map((path) => {
+            const slash = path.lastIndexOf("/") + 1;
+            return el("li", { title: FILE_NOTES[path] ?? "" }, el("code", {}, el("span", { className: "muted" }, path.slice(0, slash)), path.slice(slash)));
+          })))) : []))),
       el("div", { className: "journey-options" },
         option("Cancel", "Change nothing.", () => go(1)),
         option("Merge", "Mode config + existing config.", pickChoice("keep"), true),
