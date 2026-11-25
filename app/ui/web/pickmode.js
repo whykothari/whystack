@@ -384,31 +384,34 @@ export function openPickMode(model) {
     go(1);
   }
 
-  // The bar: Project, Mode, Settings when the project file has its own settings, Apply, Done. A step with a pick shows
-  // the pick with a check mark. A click on a step that the picks reach opens it. Done lights up once Apply worked.
+  // The bar: Project, Mode, Apply, Done. A step with a pick shows the pick with a check mark. A click on a step that
+  // the picks reach opens it. Settings is the first half of Apply, so on Settings the Apply circle is half filled.
+  // Done lights up once Apply worked.
   function drawBar() {
-    const open = applied() ? 4 : state.step;
+    const open = applied() ? 4 : state.step === 2 ? 3 : state.step;
+    // From the bar, Apply opens Settings until a choice is made there.
+    const applyAt = hasSettings() && !state.choice ? 2 : 3;
     const list = [
       { at: 0, step: "Project", label: state.project?.name, to: applied() ? backToProject : null },
       { at: 1, step: "Mode", label: state.mode, to: applied() ? backToMode : null },
-      hasSettings() ? { at: 2, step: "Settings", label: state.choice && (state.choice === "keep" ? "Keep theirs" : "Only my mode") } : null,
-      { at: 3, step: "Apply", done: applied() },
+      { at: 3, go: applyAt, step: "Apply", done: applied(), half: state.step === 2 && !applied() },
       { at: 4, step: "Done", done: applied() },
-    ].filter(Boolean);
+    ];
     // A screen reader hears "Step 1 of 4, project: blog, done" and the button says what a click does.
     bar.replaceChildren(...list.map((s, i) => {
       const n = i + 1;
       const done = s.done ?? Boolean(s.label);
       const label = s.label ?? s.step;
       const current = s.at === open;
-      const onclick = s.at === 4 ? null : applied() ? s.to ?? null : reach(s.at) ? () => go(s.at) : null;
-      const said = el("span", { className: "visually-hidden" }, label === s.step ? `Step ${n} of ${list.length}, ` : `Step ${n} of ${list.length}, ${s.step}: `);
-      const state_ = el("span", { className: "visually-hidden" }, current ? ", now" : done ? ", done" : "");
+      const target = s.go ?? s.at;
+      const onclick = s.at === 4 ? null : applied() ? s.to ?? null : reach(target) ? () => go(target) : null;
+      const said = el("span", { className: "visually-hidden" }, label === s.step ? `Step ${n} of 4, ` : `Step ${n} of 4, ${s.step}: `);
+      const state_ = el("span", { className: "visually-hidden" }, s.half ? ", now, the project settings first" : current ? ", now" : done ? ", done" : "");
       const parts = [
-        el("span", { className: "journey-bar-dot", ariaHidden: "true" }, done ? icon("check") : String(n)),
+        el("span", { className: "journey-bar-dot", ariaHidden: "true" }, done ? icon("check") : el("span", {}, String(n))),
         said, el("span", { className: "journey-bar-text" }, label), state_,
       ];
-      const className = `journey-bar-item${done ? " done" : ""}${current ? " current" : ""}`;
+      const className = `journey-bar-item${done ? " done" : ""}${current ? " current" : ""}${s.half ? " half" : ""}`;
       const inner = onclick && !current
         ? el("button", { type: "button", className, onclick, title: `Open the ${s.step.toLowerCase()} step` },
           ...parts, el("span", { className: "visually-hidden" }, `. Open the ${s.step.toLowerCase()} step`))
