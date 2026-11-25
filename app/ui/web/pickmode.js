@@ -115,34 +115,63 @@ async function twice(call) {
   }
 }
 
-function pickSummary(p, mode, model) {
+// A setting's value as a list of short strings.
+const settingValues = (v) => (Array.isArray(v) ? v : [v]).map((x) => (typeof x === "string" ? x : JSON.stringify(x)));
+// The small tag on a pill that came from the existing project config.
+const configTag = () => el("span", { className: "journey-config-tag" }, "config");
+
+// The mode that Apply sets. When the person picked Merge, the tools, MCP servers, models, and other keys of the
+// existing config show in the same rows with a config tag. With Override, one row says that the config is skipped.
+function pickSummary(p, mode, model, choice, settings = []) {
   const role = mode?.role;
+  const merged = choice === "keep";
+  const setting = (key) => (merged ? settings.find((s) => s.key === key) : null);
   const skills = role ? role.skills.filter((s) => s.kind !== "sub-role").map((s) => s.name) : [];
   if (mode?.sub) skills.push(mode.sub.name);
-  const tools = role?.tools ?? [];
+  const roleTools = role?.tools ?? [];
+  const configTools = settingValues(setting("inherit")?.value ?? []).filter((t) => !roleTools.includes(t));
+  const tools = [...roleTools, ...configTools];
+  const configOff = settingValues(setting("mcp_off")?.value ?? []);
   const own = role?.mcpServers ?? [];
   const servers = [
     ...own.map((name) => ({ name })),
     ...(model?.tools ?? []).filter((t) => tools.includes(t.name))
-      .flatMap((t) => (t.mcpServers ?? []).map((name) => ({ name, from: t.name }))),
-  ];
+      .flatMap((t) => (t.mcpServers ?? []).map((name) => ({ name, from: t.name, config: configTools.includes(t.name) }))),
+  ].filter((s) => !configOff.includes(s.name));
+  const models = merged ? settings.filter((s) => s.key.split(".").pop() === "model") : [];
+  const other = merged ? settings.filter((s) => !["inherit", "mcp_off"].includes(s.key) && !models.includes(s)) : [];
   const list = (items, none) => items.length
     ? el("ul", { className: "journey-names" }, ...items.map((n) => typeof n === "string"
       ? el("li", {}, n)
-      : el("li", {}, n.name, n.from && n.from !== n.name ? el("span", { className: "muted" }, ` from ${n.from}`) : null)))
+      : el("li", {}, n.name, n.from && n.from !== n.name ? el("span", { className: "muted" }, ` from ${n.from}`) : null, n.config ? configTag() : null)))
     : el("span", { className: "muted" }, none);
   const row = (term, ...value) => [el("dt", {}, term), el("dd", {}, ...value)];
   const about = mode?.sub?.description || role?.description || "";
   const changes = changeList(p, own.length > 0);
-  return el("dl", { className: "journey-summary" },
-    ...row("Project", el("span", { className: "journey-choice-name" }, p.name), el("span", { className: "muted small-text" }, p.dir)),
-    ...row("Mode", el("span", {}, hasMode(p) ? `${p.role} → ` : "No mode → ", el("strong", {}, mode?.name ?? ""))),
-    ...(about ? row("About", about) : []),
-    ...row(`Skills (${skills.length})`, list(skills, "No skills")),
-    ...row(`Tools (${tools.length})`, list(tools, "No tools")),
-    ...row(`MCP servers (${servers.length})`, mcpList(p, servers, () => changes.redraw())),
-    ...row("Changes", changes));
+  const count = servers.length + configOff.length;
+  const meta = [mode?.name, plural(skills.length, "skill"), plural(tools.length, "tool"), plural(count, "MCP server"),
+    choice === "keep" ? "merged" : choice === "only" ? "overridden" : null].filter(Boolean).join(" · ");
+  return el("details", { className: "journey-config", open: summaryOpen, ontoggle: (e) => { summaryOpen = e.target.open; } },
+    el("summary", {},
+      el("span", { className: "journey-config-head" }, el("span", { className: "journey-config-title" }, "Mode config"), el("span", { className: "muted small-text" }, meta)),
+      icon("chevron")),
+    el("dl", { className: "journey-summary" },
+      ...row("Project", el("span", { className: "journey-choice-name" }, p.name), el("span", { className: "muted small-text" }, p.dir)),
+      ...row("Mode", el("span", {}, hasMode(p) ? `${p.role} → ` : "No mode → ", el("strong", {}, mode?.name ?? ""))),
+      ...(choice ? row("Existing config", merged
+        ? el("span", {}, "Merged. Items with ", configTag(), " come from it.")
+        : "Overridden on this computer. The file stays as it is.") : []),
+      ...(about ? row("About", about) : []),
+      ...row(`Skills (${skills.length})`, list(skills, "No skills")),
+      ...row(`Tools (${tools.length})`, list([...roleTools, ...configTools.map((name) => ({ name, config: true }))], "No tools")),
+      ...row(`MCP servers (${count})`, mcpList(p, servers, () => changes.redraw(), configOff)),
+      ...(models.length ? row(`Models (${models.length})`, list(models.flatMap((s) => settingValues(s.value)
+        .map((v) => ({ name: AGENT_LABELS[s.key.split(".")[0]] ? `${v} · ${AGENT_LABELS[s.key.split(".")[0]]}` : v, config: true }))), "")) : []),
+      ...other.flatMap((s) => row(s.key, list(settingValues(s.value).map((name) => ({ name, config: true })), ""))),
+      ...row("Changes", changes)));
 }
+// The Apply summary stays open or closed while the page is open.
+let summaryOpen = true;
 
 // The state of each MCP server in the project, from the same check as the MCP page. A chip shows the worst state over
 // all agents: a dot only when each agent connects, and a word for any other state, so the color is never the only sign.
@@ -185,17 +214,21 @@ export function offChange(dir) {
   return same ? null : [...pick.now];
 }
 
-function mcpList(p, servers, onOff) {
+function mcpList(p, servers, onOff, configOff = []) {
   const chips = servers.map((server) => {
     const dot = el("span", { className: "journey-dot checking", ariaHidden: "true" });
     const word = el("span", { className: "journey-dot-word muted" }, " · checking");
     const chip = el("li", { className: "journey-mcp" }, dot, server.name,
-      server.from && server.from !== server.name ? el("span", { className: "muted" }, ` from ${server.from}`) : null, word);
+      server.from && server.from !== server.name ? el("span", { className: "muted" }, ` from ${server.from}`) : null, word,
+      server.config ? configTag() : null);
     return { server, chip, dot, word };
   });
   const others = el("div", { className: "journey-mcp-others", hidden: true });
   const holder = el("div", {},
-    servers.length ? el("ul", { className: "journey-names" }, ...chips.map((c) => c.chip)) : el("span", { className: "muted" }, "None from this mode"),
+    servers.length || configOff.length
+      ? el("ul", { className: "journey-names" }, ...chips.map((c) => c.chip), ...configOff.map((name) => el("li", { className: "journey-mcp" },
+        el("span", { className: "journey-dot t-muted", ariaHidden: "true" }), name, el("span", { className: "journey-dot-word muted" }, " · off"), configTag())))
+      : el("span", { className: "muted" }, "None from this mode"),
     others);
   if (!mcpChecks.has(p.dir)) {
     const check = getJson(`api/mcp?dir=${encodeURIComponent(p.dir)}`);
@@ -225,7 +258,7 @@ function mcpList(p, servers, onOff) {
     }
     const pick = offPicks.get(p.dir);
     const names = [...new Set([
-      ...(data.servers ?? []).filter((s) => !found.has(s.name) && agents.some((a) => s[a]?.state === "ok")).map((s) => s.name),
+      ...(data.servers ?? []).filter((s) => !found.has(s.name) && !configOff.includes(serverKey(s.name)) && agents.some((a) => s[a]?.state === "ok")).map((s) => s.name),
       ...pick.now,
     ])];
     if (!names.length) return;
@@ -602,17 +635,14 @@ export function openPickMode(model) {
     }
     const back = () => go(hasSettings() ? 2 : 1);
     if (!state.run) {
-      return show(steps.apply, heading(3, `Apply ${state.mode} to ${p.name}`),
-        pickSummary(p, state.modes.find((m) => m.name === state.mode), model),
-        hasSettings()
-          ? el("p", {}, el("strong", {}, "Config: "), state.choice === "keep" ? "merged." : "overridden on this computer.")
-          : null,
+      return show(steps.apply, heading(3, `Apply ${state.mode} mode to ${p.name} project`),
+        pickSummary(p, state.modes.find((m) => m.name === state.mode), model, hasSettings() ? state.choice : null, state.check?.settings),
         el("p", { className: "muted" }, "Nothing changes until you press Apply. Then the button See the full diff shows each line that changed."),
         el("div", { className: "journey-foot sticky" }, button("Back", back), button("Apply", apply, true)));
     }
     const { result, busy } = state.run;
     if (busy) {
-      return show(steps.apply, heading(3, `Apply ${state.mode} to ${p.name}`), el("p", { role: "status" }, `Running whystack mode ${state.mode}.`));
+      return show(steps.apply, heading(3, `Apply ${state.mode} mode to ${p.name} project`), el("p", { role: "status" }, `Running whystack mode ${state.mode}.`));
     }
     if (result.ok) {
       const changed = result.changed ?? 0;
