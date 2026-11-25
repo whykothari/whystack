@@ -1112,12 +1112,15 @@ put_back() { # put_back <file as JSON> <old>: the file with each old value back,
 }
 
 cmd_mode() { # mode <role or sub-role> [folder]: the mode of a project, picked in <project>/.whystack/config.toml
-	local name="" dir="." yes="" check="" state cfg mcp project top asks="" mcp_off=""
+	local name="" dir="." yes="" check="" only="" state cfg mcp project top asks="" mcp_off="" settings_from
 	while [ $# -gt 0 ]; do
 		case "$1" in
 			--yes) yes=1; shift ;;
 			# --check runs the checks that come before a change, names each file to approve, and changes nothing.
 			--check) check=1; shift ;;
+			# --only-mode skips the other settings in the project file on this computer, and leaves the file as it is.
+			# The agents get the mode, and the MCP servers that --mcp-off names. Codex does not trust Codex files of the repo.
+			--only-mode) only=1; shift ;;
 			# --mcp-off '["pencil"]': the MCP servers from outside the stack that agents leave off in this project.
 			--mcp-off)
 				[ $# -ge 2 ] && printf '%s' "$2" | jq -e 'type == "array" and all(.[]; type == "string" and length > 0)' >/dev/null 2>&1 ||
@@ -1180,10 +1183,13 @@ cmd_mode() { # mode <role or sub-role> [folder]: the mode of a project, picked i
 			{ say "$(short "$project") is not valid TOML"; exit 1; }
 		if [ -n "$own_keys" ]; then
 			say "$(short "$project") changes the mode with: $own_keys"
+			# One line for each setting, so whystack-ui can show what the file changes before Apply.
+			[ -z "$check" ] || toml_json "$project" | jq -r 'del(.mode) as $c | [paths(type != "object")] | map(select(all(.[]; type == "string")))[] as $p
+				| "setting: \($p | join(".")) = \($c | getpath($p) | tojson)"' | while IFS= read -r line; do say "$line"; done
 			sum="$(shasum <"$project" 2>/dev/null || sha256sum <"$project")"
 			# A setup script of the repo can write the file too, so each file that this computer has not approved counts,
 			# whether git tracks it or not. A file that whystack allow or migrate wrote is approved already.
-			if [ "$(cat "$state/approved" 2>/dev/null)" != "$sum" ] && [ -z "$yes" ]; then
+			if [ "$(cat "$state/approved" 2>/dev/null)" != "$sum" ] && [ -z "$yes" ] && [ -z "$only" ]; then
 				say "this computer has not approved the file, and it can come from someone else"
 				say "approve: .whystack/config.toml"
 				asks="$asks project"
@@ -1203,7 +1209,7 @@ cmd_mode() { # mode <role or sub-role> [folder]: the mode of a project, picked i
 	# A trusted repo also gives Codex its .codex/rules, which can let commands run outside the sandbox, so every file in a .codex folder counts.
 	# A file that git ignores counts too, as a setup script of the repo can write one.
 	tracked_codex="$(codex_files "$dir" | paste -sd ' ' -)"
-	if [ -z "$codex_trust" ] && [ -n "$tracked_codex" ] && [ -z "$yes" ]; then
+	if [ -z "$codex_trust" ] && [ -n "$tracked_codex" ] && [ -z "$yes" ] && [ -z "$only" ]; then
 		say "the project has $tracked_codex, so it can come from someone else. Codex reads these files only when whystack trusts the project, and then it uses all of them"
 		# One line per file, so whystack-ui can name each file that --yes approves.
 		codex_files "$dir" | while IFS= read -r f; do say "approve: $f"; done
@@ -1232,10 +1238,14 @@ cmd_mode() { # mode <role or sub-role> [folder]: the mode of a project, picked i
 	# The list goes in the project file, so the next switch keeps it. whystack writes it after the checks above, so
 	# the approval of the file covers only what came before.
 	if [ -n "$mcp_off" ]; then set_mcp_off "$project" "$mcp_off" || exit 1; fi
+	# With --only-mode, whystack reads no setting from the project file. The servers from --mcp-off stay off.
+	settings_from="$project"
+	[ -z "$only" ] || settings_from=""
 	# Read the new mode first, so a mode that fails leaves the old one in place.
-	cfg="$(role_config "$name" "$project")" || exit 1
+	cfg="$(role_config "$name" "$settings_from")" || exit 1
+	[ -z "$only" ] || [ -z "$mcp_off" ] || cfg="$(printf '%s' "$cfg" | jq -c --argjson off "$mcp_off" '.mcp_off = $off')"
 	local pick
-	pick="$(role_pick "$name" "$cfg" "$project")" || exit 1
+	pick="$(role_pick "$name" "$cfg" "$settings_from")" || exit 1
 	local unknown
 	unknown="$(printf '%s' "$pick" | jq -r --slurpfile m "$REPO/.claude-plugin/marketplace.json" --arg mk "$(jq -r .name "$REPO/.claude-plugin/marketplace.json")" \
 		'[.plugins[] | select(endswith("@" + $mk)) | rtrimstr("@" + $mk) | select(IN($m[0].plugins[].name) | not)] | join(" ")')"
@@ -1276,7 +1286,7 @@ cmd_mode() { # mode <role or sub-role> [folder]: the mode of a project, picked i
 	# so each file gives its own list, before the merge where a sub-role list replaces a role list.
 	# An older whystack kept the project domains in .agents/stack.toml. Only whystack migrate reads that file, after it asks.
 	local domains own='{}' lists='[]' cfg_file role_name
-	[ -f "$project" ] && own="$(toml_json "$project")"
+	[ -n "$settings_from" ] && [ -f "$settings_from" ] && own="$(toml_json "$settings_from")"
 	role_name="$(printf '%s' "$cfg" | jq -r .role)"
 	for cfg_file in "$(config_of core)" "$(config_of "$role_name")" "$(config_of "$name")"; do
 		[ -n "$cfg_file" ] && [ -f "$cfg_file" ] || continue
@@ -1355,12 +1365,15 @@ cmd_mode() { # mode <role or sub-role> [folder]: the mode of a project, picked i
 		echo yes >"$state/codex-file"
 		if [ "$codex_trust" = untrusted ]; then
 			say "Codex marks $(short "$dir") untrusted, so it does not read .codex/config.toml. whystack keeps that choice: change it in ~/.codex/config.toml"
+		elif [ -n "$only" ] && [ -z "$codex_trust" ] && [ -n "$tracked_codex" ]; then
+			say "warning: the project has $tracked_codex from someone else, so whystack does not trust it in Codex, and Codex does not get the mode here"
 		else
 			trust_codex "$dir" "$state"
 		fi
 	fi
 
-	[ ! -f "$project" ] || { shasum <"$project" 2>/dev/null || sha256sum <"$project"; } >"$state/approved"
+	# A run that skipped the project settings approves nothing.
+	[ -n "$only" ] || [ ! -f "$project" ] || { shasum <"$project" 2>/dev/null || sha256sum <"$project"; } >"$state/approved"
 	say "$(short "$dir") now uses the mode $name. Start a new agent session there: Claude and Codex read the mode when a session starts."
 	if git -C "$dir" rev-parse --git-dir >/dev/null 2>&1; then
 		say "$(short "$project") holds the pick. Commit it, or leave it out of git: that is your call."
@@ -2043,7 +2056,7 @@ Usage: whystack <command>
   log [part]     Show the changelog of this device. Parts: agents stack skills styles claude codex mods.
   check          Check skills, links, role configs, agents/stack.toml, MCP files, and both marketplaces.
   deps           Write the dependencies of each role in .claude-plugin/marketplace.json from inherit in its config.
-  mode <name> [folder] [--yes] [--check]  Pick the mode of a project: a role, or a sub-role such as software-engineer. It writes
+  mode <name> [folder] [--yes] [--only-mode] [--check]  Pick the mode of a project: a role, or a sub-role such as software-engineer. It writes
                  .whystack/config.toml at the top of the project and sets up Claude and Codex there. "none" removes it.
                  In a workspace, the top is the folder right inside it. A project that you added in
                  whystack-ui is a top too. When a project is no git repo, a git repo right inside it is a
@@ -2051,6 +2064,7 @@ Usage: whystack <command>
                  .whystack/config.toml, else the folder.
                  No name prints the current mode. Start a new agent session after a switch. use is the old name.
                  --check names each file to approve and each file that whystack cannot read, and changes nothing.
+                 --only-mode skips the other settings in the project file on this computer, and changes no line of them.
   migrate [--yes] Move an older setup into ~/.whystack: the stack, the state of each project, and the workspaces.
                  Then it runs whystack link and applies the mode of each project again.
   allow <domain> [folder]  Let agent shell commands in a project reach a domain. It adds the domain to .whystack/config.toml.

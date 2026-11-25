@@ -360,6 +360,7 @@ fn picked_mode(dir: &Path) -> String {
 /// with a mode that the stack has.
 /// With "yes": true it adds --yes, so whystack applies the keys of a project file that git tracks.
 /// With "check": true it adds --check, so whystack names each file to approve and changes nothing.
+/// With "onlyMode": true it adds --only-mode, so the agents get the mode without the other settings of the project file.
 pub fn use_json(body: &str) -> Result<String, String> {
     let value: Value = serde_json::from_str(body).map_err(|e| format!("not valid JSON: {e}"))?;
     let dir = value["dir"].as_str().ok_or("dir is missing")?;
@@ -391,7 +392,9 @@ pub fn use_json(body: &str) -> Result<String, String> {
         _ => return Err("mcpOff is not a list of server names".into()),
     };
     let mut args = vec!["mode"];
-    if yes {
+    if value["onlyMode"].as_bool() == Some(true) {
+        args.push("--only-mode");
+    } else if yes {
         args.push("--yes");
     }
     args.extend([role, full.as_str()]);

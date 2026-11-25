@@ -197,6 +197,24 @@ new_repo "$b"
 mkdir -p "$b/.claude"
 printf '{' >"$b/.claude/settings.local.json"
 refuse "--check stops on a file that whystack cannot read" "$whystack" mode --check design "$b" </dev/null
+
+# --only-mode skips the settings of a project file from someone else, and leaves the file as it is.
+o="$work/only-mode"
+new_repo "$o"
+mkdir -p "$o/.whystack" "$o/.codex"
+printf 'mode = "engineering"\n\n[claude]\nmodel = "theirs"\n' >"$o/.whystack/config.toml"
+printf 'model = "x"\n' >"$o/.codex/config.toml"
+git -C "$o" add .whystack/config.toml .codex/config.toml
+git -C "$o" commit -qm theirs
+expect "--check lists each setting" "$whystack" mode --check design "$o" </dev/null
+has "$work/out" 'setting: claude.model = "theirs"' && pass "--check shows the value of a setting" || fail "--check shows the value of a setting"
+expect "--only-mode needs no --yes" "$whystack" mode --only-mode design "$o" </dev/null
+! jq -e '.model == "theirs"' "$o/.claude/settings.local.json" >/dev/null 2>&1 && pass "--only-mode skips their settings" || fail "--only-mode skips their settings"
+has "$o/.whystack/config.toml" 'model = "theirs"' && has "$o/.whystack/config.toml" 'mode = "design"' &&
+	pass "--only-mode keeps their lines in the file" || fail "--only-mode keeps their lines in the file"
+! has "$HOME/.codex/config.toml" "$o" && has "$work/out" "does not trust it in Codex" &&
+	pass "--only-mode does not trust their Codex files" || fail "--only-mode does not trust their Codex files"
+"$whystack" mode design "$o" </dev/null >"$work/out" 2>&1 && fail "--only-mode approves nothing" || pass "--only-mode approves nothing"
 "$whystack" mode design "$t" </dev/null >"$work/out" 2>&1 && fail "two tracked files need --yes" || pass "two tracked files need --yes"
 has "$work/out" ".codex/config.toml" && has "$work/out" "approve: .whystack/config.toml" && pass "whystack names both files" || fail "whystack names both files"
 expect "one --yes approves both" "$whystack" mode --yes design "$t" </dev/null

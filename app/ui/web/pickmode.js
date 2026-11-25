@@ -80,6 +80,17 @@ function warnings(output) {
     .map((text) => (/^whystack\b/.test(text) ? text : text.charAt(0).toUpperCase() + text.slice(1)) + ".");
 }
 
+// The settings of the project file, from the "whystack: setting: key = value" lines of whystack mode --check.
+function projectSettings(output) {
+  return output.split("\n").map((line) => line.match(/^whystack: setting: (.+?) = (.+)$/)).filter(Boolean).map(([, key, raw]) => {
+    try {
+      return { key, value: JSON.parse(raw) };
+    } catch {
+      return { key, value: raw };
+    }
+  });
+}
+
 // A failure that the person cannot fix: a call to whystack-ui that did not answer two times, or a run of whystack
 // that failed. One message for each, with Try again and a bug report that has the steps and the error in it.
 // The project folder becomes <project> in the report, so the report does not show the folder name.
@@ -296,10 +307,10 @@ function changeList(p, mcp) {
 }
 
 export function openPickMode(model) {
-  const state = { groups: null, modes: [], project: null, mode: null, run: null, check: null, step: 0, query: "", picker: false, error: null };
+  const state = { groups: null, modes: [], project: null, mode: null, run: null, check: null, choice: null, step: 0, query: "", picker: false, error: null };
   const body = el("div", { className: "journey" });
   const bar = el("ol", { className: "journey-bar", ariaLabel: "Steps" });
-  const steps = { project: el("section", { className: "journey-step" }), mode: el("section", { className: "journey-step" }), apply: el("section", { className: "journey-step" }) };
+  const steps = { project: el("section", { className: "journey-step" }), mode: el("section", { className: "journey-step" }), settings: el("section", { className: "journey-step" }), apply: el("section", { className: "journey-step" }) };
 
   // The bar shows the step numbers, so a heading has only its text.
   const heading = (n, text) => el("h3", { className: "journey-title", tabIndex: -1 }, text);
@@ -316,38 +327,82 @@ export function openPickMode(model) {
   const applied = () => Boolean(state.run?.result.ok);
   const allProjects = () => state.groups.flatMap((g) => g.items);
 
-  // The step on screen: 0 Project, 1 Mode, 2 Apply. The picks stay when the step changes, so a click on the bar
-  // goes back and forth. They go only when the sidebar closes or after Apply worked.
-  const sections = [steps.project, steps.mode, steps.apply];
+  // The step on screen: 0 Project, 1 Mode, 2 Settings, 3 Apply. Settings shows only when the project file has its own
+  // settings. The picks stay when the step changes, so a click on the bar goes back and forth. They go only when the
+  // sidebar closes or after Apply worked.
+  const sections = [steps.project, steps.mode, steps.settings, steps.apply];
+  const checked = () => Boolean(state.check && !state.check.busy && !state.check.broke);
+  const hasSettings = () => checked() && (state.check.settings.length > 0 || state.check.codex.length > 0);
   // Apply opens only with a new mode: the mode that the project has now has nothing to apply.
-  const reach = (n) => n === 0 || (n === 1 && Boolean(state.project)) || (n === 2 && Boolean(state.project && state.mode && state.mode !== state.project.role));
+  const newMode = () => Boolean(state.project && state.mode && state.mode !== state.project.role);
+  const reach = (n) => n === 0 || (n === 1 && Boolean(state.project))
+    || (n === 2 && newMode() && hasSettings())
+    || (n === 3 && newMode() && checked() && (!hasSettings() || Boolean(state.choice)));
   function go(n) {
-    // A run that did not work belongs to the Apply page. A new visit there starts with Apply again, and the check
-    // runs again, as a file in the project can change in between.
+    // A run that did not work belongs to the Apply page. A new visit there starts with Apply again.
     if (state.run && !applied()) state.run = null;
-    if (n === 2) state.check = null;
     state.step = n;
     drawAll();
     focus(sections[n]);
   }
+  // A new project or mode needs a new check, and a new choice about the project settings.
+  function forget() {
+    state.check = state.choice = null;
+  }
+  // Next on the mode step: the check reads the project file, then Settings opens when the file has its own
+  // settings, else Apply.
+  async function next() {
+    const token = { busy: true };
+    state.check = token;
+    state.choice = null;
+    drawAll();
+    const p = state.project;
+    let check;
+    try {
+      const result = await twice(() => postJson("api/use", { dir: p.dir, role: state.mode, check: true }));
+      const output = result.output || "";
+      check = result.ok
+        ? { settings: projectSettings(output), codex: approvalFiles(output).filter((f) => f !== ".whystack/config.toml") }
+        : { broke: true, output };
+    } catch (error) {
+      check = { broke: true, output: error.message };
+    }
+    // A newer check wins.
+    if (state.check !== token) return;
+    state.check = check;
+    go(hasSettings() ? 2 : 3);
+  }
   // After Apply worked, the flow is complete, so the earlier steps start a new flow.
   function backToProject() {
     state.project = state.mode = state.run = null;
+    forget();
     go(0);
   }
   function backToMode() {
     state.run = null;
+    forget();
     go(1);
   }
 
-  // The bar: Project, Mode, Apply, Done. A step with a pick shows the pick with a check mark. A click on a step that
-  // the picks reach opens it. Done lights up once Apply worked, so the bar shows that nothing is left to do.
+  // The bar: Project, Mode, Settings when the project file has its own settings, Apply, Done. A step with a pick shows
+  // the pick with a check mark. A click on a step that the picks reach opens it. Done lights up once Apply worked.
   function drawBar() {
-    const open = applied() ? 3 : state.step;
+    const open = applied() ? 4 : state.step;
+    const list = [
+      { at: 0, step: "Project", label: state.project?.name, to: applied() ? backToProject : null },
+      { at: 1, step: "Mode", label: state.mode, to: applied() ? backToMode : null },
+      hasSettings() ? { at: 2, step: "Settings", label: state.choice && (state.choice === "keep" ? "Keep theirs" : "Only my mode") } : null,
+      { at: 3, step: "Apply", done: applied() },
+      { at: 4, step: "Done", done: applied() },
+    ].filter(Boolean);
     // A screen reader hears "Step 1 of 4, project: blog, done" and the button says what a click does.
-    const item = (n, step, label, done, onclick) => {
-      const current = n - 1 === open;
-      const said = el("span", { className: "visually-hidden" }, label === step ? `Step ${n} of 4, ` : `Step ${n} of 4, ${step}: `);
+    bar.replaceChildren(...list.map((s, i) => {
+      const n = i + 1;
+      const done = s.done ?? Boolean(s.label);
+      const label = s.label ?? s.step;
+      const current = s.at === open;
+      const onclick = s.at === 4 ? null : applied() ? s.to ?? null : reach(s.at) ? () => go(s.at) : null;
+      const said = el("span", { className: "visually-hidden" }, label === s.step ? `Step ${n} of ${list.length}, ` : `Step ${n} of ${list.length}, ${s.step}: `);
       const state_ = el("span", { className: "visually-hidden" }, current ? ", now" : done ? ", done" : "");
       const parts = [
         el("span", { className: "journey-bar-dot", ariaHidden: "true" }, done ? icon("check") : String(n)),
@@ -355,17 +410,11 @@ export function openPickMode(model) {
       ];
       const className = `journey-bar-item${done ? " done" : ""}${current ? " current" : ""}`;
       const inner = onclick && !current
-        ? el("button", { type: "button", className, onclick, title: `Open the ${step.toLowerCase()} step` },
-          ...parts, el("span", { className: "visually-hidden" }, `. Open the ${step.toLowerCase()} step`))
+        ? el("button", { type: "button", className, onclick, title: `Open the ${s.step.toLowerCase()} step` },
+          ...parts, el("span", { className: "visually-hidden" }, `. Open the ${s.step.toLowerCase()} step`))
         : el("span", { className }, ...parts);
       return el("li", { ariaCurrent: current ? "step" : null }, inner);
-    };
-    const to = (n) => (applied() ? [backToProject, backToMode][n] : reach(n) ? () => go(n) : null);
-    bar.replaceChildren(
-      item(1, "Project", state.project ? state.project.name : "Project", Boolean(state.project), to(0)),
-      item(2, "Mode", state.mode ?? "Mode", Boolean(state.mode), to(1)),
-      item(3, "Apply", "Apply", applied(), applied() ? null : to(2)),
-      item(4, "Done", "Done", applied(), null));
+    }));
   }
 
   function choiceList(items) {
@@ -447,6 +496,7 @@ export function openPickMode(model) {
         input.onchange = () => {
           const before = open;
           state.mode = m.name;
+          forget();
           drawBar();
           // Another role closes the sub-roles of the old one and opens its own, so the list draws again with the
           // focus kept on this choice.
@@ -469,38 +519,61 @@ export function openPickMode(model) {
       choices);
   }
 
+  // The settings of the project file, under the names that the summary uses: mcp_off under MCP servers, inherit under
+  // Tools, and each other key under Other. Then the Codex files of the repo, which Codex reads when it trusts it.
+  function drawSettings() {
+    const p = state.project;
+    if (state.step !== 2 || applied() || !hasSettings()) return show(steps.settings);
+    const { settings, codex } = state.check;
+    const value = (v) => (Array.isArray(v) ? v.join(", ") : typeof v === "string" ? v : JSON.stringify(v));
+    const off = settings.find((s) => s.key === "mcp_off");
+    const tools = settings.find((s) => s.key === "inherit");
+    const other = settings.filter((s) => s !== off && s !== tools);
+    const rows = [
+      off ? ["MCP servers", `${value(off.value)} off`] : null,
+      tools ? ["Tools", `+ ${value(tools.value)}`] : null,
+      other.length ? ["Other", el("ul", { className: "journey-names" }, ...other.map((s) => el("li", {}, el("code", {}, `${s.key} = ${JSON.stringify(s.value)}`))))] : null,
+      codex.length ? ["Codex files", el("ul", { className: "journey-names" }, ...codex.map((f) => el("li", {}, el("code", {}, f))))] : null,
+    ].filter(Boolean);
+    const option = (text, line, onclick, primary) => el("button", { type: "button", className: primary ? "primary" : "", onclick },
+      el("span", {}, text), el("span", { className: "small-text" }, line));
+    const pickChoice = (choice) => () => { state.choice = choice; go(3); };
+    show(steps.settings, heading(3, `${p.name} has its own settings`),
+      el("p", { className: "muted" }, "The project file can come from someone else, such as a teammate. Keep its settings, or use only your mode on this computer. The file stays as it is."),
+      el("dl", { className: "journey-summary" }, ...rows.flatMap(([name, text]) => [el("dt", {}, name), el("dd", {}, text)])),
+      el("div", { className: "journey-options" },
+        option("Keep their settings", "Your mode, plus their settings", pickChoice("keep"), true),
+        option("Use only my mode", "Skip their settings on this computer", pickChoice("only")),
+        option("Cancel", "Back to the mode list", () => go(1))));
+  }
+
   function drawApply() {
     const p = state.project;
-    // Under the mode list the step is only the Next button. Next changes nothing: it opens the Apply page, and only
-    // Apply there runs whystack mode.
-    steps.apply.classList.toggle("bare", state.step !== 2);
-    if (!p || !state.mode || state.step === 0) return show(steps.apply);
+    // Under the mode list the step is only the Next button. Next changes nothing: it runs the check, and only Apply
+    // runs whystack mode.
+    steps.apply.classList.toggle("bare", state.step !== 3);
+    if (!p || !state.mode || state.step === 0 || state.step === 2) return show(steps.apply);
     if (!state.run && state.mode === p.role) {
       return show(steps.apply, el("p", { className: "muted" }, `${p.name} uses ${state.mode} now. Pick another mode to change it.`));
     }
-    if (state.step !== 2) {
-      return show(steps.apply, el("div", { className: "journey-foot sticky" }, button("Next", () => go(2), true)));
-    }
-    const steps_ = ["Open Pick a mode.", "Pick a project.", `Pick the mode ${state.mode}.`, "Press Next, then Apply."];
-    if (!state.run) {
-      // The check runs once each time the page opens. It names each file to approve, so the approval comes before
-      // Apply, and a run never stops to ask.
-      if (!state.check) runCheck();
-      const check = state.check;
-      if (check.broke) {
-        return show(steps.apply, ...broke({ steps: steps_.slice(0, 3).concat("Press Next."), output: check.output, dir: p.dir, buttons: [button("Back", () => go(1)), retryButton(() => go(2), true)] }));
-      }
-      const named = check.files?.join(" and ");
-      const applyButton = check.busy
+    const steps_ = ["Open Pick a mode.", "Pick a project.", `Pick the mode ${state.mode}.`, "Press Next."];
+    if (state.step === 1) {
+      return show(steps.apply, el("div", { className: "journey-foot sticky" }, state.check?.busy
         ? el("button", { type: "button", className: "primary", ariaDisabled: "true" }, "Checking…")
-        : button(named ? "I read it. Apply" : "Apply", () => apply(Boolean(named)), true);
+        : button("Next", next, true)));
+    }
+    if (state.check?.broke) {
+      return show(steps.apply, ...broke({ steps: steps_, output: state.check.output, dir: p.dir, buttons: [button("Back", () => go(1)), retryButton(next, true)] }));
+    }
+    const back = () => go(hasSettings() ? 2 : 1);
+    if (!state.run) {
       return show(steps.apply, heading(3, `Apply ${state.mode} to ${p.name}`),
         pickSummary(p, state.modes.find((m) => m.name === state.mode), model),
-        named
-          ? el("div", { className: "journey-warn" }, el("p", { className: "warn" }, el("strong", {}, "Read first: "),
-            `${named} in ${p.name}. It can come from someone else, and Apply uses it as it is.`))
-          : el("p", { className: "muted" }, "Nothing changes until you press Apply. Then the button See the full diff shows each line that changed."),
-        el("div", { className: "journey-foot sticky" }, button("Back", () => go(1)), applyButton));
+        hasSettings()
+          ? el("p", {}, el("strong", {}, "Project settings: "), state.choice === "keep" ? "their settings stay on." : "skipped on this computer.")
+          : null,
+        el("p", { className: "muted" }, "Nothing changes until you press Apply. Then the button See the full diff shows each line that changed."),
+        el("div", { className: "journey-foot sticky" }, button("Back", back), button("Apply", apply, true)));
     }
     const { result, busy } = state.run;
     if (busy) {
@@ -519,24 +592,7 @@ export function openPickMode(model) {
             : el("a", { className: "button primary", href: projectHref(p.dir), onclick: () => closeInspector() }, "Open the project"),
           button("Pick another project", backToProject)));
     }
-    show(steps.apply, ...broke({ steps: steps_, output: result.output || "", dir: p.dir, buttons: [button("Back", () => go(1)), retryButton(() => go(2), true)] }));
-  }
-
-  async function runCheck() {
-    const token = { busy: true };
-    state.check = token;
-    const p = state.project;
-    let check;
-    try {
-      const result = await twice(() => postJson("api/use", { dir: p.dir, role: state.mode, check: true }));
-      check = result.ok ? { files: approvalFiles(result.output || "") } : { broke: true, output: result.output || "" };
-    } catch (error) {
-      check = { broke: true, output: error.message };
-    }
-    // A newer check, or another step, wins.
-    if (state.check !== token || state.step !== 2) return;
-    state.check = check;
-    drawApply();
+    show(steps.apply, ...broke({ steps: [...steps_.slice(0, 3), "Press Next, then Apply."], output: result.output || "", dir: p.dir, buttons: [button("Back", back), retryButton(() => go(3), true)] }));
   }
 
   function drawAll() {
@@ -545,10 +601,11 @@ export function openPickMode(model) {
       return body.replaceChildren(...broke({ steps: ["Open Pick a mode."], output: state.error, buttons: [retryButton(start, true)] }).filter(Boolean));
     }
     if (!state.groups) return body.replaceChildren(el("p", { className: "muted" }, "Reading your projects."));
-    if (!bar.isConnected) body.replaceChildren(bar, steps.project, steps.mode, steps.apply);
+    if (!bar.isConnected) body.replaceChildren(bar, steps.project, steps.mode, steps.settings, steps.apply);
     drawBar();
     drawProject();
     drawMode();
+    drawSettings();
     drawApply();
   }
 
@@ -557,19 +614,22 @@ export function openPickMode(model) {
     if (p.dir !== state.project?.dir) {
       state.project = p;
       state.run = null;
+      forget();
       state.mode = hasMode(p) && state.modes.some((m) => m.name === p.role) ? p.role : null;
     }
     go(1);
   }
 
-  async function apply(yes) {
+  async function apply() {
     const p = state.project;
+    // Keep sends --yes, which approves the project file. Use only my mode sends --only-mode, which reads none of it.
+    const choice = { yes: state.choice === "keep", onlyMode: state.choice === "only" };
     state.run = { busy: true };
     drawApply();
     let result;
     try {
       const off = offChange(p.dir);
-      result = await twice(() => postJson("api/use", { dir: p.dir, role: state.mode, yes, ...(off ? { mcpOff: off } : {}) }));
+      result = await twice(() => postJson("api/use", { dir: p.dir, role: state.mode, ...choice, ...(off ? { mcpOff: off } : {}) }));
     } catch (error) {
       result = { ok: false, output: error.message };
     }
@@ -579,12 +639,10 @@ export function openPickMode(model) {
       offPicks.delete(p.dir);
       fileChecks.delete(p.dir);
       mcpChecks.delete(p.dir);
-    } else if (!yes && approvalFiles(result.output || "").length) {
-      // A file changed after the check, so whystack stopped to ask. The page asks for it, as the check would.
+    } else if (!choice.yes && !choice.onlyMode && approvalFiles(result.output || "").length) {
+      // The project file changed after the check, so whystack stopped to ask. The check runs again, and Settings opens.
       state.run = null;
-      state.check = { files: approvalFiles(result.output || "") };
-      drawAll();
-      return focus(steps.apply);
+      return next();
     }
     state.run = { result };
     drawAll();

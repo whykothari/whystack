@@ -458,7 +458,7 @@ button.journey-choice[aria-pressed="true"] { border-color: var(--text); }
 .journey-tag.muted { border-style: dashed; }
 /* The bar of steps: a circle for each step on one line, and the name under it. Each step gets a quarter of the
    width, so four steps fit and no name moves. A done step is a button that opens that step again. */
-.journey-bar { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 0; padding: 0 0 12px; list-style: none; border-bottom: 1px solid var(--border); }
+.journey-bar { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); margin: 0; padding: 0 0 12px; list-style: none; border-bottom: 1px solid var(--border); }
 .journey-bar li { position: relative; display: flex; justify-content: center; min-width: 0; }
 /* The line from the step before: from the middle of that circle to the middle of this one, behind the circles. */
 .journey-bar li + li::before { content: ""; position: absolute; top: 14px; right: 50%; width: 100%; height: 1px; background: var(--strong-border); }
@@ -524,6 +524,10 @@ button.journey-bar-item:focus-visible { outline: 2px solid var(--focus); outline
 /* A step that the person must take after Apply, such as a plugin that whystack could not install. */
 .journey-warn { padding: 8px 10px; border-radius: 8px; background: var(--warn-bg); }
 .journey-warn > p { margin: 0; padding: 0; }
+/* The choices on the Settings step: one button each, with a line that says what it does. */
+.journey-options { display: grid; gap: 8px; margin-top: 12px; }
+.journey-options button { display: grid; gap: 2px; height: auto; padding: 8px 12px; text-align: left; }
+.journey-options .small-text { font-weight: 400; opacity: .8; }
 /* The output of a failure, closed at first: the message says what to do, and the feedback has the output. */
 .journey-details summary { cursor: pointer; color: var(--muted); font-size: 13px; }
 .journey-details pre { max-height: 200px; overflow: auto; }
