@@ -132,6 +132,9 @@ repo = "Shopify/shopify-ai-toolkit"
 
 [codex]
 personality = "friendly"
+# Codex finds the top of a project by these markers. With .whystack, a session in a subfolder of a project
+# with no git reads the mode at its top, as it does in a git repo.
+project_root_markers = [".git", ".whystack"]
 
 [codex.skills]
 off = ["gmail:gmail"]

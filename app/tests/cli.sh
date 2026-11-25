@@ -65,6 +65,9 @@ expect "link passes" "$whystack" link
 [ -L "$HOME/.agents/skills/unslop" ] && pass "link adds a core skill" || fail "link adds a core skill"
 [ ! -e "$HOME/.agents/skills/engineering" ] && pass "link adds no role skill" || fail "link adds no role skill"
 has "$work/claude.log" "plugin marketplace add" && pass "link adds the marketplace to Claude" || fail "link adds the marketplace to Claude"
+# Codex finds a project top with no git by .whystack, so a session in a subfolder gets the mode.
+has "$HOME/.codex/config.toml" 'project_root_markers = [".git", ".whystack"]' &&
+	pass "link tells Codex that .whystack marks a project top" || { fail "link tells Codex that .whystack marks a project top"; grep -n root_markers "$HOME/.codex/config.toml"; }
 
 # A skill link into a collection of your own stays, even when its path has roles/<name>/skills/.
 mkdir -p "$work/collection/roles/mine/skills/mine"
@@ -432,7 +435,7 @@ has "$work/out" "uses the mode engineering" && pass "a sub-folder finds the top 
 expect "switch from a sub-folder" "$whystack" mode design "$w/docs"
 [ ! -e "$w/docs/.whystack" ] && has "$w/.whystack/config.toml" 'mode = "design"' &&
 	pass "the switch goes to the top" || fail "the switch goes to the top"
-has "$work/out" "no git, so start the session in" && pass "a plain folder says where to start a session" ||
+has "$work/out" "no git, so start Claude in" && pass "a plain folder says where to start a session" ||
 	{ fail "a plain folder says where to start a session"; sed 's/^/     /' "$work/out"; }
 # Claude Code reads .claude/ only in the folder where a session starts when there is no git, so the status line says so.
 statusline() { printf '{"workspace":{"current_dir":"%s","project_dir":"%s"}}' "$1" "$1" | bash "$repo/stack/agents/claude/statusline.sh"; }
