@@ -285,8 +285,7 @@ function mcpList(p, servers, onOff, configOff = []) {
     others.hidden = false;
     others.replaceChildren(
       el("p", { className: "muted small-text" }, "Not from this mode, on in every mode. Click one to leave it off in this project:"),
-      el("ul", { className: "journey-names" }, ...names.map(pill)),
-      el("p", { className: "muted small-text" }, "Claude, Codex, Copilot CLI, and the Cursor CLI leave it off. The Cursor app and Antigravity have no setting for this in a project, so turn it off in their own settings."));
+      el("ul", { className: "journey-names" }, ...names.map(pill)));
   }).catch((error) => {
     for (const { dot, word } of chips) {
       dot.className = "journey-dot t-muted";
