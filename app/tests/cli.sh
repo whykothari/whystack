@@ -550,7 +550,7 @@ dry_matches() { # dry_matches <name> <project> <mode arguments...>: the dry run 
 	fi
 	after="$(tree_sum "$HOME"; tree_sum "$dir")"
 	[ "$before" = "$after" ] && pass "$name: the dry run writes nothing" ||
-		{ fail "$name: the dry run writes nothing"; printf '%s\n' "$before" >"$work/a"; printf '%s\n' "$after" >"$work/b"; diff "$work/a" "$work/b" | sed 's/^/     /' | head -n 20; }
+		{ fail "$name: the dry run writes nothing"; printf '%s\n' "$before" >"$work/dry-a"; printf '%s\n' "$after" >"$work/dry-b"; diff "$work/dry-a" "$work/dry-b" | sed 's/^/     /' | head -n 20 || true; }
 	jq -c . "$work/dry.json" >/dev/null && pass "$name: the dry run prints JSON lines" || fail "$name: the dry run prints JSON lines"
 	rm -rf "$work/kept" && mkdir -p "$work/kept"
 	while IFS= read -r f; do i=$((i + 1)); [ ! -f "$f" ] || cp "$f" "$work/kept/$i"; done < <(mode_files "$dir")
@@ -566,9 +566,14 @@ dry_matches() { # dry_matches <name> <project> <mode arguments...>: the dry run 
 			jq -nc --arg p "$f" '{path: $p, text: null}' >>"$work/real.json"
 		fi
 	done < <(mode_files "$dir")
-	[ -s "$work/real.json" ] && [ "$(LC_ALL=C sort "$work/dry.json")" = "$(LC_ALL=C sort "$work/real.json")" ] &&
+	# Claude keeps its own keys in .claude.json too, such as a count of its starts, and each claude command can change
+	# them. whystack writes only under projects, and the preview shows only that part, so only that part must match.
+	local norm='if (.path | endswith("/.claude.json")) and .text != null then .text = (.text | fromjson | {projects} | tojson) else . end'
+	jq -cS "$norm" "$work/dry.json" | LC_ALL=C sort >"$work/dry-a"
+	jq -cS "$norm" "$work/real.json" | LC_ALL=C sort >"$work/dry-b"
+	[ -s "$work/real.json" ] && cmp -s "$work/dry-a" "$work/dry-b" &&
 		pass "$name: the dry run shows what the real run writes" ||
-		{ fail "$name: the dry run shows what the real run writes"; jq -r '.path, .text' "$work/dry.json" >"$work/a"; jq -r '.path, .text' "$work/real.json" >"$work/b"; diff "$work/a" "$work/b" | sed 's/^/     /' | head -n 30; }
+		{ fail "$name: the dry run shows what the real run writes"; jq -r '.path, .text' "$work/dry-a" >"$work/dry-c"; jq -r '.path, .text' "$work/dry-b" >"$work/dry-d"; diff "$work/dry-c" "$work/dry-d" | sed 's/^/     /' | head -n 40 || true; }
 }
 cp "$work/claude.stateful" "$work/bin/claude"
 mkdir -p "$HOME/.cursor"
