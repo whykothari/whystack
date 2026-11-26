@@ -3,7 +3,7 @@
 // only the open step shows. The apply runs whystack mode through api/use, the same call as a project page.
 
 import { el, icon, getJson, postJson, pre, openInspector, closeInspector } from "./dom.js";
-import { approvalFiles, projectHref, workspaceAdder } from "./projects.js";
+import { approvalFiles, previewHref, projectHref, workspaceAdder } from "./projects.js";
 import { feedbackHref } from "./hosted.js";
 
 // The search box shows only when the list is longer than this.
@@ -167,7 +167,7 @@ function modeParts(mode, model, settings) {
 
 // The mode that Apply sets. When the project has an existing config, each pill gets a word tag against what the
 // project has now: new, gone, or config. Merge keeps the config's items, and Override drops them on this computer.
-function pickSummary(ctx, p, mode, model, { choice = null, settings = [], oldMode = null } = {}) {
+function pickSummary(ctx, p, mode, model, { choice = null, settings = [], oldMode = null, body = null } = {}) {
   const merged = choice === "keep";
   const now = modeParts(mode, model, merged ? settings : []);
   const before = choice ? modeParts(oldMode, model, settings) : null;
@@ -182,7 +182,7 @@ function pickSummary(ctx, p, mode, model, { choice = null, settings = [], oldMod
   const count = (items) => items.filter((n) => n.tag !== "gone").length;
   const row = (term, ...value) => [el("dt", {}, term), el("dd", {}, ...value)];
   const about = mode?.sub?.description || now.role?.description || "";
-  const changes = changeList(ctx, p, now.servers.length > 0);
+  const changes = changeList(ctx, p, now.servers.length > 0, body);
   const skills = tagged(now.skills, now.configSkills, before?.skills);
   const tools = tagged(now.tools, now.configTools, before?.tools);
   const beforeServers = before ? before.servers.map((s) => s.name) : null;
@@ -368,6 +368,14 @@ function mcpList(ctx, p, servers, onOff, extra = [], choice = null) {
   return holder;
 }
 
+// The body of api/use for Apply, and of api/use/preview for its diff. Merge sends the sum of the checked files, so
+// whystack approves only the files that Settings showed. Override sends --only-mode, which reads none of them.
+function useBody(ctx, dir, role, choice, check) {
+  const off = offChange(ctx);
+  const merge = choice === "keep" && check?.approval;
+  return { dir, role, ...(merge ? { yesFor: check.approval } : {}), onlyMode: choice === "only", ...(off ? { mcpOff: off } : {}) };
+}
+
 // What each file holds for the mode, as a short note beside its path.
 const FILE_NOTES = {
   ".whystack/config.toml": "the mode pick",
@@ -381,16 +389,19 @@ const FILE_NOTES = {
 // The files that Apply writes, as GitHub lists changed files: one row per path, with the folder in gray and one small
 // mark on the right. A square with a + is a new file, and a square with a dot is a file that changes, so the shape
 // tells the state without the color. The note on what the file holds shows on hover. The server says which files
-// exist. The Claude file changes only when the role has MCP servers.
-function changeList(ctx, p, mcp) {
+// exist. The Claude file changes only when the role has MCP servers. Full diff opens the project page with the diff
+// of a dry run, which changes nothing, so the person sees each line before Apply.
+function changeList(ctx, p, mcp, body) {
   const holder = el("div", { className: "journey-changes" }, el("p", { className: "muted small-text" }, "Checking the files…"));
   let files = null;
   const draw = () => {
     // The Claude file changes when the role has MCP servers, or when the list of servers to leave off changes.
     const shown = files.filter((f) => (!f.mcp || mcp || offChange(ctx)) && (!f.off || offChange(ctx)));
     const made = shown.filter((f) => !f.exists).length;
+    const full = el("a", { className: "button small", href: previewHref(p.dir), onclick: () => previewHref(p.dir, body(), reopen) }, "Full diff");
     holder.replaceChildren(
-      el("p", { className: "muted small-text" }, `${plural(shown.length, "file")}: ${made} new, ${shown.length - made} changed`),
+      el("div", { className: "journey-changes-head" },
+        el("p", { className: "muted small-text" }, `${plural(shown.length, "file")}: ${made} new, ${shown.length - made} changed`), full),
       el("ul", { ariaLabel: "Files that Apply writes" }, ...shown.map((f) => {
         const slash = f.path.lastIndexOf("/") + 1;
         return el("li", { title: FILE_NOTES[f.path] ?? (f.path.endsWith("/mcp-disabled.json") ? "MCP servers that the Cursor CLI leaves off" : "") },
@@ -407,11 +418,17 @@ function changeList(ctx, p, mcp) {
   return holder;
 }
 
-export function openPickMode(model) {
-  const state = { groups: null, modes: [], project: null, mode: null, run: null, check: null, choice: null, configOpen: false, step: 0, query: "", picker: false, error: null };
-  const ctx = newChecks();
+// Opens Pick a mode again with the picks of the last flow. The preview page has a button for it, as the page closes
+// the panel.
+let reopen = null;
+
+export function openPickMode(model, kept = null, keptChecks = null) {
+  const state = kept ?? { groups: null, modes: [], project: null, mode: null, run: null, check: null, choice: null, configOpen: false, step: 0, query: "", picker: false, error: null };
+  // The checks go back with the picks, so the servers left off stay as the preview had them.
+  const ctx = keptChecks ?? newChecks();
   const body = el("div", { className: "journey" });
   const bar = el("ol", { className: "journey-bar", ariaLabel: "Steps" });
+  reopen = () => openPickMode(model, state, ctx);
   const steps = { project: el("section", { className: "journey-step" }), mode: el("section", { className: "journey-step" }), settings: el("section", { className: "journey-step" }), apply: el("section", { className: "journey-step" }) };
 
   // The bar shows the step numbers, so a heading has only its text.
@@ -707,10 +724,11 @@ export function openPickMode(model) {
     const back = () => go(hasSettings() ? 2 : 1);
     if (!state.run) {
       return show(steps.apply, heading(3, `Apply ${state.mode} mode to ${p.name} project`),
-        pickSummary(ctx, p, state.modes.find((m) => m.name === state.mode), model, hasSettings()
-          ? { choice: state.choice, settings: state.check.settings, oldMode: hasMode(p) ? state.modes.find((m) => m.name === p.role) : null }
-          : {}),
-        el("p", { className: "muted" }, "Nothing changes until you press Apply. Then the button See the full diff shows each line that changed."),
+        pickSummary(ctx, p, state.modes.find((m) => m.name === state.mode), model, {
+          ...(hasSettings() ? { choice: state.choice, settings: state.check.settings, oldMode: hasMode(p) ? state.modes.find((m) => m.name === p.role) : null } : {}),
+          body: () => useBody(ctx, p.dir, state.mode, state.choice, state.check),
+        }),
+        el("p", { className: "muted" }, "Nothing changes until you press Apply. Full diff shows each line that Apply will change."),
         el("div", { className: "journey-foot sticky" }, button("Back", back), button("Apply", apply, true)));
     }
     const { result, busy } = state.run;
@@ -760,16 +778,12 @@ export function openPickMode(model) {
 
   async function apply() {
     const p = state.project;
-    // Merge sends the sum of the checked files, so whystack approves only the files that Settings showed. Override
-    // sends --only-mode, which reads none of them.
-    const merge = state.choice === "keep" && state.check?.approval;
-    const choice = { ...(merge ? { yesFor: state.check.approval } : {}), onlyMode: state.choice === "only" };
+    const body = useBody(ctx, p.dir, state.mode, state.choice, state.check);
     state.run = { busy: true };
     drawAll();
     let result;
     try {
-      const off = offChange(ctx);
-      result = await twice(() => postJson("api/use", { dir: p.dir, role: state.mode, ...choice, ...(off ? { mcpOff: off } : {}) }));
+      result = await twice(() => postJson("api/use", body));
     } catch (error) {
       result = { ok: false, output: error.message };
     }
@@ -779,7 +793,7 @@ export function openPickMode(model) {
       ctx.off = null;
       ctx.files.delete(p.dir);
       ctx.mcp.delete(p.dir);
-    } else if (!choice.onlyMode && approvalFiles(result.output || "").length) {
+    } else if (!body.onlyMode && approvalFiles(result.output || "").length) {
       // A file changed after the check, so whystack stopped to ask. The check runs again, and Settings opens.
       state.run = null;
       return next();

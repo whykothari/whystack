@@ -608,18 +608,40 @@ function diffIndex(changes) {
       diffStat(c.added, c.removed)))));
 }
 
+// The Apply page of Pick a mode keeps the body of its Apply here, by project, so the preview page runs the same mode.
+const previews = new Map();
+// The link to the preview of Apply in a project. With a body, it keeps the body for the page first, and back, which
+// opens the Apply page again.
+export function previewHref(dir, body, back) {
+  if (body) previews.set(dir, { body, back });
+  return `${projectHref(dir)}/preview`;
+}
+
 // The last diff of whystack mode in this project. The app keeps it in memory, from the run until the app stops.
 // With focus, the section shows even with no diff, and takes the focus, because the page opened for it.
-function changesSection(dir, focus) {
-  const heading = el("h2", { id: "changes", tabIndex: -1 }, "Changes from whystack mode");
+// With preview, it shows the diff that Apply will make, from a dry run that changes nothing.
+function changesSection(dir, focus, preview = false) {
+  const heading = el("h2", { id: "changes", tabIndex: -1 }, preview ? "Preview of whystack mode" : "Changes from whystack mode");
   const holder = el("section", { className: "changes", hidden: !focus }, heading, el("p", { className: "muted" }, "Reading the changes."));
-  getJson(`api/project/changes?dir=${encodeURIComponent(dir)}`)
+  const { body, back } = previews.get(dir) ?? {};
+  const read = !preview
+    ? getJson(`api/project/changes?dir=${encodeURIComponent(dir)}`)
+    : body
+      ? postJson("api/use/preview", body)
+      : Promise.reject(new Error("The page has no mode to preview. Open Pick a mode, then press Full diff again."));
+  // A preview says first, in its own box, that nothing changed yet.
+  const notice = preview
+    ? el("p", { className: "journey-warn", role: "note" }, el("strong", {}, "Nothing has changed yet. "),
+      `This is what Apply will change when it runs ${body?.role ?? "the mode"}${body?.yes ? " with Merge" : body?.onlyMode ? " with Override" : ""}. `,
+      back ? el("button", { type: "button", className: "small", onclick: back }, "Back to Apply") : null)
+    : null;
+  read
     .then((data) => {
       if (!data.changes.length) {
-        holder.replaceChildren(heading, el("p", { className: "muted" }, "whystack mode changed no file here since the app started."));
+        holder.replaceChildren(heading, ...(notice ? [notice] : []), el("p", { className: "muted" }, preview ? "Apply changes no file here." : "whystack mode changed no file here since the app started."));
         return;
       }
-      const when = new Date(data.at * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+      const when = preview ? "" : new Date(data.at * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
       const added = data.changes.reduce((n, c) => n + c.added, 0);
       const removed = data.changes.reduce((n, c) => n + c.removed, 0);
       holder.hidden = false;
@@ -629,9 +651,10 @@ function changesSection(dir, focus) {
         for (const f of files) f.open = open;
         toggle.textContent = open ? "Close all" : "Open all";
       } }, "Close all");
-      holder.replaceChildren(heading,
+      const fileCount = `${data.changes.length} ${data.changes.length === 1 ? "file" : "files"}`;
+      holder.replaceChildren(heading, ...(notice ? [notice] : []),
         el("div", { className: "diff-head" },
-          el("p", { className: "muted small-text" }, `The last run at ${when} changed ${data.changes.length} ${data.changes.length === 1 ? "file" : "files"}: `,
+          el("p", { className: "muted small-text" }, preview ? `Apply will change ${fileCount}: ` : `The last run at ${when} changed ${fileCount}: `,
             el("span", { className: "diff-plus" }, `${added} lines in`), ", ", el("span", { className: "diff-minus" }, `${removed} out`),
             ". The diff hides each env and header value of an MCP server."),
           toggle),
@@ -651,13 +674,13 @@ function changesSection(dir, focus) {
   return holder;
 }
 
-export function projectAtPage(dir, { changes = false } = {}) {
+export function projectAtPage(dir, { changes = false, preview = false } = {}) {
   const name = dir.split("/").filter(Boolean).at(-1) ?? dir;
   return [
     el("h1", {}, name),
     el("p", { className: "muted" }, dir),
     ...modeSection(dir),
-    changesSection(dir, changes),
+    changesSection(dir, changes || preview, preview),
     ...projectTools(dir),
     el("h2", {}, "Agent setup"),
     el("p", { className: "muted small-text" }, "Only the files that set up agents: AGENTS.md, CLAUDE.md, .mcp.json, and the .claude, .codex, .agents, .cursor, and .gemini folders. Edit, make, or delete them here. The page never shows a file that looks like a secret. In the list, the arrow keys move between files and open or close folders."),

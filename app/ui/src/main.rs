@@ -556,6 +556,7 @@ fn post(path: &str, body: &str) -> (&'static str, &'static str, String) {
         "/pair/status" => pair::status_json(body),
         "/api/check" => repo::check_json(),
         "/api/use" => mac::use_json(body),
+        "/api/use/preview" => mac::preview_json(body),
         "/api/run" => mac::run_json(body),
         "/api/mcp/login" => mcp::login_json(body),
         "/api/mcp/logout" => mcp::logout_json(body),

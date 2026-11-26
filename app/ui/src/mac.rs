@@ -364,6 +364,31 @@ fn picked_mode(dir: &Path) -> String {
 /// With "onlyMode": true it adds --only-mode, so the agents get the mode without the other settings of the project file.
 pub fn use_json(body: &str) -> Result<String, String> {
     let value: Value = serde_json::from_str(body).map_err(|e| format!("not valid JSON: {e}"))?;
+    let (project, args) = mode_args(&value)?;
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    // The Apply page runs the check when it opens, so it asks for each approval before Apply.
+    if value["check"].as_bool() == Some(true) {
+        return repo::whystack(&args);
+    }
+    // The page shows the diff of this run on the project page.
+    crate::modediff::record(&project, || repo::whystack(&args))
+}
+
+/// The diff that `use_json` with the same body would make, from `whystack mode --dry-run`, which writes nothing.
+/// The Apply page shows it before Apply.
+pub fn preview_json(body: &str) -> Result<String, String> {
+    let value: Value = serde_json::from_str(body).map_err(|e| format!("not valid JSON: {e}"))?;
+    let (project, mut args) = mode_args(&value)?;
+    args.insert(1, "--dry-run".to_string());
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    crate::modediff::preview(&project, || match repo::whystack_split(&args)? {
+        (true, out, err) => Ok((out, err)),
+        (false, _, err) => Err(err),
+    })
+}
+
+/// The project and the arguments of `whystack mode` for a body of api/use.
+fn mode_args(value: &Value) -> Result<(PathBuf, Vec<String>), String> {
     let dir = value["dir"].as_str().ok_or("dir is missing")?;
     let role = value["role"].as_str().ok_or("role is missing")?;
     // A project that whystack knows, or a project in a workspace that gets its first mode.
@@ -374,9 +399,11 @@ pub fn use_json(body: &str) -> Result<String, String> {
         return Err(format!("no mode named {role}"));
     }
     let full = project.display().to_string();
-    // The Apply page runs the check when it opens, so it asks for each approval before Apply.
     if value["check"].as_bool() == Some(true) {
-        return repo::whystack(&["mode", "--check", role, full.as_str()]);
+        return Ok((
+            project,
+            vec!["mode".into(), "--check".into(), role.into(), full],
+        ));
     }
     let yes_for = match &value["yesFor"] {
         Value::Null => None,
@@ -398,18 +425,17 @@ pub fn use_json(body: &str) -> Result<String, String> {
         }
         _ => return Err("mcpOff is not a list of server names".into()),
     };
-    let mut args = vec!["mode"];
+    let mut args = vec!["mode".to_string()];
     if value["onlyMode"].as_bool() == Some(true) {
-        args.push("--only-mode");
+        args.push("--only-mode".into());
     } else if let Some(sum) = yes_for {
-        args.extend(["--yes-for", sum]);
+        args.extend(["--yes-for".to_string(), sum.to_string()]);
     }
-    args.extend([role, full.as_str()]);
-    if let Some(off) = off.as_deref() {
-        args.extend(["--mcp-off", off]);
+    args.extend([role.to_string(), full]);
+    if let Some(off) = off {
+        args.extend(["--mcp-off".to_string(), off]);
     }
-    // The page shows the diff of this run on the project page.
-    crate::modediff::record(&project, || repo::whystack(&args))
+    Ok((project, args))
 }
 
 /// The full path of a project that whystack already knows, from the short path that the page shows.

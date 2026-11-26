@@ -392,6 +392,7 @@ esac
 exit 0
 EOF2
 chmod +x "$work/bin/claude"
+cp "$work/bin/claude" "$work/claude.stateful"
 core_mcp="$HOME/.whystack/roles/core/mcp.json"
 cp "$core_mcp" "$work/core-mcp.json"
 k="$work/mcp-keep"
@@ -526,6 +527,78 @@ new_repo "$v"
 (umask 022 && "$whystack" mode engineering "$v" >/dev/null 2>&1)
 [ "$(stat -c %a "$v/.claude/settings.local.json" 2>/dev/null || stat -f %Lp "$v/.claude/settings.local.json")" = 600 ] &&
 	pass "a new settings file is 0600" || fail "a new settings file is 0600"
+
+# --- Dry run ----------------------------------------------------------------
+# mode --dry-run writes nothing, not even the state, and prints the new text of each file that the real run then writes.
+tree_sum() { # tree_sum <folder>: each path in the folder, and a hash of each file
+	(cd "$1" && find . -print | LC_ALL=C sort && find . -type f -exec shasum {} + | LC_ALL=C sort)
+}
+mode_files() { # mode_files <project>: each file that whystack mode can write for the project, one per line
+	printf '%s\n' "$1/.whystack/config.toml" "$1/.claude/settings.local.json" "$1/.codex/config.toml" "$1/.git/info/exclude" \
+		"$1/.github/copilot/settings.local.json" "$HOME/.codex/config.toml" "$HOME/.claude.json" \
+		"$HOME/.cursor/projects/$(printf '%s' "$1" | LC_ALL=C sed -e 's/[^a-zA-Z0-9]/-/g' -e 's/--*/-/g' -e 's/^-//' -e 's/-$//')/mcp-disabled.json"
+}
+dry_matches() { # dry_matches <name> <project> <mode arguments...>: the dry run writes nothing, and the real run matches it
+	local name="$1" dir="$2" before after f i=0
+	shift 2
+	before="$(tree_sum "$HOME"; tree_sum "$dir")"
+	if ! "$whystack" mode --dry-run "$@" >"$work/dry.json" 2>"$work/dry.err"; then
+		fail "$name: the dry run passes"; sed 's/^/     /' "$work/dry.err"; return 0
+	fi
+	after="$(tree_sum "$HOME"; tree_sum "$dir")"
+	[ "$before" = "$after" ] && pass "$name: the dry run writes nothing" ||
+		{ fail "$name: the dry run writes nothing"; printf '%s\n' "$before" >"$work/a"; printf '%s\n' "$after" >"$work/b"; diff "$work/a" "$work/b" | sed 's/^/     /' | head -n 20; }
+	jq -c . "$work/dry.json" >/dev/null && pass "$name: the dry run prints JSON lines" || fail "$name: the dry run prints JSON lines"
+	rm -rf "$work/kept" && mkdir -p "$work/kept"
+	while IFS= read -r f; do i=$((i + 1)); [ ! -f "$f" ] || cp "$f" "$work/kept/$i"; done < <(mode_files "$dir")
+	if ! "$whystack" mode "$@" >"$work/out" 2>&1; then fail "$name: the real run passes"; sed 's/^/     /' "$work/out"; return 0; fi
+	i=0
+	: >"$work/real.json"
+	while IFS= read -r f; do
+		i=$((i + 1))
+		if [ -f "$f" ]; then
+			[ -f "$work/kept/$i" ] && cmp -s "$f" "$work/kept/$i" && continue
+			jq -Rsc --arg p "$f" '{path: $p, text: .}' <"$f" >>"$work/real.json"
+		elif [ -f "$work/kept/$i" ]; then
+			jq -nc --arg p "$f" '{path: $p, text: null}' >>"$work/real.json"
+		fi
+	done < <(mode_files "$dir")
+	[ -s "$work/real.json" ] && [ "$(LC_ALL=C sort "$work/dry.json")" = "$(LC_ALL=C sort "$work/real.json")" ] &&
+		pass "$name: the dry run shows what the real run writes" ||
+		{ fail "$name: the dry run shows what the real run writes"; jq -r '.path, .text' "$work/dry.json" >"$work/a"; jq -r '.path, .text' "$work/real.json" >"$work/b"; diff "$work/a" "$work/b" | sed 's/^/     /' | head -n 30; }
+}
+cp "$work/claude.stateful" "$work/bin/claude"
+mkdir -p "$HOME/.cursor"
+echo '{"mcpServers": {"plain": {"type": "http", "url": "https://mcp.example.com/mcp"}}}' >"$core_mcp"
+has "$HOME/.codex/config.toml" '[mcp_servers.pencil]' || printf '\n[mcp_servers.pencil]\ncommand = "pencil-mcp"\n' >>"$HOME/.codex/config.toml"
+echo '{}' >"$HOME/.claude.json"
+y="$work/dry-pick"
+new_repo "$y"
+expect "a mode before the dry runs" "$whystack" mode engineering "$y" --mcp-off '["pencil"]'
+dry_matches "a plain switch" "$y" design "$y"
+dry_matches "a switch with --mcp-off" "$y" engineering "$y" --mcp-off '["pencil", "claude.ai Gmail"]'
+dry_matches "mode none" "$y" none "$y"
+# A project file and a Codex file from someone else: Merge is --yes, and Override is --only-mode.
+y="$work/dry-tracked"
+new_repo "$y"
+mkdir -p "$y/.codex" "$y/.whystack"
+printf 'model = "x"\n' >"$y/.codex/config.toml"
+printf 'mode = "design"\n\n[claude]\nmodel = "y"\n' >"$y/.whystack/config.toml"
+git -C "$y" add .codex/config.toml .whystack/config.toml
+git -C "$y" commit -qm tracked
+before="$(tree_sum "$HOME"; tree_sum "$y")"
+refuse "a dry run with files to approve needs --yes" "$whystack" mode --dry-run engineering "$y"
+[ "$before" = "$(tree_sum "$HOME"; tree_sum "$y")" ] && pass "a refused dry run writes nothing" || fail "a refused dry run writes nothing"
+dry_matches "Override" "$y" --only-mode engineering "$y"
+dry_matches "Merge" "$y" --yes engineering "$y"
+"$whystack" mode none "$y" >/dev/null 2>&1
+dry_matches "a first pick in a fresh repo" "$y" --yes design "$y"
+expect "mode none after the dry runs" "$whystack" mode none "$y"
+"$whystack" mode none "$work/dry-pick" >/dev/null 2>&1
+rm -rf "$HOME/.cursor" "$HOME/.claude.json"
+perl -0pi -e 's/\n\[mcp_servers\.pencil\]\ncommand = "pencil-mcp"\n//' "$HOME/.codex/config.toml"
+cp "$work/core-mcp.json" "$core_mcp"
+cp "$work/claude.ok" "$work/bin/claude"
 
 # --- Plugins that link has not installed ------------------------------------
 # mode installs the missing plugins of its mode, turned off on the computer, and leaves the other plugins alone.
