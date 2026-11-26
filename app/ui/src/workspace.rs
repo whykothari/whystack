@@ -238,7 +238,10 @@ pub fn workspaces_json() -> Result<String, String> {
         })
         .collect();
     // picker: the page can open the Mac folder dialog through choose_json, so it shows a button and no text box.
-    Ok(json!({ "workspaces": list, "added": projects, "picker": cfg!(target_os = "macos") }).to_string())
+    Ok(
+        json!({ "workspaces": list, "added": projects, "picker": cfg!(target_os = "macos") })
+            .to_string(),
+    )
 }
 
 fn path_of(body: &str) -> Result<PathBuf, String> {

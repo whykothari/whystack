@@ -10,13 +10,14 @@ use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// The files in the project that whystack mode writes.
-const PROJECT_FILES: [&str; 5] = [
+const PROJECT_FILES: [&str; 4] = [
     ".whystack/config.toml",
     ".claude/settings.local.json",
     ".codex/config.toml",
-    ".git/info/exclude",
     COPILOT,
 ];
+/// The keys of an MCP server that can hold a token: Claude's env and headers, and Codex's env and HTTP headers.
+const SECRET_KEYS: [&str; 4] = ["env", "headers", "http_headers", "env_http_headers"];
 /// Copilot CLI's file, which whystack mode writes only for the MCP servers that a project leaves off.
 const COPILOT: &str = ".github/copilot/settings.local.json";
 /// Lines of context around a change. A file in home gets none, so its diff shows only the lines that whystack wrote.
@@ -44,7 +45,9 @@ fn snapshot(project: &Path) -> Vec<Seen> {
             old_name: format!("a/{rel}"),
             new_name: format!("b/{rel}"),
             path: rel.to_string(),
-            text: fs::read_to_string(project.join(rel)).ok(),
+            text: fs::read_to_string(project.join(rel))
+                .ok()
+                .map(|t| hide_in_text(rel, &t)),
             context: CONTEXT,
         })
         .collect();
@@ -58,7 +61,9 @@ fn snapshot(project: &Path) -> Vec<Seen> {
     if let Some(h) = home() {
         seen.push(home_file(
             "~/.codex/config.toml",
-            fs::read_to_string(h.join(".codex/config.toml")).ok(),
+            fs::read_to_string(h.join(".codex/config.toml"))
+                .ok()
+                .map(|t| hide_in_text("config.toml", &t)),
         ));
     }
     if let Some((file, name)) = cursor_file(project) {
@@ -81,7 +86,10 @@ fn cursor_file(project: &Path) -> Option<(PathBuf, String)> {
     if !base.is_dir() {
         return None;
     }
-    let rel = format!("projects/{}/mcp-disabled.json", cursor_slug(&project.display().to_string()));
+    let rel = format!(
+        "projects/{}/mcp-disabled.json",
+        cursor_slug(&project.display().to_string())
+    );
     Some((base.join(&rel), format!("{shown}/{rel}")))
 }
 
@@ -105,19 +113,120 @@ fn claude_file() -> Option<PathBuf> {
         .map(|d| d.join(".claude.json"))
 }
 
-/// The local MCP servers of the project in ~/.claude.json, with each env and header value hidden.
+/// The local MCP servers of the project in ~/.claude.json, with each env and header value hidden, and the servers
+/// that Claude leaves off there.
 fn claude_servers(project: &Path) -> Option<String> {
     let value: Value = serde_json::from_str(&fs::read_to_string(claude_file()?).ok()?).ok()?;
-    let mut servers = value
-        .get("projects")?
-        .get(project.to_str()?)?
-        .get("mcpServers")?
-        .clone();
-    hide_secrets(&mut servers);
-    if servers.as_object().is_some_and(|o| o.is_empty()) {
+    let entry = value.get("projects")?.get(project.to_str()?)?;
+    let mut out = serde_json::Map::new();
+    if let Some(servers) = entry
+        .get("mcpServers")
+        .filter(|v| v.as_object().is_some_and(|o| !o.is_empty()))
+    {
+        let mut servers = servers.clone();
+        hide_secrets(&mut servers);
+        out.insert("mcpServers".into(), servers);
+    }
+    if let Some(off) = entry
+        .get("disabledMcpServers")
+        .filter(|v| v.as_array().is_some_and(|a| !a.is_empty()))
+    {
+        out.insert("disabledMcpServers".into(), off.clone());
+    }
+    if out.is_empty() {
         return None;
     }
-    serde_json::to_string_pretty(&servers).ok()
+    serde_json::to_string_pretty(&Value::Object(out)).ok()
+}
+
+/// A file with the value of each MCP server key that can hold a token hidden, line by line, so the diff keeps the
+/// lines of the file. TOML: a [mcp_servers.<name>.env] table, or an env = { ... } line in [mcp_servers.<name>], at
+/// any depth such as [codex.mcp_servers.<name>]. JSON: an "env" or "headers" object, at any depth.
+fn hide_in_text(path: &str, text: &str) -> String {
+    if path.ends_with(".toml") {
+        hide_toml(text)
+    } else if path.ends_with(".json") {
+        hide_json(text)
+    } else {
+        text.to_string()
+    }
+}
+
+/// The line end of a line from split_inclusive, so a line that is changed keeps it.
+fn line_end(line: &str) -> &str {
+    if line.ends_with('\n') { "\n" } else { "" }
+}
+
+fn hide_toml(text: &str) -> String {
+    let mut out = String::new();
+    // In a table of secret values, each value hides. In a server table, only a secret key hides.
+    let (mut secret, mut server) = (false, false);
+    for line in text.split_inclusive('\n') {
+        let t = line.trim_start();
+        let indent = &line[..line.len() - t.len()];
+        if t.starts_with('[') {
+            let name = t.trim_start_matches('[').split(']').next().unwrap_or("");
+            let parts: Vec<&str> = name
+                .split('.')
+                .map(|p| p.trim().trim_matches('"').trim_matches('\''))
+                .collect();
+            let at = parts.iter().position(|p| *p == "mcp_servers");
+            server = at.is_some_and(|i| parts.len() == i + 2);
+            secret =
+                at.is_some_and(|i| parts.len() == i + 3 && SECRET_KEYS.contains(&parts[i + 2]));
+            out.push_str(line);
+            continue;
+        }
+        let key = t.split('=').next().unwrap_or("").trim();
+        let first = key.split('.').next().unwrap_or("").trim().trim_matches('"');
+        let hide = t.contains('=')
+            && !t.starts_with('#')
+            && (secret || (server && SECRET_KEYS.contains(&first)));
+        if !hide {
+            out.push_str(line);
+        } else if secret || key.contains('.') {
+            out.push_str(&format!("{indent}{key} = \"(hidden)\"{}", line_end(line)));
+        } else {
+            out.push_str(&format!("{indent}{key} = {{ (hidden) }}{}", line_end(line)));
+        }
+    }
+    out
+}
+
+fn hide_json(text: &str) -> String {
+    let mut out = String::new();
+    // The depth of braces inside a secret object, or 0 outside one.
+    let mut depth = 0usize;
+    for line in text.split_inclusive('\n') {
+        let t = line.trim_start();
+        let indent = &line[..line.len() - t.len()];
+        let comma = if t.trim_end().ends_with(',') { "," } else { "" };
+        let (opens, closes) = (line.matches('{').count(), line.matches('}').count());
+        if depth > 0 {
+            match t.split_once(':').filter(|_| t.starts_with('"')) {
+                Some((key, _)) => out.push_str(&format!(
+                    "{indent}{key}: \"(hidden)\"{comma}{}",
+                    line_end(line)
+                )),
+                None => out.push_str(line),
+            }
+            depth = (depth + opens).saturating_sub(closes);
+            continue;
+        }
+        let key = t.split(':').next().unwrap_or("").trim().trim_matches('"');
+        if !(t.starts_with('"') && SECRET_KEYS.contains(&key) && t.contains('{')) {
+            out.push_str(line);
+        } else if opens > closes {
+            out.push_str(line);
+            depth = opens - closes;
+        } else {
+            out.push_str(&format!(
+                "{indent}\"{key}\": {{ (hidden) }}{comma}{}",
+                line_end(line)
+            ));
+        }
+    }
+    out
 }
 
 /// An env value or a header can hold a key, so the diff never shows one.
@@ -261,19 +370,35 @@ fn unified(seen: &Seen, old: Option<&str>, new: Option<&str>) -> (String, usize,
     (out, added, removed)
 }
 
+/// The files that changed, paired by path, as a file such as the Cursor list can be in one snapshot only. A change to
+/// the final newline alone changes no line, so it does not count.
 fn changes(before: &[Seen], after: &[Seen]) -> Vec<Value> {
-    before
-        .iter()
-        .zip(after)
-        .filter(|(b, a)| b.text != a.text)
-        .map(|(b, a)| {
-            let (diff, added, removed) = unified(b, b.text.as_deref(), a.text.as_deref());
-            let status = match (&b.text, &a.text) {
+    let mut paths: Vec<&str> = before.iter().map(|s| s.path.as_str()).collect();
+    for s in after {
+        if !paths.contains(&s.path.as_str()) {
+            paths.push(&s.path);
+        }
+    }
+    paths
+        .into_iter()
+        .filter_map(|path| {
+            let b = before.iter().find(|s| s.path == path);
+            let a = after.iter().find(|s| s.path == path);
+            let old = b.and_then(|s| s.text.as_deref());
+            let new = a.and_then(|s| s.text.as_deref());
+            if old == new {
+                return None;
+            }
+            let (diff, added, removed) = unified(b.or(a)?, old, new);
+            if old.is_some() && new.is_some() && added + removed == 0 {
+                return None;
+            }
+            let status = match (old, new) {
                 (None, _) => "new",
                 (_, None) => "deleted",
                 _ => "changed",
             };
-            json!({ "path": b.path, "status": status, "added": added, "removed": removed, "diff": diff })
+            Some(json!({ "path": path, "status": status, "added": added, "removed": removed, "diff": diff }))
         })
         .collect()
 }
@@ -318,10 +443,8 @@ pub fn changes_json(dir: &str) -> Result<String, String> {
 /// or changed before anything runs.
 pub fn files_json(dir: &str) -> Result<String, String> {
     let root = crate::workspace::allowed(dir)?;
-    let git = root.join(".git").is_dir();
     let mut files: Vec<Value> = PROJECT_FILES
         .iter()
-        .filter(|rel| git || !rel.starts_with(".git/"))
         .map(|rel| json!({ "path": rel, "exists": root.join(rel).is_file(), "off": *rel == COPILOT }))
         .collect();
     let codex = home().map(|h| h.join(".codex/config.toml"));
@@ -423,6 +546,49 @@ mod tests {
         assert_eq!(servers["x"]["env"]["KEY"], "(hidden)");
         assert_eq!(servers["x"]["headers"]["Auth"], "(hidden)");
         assert_eq!(servers["x"]["command"], "run");
+    }
+
+    #[test]
+    fn codex_and_claude_secrets_are_hidden_line_by_line() {
+        let toml = "[mcp_servers.x]\ncommand = \"run\"\nenv = { KEY = \"s\" }\nhttp_headers.Auth = \"t\"\n\n\
+            [mcp_servers.x.env_http_headers]\nA = \"B\"\n[other]\nenv = \"keep\"\n";
+        assert_eq!(
+            hide_in_text(".codex/config.toml", toml),
+            "[mcp_servers.x]\ncommand = \"run\"\nenv = { (hidden) }\nhttp_headers.Auth = \"(hidden)\"\n\n\
+            [mcp_servers.x.env_http_headers]\nA = \"(hidden)\"\n[other]\nenv = \"keep\"\n"
+        );
+        let json = "{\n  \"env\": {\n    \"KEY\": \"s\",\n    \"B\": \"t\"\n  },\n  \"model\": \"x\",\n  \"headers\": {\"A\": \"b\"}\n}\n";
+        assert_eq!(
+            hide_in_text("settings.local.json", json),
+            "{\n  \"env\": {\n    \"KEY\": \"(hidden)\",\n    \"B\": \"(hidden)\"\n  },\n  \"model\": \"x\",\n  \"headers\": { (hidden) }\n}\n"
+        );
+    }
+
+    fn file(path: &str, text: Option<&str>) -> Seen {
+        Seen {
+            old_name: format!("a/{path}"),
+            new_name: format!("b/{path}"),
+            path: path.into(),
+            text: text.map(str::to_string),
+            context: 0,
+        }
+    }
+
+    #[test]
+    fn changes_pair_files_by_path_and_skip_a_newline_change() {
+        let before = [file("a", Some("x\n")), file("c", Some("y"))];
+        let after = [
+            file("a", Some("x")),
+            file("b", Some("new\n")),
+            file("c", Some("z")),
+        ];
+        let found = changes(&before, &after);
+        let paths: Vec<&str> = found
+            .iter()
+            .map(|c| c["path"].as_str().unwrap_or(""))
+            .collect();
+        assert_eq!(paths, ["c", "b"]);
+        assert_eq!(found[1]["status"], "new");
     }
 
     #[test]

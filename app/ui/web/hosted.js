@@ -55,9 +55,10 @@ export function changesArea() {
   return [holder];
 }
 
-// A bug report with its fields filled in. The person reads it on GitHub before they send it.
-export function feedbackHref({ title, what, where, output }) {
-  const query = new URLSearchParams({ template: "bug.yml", title, what, where, output: (output || "").slice(-1500) });
+// A bug report with its fields filled in. The person reads it on GitHub before they send it. The link carries no
+// command output, as output can name folders and values of this computer.
+export function feedbackHref({ title, what, where }) {
+  const query = new URLSearchParams({ template: "bug.yml", title, what, where });
   return `${REPO}/issues/new?${query}`;
 }
 

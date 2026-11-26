@@ -358,7 +358,8 @@ fn picked_mode(dir: &Path) -> String {
 
 /// Runs `whystack mode <name> <dir>` for a project that whystack already knows, or a project in a workspace,
 /// with a mode that the stack has.
-/// With "yes": true it adds --yes, so whystack applies the keys of a project file that git tracks.
+/// With "yesFor": the sum that the check printed, it adds --yes-for, so whystack applies the keys of a project file
+/// from someone else, but only when the files are the same as at the check.
 /// With "check": true it adds --check, so whystack names each file to approve and changes nothing.
 /// With "onlyMode": true it adds --only-mode, so the agents get the mode without the other settings of the project file.
 pub fn use_json(body: &str) -> Result<String, String> {
@@ -377,7 +378,13 @@ pub fn use_json(body: &str) -> Result<String, String> {
     if value["check"].as_bool() == Some(true) {
         return repo::whystack(&["mode", "--check", role, full.as_str()]);
     }
-    let yes = value["yes"].as_bool() == Some(true);
+    let yes_for = match &value["yesFor"] {
+        Value::Null => None,
+        Value::String(sum) if !sum.is_empty() && sum.chars().all(|c| c.is_ascii_hexdigit()) => {
+            Some(sum.as_str())
+        }
+        _ => return Err("yesFor is not the sum from the check".into()),
+    };
     // mcpOff: the MCP servers from outside the stack that agents leave off in this project. whystack mode keeps
     // the list in the project file. No list leaves the file as it is.
     let off = match &value["mcpOff"] {
@@ -394,8 +401,8 @@ pub fn use_json(body: &str) -> Result<String, String> {
     let mut args = vec!["mode"];
     if value["onlyMode"].as_bool() == Some(true) {
         args.push("--only-mode");
-    } else if yes {
-        args.push("--yes");
+    } else if let Some(sum) = yes_for {
+        args.extend(["--yes-for", sum]);
     }
     args.extend([role, full.as_str()]);
     if let Some(off) = off.as_deref() {
