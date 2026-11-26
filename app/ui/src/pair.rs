@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 
 /// Seconds that the dialog waits for an answer. After that it counts as Deny.
 const ANSWER_SECONDS: u64 = 120;
-const OSASCRIPT: &str = "/usr/bin/osascript";
+pub(crate) const OSASCRIPT: &str = "/usr/bin/osascript";
 /// Seconds after a Deny or a timeout in which no new dialog shows, so no program can show dialog after dialog.
 const REST_SECONDS: u64 = 30;
 

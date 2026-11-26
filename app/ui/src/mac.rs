@@ -358,7 +358,10 @@ fn picked_mode(dir: &Path) -> String {
 
 /// Runs `whystack mode <name> <dir>` for a project that whystack already knows, or a project in a workspace,
 /// with a mode that the stack has.
-/// With "yes": true it adds --yes, so whystack applies the keys of a project file that git tracks.
+/// With "yesFor": the sum that the check printed, it adds --yes-for, so whystack applies the keys of a project file
+/// from someone else, but only when the files are the same as at the check.
+/// With "check": true it adds --check, so whystack names each file to approve and changes nothing.
+/// With "onlyMode": true it adds --only-mode, so the agents get the mode without the other settings of the project file.
 pub fn use_json(body: &str) -> Result<String, String> {
     let value: Value = serde_json::from_str(body).map_err(|e| format!("not valid JSON: {e}"))?;
     let dir = value["dir"].as_str().ok_or("dir is missing")?;
@@ -371,10 +374,42 @@ pub fn use_json(body: &str) -> Result<String, String> {
         return Err(format!("no mode named {role}"));
     }
     let full = project.display().to_string();
-    if value["yes"].as_bool() == Some(true) {
-        return repo::whystack(&["mode", "--yes", role, &full]);
+    // The Apply page runs the check when it opens, so it asks for each approval before Apply.
+    if value["check"].as_bool() == Some(true) {
+        return repo::whystack(&["mode", "--check", role, full.as_str()]);
     }
-    repo::whystack(&["mode", role, &full])
+    let yes_for = match &value["yesFor"] {
+        Value::Null => None,
+        Value::String(sum) if !sum.is_empty() && sum.chars().all(|c| c.is_ascii_hexdigit()) => {
+            Some(sum.as_str())
+        }
+        _ => return Err("yesFor is not the sum from the check".into()),
+    };
+    // mcpOff: the MCP servers from outside the stack that agents leave off in this project. whystack mode keeps
+    // the list in the project file. No list leaves the file as it is.
+    let off = match &value["mcpOff"] {
+        Value::Null => None,
+        Value::Array(names)
+            if names
+                .iter()
+                .all(|n| n.as_str().is_some_and(|s| !s.is_empty())) =>
+        {
+            Some(Value::Array(names.clone()).to_string())
+        }
+        _ => return Err("mcpOff is not a list of server names".into()),
+    };
+    let mut args = vec!["mode"];
+    if value["onlyMode"].as_bool() == Some(true) {
+        args.push("--only-mode");
+    } else if let Some(sum) = yes_for {
+        args.extend(["--yes-for", sum]);
+    }
+    args.extend([role, full.as_str()]);
+    if let Some(off) = off.as_deref() {
+        args.extend(["--mcp-off", off]);
+    }
+    // The page shows the diff of this run on the project page.
+    crate::modediff::record(&project, || repo::whystack(&args))
 }
 
 /// The full path of a project that whystack already knows, from the short path that the page shows.

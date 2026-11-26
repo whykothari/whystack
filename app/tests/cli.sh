@@ -98,6 +98,14 @@ git -C "$p" commit -qm pick
 printf '\n[claude]\nmodel = "x"\n' >>"$p/.whystack/config.toml"
 refuse "a changed tracked file needs --yes" "$whystack" mode design "$p" </dev/null
 has "$p/.whystack/config.toml" 'mode = "engineering"' && pass "a refused switch changes nothing" || fail "a refused switch changes nothing"
+# --yes-for approves only the files that --check showed.
+approval() { "$whystack" mode --check design "$p" 2>&1 | sed -n 's/^whystack: approval: //p'; }
+sum="$(approval)"
+[ -n "$sum" ] && pass "--check prints the approval sum" || fail "--check prints the approval sum"
+printf '# later\n' >>"$p/.whystack/config.toml"
+refuse "--yes-for stops when a file changed after the check" "$whystack" mode --yes-for "$sum" design "$p" </dev/null
+has "$work/out" "approve: .whystack/config.toml" && pass "--yes-for names the changed file" || fail "--yes-for names the changed file"
+expect "--yes-for applies the checked files" "$whystack" mode --yes-for "$(approval)" design "$p" </dev/null
 expect "--yes applies it" "$whystack" mode --yes design "$p" </dev/null
 jq -e '.model == "x"' "$p/.claude/settings.local.json" >/dev/null && pass "the project key wins" || fail "the project key wins"
 expect "mode none removes the mode" "$whystack" mode none "$p"
@@ -188,6 +196,35 @@ printf 'model = "x"\n' >"$t/.codex/config.toml"
 printf 'mode = "engineering"\n\n[claude]\nmodel = "y"\n' >"$t/.whystack/config.toml"
 git -C "$t" add .codex/config.toml .whystack/config.toml
 git -C "$t" commit -qm two
+# --check names both files before a run, and changes nothing.
+expect "--check passes with files to approve" "$whystack" mode --check design "$t" </dev/null
+has "$work/out" ".codex/config.toml" && has "$work/out" "approve: .whystack/config.toml" && pass "--check names both files" || fail "--check names both files"
+[ ! -e "$t/.claude" ] && ! has "$HOME/.codex/config.toml" "$t" && pass "--check changes nothing" || fail "--check changes nothing"
+b="$work/bad-json"
+new_repo "$b"
+mkdir -p "$b/.claude"
+printf '{' >"$b/.claude/settings.local.json"
+refuse "--check stops on a file that whystack cannot read" "$whystack" mode --check design "$b" </dev/null
+
+# --only-mode skips the settings of a project file from someone else, and leaves the file as it is.
+o="$work/only-mode"
+new_repo "$o"
+mkdir -p "$o/.whystack" "$o/.codex"
+printf 'mode = "engineering"\n\n[claude]\nmodel = "theirs"\n' >"$o/.whystack/config.toml"
+printf 'model = "x"\n' >"$o/.codex/config.toml"
+git -C "$o" add .whystack/config.toml .codex/config.toml
+git -C "$o" commit -qm theirs
+expect "--check lists each setting" "$whystack" mode --check design "$o" </dev/null
+has "$work/out" 'setting: claude.model = "theirs"' && pass "--check shows the value of a setting" || fail "--check shows the value of a setting"
+expect "--only-mode needs no --yes" "$whystack" mode --only-mode design "$o" </dev/null
+! jq -e '.model == "theirs"' "$o/.claude/settings.local.json" >/dev/null 2>&1 && pass "--only-mode skips their settings" || fail "--only-mode skips their settings"
+has "$o/.whystack/config.toml" 'model = "theirs"' && has "$o/.whystack/config.toml" 'mode = "design"' &&
+	pass "--only-mode keeps their lines in the file" || fail "--only-mode keeps their lines in the file"
+! has "$HOME/.codex/config.toml" "$o" && has "$work/out" "does not trust it in Codex" &&
+	pass "--only-mode does not trust their Codex files" || fail "--only-mode does not trust their Codex files"
+expect "--only-mode with --mcp-off" "$whystack" mode --only-mode design "$o" --mcp-off '["pencil"]' </dev/null
+! has "$o/.whystack/config.toml" mcp_off && pass "--only-mode writes no mcp_off in their file" || fail "--only-mode writes no mcp_off in their file"
+"$whystack" mode design "$o" </dev/null >"$work/out" 2>&1 && fail "--only-mode approves nothing" || pass "--only-mode approves nothing"
 "$whystack" mode design "$t" </dev/null >"$work/out" 2>&1 && fail "two tracked files need --yes" || pass "two tracked files need --yes"
 has "$work/out" ".codex/config.toml" && has "$work/out" "approve: .whystack/config.toml" && pass "whystack names both files" || fail "whystack names both files"
 expect "one --yes approves both" "$whystack" mode --yes design "$t" </dev/null
@@ -387,6 +424,75 @@ refuse "mode stops on a bad core mcp.json" "$whystack" mode engineering "$k"
 cp "$work/core-mcp.json" "$core_mcp"
 cp "$work/claude.ok" "$work/bin/claude"
 
+# --mcp-off keeps servers from outside the stack off in Claude for one project. A name that was on the list stays.
+o="$work/mcp-off"
+new_repo "$o"
+off_list() { jq -c --arg d "$o" '.projects[$d].disabledMcpServers' "$HOME/.claude.json"; }
+jq -n --arg d "$o" '{projects: {($d): {disabledMcpServers: ["mine"]}}}' >"$HOME/.claude.json"
+refuse "--mcp-off takes a JSON list" "$whystack" mode engineering "$o" --mcp-off pencil
+expect "mode with --mcp-off" "$whystack" mode engineering "$o" --mcp-off '["pencil", "claude.ai Gmail", "mine"]'
+has "$o/.whystack/config.toml" 'mcp_off = ["pencil", "claude.ai Gmail", "mine"]' && pass "the project file keeps mcp_off" || fail "the project file keeps mcp_off"
+[ "$(off_list)" = '["mine","pencil","claude.ai Gmail"]' ] && pass "Claude leaves the servers off" || fail "Claude leaves the servers off: $(off_list)"
+expect "a switch with mcp_off in the file" "$whystack" mode design "$o"
+[ "$(off_list)" = '["mine","pencil","claude.ai Gmail"]' ] && pass "a switch keeps the servers off" || fail "a switch keeps the servers off: $(off_list)"
+expect "--mcp-off with an empty list" "$whystack" mode design "$o" --mcp-off '[]'
+! has "$o/.whystack/config.toml" mcp_off && pass "an empty list takes mcp_off out of the file" || fail "an empty list takes mcp_off out of the file"
+[ "$(off_list)" = '["mine"]' ] && pass "an empty list turns the servers on again" || fail "an empty list turns the servers on again: $(off_list)"
+# A list over more lines, and a file with no final newline.
+printf 'mcp_off = [\n  "x",\n]' >>"$o/.whystack/config.toml"
+expect "--mcp-off replaces a list over more lines" "$whystack" mode --yes design "$o" --mcp-off '["y"]'
+has "$o/.whystack/config.toml" 'mcp_off = ["y"]' && ! has "$o/.whystack/config.toml" '"x"' &&
+	pass "the new list replaces each line of the old one" || fail "the new list replaces each line of the old one: $(cat "$o/.whystack/config.toml")"
+expect "--mcp-off clears the list" "$whystack" mode design "$o" --mcp-off '[]'
+perl -pi -e 'chomp if eof' "$o/.whystack/config.toml"
+expect "--mcp-off adds a list to a file with no final newline" "$whystack" mode --yes design "$o" --mcp-off '["y"]'
+has "$o/.whystack/config.toml" 'mode = "design"' && has "$o/.whystack/config.toml" 'mcp_off = ["y"]' &&
+	pass "the new list goes on its own line" || fail "the new list goes on its own line: $(cat "$o/.whystack/config.toml")"
+expect "--mcp-off clears the list again" "$whystack" mode design "$o" --mcp-off '[]'
+printf '\n[mcp_servers.pencil]\ncommand = "pencil-mcp"\n' >>"$HOME/.codex/config.toml"
+[ ! -e "$HOME/.cursor" ] && pass "with no Cursor folder, whystack makes no Cursor file" || fail "with no Cursor folder, whystack makes no Cursor file"
+mkdir -p "$HOME/.cursor"
+cur="$HOME/.cursor/projects/$(printf '%s' "$o" | LC_ALL=C sed -e 's/[^a-zA-Z0-9]/-/g' -e 's/--*/-/g' -e 's/^-//' -e 's/-$//')/mcp-disabled.json"
+expect "--mcp-off again" "$whystack" mode design "$o" --mcp-off '["pencil", "claude.ai Gmail"]'
+[ "$(jq -c . "$cur")" = '["pencil","claude.ai Gmail"]' ] && pass "the Cursor CLI leaves the servers off" || fail "the Cursor CLI leaves the servers off"
+jq -c '. + ["own"]' "$cur" >"$cur.t" && mv "$cur.t" "$cur"
+has "$o/.codex/config.toml" '[mcp_servers.pencil]' && has "$o/.codex/config.toml" 'enabled = false' &&
+	pass "Codex leaves a server of the user off" || fail "Codex leaves a server of the user off"
+! has "$o/.codex/config.toml" 'Gmail' && pass "Codex gets no table for a server that it lacks" || fail "Codex gets no table for a server that it lacks"
+cop="$o/.github/copilot/settings.local.json"
+[ "$(jq -c .disabledMcpServers "$cop")" = '["pencil","claude.ai Gmail"]' ] && pass "Copilot CLI leaves the servers off" || fail "Copilot CLI leaves the servers off"
+jq '.disabledMcpServers += ["own"] | .model = "x"' "$cop" >"$cop.t" && mv "$cop.t" "$cop"
+expect "mode none with mcp_off" "$whystack" mode none "$o"
+[ "$(jq -c . "$cop")" = '{"disabledMcpServers":["own"],"model":"x"}' ] && pass "mode none keeps the user's Copilot keys" || fail "mode none keeps the user's Copilot keys: $(cat "$cop")"
+[ "$(jq -c . "$cur")" = '["own"]' ] && pass "mode none keeps the user's Cursor names" || fail "mode none keeps the user's Cursor names: $(cat "$cur")"
+rm -rf "$o/.github" "$cur"
+expect "a pick after mode none does not ask about the file that whystack wrote" "$whystack" mode design "$o" --mcp-off '["pencil"]'
+expect "mode none for the Copilot cleanup" "$whystack" mode none "$o"
+[ ! -e "$o/.github" ] && pass "mode none takes out a Copilot file that whystack made" || fail "mode none takes out a Copilot file that whystack made"
+[ ! -e "$(dirname "$cur")" ] && pass "mode none takes out a Cursor list that whystack made" || fail "mode none takes out a Cursor list that whystack made"
+rm -rf "$HOME/.cursor"
+{ [ ! -f "$o/.codex/config.toml" ] || ! has "$o/.codex/config.toml" pencil; } && pass "mode none turns the Codex server on again" || fail "mode none turns the Codex server on again"
+perl -0pi -e 's/\n\[mcp_servers\.pencil\]\ncommand = "pencil-mcp"\n//' "$HOME/.codex/config.toml"
+[ "$(off_list)" = '["mine"]' ] && pass "mode none keeps only the user's names" || fail "mode none keeps only the user's names: $(off_list)"
+rm -f "$HOME/.claude.json"
+
+# Codex also leaves off a server that only the project Codex file has.
+q="$work/codex-project-server"
+new_repo "$q"
+mkdir -p "$q/.codex"
+printf '[mcp_servers.proj]\ncommand = "p"\n' >"$q/.codex/config.toml"
+expect "--mcp-off with a server of the project Codex file" "$whystack" mode --yes engineering "$q" --mcp-off '["proj"]'
+python3 -c 'import sys, tomllib; d = tomllib.load(open(sys.argv[1], "rb")); sys.exit(d["mcp_servers"]["proj"].get("enabled") is not False)' "$q/.codex/config.toml" &&
+	pass "Codex leaves a server of the project off" || fail "Codex leaves a server of the project off: $(cat "$q/.codex/config.toml")"
+
+# A linked .github folder stops mode, so the Copilot list never goes to another folder.
+l="$work/copilot-link"
+new_repo "$l"
+mkdir -p "$work/elsewhere"
+ln -s "$work/elsewhere" "$l/.github"
+refuse "a linked .github folder stops mode" "$whystack" mode engineering "$l" --mcp-off '["pencil"]'
+[ -z "$(ls -A "$work/elsewhere")" ] && pass "mode writes nothing through the link" || fail "mode writes nothing through the link"
+
 # A project file that whystack cannot edit stops mode none before the undo.
 b="$work/bad-project"
 new_repo "$b"
@@ -420,6 +526,31 @@ new_repo "$v"
 (umask 022 && "$whystack" mode engineering "$v" >/dev/null 2>&1)
 [ "$(stat -c %a "$v/.claude/settings.local.json" 2>/dev/null || stat -f %Lp "$v/.claude/settings.local.json")" = 600 ] &&
 	pass "a new settings file is 0600" || fail "a new settings file is 0600"
+
+# --- Plugins that link has not installed ------------------------------------
+# mode installs the missing plugins of its mode, turned off on the computer, and leaves the other plugins alone.
+rm -f "$HOME/.whystack/state/plugins/"*marketing*
+: >"$work/claude.log"
+m="$work/needs-plugins"
+new_repo "$m"
+"$whystack" mode marketing "$m" >"$work/out" 2>&1
+has "$work/out" "installs the plugins of this mode" && pass "mode says it installs the missing plugins" || { fail "mode says it installs the missing plugins"; cat "$work/out"; }
+has "$work/claude.log" "plugin install marketing@whystack-home --scope user" && pass "mode installs the marketing plugin in Claude" || fail "mode installs the marketing plugin in Claude"
+! grep -qE "plugin install (engineering|design)@" "$work/claude.log" && pass "mode installs no plugin of another mode" || fail "mode installs no plugin of another mode"
+jq -e '.enabledPlugins["marketing@whystack-home"] == false' "$HOME/.claude/settings.json" >/dev/null &&
+	pass "the plugin stays off on the computer" || fail "the plugin stays off on the computer"
+jq -e '.enabledPlugins["marketing@whystack-home"] == true' "$m/.claude/settings.local.json" >/dev/null &&
+	pass "the project turns the plugin on" || fail "the project turns the plugin on"
+! has "$work/out" "warning:" && pass "mode gives no link warning" || { fail "mode gives no link warning"; cat "$work/out"; }
+: >"$work/claude.log"
+"$whystack" mode marketing "$m" >"$work/out" 2>&1
+! has "$work/claude.log" "plugin install" && pass "a second pick installs nothing" || fail "a second pick installs nothing"
+# An agent with no hash of its own, such as Codex installed after the last link, still gets the plugin.
+rm -f "$HOME/.whystack/state/plugins/codex.whystack-home.marketing"
+: >"$work/codex.log"
+"$whystack" mode design "$m" >/dev/null 2>&1
+"$whystack" mode marketing "$m" >"$work/out" 2>&1
+has "$work/codex.log" "plugin add marketing@whystack-home" && pass "mode installs a plugin that only Codex lacks" || { fail "mode installs a plugin that only Codex lacks"; cat "$work/out"; }
 
 # --- A folder with no git --------------------------------------------------
 # With no git, the folder is the top, and .whystack/config.toml marks it for its sub-folders.

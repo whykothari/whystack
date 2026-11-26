@@ -2,7 +2,6 @@
 //! sign-in through the CLI of each agent. Each agent keeps its own tokens, so the page never sees one.
 
 use crate::limits::ask_in;
-use crate::mac::project_dir;
 use crate::mac::state_dir;
 use crate::providers::{PROVIDERS, find_bin, load, run_capped, save_with, seconds_now};
 use crate::setup::home;
@@ -588,12 +587,13 @@ fn jobs_for(dir: &Path) -> Vec<Value> {
         .collect()
 }
 
-/// "~" means the servers of your user, outside any project. Any other folder must be a project that whystack knows.
+/// "~" means the servers of your user, outside any project. Any other folder must be a project that whystack knows,
+/// or a listed project, which can get its first mode.
 fn resolve(dir: &str) -> Result<PathBuf, String> {
     if dir == "~" {
         home().ok_or_else(|| "cannot find your home folder".to_string())
     } else {
-        project_dir(dir)
+        crate::workspace::allowed(dir)
     }
 }
 

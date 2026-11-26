@@ -35,22 +35,51 @@ const LISTS = {
   project: { label: "One project folder, with git or without", button: "Add project", placeholder: "~/notes", add: "api/workspaces/add-project", remove: "api/workspaces/remove-project" },
 };
 
-function addForm(rerender, kind = "workspace") {
+// The control that adds a workspace. On a Mac it is one button that opens the Mac folder dialog, and the folder
+// that the person picks is added. Elsewhere, and for one project, it is a text box for the path. onAdded gets the new workspaces list.
+export function workspaceAdder({ picker, kind = "workspace", hint = LISTS[kind].label, onAdded }) {
   const list = LISTS[kind];
-  const input = el("input", { type: "text", placeholder: list.placeholder, spellcheck: false, autocomplete: "off", required: true });
   const status = el("p", { className: "small-text", role: "status" });
-  const form = el("form", { className: "form inline-form" },
-    el("label", {}, el("span", { className: "muted" }, list.label), input),
+  const fail = (error) => { status.className = "small-text warn"; status.textContent = error.message; };
+  // The Mac folder dialog adds a workspace only. A project folder is typed.
+  if (picker && kind === "workspace") {
+    // The server starts the slow part of the dialog now, so the click shows it at once.
+    const ready = () => postJson("api/workspaces/ready").catch(() => {});
+    ready();
+    const button = el("button", { type: "button" }, "Choose folder");
+    button.onclick = async () => {
+      status.className = "small-text";
+      status.textContent = "Pick a folder in the dialog on your Mac.";
+      button.disabled = true;
+      try {
+        const result = await postJson("api/workspaces/choose");
+        status.textContent = "";
+        if (!result.cancelled) {
+          workspaces = Promise.resolve(result);
+          await onAdded(result);
+        }
+      } catch (error) {
+        fail(error);
+      } finally {
+        button.disabled = false;
+        ready();
+      }
+    };
+    return el("div", { className: "form workspace-adder" }, el("span", { className: "muted small-text" }, hint), button, status);
+  }
+  const input = el("input", { type: "text", placeholder: list.placeholder, spellcheck: false, autocomplete: "off", required: true });
+  const form = el("form", { className: "form workspace-adder" },
+    el("label", {}, el("span", { className: "muted small-text" }, hint), input),
     el("button", { type: "submit" }, list.button),
     status);
   form.onsubmit = async (event) => {
     event.preventDefault();
     try {
-      workspaces = Promise.resolve(await postJson(list.add, { path: input.value }));
-      rerender();
+      const result = await postJson(list.add, { path: input.value });
+      workspaces = Promise.resolve(result);
+      await onAdded(result);
     } catch (error) {
-      status.className = "small-text warn";
-      status.textContent = error.message;
+      fail(error);
     }
   };
   return form;
@@ -91,7 +120,7 @@ export function workspacesSection(rerender) {
             el("h3", {}, w.path), count(w.projects.length), w.exists ? null : badge("missing", "warning"), removeButton(w.path, rerender, report)),
           w.projects.length ? el("div", { className: "grid" }, ...w.projects.map(projectCard)) : el("p", { className: "muted" }, "No folders in this workspace."),
         ]),
-        addForm(rerender),
+        workspaceAdder({ picker: data.picker, onAdded: rerender }),
         el("h3", {}, "Projects you added"),
         added.length ? null : el("p", { className: "muted" }, "Add one project folder that is in no workspace, with git or without."),
         // Each added project shows with its sub-projects: the git repos right inside it, when it is no git repo.
@@ -100,7 +129,7 @@ export function workspacesSection(rerender) {
             el("h3", {}, p.path), p.projects.length > 1 ? count(p.projects.length) : null, p.exists ? null : badge("missing", "warning"), removeButton(p.path, rerender, report, "project")),
           p.projects.length ? el("div", { className: "grid" }, ...p.projects.map(projectCard)) : null,
         ]),
-        addForm(rerender, "project")].filter(Boolean));
+        workspaceAdder({ kind: "project", onAdded: rerender })].filter(Boolean));
       if (removedAt !== null) {
         const removes = holder.querySelectorAll(".workspace-head button");
         (removes[Math.min(removedAt, removes.length - 1)] ?? holder.querySelector("input"))?.focus();
@@ -493,12 +522,142 @@ function modeSection(dir) {
   return [el("h2", {}, "Mode"), holder];
 }
 
-export function projectAtPage(dir) {
+// Five small boxes that show the share of lines put in (green) and taken out (red), as GitHub shows a diff stat.
+function diffStat(added, removed) {
+  const total = added + removed;
+  const green = total ? Math.round((added / total) * 5) : 0;
+  const red = total ? Math.min(5 - green, Math.max(removed ? 1 : 0, Math.round((removed / total) * 5))) : 0;
+  return el("span", { className: "diff-stat", ariaHidden: "true" },
+    ...Array.from({ length: 5 }, (_, i) => el("span", { className: i < green ? "add" : i < green + red ? "del" : "" })));
+}
+
+// The rows of one diff, each as a function that makes the row, so a long diff makes only the rows that show. The
+// --- and +++ lines go, because the header names the file. Each hunk gets a band with
+// the line range, and each line gets its old and new line numbers, a sign, and its text.
+function diffRows(text) {
+  let old = 0;
+  let now = 0;
+  const rows = [];
+  for (const line of text.replace(/\n$/, "").split("\n")) {
+    if (/^(---|\+\+\+) /.test(line)) continue;
+    const hunk = line.match(/^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@(.*)/);
+    if (hunk) {
+      old = Number(hunk[1]);
+      now = Number(hunk[3]);
+      const count = Number(hunk[4] ?? 1);
+      const range = count ? `Lines ${now} to ${now + count - 1}` : "No lines";
+      rows.push(() => el("div", { className: "diff-row diff-hunk" }, el("span", { className: "diff-hunk-text" }, range, el("span", { className: "diff-hunk-raw" }, line.split(" @@")[0] + " @@"))));
+      if (old === 0) old = 1;
+      if (now === 0) now = 1;
+      continue;
+    }
+    const kind = line[0] === "+" ? "add" : line[0] === "-" ? "del" : "same";
+    const num = (n) => el("span", { className: "diff-num", ariaHidden: "true" }, n ? String(n) : "");
+    const said = kind === "add" ? "Added: " : kind === "del" ? "Removed: " : "";
+    const [a, b] = [kind === "add" ? 0 : old, kind === "del" ? 0 : now];
+    rows.push(() => el("div", { className: `diff-row diff-${kind}` },
+      num(a), num(b),
+      el("span", { className: "diff-sign", ariaHidden: "true" }, kind === "add" ? "+" : kind === "del" ? "\u2212" : ""),
+      el("span", { className: "diff-text" }, said ? el("span", { className: "visually-hidden" }, said) : null, line.slice(1) || " ")));
+    if (kind !== "add") old += 1;
+    if (kind !== "del") now += 1;
+  }
+  // The width of the widest line number, so each number column fits it.
+  rows.digits = String(Math.max(old, now)).length;
+  return rows;
+}
+
+// A long diff shows its first rows only, so the page stays fast. A button adds the rest on request.
+const DIFF_ROWS = 400;
+
+// One file of a diff: a header with the path, its status, and the count of lines, then the rows.
+function diffFile(change, index) {
+  const rows = diffRows(change.diff);
+  const body = el("div", { className: "diff", role: "region", ariaLabel: `Diff of ${change.path}`, tabIndex: 0, style: `--digits: ${rows.digits}ch` }, ...rows.slice(0, DIFF_ROWS).map((row) => row()));
+  const more = rows.length > DIFF_ROWS
+    ? el("button", { type: "button", className: "small diff-more", onclick: () => {
+      body.append(...rows.slice(DIFF_ROWS).map((row) => row()));
+      more.remove();
+    } }, `Show ${rows.length - DIFF_ROWS} more lines`)
+    : null;
+  return el("details", { className: "diff-file", open: true, id: `diff-${index}` },
+    el("summary", {},
+      icon("chevron"),
+      el("span", { className: "diff-path" }, change.path),
+      badge(change.status),
+      el("span", { className: "diff-count" },
+        el("span", { className: "diff-plus" }, `+${change.added}`), " ",
+        el("span", { className: "diff-minus" }, `\u2212${change.removed}`),
+        el("span", { className: "visually-hidden" }, ` lines: ${change.added} in, ${change.removed} out`),
+        diffStat(change.added, change.removed))),
+    body, more);
+}
+
+// The list of changed files above the diff, as GitHub shows it. A click on a file opens its diff and goes to it.
+function diffIndex(changes) {
+  return el("ul", { className: "diff-index" }, ...changes.map((c, i) => el("li", {},
+    el("a", { href: `#diff-${i}`, onclick: (event) => {
+      event.preventDefault();
+      const file = document.getElementById(`diff-${i}`);
+      if (!file) return;
+      file.open = true;
+      file.scrollIntoView({ block: "start" });
+      file.querySelector("summary").focus();
+    } }, el("span", { className: `diff-index-mark ${c.status === "new" ? "add" : c.status === "deleted" ? "del" : "mod"}`, ariaHidden: "true" }, c.status === "new" ? "+" : c.status === "deleted" ? "\u2212" : "\u00b1"), el("code", {}, c.path)),
+    el("span", { className: "diff-count" }, el("span", { className: "diff-plus" }, `+${c.added}`), " ", el("span", { className: "diff-minus" }, `\u2212${c.removed}`),
+      diffStat(c.added, c.removed)))));
+}
+
+// The last diff of whystack mode in this project. The app keeps it in memory, from the run until the app stops.
+// With focus, the section shows even with no diff, and takes the focus, because the page opened for it.
+function changesSection(dir, focus) {
+  const heading = el("h2", { id: "changes", tabIndex: -1 }, "Changes from whystack mode");
+  const holder = el("section", { className: "changes", hidden: !focus }, heading, el("p", { className: "muted" }, "Reading the changes."));
+  getJson(`api/project/changes?dir=${encodeURIComponent(dir)}`)
+    .then((data) => {
+      if (!data.changes.length) {
+        holder.replaceChildren(heading, el("p", { className: "muted" }, "whystack mode changed no file here since the app started."));
+        return;
+      }
+      const when = new Date(data.at * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+      const added = data.changes.reduce((n, c) => n + c.added, 0);
+      const removed = data.changes.reduce((n, c) => n + c.removed, 0);
+      holder.hidden = false;
+      const files = data.changes.map(diffFile);
+      const toggle = el("button", { type: "button", className: "small", onclick: () => {
+        const open = files.some((f) => !f.open);
+        for (const f of files) f.open = open;
+        toggle.textContent = open ? "Close all" : "Open all";
+      } }, "Close all");
+      holder.replaceChildren(heading,
+        el("div", { className: "diff-head" },
+          el("p", { className: "muted small-text" }, `The last run at ${when} changed ${data.changes.length} ${data.changes.length === 1 ? "file" : "files"}: `,
+            el("span", { className: "diff-plus" }, `${added} lines in`), ", ", el("span", { className: "diff-minus" }, `${removed} out`),
+            ". The diff hides each env and header value of an MCP server."),
+          toggle),
+        diffIndex(data.changes),
+        ...files);
+    })
+    .catch((error) => {
+      holder.hidden = false;
+      holder.replaceChildren(heading, el("p", { className: "warn" }, `Cannot read the changes: ${error.message}`));
+    })
+    .finally(() => {
+      if (focus && holder.isConnected) {
+        heading.scrollIntoView({ block: "start" });
+        heading.focus({ preventScroll: true });
+      }
+    });
+  return holder;
+}
+
+export function projectAtPage(dir, { changes = false } = {}) {
   const name = dir.split("/").filter(Boolean).at(-1) ?? dir;
   return [
     el("h1", {}, name),
     el("p", { className: "muted" }, dir),
     ...modeSection(dir),
+    changesSection(dir, changes),
     ...projectTools(dir),
     el("h2", {}, "Agent setup"),
     el("p", { className: "muted small-text" }, "Only the files that set up agents: AGENTS.md, CLAUDE.md, .mcp.json, and the .claude, .codex, .agents, .cursor, and .gemini folders. Edit, make, or delete them here. The page never shows a file that looks like a secret. In the list, the arrow keys move between files and open or close folders."),

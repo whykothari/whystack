@@ -1331,6 +1331,8 @@ function askLimit(id, fresh) {
     .finally(() => {
       limitAsking.delete(id);
       drawLimits();
+      // Welcome shows the fullest limit too, so it draws again on each answer.
+      document.dispatchEvent(new Event("whystack-limits"));
     });
 }
 
@@ -1345,6 +1347,12 @@ function askLimits(fresh) {
   });
 }
 
+// The limits that the app has read so far, one entry per provider, for Welcome.
+export const limitList = () => [...limitEntries.values()];
+
+// The skill loads and MCP calls of the last 30 days, for the most used tools and skills on Welcome.
+export const readUsage = () => usage.get();
+
 // The app starts the usage reads when it opens, so the data is often ready when you open Usage.
 export function prefetchUsage() {
   usage.get().catch(() => {});
@@ -1358,7 +1366,7 @@ function ago(seconds) {
   return new Date(seconds * 1000).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" });
 }
 
-function resetText(at) {
+export function resetText(at) {
   const when = typeof at === "number" ? new Date(at * 1000) : at ? new Date(at) : null;
   return when && !Number.isNaN(when.getTime()) ? `resets ${when.toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" })}` : "";
 }

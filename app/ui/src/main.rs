@@ -9,6 +9,7 @@ mod limits;
 mod mac;
 mod mcp;
 mod mcpsync;
+mod modediff;
 mod pair;
 mod prices;
 mod providers;
@@ -60,7 +61,7 @@ macro_rules! page {
 }
 
 /// Each page: its URL path, its file in ui/web/, and the copy built into the binary.
-const PAGES: [(&str, &str, &str); 23] = [
+const PAGES: [(&str, &str, &str); 24] = [
     page!("/", "index.html"),
     page!("/app.css", "app.css"),
     page!("/app.js", "app.js"),
@@ -75,6 +76,7 @@ const PAGES: [(&str, &str, &str); 23] = [
     page!("/navorder.js", "navorder.js"),
     page!("/notices.js", "notices.js"),
     page!("/palette.js", "palette.js"),
+    page!("/pickmode.js", "pickmode.js"),
     page!("/sidefoot.js", "sidefoot.js"),
     page!("/usagemodal.js", "usagemodal.js"),
     page!("/plugins.js", "plugins.js"),
@@ -528,6 +530,8 @@ fn route(path: &str, query: &str) -> (&'static str, &'static str, String) {
         ),
         "/api/workspaces" => workspace::workspaces_json(),
         "/api/project/tree" => workspace::tree_json(&get("dir").unwrap_or_default()),
+        "/api/project/changes" => modediff::changes_json(&get("dir").unwrap_or_default()),
+        "/api/use/files" => modediff::files_json(&get("dir").unwrap_or_default()),
         "/api/project/file" => workspace::file_json(
             &get("dir").unwrap_or_default(),
             &get("path").unwrap_or_default(),
@@ -568,6 +572,8 @@ fn post(path: &str, body: &str) -> (&'static str, &'static str, String) {
         "/api/limits/reset" => resets::reset_json(body),
         "/api/setup" => setup::setup_json(body),
         "/api/workspaces/add" => workspace::add_json(body),
+        "/api/workspaces/choose" => workspace::choose_json(),
+        "/api/workspaces/ready" => workspace::ready_json(),
         "/api/workspaces/remove" => workspace::remove_json(body),
         "/api/workspaces/add-project" => workspace::add_project_json(body),
         "/api/workspaces/remove-project" => workspace::remove_project_json(body),

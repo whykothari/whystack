@@ -33,6 +33,23 @@
   --invert-text: #ffffff;
   --warn: #8a5a00;
   --warn-bg: #fbf3e0;
+  /* Welcome pills: dark for a tool, light for a skill, in both themes. */
+  --pill-tool: #303030;
+  --pill-tool-text: #ffffff;
+  --pill-tool-border: #303030;
+  --pill-skill: #ffffff;
+  --pill-skill-text: #0d0d0d;
+  --pill-skill-border: #8a8a8a;
+  /* Stack: three shades of the neutral ramp. --text keeps AA on each (WCAG 1.4.3). */
+  --lane-core: #d4d4d4;
+  --lane-role: #e6e6e6;
+  --lane-sub: #f4f4f4;
+  /* Diff lines: green in, red out. */
+  --diff-add-bg: #e7f6ea;
+  --diff-add-text: #11612a;
+  --diff-del-bg: #fdecec;
+  --diff-del-text: #a1231d;
+  --diff-hunk: #1f55b5;
   /* The notice levels, most need of you first: fix, decide, change, info. The notices and the sign-in note use them. */
   /* Per level: surface, border, title, body, tag, tag text, main button, its text, icon. Each text pair passes WCAG 1.4.3. */
   --lv1-bg: #fff3f0;  --lv1-bd: #f7b9ad;  --lv1-ti: #7d1d0e;  --lv1-bo: #a8301b;  --lv1-tg: #ffdcd4;  --lv1-tgt: #7d1d0e;  --lv1-btn: #d63b25;  --lv1-btt: #ffffff;  --lv1-ic: #d63b25;
@@ -68,6 +85,20 @@
     --invert-text: #0a0a0a;
     --warn: #e8b85c;
     --warn-bg: #2a2214;
+    --pill-tool: #333333;
+    --pill-tool-text: #f2f2f2;
+    --pill-tool-border: #6e6e6e;
+    --pill-skill: #d9d9d9;
+    --lane-core: #3d3d3d;
+    --lane-role: #2a2a2a;
+    --lane-sub: #181818;
+    --diff-add-bg: #12261a;
+    --diff-add-text: #8fe0a2;
+    --diff-del-bg: #2d1515;
+    --diff-del-text: #ffaaa5;
+    --diff-hunk: #9cc2ff;
+    --pill-skill-text: #0a0a0a;
+    --pill-skill-border: #d9d9d9;
     --lv1-bg: #151618;  --lv1-bd: #2f3135;  --lv1-ti: #f2f2f2;  --lv1-bo: #a3a3a3;  --lv1-tg: #3a1a13;  --lv1-tgt: #ffb4a3;  --lv1-btn: #ef6a4c;  --lv1-btt: #1a0703;  --lv1-ic: #ffb4a3;
     --lv2-bg: #151618;  --lv2-bd: #2f3135;  --lv2-ti: #f2f2f2;  --lv2-bo: #a3a3a3;  --lv2-tg: #33260f;  --lv2-tgt: #ffd08a;  --lv2-btn: #f2a93b;  --lv2-btt: #1f1200;  --lv2-ic: #ffd08a;
     --lv3-bg: #151618;  --lv3-bd: #2f3135;  --lv3-ti: #f2f2f2;  --lv3-bo: #a3a3a3;  --lv3-tg: #152847;  --lv3-tgt: #b8d3ff;  --lv3-btn: #6aa2ff;  --lv3-btt: #07142a;  --lv3-ic: #b8d3ff;
@@ -163,7 +194,6 @@ input[type="checkbox"], input[type="radio"] { width: 16px; height: 16px; margin:
   letter-spacing: -0.01em;
   text-align: left;
 }
-.brand:hover { background: var(--hover); }
 /* The flat mark from assets/brand. On dark, its Graphite part is #5B7083, so it keeps 3:1 against the sidebar. */
 .brand::before {
   content: "";
@@ -293,6 +323,350 @@ body > .signin { margin: 12px; }
 .welcome-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 24px 56px; }
 .welcome h2 { margin: 0 0 10px; }
 .welcome section > h2 ~ h2 { margin-top: 32px; }
+
+/* Welcome in the manage view: the mark and name, the usage tiles, the quick links, and the stack graph. */
+.home { container-type: inline-size; display: grid; gap: 22px; }
+/* The mark and the name on one line, and the lead line under them at every width. */
+.home-head { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 6px 12px; }
+.home-head h1 { font-size: 28px; margin: 0; }
+.home-head p { grid-column: 1 / -1; margin: 0; max-width: 640px; font-size: 15px; }
+.home-mark { flex: none; width: 40px; height: 40px; background: url("icons/mark.svg") center / contain no-repeat; }
+@media (prefers-color-scheme: dark) { .home-mark { background-image: url("icons/mark-dark.svg"); } }
+
+/* The usage tiles stay in one row. A medium page hides Top models, and a small page hides Cost as well.
+   The tiles share two rows through a subgrid: one for the heads and one for the bodies. A head that wraps
+   makes the whole head row taller, so the bodies of all tiles keep one middle. */
+.tiles { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; column-gap: 12px; }
+.tile {
+  display: grid;
+  grid-row: span 2;
+  grid-template-rows: subgrid;
+  row-gap: 0;
+  min-width: 0;
+  min-height: 44px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+}
+@container (max-width: 820px) { .tile-model { display: none; } }
+@container (max-width: 520px) { .tile-cost { display: none; } }
+.tile:hover { border-color: var(--strong-border); background: var(--hover); }
+/* The sizes are in rem, so the text grows with the browser text size (WCAG 1.4.4). Each part can wrap, so no
+   text is cut at 320px wide (WCAG 1.4.10). */
+/* The tile head at the top left: an icon, a short name, and a chip on the right for the step of the cycle and
+   the time range, such as "All · 7d". The chip goes to its own line when the tile is narrow. */
+.tile-head { align-self: start; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin-bottom: 0.375rem; font-size: 0.9375rem; line-height: 1.3; }
+.tile-head .icon { flex: none; width: 1em; height: 1em; color: var(--muted); }
+.tile-name { min-width: 0; font-weight: 600; color: var(--text); overflow-wrap: anywhere; }
+.tile-chip { flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; margin-left: auto; padding: 1px 6px; border: 1px solid var(--border); border-radius: 999px; font-size: 0.6875rem; font-weight: 400; line-height: 1.4; color: var(--muted); }
+/* The body under the head: the value, the rows, and the lines, left-aligned and centred up and down in the
+   space under the head. The tiles in a row have the same height, so their bodies share one middle. */
+.tile-body { display: flex; flex-direction: column; justify-content: center; min-width: 0; }
+.tile-line { font-size: 0.75rem; color: var(--muted); }
+.tile-value { font-size: 1.375rem; font-weight: 600; letter-spacing: -0.01em; line-height: 1.35; overflow-wrap: anywhere; }
+/* Under the value of Tokens and Cost: at the All providers step the change against the 7 days before and a bar
+   for each day, at a provider step a split bar with a key. The bars are pictures of the text, so the text and the
+   spoken name carry the meaning. */
+.tile-extra { display: grid; gap: 6px; margin-top: 4px; }
+.tile-change { font-size: 0.75rem; color: var(--muted); }
+.tile-spark { display: flex; align-items: flex-end; gap: 3px; height: 1.75rem; }
+.tile-spark > span { flex: 1; min-height: 2px; border-radius: 2px 2px 0 0; background: var(--muted); }
+.tile-spark > span:last-child { background: var(--text); }
+.tile-split { display: flex; gap: 2px; height: 6px; }
+.tile-split > span { display: block; min-width: 2px; border-radius: 3px; background: var(--muted); }
+.tile-split > span:first-child { background: var(--text); }
+.tile-split-key { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 8px; font-size: 0.75rem; color: var(--muted); }
+/* The limit tile and the top models tile: one row for each limit or model, with a bar for the percent. The
+   name and the percent are smaller than a tile value and larger than the lines. */
+.tile-rows { display: grid; gap: 10px; }
+.tile-row { display: grid; gap: 3px; line-height: 1.3; }
+.tile-row-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 0 8px; font-size: 0.875rem; }
+.tile-row-name { min-width: 0; font-weight: 500; overflow-wrap: anywhere; }
+.tile-row-value { flex: none; font-weight: 600; font-variant-numeric: tabular-nums; }
+.tile-bar { display: block; height: 6px; border-radius: 3px; background: var(--strong-border); overflow: hidden; }
+.tile-bar > span { display: block; height: 100%; border-radius: 3px; background: var(--text); }
+.tile-bar > span.warn { background: var(--warn); }
+
+/* Quick links and Stack. Stack shows only when it fits beside Quick links. */
+.home-cols { container: cols / inline-size; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 22px 32px; align-items: start; }
+/* Quick links sit in the middle of their column, both ways, next to the height of Stack. The grid track takes
+   the width of the list, so the title and the rows keep one left edge. */
+.quick { align-self: stretch; display: grid; place-content: center; }
+/* Section titles: a clear heading in the full text colour, 8px above the content, with no fill or box. */
+.home h2 { margin: 0 0 8px; font-size: 15px; font-weight: 600; line-height: 1.3; color: var(--text); }
+.home .stack > h2 { margin-bottom: 0; } /* The .stack gap gives the 8px. */
+
+/* Quick links: a plain list with no cards. The whole row is the link. Hover and keyboard focus give the row a
+   light fill, turn the icon to the text colour, and bring in an arrow. Each row is at least 24px tall (WCAG 2.5.8). */
+.quick-list { margin: 0 0 0 -6px; padding: 0; list-style: none; font-size: 13px; }
+.quick-link {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 26px;
+  padding: 1px 6px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-weight: 500;
+  text-align: left;
+  text-decoration: none;
+}
+.quick-link .icon { flex: none; width: 16px; height: 16px; color: var(--muted); }
+.quick-arrow { margin-left: auto; opacity: 0; transform: translateX(-4px); transition: opacity 0.15s, transform 0.15s; }
+.quick-link:hover, .quick-link:focus-visible { background: var(--hover); }
+.quick-link:hover .icon, .quick-link:focus-visible .icon { color: var(--text); }
+.quick-link:hover .quick-arrow, .quick-link:focus-visible .quick-arrow { opacity: 1; transform: none; }
+
+/* Pick a mode, in the right panel: one screen with three numbered steps. A step shows when the step before it is done. */
+.journey { container-type: inline-size; display: grid; grid-template-columns: minmax(0, 1fr); gap: 22px; }
+.journey-step { display: grid; gap: 10px; }
+.journey-step[hidden] { display: none; }
+.journey-step:not([hidden]) ~ .journey-step:not([hidden]) { padding-top: 18px; border-top: 1px solid var(--border); }
+/* The Next button needs no line above it: the sticky bar has its own. */
+.journey-step:not([hidden]) ~ .journey-step.bare:not([hidden]) { padding-top: 0; border-top: 0; }
+.journey-mark { display: grid; place-items: center; width: 22px; height: 22px; flex-shrink: 0; border-radius: 50%; font-size: 12px; background: var(--invert-bg); color: var(--invert-text); }
+.journey-mark.done { background: none; color: var(--text); border: 1px solid var(--strong-border); }
+.journey-title { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 15px; font-weight: 600; }
+.journey-title:focus { outline: none; }
+.journey p { margin: 0; }
+.journey-choices { display: grid; gap: 6px; margin: 0; padding: 0; border: 0; min-width: 0; }
+.journey-choice { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; cursor: pointer; }
+button.journey-choice { width: 100%; background: none; color: inherit; font: inherit; text-align: left; }
+.journey-choice:hover { background: var(--hover); }
+button.journey-choice:focus-visible { outline: 2px solid var(--focus, var(--text)); outline-offset: 2px; }
+.journey-choice:has(input:checked) { border-color: var(--text); }
+/* The project that is picked now, when the bar opens the project step again. */
+button.journey-choice[aria-pressed="true"] { border-color: var(--text); }
+.journey-choice:has(input:focus-visible) { outline: 2px solid var(--focus, var(--text)); outline-offset: 2px; }
+.journey-choice.sub { margin-left: 20px; }
+.journey-choice input { margin: 0; flex-shrink: 0; accent-color: var(--text); }
+.journey-choice-text { flex: 1; min-width: 0; display: grid; gap: 1px; overflow-wrap: anywhere; }
+.journey-choice-name { font-weight: 500; }
+.journey-choice-text > .small-text { margin: 0; }
+.journey-tag { flex-shrink: 0; display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px; border: 1px solid var(--border); border-radius: 999px; font-size: 12px; color: var(--muted); }
+.journey-tag .icon { width: 12px; height: 12px; }
+/* The mode of a project is a filled tag. No mode stays muted. */
+.journey-tag.mode { background: var(--invert-bg); color: var(--invert-text); border-color: var(--invert-bg); font-weight: 500; }
+.journey-tag.muted { border-style: dashed; }
+/* The bar of steps: a circle for each step on one line, and the name under it. Each step gets a quarter of the
+   width, so four steps fit and no name moves. A done step is a button that opens that step again. */
+.journey-bar { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 0; padding: 0 0 12px; list-style: none; border-bottom: 1px solid var(--border); }
+.journey-bar li { position: relative; display: flex; justify-content: center; min-width: 0; }
+/* The line from the step before: from the middle of that circle to the middle of this one, behind the circles. */
+.journey-bar li + li::before { content: ""; position: absolute; top: 14px; right: 50%; width: 100%; height: 1px; background: var(--strong-border); }
+.journey-bar li:has(> .done) + li::before { background: var(--text); }
+.journey-bar-item { position: relative; z-index: 1; display: grid; justify-items: center; gap: 4px; min-width: 0; max-width: 100%; padding: 2px 2px 0; border: 0; border-radius: 8px; font: inherit; font-size: 12px; line-height: 1.2; color: var(--muted); background: none; }
+/* line-height: 1 keeps the digit in the middle: the page line height is taller than the circle. */
+.journey-bar-dot { display: grid; place-items: center; width: 24px; height: 24px; box-sizing: border-box; border: 1px solid var(--control-border); border-radius: 50%; background: var(--side); font-size: 12px; line-height: 1; font-variant-numeric: tabular-nums; color: var(--muted); }
+.journey-bar-dot .icon { width: 13px; height: 13px; }
+.journey-bar-item.done { color: var(--text); }
+.journey-bar-item.done .journey-bar-dot { border-color: var(--text); color: var(--text); }
+.journey-bar-item.current { color: var(--text); font-weight: 500; }
+.journey-bar-item.current .journey-bar-dot { background: var(--invert-bg); color: var(--invert-text); border-color: var(--invert-bg); }
+/* Settings is the first half of Apply: the left half of the circle is filled, and the number is cut the same way. */
+.journey-bar-item.half .journey-bar-dot { background: linear-gradient(90deg, var(--invert-bg) 50%, var(--side) 50%); border-color: var(--invert-bg); }
+.journey-bar-item.half .journey-bar-dot > span { width: 100%; text-align: center; color: transparent; background: linear-gradient(90deg, var(--invert-text) 50%, var(--text) 50%); -webkit-background-clip: text; background-clip: text; }
+button.journey-bar-item { cursor: pointer; }
+button.journey-bar-item:hover .journey-bar-dot { box-shadow: inset 0 0 0 12px var(--hover); }
+button.journey-bar-item:hover .journey-bar-text { text-decoration: underline; }
+button.journey-bar-item:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.journey-bar-text { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.journey-search { width: 100%; box-sizing: border-box; }
+.journey-groups { display: grid; gap: 14px; }
+.journey-group { display: grid; gap: 6px; }
+.journey-group-name { margin: 0; font-size: 12px; font-weight: 500; color: var(--muted); overflow-wrap: anywhere; }
+/* The summary of the pick on the Apply page: a term column and a value column, one column on a narrow panel. */
+.journey-summary { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 10px 16px; margin: 0; padding: 12px 14px; border: 1px solid var(--border); border-radius: 8px; }
+.journey-summary dt { color: var(--muted); font-size: 13px; }
+.journey-config { border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+.journey-config > summary { display: flex; align-items: center; gap: 12px; padding: 10px 14px; cursor: pointer; list-style: none; }
+.journey-config > summary::-webkit-details-marker { display: none; }
+.journey-config > summary:hover { background: var(--hover); }
+.journey-config > summary:focus-visible { outline-offset: -2px; }
+.journey-config[open] > summary { border-bottom: 1px solid var(--border); }
+.journey-config-head { display: grid; gap: 2px; flex: 1; min-width: 0; }
+.journey-config-title { font-weight: 600; }
+.journey-config-head .small-text { margin: 0; font-size: 12px; }
+.journey-config > summary > svg { flex: none; width: 16px; height: 16px; color: var(--muted); transform: rotate(90deg); transition: transform 0.15s; }
+.journey-config[open] > summary > svg { transform: rotate(-90deg); }
+@media (prefers-reduced-motion: reduce) { .journey-config > summary > svg { transition: none; } }
+.journey-config > .journey-summary { border: 0; border-radius: 0; }
+.journey-tag-word { margin-left: 6px; padding: 0 5px; border-radius: 4px; background: var(--hover); color: var(--muted); font-size: 11px; }
+.journey-tag-word.new { background: var(--active); color: var(--text); }
+.journey-names li.gone { border-style: dashed; color: var(--faint); }
+.journey-summary dd { display: grid; gap: 2px; margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.journey-summary dd .small-text { margin: 0; }
+.journey-names { display: flex; flex-wrap: wrap; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.journey-names li { padding: 1px 8px; border: 1px solid var(--border); border-radius: 999px; font-size: 12px; }
+/* The state dot of an MCP server. A state other than connected also has a word, so the color is never the only sign. */
+.journey-mcp { display: inline-flex; align-items: center; gap: 5px; }
+.journey-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--muted); }
+.journey-dot.t-ok { background: var(--diff-add-text); }
+.journey-dot.t-warn { background: var(--warn); }
+.journey-dot.t-fail { background: var(--diff-del-text); }
+.journey-dot.t-muted { background: transparent; border: 1.5px solid var(--muted); width: 5px; height: 5px; }
+.journey-dot.checking { animation: journey-pulse 1.2s ease-in-out infinite; }
+@keyframes journey-pulse { 50% { opacity: 0.3; } }
+@media (prefers-reduced-motion: reduce) { .journey-dot.checking { animation: none; } }
+.journey-dot-word { margin-left: -2px; }
+.journey-dot-word.t-warn { color: var(--warn); }
+.journey-dot-word.t-fail { color: var(--diff-del-text); }
+.journey-mcp-others { display: grid; gap: 6px; margin: 8px 0 0; }
+.journey-mcp-others > p { margin: 0; }
+.journey-mcp-others .journey-names li { padding: 0; border: 0; }
+/* A server from outside the stack: on shows a filled dot, off shows a hollow dot and a struck-through name. */
+.journey-pill { display: inline-flex; align-items: center; gap: 5px; min-height: 24px; padding: 1px 8px; border: 1px solid var(--border); border-radius: 999px; background: none; color: inherit; font: inherit; font-size: 12px; cursor: pointer; }
+.journey-pill:hover { background: var(--hover); }
+.journey-pill .journey-dot { background: var(--diff-add-text); }
+.journey-pill.off { color: var(--muted); border-style: dashed; }
+.journey-pill.off .journey-pill-name { text-decoration: line-through; }
+.journey-pill.off .journey-dot { background: transparent; border: 1.5px solid var(--muted); width: 5px; height: 5px; }
+/* The Changes list, as GitHub lists changed files: a path and one mark per row. The mark's shape, not only its
+   color, says new (+) or changed (dot). */
+.journey-changes { display: grid; gap: 4px; }
+.journey-changes > p { margin: 0; }
+.journey-changes ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.journey-changes li { display: flex; align-items: center; gap: 8px; }
+.journey-changes code { flex: 1; min-width: 0; font-size: 12px; line-height: 1.7; overflow-wrap: anywhere; }
+.journey-change-mark { flex: none; display: grid; place-items: center; width: 12px; height: 12px; border: 1.5px solid currentColor; border-radius: 3px; font: 700 11px/1 var(--mono); }
+.journey-change-mark.add { color: var(--diff-add-text); }
+.journey-change-mark.mod { color: var(--warn); }
+.journey-change-mark.mod > span { width: 4px; height: 4px; border-radius: 50%; background: currentColor; }
+@container (max-width: 360px) { .journey-summary { grid-template-columns: minmax(0, 1fr); gap: 2px; } .journey-summary dd { margin-bottom: 8px; } }
+/* A step that the person must take after Apply, such as a plugin that whystack could not install. */
+.journey-warn { padding: 8px 10px; border-radius: 8px; background: var(--warn-bg); }
+.journey-warn > p { margin: 0; padding: 0; }
+/* The choices on the Settings step: one button each, with a line that says what it does. */
+.journey-options { display: grid; grid-auto-rows: 1fr; gap: 6px; margin-top: 12px; }
+.journey-options button { display: grid; align-content: center; gap: 1px; height: auto; padding: 6px 10px; line-height: 1.3; text-align: left; }
+.journey-options .small-text { margin: 0; font-size: 12px; font-weight: 400; opacity: .8; }
+/* The output of a failure, closed at first: the message says what to do, and the feedback has the output. */
+.journey-details summary { cursor: pointer; color: var(--muted); font-size: 13px; }
+.journey-details pre { max-height: 200px; overflow: auto; }
+/* The Apply button stays in view at the bottom of the panel while the list above it scrolls. */
+/* bottom: -24px covers the bottom padding of .inspector, so no text shows under the bar. */
+/* The sticky footer covers the bottom of the step, so a status line that scrolls into view stops above it. */
+.journey-status { scroll-margin-bottom: 96px; }
+.journey-foot.sticky { position: sticky; bottom: -24px; z-index: 1; margin: 0 0 -24px; padding: 10px 0 24px; background: var(--side); border-top: 1px solid var(--border); }
+.journey-done .icon { width: 18px; height: 18px; }
+.journey-picked { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; }
+/* In Pick a mode the hint sits close to its button, with room above it to part it from the list. */
+.journey .form.workspace-adder { margin-top: 12px; }
+.journey .workspace-adder > .small-text:first-child { margin: 0 0 -4px; }
+.journey-foot { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; padding-top: 4px; }
+.journey-done { font-weight: 600; }
+/* A diff as git shows it: the lines put in are green and the lines taken out are red. Each pair passes WCAG 1.4.3. */
+.changes { display: grid; gap: 10px; }
+.diff-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 16px; justify-content: space-between; }
+.diff-head p { margin: 0; flex: 1 1 260px; }
+.diff-index { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border); border-radius: 8px; }
+.diff-index li { display: flex; align-items: center; gap: 8px; padding: 6px 12px; }
+.diff-index li + li { border-top: 1px solid var(--border); }
+.diff-index a { display: inline-flex; align-items: center; gap: 8px; min-width: 0; color: inherit; text-decoration: none; }
+.diff-index a:hover code, .diff-index a:focus-visible code { text-decoration: underline; }
+.diff-index code { font-size: 13px; overflow-wrap: anywhere; }
+.diff-index .diff-count { margin-left: auto; }
+.diff-index-mark { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 4px; font: 700 12px/1 var(--mono); border: 1px solid currentColor; }
+.diff-index-mark.add { color: var(--diff-add-text); }
+.diff-index-mark.del { color: var(--diff-del-text); }
+.diff-index-mark.mod { color: var(--diff-hunk); }
+.diff-stat { display: inline-flex; gap: 1px; }
+.diff-stat span { width: 8px; height: 8px; border-radius: 1px; background: var(--border); }
+.diff-stat span.add { background: var(--diff-add-text); }
+.diff-stat span.del { background: var(--diff-del-text); }
+.diff-file { border: 1px solid var(--border); border-radius: 8px; overflow: hidden; scroll-margin-top: 16px; }
+.diff-file > summary { position: sticky; top: 0; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 12px; cursor: pointer; background: var(--surface); list-style: none; }
+.diff-file > summary::-webkit-details-marker { display: none; }
+.diff-file > summary > svg { width: 14px; height: 14px; flex: none; transition: transform 0.15s; }
+.diff-file[open] > summary > svg { transform: rotate(90deg); }
+.diff-path { font-family: var(--mono); font-size: 13px; overflow-wrap: anywhere; }
+.diff-count { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; font-family: var(--mono); font-size: 12px; }
+.diff-count .diff-stat { margin-left: 2px; }
+.diff-plus { color: var(--diff-add-text); }
+.diff-minus { color: var(--diff-del-text); }
+/* Each row is its own flex box, and a row off screen skips layout (content-visibility), so a diff of thousands of
+   lines stays fast. A long line wraps, so the diff never scrolls to the side. */
+.diff { font: 12px/1.6 var(--mono); border-top: 1px solid var(--border); }
+.diff:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.diff-row { display: flex; content-visibility: auto; contain-intrinsic-size: auto 19px; }
+.diff-row > span { padding: 0 8px; }
+.diff-num { flex: none; box-sizing: content-box; width: var(--digits, 3ch); text-align: right; color: var(--muted); user-select: none; border-right: 1px solid var(--border); }
+.diff-sign { flex: none; box-sizing: content-box; width: 1ch; padding-right: 0 !important; user-select: none; font-weight: 700; }
+.diff-text { flex: 1; min-width: 0; padding-right: 16px !important; white-space: pre-wrap; overflow-wrap: anywhere; }
+.diff-add { background: var(--diff-add-bg); color: var(--diff-add-text); }
+.diff-del { background: var(--diff-del-bg); color: var(--diff-del-text); }
+.diff-add > .diff-num, .diff-del > .diff-num { color: inherit; opacity: 0.85; }
+.diff-hunk > .diff-hunk-text { flex: 1; display: flex; flex-wrap: wrap; gap: 0 12px; padding: 2px 12px; color: var(--diff-hunk); background: var(--hover); font-family: var(--sans); font-size: 12px; }
+.diff-more { display: block; margin: 0; width: 100%; border-radius: 0; border-width: 1px 0 0; }
+.diff-hunk-raw { font-family: var(--mono); color: var(--muted); }
+.journey .pre, .journey pre { max-height: 16rem; overflow: auto; }
+@media (prefers-reduced-motion: reduce) { .quick-arrow { transform: none; transition: none; } }
+
+/* Stack: core, roles, and sub-roles are pills in three shades of the neutral ramp, from core, the
+   strongest, to sub-roles, the lightest. Each pill is a link to its page. */
+.stack { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.lanes { width: calc(100% + 16px); border-collapse: separate; border-spacing: 8px; margin: -8px; table-layout: fixed; }
+.lanes th[scope="col"] { padding: 0; font-size: 12px; font-weight: 400; color: var(--muted); text-align: left; }
+.lanes th[scope="col"]:first-child { width: 112px; }
+.lanes.counts th[scope="col"]:nth-child(n + 3) { width: 56px; }
+/* height: 1px lets the pill fill a cell that spans rows. */
+.lanes td, .lanes th[scope="rowgroup"] { height: 1px; padding: 0; font-weight: 400; text-align: left; vertical-align: middle; }
+.lane-link {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  box-sizing: border-box;
+  height: 100%;
+  min-height: 36px;
+  padding: 8px 14px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  color: var(--text);
+  font-size: 13px;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.chip-core { background: var(--lane-core); }
+.chip-role { background: var(--lane-role); }
+.chip-sub { background: var(--lane-sub); border-color: var(--border); }
+.chip-more { color: var(--muted); }
+.lane-link:hover { border-color: var(--control-border); }
+.chip-role .lane-name, .chip-core .lane-name { font-size: 14px; font-weight: 600; }
+.lane-note { font-size: 12px; color: var(--muted); }
+.lane-empty { padding-left: 14px !important; font-size: 13px; }
+.lane-count { font-size: 13px; font-variant-numeric: tabular-nums; }
+/* This comes after the .stack rule, so it wins when the row is too narrow for Stack. Quick links then take the
+   full row from the left edge, and the links go in two columns where they fit. */
+@container cols (max-width: 680px) {
+  .stack { display: none; }
+  .quick { grid-column: 1 / -1; place-content: start stretch; }
+  .quick-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr)); column-gap: 16px; }
+}
+
+.core-pills { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 8px; flex: 1; min-height: 0; }
+.core-pills > .lane-core { display: flex; min-height: 120px; }
+.core-pills > .lane-core .lane-link { flex: 1; }
+.pill-area { display: flex; flex-direction: column; gap: 12px; min-height: 0; }
+/* contain: size keeps the pills out of the box height, so the box takes the height of the row and the pills fill it. */
+.pills { flex: 1; min-height: 172px; contain: size; display: flex; flex-wrap: wrap; align-content: flex-start; gap: 8px; margin: 0; padding: 0; list-style: none; overflow: hidden; }
+.pill { padding: 7px 14px; border: 1px solid transparent; border-radius: 999px; font-size: 13px; }
+/* Tools and skills differ in lightness, and each pill also names its group for a screen reader (WCAG 1.4.1). */
+.pill.tool, .swatch.tool { background: var(--pill-tool); color: var(--pill-tool-text); border: 1px solid var(--pill-tool-border); }
+.pill.skill, .swatch.skill { background: var(--pill-skill); color: var(--pill-skill-text); border: 1px solid var(--pill-skill-border); }
+.pill-key { display: flex; gap: 16px; margin: 0; font-size: 12px; }
+.pill-key > span { display: flex; align-items: center; gap: 6px; }
+.swatch { width: 12px; height: 12px; border-radius: 6px; }
 
 .actions { display: grid; gap: 1px; }
 .action {
@@ -658,7 +1032,7 @@ button.danger { color: var(--warn); border-color: var(--warn); }
 .workspace-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 20px 0 8px; }
 .workspace-head h3 { margin: 0; font: 14px var(--mono); min-width: 0; overflow-wrap: anywhere; }
 .workspace-head button { margin-left: auto; }
-.form.inline-form { margin-top: 20px; max-width: 480px; }
+.form.workspace-adder { margin-top: 20px; max-width: 480px; }
 .form textarea { font: 13px var(--mono); color: inherit; background: var(--bg); border: 1px solid var(--control-border); border-radius: 8px; padding: 6px 10px; resize: vertical; }
 .explorer { display: grid; grid-template-columns: minmax(200px, 280px) minmax(0, 1fr); height: 560px; margin-top: 12px; border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
 .explorer-tree { overflow: auto; padding: 6px 0; background: var(--side); border-right: 1px solid var(--border); font-size: 13px; }
@@ -783,7 +1157,7 @@ dialog > .toast:empty { height: 0; margin: 0; padding: 0; overflow: hidden; }
 .resets h4 { font-size: 13px; font-weight: 600; margin: 8px 0 4px; }
 .resets ul { margin: 0 0 8px; padding-left: 18px; }
 .resets .button-row { align-items: center; gap: 4px 12px; margin: 0 0 6px; }
-.resets .button-row .small-text, .check-row .small-text { margin: 0; }
+.resets .button-row .small-text { margin: 0; }
 .sign-in { margin-top: 8px; }
 .sign-in p { margin: 4px 0 0; }
 .row.update-row .badge, .row.acp-row .badge { max-width: none; }

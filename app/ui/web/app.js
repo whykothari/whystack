@@ -1,4 +1,4 @@
-import { el, icon, getJson, openInspector, closeInspector, inspectorOpen, toast, keepFocus } from "./dom.js";
+import { el, icon, getJson, closeInspector, inspectorOpen, toast, keepFocus } from "./dom.js";
 import { buildModel } from "./model.js";
 import { setupResize, stepPanel } from "./resize.js";
 import { setupCheck } from "./check.js";
@@ -112,7 +112,9 @@ function route(parts, area) {
     case "projects":
       if (parts[1] === "at" && parts[2]) {
         const dir = decodeURIComponent(parts[2]);
-        return page(projectAtPage(dir), [...areaCrumbs, { label: dir.split("/").filter(Boolean).at(-1) ?? dir, href: location.hash }]);
+        const crumb = { label: dir.split("/").filter(Boolean).at(-1) ?? dir, href: `#/projects/at/${parts[2]}` };
+        if (parts[3] === "changes") return page(projectAtPage(dir, { changes: true }), [...areaCrumbs, crumb, { label: "Changes", href: location.hash }]);
+        return page(projectAtPage(dir), [...areaCrumbs, crumb]);
       }
       if (parts[1]) return page(projectPage(parts[1], state.model, render), [...areaCrumbs, { label: "Project", href: `#/projects/${parts[1]}` }]);
       return page([...projectsArea(render), ...workspacesSection(render)]);
@@ -307,14 +309,6 @@ async function load() {
   render();
 }
 
-function showAbout() {
-  openInspector(
-    "About whystack",
-    el("p", {}, "Your agent setup: roles, skills, and config, linked to this computer and used in your projects."),
-    el("p", { className: "meta" }, `View: ${VIEWS[state.view].name}`),
-  );
-}
-
 // Watch mode only: reload when a file in ui/web changes, or when the server comes back after a restart.
 function watchPages() {
   if (!watchStamp) return;
@@ -356,7 +350,6 @@ async function start() {
 }
 
 for (const slot of document.querySelectorAll("[data-icon]")) slot.replaceWith(icon(slot.dataset.icon));
-document.getElementById("brand").addEventListener("click", showAbout);
 document.getElementById("inspector-close").addEventListener("click", closeInspector);
 // Esc closes the inspector, else goes up one page. In a text field, Esc stays with the field, so typed text is safe.
 const typing = (node) => node.matches?.("textarea, select, input:not([type=checkbox], [type=radio], [type=button], [type=submit])");

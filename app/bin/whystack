@@ -318,7 +318,8 @@ no_links() { # no_links <repo>: stop when a file or folder that whystack mode wr
 	# A link could point outside the repo, such as .codex to ~/.codex, so a write there would change another config.
 	local rel
 	for rel in .whystack .whystack/config.toml .whystack/config.toml.new .claude .claude/settings.local.json .claude/settings.local.json.new \
-		.codex .codex/config.toml .codex/config.toml.new .git/info/exclude; do
+		.codex .codex/config.toml .codex/config.toml.new .git/info/exclude \
+		.github .github/copilot .github/copilot/settings.local.json .github/copilot/settings.local.json.new; do
 		[ ! -L "$1/$rel" ] || { say "$(short "$1")/$rel is a symbolic link, so whystack writes nothing there. Nothing changed"; exit 1; }
 	done
 }
@@ -462,7 +463,15 @@ plugin_hash() { # plugin_hash <folder>: one hash of every file in a plugin folde
 	done | $sum | cut -c1-40)
 }
 
-register_plugins() { # add the stack as a marketplace in Claude and Codex, and install its role and tool plugins turned off
+approval_sum() { # approval_sum <top>: one sum over the project file and each Codex file, with its path
+	local f
+	{
+		cat "$1/.whystack/config.toml" 2>/dev/null || true
+		codex_files "$1" | while IFS= read -r f; do printf '\n%s\n' "$f"; cat "$1/$f" 2>/dev/null || true; done
+	} | { shasum 2>/dev/null || sha256sum; } | cut -d ' ' -f 1
+}
+
+register_plugins() { # register_plugins [plugin...]: add the stack as a marketplace in Claude and Codex, and install its role and tool plugins turned off
 	# A mode turns its plugins on in a project. On the computer they stay off: it holds core only.
 	# Both agents install a copy, so a plugin whose files changed since the last link is installed again.
 	local market list plugin have file cfg source hashes="$STATE/plugins" changed="" failed="" now claude_skip="" codex_skip="" list_claude list_codex
@@ -471,6 +480,12 @@ register_plugins() { # add the stack as a marketplace in Claude and Codex, and i
 	list="$(jq -r --arg p "./$PREFIX" --arg core "$(core_plugin)" '.plugins[]
 		| select(.source | type == "string" and (startswith($p + "roles/") or startswith($p + "tools/"))) | select(.name != $core) | .name' \
 		"$REPO/.claude-plugin/marketplace.json")"
+	# With names, only those plugins: whystack mode installs the missing plugins of one mode this way.
+	if [ $# -gt 0 ]; then
+		local all="$list"
+		list=""
+		for plugin in $all; do case " $* " in *" $plugin "*) list="$list$plugin"$'\n' ;; esac; done
+	fi
 	list_claude="$list" list_codex="$list"
 	mkdir -p "$hashes"
 	for plugin in $list; do
@@ -1106,10 +1121,26 @@ put_back() { # put_back <file as JSON> <old>: the file with each old value back,
 }
 
 cmd_mode() { # mode <role or sub-role> [folder]: the mode of a project, picked in <project>/.whystack/config.toml
-	local name="" dir="." yes="" state cfg mcp project top asks=""
+	local name="" dir="." yes="" yes_for="" check="" only="" state cfg mcp project top asks="" mcp_off="" settings_from
 	while [ $# -gt 0 ]; do
 		case "$1" in
 			--yes) yes=1; shift ;;
+			# --yes-for <sum> approves only the files that --check showed: --check prints their sum. A file that changed
+			# since then asks again.
+			--yes-for)
+				[ $# -ge 2 ] && [ -n "$2" ] || { say "--yes-for takes the sum that --check prints"; exit 2; }
+				yes_for="$2"; shift 2 ;;
+			# --check runs the checks that come before a change, names each file to approve, and changes nothing.
+			--check) check=1; shift ;;
+			# --only-mode skips the other settings in the project file on this computer, and leaves the file as it is.
+			# The agents get the mode, and the MCP servers that --mcp-off names, which go in no file. Codex does not trust
+			# Codex files of the repo.
+			--only-mode) only=1; shift ;;
+			# --mcp-off '["pencil"]': the MCP servers from outside the stack that agents leave off in this project.
+			--mcp-off)
+				[ $# -ge 2 ] && printf '%s' "$2" | jq -e 'type == "array" and all(.[]; type == "string" and length > 0)' >/dev/null 2>&1 ||
+					{ say "--mcp-off takes a JSON list of server names, such as '[\"pencil\"]'"; exit 2; }
+				mcp_off="$2"; shift 2 ;;
 			-*) say "unknown option $1"; exit 2 ;;
 			*) if [ -z "$name" ]; then name="$1"; else dir="$1"; fi; shift ;;
 		esac
@@ -1138,13 +1169,24 @@ cmd_mode() { # mode <role or sub-role> [folder]: the mode of a project, picked i
 	fi
 	[ "$name" = none ] || [ -n "$(config_of "$name")" ] || { say "no mode named $name. The modes: $(ls "$ROOT"/roles/*/config/*.toml 2>/dev/null | xargs -n 1 basename | sed 's/\.toml$//' | paste -sd ' ' -)"; exit 1; }
 	no_links "$dir"
+	[ -z "$yes_for" ] || [ "$(approval_sum "$dir")" != "$yes_for" ] || yes=1
 	if [ "$name" = none ]; then
 		# Check each file first, so a file that whystack cannot read or edit changes nothing.
 		# The undo goes before the pick, so an undo that stops keeps the old pick and its state for a retry.
 		[ ! -f "$state/name" ] || undo_ready "$dir" "$state" || exit 1
 		SET_MODE_CHECK=1 set_mode "$project" none || exit 1
+		[ -z "$check" ] || return 0
+		# The undo removes the state, and the new mode line changes the file. An approved file stays approved,
+		# so the next pick does not ask about the file that whystack itself wrote.
+		local approved=""
+		[ ! -f "$project" ] || [ "$(cat "$state/approved" 2>/dev/null)" != "$( { shasum <"$project" || sha256sum <"$project"; } 2>/dev/null)" ] || approved=1
 		unuse "$dir" "$state" || exit 1
 		set_mode "$project" none || exit 1
+		# set_mode removes a file that holds nothing else, and then there is nothing to approve.
+		if [ -n "$approved" ] && [ -f "$project" ]; then
+			mkdir -p "$state" && chmod 700 "$state"
+			{ shasum <"$project" 2>/dev/null || sha256sum <"$project"; } >"$state/approved"
+		fi
 		unhide "$dir"
 		say "removed the mode from $(short "$dir"). Start a new agent session there"
 		return 0
@@ -1157,10 +1199,13 @@ cmd_mode() { # mode <role or sub-role> [folder]: the mode of a project, picked i
 			{ say "$(short "$project") is not valid TOML"; exit 1; }
 		if [ -n "$own_keys" ]; then
 			say "$(short "$project") changes the mode with: $own_keys"
+			# One line for each setting, so whystack-ui can show what the file changes before Apply.
+			[ -z "$check" ] || toml_json "$project" | jq -r 'del(.mode) as $c | [paths(type != "object")] | map(select(all(.[]; type == "string")))[] as $p
+				| "setting: \($p | join(".")) = \($c | getpath($p) | tojson)"' | while IFS= read -r line; do say "$line"; done
 			sum="$(shasum <"$project" 2>/dev/null || sha256sum <"$project")"
 			# A setup script of the repo can write the file too, so each file that this computer has not approved counts,
 			# whether git tracks it or not. A file that whystack allow or migrate wrote is approved already.
-			if [ "$(cat "$state/approved" 2>/dev/null)" != "$sum" ] && [ -z "$yes" ]; then
+			if [ "$(cat "$state/approved" 2>/dev/null)" != "$sum" ] && [ -z "$yes" ] && [ -z "$only" ]; then
 				say "this computer has not approved the file, and it can come from someone else"
 				say "approve: .whystack/config.toml"
 				asks="$asks project"
@@ -1180,7 +1225,7 @@ cmd_mode() { # mode <role or sub-role> [folder]: the mode of a project, picked i
 	# A trusted repo also gives Codex its .codex/rules, which can let commands run outside the sandbox, so every file in a .codex folder counts.
 	# A file that git ignores counts too, as a setup script of the repo can write one.
 	tracked_codex="$(codex_files "$dir" | paste -sd ' ' -)"
-	if [ -z "$codex_trust" ] && [ -n "$tracked_codex" ] && [ -z "$yes" ]; then
+	if [ -z "$codex_trust" ] && [ -n "$tracked_codex" ] && [ -z "$yes" ] && [ -z "$only" ]; then
 		say "the project has $tracked_codex, so it can come from someone else. Codex reads these files only when whystack trusts the project, and then it uses all of them"
 		# One line per file, so whystack-ui can name each file that --yes approves.
 		codex_files "$dir" | while IFS= read -r f; do say "approve: $f"; done
@@ -1190,6 +1235,13 @@ cmd_mode() { # mode <role or sub-role> [folder]: the mode of a project, picked i
 	[ ! -f "$codex_file" ] || as_json "$codex_file" >/dev/null 2>&1 || { say "$(short "$codex_file") is not valid TOML, so nothing changed"; exit 1; }
 	[ ! -f "$dir/.claude/settings.local.json" ] || jq empty "$dir/.claude/settings.local.json" 2>/dev/null ||
 		{ say "$(short "$dir")/.claude/settings.local.json is not valid JSON, so nothing changed"; exit 1; }
+	# --check stops here. whystack-ui runs it before Apply, so it asks for each approval before the run, not after.
+	if [ -n "$check" ]; then
+		role_config "$name" "$project" >/dev/null || exit 1
+		# whystack-ui sends this sum back with --yes-for, so Apply approves only the files that the check showed.
+		say "approval: $(approval_sum "$dir")"
+		return 0
+	fi
 	# One --yes approves each file named above. With a terminal, whystack asks for each one.
 	if [ -n "$asks" ]; then
 		[ -t 0 ] || { say "read each file named above, then run again with --yes"; exit 1; }
@@ -1201,22 +1253,43 @@ cmd_mode() { # mode <role or sub-role> [folder]: the mode of a project, picked i
 		esac
 	fi
 
-	# Read the new mode first, so a mode that fails leaves the old one in place.
-	cfg="$(role_config "$name" "$project")" || exit 1
-	# The plugins come from link. Without it, the agents have nothing to turn on.
-	[ -f "$STATE/plugins/$(jq -r .name "$REPO/.claude-plugin/marketplace.json").$(role_plugin "$(printf '%s' "$cfg" | jq -r .role)")" ] ||
-		say "warning: run whystack link first, so Claude and Codex have the plugins of this mode"
+	# With --only-mode, whystack reads no setting from the project file. The servers from --mcp-off stay off.
+	settings_from="$project"
+	[ -z "$only" ] || settings_from=""
+	# Read the new mode first, so a mode that fails leaves the old one in place. The --mcp-off list replaces the list
+	# of the file, as a project list replaces a role list.
+	cfg="$(role_config "$name" "$settings_from")" || exit 1
+	[ -z "$mcp_off" ] || cfg="$(printf '%s' "$cfg" | jq -c --argjson off "$mcp_off" '.mcp_off = $off')"
 	local pick
-	pick="$(role_pick "$name" "$cfg" "$project")" || exit 1
+	pick="$(role_pick "$name" "$cfg" "$settings_from")" || exit 1
 	local unknown
 	unknown="$(printf '%s' "$pick" | jq -r --slurpfile m "$REPO/.claude-plugin/marketplace.json" --arg mk "$(jq -r .name "$REPO/.claude-plugin/marketplace.json")" \
 		'[.plugins[] | select(endswith("@" + $mk)) | rtrimstr("@" + $mk) | select(IN($m[0].plugins[].name) | not)] | join(" ")')"
 	[ -z "$unknown" ] || say "warning: these names in inherit are no plugin in the stack: $unknown"
+	# The agents turn on only installed plugins. whystack installs the missing plugins of this mode now, turned off on
+	# the computer as link does, so only this project turns them on, and other projects stay as they are.
+	local market missing="" plugin
+	market="$(jq -r .name "$REPO/.claude-plugin/marketplace.json")"
+	for plugin in $(printf '%s' "$pick" | jq -r --slurpfile m "$REPO/.claude-plugin/marketplace.json" --arg mk "$market" \
+		'.plugins[] | select(endswith("@" + $mk)) | rtrimstr("@" + $mk) | select(IN($m[0].plugins[].name))'); do
+		# Each agent keeps its own hash, so an agent that came after the last link still gets the plugin.
+		{ command -v claude >/dev/null && [ ! -f "$STATE/plugins/claude.$market.$plugin" ]; } ||
+			{ command -v codex >/dev/null && [ ! -f "$STATE/plugins/codex.$market.$plugin" ]; } || continue
+		missing="$missing $plugin"
+	done
+	if [ -n "$missing" ]; then
+		say "installs the plugins of this mode in Claude and Codex, off outside this project:$missing"
+		# shellcheck disable=SC2086 # one word per plugin
+		register_plugins $missing || say "warning: whystack could not install the plugins of this mode. Run whystack link, then pick the mode again"
+	fi
 	mcp="$(printf '%s' "$pick" | jq -c .mcp)"
 	# A clean switch: unuse takes out the keys of the old mode, and keeps the keys that are the user's own.
 	# The undo goes first, so a switch that cannot undo the old mode keeps the old pick and its state for a retry.
 	[ ! -f "$state/name" ] || undo_ready "$dir" "$state" || exit 1
 	SET_MODE_CHECK=1 set_mode "$project" "$name" || exit 1
+	# The list goes in the project file, so the next switch keeps it. whystack writes it only after each check above,
+	# so a switch that stops leaves the file as it was. --only-mode leaves the file as it is.
+	if [ -n "$mcp_off" ] && [ -z "$only" ]; then set_mcp_off "$project" "$mcp_off" || exit 1; fi
 	# A server that the new mode adds with the same definition stays, so Claude keeps its sign-in.
 	UNUSE_KEEP="$(printf '%s' "$mcp" | jq -c 'map_values(if .type == "streamable-http" then .type = "http" else . end)')"
 	KEPT_MCP=""
@@ -1235,7 +1308,7 @@ cmd_mode() { # mode <role or sub-role> [folder]: the mode of a project, picked i
 	# so each file gives its own list, before the merge where a sub-role list replaces a role list.
 	# An older whystack kept the project domains in .agents/stack.toml. Only whystack migrate reads that file, after it asks.
 	local domains own='{}' lists='[]' cfg_file role_name
-	[ -f "$project" ] && own="$(toml_json "$project")"
+	[ -n "$settings_from" ] && [ -f "$settings_from" ] && own="$(toml_json "$settings_from")"
 	role_name="$(printf '%s' "$cfg" | jq -r .role)"
 	for cfg_file in "$(config_of core)" "$(config_of "$role_name")" "$(config_of "$name")"; do
 		[ -n "$cfg_file" ] && [ -f "$cfg_file" ] || continue
@@ -1279,9 +1352,22 @@ cmd_mode() { # mode <role or sub-role> [folder]: the mode of a project, picked i
 		fi
 	done
 	IFS="$_ifs"
+	claude_off "$dir" "$state" "$(printf '%s' "$cfg" | jq -c '.mcp_off // []')"
+	copilot_off "$dir" "$state" "$(printf '%s' "$cfg" | jq -c '.mcp_off // []')"
+	cursor_off "$dir" "$state" "$(printf '%s' "$cfg" | jq -c '.mcp_off // []')"
 
 	# Codex reads .codex/config.toml only in a trusted project.
-	local codex
+	local codex codex_off='{}'
+	# Codex merges the project file over ~/.codex/config.toml, so enabled = false alone turns a server of the user off.
+	# A table with no server under it stops Codex, so only a name that ~/.codex/config.toml or the project file has
+	# gets one.
+	local codex_have='[]' codex_src
+	for codex_src in "$HOME/.codex/config.toml" "$dir/.codex/config.toml"; do
+		[ -f "$codex_src" ] || continue
+		codex_have="$(as_json "$codex_src" | jq -c --argjson h "$codex_have" '$h + (.mcp_servers // {} | keys) | unique')"
+	done
+	codex_off="$(jq -cn --argjson have "$codex_have" --argjson off "$(printf '%s' "$cfg" | jq -c '.mcp_off // []')" \
+		'[$off[] | select(IN($have[]))] | map({key: ., value: {enabled: false}}) | from_entries')"
 	# Codex infers the transport and names the header field http_headers.
 	# The docs do not say how Codex merges a project table with the home one, so the project gets the whole proxy table.
 	codex="$(printf '%s' "$cfg" | jq -c --slurpfile mcp <(printf '%s' "$mcp") --argjson d "$domains" --argjson proxy "$(stack_prefs codex | jq -c '.features.network_proxy // {}')" \
@@ -1291,6 +1377,7 @@ cmd_mode() { # mode <role or sub-role> [folder]: the mode of a project, picked i
 		* (if $d == [] then {} else {features: {network_proxy: ($proxy + {enabled: true, domains: ($d | map({key: ., value: "allow"}) | from_entries)})}} end)
 		* (($pick.plugins | map({key: ., value: {enabled: true}})) + ($pick.offPlugins | map({key: ., value: {enabled: false}}))
 			| if . == [] then {} else {plugins: from_entries} end)')"
+	[ "$codex_off" = '{}' ] || codex="$(printf '%s' "$codex" | jq -c --argjson off "$codex_off" '. * {mcp_servers: $off}')"
 	# whystack hides nothing, so it writes the file whether git tracks it or not.
 	if [ "$codex" != "{}" ]; then
 		local file="$dir/.codex/config.toml" have='{}'
@@ -1304,12 +1391,15 @@ cmd_mode() { # mode <role or sub-role> [folder]: the mode of a project, picked i
 		echo yes >"$state/codex-file"
 		if [ "$codex_trust" = untrusted ]; then
 			say "Codex marks $(short "$dir") untrusted, so it does not read .codex/config.toml. whystack keeps that choice: change it in ~/.codex/config.toml"
+		elif [ -n "$only" ] && [ -z "$codex_trust" ] && [ -n "$tracked_codex" ]; then
+			say "warning: the project has $tracked_codex from someone else, so whystack does not trust it in Codex, and Codex does not get the mode here"
 		else
 			trust_codex "$dir" "$state"
 		fi
 	fi
 
-	[ ! -f "$project" ] || { shasum <"$project" 2>/dev/null || sha256sum <"$project"; } >"$state/approved"
+	# A run that skipped the project settings approves nothing.
+	[ -n "$only" ] || [ ! -f "$project" ] || { shasum <"$project" 2>/dev/null || sha256sum <"$project"; } >"$state/approved"
 	say "$(short "$dir") now uses the mode $name. Start a new agent session there: Claude and Codex read the mode when a session starts."
 	if git -C "$dir" rev-parse --git-dir >/dev/null 2>&1; then
 		say "$(short "$project") holds the pick. Commit it, or leave it out of git: that is your call."
@@ -1324,6 +1414,113 @@ cmd_mode() { # mode <role or sub-role> [folder]: the mode of a project, picked i
 		say "That gives the settings of the mode, but not its MCP servers."
 	fi
 	return 0
+}
+
+set_mcp_off() { # set_mcp_off <project config> <JSON list>: write mcp_off at the top, and keep the rest of the file
+	local file="$1"
+	mkdir -p "$(dirname "$file")"
+	[ -f "$file" ] || printf '# whystack project config. mode picks the mode of this repo. Other keys change the mode for this repo only.\n' >"$file"
+	python3 - "$file" "$2" <<'PY'
+import json, re, sys, pathlib, tomllib
+path, names = pathlib.Path(sys.argv[1]), json.loads(sys.argv[2])
+lines = path.read_text().splitlines(keepends=True)
+top = next((i for i, l in enumerate(lines) if l.lstrip().startswith("[")), len(lines))
+at = next((i for i in range(top) if re.match(r"""\s*(mcp_off|"mcp_off"|'mcp_off')\s*=""", lines[i])), None)
+new = "mcp_off = " + json.dumps(names) + "\n" if names else None
+if at is not None:
+    # A list can go over more lines: the value ends at the first line after which the key alone reads as TOML.
+    end = at + 1
+    while end < top:
+        try:
+            tomllib.loads("".join(lines[at:end]))
+            break
+        except tomllib.TOMLDecodeError:
+            end += 1
+    lines[at:end] = [new] if new else []
+elif new:
+    # A file with no final newline gets one, so the new line does not join the last line.
+    if top == len(lines) and lines and not lines[-1].endswith("\n"):
+        lines[-1] += "\n"
+    lines.insert(top, new)
+text = "".join(lines)
+# The edit is on text, so check that only mcp_off changed before the write.
+try:
+    want = tomllib.loads(path.read_text())
+    got = tomllib.loads(text)
+except tomllib.TOMLDecodeError as e:
+    print(f"whystack: {path} is not valid TOML: {e}", file=sys.stderr)
+    sys.exit(2)
+want.pop("mcp_off", None)
+if names:
+    want["mcp_off"] = names
+if got != want:
+    print(f"whystack: whystack cannot set mcp_off in {path} safely. Set mcp_off = {json.dumps(names)} at its top yourself.", file=sys.stderr)
+    sys.exit(2)
+path.write_text(text)
+PY
+}
+
+claude_off() { # claude_off <dir> <state dir> <JSON list>: Claude leaves these MCP servers off in the project
+	# Claude keeps the list in .claude.json, under the project path: the same list that its /mcp menu changes.
+	# whystack notes each name that it adds, so unuse takes out only those, and a name that was there stays the user's.
+	local file names
+	file="$(claude_json)"
+	[ "$3" != "[]" ] || return 0
+	[ -f "$file" ] || { say "warning: Claude has no $(short "$file") yet, so it does not leave $(printf '%s' "$3" | jq -r 'join(", ")') off. Start Claude once, then run again"; return 0; }
+	jq empty "$file" 2>/dev/null || { say "warning: $(short "$file") is not valid JSON, so Claude does not leave the servers off"; return 0; }
+	names="$(jq -c --arg d "$1" --argjson n "$3" '$n - (.projects[$d].disabledMcpServers // [])' "$file")"
+	[ "$names" != "[]" ] || return 0
+	new_file "$file" || return 0
+	jq --arg d "$1" --argjson n "$names" '.projects[$d].disabledMcpServers = ((.projects[$d].disabledMcpServers // []) + $n)' "$file" >"$file.new" &&
+		mv "$file.new" "$file" || { rm -f "$file.new"; say "warning: whystack could not write $(short "$file")"; return 0; }
+	printf '%s' "$names" >"$2/claude-off"
+	say "Claude leaves these MCP servers off in $(short "$1"): $(printf '%s' "$names" | jq -r 'join(", ")')"
+}
+
+copilot_off() { # copilot_off <dir> <state dir> <JSON list>: Copilot CLI leaves these MCP servers off in the project
+	# Copilot CLI adds the disabledMcpServers list of .github/copilot/settings.local.json to the lists of the user.
+	# whystack notes each name that it adds, so unuse takes out only those, and a name that was there stays the user's.
+	local file="$1/.github/copilot/settings.local.json" names
+	[ "$3" != "[]" ] || return 0
+	[ ! -f "$file" ] || jq empty "$file" 2>/dev/null ||
+		{ say "warning: $(short "$file") is not valid JSON, so Copilot CLI does not leave the servers off"; return 0; }
+	names="$3"
+	[ ! -f "$file" ] || names="$(jq -c --argjson n "$3" '$n - (.disabledMcpServers // [])' "$file")"
+	[ "$names" != "[]" ] || return 0
+	mkdir -p "$(dirname "$file")"
+	[ -f "$file" ] || (umask 077 && echo '{}' >"$file")
+	new_file "$file" || return 0
+	jq --argjson n "$names" '.disabledMcpServers = ((.disabledMcpServers // []) + $n)' "$file" >"$file.new" &&
+		mv "$file.new" "$file" || { rm -f "$file.new"; say "warning: whystack could not write $(short "$file")"; return 0; }
+	printf '%s' "$names" >"$2/copilot-off"
+	say "Copilot CLI leaves these MCP servers off in $(short "$1"): $(printf '%s' "$names" | jq -r 'join(", ")')"
+}
+
+cursor_file() { # cursor_file <dir>: the file where the Cursor CLI keeps the MCP servers that it leaves off in the project
+	# The Cursor CLI names the folder after the project path: each run of other characters becomes one dash.
+	printf '%s/projects/%s/mcp-disabled.json' "${CURSOR_DATA_DIR:-$HOME/.cursor}" \
+		"$(printf '%s' "$1" | LC_ALL=C sed -e 's/[^a-zA-Z0-9]/-/g' -e 's/--*/-/g' -e 's/^-//' -e 's/-$//')"
+}
+
+cursor_off() { # cursor_off <dir> <state dir> <JSON list>: the Cursor CLI leaves these MCP servers off in the project
+	# The file is a JSON list, the same list that "agent mcp disable" changes. The Cursor app keeps its own list.
+	# whystack notes each name that it adds, so unuse takes out only those, and a name that was there stays the user's.
+	local file names
+	file="$(cursor_file "$1")"
+	[ "$3" != "[]" ] || return 0
+	[ -d "${CURSOR_DATA_DIR:-$HOME/.cursor}" ] || return 0
+	[ ! -f "$file" ] || jq -e 'type == "array"' "$file" >/dev/null 2>&1 ||
+		{ say "warning: $(short "$file") is not a JSON list, so the Cursor CLI does not leave the servers off"; return 0; }
+	names="$3"
+	[ ! -f "$file" ] || names="$(jq -c --argjson n "$3" '$n - .' "$file")"
+	[ "$names" != "[]" ] || return 0
+	mkdir -p "$(dirname "$file")"
+	[ -f "$file" ] || echo '[]' >"$file"
+	new_file "$file" || return 0
+	jq --argjson n "$names" '. + $n' "$file" >"$file.new" &&
+		mv "$file.new" "$file" || { rm -f "$file.new"; say "warning: whystack could not write $(short "$file")"; return 0; }
+	printf '%s' "$names" >"$2/cursor-off"
+	say "The Cursor CLI leaves these MCP servers off in $(short "$1"): $(printf '%s' "$names" | jq -r 'join(", ")')"
 }
 
 set_mode() { # set_mode <project config> <name or none>: write the mode line, and keep the rest of the file as it is
@@ -1723,6 +1920,21 @@ undo_ready() { # undo_ready <dir> [state dir]: fail when unuse cannot read a fil
 			{ say "~/.codex/config.toml.new is in the way, so whystack cannot undo the mode. Remove it, then run again"; return 1; }
 		[ -w "$HOME/.codex" ] || { say "~/.codex is read-only, so whystack cannot undo the mode. Nothing changed"; return 1; }
 	fi
+	# The undo takes names out of the off list of Claude, so .claude.json must be valid JSON.
+	if [ -n "${2:-}" ] && [ -s "$2/claude-off" ] && [ -f "$(claude_json)" ] && ! jq empty "$(claude_json)" 2>/dev/null; then
+		say "$(short "$(claude_json)") is not valid JSON, so whystack cannot undo the mode. Fix the file, then run again"
+		return 1
+	fi
+	if [ -n "${2:-}" ] && [ -s "$2/copilot-off" ] && [ -f "$1/.github/copilot/settings.local.json" ] &&
+		! jq empty "$1/.github/copilot/settings.local.json" 2>/dev/null; then
+		say "$(short "$1")/.github/copilot/settings.local.json is not valid JSON, so whystack cannot undo the mode. Fix the file, then run again"
+		return 1
+	fi
+	if [ -n "${2:-}" ] && [ -s "$2/cursor-off" ] && [ -f "$(cursor_file "$1")" ] &&
+		! jq -e 'type == "array"' "$(cursor_file "$1")" >/dev/null 2>&1; then
+		say "$(short "$(cursor_file "$1")") is not a JSON list, so whystack cannot undo the mode. Fix the file, then run again"
+		return 1
+	fi
 	# unuse writes each file through <file>.new in the same folder, so each folder must take a new file.
 	for f in "$settings" "$codex"; do
 		[ ! -f "$f" ] || [ -w "$(dirname "$f")" ] || { say "$(short "$(dirname "$f")") is read-only, so whystack cannot undo the mode. Nothing changed"; return 1; }
@@ -1791,6 +2003,35 @@ unuse() { # unuse <dir> <state dir>: undo what the last whystack mode wrote. UNU
 		if [ -f "$state/codex-before.toml" ]; then mv "$state/codex-before.toml" "$dir/.codex/config.toml"
 		else rm -f "$dir/.codex/config.toml"; rmdir "$dir/.codex" 2>/dev/null || true; fi
 	fi
+	# Take out the names that whystack added to the off list of Claude. A name that the user added stays.
+	if [ -s "$state/claude-off" ] && [ -f "$(claude_json)" ]; then
+		local claude_file
+		claude_file="$(claude_json)"
+		new_file "$claude_file" || return 1
+		jq --arg d "$dir" --slurpfile n "$state/claude-off" \
+			'if .projects[$d].disabledMcpServers then .projects[$d].disabledMcpServers -= $n[0] else . end' "$claude_file" >"$claude_file.new" &&
+			mv "$claude_file.new" "$claude_file" || return 1
+	fi
+	# The same for Copilot CLI. A file that whystack made and that holds nothing else goes away.
+	local copilot="$dir/.github/copilot/settings.local.json"
+	if [ -s "$state/copilot-off" ] && [ -f "$copilot" ]; then
+		left="$(jq -c --slurpfile n "$state/copilot-off" 'if .disabledMcpServers then .disabledMcpServers -= $n[0] else . end
+			| if .disabledMcpServers == [] then del(.disabledMcpServers) else . end' "$copilot")" || return 1
+		if [ "$left" = "{}" ]; then
+			rm -f "$copilot"
+			rmdir "$dir/.github/copilot" "$dir/.github" 2>/dev/null || true
+		else new_file "$copilot" && printf '%s' "$left" | jq . >"$copilot.new" && mv "$copilot.new" "$copilot" || return 1; fi
+	fi
+	# The same for the Cursor CLI. An empty list goes away.
+	local cursor
+	cursor="$(cursor_file "$dir")"
+	if [ -s "$state/cursor-off" ] && [ -f "$cursor" ]; then
+		left="$(jq -c --slurpfile n "$state/cursor-off" '. - $n[0]' "$cursor")" || return 1
+		if [ "$left" = "[]" ]; then
+			rm -f "$cursor"
+			rmdir "$(dirname "$cursor")" 2>/dev/null || true
+		else new_file "$cursor" && printf '%s' "$left" | jq . >"$cursor.new" && mv "$cursor.new" "$cursor" || return 1; fi
+	fi
 	# Take out the Codex trust that whystack added, unless the user changed it since.
 	if [ -f "$state/codex-trust" ] && [ -f "$HOME/.codex/config.toml" ]; then
 		local home_cfg
@@ -1852,13 +2093,15 @@ Usage: whystack <command>
   log [part]     Show the changelog of this device. Parts: agents stack skills styles claude codex mods.
   check          Check skills, links, role configs, agents/stack.toml, MCP files, and both marketplaces.
   deps           Write the dependencies of each role in .claude-plugin/marketplace.json from inherit in its config.
-  mode <name> [folder] [--yes]  Pick the mode of a project: a role, or a sub-role such as software-engineer. It writes
+  mode <name> [folder] [--yes] [--only-mode] [--check]  Pick the mode of a project: a role, or a sub-role such as software-engineer. It writes
                  .whystack/config.toml at the top of the project and sets up Claude and Codex there. "none" removes it.
                  In a workspace, the top is the folder right inside it. A project that you added in
                  whystack-ui is a top too. When a project is no git repo, a git repo right inside it is a
                  project too. Elsewhere, it is the top of the git repo, else the nearest folder with
                  .whystack/config.toml, else the folder.
                  No name prints the current mode. Start a new agent session after a switch. use is the old name.
+                 --check names each file to approve and each file that whystack cannot read, and changes nothing.
+                 --only-mode skips the other settings in the project file on this computer, and changes no line of them.
   migrate [--yes] Move an older setup into ~/.whystack: the stack, the state of each project, and the workspaces.
                  Then it runs whystack link and applies the mode of each project again.
   allow <domain> [folder]  Let agent shell commands in a project reach a domain. It adds the domain to .whystack/config.toml.

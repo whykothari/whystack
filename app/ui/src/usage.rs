@@ -7,7 +7,7 @@ use crate::setup::{home, stack};
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, HashMap};
 use std::fs::{self, File};
-use std::io::{Read, Seek, SeekFrom};
+use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::thread;
@@ -229,7 +229,8 @@ fn store_seen(seen: &Seen) -> Result<(), String> {
     )
 }
 
-/// Every .jsonl file under a folder that changed in the time window.
+/// Every .jsonl file under a folder that changed in the time window. Codex compresses its older logs
+/// to .jsonl.zst, so those count too, unless the plain file is still there.
 pub(crate) fn logs(dir: &Path, since: SystemTime, source: usize, out: &mut Vec<LogFile>) {
     let Ok(entries) = fs::read_dir(dir) else {
         return;
@@ -245,7 +246,8 @@ pub(crate) fn logs(dir: &Path, since: SystemTime, source: usize, out: &mut Vec<L
                 logs(&path, since, source, out);
             }
         } else if meta.is_file()
-            && path.extension().is_some_and(|x| x == "jsonl")
+            && (path.extension().is_some_and(|x| x == "jsonl")
+                || is_zst(&path) && !path.with_extension("").exists())
             && modified >= since
         {
             out.push((path, source, meta.len(), nanos(modified)));
@@ -293,6 +295,14 @@ fn mcp_server(tool: &str) -> Option<&str> {
 /// Reads a log from `from` to the end of its last full line. Gives the end, so a later read
 /// can start there, and the counts. A line that is still being written waits for the next read.
 pub(crate) fn read_lines(path: &Path, from: u64) -> Option<(u64, String)> {
+    if is_zst(path) {
+        // A compressed log does not grow, so it is read whole. Its offset is its full size.
+        let text = decode_zst(path)?;
+        return Some((
+            fs::metadata(path).ok()?.len(),
+            String::from_utf8_lossy(&text).into_owned(),
+        ));
+    }
     let mut file = File::open(path).ok()?;
     file.seek(SeekFrom::Start(from)).ok()?;
     let mut bytes = Vec::new();
@@ -306,6 +316,30 @@ pub(crate) fn read_lines(path: &Path, from: u64) -> Option<(u64, String)> {
         from + full as u64,
         String::from_utf8_lossy(&bytes).into_owned(),
     ))
+}
+
+pub(crate) fn is_zst(path: &Path) -> bool {
+    path.to_string_lossy().ends_with(".jsonl.zst")
+}
+
+/// A compressed log larger than this once decoded is skipped, so that a bad file cannot fill the memory.
+const MAX_DECODED: u64 = 512 * 1024 * 1024;
+
+/// The text of a .zst file. A file can hold more than one frame, one after the other.
+fn decode_zst(path: &Path) -> Option<Vec<u8>> {
+    let mut input = BufReader::new(File::open(path).ok()?);
+    let mut out = Vec::new();
+    while !input.fill_buf().ok()?.is_empty() {
+        let frame = ruzstd::decoding::StreamingDecoder::new(&mut input).ok()?;
+        frame
+            .take(MAX_DECODED + 1 - out.len() as u64)
+            .read_to_end(&mut out)
+            .ok()?;
+        if out.len() as u64 > MAX_DECODED {
+            return None;
+        }
+    }
+    Some(out)
 }
 
 /// Counts each record on its own day. A record with no timestamp counts on `fallback`, the day of the file.
@@ -363,7 +397,7 @@ fn count_record(text: &str, kind: Kind) -> DayCounts {
 fn plan(seen: &Seen, (path, _, size, time): &LogFile) -> Option<(u64, Counts)> {
     match seen.get(path) {
         Some(e) if e.size == *size && e.time == *time => None,
-        Some(e) if *size >= e.size && *time >= e.time && e.offset <= *size => {
+        Some(e) if *size >= e.size && *time >= e.time && e.offset <= *size && !is_zst(path) => {
             Some((e.offset, e.counts.clone()))
         }
         _ => Some((0, Counts::default())),
@@ -663,6 +697,36 @@ mod tests {
         fs::write(&path, "{\"skill\":\"a\"}\n{\"skill\":\"b\"}\n").unwrap();
         let (_, rest) = read_lines(&path, offset).unwrap();
         assert_eq!(rest, "{\"skill\":\"b\"}\n");
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn reads_compressed_logs() {
+        let dir = std::env::temp_dir().join(format!("whystack-zst-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        // Two zstd frames, one after the other: {"skill":"a"} and {"skill":"b"}, each with a newline.
+        let frames: [u8; 54] = [
+            40, 181, 47, 253, 4, 88, 113, 0, 0, 123, 34, 115, 107, 105, 108, 108, 34, 58, 34, 97,
+            34, 125, 10, 41, 74, 39, 184, 40, 181, 47, 253, 4, 88, 113, 0, 0, 123, 34, 115, 107,
+            105, 108, 108, 34, 58, 34, 98, 34, 125, 10, 87, 38, 161, 152,
+        ];
+        let path = dir.join("log.jsonl.zst");
+        fs::write(&path, frames).unwrap();
+        let (offset, text) = read_lines(&path, 0).unwrap();
+        assert_eq!(offset, 54);
+        assert_eq!(text, "{\"skill\":\"a\"}\n{\"skill\":\"b\"}\n");
+        let mut files = Vec::new();
+        logs(&dir, UNIX_EPOCH, 0, &mut files);
+        assert_eq!(files.len(), 1);
+        // While Codex compresses a log, both files can be there. Only the plain one counts.
+        fs::write(dir.join("log.jsonl"), "").unwrap();
+        files.clear();
+        logs(&dir, UNIX_EPOCH, 0, &mut files);
+        assert_eq!(files.len(), 1);
+        assert!(files[0].0.ends_with("log.jsonl"));
+        // A file that is not zstd is skipped, not read as text.
+        fs::write(&path, "not zstd").unwrap();
+        assert!(read_lines(&path, 0).is_none());
         fs::remove_dir_all(&dir).unwrap();
     }
 
