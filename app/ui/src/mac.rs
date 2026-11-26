@@ -370,6 +370,10 @@ pub fn use_json(body: &str) -> Result<String, String> {
     if value["check"].as_bool() == Some(true) {
         return repo::whystack(&args);
     }
+    // After a preview, Apply runs only when it makes the change that the preview showed.
+    if let Some(seen) = value["stamp"].as_str() {
+        crate::modediff::same_as_preview(&project, seen, || dry_run(&args))?;
+    }
     // The page shows the diff of this run on the project page.
     crate::modediff::record(&project, || repo::whystack(&args))
 }
@@ -378,13 +382,19 @@ pub fn use_json(body: &str) -> Result<String, String> {
 /// The Apply page shows it before Apply.
 pub fn preview_json(body: &str) -> Result<String, String> {
     let value: Value = serde_json::from_str(body).map_err(|e| format!("not valid JSON: {e}"))?;
-    let (project, mut args) = mode_args(&value)?;
-    args.insert(1, "--dry-run".to_string());
+    let (project, args) = mode_args(&value)?;
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
-    crate::modediff::preview(&project, || match repo::whystack_split(&args)? {
+    crate::modediff::preview(&project, || dry_run(&args))
+}
+
+/// `whystack mode --dry-run` with the arguments of a real run: the JSON lines of the files, and the messages.
+fn dry_run(args: &[&str]) -> Result<(String, String), String> {
+    let mut args = args.to_vec();
+    args.insert(1, "--dry-run");
+    match repo::whystack_split(&args)? {
         (true, out, err) => Ok((out, err)),
         (false, _, err) => Err(err),
-    })
+    }
 }
 
 /// The project and the arguments of `whystack mode` for a body of api/use.

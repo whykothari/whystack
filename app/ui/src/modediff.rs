@@ -438,6 +438,39 @@ pub fn preview(
     project: &Path,
     run: impl FnOnce() -> Result<(String, String), String>,
 ) -> Result<String, String> {
+    let (found, output) = preview_changes(project, run)?;
+    let stamp = stamp(&found);
+    Ok(json!({ "changes": found, "output": output, "stamp": stamp }).to_string())
+}
+
+/// Stops Apply when the diff that it will make is not the diff of the preview with this stamp. A file, the stack, or
+/// the project config changed after the preview. `run` is the same dry run as for `preview`.
+pub fn same_as_preview(
+    project: &Path,
+    seen: &str,
+    run: impl FnOnce() -> Result<(String, String), String>,
+) -> Result<(), String> {
+    let (found, _) = preview_changes(project, run)?;
+    if stamp(&found) == seen {
+        return Ok(());
+    }
+    Err("Apply stopped and changed nothing: the files changed after the preview, so Apply would make a different \
+         change. Press Full diff to see the new change."
+        .into())
+}
+
+/// A short hash of a diff. Two previews with the same changes get the same stamp while the app runs.
+fn stamp(found: &[Value]) -> String {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let mut hasher = DefaultHasher::new();
+    Value::Array(found.to_vec()).to_string().hash(&mut hasher);
+    format!("{:016x}", hasher.finish())
+}
+
+fn preview_changes(
+    project: &Path,
+    run: impl FnOnce() -> Result<(String, String), String>,
+) -> Result<(Vec<Value>, String), String> {
     let before = snapshot(project);
     let (lines, output) = run()?;
     let mut texts: HashMap<PathBuf, Option<String>> = HashMap::new();
@@ -456,7 +489,7 @@ pub fn preview(
         Some(text) => text.clone(),
         None => fs::read_to_string(path).ok(),
     });
-    Ok(json!({ "changes": changes(&before, &after), "output": output }).to_string())
+    Ok((changes(&before, &after), output))
 }
 
 /// The real path of a file that may not exist yet: the real path of the deepest folder that exists, then the rest.
@@ -651,6 +684,32 @@ mod tests {
             "mode = \"design\"\n"
         );
         assert!(!dir.join(".claude").exists());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn apply_stops_when_the_files_changed_after_the_preview() {
+        let dir = scratch("stamp");
+        let file = dir.join(".whystack/config.toml");
+        let lines = line(&file, Some("mode = \"engineering\"\n"));
+        let out = preview(&dir, || Ok((lines.clone(), String::new()))).unwrap();
+        let seen = serde_json::from_str::<Value>(&out).unwrap()["stamp"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        assert_eq!(seen.len(), 16);
+        // Nothing changed: Apply makes the change of the preview.
+        assert!(same_as_preview(&dir, &seen, || Ok((lines.clone(), String::new()))).is_ok());
+        // Someone edits the project file after the preview: the same dry run now makes another diff.
+        fs::write(&file, "mode = \"design\"\nmodel = \"opus\"\n").unwrap();
+        let err = same_as_preview(&dir, &seen, || Ok((lines.clone(), String::new()))).unwrap_err();
+        assert!(err.contains("changed nothing"), "{err}");
+        // The stack changed after the preview: the dry run prints other text.
+        let other = line(&file, Some("mode = \"marketing\"\n"));
+        fs::write(&file, "mode = \"design\"\n").unwrap();
+        assert!(same_as_preview(&dir, &seen, || Ok((other, String::new()))).is_err());
+        // A dry run that fails stops Apply too.
+        assert!(same_as_preview(&dir, &seen, || Err("no mode named x".into())).is_err());
         let _ = fs::remove_dir_all(&dir);
     }
 

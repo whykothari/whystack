@@ -613,8 +613,26 @@ const previews = new Map();
 // The link to the preview of Apply in a project. With a body, it keeps the body for the page first, and back, which
 // opens the Apply page again.
 export function previewHref(dir, body, back) {
-  if (body) previews.set(dir, { body, back });
-  return `${projectHref(dir)}/preview`;
+  const href = `${projectHref(dir)}/preview`;
+  if (body) {
+    previews.set(dir, { body, back });
+    // A link to the page that is open now changes no hash, so the page draws again here, with a new dry run.
+    if (location.hash === href) setTimeout(() => window.dispatchEvent(new Event("redraw")));
+  }
+  return href;
+}
+
+// The stamp of the last preview in a project when it had this body. Apply sends it, and stops when its change is not
+// the change of the preview.
+export function previewStamp(dir, body) {
+  const seen = previews.get(dir);
+  return seen?.stamp && seen.shown === JSON.stringify(body) ? seen.stamp : null;
+}
+
+// After Apply, the preview shows an old change, so the next Apply sends no stamp of it.
+export function forgetPreview(dir) {
+  const seen = previews.get(dir);
+  if (seen) delete seen.stamp;
 }
 
 // The last diff of whystack mode in this project. The app keeps it in memory, from the run until the app stops.
@@ -637,6 +655,8 @@ function changesSection(dir, focus, preview = false) {
     : null;
   read
     .then((data) => {
+      const seen = preview && previews.get(dir);
+      if (seen && data.stamp) Object.assign(seen, { stamp: data.stamp, shown: JSON.stringify(body) });
       if (!data.changes.length) {
         holder.replaceChildren(heading, ...(notice ? [notice] : []), el("p", { className: "muted" }, preview ? "Apply changes no file here." : "whystack mode changed no file here since the app started."));
         return;

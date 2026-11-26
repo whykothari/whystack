@@ -3,7 +3,7 @@
 // only the open step shows. The apply runs whystack mode through api/use, the same call as a project page.
 
 import { el, icon, getJson, postJson, pre, openInspector, closeInspector } from "./dom.js";
-import { approvalFiles, previewHref, projectHref, workspaceAdder } from "./projects.js";
+import { approvalFiles, forgetPreview, previewHref, previewStamp, projectHref, workspaceAdder } from "./projects.js";
 import { feedbackHref } from "./hosted.js";
 
 // The search box shows only when the list is longer than this.
@@ -728,7 +728,7 @@ export function openPickMode(model, kept = null, keptChecks = null) {
           ...(hasSettings() ? { choice: state.choice, settings: state.check.settings, oldMode: hasMode(p) ? state.modes.find((m) => m.name === p.role) : null } : {}),
           body: () => useBody(ctx, p.dir, state.mode, state.choice, state.check),
         }),
-        el("p", { className: "muted" }, "Nothing changes until you press Apply. Full diff shows each line that Apply will change."),
+        el("p", { className: "muted" }, "Nothing changes until you press Apply. Full diff shows each line that Apply will change. After Full diff, Apply stops if that change is no longer the same."),
         el("div", { className: "journey-foot sticky" }, button("Back", back), button("Apply", apply, true)));
     }
     const { result, busy } = state.run;
@@ -747,6 +747,17 @@ export function openPickMode(model, kept = null, keptChecks = null) {
             ? el("a", { className: "button primary", href: `${projectHref(p.dir)}/changes`, onclick: () => closeInspector() }, `See the full diff (${plural(changed, "file")})`)
             : el("a", { className: "button primary", href: projectHref(p.dir), onclick: () => closeInspector() }, "Open the project"),
           button("Pick another project", backToProject)));
+    }
+    if (/changed after the preview/.test(result.output || "")) {
+      // The person can fix this one: a new Full diff shows the change that Apply makes now, and gives a new stamp.
+      const full = el("a", { className: "button primary", href: previewHref(p.dir), onclick: () => {
+        state.run = null;
+        previewHref(p.dir, useBody(ctx, p.dir, state.mode, state.choice, state.check), reopen);
+      } }, "Full diff");
+      return show(steps.apply,
+        el("h3", { className: "journey-title", tabIndex: -1 }, "The files changed after the preview"),
+        el("p", {}, "Apply stopped and changed nothing. A project file, a home file, or the stack changed after Full diff, so Apply would now make a different change. Open Full diff again to see the new change, then press Apply."),
+        el("div", { className: "journey-foot sticky" }, button("Back", back), full));
     }
     show(steps.apply, ...broke({ steps: [...steps_.slice(0, 3), "Press Next, then Apply."], output: result.output || "", buttons: [button("Back", back), retryButton(() => go(3), true)] }));
   }
@@ -779,6 +790,9 @@ export function openPickMode(model, kept = null, keptChecks = null) {
   async function apply() {
     const p = state.project;
     const body = useBody(ctx, p.dir, state.mode, state.choice, state.check);
+    // After Full diff, Apply makes only the change that the preview showed.
+    const stamp = previewStamp(p.dir, body);
+    if (stamp) body.stamp = stamp;
     state.run = { busy: true };
     drawAll();
     let result;
@@ -788,6 +802,7 @@ export function openPickMode(model, kept = null, keptChecks = null) {
       result = { ok: false, output: error.message };
     }
     if (result.ok) {
+      forgetPreview(p.dir);
       p.role = state.mode;
       // The project file holds the list now, so the next check reads it again.
       ctx.off = null;

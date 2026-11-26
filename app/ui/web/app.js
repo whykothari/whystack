@@ -387,6 +387,13 @@ window.addEventListener("hashchange", () => {
   setNavOpen(false);
   render();
 });
+// A link to the page that is open now changes no hash. The page sends "redraw" to draw itself again, such as the
+// preview of Apply, which then runs a new dry run.
+window.addEventListener("redraw", () => {
+  navigated = true;
+  shownPage = null;
+  render();
+});
 setupResize();
 start();
 watchPages();
