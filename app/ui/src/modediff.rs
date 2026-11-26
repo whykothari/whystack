@@ -68,6 +68,11 @@ fn snapshot_with(project: &Path, read: &dyn Fn(&Path) -> Option<String>) -> Vec<
             "~/.codex/config.toml",
             read(&h.join(".codex/config.toml")).map(|t| hide_in_text("config.toml", &t)),
         ));
+        // whystack mode writes it only when it installs the missing plugins of a mode, turned off on the computer.
+        seen.push(home_file(
+            "~/.claude/settings.json",
+            read(&h.join(".claude/settings.json")),
+        ));
     }
     if let Some((file, name)) = cursor_file(project) {
         seen.push(home_file(&name, read(&file)));

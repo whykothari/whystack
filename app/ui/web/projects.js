@@ -655,10 +655,11 @@ function changesSection(dir, focus, preview = false) {
     : null;
   read
     .then((data) => {
+      const notes = preview ? dryNotes(data.output || "") : [];
       const seen = preview && previews.get(dir);
       if (seen && data.stamp) Object.assign(seen, { stamp: data.stamp, shown: JSON.stringify(body) });
       if (!data.changes.length) {
-        holder.replaceChildren(heading, ...(notice ? [notice] : []), el("p", { className: "muted" }, preview ? "Apply changes no file here." : "whystack mode changed no file here since the app started."));
+        holder.replaceChildren(heading, ...(notice ? [notice] : []), ...notes, el("p", { className: "muted" }, preview ? "Apply changes no file here." : "whystack mode changed no file here since the app started."));
         return;
       }
       const when = preview ? "" : new Date(data.at * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
@@ -672,7 +673,7 @@ function changesSection(dir, focus, preview = false) {
         toggle.textContent = open ? "Close all" : "Open all";
       } }, "Close all");
       const fileCount = `${data.changes.length} ${data.changes.length === 1 ? "file" : "files"}`;
-      holder.replaceChildren(heading, ...(notice ? [notice] : []),
+      holder.replaceChildren(heading, ...(notice ? [notice] : []), ...notes,
         el("div", { className: "diff-head" },
           el("p", { className: "muted small-text" }, preview ? `Apply will change ${fileCount}: ` : `The last run at ${when} changed ${fileCount}: `,
             el("span", { className: "diff-plus" }, `${added} lines in`), ", ", el("span", { className: "diff-minus" }, `${removed} out`),
@@ -692,6 +693,19 @@ function changesSection(dir, focus, preview = false) {
       }
     });
   return holder;
+}
+
+// What the dry run says beside the diff: the plugins that Apply installs, which no file diff shows, and each warning,
+// such as an MCP server that Claude refuses. A real run says the same.
+function dryNotes(output) {
+  const lines = output.split("\n").map((line) => line.replace(/^whystack: /, ""));
+  const plugins = lines.map((line) => line.match(/^would install the plugins of this mode[^:]*:\s*(.+)$/)?.[1]).filter(Boolean);
+  const warned = lines.filter((line) => /^warning: |^Claude did not /.test(line)).map((line) => line.replace(/^warning: /, ""));
+  return [
+    ...plugins.map((names) => el("p", { className: "journey-warn" }, el("strong", {}, "Apply also installs plugins: "),
+      `${names.trim().split(/\s+/).join(", ")}, in Claude and Codex, turned off outside this project. The diff shows only their settings.`)),
+    ...warned.map((text) => el("p", { className: "journey-warn" }, el("strong", {}, "Warning: "), `${text.charAt(0).toUpperCase()}${text.slice(1)}.`)),
+  ];
 }
 
 export function projectAtPage(dir, { changes = false, preview = false } = {}) {

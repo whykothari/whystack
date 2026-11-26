@@ -356,6 +356,20 @@ dry_report() { # dry_report: one JSON line for each file that the dry run change
 
 codex_home() { at "$HOME/.codex/config.toml"; } # the Codex config of the computer
 
+plugin_cli() { # plugin_cli <agent> <args...>: a claude or codex command that installs or removes. A dry run skips it.
+	[ -n "$DRY_ROOT" ] || "$@"
+}
+
+claude_cli() { # claude_cli <args...>: claude. In a dry run, claude edits the copy of the Claude file.
+	if [ -n "$DRY_ROOT" ]; then
+		local cfg
+		cfg="$(dirname "$(claude_json)")" || return 1
+		CLAUDE_CONFIG_DIR="$cfg" claude "$@"
+	else
+		claude "$@"
+	fi
+}
+
 new_file() { # new_file <file>: make an empty <file>.new with the mode of <file>, before any content goes in
 	# An agent config can hold credentials, so a rewrite never makes a 0600 file readable to others.
 	rm -f "$1.new" || return 1
@@ -520,6 +534,11 @@ register_plugins() { # register_plugins [plugin...]: add the stack as a marketpl
 		for plugin in $all; do case " $* " in *" $plugin "*) list="$list$plugin"$'\n' ;; esac; done
 	fi
 	list_claude="$list" list_codex="$list"
+	# A dry run keeps the hashes in a copy. It reads what the agents have, and skips each command that installs.
+	if [ -n "$DRY_ROOT" ]; then
+		[ -d "$DRY_ROOT/plugins" ] || { mkdir -p "$DRY_ROOT/plugins" && { [ ! -d "$hashes" ] || cp -Rp "$hashes/." "$DRY_ROOT/plugins/"; }; } || return 1
+		hashes="$DRY_ROOT/plugins"
+	fi
 	mkdir -p "$hashes"
 	for plugin in $list; do
 		source="$REPO/$(jq -r --arg n "$plugin" '.plugins[] | select(.name == $n) | .source' "$REPO/.claude-plugin/marketplace.json")"
@@ -536,12 +555,12 @@ register_plugins() { # register_plugins [plugin...]: add the stack as a marketpl
 	if command -v claude >/dev/null; then
 		source="$(claude plugin marketplace list --json 2>/dev/null | jq -r --arg m "$market" '.[] | select(.name == $m) | .path // .source // ""' 2>/dev/null || true)"
 		if [ -z "$source" ]; then
-			claude plugin marketplace add "$REPO" >/dev/null || say "claude could not add $REPO as a marketplace"
+			plugin_cli claude plugin marketplace add "$REPO" >/dev/null || say "claude could not add $REPO as a marketplace"
 		elif [ "$(cd "$source" 2>/dev/null && pwd -P)" != "$REPO" ]; then
 			say "claude has a marketplace named $market from $source, not from $REPO, so whystack leaves it and installs no plugins in Claude. Remove it with: claude plugin marketplace remove $market"
 			claude_skip=1
 		else
-			claude plugin marketplace update "$market" >/dev/null 2>&1 || say "claude could not update the $market marketplace"
+			plugin_cli claude plugin marketplace update "$market" >/dev/null 2>&1 || say "claude could not update the $market marketplace"
 		fi
 		have="$(claude plugin list --json 2>/dev/null | jq -r '.[] | .id' 2>/dev/null || true)"
 		[ -z "$claude_skip" ] || list_claude=""
@@ -549,12 +568,12 @@ register_plugins() { # register_plugins [plugin...]: add the stack as a marketpl
 		for plugin in $list_claude; do
 			if printf '%s\n' "$have" | grep -qxF "$plugin@$market"; then
 				case " $changed_claude " in *" $plugin "*) ;; *) continue ;; esac
-				claude plugin uninstall "$plugin@$market" --scope user >/dev/null 2>&1 || true
+				plugin_cli claude plugin uninstall "$plugin@$market" --scope user >/dev/null 2>&1 || true
 			fi
-			claude plugin install "$plugin@$market" --scope user >/dev/null 2>&1 || { say "claude could not install $plugin@$market"; failed="$failed $plugin"; failed_claude="$failed_claude $plugin"; }
+			plugin_cli claude plugin install "$plugin@$market" --scope user >/dev/null 2>&1 || { say "claude could not install $plugin@$market"; failed="$failed $plugin"; failed_claude="$failed_claude $plugin"; }
 		done
-		file="$HOME/.claude/settings.json"
-		[ -f "$file" ] || echo '{}' >"$file"
+		file="$(at "$HOME/.claude/settings.json")" || return 1
+		mkdir -p "$(dirname "$file")" && { [ -f "$file" ] || echo '{}' >"$file"; } || return 1
 		if [ -z "$claude_skip" ]; then
 			new_file "$file" || exit 1
 			jq --arg list "$list" --arg m "$market" '.enabledPlugins = ((.enabledPlugins // {})
@@ -573,12 +592,12 @@ register_plugins() { # register_plugins [plugin...]: add the stack as a marketpl
 		if [ -n "$codex_skip" ]; then
 			:
 		elif [ -z "$source" ]; then
-			codex plugin marketplace add "$REPO" >/dev/null 2>&1 || say "codex could not add $REPO as a marketplace"
+			plugin_cli codex plugin marketplace add "$REPO" >/dev/null 2>&1 || say "codex could not add $REPO as a marketplace"
 		elif [ "$(cd "$source" 2>/dev/null && pwd -P)" != "$REPO" ]; then
 			say "codex has a marketplace named $market from $source, not from $REPO, so whystack leaves it and installs no plugins in Codex. Remove it with: codex plugin marketplace remove $market"
 			codex_skip=1
 		fi
-		file="$HOME/.codex/config.toml"
+		file="$(codex_home)" || return 1
 		have='{}'
 		[ -f "$file" ] && have="$(as_json "$file")"
 		[ -z "$codex_skip" ] || list_codex=""
@@ -586,14 +605,14 @@ register_plugins() { # register_plugins [plugin...]: add the stack as a marketpl
 		for plugin in $list_codex; do
 			if printf '%s' "$have" | jq -e --arg k "$plugin@$market" '.plugins[$k]' >/dev/null; then
 				case " $changed_codex " in *" $plugin "*) ;; *) continue ;; esac
-				codex plugin remove "$plugin@$market" >/dev/null 2>&1 || true
+				plugin_cli codex plugin remove "$plugin@$market" >/dev/null 2>&1 || true
 			fi
-			codex plugin add "$plugin@$market" >/dev/null 2>&1 || { say "codex could not install $plugin@$market"; failed="$failed $plugin"; failed_codex="$failed_codex $plugin"; }
+			plugin_cli codex plugin add "$plugin@$market" >/dev/null 2>&1 || { say "codex could not install $plugin@$market"; failed="$failed $plugin"; failed_codex="$failed_codex $plugin"; }
 		done
 		[ -z "$codex_skip" ] && { [ -f "$file" ] && cfg="$(as_json "$file")" || cfg='{}'; } &&
 		cfg="$(printf '%s' "$cfg" | jq -c --arg list "$list" --arg m "$market" '.plugins = ((.plugins // {})
 			+ ($list | split("\n") | map(select(. != "")) | map({key: "\(.)@\($m)", value: {enabled: false}}) | from_entries))')"
-		[ -n "$codex_skip" ] || { new_file "$file" && as_toml "$cfg" >"$file.new" && mv "$file.new" "$file"; }
+		[ -n "$codex_skip" ] || { mkdir -p "$(dirname "$file")" && new_file "$file" && as_toml "$cfg" >"$file.new" && mv "$file.new" "$file"; }
 	fi
 	# A plugin that failed keeps its old hash, so the next link tries it again. So does each plugin of a skipped agent.
 	[ -z "$claude_skip$codex_skip" ] || failed="$failed $(printf '%s' "$list" | tr '\n' ' ')"
@@ -603,7 +622,7 @@ register_plugins() { # register_plugins [plugin...]: add the stack as a marketpl
 		case " $failed_codex " in *" $plugin "*) ;; *) [ -z "$ran_codex" ] || cp "$hashes/$market.$plugin.new" "$hashes/codex.$market.$plugin" ;; esac
 		case " $failed " in *" $plugin "*) rm -f "$hashes/$market.$plugin.new" ;; *) mv "$hashes/$market.$plugin.new" "$hashes/$market.$plugin" ;; esac
 	done
-	[ -z "$changed" ] || say "installed the plugins that changed:$changed"
+	if [ -n "$changed" ]; then if [ -n "$DRY_ROOT" ]; then say "would install the plugins that changed:$changed"; else say "installed the plugins that changed:$changed"; fi; fi
 	# link goes on with its other steps, then fails, so a caller such as migrate does not apply modes with missing plugins.
 	[ -z "$claude_skip$codex_skip" ] || return 1
 	[ -z "$(printf '%s' "$failed" | tr -d ' ')" ] || { say "these plugins failed to install:$failed. Run whystack link again"; return 1; }
@@ -1322,10 +1341,10 @@ cmd_mode() { # mode <role or sub-role> [folder]: the mode of a project, picked i
 			{ command -v codex >/dev/null && [ ! -f "$STATE/plugins/codex.$market.$plugin" ]; } || continue
 		missing="$missing $plugin"
 	done
-	if [ -n "$missing" ] && [ -n "$DRY_ROOT" ]; then
-		say "would install the plugins of this mode in Claude and Codex, off outside this project:$missing"
-	elif [ -n "$missing" ]; then
-		say "installs the plugins of this mode in Claude and Codex, off outside this project:$missing"
+	if [ -n "$missing" ]; then
+		# A dry run installs nothing, but it writes the plugin settings of Claude and Codex in its copies.
+		if [ -n "$DRY_ROOT" ]; then say "would install the plugins of this mode in Claude and Codex, off outside this project:$missing"
+		else say "installs the plugins of this mode in Claude and Codex, off outside this project:$missing"; fi
 		# shellcheck disable=SC2086 # one word per plugin
 		register_plugins $missing || say "warning: whystack could not install the plugins of this mode. Run whystack link, then pick the mode again"
 	fi
@@ -1947,38 +1966,23 @@ claude_json() { # claude_json: the file where Claude keeps local MCP servers
 }
 
 claude_add() { # claude_add <dir> <server> <definition>: add a local MCP server, with the definition on stdin
-	# A dry run calls no claude command. It makes the same change in the copy of the file, as Claude would.
-	if [ -n "$DRY_ROOT" ]; then
-		local file
-		file="$(claude_json)"
-		[ -f "$file" ] || (umask 077 && echo '{}' >"$file")
-		jq --arg d "$1" --arg s "$2" --slurpfile v <(printf '%s' "$3") '.projects[$d].mcpServers[$s] = $v[0]' "$file" >"$file.new" &&
-			mv "$file.new" "$file"
-		return
-	fi
+	# A dry run runs the same claude commands on the copy of the Claude file, so it fails where a real run fails.
 	# A definition can hold a token, so it goes on stdin, not in the process list.
-	(cd "$1" && printf '%s' "$3" | claude mcp add-json --scope local "$2" - >/dev/null 2>&1) && return 0
+	(cd "$1" && printf '%s' "$3" | claude_cli mcp add-json --scope local "$2" - >/dev/null 2>&1) && return 0
 	# Claude refuses stdin inside a Claude Code session and in older versions. A definition with only a type,
 	# a command, and a plain URL has no secret, so it can go as an argument then. A plain URL has no user name,
 	# query, or fragment, and one of the paths of PLAIN_PATHS in app/ui/src/mcp.rs. Another path can hold a key.
 	if printf '%s' "$3" | jq -e '(keys - ["type", "command", "url"]) == [] and ((.url // "") | test("[?@#]") | not)
 		and ((.url // "") | sub("^[A-Za-z][A-Za-z0-9+.-]*://"; "") | (index("/") // length) as $i | .[$i:] | sub("/+$"; "")
 			| IN("", "/mcp", "/sse", "/mcp/sse", "/v1/mcp", "/v1/sse", "/mcp/v1"))' >/dev/null 2>&1; then
-		(cd "$1" && claude mcp add-json --scope local "$2" "$3") >/dev/null && return 0
+		(cd "$1" && claude_cli mcp add-json --scope local "$2" "$3") >/dev/null && return 0
 	fi
 	say "Claude did not read the MCP server $2 on stdin. It can hold a secret, so run whystack mode from a terminal to add it"
 	return 1
 }
 
 claude_remove() { # claude_remove <dir> <server>: take out a local MCP server
-	if [ -n "$DRY_ROOT" ]; then
-		local file
-		file="$(claude_json)"
-		[ -f "$file" ] || return 1
-		jq --arg d "$1" --arg s "$2" 'del(.projects[$d].mcpServers[$s])' "$file" >"$file.new" && mv "$file.new" "$file"
-		return
-	fi
-	(cd "$1" && claude mcp remove --scope local "$2" >/dev/null 2>&1)
+	(cd "$1" && claude_cli mcp remove --scope local "$2" >/dev/null 2>&1)
 }
 
 undo_ready() { # undo_ready <dir> [state dir]: fail when unuse cannot read a file that it must change
