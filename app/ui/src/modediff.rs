@@ -191,7 +191,7 @@ fn hide_toml(text: &str) -> String {
             && !t.starts_with('#')
             && (secret || (server && SECRET_KEYS.contains(&first)));
         if !hide {
-            out.push_str(line);
+            out.push_str(&hide_line_with_secret(indent, t, line));
         } else if secret || key.contains('.') {
             out.push_str(&format!("{indent}{key} = \"(hidden)\"{}", line_end(line)));
         } else {
@@ -223,7 +223,7 @@ fn hide_json(text: &str) -> String {
         }
         let key = t.split(':').next().unwrap_or("").trim().trim_matches('"');
         if !(t.starts_with('"') && SECRET_KEYS.contains(&key) && t.contains('{')) {
-            out.push_str(line);
+            out.push_str(&hide_line_with_secret(indent, t, line));
         } else if opens > closes {
             out.push_str(line);
             depth = opens - closes;
@@ -235,6 +235,34 @@ fn hide_json(text: &str) -> String {
         }
     }
     out
+}
+
+/// A line that names a secret key after its start, such as a whole server on one line, or minified JSON. The hiding
+/// above reads one key per line and cannot find where such a value ends, so the whole line hides.
+fn hide_line_with_secret(indent: &str, t: &str, line: &str) -> String {
+    let word = |c: char| c.is_alphanumeric() || c == '_';
+    // The key at the start of the line is the line's own key, and the format rules above decide about it.
+    let own = usize::from(t.starts_with('"'));
+    let names_secret = SECRET_KEYS.iter().any(|k| {
+        t.match_indices(k).any(|(i, _)| {
+            let rest = &t[i + k.len()..];
+            i != own
+                && !t[..i].ends_with(word)
+                && !rest.starts_with(word)
+                && rest
+                    .trim_start_matches('"')
+                    .trim_start()
+                    .starts_with([':', '=', '.'])
+        })
+    });
+    if names_secret {
+        format!(
+            "{indent}(hidden: an env or header value is on this line){}",
+            line_end(line)
+        )
+    } else {
+        line.to_string()
+    }
 }
 
 /// An env value or a header can hold a key, so the diff never shows one.
@@ -412,8 +440,11 @@ fn changes(before: &[Seen], after: &[Seen]) -> Vec<Value> {
 }
 
 /// Runs whystack mode through `run`, and keeps the diff of what it changed. The result gets "changed": the file count.
+/// With the stamp of a preview, it gets "differs": true when the change is not the change of that preview, because
+/// another program changed a file while the run ran.
 pub fn record(
     project: &Path,
+    seen: Option<&str>,
     run: impl FnOnce() -> Result<String, String>,
 ) -> Result<String, String> {
     let before = snapshot(project);
@@ -421,6 +452,9 @@ pub fn record(
     let found = changes(&before, &snapshot(project));
     let mut value: Value = serde_json::from_str(&result).map_err(|e| e.to_string())?;
     value["changed"] = json!(found.len());
+    if seen.is_some_and(|s| s != stamp(&found)) {
+        value["differs"] = json!(true);
+    }
     if !found.is_empty() {
         let key = short(project);
         let at = SystemTime::now()
@@ -747,6 +781,61 @@ mod tests {
         }
         assert!(out.contains("(hidden)"));
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn apply_says_when_its_change_is_not_the_change_of_the_preview() {
+        let dir = scratch("differs");
+        let file = dir.join(".whystack/config.toml");
+        let out = preview(&dir, || {
+            Ok((line(&file, Some("mode = \"engineering\"\n")), String::new()))
+        })
+        .unwrap();
+        let seen = serde_json::from_str::<Value>(&out).unwrap()["stamp"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let run = |text: &'static str| {
+            let file = file.clone();
+            move || {
+                fs::write(&file, text).unwrap();
+                Ok(json!({ "ok": true, "output": "" }).to_string())
+            }
+        };
+        // The run writes what the preview showed.
+        let same: Value = serde_json::from_str(
+            &record(&dir, Some(&seen), run("mode = \"engineering\"\n")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(same["differs"], Value::Null);
+        // Another program changed the file while the run ran.
+        fs::write(&file, "mode = \"design\"\n").unwrap();
+        let other: Value = serde_json::from_str(
+            &record(&dir, Some(&seen), run("mode = \"engineering\"\nx = 1\n")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(other["differs"], true);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_secret_on_one_line_hides_the_line() {
+        let json = "{\"mcpServers\":{\"p\":{\"command\":\"x\",\"env\":{\"K\":\"s3cret\"}}}}\n";
+        assert_eq!(
+            hide_json(json),
+            "(hidden: an env or header value is on this line)\n"
+        );
+        let nested = "  \"p\": { \"headers\": { \"A\": \"t0ken\" } },\n";
+        assert!(!hide_json(nested).contains("t0ken"));
+        let toml = "[mcp_servers]\np = { command = \"x\", env = { K = \"s3cret\" } }\nmcp_servers.q.http_headers.A = \"t0ken\"\n";
+        let hidden = hide_toml(toml);
+        assert!(
+            !hidden.contains("s3cret") && !hidden.contains("t0ken"),
+            "{hidden}"
+        );
+        // A word that only holds a secret key, such as environment, stays.
+        let plain = "{\n  \"environment\": \"prod\",\n  \"envoy\": 1\n}\n";
+        assert_eq!(hide_json(plain), plain);
     }
 
     #[test]

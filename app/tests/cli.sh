@@ -625,6 +625,14 @@ if [ "${WHYSTACK_REAL_CLAUDE:-}" = 1 ]; then
 		rm -f "$work/bin/claude" && cp "$work/claude.before-real" "$work/bin/claude"
 	fi
 fi
+# A read-only project folder stops the dry run, as it stops the real run, though the dry run writes only copies.
+r="$work/dry-readonly"
+new_repo "$r"
+chmod a-w "$r"
+refuse "a dry run stops at a read-only project folder" "$whystack" mode --dry-run design "$r"
+has "$work/out" "dry-readonly is read-only, so whystack cannot write" && pass "the dry run says which folder is read-only" ||
+	fail "the dry run says which folder is read-only"
+chmod u+w "$r"
 # The old name use takes --dry-run too, and prints the same report.
 "$whystack" use --dry-run design "$y" >"$work/dry.json" 2>/dev/null && jq -e -s 'length > 0' "$work/dry.json" >/dev/null &&
 	pass "whystack use --dry-run prints the report" || fail "whystack use --dry-run prints the report"

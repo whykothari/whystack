@@ -741,6 +741,8 @@ export function openPickMode(model, kept = null, keptChecks = null) {
         el("h3", { className: "journey-title journey-done", tabIndex: -1 }, icon("check"), el("span", {}, `Done: ${p.name} uses ${state.mode}.`)),
         ...warnings(result.output || "").map((text) => el("div", { className: "journey-warn" },
           el("p", { className: "warn" }, el("strong", {}, "Needed: "), text))),
+        result.differs ? el("div", { className: "journey-warn" }, el("p", { className: "warn" }, el("strong", {}, "Not the change of the preview: "),
+          "another program changed a file while Apply ran. Check the full diff.")) : null,
         el("p", {}, `Start a new agent session in ${p.name}, so the agent loads ${state.mode}.`),
         el("div", { className: "journey-foot" },
           changed

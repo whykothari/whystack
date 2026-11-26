@@ -371,6 +371,12 @@ claude_cli() { # claude_cli <args...>: claude. In a dry run, claude edits the co
 }
 
 new_file() { # new_file <file>: make an empty <file>.new with the mode of <file>, before any content goes in
+	# A dry run writes a copy, so it checks the real folder: the deepest one that exists, since a run makes the rest.
+	local real="$1" dir
+	[ -z "$DRY_ROOT" ] || real="${1#"$DRY_ROOT/root"}"
+	dir="$(dirname "$real")"
+	while [ ! -e "$dir" ]; do dir="$(dirname "$dir")"; done
+	[ -w "$dir" ] || { say "$(short "$dir") is read-only, so whystack cannot write $(short "$real")"; return 1; }
 	# An agent config can hold credentials, so a rewrite never makes a 0600 file readable to others.
 	rm -f "$1.new" || return 1
 	# noclobber stops the write when a file or a link came back at <file>.new, so nothing outside gets written.

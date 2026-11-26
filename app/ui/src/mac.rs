@@ -381,7 +381,9 @@ pub fn use_json(body: &str) -> Result<String, String> {
         );
     }
     // The page shows the diff of this run on the project page.
-    crate::modediff::record(&project, || repo::whystack_held(&lock, &args))
+    crate::modediff::record(&project, value["stamp"].as_str(), || {
+        repo::whystack_held(&lock, &args)
+    })
 }
 
 /// The diff that `use_json` with the same body would make, from `whystack mode --dry-run`, which writes nothing.
