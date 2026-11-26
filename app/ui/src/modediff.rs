@@ -719,6 +719,30 @@ mod tests {
     }
 
     #[test]
+    fn preview_hides_each_secret_of_the_dry_run() {
+        let dir = scratch("secret");
+        let lines = [
+            line(
+                &dir.join(".codex/config.toml"),
+                Some("[mcp_servers.x]\ncommand = \"run\"\nenv = { KEY = \"s3cret\" }\nhttp_headers.Auth = \"t0ken\"\n\n[mcp_servers.x.env_http_headers]\nA = \"B4\"\n"),
+            ),
+            line(
+                &dir.join(".claude/settings.local.json"),
+                Some("{\n  \"env\": {\n    \"KEY\": \"s3cret\"\n  },\n  \"headers\": {\"A\": \"t0ken\"}\n}\n"),
+            ),
+        ]
+        .join("\n");
+        let out = preview(&dir, || Ok((lines, String::new()))).unwrap();
+        let value: Value = serde_json::from_str(&out).unwrap();
+        assert_eq!(value["changes"].as_array().unwrap().len(), 2);
+        for secret in ["s3cret", "t0ken", "B4"] {
+            assert!(!out.contains(secret), "the preview shows {secret}");
+        }
+        assert!(out.contains("(hidden)"));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn preview_shows_a_file_that_goes_away() {
         let dir = scratch("gone");
         let lines = line(&dir.join(".whystack/config.toml"), None);
