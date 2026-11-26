@@ -366,16 +366,22 @@ pub fn use_json(body: &str) -> Result<String, String> {
     let value: Value = serde_json::from_str(body).map_err(|e| format!("not valid JSON: {e}"))?;
     let (project, args) = mode_args(&value)?;
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    // One lock for the stamp check and the run, so no other writer changes a file between them.
+    let lock = repo::lock_for(&args)?;
     // The Apply page runs the check when it opens, so it asks for each approval before Apply.
     if value["check"].as_bool() == Some(true) {
-        return repo::whystack(&args);
+        return repo::whystack_held(&lock, &args);
     }
     // After a preview, Apply runs only when it makes the change that the preview showed.
-    if let Some(seen) = value["stamp"].as_str() {
-        crate::modediff::same_as_preview(&project, seen, || dry_run(&args))?;
+    if let Some(seen) = value["stamp"].as_str()
+        && !crate::modediff::same_as_preview(&project, seen, || dry_run(&lock, &args))?
+    {
+        return Ok(
+            json!({ "ok": false, "stale": true, "output": crate::modediff::STALE }).to_string(),
+        );
     }
     // The page shows the diff of this run on the project page.
-    crate::modediff::record(&project, || repo::whystack(&args))
+    crate::modediff::record(&project, || repo::whystack_held(&lock, &args))
 }
 
 /// The diff that `use_json` with the same body would make, from `whystack mode --dry-run`, which writes nothing.
@@ -384,14 +390,14 @@ pub fn preview_json(body: &str) -> Result<String, String> {
     let value: Value = serde_json::from_str(body).map_err(|e| format!("not valid JSON: {e}"))?;
     let (project, args) = mode_args(&value)?;
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
-    crate::modediff::preview(&project, || dry_run(&args))
+    crate::modediff::preview(&project, || dry_run(&repo::lock_for(&args)?, &args))
 }
 
 /// `whystack mode --dry-run` with the arguments of a real run: the JSON lines of the files, and the messages.
-fn dry_run(args: &[&str]) -> Result<(String, String), String> {
+fn dry_run(lock: &repo::RunLock, args: &[&str]) -> Result<(String, String), String> {
     let mut args = args.to_vec();
     args.insert(1, "--dry-run");
-    match repo::whystack_split(&args)? {
+    match repo::whystack_split_held(lock, &args)? {
         (true, out, err) => Ok((out, err)),
         (false, _, err) => Err(err),
     }

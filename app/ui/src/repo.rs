@@ -452,12 +452,16 @@ pub fn main_clone(dir: &Path) -> Option<PathBuf> {
 
 /// Runs the whystack command with these arguments and no terminal. It returns {"ok","output"}.
 pub fn whystack(args: &[&str]) -> Result<String, String> {
-    let lock = if args.first().is_some_and(|a| WRITERS.contains(a)) {
-        stack_writer()?
+    whystack_held(&lock_for(args)?, args)
+}
+
+/// The lock that whystack with these arguments needs: the lock of the stack for a writer, else this process only.
+pub fn lock_for(args: &[&str]) -> Result<RunLock, String> {
+    if args.first().is_some_and(|a| WRITERS.contains(a)) {
+        stack_writer()
     } else {
-        one_at_a_time()
-    };
-    whystack_held(&lock, args)
+        Ok(one_at_a_time())
+    }
 }
 
 /// whystack, but this copy of the command, such as the one in another clone.
@@ -477,15 +481,13 @@ fn run_cli(held: &RunLock, cli: &Path, args: &[&str]) -> Result<String, String> 
     Ok(json!({ "ok": out.status.success(), "output": output.trim_end() }).to_string())
 }
 
-/// whystack, with stdout and stderr apart: (ok, stdout, stderr). A dry run prints its data on stdout and its messages
-/// on stderr.
-pub fn whystack_split(args: &[&str]) -> Result<(bool, String, String), String> {
-    let lock = if args.first().is_some_and(|a| WRITERS.contains(a)) {
-        stack_writer()?
-    } else {
-        one_at_a_time()
-    };
-    let out = run_out(&lock, &crate::setup::cli(), args)?;
+/// whystack, with stdout and stderr apart: (ok, stdout, stderr), for a caller that already holds the lock of the stack.
+/// A dry run prints its data on stdout and its messages on stderr.
+pub fn whystack_split_held(
+    held: &RunLock,
+    args: &[&str],
+) -> Result<(bool, String, String), String> {
+    let out = run_out(held, &crate::setup::cli(), args)?;
     Ok((
         out.status.success(),
         String::from_utf8_lossy(&out.stdout).into_owned(),

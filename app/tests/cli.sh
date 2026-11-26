@@ -609,6 +609,15 @@ if [ "${WHYSTACK_REAL_CLAUDE:-}" = 1 ]; then
 		mkdir -p "$CLAUDE_CONFIG_DIR"
 		jq '.mcpServers.secret = {command: "x", env: {K: "v"}}' "$core_mcp" >"$work/t" && cp "$work/t" "$core_mcp"
 		dry_matches "the real claude CLI" "$y" design "$y"
+		# Say which path the run proved: outside Claude Code, claude reads the server with a secret on stdin.
+		if jq -r 'select(.path | endswith("/.claude.json")) | .text' "$work/dry.json" |
+			jq -e '[.projects[].mcpServers // {} | keys[]] | index("secret") != null' >/dev/null; then
+			pass "the real claude CLI reads a server with a secret on stdin"
+		elif has "$work/dry.err" "Claude did not read the MCP server secret on stdin"; then
+			pass "the real claude CLI refuses stdin in this shell, and whystack says so"
+		else
+			fail "the real claude CLI adds or refuses the server with a secret"
+		fi
 		"$whystack" mode none "$y" >/dev/null 2>&1
 		echo '{"mcpServers": {"plain": {"type": "http", "url": "https://mcp.example.com/mcp"}}}' >"$core_mcp"
 		unset CLAUDE_CONFIG_DIR
@@ -616,6 +625,15 @@ if [ "${WHYSTACK_REAL_CLAUDE:-}" = 1 ]; then
 		rm -f "$work/bin/claude" && cp "$work/claude.before-real" "$work/bin/claude"
 	fi
 fi
+# The old name use takes --dry-run too, and prints the same report.
+"$whystack" use --dry-run design "$y" >"$work/dry.json" 2>/dev/null && jq -e -s 'length > 0' "$work/dry.json" >/dev/null &&
+	pass "whystack use --dry-run prints the report" || fail "whystack use --dry-run prints the report"
+# A folder in the way of <file>.new stops the undo. The dry run checks the real folder, not its copy.
+"$whystack" mode design "$y" >/dev/null 2>&1
+mkdir -p "$y/.claude/settings.local.json.new"
+refuse "a dry run stops where a folder is in the way of settings.local.json.new" "$whystack" mode --dry-run none "$y"
+rmdir "$y/.claude/settings.local.json.new"
+"$whystack" mode none "$y" >/dev/null 2>&1
 # A project file and a Codex file from someone else: Merge is --yes, and Override is --only-mode.
 y="$work/dry-tracked"
 new_repo "$y"

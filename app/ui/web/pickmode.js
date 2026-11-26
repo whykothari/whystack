@@ -748,7 +748,7 @@ export function openPickMode(model, kept = null, keptChecks = null) {
             : el("a", { className: "button primary", href: projectHref(p.dir), onclick: () => closeInspector() }, "Open the project"),
           button("Pick another project", backToProject)));
     }
-    if (/changed after the preview/.test(result.output || "")) {
+    if (result.stale) {
       // The person can fix this one: a new Full diff shows the change that Apply makes now, and gives a new stamp.
       const full = el("a", { className: "button primary", href: previewHref(p.dir), onclick: () => {
         state.run = null;

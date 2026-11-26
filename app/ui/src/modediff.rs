@@ -71,7 +71,7 @@ fn snapshot_with(project: &Path, read: &dyn Fn(&Path) -> Option<String>) -> Vec<
         // whystack mode writes it only when it installs the missing plugins of a mode, turned off on the computer.
         seen.push(home_file(
             "~/.claude/settings.json",
-            read(&h.join(".claude/settings.json")),
+            read(&h.join(".claude/settings.json")).map(|t| hide_in_text("settings.json", &t)),
         ));
     }
     if let Some((file, name)) = cursor_file(project) {
@@ -448,20 +448,19 @@ pub fn preview(
     Ok(json!({ "changes": found, "output": output, "stamp": stamp }).to_string())
 }
 
-/// Stops Apply when the diff that it will make is not the diff of the preview with this stamp. A file, the stack, or
-/// the project config changed after the preview. `run` is the same dry run as for `preview`.
+/// What Apply says when it stops because the change is not the change of the preview.
+pub const STALE: &str = "Apply stopped and changed nothing: the files changed after the preview, so Apply would make \
+                         a different change. Press Full diff to see the new change.";
+
+/// False when the diff that Apply will make is not the diff of the preview with this stamp: a file, the stack, or the
+/// project config changed after the preview. `run` is the same dry run as for `preview`.
 pub fn same_as_preview(
     project: &Path,
     seen: &str,
     run: impl FnOnce() -> Result<(String, String), String>,
-) -> Result<(), String> {
+) -> Result<bool, String> {
     let (found, _) = preview_changes(project, run)?;
-    if stamp(&found) == seen {
-        return Ok(());
-    }
-    Err("Apply stopped and changed nothing: the files changed after the preview, so Apply would make a different \
-         change. Press Full diff to see the new change."
-        .into())
+    Ok(stamp(&found) == seen)
 }
 
 /// A short hash of a diff. Two previews with the same changes get the same stamp while the app runs.
@@ -704,15 +703,23 @@ mod tests {
             .to_string();
         assert_eq!(seen.len(), 16);
         // Nothing changed: Apply makes the change of the preview.
-        assert!(same_as_preview(&dir, &seen, || Ok((lines.clone(), String::new()))).is_ok());
+        assert_eq!(
+            same_as_preview(&dir, &seen, || Ok((lines.clone(), String::new()))),
+            Ok(true)
+        );
         // Someone edits the project file after the preview: the same dry run now makes another diff.
         fs::write(&file, "mode = \"design\"\nmodel = \"opus\"\n").unwrap();
-        let err = same_as_preview(&dir, &seen, || Ok((lines.clone(), String::new()))).unwrap_err();
-        assert!(err.contains("changed nothing"), "{err}");
+        assert_eq!(
+            same_as_preview(&dir, &seen, || Ok((lines.clone(), String::new()))),
+            Ok(false)
+        );
         // The stack changed after the preview: the dry run prints other text.
         let other = line(&file, Some("mode = \"marketing\"\n"));
         fs::write(&file, "mode = \"design\"\n").unwrap();
-        assert!(same_as_preview(&dir, &seen, || Ok((other, String::new()))).is_err());
+        assert_eq!(
+            same_as_preview(&dir, &seen, || Ok((other, String::new()))),
+            Ok(false)
+        );
         // A dry run that fails stops Apply too.
         assert!(same_as_preview(&dir, &seen, || Err("no mode named x".into())).is_err());
         let _ = fs::remove_dir_all(&dir);

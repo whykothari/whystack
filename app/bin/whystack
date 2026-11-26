@@ -2021,7 +2021,7 @@ undo_ready() { # undo_ready <dir> [state dir]: fail when unuse cannot read a fil
 		return 1
 	fi
 	# unuse writes each file through <file>.new, so a folder or other non-file there stops the undo before any change.
-	for f in "$settings.new" "$codex.new"; do
+	for f in "$1/.claude/settings.local.json.new" "$1/.codex/config.toml.new"; do
 		[ ! -e "$f" ] || [ -f "$f" ] || { say "$(short "$f") is in the way, so whystack cannot undo the mode. Remove it, then run again"; return 1; }
 	done
 	# A file that whystack cannot read stops the undo, and the state stays, so a later run can still undo the mode.
@@ -2195,16 +2195,21 @@ Usage: whystack <command>
 EOF
 }
 
+run_mode() { # run_mode <arguments of whystack mode>: whystack mode, and the report of a dry run
+	cmd_mode "$@"
+	[ -z "$DRY_ROOT" ] || { dry_report >&3; say "a dry run: nothing changed"; }
+}
+
 case "${1:-}" in
 	sync) say "whystack sync is gone. The home is a plain folder: keep it in git yourself, then run whystack link"; exit 2 ;;
 	status) shift; cmd_status "$@" ;;
 	log) shift; cmd_log "$@" ;;
 	check) cmd_check ;;
 	deps) cmd_deps ;;
-	mode) shift; cmd_mode "$@"; [ -z "$DRY_ROOT" ] || { dry_report >&3; say "a dry run: nothing changed"; } ;;
+	mode) shift; run_mode "$@" ;;
 	migrate) shift; cmd_migrate "$@" ;;
 	# use is the old name. It stays for one release.
-	use) shift; say "whystack use is now whystack mode. use goes away in the next release" >&2; cmd_mode "$@" ;;
+	use) shift; say "whystack use is now whystack mode. use goes away in the next release" >&2; run_mode "$@" ;;
 	allow) shift; cmd_allow "$@" ;;
 	stats) cmd_stats ;;
 	link) shift; cmd_link "$@" ;;

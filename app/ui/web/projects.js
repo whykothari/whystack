@@ -650,7 +650,7 @@ function changesSection(dir, focus, preview = false) {
   // A preview says first, in its own box, that nothing changed yet.
   const notice = preview
     ? el("p", { className: "journey-warn", role: "note" }, el("strong", {}, "Nothing has changed yet. "),
-      `This is what Apply will change when it runs ${body?.role ?? "the mode"}${body?.yes ? " with Merge" : body?.onlyMode ? " with Override" : ""}. `,
+      `This is what Apply will change when it runs ${body?.role ?? "the mode"}${body?.yesFor ? " with Merge" : body?.onlyMode ? " with Override" : ""}. `,
       back ? el("button", { type: "button", className: "small", onclick: back }, "Back to Apply") : null)
     : null;
   read
@@ -684,7 +684,7 @@ function changesSection(dir, focus, preview = false) {
     })
     .catch((error) => {
       holder.hidden = false;
-      holder.replaceChildren(heading, el("p", { className: "warn" }, `Cannot read the changes: ${error.message}`));
+      holder.replaceChildren(heading, el("p", { className: "warn" }, `Cannot read the changes: ${error.message}`), ...(notice ? [notice] : []));
     })
     .finally(() => {
       if (focus && holder.isConnected) {
