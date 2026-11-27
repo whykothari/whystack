@@ -88,6 +88,15 @@ Call rules:
 - The computer holds core only. Engine never links a role to it.
 - A switch tells the user to start a new session. It never reloads one.
 
+### Worktrees
+
+The agent handles worktrees. whystack does not.
+
+- The user picks the mode on the main checkout. A git worktree is not a project of its own.
+- The agent makes the worktree from the main checkout. Claude Code and Codex copy the ignored files that `.worktreeinclude` lists. Cursor runs the commands in `.cursor/worktrees.json`.
+- whystack does not support a different mode in each worktree for now.
+- Later, if it stays simple, whystack can help the user keep these list files in step with the mode.
+
 ### Low level
 
 - Adapters: the special code for each agent. Engine adapters own the files that whystack writes for an agent. Providers adapters own the acts of an agent.
@@ -258,11 +267,11 @@ This matches the `crates/` habit of uv and Zed. Pages keep names by what the use
 
 ## Open decisions for the owner
 
-- `AGENTS.md` says only one level of sub-projects counts. `project_top` in `app/bin/whystack` also makes a deeper git repo, such as a worktree, a project of its own. Pick one rule. The doc follows `AGENTS.md` until then.
 - The history map above.
 
 ## Known gaps
 
+- `project_top` in `app/bin/whystack` makes a deeper git repo, such as a worktree, a project of its own. The worktree rule above says it is not.
 - Pick a mode has no agent list yet, so the user cannot untick an agent.
 - Pick a mode cannot start an MCP sign-in.
 - Override saves no `mcp_off` today (`app/ui/web/pickmode.js`, `offPick`).
