@@ -165,6 +165,37 @@ function modeParts(mode, model, settings) {
   return { role, skills: [...skills, ...configSkills], configSkills, tools, configTools, off, own, servers, models, other };
 }
 
+// A rough count of the tokens that a mode adds to each new session: the name and description of each skill that
+// Claude loads by itself, at 4 bytes a token. A skill body loads only when the agent uses the skill. Core skills are in
+// every mode, so they are not counted.
+const utf8 = new TextEncoder();
+function modeTokens(model, parts) {
+  if (!parts?.role) return 0;
+  const skills = new Map();
+  const add = (s) => s.claude === "auto" && skills.set(s.folder, s);
+  for (const role of model?.roles ?? []) if (role.name !== "core") role.skills.filter((s) => parts.skills.includes(s.name)).forEach(add);
+  for (const tool of model?.tools ?? []) if (parts.tools.includes(tool.name)) tool.skills.forEach(add);
+  const bytes = [...skills.values()].reduce((n, s) => n + utf8.encode(`- ${s.name}: ${s.description}\n`).length, 0);
+  return Math.round(bytes / 4);
+}
+
+const ESTIMATE_TIP = "Rough estimate: bytes ÷ 4 of the skill names and descriptions that load in each new session. "
+  + "MCP tools, skill bodies, and the system prompt are not counted. OpenAI models count about the same. "
+  + "Claude can count up to 2× more, most on code.";
+
+function contextRow(before, after) {
+  const fmt = (n) => `~${(Math.round(n / 10) * 10).toLocaleString()}`;
+  const delta = after - before;
+  const info = el("button", { type: "button", className: "icon-button", ariaLabel: "About this estimate" }, icon("info"));
+  info.setAttribute("aria-describedby", "context-estimate-tip");
+  const tip = el("span", { className: "reason-tip estimate-tip" }, info,
+    el("span", { className: "reason-tip-text", role: "tooltip", id: "context-estimate-tip" }, ESTIMATE_TIP));
+  return [el("dt", { className: "journey-term-action" }, el("span", {}, "Context"), tip),
+    el("dd", {}, el("span", { className: "journey-context" },
+      el("span", { className: "journey-mode-change" }, el("span", { className: "muted" }, fmt(before)), " → ", el("strong", {}, `${fmt(after)} tokens`)),
+      delta ? el("span", { className: "journey-count" }, `${delta > 0 ? "+" : "−"}${fmt(Math.abs(delta)).slice(1)}`) : null))];
+}
+
 // The mode that Apply sets. When the project has an existing config, each pill gets a word tag against what the
 // project has now: new, gone, or config. Merge keeps the config's items, and Override drops them on this computer.
 // A title of the summary, such as "Tools (16)": the name, and the count as a small badge, so the eye finds both.
@@ -173,10 +204,12 @@ function termOf(text) {
   return m ? [m[1], el("span", { className: "journey-count" }, m[2])] : [text];
 }
 
-function pickSummary(ctx, p, mode, model, { choice = null, settings = [], oldMode = null, body = null } = {}) {
+function pickSummary(ctx, p, mode, model, { choice = null, settings = [], oldMode = null, fromMode = null, body = null } = {}) {
   const merged = choice === "keep";
   const now = modeParts(mode, model, merged ? settings : []);
   const before = choice ? modeParts(oldMode, model, settings) : null;
+  // The context estimate compares with the mode that the project has now, also when no config gives tags.
+  const was = before ?? (fromMode ? modeParts(fromMode, model, []) : null);
   // The pills of one row: each name now, with its tag, then each name that Apply removes.
   const tagged = (names, config, old) => [
     ...names.map((name) => ({ name, tag: config.includes(name) ? "config" : old && !old.includes(name) ? "new" : null })),
@@ -224,6 +257,7 @@ function pickSummary(ctx, p, mode, model, { choice = null, settings = [], oldMod
         const items = tagged(values(now.other, key), values(now.other, key), before ? values(before.other, key) : null);
         return row(`${key} (${count(items)})`, list(items, ""));
       }),
+      ...contextRow(modeTokens(model, was), modeTokens(model, now)),
       ...row("Changes", changes)));
 }
 // The Apply summary stays open or closed while the page is open.
@@ -737,6 +771,7 @@ export function openPickMode(model, kept = null, keptChecks = null) {
     if (!state.run) {
       return show(steps.apply, heading(3, `Apply ${state.mode} mode to ${p.name} project`),
         pickSummary(ctx, p, state.modes.find((m) => m.name === state.mode), model, {
+          fromMode: hasMode(p) ? state.modes.find((m) => m.name === p.role) : null,
           ...(hasSettings() ? { choice: state.choice, settings: state.check.settings, oldMode: hasMode(p) ? state.modes.find((m) => m.name === p.role) : null } : {}),
           body: () => useBody(ctx, p.dir, state.mode, state.choice, state.check),
         }),
