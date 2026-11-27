@@ -63,7 +63,30 @@ Call rules:
 
 - A face calls domains. A domain never calls a face.
 - Engine may call Providers. Providers never calls Engine.
-- Stack is outside Engine. Git is the undo of the stack.
+- Stack is outside Engine. In a clone, git is the undo of the stack. A home in `~/.whystack` has no git, so a stack edit there has no undo. The page says so before it saves.
+- Health and Providers write no project file and no agent folder by themselves. `migrate` and `init` call `engine::plan` and `engine::apply`. A sign-in writes only through the agent's own command, so the agent keeps its own token.
+- An MCP server inside an app, such as Pencil, stays app-managed. Engine reads it from the agent config and never writes it.
+
+### Stack layouts
+
+`core/stack` loads a stack from one of 3 roots. All 3 have the same shape: `roles/`, `tools/`, and `agents/`.
+
+| Setup | Stack root | Stack undo |
+| --- | --- | --- |
+| Clone of this repo | `stack/` | git |
+| Home | `~/.whystack` | none |
+| Stack repo of its own | the top of that repo | git |
+
+### Project rules
+
+`core/projects` finds the target of a pick. These rules come from `AGENTS.md`:
+
+- In a workspace, each folder right inside it is a project, with git or without.
+- In a project that is no git repo, a git repo right inside it is a sub-project. Only that one level counts.
+- A project that the user adds one by one follows the same sub-project rule.
+- Elsewhere, the top is the top of the git repo, else the nearest folder with `.whystack/config.toml`.
+- The computer holds core only. Engine never links a role to it.
+- A switch tells the user to start a new session. It never reloads one.
 
 ### Low level
 
@@ -72,7 +95,7 @@ Call rules:
 - Base: shared parts that name no agent. A test checks this. Base holds:
   - the runner, which starts outside programs
   - the safe writer: atomic write, backup, record
-  - the store: SQLite through `rusqlite`
+  - the store: SQLite through `rusqlite` (proposed: it needs the owner's yes and a row in `app/ui/DEPENDENCIES.md` before the first PR that uses it)
   - the Keychain, toml, and a web client
   - lanes: a queue by key, so two jobs on one installer do not run at the same time
 
@@ -83,25 +106,54 @@ flowchart TD
   s["Stack<br/>mode files"] --> plan
   p["Projects<br/>mcp_off, agents_off"] --> plan
   pr["Providers<br/>installed agents, auth"] --> plan
-  plan["Plan<br/>files + sum"] --> approve["Approve<br/>the face asks the user"]
+  plan["Plan<br/>first check, then final sum"] --> approve["Approve<br/>the face asks the user"]
   approve --> apply["Apply<br/>back up, write, all or nothing"]
   apply --> record["Record<br/>whystack.db"]
   undo["Undo<br/>newest row only"] --> record
 ```
 
-1. Engine asks Providers which agents are installed. It plans writes for all of them.
+1. Engine asks Providers which agents are installed. The agent set is the installed agents minus `agents_off`.
 2. Each Engine adapter lists what it can write. Claude and Codex get all. Copilot CLI and Cursor CLI get MCP off only. Other agents get only the shared `~/.agents` files, marked "skills only".
-3. The plan has a sum. The face shows the files and asks the user. The apply sends the sum back. If a file changed after the plan, Engine plans again and asks again.
-4. Apply backs up each file, writes all or nothing, and records the result.
-5. If the plan needs an MCP sign-in, Engine asks Providers to start it. The face confirms first.
-6. Undo reverses the files and the record of the newest row.
-7. An update reuses the agent set of the last record.
+3. Engine makes a first check. It shows the files and the existing config. It writes nothing and has no sum.
+4. The user picks Cancel, Merge, or Override, and the unticks. Then Engine makes the final plan with a sum. The sum covers every file, every plugin act, and the Codex trust entry.
+5. The face shows the final plan and asks the user. The Codex trust entry has its own line, because it trusts a folder for Codex. The apply sends the sum back.
+6. Apply plans again and compares the sum. If it differs, nothing is written, and the face asks again.
+7. Apply writes in the order of the next section, then the record.
+8. If the plan needs an MCP sign-in, Engine asks Providers to start it after the apply. The face confirms first. A failed sign-in does not undo the apply. The record marks the server "needs sign-in".
 
 `whystack link` and `whystack mode` both call `engine::apply` after `engine::plan`. `--dry-run` stops after the plan.
+
+### All or nothing
+
+An apply has two kinds of steps. Engine can undo a file write. Engine cannot undo an agent act, such as a plugin install.
+
+1. Agent acts run first. Each act is safe to run twice. If one fails, Engine stops and writes no file.
+2. Engine writes a pending record. It holds the old copy and the old hash of each file.
+3. Engine writes each file to a temp file, then renames it over the old file.
+4. Engine marks the record done.
+
+At start, Engine looks for a pending record. If it finds one, it puts back the old copies and marks the record "rolled back". An agent act that ran stays, and the record lists it.
+
+### Undo
+
+Undo works per file and checks before it writes:
+
+- A file that only whystack writes, such as `.claude/settings.local.json` in a project: Undo puts back the old copy if the file still has the hash that the apply wrote.
+- A shared home file, such as `~/.codex/config.toml` or `~/.claude.json`: Undo removes or puts back only the keys that the apply changed, if each key still has the value that the apply wrote. Undo never puts back a whole shared file, so a later change from another project stays.
+- A file or key that changed after the apply: Undo skips it and shows it to the user.
+
+Each project shows its own records. Only the newest record of a project has Undo.
 
 ### Per-project choices
 
 The user can untick an MCP server or an agent in Pick a mode. Both unticks live in the project file `.whystack/config.toml`, as `mcp_off` and `agents_off`, because they are per use case. The next pick keeps both. The engine record still logs what each apply wrote.
+
+- Merge starts with the unticks in the project file.
+- Override starts with no unticks. The user can untick again, and Engine saves the new unticks.
+- The user can untick any server of the mode. An app-managed server is not in the list.
+- `agents_off` skips the files of that agent. It does not remove the shared `~/.agents` files, because every agent reads them.
+
+A stack update applies the mode again. It reads `agents_off` again, and it asks Providers again for the installed agents. An agent update is a Providers job and writes no project file.
 
 ### Pick a mode on the page
 
@@ -110,9 +162,9 @@ The steps on the page map to Engine:
 | Page step | Engine |
 | --- | --- |
 | Project | Choose the target. |
-| Mode | Next runs the plan. It changes nothing. |
-| Settings | Only when the project has a config. Cancel, Merge, or Override is a plan input. |
-| Apply | Send the sum. Apply all or nothing. |
+| Mode | Next runs the first check. It changes nothing. |
+| Settings | Only when the project has a config. Cancel, Merge, or Override, and the unticks. |
+| Apply | Show the final plan and its sum. Apply all or nothing. |
 | Done, or "Something broke" | Show the record, with Undo. |
 
 A pick in a project can also change `~/.codex/config.toml` and `~/.claude.json`. The plan must show these files.
@@ -120,25 +172,33 @@ A pick in a project can also change `~/.codex/config.toml` and `~/.claude.json`.
 ## State, history, and undo
 
 - Machine state goes in `~/.whystack/state/whystack.db` (SQLite). Engine records and old file copies go there, per project. This replaces the one-step undo files in `~/.whystack/projects/<project>/`.
-- Secrets stay in the macOS Keychain. They never go in the store, a log, or program args.
-- whystack makes a daily copy of the store. Agents get deny rules on the state folder.
-- The stack stays plain files in git.
+- whystack's own secrets stay in the Keychain. They never go in the store, a log, or program args.
+- An old file copy can hold an agent's token, because an agent config holds tokens. The store keeps it as machine state, with the same guard as today: the state folder is mode 700, and agents get deny rules on it.
+- Engine keeps the old copies of the last 20 records for each project. It deletes older copies and keeps the record rows.
+- The daily copy of the store goes in the state folder, with the same guard. whystack keeps 7 daily copies.
+- On Linux, there is no Keychain. A feature that needs a whystack secret is off there, as in `app/ui/src/keychain.rs` today.
 
 History map (proposed, not yet confirmed by the owner):
 
 | Page | Shows | Action |
 | --- | --- | --- |
-| Projects, This computer | Engine records of mode changes | Undo on the newest row |
-| Updates | Provider jobs, by lane | Retry, Cancel, no undo |
+| Projects, This computer | Engine records of mode changes | Undo on the newest record |
+| Updates | Provider jobs, by lane | Cancel a queued job, Retry a finished job |
 | What changed | Stack commits on `main` | None |
 
-One restart rule for Engine and Providers: nothing starts again by itself after a restart. Update jobs move from `update-jobs-<port>.json` to the store.
+One restart rule for Engine and Providers: nothing starts again by itself after a restart.
+
+Update jobs:
+
+- Cancel works only on a queued job.
+- The store keeps the process group of each running job. At start, Providers checks if that group still runs. If it runs, the job shows "still running" and its lane stays busy. Retry stays off until the group stops.
+- At the first start with the store, Providers reads each `update-jobs-<port>.json` once, adds its jobs to the store, and deletes the file.
 
 ## Runner rules
 
 Base has one runner. It has 5 rules:
 
-1. No shell. A command is a list of args.
+1. No shell. A command is a program and a list of args. The runner never takes a command string.
 2. Secrets go on stdin only.
 3. A time limit stops the whole process group.
 4. One error type.
@@ -146,7 +206,7 @@ Base has one runner. It has 5 rules:
 
 Free parts: one program lookup, a folder field in the spec, UTF-8 decode, and one test for each rule. Cut until a need comes: an env allow list and an output cap.
 
-An install script runs as a file. The runner downloads `install.sh` to a temp file, then runs `/bin/bash <file>`. This replaces the `bash -c` call in `app/ui/src/updates.rs`.
+A vendor install script is no exception to rule 1. Providers downloads the script to a temp file. Then the runner starts the program `/bin/bash` with the file as its one arg. The agent table holds the script URL. This replaces the `bash -c` call in `app/ui/src/updates.rs`. An npm install stays a direct `npm` command, and an agent with no install command still sends the user to its download page.
 
 ## Shipping
 
@@ -155,6 +215,18 @@ An install script runs as a file. The runner downloads `install.sh` to a temp fi
 - `whystack ui` starts `whystack-ui` and opens the page.
 - `app/bin/whystack` stays at its path, so `whystack migrate` works for an old clone.
 
+## Order of work
+
+Each step is one PR. Each step leaves both faces working.
+
+1. Make the Cargo workspace. Move the shared code of `app/ui/src` into `app/core`, with no change in behavior.
+2. Add the runner to base. Move every outside program call to it, and remove `bash -c`.
+3. Add the store, after the owner approves `rusqlite`. Move the update jobs into it.
+4. Move the stack rules into `core/stack`, with a compare test against `app/bin/whystack`.
+5. Add `engine::plan` and `engine::apply` with records and undo. The page calls them in place of the bash `mode`.
+6. Add the Rust CLI in `app/cli`, with the same commands and flags, `--check` and `--dry-run` included.
+7. Make `app/bin/whystack` a small bash 3.2 script that starts the Rust CLI, and keeps `migrate` for an old clone.
+
 ## Folders
 
 ```text
@@ -162,7 +234,7 @@ app/
   core/     the library: 5 domains, adapters, agent table, base
   cli/      the whystack program
   ui/       the whystack-ui program and its web files
-  bin/      the bash CLI, until the Rust CLI replaces it
+  bin/      the bash CLI, until step 7 makes it a small starter
 stack/      roles, tools, agents, mods
 ```
 
@@ -170,14 +242,21 @@ This matches the `crates/` habit of uv and Zed. Pages keep names by what the use
 
 ## Code rules
 
-- A file has at most 400 lines.
+- A source file in `app/` has at most 400 lines. A file that a step moves must meet this rule. Other files meet it when a step touches them.
 - Each file starts with one doc line that says what it holds.
 - Rust std only, with no async. Add a crate only with the owner's yes and a row in `app/ui/DEPENDENCIES.md`.
 - A stack rule has one home, in `core/stack`. A move from bash to Rust keeps a compare test until the bash code goes.
+
+## Open decisions for the owner
+
+- `AGENTS.md` says only one level of sub-projects counts. `project_top` in `app/bin/whystack` also makes a deeper git repo, such as a worktree, a project of its own. Pick one rule. The doc follows `AGENTS.md` until then.
+- The history map above.
 
 ## Known gaps
 
 - Pick a mode has no agent list yet, so the user cannot untick an agent.
 - Pick a mode cannot start an MCP sign-in.
-- These files are over 400 lines: `app/bin/whystack` (2,133), `app/ui/src/updates.rs` (1,474), `app/ui/web/updaterun.js` (1,041), `app/ui/web/pickmode.js` (811), `app/ui/src/modediff.rs` (614), and `app/ui/web/welcome.js` (409).
+- Override saves no `mcp_off` today (`app/ui/web/pickmode.js`, `offPick`).
+- The sum today is made before Settings, so it does not cover Merge, Override, or the unticks.
 - `app/ui/src/updates.rs` runs install strings with `bash -c`.
+- 25 source files in `app/` are over 400 lines. The largest are `app/bin/whystack` (2,133), `app/ui/src/mcpsync.rs` (2,058), `app/ui/web/app.css` (1,796), `app/ui/web/manage.js` (1,668), and `app/ui/src/updates.rs` (1,474). The design review named `app/ui/web/updaterun.js` (1,041), `app/ui/web/pickmode.js` (811), `app/ui/src/providers.rs` (718), `app/ui/src/modediff.rs` (614), and `app/ui/web/welcome.js` (409).
