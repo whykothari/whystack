@@ -179,9 +179,7 @@ function modeTokens(model, parts) {
   return Math.round(bytes / 4);
 }
 
-const ESTIMATE_TIP = "Rough estimate: bytes ÷ 4 of the skill names and descriptions that load in each new session. "
-  + "MCP tools, skill bodies, and the system prompt are not counted. OpenAI models count about the same. "
-  + "Claude can count up to 2× more, most on code.";
+const ESTIMATE_TIP = "Rough estimate (bytes ÷ 4). Real counts vary by model.";
 
 function contextRow(before, after) {
   const fmt = (n) => `~${(Math.round(n / 10) * 10).toLocaleString()}`;

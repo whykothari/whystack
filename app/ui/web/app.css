@@ -556,7 +556,7 @@ a.button.small { min-height: 24px; padding: 2px 8px; font-size: 12px; gap: 5px; 
 .journey-summary dt.journey-term-action { display: flex; align-items: flex-start; justify-content: space-between; gap: 4px; }
 .journey-term-action .icon-button { width: 22px; height: 22px; margin-top: -2px; }
 /* The context estimate: the change in tokens sits on the line of the numbers. */
-.estimate-tip .reason-tip-text { font-weight: 400; width: min(22rem, 85cqi); }
+.estimate-tip .reason-tip-text { font-weight: 400; max-width: min(22rem, 85cqi); }
 .journey-context { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .journey-changes ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
 .journey-changes li { display: flex; align-items: center; gap: 8px; }
