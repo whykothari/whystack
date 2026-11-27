@@ -196,7 +196,7 @@ A pick in a project can also change `~/.codex/config.toml` and `~/.claude.json`.
 - The daily copy of the store goes in the state folder, with the same guard. whystack keeps 7 daily copies.
 - On Linux, there is no Keychain. A feature that needs a whystack secret is off there, as in `app/ui/src/keychain.rs` today.
 
-History map (proposed, not yet confirmed by the owner):
+History map:
 
 | Page | Shows | Action |
 | --- | --- | --- |
@@ -264,10 +264,6 @@ This matches the `crates/` habit of uv and Zed. Pages keep names by what the use
 - Each file starts with one doc line that says what it holds.
 - Rust std only, with no async. Add a crate only with the owner's yes and a row in `app/ui/DEPENDENCIES.md`.
 - A stack rule has one home, in `core/stack`. A move from bash to Rust keeps a compare test until the bash code goes.
-
-## Open decisions for the owner
-
-- The history map above.
 
 ## Known gaps
 
