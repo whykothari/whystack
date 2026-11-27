@@ -135,7 +135,7 @@ An apply has two kinds of steps. Engine can undo a file write. Engine cannot und
 
 Apply, Undo, and this rollback all take one lock: an OS file lock on `engine.lock` in the state folder, through `std::fs::File::lock`. The process holds it from the final plan check to the done mark, so the page and the CLI never run them at the same time. The OS frees the lock when a process stops, so a pending record is stale only when Engine can take the lock.
 
-At start, Engine looks for a stale pending record. If it finds one, it rolls back with the same checks as Undo: a file or key goes back only if it still has the new value, so a later edit stays. Then Engine marks the record "rolled back". An agent act that ran stays, and the record lists it.
+At start, and under the lock at the start of every Apply and Undo, Engine looks for a stale pending record. So an open page also sees a crash of the CLI. If it finds one, it rolls back with the same checks as Undo: a file or key goes back only if it still has the new value, so a later edit stays. Then Engine marks the record "rolled back". An agent act that ran stays, and the record lists it.
 
 ### Undo
 
@@ -147,6 +147,10 @@ Undo works per file and checks before it writes:
 - A file or key that changed after the apply: Undo skips it and shows it to the user.
 
 Each project shows its own records. Only the newest done record of a project has Undo. A rolled-back record has nothing to undo, so it never has Undo.
+
+### Mode ownership
+
+`core/projects` keeps, for each project, the keys that the active mode owns, with the value that each key had before the first apply of that mode. A repeat apply of the same mode keeps these first values, even when it changes no key. A switch to another mode, or `whystack mode none`, first puts back these first values, with the Undo value checks. Then it applies the new mode. Step 5 imports these first values from the old folder.
 
 ### Per-project choices
 
@@ -179,7 +183,7 @@ A pick in a project can also change `~/.codex/config.toml` and `~/.claude.json`.
 - whystack's own secrets stay in the Keychain. They never go in the store, a log, or program args.
 - An old file copy can hold an agent's token, because an agent config holds tokens. The store keeps it as machine state, with the same guard as today: the state folder is mode 700, and agents get deny rules on it.
 - Engine keeps the old copies of the last 20 records for each project. It deletes older copies and keeps the record rows.
-- Step 5 of the order of work imports the one-step undo folder of each project as one record with no Undo, because the old files do not hold the written values that a safe Undo needs. The release note tells the user to undo an old switch before the update. Step 5 keeps each old folder until the next switch or `whystack mode none` in that project. That one call reads the old folder to remove the old settings, as today. The pending record lists this cleanup, and Engine deletes the old folder only after the done mark. So a rollback still has the old folder.
+- Step 5 of the order of work imports the one-step undo folder of each project as one record with no Undo, because the old files do not hold the written values that a safe Undo needs. The release note tells the user to undo an old switch before the update. Step 5 keeps each old folder until the next switch or `whystack mode none` in that project. That one call reads the old folder to remove the old settings, as today. The pending record lists this cleanup, and Engine deletes the old folder only after the done mark. So a rollback still has the old folder. The record keeps a "cleanup left" mark until the folder is gone. If a crash comes between the done mark and the delete, the next Apply or Undo sees the mark and only deletes the folder.
 - The daily copy of the store goes in the state folder, with the same guard. whystack keeps 7 daily copies.
 - On Linux, there is no Keychain. A feature that needs a whystack secret is off there, as in `app/ui/src/keychain.rs` today.
 
