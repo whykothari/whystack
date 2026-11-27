@@ -118,7 +118,7 @@ flowchart TD
 4. If the project has a config, the user picks Cancel, Merge, or Override. For every project, the user can untick agents and servers. Then Engine makes the final plan with a sum. The sum covers the new content of every file, every plugin act, and the Codex trust entry. It also covers each `.codex` file in the project, because the trust entry makes Codex load it.
 5. The face shows the final plan and asks the user. The Codex trust entry has its own line and its own tick, because it trusts a folder for Codex. With no tick, the plan has no trust entry. The apply sends the sum back.
 6. Apply plans again and compares the sum. If it differs, nothing is written, and the face asks again.
-7. Apply writes in the order of the next section, then the record. The Codex trust entry goes last. Just before it, Engine checks the hash of each `.codex` file in the project again. If one changed, Engine writes no trust entry, and the face asks again.
+7. Apply writes in the order of the next section, then the record. The Codex trust entry goes last. Just before it, Engine checks the hash of each `.codex` file in the project again. The plan holds the hash that each of these files must have after Apply's own writes. If one differs, Engine writes no trust entry. It rolls back the files of this apply with the Undo checks, marks the record "rolled back", and the face asks again.
 8. If the plan needs an MCP sign-in, Engine asks Providers to start it after the apply. The face confirms first. A failed sign-in does not undo the apply. The record marks the server "needs sign-in".
 
 `whystack link` and `whystack mode` both call `engine::apply` after `engine::plan`. `--dry-run` stops after the plan.
@@ -132,7 +132,7 @@ An apply has two kinds of steps. Engine can undo a file write. Engine cannot und
 3. Engine writes each file to a temp file, then renames it over the old file.
 4. Engine marks the record done.
 
-Apply, Undo, and this rollback all take one lock, a SQLite write lock in the store, so the page and the CLI never run them at the same time. A pending record is only stale when its process does not hold the lock.
+Apply, Undo, and this rollback all take one lock: an OS file lock on `engine.lock` in the state folder, through `std::fs::File::lock`. The process holds it from the pending record to the done mark, so the page and the CLI never run them at the same time. The OS frees the lock when a process stops, so a pending record is stale only when Engine can take the lock.
 
 At start, Engine looks for a stale pending record. If it finds one, it rolls back with the same checks as Undo: a file or key goes back only if it still has the new value, so a later edit stays. Then Engine marks the record "rolled back". An agent act that ran stays, and the record lists it.
 
@@ -174,11 +174,11 @@ A pick in a project can also change `~/.codex/config.toml` and `~/.claude.json`.
 
 ## State, history, and undo
 
-- Machine state goes in `whystack.db` (SQLite) in the state folder of the setup: `~/.whystack/state` in a home, `state/` in a clone, and `$XDG_STATE_HOME/whystack` elsewhere. Engine records and old file copies go there, per project. This replaces the one-step undo folders of each project (`PROJECTS` in `app/bin/whystack`).
+- Machine state goes in `whystack.db` (SQLite) in the state folder of the setup, as `STATE` in `app/bin/whystack` sets it today: `~/.whystack/state` in a home, and `$XDG_STATE_HOME/whystack` (or `~/.local/state/whystack`) for a clone or a stack repo. Engine records and old file copies go there, per project. This replaces the one-step undo folders of each project (`PROJECTS` in `app/bin/whystack`).
 - whystack's own secrets stay in the Keychain. They never go in the store, a log, or program args.
 - An old file copy can hold an agent's token, because an agent config holds tokens. The store keeps it as machine state, with the same guard as today: the state folder is mode 700, and agents get deny rules on it.
 - Engine keeps the old copies of the last 20 records for each project. It deletes older copies and keeps the record rows.
-- Step 5 of the order of work imports the one-step undo folder of each project as one record with no Undo, because the old files do not hold the written values that a safe Undo needs. The release note tells the user to undo an old switch before the update. Then step 5 deletes the old folders.
+- Step 5 of the order of work imports the one-step undo folder of each project as one record with no Undo, because the old files do not hold the written values that a safe Undo needs. The release note tells the user to undo an old switch before the update. Step 5 keeps each old folder until the next switch or `whystack mode none` in that project. That one call reads the old folder to remove the old settings, as today, and then deletes it.
 - The daily copy of the store goes in the state folder, with the same guard. whystack keeps 7 daily copies.
 - On Linux, there is no Keychain. A feature that needs a whystack secret is off there, as in `app/ui/src/keychain.rs` today.
 
@@ -227,7 +227,7 @@ Each step is one PR. Each step leaves both faces working.
 2. Add the runner to base. Move every outside program call to it, and remove `bash -c`.
 3. Add the store, after the owner approves `rusqlite`. Move the update jobs into it.
 4. Move the stack rules into `core/stack`, with a compare test against `app/bin/whystack`.
-5. Add `engine::plan` and `engine::apply` with records and undo, and the Rust CLI in `app/cli` with `mode` and `link`. In the same PR, the page and the bash `mode`, `link`, `allow`, and `migrate` all use them, because these commands read or write the old project state. So no face keeps a second undo state. This step imports the old undo folders.
+5. Add `engine::plan` and `engine::apply` with records and undo, and the Rust CLI in `app/cli` with `mode` and `link`. In the same PR, the page and the bash `mode`, `link`, `allow`, and `migrate` all use them, because these commands read or write the old project state. So no face keeps a second undo state. This step imports the old undo folders and keeps each one until its next switch.
 6. Port the other commands and flags to the Rust CLI, `--check` and `--dry-run` included.
 7. Make `app/bin/whystack` a small bash 3.2 script that starts the Rust CLI, and keeps `migrate` for an old clone.
 
