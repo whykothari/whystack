@@ -118,7 +118,7 @@ flowchart TD
 4. If the project has a config, the user picks Cancel, Merge, or Override. For every project, the user can untick agents and servers. Then Engine makes the final plan with a sum. The sum covers the new content of every file, every plugin act, and the Codex trust entry. It also covers each `.codex` file in the project, because the trust entry makes Codex load it.
 5. The face shows the final plan and asks the user. The Codex trust entry has its own line and its own tick, because it trusts a folder for Codex. With no tick, the plan has no trust entry. The apply sends the sum back.
 6. Apply plans again and compares the sum. If it differs, nothing is written, and the face asks again.
-7. Apply writes in the order of the next section, then the record.
+7. Apply writes in the order of the next section, then the record. The Codex trust entry goes last. Just before it, Engine checks the hash of each `.codex` file in the project again. If one changed, Engine writes no trust entry, and the face asks again.
 8. If the plan needs an MCP sign-in, Engine asks Providers to start it after the apply. The face confirms first. A failed sign-in does not undo the apply. The record marks the server "needs sign-in".
 
 `whystack link` and `whystack mode` both call `engine::apply` after `engine::plan`. `--dry-run` stops after the plan.
@@ -128,17 +128,19 @@ flowchart TD
 An apply has two kinds of steps. Engine can undo a file write. Engine cannot undo an agent act, such as a plugin install.
 
 1. Agent acts run first. Each act is safe to run twice. If one fails, Engine stops and writes no file.
-2. Engine writes a pending record and commits it to the store before it writes a file. The record holds the old copy, the old hash, and the new hash of each file, and the keys that change.
+2. Engine writes a pending record and commits it to the store before it writes a file. The record holds the old copy, the old hash, and the new hash of each file. For each key that changes, it holds the old value and the value that Apply writes, or a mark for a deleted key.
 3. Engine writes each file to a temp file, then renames it over the old file.
 4. Engine marks the record done.
 
-At start, Engine looks for a pending record. If it finds one, it rolls back with the same checks as Undo: a file or key goes back only if it still has the new value, so a later edit stays. Then Engine marks the record "rolled back". An agent act that ran stays, and the record lists it.
+Apply, Undo, and this rollback all take one lock, a SQLite write lock in the store, so the page and the CLI never run them at the same time. A pending record is only stale when its process does not hold the lock.
+
+At start, Engine looks for a stale pending record. If it finds one, it rolls back with the same checks as Undo: a file or key goes back only if it still has the new value, so a later edit stays. Then Engine marks the record "rolled back". An agent act that ran stays, and the record lists it.
 
 ### Undo
 
 Undo works per file and checks before it writes:
 
-- A JSON or TOML file, in a project or in the home, such as `.claude/settings.local.json`, `~/.codex/config.toml`, or `~/.claude.json`: Undo removes or puts back only the keys that the apply changed, if each key still has the value that the apply wrote. An agent also writes some of these files, so Undo never puts back a whole file.
+- A JSON or TOML file, in a project or in the home, such as `.claude/settings.local.json`, `~/.codex/config.toml`, or `~/.claude.json`: Undo removes or puts back only the keys that the apply changed, if each key still has the value that the apply wrote. The record holds that value, so Undo compares values, not the file hash. An agent also writes some of these files, so Undo never puts back a whole file.
 - A file that the apply made: Undo deletes it if it still has the hash that the apply wrote.
 - Any other file: Undo puts back the old copy if the file still has the hash that the apply wrote.
 - A file or key that changed after the apply: Undo skips it and shows it to the user.
@@ -172,11 +174,11 @@ A pick in a project can also change `~/.codex/config.toml` and `~/.claude.json`.
 
 ## State, history, and undo
 
-- Machine state goes in `~/.whystack/state/whystack.db` (SQLite). Engine records and old file copies go there, per project. This replaces the one-step undo files in `~/.whystack/projects/<project>/`.
+- Machine state goes in `whystack.db` (SQLite) in the state folder of the setup: `~/.whystack/state` in a home, `state/` in a clone, and `$XDG_STATE_HOME/whystack` elsewhere. Engine records and old file copies go there, per project. This replaces the one-step undo folders of each project (`PROJECTS` in `app/bin/whystack`).
 - whystack's own secrets stay in the Keychain. They never go in the store, a log, or program args.
 - An old file copy can hold an agent's token, because an agent config holds tokens. The store keeps it as machine state, with the same guard as today: the state folder is mode 700, and agents get deny rules on it.
 - Engine keeps the old copies of the last 20 records for each project. It deletes older copies and keeps the record rows.
-- Step 5 of the order of work imports the one-step undo files of each project as one done record, with Undo. Then it deletes the old folder.
+- Step 5 of the order of work imports the one-step undo folder of each project as one record with no Undo, because the old files do not hold the written values that a safe Undo needs. The release note tells the user to undo an old switch before the update. Then step 5 deletes the old folders.
 - The daily copy of the store goes in the state folder, with the same guard. whystack keeps 7 daily copies.
 - On Linux, there is no Keychain. A feature that needs a whystack secret is off there, as in `app/ui/src/keychain.rs` today.
 
@@ -194,7 +196,7 @@ Update jobs:
 
 - Cancel works only on a queued job.
 - The store keeps the process group of each running job. At start, Providers checks if that group still runs. If it runs, the job shows "still running" and its lane stays busy. Retry stays off until the group stops.
-- At the first start with the store, Providers reads each `update-jobs-<port>.json` once, adds its jobs to the store, and deletes the file. An old job has no process group. A queued old job stays "not started". A running old job becomes "cut short", as today. Its Retry first asks the user to check that the installer stopped.
+- At the first start with the store, Providers reads each `update-jobs-<port>.json` once, adds its jobs to the store, and deletes the file. An old job has no process group. A queued old job stays "not started". A running old job becomes "cut short", as today. Its lane stays busy until the user confirms that the installer stopped. So a Retry and a new job in that lane both wait for that answer.
 
 ## Runner rules
 
@@ -225,7 +227,7 @@ Each step is one PR. Each step leaves both faces working.
 2. Add the runner to base. Move every outside program call to it, and remove `bash -c`.
 3. Add the store, after the owner approves `rusqlite`. Move the update jobs into it.
 4. Move the stack rules into `core/stack`, with a compare test against `app/bin/whystack`.
-5. Add `engine::plan` and `engine::apply` with records and undo, and the Rust CLI in `app/cli` with `mode` and `link`. In the same PR, the page and the bash `mode` and `link` both call them. So the two faces never keep two undo states. This step imports the old undo files.
+5. Add `engine::plan` and `engine::apply` with records and undo, and the Rust CLI in `app/cli` with `mode` and `link`. In the same PR, the page and the bash `mode`, `link`, `allow`, and `migrate` all use them, because these commands read or write the old project state. So no face keeps a second undo state. This step imports the old undo folders.
 6. Port the other commands and flags to the Rust CLI, `--check` and `--dry-run` included.
 7. Make `app/bin/whystack` a small bash 3.2 script that starts the Rust CLI, and keeps `migrate` for an old clone.
 
@@ -261,4 +263,4 @@ This matches the `crates/` habit of uv and Zed. Pages keep names by what the use
 - Override saves no `mcp_off` today (`app/ui/web/pickmode.js`, `offPick`).
 - The sum today is made before Settings, so it does not cover Merge, Override, or the unticks.
 - `app/ui/src/updates.rs` runs install strings with `bash -c`.
-- 25 source files in `app/`, tests included, are over 400 lines. The largest are `app/bin/whystack` (2,133), `app/ui/src/mcpsync.rs` (2,058), `app/ui/web/app.css` (1,796), `app/ui/web/manage.js` (1,668), and `app/ui/src/updates.rs` (1,474). The design review named `app/ui/web/updaterun.js` (1,041), `app/ui/web/pickmode.js` (811), `app/ui/src/providers.rs` (718), `app/ui/src/modediff.rs` (614), and `app/ui/web/welcome.js` (409).
+- 26 source files in `app/`, tests included, are over 400 lines. The largest are `app/bin/whystack` (2,133), `app/ui/src/mcpsync.rs` (2,058), `app/ui/web/app.css` (1,796), `app/ui/web/manage.js` (1,668), and `app/ui/src/updates.rs` (1,474). The design review named `app/ui/web/updaterun.js` (1,041), `app/ui/web/pickmode.js` (811), `app/ui/src/providers.rs` (718), `app/ui/src/modediff.rs` (614), and `app/ui/web/welcome.js` (409).
