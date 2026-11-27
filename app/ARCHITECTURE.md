@@ -117,7 +117,7 @@ flowchart TD
 3. Engine makes a first check. It shows the files and the existing config. It writes nothing and has no sum.
 4. If the project has a config, the user picks Cancel, Merge, or Override. For every project, the user can untick agents and servers. Then Engine makes the final plan with a sum. The sum covers the new content of every file, every plugin act, and the Codex trust entry. It also covers each `.codex` file in the project, because the trust entry makes Codex load it.
 5. The face shows the final plan and asks the user. The Codex trust entry has its own line and its own tick, because it trusts a folder for Codex. With no tick, the plan has no trust entry. The apply sends the sum back.
-6. Apply plans again and compares the sum. If it differs, nothing is written, and the face asks again.
+6. Apply takes the engine lock first, then plans again and compares the sum. If it differs, nothing is written, and the face asks again.
 7. Apply writes in the order of the next section, then the record. The Codex trust entry goes last. Just before it, Engine checks the hash of each `.codex` file in the project again. The plan holds the hash that each of these files must have after Apply's own writes. If one differs, Engine writes no trust entry. It rolls back the files of this apply with the Undo checks, marks the record "rolled back", and the face asks again.
 8. If the plan needs an MCP sign-in, Engine asks Providers to start it after the apply. The face confirms first. A failed sign-in does not undo the apply. The record marks the server "needs sign-in".
 
@@ -128,11 +128,12 @@ flowchart TD
 An apply has two kinds of steps. Engine can undo a file write. Engine cannot undo an agent act, such as a plugin install.
 
 1. Agent acts run first. Each act is safe to run twice. If one fails, Engine stops and writes no file.
-2. Engine writes a pending record and commits it to the store before it writes a file. The record holds the old copy, the old hash, and the new hash of each file. For each key that changes, it holds the old value and the value that Apply writes, or a mark for a deleted key.
-3. Engine writes each file to a temp file, then renames it over the old file.
-4. Engine marks the record done.
+2. After the acts, Engine reads the files again. A plugin command can change an agent config, such as `~/.codex/config.toml`. Engine writes JSON and TOML files per key, so a key that an act wrote stays. If an approved key now has a value that differs from the plan, Engine writes no file, and the face asks again.
+3. Engine writes a pending record and commits it to the store before it writes a file. The record holds the old copy, the old hash, and the new hash of each file. For each key that changes, it holds the old value and the value that Apply writes, or a mark for a deleted key.
+4. Engine writes each file to a temp file, then renames it over the old file.
+5. Engine marks the record done.
 
-Apply, Undo, and this rollback all take one lock: an OS file lock on `engine.lock` in the state folder, through `std::fs::File::lock`. The process holds it from the pending record to the done mark, so the page and the CLI never run them at the same time. The OS frees the lock when a process stops, so a pending record is stale only when Engine can take the lock.
+Apply, Undo, and this rollback all take one lock: an OS file lock on `engine.lock` in the state folder, through `std::fs::File::lock`. The process holds it from the final plan check to the done mark, so the page and the CLI never run them at the same time. The OS frees the lock when a process stops, so a pending record is stale only when Engine can take the lock.
 
 At start, Engine looks for a stale pending record. If it finds one, it rolls back with the same checks as Undo: a file or key goes back only if it still has the new value, so a later edit stays. Then Engine marks the record "rolled back". An agent act that ran stays, and the record lists it.
 
@@ -178,7 +179,7 @@ A pick in a project can also change `~/.codex/config.toml` and `~/.claude.json`.
 - whystack's own secrets stay in the Keychain. They never go in the store, a log, or program args.
 - An old file copy can hold an agent's token, because an agent config holds tokens. The store keeps it as machine state, with the same guard as today: the state folder is mode 700, and agents get deny rules on it.
 - Engine keeps the old copies of the last 20 records for each project. It deletes older copies and keeps the record rows.
-- Step 5 of the order of work imports the one-step undo folder of each project as one record with no Undo, because the old files do not hold the written values that a safe Undo needs. The release note tells the user to undo an old switch before the update. Step 5 keeps each old folder until the next switch or `whystack mode none` in that project. That one call reads the old folder to remove the old settings, as today, and then deletes it.
+- Step 5 of the order of work imports the one-step undo folder of each project as one record with no Undo, because the old files do not hold the written values that a safe Undo needs. The release note tells the user to undo an old switch before the update. Step 5 keeps each old folder until the next switch or `whystack mode none` in that project. That one call reads the old folder to remove the old settings, as today. The pending record lists this cleanup, and Engine deletes the old folder only after the done mark. So a rollback still has the old folder.
 - The daily copy of the store goes in the state folder, with the same guard. whystack keeps 7 daily copies.
 - On Linux, there is no Keychain. A feature that needs a whystack secret is off there, as in `app/ui/src/keychain.rs` today.
 
