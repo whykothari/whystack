@@ -507,10 +507,12 @@ button.journey-bar-item:focus-visible { outline: 2px solid var(--focus); outline
 .journey-config > .journey-summary { border: 0; border-radius: 0; }
 .journey-tag-word { margin-left: 6px; padding: 0 5px; border-radius: 4px; background: var(--hover); color: var(--muted); font-size: 11px; }
 .journey-tag-word.new { background: var(--active); color: var(--text); }
-/* Skills and tools get the pill look of the rest of the app: a skill is light with an edge, a tool is dark. */
-.journey-names.skill li { background: var(--pill-skill); color: var(--pill-skill-text); border-color: var(--pill-skill-border); }
-.journey-names.tool li { background: var(--pill-tool); color: var(--pill-tool-text); border-color: var(--pill-tool-border); }
-.journey-names.tool .journey-tag-word { background: color-mix(in srgb, var(--pill-tool-text) 22%, transparent); color: var(--pill-tool-text); }
+/* Soft pills: a light tint of one hue each, mixed with the theme colors so they stay quiet in light and dark mode.
+   Skills are indigo, tools are teal, and MCP servers are neutral, as their dot already shows a color. */
+.journey-names.skill li { --hue: #6366f1; }
+.journey-names.tool li { --hue: #0d9488; }
+.journey-names.skill li, .journey-names.tool li { background: color-mix(in srgb, var(--hue) 8%, var(--surface)); color: color-mix(in srgb, var(--hue) 45%, var(--text)); border-color: color-mix(in srgb, var(--hue) 22%, var(--border)); }
+.journey-names li.journey-mcp { background: color-mix(in srgb, var(--text) 3%, var(--surface)); }
 .journey-names li.gone, .journey-names.skill li.gone, .journey-names.tool li.gone { border-style: dashed; background: none; color: var(--faint); border-color: var(--border); }
 .journey-summary dd { display: grid; gap: 2px; margin: 0; min-width: 0; overflow-wrap: anywhere; }
 .journey-summary dd .small-text { margin: 0; }
