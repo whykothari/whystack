@@ -167,6 +167,12 @@ function modeParts(mode, model, settings) {
 
 // The mode that Apply sets. When the project has an existing config, each pill gets a word tag against what the
 // project has now: new, gone, or config. Merge keeps the config's items, and Override drops them on this computer.
+// A title of the summary, such as "Tools (16)": the name, and the count as a small badge, so the eye finds both.
+function termOf(text) {
+  const m = /^(.*) \((\d+)\)$/.exec(text);
+  return m ? [m[1], el("span", { className: "journey-count" }, m[2])] : [text];
+}
+
 function pickSummary(ctx, p, mode, model, { choice = null, settings = [], oldMode = null, body = null } = {}) {
   const merged = choice === "keep";
   const now = modeParts(mode, model, merged ? settings : []);
@@ -176,11 +182,13 @@ function pickSummary(ctx, p, mode, model, { choice = null, settings = [], oldMod
     ...names.map((name) => ({ name, tag: config.includes(name) ? "config" : old && !old.includes(name) ? "new" : null })),
     ...(old ?? []).filter((name) => !names.includes(name)).map((name) => ({ name, tag: "gone" })),
   ];
-  const list = (items, none) => items.length
-    ? el("ul", { className: "journey-names" }, ...items.map((n) => el("li", { className: n.tag === "gone" ? "gone" : "" }, n.name, wordTag(n.tag))))
+  // kind is skill or tool: each gets the pill look that the rest of the app uses for it.
+  const list = (items, none, kind = "") => items.length
+    ? el("ul", { className: `journey-names ${kind}`.trim() }, ...items.map((n) => el("li", { className: n.tag === "gone" ? "gone" : "" }, n.name, wordTag(n.tag))))
     : el("span", { className: "muted" }, none);
   const count = (items) => items.filter((n) => n.tag !== "gone").length;
-  const row = (term, ...value) => [el("dt", {}, term), el("dd", {}, ...value)];
+  const row = (term, ...value) => [el("dt", {}, ...termOf(term)), el("dd", {}, ...value)];
+  const mcpRow = (term, mcp) => [el("dt", { className: "journey-term-action" }, el("span", {}, ...termOf(term)), mcp.check), el("dd", {}, mcp)];
   const about = mode?.sub?.description || now.role?.description || "";
   const changes = changeList(ctx, p, now.servers.length > 0, body);
   const skills = tagged(now.skills, now.configSkills, before?.skills);
@@ -205,12 +213,12 @@ function pickSummary(ctx, p, mode, model, { choice = null, settings = [], oldMod
       icon("chevron")),
     el("dl", { className: "journey-summary" },
       ...row("Project", el("span", { className: "journey-choice-name" }, p.name), el("span", { className: "muted small-text" }, p.dir)),
-      ...row("Mode", el("span", {}, hasMode(p) ? `${p.role} → ` : "No mode → ", el("strong", {}, mode?.name ?? ""))),
+      ...row("Mode", el("span", { className: "journey-mode-change" }, el("span", { className: "muted" }, hasMode(p) ? p.role : "No mode"), " → ", el("strong", {}, mode?.name ?? ""))),
       ...(choice ? row("Existing config", merged ? "Merged." : "Overridden on this computer.") : []),
       ...(about ? row("About", about) : []),
-      ...row(`Skills (${count(skills)})`, list(skills, "No skills")),
-      ...row(`Tools (${count(tools)})`, list(tools, "No tools")),
-      ...row(`MCP servers (${serverCount})`, mcpList(ctx, p, servers, () => changes.redraw(), extra, choice)),
+      ...row(`Skills (${count(skills)})`, list(skills, "No skills", "skill")),
+      ...row(`Tools (${count(tools)})`, list(tools, "No tools", "tool")),
+      ...mcpRow(`MCP servers (${serverCount})`, mcpList(ctx, p, servers, () => changes.redraw(), extra, choice)),
       ...(models.length ? row(`Models (${count(models)})`, list(models, "")) : []),
       ...keys.flatMap((key) => {
         const items = tagged(values(now.other, key), values(now.other, key), before ? values(before.other, key) : null);
@@ -285,16 +293,19 @@ function mcpList(ctx, p, servers, onOff, extra = [], choice = null) {
     return { server, chip, dot, word };
   });
   const others = el("div", { className: "journey-mcp-others", hidden: true });
-  const checkButton = el("button", { type: "button", className: "small", title: "Starts each server in each agent to check it" }, icon("sync"), "Check status");
+  // An icon button beside the MCP servers title. The caller puts it there, from holder.check.
+  const checkButton = el("button", { type: "button", className: "icon-button", ariaLabel: "Check the status of each MCP server",
+    title: "Check status: starts each server in each agent" }, icon("sync"));
   const holder = el("div", {},
     servers.length || extra.length
       ? el("ul", { className: "journey-names" }, ...chips.map((c) => c.chip), ...extra.map((x) => el("li", { className: `journey-mcp${x.tag === "gone" ? " gone" : ""}` },
         el("span", { className: "journey-dot t-muted", ariaHidden: "true" }), x.name, x.off ? el("span", { className: "journey-dot-word muted" }, " · off") : null, wordTag(x.tag))))
       : el("span", { className: "muted" }, "None from this mode"),
-    others, checkButton);
+    others);
+  holder.check = checkButton;
   const pickReady = offPick(ctx, p.dir, choice);
   const run = () => {
-    checkButton.remove();
+    checkButton.hidden = true;
     for (const { dot, word } of chips) {
       dot.className = "journey-dot checking";
       word.textContent = " · checking";
@@ -398,7 +409,8 @@ function changeList(ctx, p, mcp, body) {
     // The Claude file changes when the role has MCP servers, or when the list of servers to leave off changes.
     const shown = files.filter((f) => (!f.mcp || mcp || offChange(ctx)) && (!f.off || offChange(ctx)));
     const made = shown.filter((f) => !f.exists).length;
-    const full = el("a", { className: "button small", href: previewHref(p.dir), onclick: () => previewHref(p.dir, body(), reopen) }, "Full diff");
+    const full = el("a", { className: "button small", href: previewHref(p.dir), onclick: () => previewHref(p.dir, body(), reopen),
+      title: "See each line that Apply will change. Nothing changes yet." }, icon("diff"), "Full diff");
     holder.replaceChildren(
       el("div", { className: "journey-changes-head" },
         el("p", { className: "muted small-text" }, `${plural(shown.length, "file")}: ${made} new, ${shown.length - made} changed`), full),
@@ -652,7 +664,7 @@ export function openPickMode(model, kept = null, keptChecks = null) {
     const { settings, codex } = state.check;
     const pills = (items) => el("ul", { className: "journey-names" }, ...items.map((item) => el("li", {}, item)));
     const values = settingValues;
-    const row = (term, ...value) => [el("dt", {}, term), el("dd", {}, ...value)];
+    const row = (term, ...value) => [el("dt", {}, ...termOf(term)), el("dd", {}, ...value)];
     const list = (term, items) => (items.length ? row(`${term} (${items.length})`, pills(items)) : []);
     const label = (key) => key.replace(/[._]/g, " ").replace(/^./, (c) => c.toUpperCase());
     const provider = (key) => AGENT_LABELS[key.split(".")[0]];
@@ -714,7 +726,7 @@ export function openPickMode(model, kept = null, keptChecks = null) {
     }
     const steps_ = ["Open Pick a mode.", "Pick a project.", `Pick the mode ${state.mode}.`, "Press Next."];
     if (state.step === 1) {
-      return show(steps.apply, el("div", { className: "journey-foot sticky" }, state.check?.busy
+      return show(steps.apply, el("div", { className: "journey-foot sticky" }, button("Back", () => go(0)), state.check?.busy
         ? el("button", { type: "button", className: "primary", ariaDisabled: "true" }, "Checking…")
         : button("Next", next, true)));
     }
@@ -728,7 +740,8 @@ export function openPickMode(model, kept = null, keptChecks = null) {
           ...(hasSettings() ? { choice: state.choice, settings: state.check.settings, oldMode: hasMode(p) ? state.modes.find((m) => m.name === p.role) : null } : {}),
           body: () => useBody(ctx, p.dir, state.mode, state.choice, state.check),
         }),
-        el("p", { className: "muted" }, "Nothing changes until you press Apply. Full diff shows each line that Apply will change. After Full diff, Apply stops if that change is no longer the same."),
+        el("p", { className: "journey-note muted small-text" }, icon("info"),
+          el("span", {}, "Nothing changes until you press Apply. Full diff shows each line that Apply will change. After Full diff, Apply stops if that change is no longer the same.")),
         el("div", { className: "journey-foot sticky" }, button("Back", back), button("Apply", apply, true)));
     }
     const { result, busy } = state.run;

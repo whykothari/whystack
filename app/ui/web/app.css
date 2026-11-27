@@ -486,7 +486,12 @@ button.journey-bar-item:focus-visible { outline: 2px solid var(--focus); outline
 .journey-group-name { margin: 0; font-size: 12px; font-weight: 500; color: var(--muted); overflow-wrap: anywhere; }
 /* The summary of the pick on the Apply page: a term column and a value column, one column on a narrow panel. */
 .journey-summary { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 10px 16px; margin: 0; padding: 12px 14px; border: 1px solid var(--border); border-radius: 8px; }
-.journey-summary dt { color: var(--muted); font-size: 13px; }
+/* Each title is dark and bold, with its count in a small badge, and a line parts each row from the next, so the eye
+   can scan the titles first. */
+.journey-summary dt { display: flex; align-items: center; gap: 6px; color: var(--text); font-size: 12px; font-weight: 600; }
+.journey-summary dt:not(:first-of-type), .journey-summary dt:not(:first-of-type) + dd { padding-top: 10px; border-top: 1px solid var(--border); }
+.journey-count { padding: 0 6px; border-radius: 999px; background: var(--hover); color: var(--muted); font-size: 11px; font-weight: 500; }
+.journey-mode-change strong { padding: 1px 8px; border-radius: 999px; background: var(--invert-bg); color: var(--invert-text); font-weight: 500; }
 .journey-config { border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
 .journey-config > summary { display: flex; align-items: center; gap: 12px; padding: 10px 14px; cursor: pointer; list-style: none; }
 .journey-config > summary::-webkit-details-marker { display: none; }
@@ -502,7 +507,11 @@ button.journey-bar-item:focus-visible { outline: 2px solid var(--focus); outline
 .journey-config > .journey-summary { border: 0; border-radius: 0; }
 .journey-tag-word { margin-left: 6px; padding: 0 5px; border-radius: 4px; background: var(--hover); color: var(--muted); font-size: 11px; }
 .journey-tag-word.new { background: var(--active); color: var(--text); }
-.journey-names li.gone { border-style: dashed; color: var(--faint); }
+/* Skills and tools get the pill look of the rest of the app: a skill is light with an edge, a tool is dark. */
+.journey-names.skill li { background: var(--pill-skill); color: var(--pill-skill-text); border-color: var(--pill-skill-border); }
+.journey-names.tool li { background: var(--pill-tool); color: var(--pill-tool-text); border-color: var(--pill-tool-border); }
+.journey-names.tool .journey-tag-word { background: color-mix(in srgb, var(--pill-tool-text) 22%, transparent); color: var(--pill-tool-text); }
+.journey-names li.gone, .journey-names.skill li.gone, .journey-names.tool li.gone { border-style: dashed; background: none; color: var(--faint); border-color: var(--border); }
 .journey-summary dd { display: grid; gap: 2px; margin: 0; min-width: 0; overflow-wrap: anywhere; }
 .journey-summary dd .small-text { margin: 0; }
 .journey-names { display: flex; flex-wrap: wrap; gap: 4px; margin: 0; padding: 0; list-style: none; }
@@ -536,6 +545,14 @@ button.journey-bar-item:focus-visible { outline: 2px solid var(--focus); outline
 .journey-changes > p { margin: 0; }
 .journey-changes-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .journey-changes-head > p { margin: 0; }
+/* The note under the summary: small, with an info mark, so it reads as help and not as a step. */
+.journey-note { display: flex; gap: 6px; align-items: flex-start; }
+.journey-note .icon { width: 14px; height: 14px; margin-top: 2px; }
+/* A link that looks like a small button gets the size of button.small, such as Full diff. */
+a.button.small { min-height: 24px; padding: 2px 8px; font-size: 12px; gap: 5px; }
+/* A title with an icon button on its right, such as MCP servers with its status check. */
+.journey-summary dt.journey-term-action { display: flex; align-items: flex-start; justify-content: space-between; gap: 4px; }
+.journey-term-action .icon-button { width: 22px; height: 22px; margin-top: -2px; }
 .journey-changes ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
 .journey-changes li { display: flex; align-items: center; gap: 8px; }
 .journey-changes code { flex: 1; min-width: 0; font-size: 12px; line-height: 1.7; overflow-wrap: anywhere; }
@@ -543,7 +560,7 @@ button.journey-bar-item:focus-visible { outline: 2px solid var(--focus); outline
 .journey-change-mark.add { color: var(--diff-add-text); }
 .journey-change-mark.mod { color: var(--warn); }
 .journey-change-mark.mod > span { width: 4px; height: 4px; border-radius: 50%; background: currentColor; }
-@container (max-width: 360px) { .journey-summary { grid-template-columns: minmax(0, 1fr); gap: 2px; } .journey-summary dd { margin-bottom: 8px; } }
+@container (max-width: 360px) { .journey-summary { grid-template-columns: minmax(0, 1fr); gap: 2px; } .journey-summary dd { margin-bottom: 8px; } .journey-summary dt:not(:first-of-type) + dd { padding-top: 4px; border-top: 0; } }
 /* A step that the person must take after Apply, such as a plugin that whystack could not install. */
 .journey-warn { padding: 8px 10px; border-radius: 8px; background: var(--warn-bg); }
 .journey-warn > p { margin: 0; padding: 0; }
