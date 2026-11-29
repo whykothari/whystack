@@ -206,13 +206,8 @@ function sizesOf(ctx) {
 
 const ESTIMATE_TIP = "Rough estimate (bytes ÷ 4). Real counts vary by model.";
 
-// What each token change counts, for its tip.
-const DIFF_PARTS = {
-  mode: "All that the mode loads in each new session.",
-  skills: "Skill names and descriptions that load by themselves.",
-  tools: "Skills that come with the tools.",
-  servers: "The tool lists of the MCP servers.",
-};
+// The end of the first line of each tip: where the tokens come from.
+const DIFF_PARTS = { mode: "per new session", skills: "from skills", tools: "from tool skills", servers: "from MCP tools" };
 
 // The token change of the Mode row and of the Skills, Tools, and MCP servers rows, at the right of each, as a GitHub
 // diffstat: "+1,240 −320" and five squares, green for added and red for removed. A hover or the keyboard focus opens
@@ -239,13 +234,10 @@ function tokenDiffs(ctx, model, was, now) {
       squares.replaceChildren(...Array.from({ length: 5 }, (_, n) =>
         el("span", { className: n < green ? "add" : n < green + red ? "del" : "" })));
       button.ariaLabel = `Tokens: about ${fmt(added)} added, ${fmt(removed)} removed`;
+      const nums = [added ? `+${fmt(added)}` : "", removed ? `−${fmt(removed)}` : ""].filter(Boolean).join(" ");
       tip.replaceChildren(
-        el("strong", {}, added || removed
-          ? `About ${[added ? `+${fmt(added)}` : "", removed ? `−${fmt(removed)}` : ""].filter(Boolean).join(" ")} tokens`
-          : "No change in tokens"),
-        el("span", {}, DIFF_PARTS[kind]),
-        extra ? el("span", {}, extra) : null,
-        el("span", { className: "muted" }, ESTIMATE_TIP));
+        el("strong", {}, nums ? `${nums} tokens ${DIFF_PARTS[kind]}` : "No token change"),
+        el("span", { className: "muted" }, [`Rough estimate (bytes ÷ 4). Varies by model.`, extra].filter(Boolean).join(" ")));
     };
     return node;
   };
@@ -256,11 +248,11 @@ function tokenDiffs(ctx, model, was, now) {
     const b = modeItems(model, now, sizes);
     const parts = ["skills", "tools", "servers"].map((k) => [k, tokenDiff(a.items[k], b.items[k])]);
     const missing = new Set([...a.missing, ...b.missing]).size;
-    const gap = missing ? `Not counted yet: ${missing === 1 ? "1 server" : `${missing} servers`}.` : "";
+    const gap = missing ? `${missing === 1 ? "1 server" : `${missing} servers`} not counted.` : "";
     for (const [k, d] of parts) marks[k].fill(d, k === "servers" ? gap : "");
     marks.mode.fill(parts.reduce((t, [, d]) => ({ added: t.added + d.added, removed: t.removed + d.removed }), { added: 0, removed: 0 }), gap);
     note.hidden = !missing;
-    note.textContent = `${gap} A status check with Codex counts them.`;
+    note.textContent = `Not counted yet: ${missing === 1 ? "1 server" : `${missing} servers`}. A status check with Codex counts them.`;
   };
   draw({});
   const load = () => sizesOf(ctx).then(draw);
