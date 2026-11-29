@@ -165,26 +165,37 @@ function modeParts(mode, model, settings) {
   return { role, skills: [...skills, ...configSkills], configSkills, tools, configTools, off, own, servers, models, other };
 }
 
-// A rough count of the tokens that a mode adds to each new session, at 4 bytes a token. It counts the name and
-// description of each skill that Claude loads by itself, and the tool list of each MCP server of the mode. A skill
-// body loads only when the agent uses the skill. Core skills and the servers outside the stack are in every mode, so
-// they are not counted. A tool list has a size only after a Codex check started its server: sizes holds them by name.
+// A rough count of the tokens that a mode puts in each new session, at 4 bytes a token, as three parts: the name and
+// description of each role skill and each tool skill that Claude loads by itself, and the tool list of each MCP server
+// of the mode. A skill body loads only when the agent uses the skill. Core skills and the servers outside the stack are
+// in every mode, so they are not counted. A tool list has a size only after a Codex check started its server: sizes
+// holds them by name, and each server without one goes in missing.
 const utf8 = new TextEncoder();
-function modeBytes(model, parts, sizes) {
-  if (!parts?.role) return { bytes: 0, missing: [] };
-  const skills = new Map();
-  const add = (s) => s.claude === "auto" && skills.set(s.folder, s);
-  for (const role of model?.roles ?? []) if (role.name !== "core") role.skills.filter((s) => parts.skills.includes(s.name)).forEach(add);
-  for (const tool of model?.tools ?? []) if (parts.tools.includes(tool.name)) tool.skills.forEach(add);
-  let bytes = [...skills.values()].reduce((n, s) => n + utf8.encode(`- ${s.name}: ${s.description}\n`).length, 0);
-  const known = new Map(Object.entries(sizes ?? {}).map(([name, size]) => [serverKey(name), size.bytes ?? 0]));
+function modeItems(model, parts, sizes) {
+  const items = { skills: new Map(), tools: new Map(), servers: new Map() };
   const missing = [];
-  for (const server of parts.servers) {
-    const size = known.get(serverKey(server.name));
-    if (size === undefined) missing.push(server.name);
-    else bytes += size;
+  if (!parts?.role) return { items, missing };
+  const bytes = (s) => utf8.encode(`- ${s.name}: ${s.description}\n`).length;
+  for (const role of model?.roles ?? []) {
+    if (role.name === "core") continue;
+    for (const s of role.skills) if (s.claude === "auto" && parts.skills.includes(s.name)) items.skills.set(s.folder, bytes(s));
   }
-  return { bytes, missing };
+  for (const tool of model?.tools ?? []) {
+    if (parts.tools.includes(tool.name)) for (const s of tool.skills) if (s.claude === "auto") items.tools.set(s.folder, bytes(s));
+  }
+  const known = new Map(Object.entries(sizes ?? {}).map(([name, size]) => [serverKey(name), size.bytes ?? 0]));
+  for (const server of parts.servers) {
+    const key = serverKey(server.name);
+    if (known.has(key)) items.servers.set(key, known.get(key));
+    else missing.push(key);
+  }
+  return { items, missing };
+}
+
+// The tokens of what Apply adds and of what it removes, as git counts lines.
+function tokenDiff(was, now) {
+  const sum = (from, not) => [...from].reduce((n, [k, b]) => n + (not.has(k) ? 0 : b), 0);
+  return { added: Math.round(sum(now, was) / 4), removed: Math.round(sum(was, now) / 4) };
 }
 
 // The tool list sizes from the Codex checks so far. A new MCP check on this panel reads them again.
@@ -195,33 +206,40 @@ function sizesOf(ctx) {
 
 const ESTIMATE_TIP = "Rough estimate (bytes ÷ 4). Real counts vary by model.";
 
-// The Context row. It draws at once with the sizes that it has, and again when the sizes come or change.
-function contextRow(ctx, model, was, now) {
-  const fmt = (n) => `~${(Math.round(n / 10) * 10).toLocaleString()}`;
-  const info = el("button", { type: "button", className: "icon-button", ariaLabel: "About this estimate" }, icon("info"));
-  info.setAttribute("aria-describedby", "context-estimate-tip");
-  const tip = el("span", { className: "reason-tip estimate-tip" }, info,
-    el("span", { className: "reason-tip-text", role: "tooltip", id: "context-estimate-tip" }, ESTIMATE_TIP));
-  const dd = el("dd", {});
+// The token change of the Mode row and of the Skills, Tools, and MCP servers rows, at the right of each, as
+// "+1,240 −320". They draw at once with the sizes that the page has, and again when the sizes come or change.
+function tokenDiffs(ctx, model, was, now) {
+  const marks = { mode: el("span", { className: "token-diff" }), skills: el("span", { className: "token-diff" }),
+    tools: el("span", { className: "token-diff" }), servers: el("span", { className: "token-diff" }) };
+  const note = el("p", { className: "muted small-text journey-context-note", hidden: true });
+  const fmt = (n) => (Math.round(n / 10) * 10).toLocaleString();
+  const fill = (mark, { added, removed }) => {
+    mark.replaceChildren(...[
+      added ? el("span", { className: "token-add" }, `+${fmt(added)}`) : null,
+      removed ? el("span", { className: "token-del" }, `−${fmt(removed)}`) : null,
+      added || removed ? null : el("span", { className: "muted" }, "±0"),
+    ].filter(Boolean));
+    mark.ariaLabel = `About ${fmt(added)} tokens added, ${fmt(removed)} removed`;
+    mark.title = `Tokens in each new session: about ${fmt(added)} added, ${fmt(removed)} removed`;
+  };
   const draw = (sizes) => {
-    const a = modeBytes(model, was, sizes);
-    const b = modeBytes(model, now, sizes);
-    const before = Math.round(a.bytes / 4);
-    const after = Math.round(b.bytes / 4);
-    const delta = after - before;
-    const missing = [...new Set([...a.missing, ...b.missing].map(serverKey))].length;
-    dd.replaceChildren(
-      el("span", { className: "journey-context" },
-        el("span", { className: "journey-mode-change" }, el("span", { className: "muted" }, fmt(before)), " → ", el("strong", {}, `${fmt(after)} tokens`)),
-        delta ? el("span", { className: "journey-count" }, `${delta > 0 ? "+" : "−"}${fmt(Math.abs(delta)).slice(1)}`) : null),
-      missing ? el("p", { className: "muted small-text journey-context-note" },
-        `Not counted yet: ${missing === 1 ? "1 MCP server" : `${missing} MCP servers`}. A status check with Codex counts them.`) : null);
+    const a = modeItems(model, was, sizes);
+    const b = modeItems(model, now, sizes);
+    const parts = ["skills", "tools", "servers"].map((k) => [k, tokenDiff(a.items[k], b.items[k])]);
+    for (const [k, d] of parts) fill(marks[k], d);
+    fill(marks.mode, parts.reduce((t, [, d]) => ({ added: t.added + d.added, removed: t.removed + d.removed }), { added: 0, removed: 0 }));
+    const missing = new Set([...a.missing, ...b.missing]).size;
+    note.hidden = !missing;
+    note.textContent = `Not counted yet: ${missing === 1 ? "1 server" : `${missing} servers`}. A status check with Codex counts them.`;
   };
   draw({});
   const load = () => sizesOf(ctx).then(draw);
   load();
-  return { nodes: [el("dt", { className: "journey-term-action" }, el("span", {}, "Context"), tip), dd],
-    refresh: () => { ctx.sizes = null; load(); } };
+  const info = el("button", { type: "button", className: "icon-button", ariaLabel: "About the token estimate" }, icon("info"));
+  info.setAttribute("aria-describedby", "token-estimate-tip");
+  const tip = el("span", { className: "reason-tip estimate-tip" }, info,
+    el("span", { className: "reason-tip-text", role: "tooltip", id: "token-estimate-tip" }, ESTIMATE_TIP));
+  return { marks, note, tip, refresh: () => { ctx.sizes = null; load(); } };
 }
 
 // The mode that Apply sets. When the project has an existing config, each pill gets a word tag against what the
@@ -249,10 +267,12 @@ function pickSummary(ctx, p, mode, model, { choice = null, settings = [], oldMod
     : el("span", { className: "muted" }, none);
   const count = (items) => items.filter((n) => n.tag !== "gone").length;
   const row = (term, ...value) => [el("dt", {}, ...termOf(term)), el("dd", {}, ...value)];
-  const mcpRow = (term, mcp) => [el("dt", { className: "journey-term-action" }, el("span", {}, ...termOf(term)), mcp.check), el("dd", {}, mcp)];
+  // A row with a token change at its right.
+  const diffRow = (dt, mark, ...value) => [dt, el("dd", { className: "journey-diff-row" }, el("div", { className: "journey-diff-main" }, ...value), mark)];
+  const mcpRow = (term, mcp) => diffRow(el("dt", { className: "journey-term-action" }, el("span", {}, ...termOf(term)), mcp.check), tokens.marks.servers, mcp, tokens.note);
   const about = mode?.sub?.description || now.role?.description || "";
   const changes = changeList(ctx, p, now.servers.length > 0, body);
-  const context = contextRow(ctx, model, was, now);
+  const tokens = tokenDiffs(ctx, model, was, now);
   const skills = tagged(now.skills, now.configSkills, before?.skills);
   const tools = tagged(now.tools, now.configTools, before?.tools);
   const beforeServers = before ? before.servers.map((s) => s.name) : null;
@@ -275,18 +295,18 @@ function pickSummary(ctx, p, mode, model, { choice = null, settings = [], oldMod
       icon("chevron")),
     el("dl", { className: "journey-summary" },
       ...row("Project", el("span", { className: "journey-choice-name" }, p.name), el("span", { className: "muted small-text" }, p.dir)),
-      ...row("Mode", el("span", { className: "journey-mode-change" }, el("span", { className: "muted" }, hasMode(p) ? p.role : "No mode"), " → ", el("strong", {}, mode?.name ?? ""))),
+      ...diffRow(el("dt", {}, "Mode"), el("span", { className: "journey-diff-end" }, tokens.marks.mode, tokens.tip),
+        el("span", { className: "journey-mode-change" }, el("span", { className: "muted" }, hasMode(p) ? p.role : "No mode"), " → ", el("strong", {}, mode?.name ?? ""))),
       ...(choice ? row("Existing config", merged ? "Merged." : "Overridden on this computer.") : []),
       ...(about ? row("About", about) : []),
-      ...row(`Skills (${count(skills)})`, list(skills, "No skills", "skill")),
-      ...row(`Tools (${count(tools)})`, list(tools, "No tools", "tool")),
-      ...mcpRow(`MCP servers (${serverCount})`, mcpList(ctx, p, servers, () => changes.redraw(), extra, choice, context.refresh)),
+      ...diffRow(el("dt", {}, ...termOf(`Skills (${count(skills)})`)), tokens.marks.skills, list(skills, "No skills", "skill")),
+      ...diffRow(el("dt", {}, ...termOf(`Tools (${count(tools)})`)), tokens.marks.tools, list(tools, "No tools", "tool")),
+      ...mcpRow(`MCP servers (${serverCount})`, mcpList(ctx, p, servers, () => changes.redraw(), extra, choice, tokens.refresh)),
       ...(models.length ? row(`Models (${count(models)})`, list(models, "")) : []),
       ...keys.flatMap((key) => {
         const items = tagged(values(now.other, key), values(now.other, key), before ? values(before.other, key) : null);
         return row(`${key} (${count(items)})`, list(items, ""));
       }),
-      ...context.nodes,
       ...row("Changes", changes)));
 }
 // The Apply summary stays open or closed while the page is open.
@@ -475,17 +495,18 @@ function changeList(ctx, p, mcp, body) {
     // The Claude file changes when the role has MCP servers, or when the list of servers to leave off changes.
     const shown = files.filter((f) => (!f.mcp || mcp || offChange(ctx)) && (!f.off || offChange(ctx)));
     const made = shown.filter((f) => !f.exists).length;
-    const full = el("a", { className: "button small", href: previewHref(p.dir), onclick: () => previewHref(p.dir, body(), reopen),
-      title: "See each line that Apply will change. Nothing changes yet." }, icon("diff"), "Full diff");
+    // The Full diff button comes first, as the files button of a GitHub pull request: an icon, the label, and a count.
+    const full = el("a", { className: "diff-button", href: previewHref(p.dir), onclick: () => previewHref(p.dir, body(), reopen),
+      title: "See each line that Apply will change. Nothing changes yet." },
+      icon("diff"), "Full diff", el("span", { className: "diff-button-count", ariaLabel: plural(shown.length, "file") }, String(shown.length)));
     holder.replaceChildren(
-      el("div", { className: "journey-changes-head" },
-        el("p", { className: "muted small-text" }, `${plural(shown.length, "file")}: ${made} new, ${shown.length - made} changed`), full),
+      el("div", { className: "journey-changes-head" }, full,
+        el("p", { className: "muted small-text" }, `${made} new, ${shown.length - made} edited`)),
       el("ul", { ariaLabel: "Files that Apply writes" }, ...shown.map((f) => {
         const slash = f.path.lastIndexOf("/") + 1;
         return el("li", { title: FILE_NOTES[f.path] ?? (f.path.endsWith("/mcp-disabled.json") ? "MCP servers that the Cursor CLI leaves off" : "") },
           el("code", {}, el("span", { className: "muted" }, f.path.slice(0, slash)), f.path.slice(slash)),
-          el("span", { className: `journey-change-mark ${f.exists ? "mod" : "add"}`, ariaHidden: "true" }, f.exists ? el("span") : "+"),
-          el("span", { className: "visually-hidden" }, f.exists ? ", changed" : ", new"));
+          el("span", { className: `journey-change-mark ${f.exists ? "mod" : "add"}` }, f.exists ? "edit" : "new"));
       })));
   };
   holder.redraw = () => files && draw();
