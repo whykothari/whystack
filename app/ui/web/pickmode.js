@@ -165,33 +165,63 @@ function modeParts(mode, model, settings) {
   return { role, skills: [...skills, ...configSkills], configSkills, tools, configTools, off, own, servers, models, other };
 }
 
-// A rough count of the tokens that a mode adds to each new session: the name and description of each skill that
-// Claude loads by itself, at 4 bytes a token. A skill body loads only when the agent uses the skill. Core skills are in
-// every mode, so they are not counted.
+// A rough count of the tokens that a mode adds to each new session, at 4 bytes a token. It counts the name and
+// description of each skill that Claude loads by itself, and the tool list of each MCP server of the mode. A skill
+// body loads only when the agent uses the skill. Core skills and the servers outside the stack are in every mode, so
+// they are not counted. A tool list has a size only after a Codex check started its server: sizes holds them by name.
 const utf8 = new TextEncoder();
-function modeTokens(model, parts) {
-  if (!parts?.role) return 0;
+function modeBytes(model, parts, sizes) {
+  if (!parts?.role) return { bytes: 0, missing: [] };
   const skills = new Map();
   const add = (s) => s.claude === "auto" && skills.set(s.folder, s);
   for (const role of model?.roles ?? []) if (role.name !== "core") role.skills.filter((s) => parts.skills.includes(s.name)).forEach(add);
   for (const tool of model?.tools ?? []) if (parts.tools.includes(tool.name)) tool.skills.forEach(add);
-  const bytes = [...skills.values()].reduce((n, s) => n + utf8.encode(`- ${s.name}: ${s.description}\n`).length, 0);
-  return Math.round(bytes / 4);
+  let bytes = [...skills.values()].reduce((n, s) => n + utf8.encode(`- ${s.name}: ${s.description}\n`).length, 0);
+  const known = new Map(Object.entries(sizes ?? {}).map(([name, size]) => [serverKey(name), size.bytes ?? 0]));
+  const missing = [];
+  for (const server of parts.servers) {
+    const size = known.get(serverKey(server.name));
+    if (size === undefined) missing.push(server.name);
+    else bytes += size;
+  }
+  return { bytes, missing };
+}
+
+// The tool list sizes from the Codex checks so far. A new MCP check on this panel reads them again.
+function sizesOf(ctx) {
+  ctx.sizes ??= getJson("api/mcp/sizes").catch(() => ({}));
+  return ctx.sizes;
 }
 
 const ESTIMATE_TIP = "Rough estimate (bytes ÷ 4). Real counts vary by model.";
 
-function contextRow(before, after) {
+// The Context row. It draws at once with the sizes that it has, and again when the sizes come or change.
+function contextRow(ctx, model, was, now) {
   const fmt = (n) => `~${(Math.round(n / 10) * 10).toLocaleString()}`;
-  const delta = after - before;
   const info = el("button", { type: "button", className: "icon-button", ariaLabel: "About this estimate" }, icon("info"));
   info.setAttribute("aria-describedby", "context-estimate-tip");
   const tip = el("span", { className: "reason-tip estimate-tip" }, info,
     el("span", { className: "reason-tip-text", role: "tooltip", id: "context-estimate-tip" }, ESTIMATE_TIP));
-  return [el("dt", { className: "journey-term-action" }, el("span", {}, "Context"), tip),
-    el("dd", {}, el("span", { className: "journey-context" },
-      el("span", { className: "journey-mode-change" }, el("span", { className: "muted" }, fmt(before)), " → ", el("strong", {}, `${fmt(after)} tokens`)),
-      delta ? el("span", { className: "journey-count" }, `${delta > 0 ? "+" : "−"}${fmt(Math.abs(delta)).slice(1)}`) : null))];
+  const dd = el("dd", {});
+  const draw = (sizes) => {
+    const a = modeBytes(model, was, sizes);
+    const b = modeBytes(model, now, sizes);
+    const before = Math.round(a.bytes / 4);
+    const after = Math.round(b.bytes / 4);
+    const delta = after - before;
+    const missing = [...new Set([...a.missing, ...b.missing].map(serverKey))].length;
+    dd.replaceChildren(
+      el("span", { className: "journey-context" },
+        el("span", { className: "journey-mode-change" }, el("span", { className: "muted" }, fmt(before)), " → ", el("strong", {}, `${fmt(after)} tokens`)),
+        delta ? el("span", { className: "journey-count" }, `${delta > 0 ? "+" : "−"}${fmt(Math.abs(delta)).slice(1)}`) : null),
+      missing ? el("p", { className: "muted small-text journey-context-note" },
+        `Not counted yet: ${missing === 1 ? "1 MCP server" : `${missing} MCP servers`}. A status check with Codex counts them.`) : null);
+  };
+  draw({});
+  const load = () => sizesOf(ctx).then(draw);
+  load();
+  return { nodes: [el("dt", { className: "journey-term-action" }, el("span", {}, "Context"), tip), dd],
+    refresh: () => { ctx.sizes = null; load(); } };
 }
 
 // The mode that Apply sets. When the project has an existing config, each pill gets a word tag against what the
@@ -222,6 +252,7 @@ function pickSummary(ctx, p, mode, model, { choice = null, settings = [], oldMod
   const mcpRow = (term, mcp) => [el("dt", { className: "journey-term-action" }, el("span", {}, ...termOf(term)), mcp.check), el("dd", {}, mcp)];
   const about = mode?.sub?.description || now.role?.description || "";
   const changes = changeList(ctx, p, now.servers.length > 0, body);
+  const context = contextRow(ctx, model, was, now);
   const skills = tagged(now.skills, now.configSkills, before?.skills);
   const tools = tagged(now.tools, now.configTools, before?.tools);
   const beforeServers = before ? before.servers.map((s) => s.name) : null;
@@ -249,13 +280,13 @@ function pickSummary(ctx, p, mode, model, { choice = null, settings = [], oldMod
       ...(about ? row("About", about) : []),
       ...row(`Skills (${count(skills)})`, list(skills, "No skills", "skill")),
       ...row(`Tools (${count(tools)})`, list(tools, "No tools", "tool")),
-      ...mcpRow(`MCP servers (${serverCount})`, mcpList(ctx, p, servers, () => changes.redraw(), extra, choice)),
+      ...mcpRow(`MCP servers (${serverCount})`, mcpList(ctx, p, servers, () => changes.redraw(), extra, choice, context.refresh)),
       ...(models.length ? row(`Models (${count(models)})`, list(models, "")) : []),
       ...keys.flatMap((key) => {
         const items = tagged(values(now.other, key), values(now.other, key), before ? values(before.other, key) : null);
         return row(`${key} (${count(items)})`, list(items, ""));
       }),
-      ...contextRow(modeTokens(model, was), modeTokens(model, now)),
+      ...context.nodes,
       ...row("Changes", changes)));
 }
 // The Apply summary stays open or closed while the page is open.
@@ -315,7 +346,7 @@ function offChange(ctx) {
   return same ? null : [...pick.now];
 }
 
-function mcpList(ctx, p, servers, onOff, extra = [], choice = null) {
+function mcpList(ctx, p, servers, onOff, extra = [], choice = null, onChecked = null) {
   const chips = servers.map((server) => {
     const dot = el("span", { className: "journey-dot t-muted", ariaHidden: "true" });
     const word = el("span", { className: "journey-dot-word muted" });
@@ -342,12 +373,15 @@ function mcpList(ctx, p, servers, onOff, extra = [], choice = null) {
       dot.className = "journey-dot checking";
       word.textContent = " · checking";
     }
-    if (!ctx.mcp.has(p.dir)) {
+    const fresh = !ctx.mcp.has(p.dir);
+    if (fresh) {
       const check = getJson(`api/mcp?dir=${encodeURIComponent(p.dir)}`);
       check.catch(() => ctx.mcp.delete(p.dir));
       ctx.mcp.set(p.dir, check);
     }
     Promise.all([ctx.mcp.get(p.dir), pickReady]).then(([data, pick]) => {
+      // A new check saved the size of each tool list that it read, so the context estimate reads the sizes again.
+      if (fresh) onChecked?.();
       const agents = data.agents ?? [];
       const found = new Set();
       for (const { server, chip, dot, word } of chips) {

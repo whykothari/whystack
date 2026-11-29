@@ -538,6 +538,7 @@ fn route(path: &str, query: &str) -> (&'static str, &'static str, String) {
         ),
         "/api/mcp" => mcp::status_json(&get("dir").unwrap_or_default(), get("fresh").is_some()),
         "/api/mcp/jobs" => mcp::jobs_json(&get("dir").unwrap_or_default()),
+        "/api/mcp/sizes" => mcp::sizes_json(),
         "/api/plugins" => toolplugins::status_json(&get("dir").unwrap_or_default()),
         "/api/providers/jobs" => providers::login_jobs_json(),
         "/api/acp" => acp::registry_json(get("fresh").is_some()),

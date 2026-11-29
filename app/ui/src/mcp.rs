@@ -334,6 +334,42 @@ fn codex_status(bin: &Path, dir: &Path) -> Result<Vec<Value>, String> {
         .ok_or_else(|| "the app-server gave no server list".to_string())
 }
 
+/// The size of the tool list of each server that the Codex app-server started: the number of tools, and the bytes of
+/// their names, descriptions, and input schemas as compact JSON. The context estimate of the Apply page reads it.
+fn tool_sizes(status: &[Value]) -> serde_json::Map<String, Value> {
+    status
+        .iter()
+        .filter_map(|server| {
+            let name = server["name"].as_str()?;
+            let tools = server["tools"].as_object().filter(|t| !t.is_empty())?;
+            let bytes: usize = tools.values().map(|t| t.to_string().len()).sum();
+            Some((name.to_string(), json!({ "tools": tools.len(), "bytes": bytes })))
+        })
+        .collect()
+}
+
+/// A server gives the same tools in each project, so each Codex check adds its sizes to one file in the state folder.
+const SIZES: &str = "mcp-tool-sizes.json";
+static SIZES_LOCK: Mutex<()> = Mutex::new(());
+
+fn keep_sizes(status: &[Value]) {
+    let found = tool_sizes(status);
+    let Ok(dir) = state_dir() else { return };
+    if found.is_empty() {
+        return;
+    }
+    let _lock = SIZES_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+    let path = dir.join(SIZES);
+    let mut all = load(&path).and_then(|v| v.as_object().cloned()).unwrap_or_default();
+    all.extend(found);
+    let _ = save_with(&path, &Value::Object(all).to_string(), None);
+}
+
+/// The tool list sizes from all Codex checks so far. A server that no check started is not in it.
+pub fn sizes_json() -> Result<String, String> {
+    Ok(load(&state_dir()?.join(SIZES)).unwrap_or_else(|| json!({})).to_string())
+}
+
 /// OpenCode prints "<mark> <name>  <status>", such as "✓ context7  connected". Other lines, such as
 /// a URL under a server, have no status word, so the page skips them.
 fn parse_opencode(text: &str) -> Rows {
@@ -529,6 +565,9 @@ fn list(agent: &str, dir: &Path) -> Result<Option<Rows>, String> {
             }
             // When the app-server fails, the rows keep the states from the settings.
             let status = codex_status(&bin, dir).ok();
+            if let Some(status) = &status {
+                keep_sizes(status);
+            }
             codex_rows(&config, status.as_deref())
         }
         "opencode" => {
@@ -917,6 +956,21 @@ mod tests {
             rows[4].1,
             row_with("ok", false, Some("token"), Some("1 tool".into()))
         );
+    }
+
+    #[test]
+    fn measures_the_tool_list_of_each_started_server() {
+        let status: Vec<Value> = serde_json::from_str(
+            r#"[{"name":"pencil","tools":{"a":{"name":"a","description":"Draw.","inputSchema":{"type":"object"}},"b":{"name":"b"}}},
+                {"name":"broken","tools":{},"toolsError":"spawn failed"},
+                {"name":"off"}]"#,
+        )
+        .unwrap();
+        let sizes = tool_sizes(&status);
+        let a = r#"{"name":"a","description":"Draw.","inputSchema":{"type":"object"}}"#.len();
+        let b = r#"{"name":"b"}"#.len();
+        assert_eq!(sizes["pencil"], json!({ "tools": 2, "bytes": a + b }));
+        assert_eq!(sizes.len(), 1, "a server with no tools has no size: {sizes:?}");
     }
 
     #[test]
