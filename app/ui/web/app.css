@@ -552,32 +552,45 @@ button.journey-bar-item:focus-visible { outline: 2px solid var(--focus); outline
 .journey-note .icon { width: 14px; height: 14px; margin-top: 2px; }
 /* A link that looks like a small button gets the size of button.small, such as Full diff. */
 a.button.small { min-height: 24px; padding: 2px 8px; font-size: 12px; gap: 5px; }
-/* Full diff looks like the files button of a GitHub pull request: a quiet gray button with a count pill. */
-.diff-button { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border: 1px solid var(--strong-border); border-radius: 6px; background: var(--bg); color: var(--text); font-size: 12px; font-weight: 500; box-shadow: 0 1px 0 rgb(0 0 0 / 0.04); text-decoration: none; white-space: nowrap; }
-.diff-button:hover { background: var(--hover); text-decoration: none; }
-.diff-button:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
-.diff-button .icon { width: 14px; height: 14px; }
-.diff-button-count { min-width: 18px; padding: 0 6px; border-radius: 999px; background: var(--hover); font-size: 11px; line-height: 18px; text-align: center; }
+/* Full diff: a quiet link with an icon, with a light fill on hover. */
+.diff-link { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; padding: 2px 6px; border-radius: 6px; color: var(--text); font-size: 12px; font-weight: 500; text-decoration: none; white-space: nowrap; }
+.diff-link:hover { background: var(--hover); text-decoration: none; }
+.diff-link:focus-visible { outline: 2px solid var(--text); outline-offset: 1px; }
+.diff-link .icon { width: 14px; height: 14px; }
+.diff-link .icon:last-child { width: 12px; height: 12px; color: var(--muted); }
 /* A title with an icon button on its right, such as MCP servers with its status check. */
 .journey-summary dt.journey-term-action { display: flex; align-items: flex-start; justify-content: space-between; gap: 4px; }
 .journey-term-action .icon-button { width: 22px; height: 22px; margin-top: -2px; }
-/* The token change of a row sits at its right, as git shows changed lines: green for added, red for removed. */
+/* The token change of a row sits at its right, as a GitHub diffstat: green numbers and squares for added tokens, red
+   for removed. Its tip says what it counts. */
 .estimate-tip .reason-tip-text { font-weight: 400; max-width: min(22rem, 85cqi); }
 .journey-summary dd.journey-diff-row { display: flex; align-items: flex-start; gap: 12px; }
 .journey-diff-main { flex: 1; min-width: 0; }
-.journey-diff-end { display: inline-flex; align-items: center; gap: 4px; }
-.journey-diff-end .icon-button { width: 22px; height: 22px; }
-.token-diff { flex: none; display: inline-flex; gap: 6px; padding-top: 1px; font: 500 12px/1.6 var(--mono); white-space: nowrap; }
+.token-diff-tip { flex: none; }
+.token-diff { display: inline-flex; align-items: center; gap: 8px; min-height: 0; padding: 2px 8px; border: 1px solid var(--border); border-radius: 999px; background: var(--bg); font: 500 12px/1.5 var(--mono); white-space: nowrap; cursor: help; }
+.token-diff:hover { border-color: var(--strong-border); background: var(--bg); }
+.token-numbers { display: inline-flex; gap: 6px; }
 .token-add { color: var(--diff-add-text); }
 .token-del { color: var(--diff-del-text); }
+.token-squares { display: inline-flex; gap: 2px; }
+.token-squares > span { width: 7px; height: 7px; border-radius: 1.5px; background: var(--border); }
+.token-squares > span.add { background: var(--diff-add-text); }
+.token-squares > span.del { background: var(--diff-del-text); }
+.token-tip { display: none; }
+.token-diff-tip:hover .token-tip, .token-diff:focus-visible + .token-tip { display: grid; gap: 2px; }
+.token-tip strong { font-weight: 500; }
+.token-tip > * { display: block; }
+.token-tip > * + * { margin-top: 2px; }
 .journey-context-note { margin: 6px 0 0; }
 .journey-changes ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
 .journey-changes li { display: flex; align-items: center; gap: 8px; }
 .journey-changes code { flex: 1; min-width: 0; font-size: 12px; line-height: 1.7; overflow-wrap: anywhere; }
-/* A file that Apply writes: a small word chip, green for a new file and amber for an edited one. */
-.journey-change-mark { flex: none; min-width: 34px; padding: 0 6px; border-radius: 999px; font-size: 11px; font-weight: 500; line-height: 18px; text-align: center; }
-.journey-change-mark.add { background: var(--diff-add-bg); color: var(--diff-add-text); }
-.journey-change-mark.mod { background: var(--warn-bg); color: var(--warn); }
+/* A file that Apply writes gets the GitHub file mark: a green square with + for a new file, an amber square with a dot
+   for an edited one. */
+.journey-change-mark { flex: none; display: inline-flex; }
+.journey-change-mark .icon { width: 16px; height: 16px; }
+.journey-change-mark.add { color: var(--diff-add-text); }
+.journey-change-mark.mod { color: var(--warn); }
 @container (max-width: 360px) { .journey-summary { grid-template-columns: minmax(0, 1fr); gap: 2px; } .journey-summary dd { margin-bottom: 8px; } .journey-summary dt:not(:first-of-type) + dd { padding-top: 4px; border-top: 0; } }
 /* A step that the person must take after Apply, such as a plugin that whystack could not install. */
 .journey-warn { padding: 8px 10px; border-radius: 8px; background: var(--warn-bg); }

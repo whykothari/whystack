@@ -206,40 +206,66 @@ function sizesOf(ctx) {
 
 const ESTIMATE_TIP = "Rough estimate (bytes ÷ 4). Real counts vary by model.";
 
-// The token change of the Mode row and of the Skills, Tools, and MCP servers rows, at the right of each, as
-// "+1,240 −320". They draw at once with the sizes that the page has, and again when the sizes come or change.
+// What each token change counts, for its tip.
+const DIFF_PARTS = {
+  mode: "All that the mode loads in each new session.",
+  skills: "Skill names and descriptions that load by themselves.",
+  tools: "Skills that come with the tools.",
+  servers: "The tool lists of the MCP servers.",
+};
+
+// The token change of the Mode row and of the Skills, Tools, and MCP servers rows, at the right of each, as a GitHub
+// diffstat: "+1,240 −320" and five squares, green for added and red for removed. A hover or the keyboard focus opens
+// a tip with what it counts. They draw at once with the sizes that the page has, and again when the sizes change.
 function tokenDiffs(ctx, model, was, now) {
-  const marks = { mode: el("span", { className: "token-diff" }), skills: el("span", { className: "token-diff" }),
-    tools: el("span", { className: "token-diff" }), servers: el("span", { className: "token-diff" }) };
-  const note = el("p", { className: "muted small-text journey-context-note", hidden: true });
   const fmt = (n) => (Math.round(n / 10) * 10).toLocaleString();
-  const fill = (mark, { added, removed }) => {
-    mark.replaceChildren(...[
-      added ? el("span", { className: "token-add" }, `+${fmt(added)}`) : null,
-      removed ? el("span", { className: "token-del" }, `−${fmt(removed)}`) : null,
-      added || removed ? null : el("span", { className: "muted" }, "±0"),
-    ].filter(Boolean));
-    mark.ariaLabel = `About ${fmt(added)} tokens added, ${fmt(removed)} removed`;
-    mark.title = `Tokens in each new session: about ${fmt(added)} added, ${fmt(removed)} removed`;
+  const mark = (kind) => {
+    const numbers = el("span", { className: "token-numbers" });
+    const squares = el("span", { className: "token-squares", ariaHidden: "true" });
+    const button = el("button", { type: "button", className: "token-diff" }, numbers, squares);
+    const id = `token-tip-${kind}`;
+    button.setAttribute("aria-describedby", id);
+    const tip = el("span", { className: "reason-tip-text token-tip", role: "tooltip", id });
+    const node = el("span", { className: "reason-tip token-diff-tip" }, button, tip);
+    node.fill = ({ added, removed }, extra = "") => {
+      numbers.replaceChildren(...[
+        added ? el("span", { className: "token-add" }, `+${fmt(added)}`) : null,
+        removed ? el("span", { className: "token-del" }, `−${fmt(removed)}`) : null,
+        added || removed ? null : el("span", { className: "muted" }, "±0"),
+      ].filter(Boolean));
+      const total = added + removed;
+      const green = total ? Math.round((5 * added) / total) : 0;
+      const red = total ? 5 - green : 0;
+      squares.replaceChildren(...Array.from({ length: 5 }, (_, n) =>
+        el("span", { className: n < green ? "add" : n < green + red ? "del" : "" })));
+      button.ariaLabel = `Tokens: about ${fmt(added)} added, ${fmt(removed)} removed`;
+      tip.replaceChildren(
+        el("strong", {}, added || removed
+          ? `About ${[added ? `+${fmt(added)}` : "", removed ? `−${fmt(removed)}` : ""].filter(Boolean).join(" ")} tokens`
+          : "No change in tokens"),
+        el("span", {}, DIFF_PARTS[kind]),
+        extra ? el("span", {}, extra) : null,
+        el("span", { className: "muted" }, ESTIMATE_TIP));
+    };
+    return node;
   };
+  const marks = { mode: mark("mode"), skills: mark("skills"), tools: mark("tools"), servers: mark("servers") };
+  const note = el("p", { className: "muted small-text journey-context-note", hidden: true });
   const draw = (sizes) => {
     const a = modeItems(model, was, sizes);
     const b = modeItems(model, now, sizes);
     const parts = ["skills", "tools", "servers"].map((k) => [k, tokenDiff(a.items[k], b.items[k])]);
-    for (const [k, d] of parts) fill(marks[k], d);
-    fill(marks.mode, parts.reduce((t, [, d]) => ({ added: t.added + d.added, removed: t.removed + d.removed }), { added: 0, removed: 0 }));
     const missing = new Set([...a.missing, ...b.missing]).size;
+    const gap = missing ? `Not counted yet: ${missing === 1 ? "1 server" : `${missing} servers`}.` : "";
+    for (const [k, d] of parts) marks[k].fill(d, k === "servers" ? gap : "");
+    marks.mode.fill(parts.reduce((t, [, d]) => ({ added: t.added + d.added, removed: t.removed + d.removed }), { added: 0, removed: 0 }), gap);
     note.hidden = !missing;
-    note.textContent = `Not counted yet: ${missing === 1 ? "1 server" : `${missing} servers`}. A status check with Codex counts them.`;
+    note.textContent = `${gap} A status check with Codex counts them.`;
   };
   draw({});
   const load = () => sizesOf(ctx).then(draw);
   load();
-  const info = el("button", { type: "button", className: "icon-button", ariaLabel: "About the token estimate" }, icon("info"));
-  info.setAttribute("aria-describedby", "token-estimate-tip");
-  const tip = el("span", { className: "reason-tip estimate-tip" }, info,
-    el("span", { className: "reason-tip-text", role: "tooltip", id: "token-estimate-tip" }, ESTIMATE_TIP));
-  return { marks, note, tip, refresh: () => { ctx.sizes = null; load(); } };
+  return { marks, note, refresh: () => { ctx.sizes = null; load(); } };
 }
 
 // The mode that Apply sets. When the project has an existing config, each pill gets a word tag against what the
@@ -295,7 +321,7 @@ function pickSummary(ctx, p, mode, model, { choice = null, settings = [], oldMod
       icon("chevron")),
     el("dl", { className: "journey-summary" },
       ...row("Project", el("span", { className: "journey-choice-name" }, p.name), el("span", { className: "muted small-text" }, p.dir)),
-      ...diffRow(el("dt", {}, "Mode"), el("span", { className: "journey-diff-end" }, tokens.marks.mode, tokens.tip),
+      ...diffRow(el("dt", {}, "Mode"), tokens.marks.mode,
         el("span", { className: "journey-mode-change" }, el("span", { className: "muted" }, hasMode(p) ? p.role : "No mode"), " → ", el("strong", {}, mode?.name ?? ""))),
       ...(choice ? row("Existing config", merged ? "Merged." : "Overridden on this computer.") : []),
       ...(about ? row("About", about) : []),
@@ -495,18 +521,18 @@ function changeList(ctx, p, mcp, body) {
     // The Claude file changes when the role has MCP servers, or when the list of servers to leave off changes.
     const shown = files.filter((f) => (!f.mcp || mcp || offChange(ctx)) && (!f.off || offChange(ctx)));
     const made = shown.filter((f) => !f.exists).length;
-    // The Full diff button comes first, as the files button of a GitHub pull request: an icon, the label, and a count.
-    const full = el("a", { className: "diff-button", href: previewHref(p.dir), onclick: () => previewHref(p.dir, body(), reopen),
-      title: "See each line that Apply will change. Nothing changes yet." },
-      icon("diff"), "Full diff", el("span", { className: "diff-button-count", ariaLabel: plural(shown.length, "file") }, String(shown.length)));
+    // The file count comes first, and Full diff is a quiet link at the right of it.
+    const full = el("a", { className: "diff-link", href: previewHref(p.dir), onclick: () => previewHref(p.dir, body(), reopen),
+      title: "See each line that Apply will change. Nothing changes yet." }, icon("diff"), "Full diff", icon("chevron-right"));
     holder.replaceChildren(
-      el("div", { className: "journey-changes-head" }, full,
-        el("p", { className: "muted small-text" }, `${made} new, ${shown.length - made} edited`)),
+      el("div", { className: "journey-changes-head" },
+        el("p", { className: "muted small-text" }, `${plural(shown.length, "file")} · ${made} new, ${shown.length - made} edited`), full),
       el("ul", { ariaLabel: "Files that Apply writes" }, ...shown.map((f) => {
         const slash = f.path.lastIndexOf("/") + 1;
         return el("li", { title: FILE_NOTES[f.path] ?? (f.path.endsWith("/mcp-disabled.json") ? "MCP servers that the Cursor CLI leaves off" : "") },
           el("code", {}, el("span", { className: "muted" }, f.path.slice(0, slash)), f.path.slice(slash)),
-          el("span", { className: `journey-change-mark ${f.exists ? "mod" : "add"}` }, f.exists ? "edit" : "new"));
+          el("span", { className: `journey-change-mark ${f.exists ? "mod" : "add"}`, title: f.exists ? "Edited" : "New" },
+            icon(f.exists ? "square-dot" : "square-plus"), el("span", { className: "visually-hidden" }, f.exists ? ", edited" : ", new")));
       })));
   };
   holder.redraw = () => files && draw();
