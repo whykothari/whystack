@@ -564,9 +564,10 @@ a.button.small { min-height: 24px; padding: 2px 8px; font-size: 12px; gap: 5px; 
 /* The token change of a row sits at its right, as a GitHub diffstat: green numbers and squares for added tokens, red
    for removed. Its tip says what it counts. */
 .estimate-tip .reason-tip-text { font-weight: 400; max-width: min(22rem, 85cqi); }
-.journey-summary dd.journey-diff-row { display: flex; align-items: flex-start; gap: 12px; }
-.journey-diff-main { flex: 1; min-width: 0; }
-.token-diff-tip { flex: none; }
+.journey-summary dd.journey-diff-row { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: flex-end; gap: 4px 12px; }
+.journey-diff-main { flex: 1 1 14rem; min-width: 0; }
+.token-diff-tip { flex: none; display: inline-flex; flex-direction: column; align-items: flex-end; }
+.token-later { padding: 0 4px; font: 400 11px/1.5 var(--mono); white-space: nowrap; }
 .token-diff { display: inline-flex; align-items: center; gap: 8px; min-height: 0; padding: 2px 4px; border: 0; border-radius: 4px; background: none; font: 500 12px/1.5 var(--mono); white-space: nowrap; cursor: default; }
 .token-diff:hover { background: var(--hover); }
 .token-numbers { display: inline-flex; gap: 6px; }

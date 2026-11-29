@@ -166,13 +166,15 @@ function modeParts(mode, model, settings) {
 }
 
 // A rough count of the tokens that a mode puts in each new session, at 4 bytes a token, as three parts: the name and
-// description of each role skill and each tool skill that Claude loads by itself, and the tool list of each MCP server
-// of the mode. A skill body loads only when the agent uses the skill. Core skills and the servers outside the stack are
-// in every mode, so they are not counted. A tool list has a size only after a Codex check started its server: sizes
-// holds them by name, and each server without one goes in missing.
+// description of each role skill and each tool skill that Claude loads by itself, and the tool names of each MCP server
+// of the mode. A skill body loads only when the agent uses the skill. Claude Code, Codex, Cursor, Copilot, and
+// Antigravity put only the tool names of a server in a new session, and load a full tool when the agent uses it, so
+// lists holds the full tool lists apart. Gemini CLI and OpenCode load the full lists at start. Core skills and the
+// servers outside the stack are in every mode, so they are not counted. A server has sizes only after a Codex check
+// started it: sizes holds them by name, and each server without them goes in missing.
 const utf8 = new TextEncoder();
 function modeItems(model, parts, sizes) {
-  const items = { skills: new Map(), tools: new Map(), servers: new Map() };
+  const items = { skills: new Map(), tools: new Map(), servers: new Map(), lists: new Map() };
   const missing = [];
   if (!parts?.role) return { items, missing };
   const bytes = (s) => utf8.encode(`- ${s.name}: ${s.description}\n`).length;
@@ -183,11 +185,17 @@ function modeItems(model, parts, sizes) {
   for (const tool of model?.tools ?? []) {
     if (parts.tools.includes(tool.name)) for (const s of tool.skills) if (s.claude === "auto") items.tools.set(s.folder, bytes(s));
   }
-  const known = new Map(Object.entries(sizes ?? {}).map(([name, size]) => [serverKey(name), size.bytes ?? 0]));
+  const known = new Map(Object.entries(sizes ?? {}).map(([name, size]) => [serverKey(name), size]));
   for (const server of parts.servers) {
     const key = serverKey(server.name);
-    if (known.has(key)) items.servers.set(key, known.get(key));
-    else missing.push(key);
+    const size = known.get(key);
+    // A size from before the names were saved counts as not measured, so the next check measures it again.
+    if (size?.names === undefined) {
+      missing.push(key);
+      continue;
+    }
+    items.servers.set(key, size.names);
+    items.lists.set(key, size.bytes ?? 0);
   }
   return { items, missing };
 }
@@ -207,7 +215,7 @@ function sizesOf(ctx) {
 const ESTIMATE_TIP = "Rough estimate (bytes ÷ 4). Real counts vary by model.";
 
 // The end of the first line of each tip: where the tokens come from.
-const DIFF_PARTS = { mode: "per new session", skills: "from skills", tools: "from tool skills", servers: "from MCP tools" };
+const DIFF_PARTS = { mode: "per new session", skills: "from skills", tools: "from tool skills", servers: "from MCP tool names" };
 
 // The token change of the Mode row and of the Skills, Tools, and MCP servers rows, at the right of each, as a GitHub
 // diffstat: "+1,240 −320" and five squares, green for added and red for removed. A hover or the keyboard focus opens
@@ -221,8 +229,10 @@ function tokenDiffs(ctx, model, was, now) {
     const id = `token-tip-${kind}`;
     button.setAttribute("aria-describedby", id);
     const tip = el("span", { className: "reason-tip-text token-tip", role: "tooltip", id });
-    const node = el("span", { className: "reason-tip token-diff-tip" }, button, tip);
-    node.fill = ({ added, removed }, extra = "") => {
+    const later = el("span", { className: "token-later muted", hidden: true });
+    const node = el("span", { className: "reason-tip token-diff-tip" }, button, tip, later);
+    // lists: the change of the full tool lists, which load only when the agent uses a tool.
+    node.fill = ({ added, removed }, extra = "", lists = null) => {
       numbers.replaceChildren(...[
         added ? el("span", { className: "token-add" }, `+${fmt(added)}`) : null,
         removed ? el("span", { className: "token-del" }, `−${fmt(removed)}`) : null,
@@ -235,9 +245,14 @@ function tokenDiffs(ctx, model, was, now) {
         el("span", { className: n < green ? "add" : n < green + red ? "del" : "" })));
       button.ariaLabel = `Tokens: about ${fmt(added)} added, ${fmt(removed)} removed`;
       const nums = [added ? `+${fmt(added)}` : "", removed ? `−${fmt(removed)}` : ""].filter(Boolean).join(" ");
-      tip.replaceChildren(
+      const full = lists ? [lists.added ? `+${fmt(lists.added)}` : "", lists.removed ? `−${fmt(lists.removed)}` : ""].filter(Boolean).join(" ") : "";
+      later.hidden = !full;
+      later.textContent = full ? `${full} on use` : "";
+      tip.replaceChildren(...[
         el("strong", {}, nums ? `${nums} tokens ${DIFF_PARTS[kind]}` : "No token change"),
-        el("span", { className: "muted" }, [`Rough estimate (bytes ÷ 4). Varies by model.`, extra].filter(Boolean).join(" ")));
+        full ? el("span", {}, `Full tool lists (${full}) load only when used. Gemini CLI and OpenCode load them at start.`) : null,
+        el("span", { className: "muted" }, [`Rough estimate (bytes ÷ 4). Varies by model.`, extra].filter(Boolean).join(" ")),
+      ].filter(Boolean));
     };
     return node;
   };
@@ -249,8 +264,9 @@ function tokenDiffs(ctx, model, was, now) {
     const parts = ["skills", "tools", "servers"].map((k) => [k, tokenDiff(a.items[k], b.items[k])]);
     const missing = new Set([...a.missing, ...b.missing]).size;
     const gap = missing ? `${missing === 1 ? "1 server" : `${missing} servers`} not counted.` : "";
-    for (const [k, d] of parts) marks[k].fill(d, k === "servers" ? gap : "");
-    marks.mode.fill(parts.reduce((t, [, d]) => ({ added: t.added + d.added, removed: t.removed + d.removed }), { added: 0, removed: 0 }), gap);
+    const lists = tokenDiff(a.items.lists, b.items.lists);
+    for (const [k, d] of parts) marks[k].fill(d, k === "servers" ? gap : "", k === "servers" ? lists : null);
+    marks.mode.fill(parts.reduce((t, [, d]) => ({ added: t.added + d.added, removed: t.removed + d.removed }), { added: 0, removed: 0 }), gap, lists);
     note.hidden = !missing;
     note.textContent = `Not counted yet: ${missing === 1 ? "1 server" : `${missing} servers`}. A status check with Codex counts them.`;
   };

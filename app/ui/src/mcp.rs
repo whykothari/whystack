@@ -334,8 +334,10 @@ fn codex_status(bin: &Path, dir: &Path) -> Result<Vec<Value>, String> {
         .ok_or_else(|| "the app-server gave no server list".to_string())
 }
 
-/// The size of the tool list of each server that the Codex app-server started: the number of tools, and the bytes of
-/// their names, descriptions, and input schemas as compact JSON. The context estimate of the Apply page reads it.
+/// The size of the tool list of each server that the Codex app-server started: the number of tools, the bytes of
+/// their names, descriptions, and input schemas as compact JSON, and the bytes of their names alone. Most agents now
+/// put only the names in a new session and load a full tool when the agent uses it. The context estimate of the Apply
+/// page reads it.
 fn tool_sizes(status: &[Value]) -> serde_json::Map<String, Value> {
     status
         .iter()
@@ -343,7 +345,8 @@ fn tool_sizes(status: &[Value]) -> serde_json::Map<String, Value> {
             let name = server["name"].as_str()?;
             let tools = server["tools"].as_object().filter(|t| !t.is_empty())?;
             let bytes: usize = tools.values().map(|t| t.to_string().len()).sum();
-            Some((name.to_string(), json!({ "tools": tools.len(), "bytes": bytes })))
+            let names: usize = tools.keys().map(|k| k.len() + 1).sum();
+            Some((name.to_string(), json!({ "tools": tools.len(), "bytes": bytes, "names": names })))
         })
         .collect()
 }
@@ -969,7 +972,7 @@ mod tests {
         let sizes = tool_sizes(&status);
         let a = r#"{"name":"a","description":"Draw.","inputSchema":{"type":"object"}}"#.len();
         let b = r#"{"name":"b"}"#.len();
-        assert_eq!(sizes["pencil"], json!({ "tools": 2, "bytes": a + b }));
+        assert_eq!(sizes["pencil"], json!({ "tools": 2, "bytes": a + b, "names": 4 }));
         assert_eq!(sizes.len(), 1, "a server with no tools has no size: {sizes:?}");
     }
 
