@@ -153,11 +153,12 @@ function modeParts(mode, model, settings) {
   const tools = [...roleTools, ...configTools];
   const off = settingValues(find("mcp_off")?.value ?? []);
   const own = role?.mcpServers ?? [];
+  // A server that a tool gives shows in the Tools row, so the tool comes first when a role gives the same server.
   const servers = unique([
+    ...(model?.tools ?? []).filter((t) => tools.includes(t.name))
+      .flatMap((t) => (t.mcpServers ?? []).map((name) => ({ name, from: t.name, tool: t.name, config: configTools.includes(t.name) }))),
     ...own.map((name) => ({ name })),
     ...modes.flatMap((m) => (m.role.mcpServers ?? []).map((name) => ({ name, from: m.role.name, config: true }))),
-    ...(model?.tools ?? []).filter((t) => tools.includes(t.name))
-      .flatMap((t) => (t.mcpServers ?? []).map((name) => ({ name, from: t.name, config: configTools.includes(t.name) }))),
   ]).filter((s) => !off.includes(s.name));
   const models = settings.filter((s) => s.key.split(".").pop() === "model").flatMap((s) => settingValues(s.value)
     .map((v) => (AGENT_LABELS[s.key.split(".")[0]] ? `${v} · ${AGENT_LABELS[s.key.split(".")[0]]}` : v)));
@@ -166,16 +167,16 @@ function modeParts(mode, model, settings) {
 }
 
 // A rough count of the tokens that a mode puts in each new session, at 4 bytes a token, as three parts: the name and
-// description of each role skill and each tool skill that Claude loads by itself, and the tool names of each MCP server
-// of the mode. A skill body loads only when the agent uses the skill. Claude Code, Codex, Cursor, Copilot, and
+// description of each role skill that Claude loads by itself, each tool (its skills and the tool names of its MCP
+// servers), and the tool names of each other MCP server of the mode. A skill body loads only when the agent uses the skill. Claude Code, Codex, Cursor, Copilot, and
 // Antigravity put only the tool names of a server in a new session, and load a full tool when the agent uses it, so
 // lists holds the full tool lists apart. Gemini CLI and OpenCode load the full lists at start. Core skills and the
 // servers outside the stack are in every mode, so they are not counted. A server has sizes only after a Codex check
-// started it: sizes holds them by name, and each server without them goes in missing.
+// started it: sizes holds them by name, and each server without them goes in missing.tools or missing.servers.
 const utf8 = new TextEncoder();
 function modeItems(model, parts, sizes) {
-  const items = { skills: new Map(), tools: new Map(), servers: new Map(), lists: new Map() };
-  const missing = [];
+  const items = { skills: new Map(), tools: new Map(), servers: new Map(), toolLists: new Map(), lists: new Map() };
+  const missing = { tools: [], servers: [] };
   if (!parts?.role) return { items, missing };
   const bytes = (s) => utf8.encode(`- ${s.name}: ${s.description}\n`).length;
   for (const role of model?.roles ?? []) {
@@ -191,11 +192,11 @@ function modeItems(model, parts, sizes) {
     const size = known.get(key);
     // A size from before the names were saved counts as not measured, so the next check measures it again.
     if (size?.names === undefined) {
-      missing.push(key);
+      missing[server.tool ? "tools" : "servers"].push(key);
       continue;
     }
-    items.servers.set(key, size.names);
-    items.lists.set(key, size.bytes ?? 0);
+    items[server.tool ? "tools" : "servers"].set(`mcp:${key}`, size.names);
+    items[server.tool ? "toolLists" : "lists"].set(key, size.bytes ?? 0);
   }
   return { items, missing };
 }
@@ -215,7 +216,7 @@ function sizesOf(ctx) {
 const ESTIMATE_TIP = "Rough estimate (bytes ÷ 4). Real counts vary by model.";
 
 // The end of the first line of each tip: where the tokens come from.
-const DIFF_PARTS = { mode: "per new session", skills: "from skills", tools: "from tool skills", servers: "from MCP tool names" };
+const DIFF_PARTS = { mode: "per new session", skills: "from skills", tools: "from tool skills and MCP tool names", servers: "from MCP tool names" };
 
 // The token change of the Mode row and of the Skills, Tools, and MCP servers rows, at the right of each, as a GitHub
 // diffstat: "+1,240 −320" and five squares, green for added and red for removed. A hover or the keyboard focus opens
@@ -262,13 +263,16 @@ function tokenDiffs(ctx, model, was, now) {
     const a = modeItems(model, was, sizes);
     const b = modeItems(model, now, sizes);
     const parts = ["skills", "tools", "servers"].map((k) => [k, tokenDiff(a.items[k], b.items[k])]);
-    const missing = new Set([...a.missing, ...b.missing]).size;
-    const gap = missing ? `${missing === 1 ? "1 server" : `${missing} servers`} not counted.` : "";
-    const lists = tokenDiff(a.items.lists, b.items.lists);
-    for (const [k, d] of parts) marks[k].fill(d, k === "servers" ? gap : "", k === "servers" ? lists : null);
-    marks.mode.fill(parts.reduce((t, [, d]) => ({ added: t.added + d.added, removed: t.removed + d.removed }), { added: 0, removed: 0 }), gap, lists);
+    const servers = (n) => (n === 1 ? "1 server" : `${n} servers`);
+    const gapOf = (n) => (n ? `${servers(n)} not counted.` : "");
+    const count = (k) => new Set([...(a.missing[k] ?? []), ...(b.missing[k] ?? [])]).size;
+    const missing = count("tools") + count("servers");
+    const lists = { tools: tokenDiff(a.items.toolLists, b.items.toolLists), servers: tokenDiff(a.items.lists, b.items.lists) };
+    for (const [k, d] of parts) marks[k].fill(d, gapOf(count(k)), lists[k] ?? null);
+    const sum = (ds) => ds.reduce((t, d) => ({ added: t.added + d.added, removed: t.removed + d.removed }), { added: 0, removed: 0 });
+    marks.mode.fill(sum(parts.map(([, d]) => d)), gapOf(missing), sum([lists.tools, lists.servers]));
     note.hidden = !missing;
-    note.textContent = `Not counted yet: ${missing === 1 ? "1 server" : `${missing} servers`}. A status check with Codex counts them.`;
+    note.textContent = `Not counted yet: ${servers(missing)}. A status check with Codex counts them.`;
   };
   draw({});
   const load = () => sizesOf(ctx).then(draw);
@@ -301,26 +305,43 @@ function pickSummary(ctx, p, mode, model, { choice = null, settings = [], oldMod
     : el("span", { className: "muted" }, none);
   const count = (items) => items.filter((n) => n.tag !== "gone").length;
   const row = (term, ...value) => [el("dt", {}, ...termOf(term)), el("dd", {}, ...value)];
-  // A row with a token change at its right.
-  const diffRow = (dt, mark, ...value) => [dt, el("dd", { className: "journey-diff-row" }, el("div", { className: "journey-diff-main" }, ...value), mark)];
-  const mcpRow = (term, mcp) => diffRow(el("dt", { className: "journey-term-action" }, el("span", {}, ...termOf(term)), mcp.check), tokens.marks.servers, mcp, tokens.note);
+  // A row with a token change at its right, and below that what goes under the whole row, such as a fold or a note.
+  const diffRow = (dt, mark, value, ...below) => [dt, el("dd", { className: "journey-diff-row" }, el("div", { className: "journey-diff-main" }, value), mark,
+    ...below.filter(Boolean).map((node) => el("div", { className: "journey-diff-below" }, node)))];
+  // A title with the MCP check button at its right, when the button is in that row.
+  const actionTerm = (term, button) => el("dt", { className: button ? "journey-term-action" : "" }, el("span", {}, ...termOf(term)), button);
   const about = mode?.sub?.description || now.role?.description || "";
   const changes = changeList(ctx, p, now.servers.length > 0, body);
   const tokens = tokenDiffs(ctx, model, was, now);
   const skills = tagged(now.skills, now.configSkills, before?.skills);
-  const tools = tagged(now.tools, now.configTools, before?.tools);
-  const beforeServers = before ? before.servers.map((s) => s.name) : null;
-  const servers = now.servers.map((s) => ({ ...s, tag: s.config ? "config" : beforeServers && !beforeServers.includes(s.name) ? "new" : null }));
+  // A tool is its MCP servers and its skills. The Tools row shows each tool once, with the state of its servers and
+  // the count of its skills. The Skills and MCP servers rows show the rest, and a toggle shows the ones in tools too.
+  const toolOf = (name) => (model?.tools ?? []).find((t) => t.name === name);
+  const tools = tagged(now.tools, now.configTools, before?.tools).map((t) => {
+    const tool = toolOf(t.name);
+    const own = t.tag === "gone" ? [] : tool?.mcpServers ?? [];
+    return { ...t, servers: own.filter((n) => !now.off.includes(n)), off: own.length > 0 && own.every((n) => now.off.includes(n)),
+      skills: t.tag === "gone" ? [] : tool?.skills ?? [] };
+  });
+  const toolServers = new Set(tools.flatMap((t) => (t.tag === "gone" ? [] : toolOf(t.name)?.mcpServers ?? [])));
+  const toolSkills = tools.flatMap((t) => t.skills.map((s) => ({ name: s.name, from: t.name })));
+  const beforeServers = before ? before.servers.filter((s) => !s.tool).map((s) => s.name) : null;
+  const servers = now.servers.filter((s) => !s.tool)
+    .map((s) => ({ ...s, tag: s.config ? "config" : beforeServers && !beforeServers.includes(s.name) ? "new" : null }));
+  const inTools = now.servers.filter((s) => s.tool);
   const names = now.servers.map((s) => s.name);
   const extra = [
-    ...now.off.map((name) => ({ name, off: true, tag: "config" })),
+    ...now.off.filter((name) => !toolServers.has(name)).map((name) => ({ name, off: true, tag: "config" })),
     // A server that was off and that the new mode does not have changes nothing, so it does not show.
     ...(beforeServers ?? []).filter((n) => !names.includes(n) && !now.off.includes(n)).map((name) => ({ name, tag: "gone" })),
   ];
   const models = tagged(now.models, now.models, before?.models);
   const keys = [...new Set([...now.other, ...(before?.other ?? [])].map((s) => s.key))];
   const values = (list_, key) => settingValues(list_.find((s) => s.key === key)?.value ?? []);
-  const serverCount = servers.length + now.off.length;
+  const serverCount = servers.length + extra.filter((x) => x.off).length;
+  const mcp = mcpList(ctx, p, servers, () => changes.redraw(), { extra, choice, onChecked: tokens.refresh, tools, inTools });
+  // The check button goes beside the Tools title when a tool has a server, as most servers come from tools.
+  const checkOnTools = tools.some((t) => t.servers.length);
   const meta = [mode?.name, plural(count(skills), "skill"), plural(count(tools), "tool"), plural(serverCount, "MCP server"),
     choice === "keep" ? "merged" : choice === "only" ? "overridden" : null].filter(Boolean).join(" · ");
   return el("details", { className: "journey-config", open: summaryOpen, ontoggle: (e) => { summaryOpen = e.target.open; } },
@@ -333,9 +354,14 @@ function pickSummary(ctx, p, mode, model, { choice = null, settings = [], oldMod
         el("span", { className: "journey-mode-change" }, el("span", { className: "muted" }, hasMode(p) ? p.role : "No mode"), " → ", el("strong", {}, mode?.name ?? ""))),
       ...(choice ? row("Existing config", merged ? "Merged." : "Overridden on this computer.") : []),
       ...(about ? row("About", about) : []),
-      ...diffRow(el("dt", {}, ...termOf(`Skills (${count(skills)})`)), tokens.marks.skills, list(skills, "No skills", "skill")),
-      ...diffRow(el("dt", {}, ...termOf(`Tools (${count(tools)})`)), tokens.marks.tools, list(tools, "No tools", "tool")),
-      ...mcpRow(`MCP servers (${serverCount})`, mcpList(ctx, p, servers, () => changes.redraw(), extra, choice, tokens.refresh)),
+      ...diffRow(el("dt", {}, ...termOf(`Skills (${count(skills)})`)), tokens.marks.skills,
+        list(skills, toolSkills.length ? "No skills but the ones in tools" : "No skills", "skill"),
+        inToolsFold("skills", toolSkills.length, () => el("ul", { className: "journey-names skill in-tools" },
+          ...toolSkills.map((s) => el("li", {}, s.name, s.from === s.name ? null : el("span", { className: "muted" }, ` · ${s.from}`)))))),
+      // The note on servers not counted yet goes in the row with the check button, which counts them.
+      ...diffRow(actionTerm(`Tools (${count(tools)})`, checkOnTools ? mcp.check : null), tokens.marks.tools, mcp.tools, checkOnTools ? tokens.note : null),
+      ...diffRow(actionTerm(`MCP servers (${serverCount})`, checkOnTools ? null : mcp.check), tokens.marks.servers, mcp, mcp.inTools,
+        checkOnTools ? null : tokens.note),
       ...(models.length ? row(`Models (${count(models)})`, list(models, "")) : []),
       ...keys.flatMap((key) => {
         const items = tagged(values(now.other, key), values(now.other, key), before ? values(before.other, key) : null);
@@ -345,6 +371,31 @@ function pickSummary(ctx, p, mode, model, { choice = null, settings = [], oldMod
 }
 // The Apply summary stays open or closed while the page is open.
 let summaryOpen = true;
+
+// A toggle under the Skills or MCP servers row that shows or hides the ones that tools give, which the Tools row
+// already counts. Each row keeps its choice while the page is open. body makes the list on the first open.
+const foldOpen = { skills: false, servers: false };
+function inToolsFold(kind, n, body) {
+  if (!n) return null;
+  let made = null;
+  const holder = el("div", { className: "journey-in-tools" });
+  const what = kind === "skills" ? plural(n, "skill") : plural(n, "server");
+  const button = el("button", { type: "button", className: "link-button journey-fold" });
+  const draw = () => {
+    const open = foldOpen[kind];
+    if (open && !made) holder.append((made = body()));
+    if (made) made.hidden = !open;
+    button.ariaExpanded = String(open);
+    button.replaceChildren(icon("chevron"), `${open ? "Hide" : "Show"} ${what} in tools`);
+  };
+  button.onclick = () => {
+    foldOpen[kind] = !foldOpen[kind];
+    draw();
+  };
+  holder.prepend(button);
+  draw();
+  return holder;
+}
 
 // The state of each MCP server in the project, from the same check as the MCP page. A chip shows the worst state over
 // all agents: a dot only when each agent connects, and a word for any other state, so the color is never the only sign.
@@ -400,30 +451,50 @@ function offChange(ctx) {
   return same ? null : [...pick.now];
 }
 
-function mcpList(ctx, p, servers, onOff, extra = [], choice = null, onChecked = null) {
-  const chips = servers.map((server) => {
+// tools: the tools of the Tools row, each with the servers it gives. Its pill shows the state of those servers and its
+// skill count, and holder.tools holds those pills. inTools: the servers that tools give, which the MCP servers row
+// shows only when the person opens them, in holder.inTools.
+function mcpList(ctx, p, servers, onOff, { extra = [], choice = null, onChecked = null, tools = [], inTools = [] } = {}) {
+  // A probe is a pill that shows the state of one or more servers.
+  const probe = (chip, names, dot, word) => ({ chip, names, dot, word });
+  const serverChip = (server) => {
     const dot = el("span", { className: "journey-dot t-muted", ariaHidden: "true" });
     const word = el("span", { className: "journey-dot-word muted" });
     const chip = el("li", { className: "journey-mcp" }, dot, server.name,
       server.from && server.from !== server.name ? el("span", { className: "muted" }, ` from ${server.from}`) : null, word,
       wordTag(server.tag));
-    return { server, chip, dot, word };
-  });
+    return probe(chip, [server.name], dot, word);
+  };
+  const chips = servers.map(serverChip);
+  const toolChips = tools.map((t) => {
+    const hasDot = t.servers.length > 0 || t.off;
+    const dot = hasDot ? el("span", { className: "journey-dot t-muted", ariaHidden: "true" }) : null;
+    const word = el("span", { className: "journey-dot-word muted" }, t.off ? " · off" : "");
+    const skills = t.skills.length ? el("span", { className: "muted" }, ` · ${plural(t.skills.length, "skill")}`) : null;
+    const chip = el("li", { className: `journey-tool${t.tag === "gone" ? " gone" : ""}` }, dot, t.name, skills, word, wordTag(t.tag));
+    return probe(chip, t.servers, dot, word);
+  }).map((c) => ({ ...c, probes: c.names.length > 0 }));
+  const hiddenChips = inTools.map((s) => serverChip({ ...s, tag: null }));
+  const probes = [...chips, ...toolChips.filter((c) => c.probes), ...hiddenChips];
   const others = el("div", { className: "journey-mcp-others", hidden: true });
-  // An icon button beside the MCP servers title. The caller puts it there, from holder.check.
+  // An icon button beside the Tools or the MCP servers title. The caller puts it there, from holder.check.
   const checkButton = el("button", { type: "button", className: "icon-button", ariaLabel: "Check the status of each MCP server",
     title: "Check status: starts each server in each agent" }, icon("sync"));
   const holder = el("div", {},
     servers.length || extra.length
       ? el("ul", { className: "journey-names" }, ...chips.map((c) => c.chip), ...extra.map((x) => el("li", { className: `journey-mcp${x.tag === "gone" ? " gone" : ""}` },
         el("span", { className: "journey-dot t-muted", ariaHidden: "true" }), x.name, x.off ? el("span", { className: "journey-dot-word muted" }, " · off") : null, wordTag(x.tag))))
-      : el("span", { className: "muted" }, "None from this mode"),
+      : el("span", { className: "muted" }, inTools.length ? "None but the ones in tools" : "None from this mode"),
     others);
+  holder.tools = tools.length
+    ? el("ul", { className: "journey-names tool" }, ...toolChips.map((c) => c.chip))
+    : el("span", { className: "muted" }, "No tools");
+  holder.inTools = inToolsFold("servers", hiddenChips.length, () => el("ul", { className: "journey-names" }, ...hiddenChips.map((c) => c.chip)));
   holder.check = checkButton;
   const pickReady = offPick(ctx, p.dir, choice);
   const run = () => {
     checkButton.hidden = true;
-    for (const { dot, word } of chips) {
+    for (const { dot, word } of probes) {
       dot.className = "journey-dot checking";
       word.textContent = " · checking";
     }
@@ -438,11 +509,13 @@ function mcpList(ctx, p, servers, onOff, extra = [], choice = null, onChecked = 
       if (fresh) onChecked?.();
       const agents = data.agents ?? [];
       const found = new Set();
-      for (const { server, chip, dot, word } of chips) {
-        const row = (data.servers ?? []).find((s) => serverKey(s.name) === serverKey(server.name));
-        if (row) found.add(row.name);
-        // Each agent's state, and the worst one for the chip.
-        const each = agents.map((a) => [a, row?.[a]?.state ?? "absent"]).filter(([, st]) => MCP_STATES[st]);
+      const worstOf = (states) => states.reduce((w, st) => (MCP_STATES[st][0] > MCP_STATES[w][0] ? st : w), states[0] ?? "absent");
+      for (const { names, chip, dot, word } of probes) {
+        const rows = names.map((name) => (data.servers ?? []).find((s) => serverKey(s.name) === serverKey(name)));
+        for (const row of rows) if (row) found.add(row.name);
+        // Each agent's state over the servers of the pill, and the worst one for the pill.
+        const each = agents.map((a) => [a, worstOf(rows.map((row) => row?.[a]?.state ?? "absent").filter((st) => MCP_STATES[st]))])
+          .filter(([, st]) => MCP_STATES[st]);
         const worst = each.reduce((w, [, st]) => (MCP_STATES[st][0] > MCP_STATES[w][0] ? st : w), each.length ? each[0][1] : "absent");
         const [, tone, label] = MCP_STATES[worst];
         dot.className = `journey-dot t-${tone}`;
@@ -484,7 +557,7 @@ function mcpList(ctx, p, servers, onOff, extra = [], choice = null, onChecked = 
         el("p", { className: "muted small-text" }, "Also on in every mode. Click one to turn it off here."),
         el("ul", { className: "journey-names" }, ...names.map(pill)));
     }).catch((error) => {
-      for (const { dot, word } of chips) {
+      for (const { dot, word } of probes) {
         dot.className = "journey-dot t-muted";
         word.className = "journey-dot-word muted";
         word.textContent = " · not checked";
@@ -531,7 +604,7 @@ function changeList(ctx, p, mcp, body) {
     const made = shown.filter((f) => !f.exists).length;
     // The file count comes first, and Full diff is a quiet link at the right of it.
     const full = el("a", { className: "diff-link", href: previewHref(p.dir), onclick: () => previewHref(p.dir, body(), reopen),
-      title: "See each line that Apply will change. Nothing changes yet." }, icon("diff"), "Full diff", icon("chevron-right"));
+      title: "See each line that Apply will change. Nothing changes yet." }, icon("diff"), "Full diff", icon("chevron"));
     holder.replaceChildren(
       el("div", { className: "journey-changes-head" },
         el("p", { className: "muted small-text" }, `${plural(shown.length, "file")} · ${made} new, ${shown.length - made} edited`), full),

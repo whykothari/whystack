@@ -519,7 +519,14 @@ button.journey-bar-item:focus-visible { outline: 2px solid var(--focus); outline
 .journey-names { display: flex; flex-wrap: wrap; gap: 4px; margin: 0; padding: 0; list-style: none; }
 .journey-names li { padding: 1px 8px; border: 1px solid var(--border); border-radius: 999px; font-size: 12px; }
 /* The state dot of an MCP server. A state other than connected also has a word, so the color is never the only sign. */
-.journey-mcp { display: inline-flex; align-items: center; gap: 5px; }
+.journey-mcp, .journey-tool { display: inline-flex; align-items: center; gap: 5px; }
+.journey-diff-below { flex: 1 1 100%; min-width: 0; }
+.journey-in-tools { margin-top: -2px; }
+.journey-in-tools > .journey-names { margin-top: 6px; }
+.link-button.journey-fold { gap: 4px; font-size: 12px; color: var(--muted); text-decoration: none; }
+.link-button.journey-fold:hover { color: var(--text); }
+.journey-fold .icon { width: 14px; height: 14px; transition: transform 0.15s; }
+.journey-fold[aria-expanded="true"] .icon { transform: rotate(90deg); }
 .journey-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--muted); }
 .journey-dot.t-ok { background: var(--diff-add-text); }
 .journey-dot.t-warn { background: var(--warn); }
