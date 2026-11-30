@@ -231,7 +231,9 @@ function tokenDiffs(ctx, model, was, now) {
     button.setAttribute("aria-describedby", id);
     const tip = el("span", { className: "reason-tip-text token-tip", role: "tooltip", id });
     const later = el("span", { className: "token-later muted", hidden: true });
-    const node = el("span", { className: "reason-tip token-diff-tip" }, button, tip, later);
+    const node = el("span", { className: "reason-tip token-diff-tip" }, button, tip);
+    // The change of the full tool lists goes on its own line under the row, so the top line stays short.
+    node.later = later;
     // lists: the change of the full tool lists, which load only when the agent uses a tool.
     node.fill = ({ added, removed }, extra = "", lists = null) => {
       numbers.replaceChildren(...[
@@ -310,11 +312,14 @@ function pickSummary(ctx, p, mode, model, { choice = null, settings = [], oldMod
     : el("span", { className: "muted" }, none);
   const count = (items) => items.filter((n) => n.tag !== "gone").length;
   const row = (term, ...value) => [el("dt", {}, ...termOf(term)), el("dd", {}, ...value)];
-  // A row with a token change at its right, and below that what goes under the whole row, such as a fold or a note.
+  // A row with a token change at its right, and under the whole row the on-use change, then a fold or a note.
   const diffRow = (dt, mark, value, ...below) => [dt, el("dd", { className: "journey-diff-row" }, el("div", { className: "journey-diff-main" }, value), mark,
-    ...below.filter(Boolean).map((node) => el("div", { className: "journey-diff-below" }, node)))];
+    ...[mark.later, ...below].filter(Boolean).map((node) => {
+      node.classList.add("journey-diff-below");
+      return node;
+    }))];
   // The token change of a row, with the MCP check button at its right when the button is in that row.
-  const withCheck = (mark, button) => (button ? el("div", { className: "journey-diff-end" }, mark, button) : mark);
+  const withCheck = (mark, button) => (button ? Object.assign(el("div", { className: "journey-diff-end" }, mark, button), { later: mark.later }) : mark);
   const about = mode?.sub?.description || now.role?.description || "";
   const changes = changeList(ctx, p, now.servers.length > 0, body);
   const tokens = tokenDiffs(ctx, model, was, now);
@@ -972,8 +977,8 @@ export function openPickMode(model, kept = null, keptChecks = null) {
           ...(hasSettings() ? { choice: state.choice, settings: state.check.settings, oldMode: hasMode(p) ? state.modes.find((m) => m.name === p.role) : null } : {}),
           body: () => useBody(ctx, p.dir, state.mode, state.choice, state.check),
         }),
-        el("p", { className: "journey-note muted small-text" }, icon("info"),
-          el("span", {}, "Nothing changes until you press Apply. Full diff shows each line that Apply will change. After Full diff, Apply stops if that change is no longer the same.")),
+        el("p", { className: "journey-note muted small-text" }, el("strong", {}, "Note: "),
+          "Nothing changes until you press Apply. Full diff shows each line that Apply will change. After Full diff, Apply stops if that change is no longer the same."),
         el("div", { className: "journey-foot sticky" }, button("Back", back), button("Apply", apply, true)));
     }
     const { result, busy } = state.run;

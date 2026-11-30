@@ -520,7 +520,6 @@ button.journey-bar-item:focus-visible { outline: 2px solid var(--focus); outline
 .journey-names li { padding: 1px 8px; border: 1px solid var(--border); border-radius: 999px; font-size: 12px; }
 /* The state dot of an MCP server. A state other than connected also has a word, so the color is never the only sign. */
 .journey-mcp, .journey-tool { display: inline-flex; align-items: center; gap: 5px; }
-.journey-diff-below { flex: 1 1 100%; min-width: 0; }
 .journey-in-tools { margin-top: -2px; }
 .journey-names li.journey-more-item { padding: 0; border: 0; background: none; }
 .journey-more { padding: 1px 8px; border: 1px dashed var(--border); border-radius: 999px; background: none; color: var(--muted); font: inherit; font-size: 12px; cursor: pointer; }
@@ -557,9 +556,8 @@ button.journey-bar-item:focus-visible { outline: 2px solid var(--focus); outline
 .journey-changes > p { margin: 0; }
 .journey-changes-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .journey-changes-head > p { margin: 0; }
-/* The note under the summary: small, with an info mark, so it reads as help and not as a step. */
-.journey-note { display: flex; gap: 6px; align-items: flex-start; }
-.journey-note .icon { width: 14px; height: 14px; margin-top: 2px; }
+/* The note under the summary: small, with a "Note:" label, so it reads as help and not as a step. */
+.journey-note strong { font-weight: 600; color: var(--text); }
 /* A link that looks like a small button gets the size of button.small, such as Full diff. */
 a.button.small { min-height: 24px; padding: 2px 8px; font-size: 12px; gap: 5px; }
 /* Full diff: a quiet link with an icon, with a light fill on hover. */
@@ -574,10 +572,12 @@ a.button.small { min-height: 24px; padding: 2px 8px; font-size: 12px; gap: 5px; 
 /* The token change of a row sits at its right, as a GitHub diffstat: green numbers and squares for added tokens, red
    for removed. Its tip says what it counts. */
 .estimate-tip .reason-tip-text { font-weight: 400; max-width: min(22rem, 85cqi); }
-.journey-summary dd.journey-diff-row { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: flex-end; gap: 4px 12px; }
-.journey-diff-main { flex: 1 1 14rem; min-width: 0; }
+/* The token change and the check button stay on the top line at the right. What goes under the row spans both columns. */
+.journey-summary dd.journey-diff-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 4px 12px; }
+.journey-diff-main { min-width: 0; }
+.journey-diff-below { grid-column: 1 / -1; min-width: 0; }
 .token-diff-tip { flex: none; display: inline-flex; flex-direction: column; align-items: flex-end; }
-.token-later { padding: 0 4px; font: 400 11px/1.5 var(--mono); white-space: nowrap; }
+.token-later { justify-self: end; margin-top: -4px; padding: 0 4px; font: 400 11px/1.5 var(--mono); white-space: nowrap; }
 .token-diff { display: inline-flex; align-items: center; gap: 8px; min-height: 0; padding: 2px 4px; border: 0; border-radius: 4px; background: none; font: 500 12px/1.5 var(--mono); white-space: nowrap; cursor: default; }
 .token-diff:hover { background: var(--hover); }
 .token-numbers { display: inline-flex; gap: 6px; }
