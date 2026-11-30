@@ -313,8 +313,8 @@ function pickSummary(ctx, p, mode, model, { choice = null, settings = [], oldMod
   // A row with a token change at its right, and below that what goes under the whole row, such as a fold or a note.
   const diffRow = (dt, mark, value, ...below) => [dt, el("dd", { className: "journey-diff-row" }, el("div", { className: "journey-diff-main" }, value), mark,
     ...below.filter(Boolean).map((node) => el("div", { className: "journey-diff-below" }, node)))];
-  // A title with the MCP check button at its right, when the button is in that row.
-  const actionTerm = (term, button) => el("dt", { className: button ? "journey-term-action" : "" }, el("span", {}, ...termOf(term)), button);
+  // The token change of a row, with the MCP check button at its right when the button is in that row.
+  const withCheck = (mark, button) => (button ? el("div", { className: "journey-diff-end" }, mark, button) : mark);
   const about = mode?.sub?.description || now.role?.description || "";
   const changes = changeList(ctx, p, now.servers.length > 0, body);
   const tokens = tokenDiffs(ctx, model, was, now);
@@ -371,8 +371,9 @@ function pickSummary(ctx, p, mode, model, { choice = null, settings = [], oldMod
         inToolsFold(toolSkills.length, () => el("ul", { className: "journey-names skill in-tools" },
           ...toolSkills.map((s) => el("li", {}, s.name, s.from === s.name ? null : el("span", { className: "muted" }, ` · ${s.from}`)))))),
       // The note on servers not counted yet goes in the row with the check button, which counts them.
-      ...diffRow(actionTerm(`Tools (${count(tools)})`, checkOnTools ? mcp.check : null), tokens.marks.tools, mcp.tools, checkOnTools ? tokens.note : null),
-      ...otherRow(diffRow(actionTerm(`Other MCP servers (${serverCount})`, checkOnTools ? null : mcp.check), tokens.marks.servers, mcp,
+      ...diffRow(el("dt", {}, ...termOf(`Tools (${count(tools)})`)), withCheck(tokens.marks.tools, checkOnTools ? mcp.check : null), mcp.tools,
+        checkOnTools ? tokens.note : null),
+      ...otherRow(diffRow(el("dt", {}, ...termOf(`Other MCP servers (${serverCount})`)), withCheck(tokens.marks.servers, checkOnTools ? null : mcp.check), mcp,
         checkOnTools ? null : tokens.note)),
       ...(models.length ? row(`Models (${count(models)})`, list(models, "")) : []),
       ...keys.flatMap((key) => {
@@ -510,7 +511,8 @@ function mcpList(ctx, p, servers, onOff, { extra = [], choice = null, onChecked 
   }).map((c) => ({ ...c, probes: c.names.length > 0 }));
   const probes = [...chips, ...toolChips.filter((c) => c.probes)];
   const others = el("div", { className: "journey-mcp-others", hidden: true });
-  // An icon button beside the Tools or the MCP servers title. The caller puts it there, from holder.check.
+  // An icon button at the right of the token change of the Tools or the Other MCP servers row. The caller puts it
+  // there, from holder.check.
   const checkButton = el("button", { type: "button", className: "icon-button", ariaLabel: "Check the status of each MCP server",
     title: "Check status: starts each server in each agent" }, icon("sync"));
   const holder = el("div", {},
