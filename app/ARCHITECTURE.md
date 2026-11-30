@@ -271,6 +271,6 @@ This matches the `crates/` habit of uv and Zed. Pages keep names by what the use
 - Pick a mode has no agent list yet, so the user cannot untick an agent.
 - Pick a mode cannot start an MCP sign-in.
 - Override saves no `mcp_off` today (`app/ui/web/pickmode.js`, `offPick`).
-- The sum today is made before Settings, so it does not cover Merge, Override, or the unticks.
+- The sum today is made before Settings, so it does not cover Merge, Override, or the unticks. The Full diff preview gives a stamp of the final change, and Apply checks it, but only when the user opened Full diff (`previewStamp` in `app/ui/web/projects.js`).
 - `app/ui/src/updates.rs` runs install strings with `bash -c`.
-- 26 source files in `app/`, tests included, are over 400 lines. The largest are `app/bin/whystack` (2,133), `app/ui/src/mcpsync.rs` (2,058), `app/ui/web/app.css` (1,796), `app/ui/web/manage.js` (1,668), and `app/ui/src/updates.rs` (1,474). The design review named `app/ui/web/updaterun.js` (1,041), `app/ui/web/pickmode.js` (811), `app/ui/src/providers.rs` (718), `app/ui/src/modediff.rs` (614), and `app/ui/web/welcome.js` (409).
+- 26 source files in `app/`, tests included, are over 400 lines. The largest are `app/bin/whystack` (2,223), `app/ui/src/mcpsync.rs` (2,058), `app/ui/web/app.css` (1,890), `app/ui/web/manage.js` (1,668), and `app/ui/src/updates.rs` (1,474). The design review named `app/ui/web/pickmode.js` (1,167), `app/ui/web/updaterun.js` (1,041), `app/ui/src/modediff.rs` (952), `app/ui/src/providers.rs` (718), and `app/ui/web/welcome.js` (409).
