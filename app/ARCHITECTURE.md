@@ -105,7 +105,8 @@ The agent handles worktrees. whystack does not.
   - the runner, which starts outside programs
   - the safe writer: atomic write, backup, record
   - the store: SQLite through `rusqlite` (proposed: it needs the owner's yes and a row in `app/ui/DEPENDENCIES.md` before the first PR that uses it)
-  - the Keychain, toml, and a web client
+  - the vault: one key in the Keychain, and secrets encrypted with it in the store
+  - toml and a web client
   - lanes: a queue by key, so two jobs on one installer do not run at the same time
 
 ## Engine flow
@@ -189,12 +190,17 @@ A pick in a project can also change `~/.codex/config.toml` and `~/.claude.json`.
 ## State, history, and undo
 
 - Machine state goes in `whystack.db` (SQLite) in the state folder of the setup, as `STATE` in `app/bin/whystack` sets it today: `~/.whystack/state` in a home, and `$XDG_STATE_HOME/whystack` (or `~/.local/state/whystack`) for a clone or a stack repo. Engine records and old file copies go there, per project. This replaces the one-step undo folders of each project (`PROJECTS` in `app/bin/whystack`).
-- whystack's own secrets stay in the Keychain. They never go in the store, a log, or program args.
-- An old file copy can hold an agent's token, because an agent config holds tokens. The store keeps it as machine state, with the same guard as today: the state folder is mode 700, and agents get deny rules on it.
+- whystack keeps its own secrets, such as the MCP server tokens that it syncs, in a vault. This is the way of Claude Desktop, T3 Code, and VS Code:
+  - The Keychain holds one random 256-bit key, made from `/dev/urandom`. So the user sees at most one Keychain prompt.
+  - The store holds each secret encrypted with that key (AES-256-GCM), with a new nonce for each write.
+  - A secret never goes in a log or in program args.
+- An old file copy can hold an agent's token, because an agent config holds tokens. The vault encrypts each old copy too. The state folder also keeps today's guard: mode 700, and agents get deny rules on it.
+- The vault key never leaves the Keychain item, except into the memory of whystack. A copy of the store without the key holds no readable secret.
+- If the Keychain item is lost, the encrypted data is lost. whystack then asks the user to enter the MCP tokens again, and old copies lose Undo.
 - Engine keeps the old copies of the last 20 records for each project. It deletes older copies and keeps the record rows.
 - Step 5 of the order of work imports the one-step undo folder of each project as one record with no Undo, because the old files do not hold the written values that a safe Undo needs. The release note tells the user to undo an old switch before the update. Step 5 keeps each old folder until the next switch or `whystack mode none` in that project. That one call reads the old folder to remove the old settings, as today. The pending record lists this cleanup, and Engine deletes the old folder only after the done mark. So a rollback still has the old folder. The record keeps a "cleanup left" mark until the folder is gone. If a crash comes between the done mark and the delete, the next Apply or Undo sees the mark and only deletes the folder.
 - The daily copy of the store goes in the state folder, with the same guard. whystack keeps 7 daily copies.
-- On Linux, there is no Keychain. A feature that needs a whystack secret is off there, as in `app/ui/src/keychain.rs` today.
+- On Linux, there is no Keychain. whystack does not keep secrets in a plain file. So a feature that needs a whystack secret stays off there, as in `app/ui/src/keychain.rs` today, and old copies with a token are not kept.
 
 History map:
 
@@ -239,7 +245,7 @@ Each step is one PR. Each step leaves both faces working.
 
 1. Make the Cargo workspace. Move the shared code of `app/ui/src` into `app/core`, with no change in behavior.
 2. Add the runner to base. Move every outside program call to it, and remove `bash -c`.
-3. Add the store, after the owner approves `rusqlite`. Move the update jobs into it.
+3. Add the store and the vault, after the owner approves `rusqlite` and a crate for AES-256-GCM (proposed: `aes-gcm` from RustCrypto). Move the update jobs and the MCP secrets into it, and delete each old Keychain item after its move.
 4. Move the stack rules into `core/stack`, with a compare test against `app/bin/whystack`.
 5. Add `engine::plan` and `engine::apply` with records and undo, and the Rust CLI in `app/cli` with `mode` and `link`. In the same PR, the page and the bash `mode`, `link`, `allow`, and `migrate` all use them, because these commands read or write the old project state. So no face keeps a second undo state. This step imports the old undo folders and keeps each one until its next switch.
 6. Port the other commands and flags to the Rust CLI, `--check` and `--dry-run` included.
