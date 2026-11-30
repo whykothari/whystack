@@ -1777,6 +1777,11 @@ dialog > .toast:empty { height: 0; margin: 0; padding: 0; overflow: hidden; }
   .notice-actions { grid-column: 1 / -1; justify-content: flex-start; }
   .notice-foot { left: 10px; }
 }
+/* On a wide page with a narrow main, such as with the inspector open, the banner stays on one line, so the tag
+   goes and the title keeps clear of the buttons. */
+@media (min-width: 641px) {
+  @container main (max-width: 520px) { .notice-tag { display: none; } }
+}
 
 /* The connect switch on each product of the Providers page. */
 .connect-row { display: flex; align-items: center; gap: 12px; margin: 10px 0 2px; padding: 8px 10px; border-radius: 8px; background: var(--surface); }
