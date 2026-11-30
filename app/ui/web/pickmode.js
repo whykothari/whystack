@@ -416,6 +416,77 @@ function toolPills(chips) {
 
 // A toggle under the Skills row that shows or hides the skills that tools give, which the Tools row already counts. It
 // starts closed and keeps its choice while the page is open. body makes the list on the first open.
+// The one step left after Apply: a new agent session, as a session that is open keeps the setup that it read at its
+// start. Each agent that whystack sets up gets its command, with a copy button.
+const SESSION_AGENTS = ["claude", "codex"];
+
+function nextSession(p, from) {
+  return el("section", { className: "journey-next", ariaLabel: "Next step" },
+    el("p", { className: "journey-next-head" }, "Start a new agent session"),
+    el("p", { className: "muted small-text" }, from ? `A session that is open now keeps ${from}.` : "A session that is open now keeps its old setup."),
+    ...SESSION_AGENTS.map((agent) => commandRow(`cd ${shellDir(p.dir)} && ${agent}`)));
+}
+
+// A folder for the shell. A name with a space or another special character goes in quotes, after the ~/ so the
+// shell still reads the home.
+function shellDir(dir) {
+  if (/^[\w./~+-]+$/.test(dir)) return dir;
+  const [lead, rest] = dir.startsWith("~/") ? ["~/", dir.slice(2)] : ["", dir];
+  return `${lead}'${rest.replace(/'/g, "'\\''")}'`;
+}
+
+function commandRow(command) {
+  const say = el("span", { className: "visually-hidden", ariaLive: "polite" });
+  const copy = el("button", { type: "button", className: "icon-button", ariaLabel: `Copy ${command}`, title: "Copy" }, icon("copy"));
+  const back = (ms) => setTimeout(() => {
+    copy.replaceChildren(icon("copy"));
+    say.textContent = "";
+  }, ms);
+  const code = el("code", {}, command);
+  // With no clipboard, the command text gets selected, so the person can copy it with the keyboard.
+  const select = () => {
+    const range = document.createRange();
+    range.selectNodeContents(code);
+    getSelection().removeAllRanges();
+    getSelection().addRange(range);
+    say.textContent = "The command is selected. Copy it with the keyboard.";
+    back(4000);
+  };
+  copy.onclick = () => (navigator.clipboard ? navigator.clipboard.writeText(command) : Promise.reject(new Error("no clipboard"))).then(
+    () => { copy.replaceChildren(icon("check")); say.textContent = "Copied"; back(2000); }, select);
+  return el("div", { className: "journey-command" }, code, copy, say);
+}
+
+// The files that Apply changed, folded. The line counts come from the diff that the app keeps of the last run.
+let changesOpen = false;
+
+function changedFold(dir, n) {
+  const data = getJson(`api/project/changes?dir=${encodeURIComponent(dir)}`);
+  const lines = (added, removed) => [el("span", { className: "token-add" }, `+${added}`), " ", el("span", { className: "token-del" }, `\u2212${removed}`)];
+  const counts = el("span", { className: "journey-changed-sum" });
+  data.then((d) => counts.replaceChildren(...lines(d.changes.reduce((s, c) => s + c.added, 0), d.changes.reduce((s, c) => s + c.removed, 0))), () => {});
+  const holder = el("div", { className: "journey-changed" });
+  const button = el("button", { type: "button", className: "link-button journey-fold" }, icon("chevron"), `${plural(n, "file")} changed`, counts);
+  let list = null;
+  const draw = () => {
+    button.ariaExpanded = String(changesOpen);
+    if (changesOpen && !list) {
+      holder.append((list = el("ul", { className: "journey-changed-list" }, el("li", { className: "muted" }, "Reading the changes."))));
+      data.then(
+        (d) => list.replaceChildren(...d.changes.map((c) => el("li", {}, el("code", {}, c.path), el("span", {}, ...lines(c.added, c.removed))))),
+        (error) => list.replaceChildren(el("li", { className: "warn" }, `Cannot read the changes: ${error.message}`)));
+    }
+    if (list) list.hidden = !changesOpen;
+  };
+  button.onclick = () => {
+    changesOpen = !changesOpen;
+    draw();
+  };
+  holder.append(button);
+  draw();
+  return holder;
+}
+
 let skillsFoldOpen = false;
 function inToolsFold(n, body) {
   if (!n) return null;
@@ -989,15 +1060,17 @@ export function openPickMode(model, kept = null, keptChecks = null) {
     if (result.ok) {
       const changed = result.changed ?? 0;
       return show(steps.apply,
-        el("h3", { className: "journey-title journey-done", tabIndex: -1 }, icon("check"), el("span", {}, `Done: ${p.name} uses ${state.mode}.`)),
+        el("h3", { className: "journey-title journey-done", tabIndex: -1 }, el("span", { className: "journey-done-mark" }, icon("check")),
+          el("span", {}, el("span", { className: "visually-hidden" }, "Done: "), `${p.name} uses ${state.mode}`)),
         ...warnings(result.output || "").map((text) => el("div", { className: "journey-warn" },
           el("p", { className: "warn" }, el("strong", {}, "Needed: "), text))),
         result.differs ? el("div", { className: "journey-warn" }, el("p", { className: "warn" }, el("strong", {}, "Not the change of the preview: "),
           "another program changed a file while Apply ran. Check the full diff.")) : null,
-        el("p", {}, `Start a new agent session in ${p.name}, so the agent loads ${state.mode}.`),
+        nextSession(p, state.run.from),
+        changed ? changedFold(p.dir, changed) : null,
         el("div", { className: "journey-foot" },
           changed
-            ? el("a", { className: "button primary", href: `${projectHref(p.dir)}/changes`, onclick: () => closeInspector() }, `See the full diff (${plural(changed, "file")})`)
+            ? el("a", { className: "button primary", href: `${projectHref(p.dir)}/changes`, onclick: () => closeInspector() }, "Full diff")
             : el("a", { className: "button primary", href: projectHref(p.dir), onclick: () => closeInspector() }, "Open the project"),
           button("Pick another project", backToProject)));
     }
@@ -1042,6 +1115,8 @@ export function openPickMode(model, kept = null, keptChecks = null) {
 
   async function apply() {
     const p = state.project;
+    // The Done page names the mode that an open session keeps.
+    const from = hasMode(p) ? p.role : null;
     const body = useBody(ctx, p.dir, state.mode, state.choice, state.check);
     // After Full diff, Apply makes only the change that the preview showed.
     const stamp = previewStamp(p.dir, body);
@@ -1066,7 +1141,7 @@ export function openPickMode(model, kept = null, keptChecks = null) {
       state.run = null;
       return next();
     }
-    state.run = { result };
+    state.run = { result, from };
     drawAll();
     focus(steps.apply);
   }
