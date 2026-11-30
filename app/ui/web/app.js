@@ -114,6 +114,7 @@ function route(parts, area) {
         const dir = decodeURIComponent(parts[2]);
         const crumb = { label: dir.split("/").filter(Boolean).at(-1) ?? dir, href: `#/projects/at/${parts[2]}` };
         if (parts[3] === "changes") return page(projectAtPage(dir, { changes: true }), [...areaCrumbs, crumb, { label: "Changes", href: location.hash }]);
+        if (parts[3] === "preview") return page(projectAtPage(dir, { preview: true }), [...areaCrumbs, crumb, { label: "Preview", href: location.hash }]);
         return page(projectAtPage(dir), [...areaCrumbs, crumb]);
       }
       if (parts[1]) return page(projectPage(parts[1], state.model, render), [...areaCrumbs, { label: "Project", href: `#/projects/${parts[1]}` }]);
@@ -384,6 +385,13 @@ window.addEventListener("beforeunload", (event) => {
 window.addEventListener("hashchange", () => {
   navigated = true;
   setNavOpen(false);
+  render();
+});
+// A link to the page that is open now changes no hash. The page sends "redraw" to draw itself again, such as the
+// preview of Apply, which then runs a new dry run.
+window.addEventListener("redraw", () => {
+  navigated = true;
+  shownPage = null;
   render();
 });
 setupResize();

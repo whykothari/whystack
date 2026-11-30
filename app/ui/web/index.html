@@ -47,24 +47,28 @@
     </div>
   </nav>
   <div class="resizer" data-resize="sidebar" role="separator" aria-orientation="vertical" aria-label="Resize the sidebar" tabindex="0"></div>
-  <div class="workspace">
-    <main id="main" tabindex="-1">
-      <section class="notices" id="notices" aria-label="Notices about your agents" hidden></section>
-      <nav class="crumbs" id="crumbs" aria-label="Where you are"></nav>
-      <div id="view"></div>
-    </main>
+  <div class="stage">
+    <div class="stage-row">
+      <div class="workspace">
+        <main id="main" tabindex="-1">
+          <section class="notices" id="notices" aria-label="Notices about your agents" hidden></section>
+          <nav class="crumbs" id="crumbs" aria-label="Where you are"></nav>
+          <div id="view"></div>
+        </main>
+      </div>
+      <div class="resizer" data-resize="inspector" role="separator" aria-orientation="vertical" aria-label="Resize the inspector" tabindex="0"></div>
+      <aside class="inspector" id="inspector" aria-labelledby="inspector-title" hidden>
+        <div class="inspector-head">
+          <h2 id="inspector-title" tabindex="-1"></h2>
+          <button type="button" class="icon-button" id="inspector-close" aria-label="Close the inspector" title="Close (Esc)"><span data-icon="close"></span></button>
+        </div>
+        <div id="inspector-body"></div>
+      </aside>
+    </div>
     <footer class="statusbar">
       <button type="button" class="status-item end" id="check" title="Run whystack check" hidden><span data-icon="check"></span>Check</button>
     </footer>
   </div>
-  <div class="resizer" data-resize="inspector" role="separator" aria-orientation="vertical" aria-label="Resize the inspector" tabindex="0"></div>
-  <aside class="inspector" id="inspector" aria-labelledby="inspector-title" hidden>
-    <div class="inspector-head">
-      <h2 id="inspector-title" tabindex="-1"></h2>
-      <button type="button" class="icon-button" id="inspector-close" aria-label="Close the inspector" title="Close (Esc)"><span data-icon="close"></span></button>
-    </div>
-    <div id="inspector-body"></div>
-  </aside>
 </div>
 <p class="toast" id="toast" role="status"></p>
 <p class="visually-hidden" id="announce" role="status"></p>
