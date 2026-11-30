@@ -1068,7 +1068,7 @@ export function openPickMode(model, kept = null, keptChecks = null) {
           "another program changed a file while Apply ran. Check the full diff.")) : null,
         nextSession(p, state.run.from),
         // Full diff sits on the line of the changed files, at the right.
-        changed ? changedFold(p.dir, changed, el("a", { className: "button small", href: `${projectHref(p.dir)}/changes`, onclick: () => closeInspector() }, "Full diff")) : null,
+        changed ? changedFold(p.dir, changed, el("a", { className: "journey-full-diff", href: `${projectHref(p.dir)}/changes`, onclick: () => closeInspector() }, "Full diff")) : null,
         el("div", { className: "journey-foot" },
           changed ? null : el("a", { className: "button primary", href: projectHref(p.dir), onclick: () => closeInspector() }, "Open the project"),
           button("Pick another project", backToProject)));
