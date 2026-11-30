@@ -8,6 +8,8 @@ exec </dev/null
 
 repo="$(cd "$(dirname "$0")/../.." && pwd -P)"
 whystack="$repo/app/bin/whystack"
+# The real claude, before the stand-ins come first on PATH. Only WHYSTACK_REAL_CLAUDE=1 uses it.
+real_claude="$(command -v claude || true)"
 work="$(mktemp -d "${TMPDIR:-/tmp}/whystack-test.XXXXXX")"
 trap 'rm -rf "$work"' EXIT
 work="$(cd "$work" && pwd -P)"
@@ -376,10 +378,11 @@ rm -f "$HOME/.claude.json"
 
 # A server that the next mode adds with the same definition stays whystack's, so mode none still takes it out.
 # This stand-in keeps local servers in ~/.claude.json, as Claude does. With refuse-stdin, it refuses a definition on stdin.
+# It reads CLAUDE_CONFIG_DIR as Claude does, so in a dry run it writes only the copy.
 cat >"$work/bin/claude" <<'EOF2'
 #!/bin/bash
-printf '%s\n' "$*" >>"$HOME/claude.log"
-f="$HOME/.claude.json"
+printf '%s\n' "$*" >>"${CLAUDE_CONFIG_DIR:-$HOME}/claude.log"
+f="${CLAUDE_CONFIG_DIR:-$HOME}/.claude.json"
 [ -f "$f" ] || echo '{}' >"$f"
 case "$*" in
 	*"list --json"*) echo '[]' ;;
@@ -392,6 +395,7 @@ esac
 exit 0
 EOF2
 chmod +x "$work/bin/claude"
+cp "$work/bin/claude" "$work/claude.stateful"
 core_mcp="$HOME/.whystack/roles/core/mcp.json"
 cp "$core_mcp" "$work/core-mcp.json"
 k="$work/mcp-keep"
@@ -527,13 +531,163 @@ new_repo "$v"
 [ "$(stat -c %a "$v/.claude/settings.local.json" 2>/dev/null || stat -f %Lp "$v/.claude/settings.local.json")" = 600 ] &&
 	pass "a new settings file is 0600" || fail "a new settings file is 0600"
 
+# --- Dry run ----------------------------------------------------------------
+# mode --dry-run writes nothing, not even the state, and prints the new text of each file that the real run then writes.
+tree_sum() { # tree_sum <folder>: each path in the folder, and a hash of each file
+	(cd "$1" && find . -print | LC_ALL=C sort && find . -type f -exec shasum {} + | LC_ALL=C sort)
+}
+mode_files() { # mode_files <project>: each file that whystack mode can write for the project, one per line
+	printf '%s\n' "$1/.whystack/config.toml" "$1/.claude/settings.local.json" "$1/.codex/config.toml" "$1/.git/info/exclude" \
+		"$1/.github/copilot/settings.local.json" "$HOME/.codex/config.toml" "${CLAUDE_CONFIG_DIR:-$HOME}/.claude.json" "$HOME/.claude/settings.json" \
+		"$HOME/.cursor/projects/$(printf '%s' "$1" | LC_ALL=C sed -e 's/[^a-zA-Z0-9]/-/g' -e 's/--*/-/g' -e 's/^-//' -e 's/-$//')/mcp-disabled.json"
+}
+dry_matches() { # dry_matches <name> <project> <mode arguments...>: the dry run writes nothing, and the real run matches it
+	local name="$1" dir="$2" before after f i=0
+	shift 2
+	before="$(tree_sum "$HOME"; tree_sum "$dir")"
+	if ! "$whystack" mode --dry-run "$@" >"$work/dry.json" 2>"$work/dry.err"; then
+		fail "$name: the dry run passes"; sed 's/^/     /' "$work/dry.err"; return 0
+	fi
+	after="$(tree_sum "$HOME"; tree_sum "$dir")"
+	[ "$before" = "$after" ] && pass "$name: the dry run writes nothing" ||
+		{ fail "$name: the dry run writes nothing"; printf '%s\n' "$before" >"$work/dry-a"; printf '%s\n' "$after" >"$work/dry-b"; diff "$work/dry-a" "$work/dry-b" | sed 's/^/     /' | head -n 20 || true; }
+	jq -c . "$work/dry.json" >/dev/null && pass "$name: the dry run prints JSON lines" || fail "$name: the dry run prints JSON lines"
+	rm -rf "$work/kept" && mkdir -p "$work/kept"
+	while IFS= read -r f; do i=$((i + 1)); [ ! -f "$f" ] || cp "$f" "$work/kept/$i"; done < <(mode_files "$dir")
+	if ! "$whystack" mode "$@" >"$work/out" 2>&1; then fail "$name: the real run passes"; sed 's/^/     /' "$work/out"; return 0; fi
+	i=0
+	: >"$work/real.json"
+	while IFS= read -r f; do
+		i=$((i + 1))
+		if [ -f "$f" ]; then
+			[ -f "$work/kept/$i" ] && cmp -s "$f" "$work/kept/$i" && continue
+			jq -Rsc --arg p "$f" '{path: $p, text: .}' <"$f" >>"$work/real.json"
+		elif [ -f "$work/kept/$i" ]; then
+			jq -nc --arg p "$f" '{path: $p, text: null}' >>"$work/real.json"
+		fi
+	done < <(mode_files "$dir")
+	# Claude keeps its own keys in .claude.json too, such as a count of its starts, and each claude command can change
+	# them. whystack writes only under projects, and the preview shows only that part, so only that part must match.
+	local norm='if (.path | endswith("/.claude.json")) and .text != null then .text = (.text | fromjson | {projects} | tojson) else . end'
+	jq -cS "$norm" "$work/dry.json" | LC_ALL=C sort >"$work/dry-a"
+	jq -cS "$norm" "$work/real.json" | LC_ALL=C sort >"$work/dry-b"
+	[ -s "$work/real.json" ] && cmp -s "$work/dry-a" "$work/dry-b" &&
+		pass "$name: the dry run shows what the real run writes" ||
+		{ fail "$name: the dry run shows what the real run writes"; jq -r '.path, .text' "$work/dry-a" >"$work/dry-c"; jq -r '.path, .text' "$work/dry-b" >"$work/dry-d"; diff "$work/dry-c" "$work/dry-d" | sed 's/^/     /' | head -n 40 || true; }
+}
+cp "$work/claude.stateful" "$work/bin/claude"
+mkdir -p "$HOME/.cursor"
+echo '{"mcpServers": {"plain": {"type": "http", "url": "https://mcp.example.com/mcp"}}}' >"$core_mcp"
+has "$HOME/.codex/config.toml" '[mcp_servers.pencil]' || printf '\n[mcp_servers.pencil]\ncommand = "pencil-mcp"\n' >>"$HOME/.codex/config.toml"
+echo '{}' >"$HOME/.claude.json"
+y="$work/dry-pick"
+new_repo "$y"
+expect "a mode before the dry runs" "$whystack" mode engineering "$y" --mcp-off '["pencil"]'
+dry_matches "a plain switch" "$y" design "$y"
+dry_matches "a switch with --mcp-off" "$y" engineering "$y" --mcp-off '["pencil", "claude.ai Gmail"]'
+dry_matches "mode none" "$y" none "$y"
+# Claude refuses a definition on stdin inside a Claude Code session. The dry run runs the same claude on a copy, so
+# like the real run it adds the plain server from an argument, and not the server with a secret.
+touch "$HOME/refuse-stdin"
+jq '.mcpServers.secret = {command: "x", env: {K: "v"}}' "$core_mcp" >"$work/t" && cp "$work/t" "$core_mcp"
+dry_matches "Claude refuses stdin" "$y" design "$y"
+jq -r 'select(.path | endswith("/.claude.json")) | .text' "$work/dry.json" | jq -e '[.projects[].mcpServers // {} | keys[]] | index("plain") != null and index("secret") == null' >/dev/null &&
+	pass "the dry run shows no server that Claude refuses" || fail "the dry run shows no server that Claude refuses"
+has "$work/dry.err" "Claude did not read the MCP server secret on stdin" && pass "the dry run says that Claude refused" || fail "the dry run says that Claude refused"
+rm -f "$HOME/refuse-stdin"
+echo '{"mcpServers": {"plain": {"type": "http", "url": "https://mcp.example.com/mcp"}}}' >"$core_mcp"
+"$whystack" mode none "$y" >/dev/null 2>&1
+# WHYSTACK_REAL_CLAUDE=1 checks the real claude CLI too. Run it from a terminal outside Claude Code, which refuses
+# stdin. Claude keeps its config in the scratch HOME here, so the check never touches the real ~/.claude.json.
+if [ "${WHYSTACK_REAL_CLAUDE:-}" = 1 ]; then
+	if [ -z "$real_claude" ]; then
+		fail "the real claude CLI is on PATH"
+	else
+		cp "$work/bin/claude" "$work/claude.before-real"
+		rm -f "$work/bin/claude" && ln -s "$real_claude" "$work/bin/claude"
+		export CLAUDE_CONFIG_DIR="$HOME/claude-config"
+		mkdir -p "$CLAUDE_CONFIG_DIR"
+		jq '.mcpServers.secret = {command: "x", env: {K: "v"}}' "$core_mcp" >"$work/t" && cp "$work/t" "$core_mcp"
+		dry_matches "the real claude CLI" "$y" design "$y"
+		# Say which path the run proved: outside Claude Code, claude reads the server with a secret on stdin.
+		if jq -r 'select(.path | endswith("/.claude.json")) | .text' "$work/dry.json" |
+			jq -e '[.projects[].mcpServers // {} | keys[]] | index("secret") != null' >/dev/null; then
+			pass "the real claude CLI reads a server with a secret on stdin"
+		elif has "$work/dry.err" "Claude did not read the MCP server secret on stdin"; then
+			pass "the real claude CLI refuses stdin in this shell, and whystack says so"
+		else
+			fail "the real claude CLI adds or refuses the server with a secret"
+		fi
+		"$whystack" mode none "$y" >/dev/null 2>&1
+		echo '{"mcpServers": {"plain": {"type": "http", "url": "https://mcp.example.com/mcp"}}}' >"$core_mcp"
+		unset CLAUDE_CONFIG_DIR
+		# The link goes first, so the copy never writes through it into the real claude.
+		rm -f "$work/bin/claude" && cp "$work/claude.before-real" "$work/bin/claude"
+	fi
+fi
+# A read-only project folder stops the dry run, as it stops the real run, though the dry run writes only copies.
+r="$work/dry-readonly"
+new_repo "$r"
+chmod a-w "$r"
+refuse "a dry run stops at a read-only project folder" "$whystack" mode --dry-run design "$r"
+has "$work/out" "dry-readonly is read-only, so whystack cannot write" && pass "the dry run says which folder is read-only" ||
+	fail "the dry run says which folder is read-only"
+chmod u+w "$r"
+# The old name use takes --dry-run too, and prints the same report.
+"$whystack" use --dry-run design "$y" >"$work/dry.json" 2>/dev/null && jq -e -s 'length > 0' "$work/dry.json" >/dev/null &&
+	pass "whystack use --dry-run prints the report" || fail "whystack use --dry-run prints the report"
+# A folder in the way of <file>.new stops the undo. The dry run checks the real folder, not its copy.
+"$whystack" mode design "$y" >/dev/null 2>&1
+mkdir -p "$y/.claude/settings.local.json.new"
+refuse "a dry run stops where a folder is in the way of settings.local.json.new" "$whystack" mode --dry-run none "$y"
+rmdir "$y/.claude/settings.local.json.new"
+"$whystack" mode none "$y" >/dev/null 2>&1
+# A project file and a Codex file from someone else: Merge is --yes, and Override is --only-mode.
+y="$work/dry-tracked"
+new_repo "$y"
+mkdir -p "$y/.codex" "$y/.whystack"
+printf 'model = "x"\n' >"$y/.codex/config.toml"
+printf 'mode = "design"\n\n[claude]\nmodel = "y"\n' >"$y/.whystack/config.toml"
+git -C "$y" add .codex/config.toml .whystack/config.toml
+git -C "$y" commit -qm tracked
+before="$(tree_sum "$HOME"; tree_sum "$y")"
+refuse "a dry run with files to approve needs --yes" "$whystack" mode --dry-run engineering "$y"
+[ "$before" = "$(tree_sum "$HOME"; tree_sum "$y")" ] && pass "a refused dry run writes nothing" || fail "a refused dry run writes nothing"
+dry_matches "Override" "$y" --only-mode engineering "$y"
+dry_matches "Merge" "$y" --yes engineering "$y"
+"$whystack" mode none "$y" >/dev/null 2>&1
+dry_matches "a first pick in a fresh repo" "$y" --yes design "$y"
+expect "mode none after the dry runs" "$whystack" mode none "$y"
+"$whystack" mode none "$work/dry-pick" >/dev/null 2>&1
+rm -rf "$HOME/.cursor" "$HOME/.claude.json"
+perl -0pi -e 's/\n\[mcp_servers\.pencil\]\ncommand = "pencil-mcp"\n//' "$HOME/.codex/config.toml"
+cp "$work/core-mcp.json" "$core_mcp"
+cp "$work/claude.ok" "$work/bin/claude"
+
 # --- Plugins that link has not installed ------------------------------------
 # mode installs the missing plugins of its mode, turned off on the computer, and leaves the other plugins alone.
 rm -f "$HOME/.whystack/state/plugins/"*marketing*
-: >"$work/claude.log"
 m="$work/needs-plugins"
 new_repo "$m"
+# The dry run installs nothing, but it writes the plugin settings in its copies, as the real run then does.
+: >"$work/claude.log"
+: >"$work/codex.log"
+cp "$HOME/.claude/settings.json" "$work/kept-.claude"
+cp "$HOME/.codex/config.toml" "$work/kept-.codex"
+before="$(tree_sum "$HOME"; tree_sum "$m")"
+"$whystack" mode --dry-run marketing "$m" >"$work/dry.json" 2>"$work/dry.err" && pass "a dry run with plugins to install passes" || { fail "a dry run with plugins to install passes"; cat "$work/dry.err"; }
+[ "$before" = "$(tree_sum "$HOME"; tree_sum "$m")" ] && pass "a dry run with plugins to install writes nothing" || fail "a dry run with plugins to install writes nothing"
+has "$work/dry.err" "would install the plugins of this mode" && pass "the dry run says which plugins it would install" || fail "the dry run says which plugins it would install"
+! grep -qE "plugin (install|add) " "$work/claude.log" "$work/codex.log" && pass "the dry run installs no plugin" || fail "the dry run installs no plugin"
+: >"$work/claude.log"
 "$whystack" mode marketing "$m" >"$work/out" 2>&1
+# A file that the dry run does not print stays as it was.
+for f in "$HOME/.claude/settings.json" "$HOME/.codex/config.toml"; do
+	shown="$(jq -r --arg p "$f" 'select(.path == $p) | .text' "$work/dry.json")"
+	[ -n "$shown" ] || shown="$(cat "$work/kept-$(basename "$(dirname "$f")")")"
+	[ "$shown" = "$(cat "$f")" ] &&
+		pass "the dry run shows the plugin settings in $(basename "$(dirname "$f")")" || fail "the dry run shows the plugin settings in $(basename "$(dirname "$f")")"
+done
 has "$work/out" "installs the plugins of this mode" && pass "mode says it installs the missing plugins" || { fail "mode says it installs the missing plugins"; cat "$work/out"; }
 has "$work/claude.log" "plugin install marketing@whystack-home --scope user" && pass "mode installs the marketing plugin in Claude" || fail "mode installs the marketing plugin in Claude"
 ! grep -qE "plugin install (engineering|design)@" "$work/claude.log" && pass "mode installs no plugin of another mode" || fail "mode installs no plugin of another mode"

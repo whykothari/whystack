@@ -1,9 +1,11 @@
 //! The changes that one run of whystack mode makes, as a git-style diff. Before the run the app reads each file that
 //! whystack mode can write, and after the run it reads them again. The project page shows the last diff of a project.
-//! The app keeps the diffs in memory only, so a restart clears them.
+//! The app keeps the diffs in memory only, so a restart clears them. A preview diffs the files now with the text that
+//! `whystack mode --dry-run` prints, so the Apply page shows the diff before anything changes.
 
 use crate::setup::{home, short};
 use serde_json::{Value, json};
+use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -39,15 +41,18 @@ struct Seen {
 }
 
 fn snapshot(project: &Path) -> Vec<Seen> {
+    snapshot_with(project, &|path| fs::read_to_string(path).ok())
+}
+
+/// The files that whystack mode can write, with the text that `read` gives for each path.
+fn snapshot_with(project: &Path, read: &dyn Fn(&Path) -> Option<String>) -> Vec<Seen> {
     let mut seen: Vec<Seen> = PROJECT_FILES
         .iter()
         .map(|rel| Seen {
             old_name: format!("a/{rel}"),
             new_name: format!("b/{rel}"),
             path: rel.to_string(),
-            text: fs::read_to_string(project.join(rel))
-                .ok()
-                .map(|t| hide_in_text(rel, &t)),
+            text: read(&project.join(rel)).map(|t| hide_in_text(rel, &t)),
             context: CONTEXT,
         })
         .collect();
@@ -61,17 +66,20 @@ fn snapshot(project: &Path) -> Vec<Seen> {
     if let Some(h) = home() {
         seen.push(home_file(
             "~/.codex/config.toml",
-            fs::read_to_string(h.join(".codex/config.toml"))
-                .ok()
-                .map(|t| hide_in_text("config.toml", &t)),
+            read(&h.join(".codex/config.toml")).map(|t| hide_in_text("config.toml", &t)),
+        ));
+        // whystack mode writes it only when it installs the missing plugins of a mode, turned off on the computer.
+        seen.push(home_file(
+            "~/.claude/settings.json",
+            read(&h.join(".claude/settings.json")).map(|t| hide_in_text("settings.json", &t)),
         ));
     }
     if let Some((file, name)) = cursor_file(project) {
-        seen.push(home_file(&name, fs::read_to_string(file).ok()));
+        seen.push(home_file(&name, read(&file)));
     }
     seen.push(home_file(
         "~/.claude.json (MCP servers of this project)",
-        claude_servers(project),
+        claude_servers(project, read),
     ));
     seen
 }
@@ -115,8 +123,8 @@ fn claude_file() -> Option<PathBuf> {
 
 /// The local MCP servers of the project in ~/.claude.json, with each env and header value hidden, and the servers
 /// that Claude leaves off there.
-fn claude_servers(project: &Path) -> Option<String> {
-    let value: Value = serde_json::from_str(&fs::read_to_string(claude_file()?).ok()?).ok()?;
+fn claude_servers(project: &Path, read: &dyn Fn(&Path) -> Option<String>) -> Option<String> {
+    let value: Value = serde_json::from_str(&read(&claude_file()?)?).ok()?;
     let entry = value.get("projects")?.get(project.to_str()?)?;
     let mut out = serde_json::Map::new();
     if let Some(servers) = entry
@@ -183,7 +191,7 @@ fn hide_toml(text: &str) -> String {
             && !t.starts_with('#')
             && (secret || (server && SECRET_KEYS.contains(&first)));
         if !hide {
-            out.push_str(line);
+            out.push_str(&hide_line_with_secret(indent, t, line));
         } else if secret || key.contains('.') {
             out.push_str(&format!("{indent}{key} = \"(hidden)\"{}", line_end(line)));
         } else {
@@ -215,7 +223,7 @@ fn hide_json(text: &str) -> String {
         }
         let key = t.split(':').next().unwrap_or("").trim().trim_matches('"');
         if !(t.starts_with('"') && SECRET_KEYS.contains(&key) && t.contains('{')) {
-            out.push_str(line);
+            out.push_str(&hide_line_with_secret(indent, t, line));
         } else if opens > closes {
             out.push_str(line);
             depth = opens - closes;
@@ -227,6 +235,34 @@ fn hide_json(text: &str) -> String {
         }
     }
     out
+}
+
+/// A line that names a secret key after its start, such as a whole server on one line, or minified JSON. The hiding
+/// above reads one key per line and cannot find where such a value ends, so the whole line hides.
+fn hide_line_with_secret(indent: &str, t: &str, line: &str) -> String {
+    let word = |c: char| c.is_alphanumeric() || c == '_';
+    // The key at the start of the line is the line's own key, and the format rules above decide about it.
+    let own = usize::from(t.starts_with('"'));
+    let names_secret = SECRET_KEYS.iter().any(|k| {
+        t.match_indices(k).any(|(i, _)| {
+            let rest = &t[i + k.len()..];
+            i != own
+                && !t[..i].ends_with(word)
+                && !rest.starts_with(word)
+                && rest
+                    .trim_start_matches('"')
+                    .trim_start()
+                    .starts_with([':', '=', '.'])
+        })
+    });
+    if names_secret {
+        format!(
+            "{indent}(hidden: an env or header value is on this line){}",
+            line_end(line)
+        )
+    } else {
+        line.to_string()
+    }
 }
 
 /// An env value or a header can hold a key, so the diff never shows one.
@@ -404,8 +440,11 @@ fn changes(before: &[Seen], after: &[Seen]) -> Vec<Value> {
 }
 
 /// Runs whystack mode through `run`, and keeps the diff of what it changed. The result gets "changed": the file count.
+/// With the stamp of a preview, it gets "differs": true when the change is not the change of that preview, because
+/// another program changed a file while the run ran.
 pub fn record(
     project: &Path,
+    seen: Option<&str>,
     run: impl FnOnce() -> Result<String, String>,
 ) -> Result<String, String> {
     let before = snapshot(project);
@@ -413,6 +452,9 @@ pub fn record(
     let found = changes(&before, &snapshot(project));
     let mut value: Value = serde_json::from_str(&result).map_err(|e| e.to_string())?;
     value["changed"] = json!(found.len());
+    if seen.is_some_and(|s| s != stamp(&found)) {
+        value["differs"] = json!(true);
+    }
     if !found.is_empty() {
         let key = short(project);
         let at = SystemTime::now()
@@ -426,6 +468,85 @@ pub fn record(
         last.push((key, json!({ "at": at, "changes": found })));
     }
     Ok(value.to_string())
+}
+
+/// The diff of a run that has not happened: `run` gives the stdout and stderr of `whystack mode --dry-run`, which
+/// prints one JSON line {path, text} for each file that the run would change, and writes nothing. The result has
+/// the same changes as `changes_json`, and "output": the messages of the dry run.
+pub fn preview(
+    project: &Path,
+    run: impl FnOnce() -> Result<(String, String), String>,
+) -> Result<String, String> {
+    let (found, output) = preview_changes(project, run)?;
+    let stamp = stamp(&found);
+    Ok(json!({ "changes": found, "output": output, "stamp": stamp }).to_string())
+}
+
+/// What Apply says when it stops because the change is not the change of the preview.
+pub const STALE: &str = "Apply stopped and changed nothing: the files changed after the preview, so Apply would make \
+                         a different change. Press Full diff to see the new change.";
+
+/// False when the diff that Apply will make is not the diff of the preview with this stamp: a file, the stack, or the
+/// project config changed after the preview. `run` is the same dry run as for `preview`.
+pub fn same_as_preview(
+    project: &Path,
+    seen: &str,
+    run: impl FnOnce() -> Result<(String, String), String>,
+) -> Result<bool, String> {
+    let (found, _) = preview_changes(project, run)?;
+    Ok(stamp(&found) == seen)
+}
+
+/// A short hash of a diff. Two previews with the same changes get the same stamp while the app runs.
+fn stamp(found: &[Value]) -> String {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let mut hasher = DefaultHasher::new();
+    Value::Array(found.to_vec()).to_string().hash(&mut hasher);
+    format!("{:016x}", hasher.finish())
+}
+
+fn preview_changes(
+    project: &Path,
+    run: impl FnOnce() -> Result<(String, String), String>,
+) -> Result<(Vec<Value>, String), String> {
+    let before = snapshot(project);
+    let (lines, output) = run()?;
+    let mut texts: HashMap<PathBuf, Option<String>> = HashMap::new();
+    for line in lines.lines().filter(|l| !l.trim().is_empty()) {
+        let value: Value = serde_json::from_str(line)
+            .map_err(|e| format!("whystack mode --dry-run printed a line that is not JSON: {e}"))?;
+        let path = value["path"]
+            .as_str()
+            .ok_or("whystack mode --dry-run printed a line with no path")?;
+        texts.insert(
+            real(Path::new(path)),
+            value["text"].as_str().map(str::to_string),
+        );
+    }
+    let after = snapshot_with(project, &|path| match texts.get(&real(path)) {
+        Some(text) => text.clone(),
+        None => fs::read_to_string(path).ok(),
+    });
+    Ok((changes(&before, &after), output))
+}
+
+/// The real path of a file that may not exist yet: the real path of the deepest folder that exists, then the rest.
+/// whystack prints each path from `pwd -P`, so a link in the path of a project or of home still matches.
+fn real(path: &Path) -> PathBuf {
+    let mut rest = Vec::new();
+    let mut at = path;
+    loop {
+        if let Ok(found) = fs::canonicalize(at) {
+            return rest.iter().rev().fold(found, |p, part| p.join(part));
+        }
+        match (at.parent(), at.file_name()) {
+            (Some(parent), Some(name)) => {
+                rest.push(name.to_os_string());
+                at = parent;
+            }
+            _ => return path.to_path_buf(),
+        }
+    }
 }
 
 /// The last diff of whystack mode in a project, or no changes when the app has made none since it started.
@@ -546,6 +667,223 @@ mod tests {
         assert_eq!(servers["x"]["env"]["KEY"], "(hidden)");
         assert_eq!(servers["x"]["headers"]["Auth"], "(hidden)");
         assert_eq!(servers["x"]["command"], "run");
+    }
+
+    /// A scratch project with a mode file, and no other file that whystack mode writes.
+    fn scratch(name: &str) -> PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("whystack-preview-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join(".whystack")).unwrap();
+        fs::write(dir.join(".whystack/config.toml"), "mode = \"design\"\n").unwrap();
+        real(&dir)
+    }
+
+    fn line(path: &Path, text: Option<&str>) -> String {
+        json!({ "path": path, "text": text }).to_string()
+    }
+
+    #[test]
+    fn preview_diffs_the_dry_run_and_writes_nothing() {
+        let dir = scratch("diff");
+        let lines = [
+            line(
+                &dir.join(".whystack/config.toml"),
+                Some("mode = \"engineering\"\n"),
+            ),
+            line(
+                &dir.join(".claude/settings.local.json"),
+                Some("{\n  \"a\": 1\n}\n"),
+            ),
+            // A path that is no file of whystack mode shows nowhere.
+            line(&dir.join("other.txt"), Some("x\n")),
+        ]
+        .join("\n");
+        let out = preview(&dir, || Ok((lines, "whystack: messages".into()))).unwrap();
+        let value: Value = serde_json::from_str(&out).unwrap();
+        let changes = value["changes"].as_array().unwrap();
+        assert_eq!(changes.len(), 2);
+        assert_eq!(changes[0]["path"], ".whystack/config.toml");
+        assert_eq!(changes[0]["status"], "changed");
+        assert_eq!(
+            changes[0]["diff"],
+            "--- a/.whystack/config.toml\n+++ b/.whystack/config.toml\n@@ -1 +1 @@\n-mode = \"design\"\n+mode = \"engineering\"\n"
+        );
+        assert_eq!(
+            (changes[0]["added"].as_u64(), changes[0]["removed"].as_u64()),
+            (Some(1), Some(1))
+        );
+        assert_eq!(changes[1]["path"], ".claude/settings.local.json");
+        assert_eq!(changes[1]["status"], "new");
+        assert_eq!(value["output"], "whystack: messages");
+        // The preview read the files, and changed none.
+        assert_eq!(
+            fs::read_to_string(dir.join(".whystack/config.toml")).unwrap(),
+            "mode = \"design\"\n"
+        );
+        assert!(!dir.join(".claude").exists());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn apply_stops_when_the_files_changed_after_the_preview() {
+        let dir = scratch("stamp");
+        let file = dir.join(".whystack/config.toml");
+        let lines = line(&file, Some("mode = \"engineering\"\n"));
+        let out = preview(&dir, || Ok((lines.clone(), String::new()))).unwrap();
+        let seen = serde_json::from_str::<Value>(&out).unwrap()["stamp"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        assert_eq!(seen.len(), 16);
+        // Nothing changed: Apply makes the change of the preview.
+        assert_eq!(
+            same_as_preview(&dir, &seen, || Ok((lines.clone(), String::new()))),
+            Ok(true)
+        );
+        // Someone edits the project file after the preview: the same dry run now makes another diff.
+        fs::write(&file, "mode = \"design\"\nmodel = \"opus\"\n").unwrap();
+        assert_eq!(
+            same_as_preview(&dir, &seen, || Ok((lines.clone(), String::new()))),
+            Ok(false)
+        );
+        // The stack changed after the preview: the dry run prints other text.
+        let other = line(&file, Some("mode = \"marketing\"\n"));
+        fs::write(&file, "mode = \"design\"\n").unwrap();
+        assert_eq!(
+            same_as_preview(&dir, &seen, || Ok((other, String::new()))),
+            Ok(false)
+        );
+        // A dry run that fails stops Apply too.
+        assert!(same_as_preview(&dir, &seen, || Err("no mode named x".into())).is_err());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn preview_hides_each_secret_of_the_dry_run() {
+        let dir = scratch("secret");
+        let lines = [
+            line(
+                &dir.join(".codex/config.toml"),
+                Some("[mcp_servers.x]\ncommand = \"run\"\nenv = { KEY = \"s3cret\" }\nhttp_headers.Auth = \"t0ken\"\n\n[mcp_servers.x.env_http_headers]\nA = \"B4\"\n"),
+            ),
+            line(
+                &dir.join(".claude/settings.local.json"),
+                Some("{\n  \"env\": {\n    \"KEY\": \"s3cret\"\n  },\n  \"headers\": {\"A\": \"t0ken\"}\n}\n"),
+            ),
+        ]
+        .join("\n");
+        let out = preview(&dir, || Ok((lines, String::new()))).unwrap();
+        let value: Value = serde_json::from_str(&out).unwrap();
+        assert_eq!(value["changes"].as_array().unwrap().len(), 2);
+        for secret in ["s3cret", "t0ken", "B4"] {
+            assert!(!out.contains(secret), "the preview shows {secret}");
+        }
+        assert!(out.contains("(hidden)"));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn apply_says_when_its_change_is_not_the_change_of_the_preview() {
+        let dir = scratch("differs");
+        let file = dir.join(".whystack/config.toml");
+        let out = preview(&dir, || {
+            Ok((line(&file, Some("mode = \"engineering\"\n")), String::new()))
+        })
+        .unwrap();
+        let seen = serde_json::from_str::<Value>(&out).unwrap()["stamp"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let run = |text: &'static str| {
+            let file = file.clone();
+            move || {
+                fs::write(&file, text).unwrap();
+                Ok(json!({ "ok": true, "output": "" }).to_string())
+            }
+        };
+        // The run writes what the preview showed.
+        let same: Value = serde_json::from_str(
+            &record(&dir, Some(&seen), run("mode = \"engineering\"\n")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(same["differs"], Value::Null);
+        // Another program changed the file while the run ran.
+        fs::write(&file, "mode = \"design\"\n").unwrap();
+        let other: Value = serde_json::from_str(
+            &record(&dir, Some(&seen), run("mode = \"engineering\"\nx = 1\n")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(other["differs"], true);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_secret_on_one_line_hides_the_line() {
+        let json = "{\"mcpServers\":{\"p\":{\"command\":\"x\",\"env\":{\"K\":\"s3cret\"}}}}\n";
+        assert_eq!(
+            hide_json(json),
+            "(hidden: an env or header value is on this line)\n"
+        );
+        let nested = "  \"p\": { \"headers\": { \"A\": \"t0ken\" } },\n";
+        assert!(!hide_json(nested).contains("t0ken"));
+        let toml = "[mcp_servers]\np = { command = \"x\", env = { K = \"s3cret\" } }\nmcp_servers.q.http_headers.A = \"t0ken\"\n";
+        let hidden = hide_toml(toml);
+        assert!(
+            !hidden.contains("s3cret") && !hidden.contains("t0ken"),
+            "{hidden}"
+        );
+        // A word that only holds a secret key, such as environment, stays.
+        let plain = "{\n  \"environment\": \"prod\",\n  \"envoy\": 1\n}\n";
+        assert_eq!(hide_json(plain), plain);
+    }
+
+    #[test]
+    fn preview_shows_a_file_that_goes_away() {
+        let dir = scratch("gone");
+        let lines = line(&dir.join(".whystack/config.toml"), None);
+        let value: Value =
+            serde_json::from_str(&preview(&dir, || Ok((lines, String::new()))).unwrap()).unwrap();
+        assert_eq!(value["changes"][0]["status"], "deleted");
+        assert_eq!(value["changes"][0]["removed"], 1);
+        assert!(dir.join(".whystack/config.toml").is_file());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn preview_with_no_change_and_a_failed_run() {
+        let dir = scratch("none");
+        let value: Value =
+            serde_json::from_str(&preview(&dir, || Ok((String::new(), String::new()))).unwrap())
+                .unwrap();
+        assert_eq!(value["changes"], json!([]));
+        assert_eq!(
+            preview(&dir, || Err("needs --yes".into())),
+            Err("needs --yes".to_string())
+        );
+        assert!(preview(&dir, || Ok(("not json".into(), String::new()))).is_err());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn real_path_of_a_file_that_is_not_there_yet() {
+        let dir = scratch("real");
+        assert_eq!(
+            real(&dir.join("new/folder/file")),
+            dir.join("new/folder/file")
+        );
+        #[cfg(unix)]
+        {
+            let link = dir.with_extension("link");
+            let _ = fs::remove_file(&link);
+            std::os::unix::fs::symlink(&dir, &link).unwrap();
+            assert_eq!(
+                real(&link.join(".codex/config.toml")),
+                dir.join(".codex/config.toml")
+            );
+            let _ = fs::remove_file(&link);
+        }
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
