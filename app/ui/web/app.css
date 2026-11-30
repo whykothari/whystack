@@ -230,6 +230,9 @@ input[type="checkbox"], input[type="radio"] { width: 16px; height: 16px; margin:
 /* A bar at the start marks the selection. The fill alone is under 3:1 against the sidebar (WCAG 1.4.11). */
 .nav-item.active { color: var(--text); background: var(--active); font-weight: 600; }
 
+/* The stage holds main and the inspector in a row, with the status bar under both. */
+.stage { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.stage-row { flex: 1; min-height: 0; display: flex; }
 .workspace { flex: 1; min-width: 0; display: flex; flex-direction: column; position: relative; }
 
 main { flex: 1; min-width: 0; min-height: 0; overflow: auto; padding: 32px 40px 48px; container: main / inline-size; }
@@ -1005,8 +1008,8 @@ body.resizing { cursor: col-resize; user-select: none; }
    width, and main at its least width (220 + 408 + 320 px) has no room for a third column, so the inspector floats
    over the main area. */
 @media (max-width: 960px) {
-  .inspector { position: fixed; top: 0; right: 0; bottom: 0; z-index: 10; box-shadow: -12px 0 32px rgb(0 0 0 / 0.18); }
-  .resizer[data-resize="inspector"] { position: fixed; top: 0; bottom: 0; right: var(--inspector-width); }
+  .inspector { position: fixed; top: 0; right: 0; bottom: var(--status-height); z-index: 10; box-shadow: -12px 0 32px rgb(0 0 0 / 0.18); }
+  .resizer[data-resize="inspector"] { position: fixed; top: 0; bottom: var(--status-height); right: var(--inspector-width); }
 }
 
 /* Providers: companies on the left, the chosen company on the right. */
@@ -1167,7 +1170,7 @@ dialog > .toast:empty { height: 0; margin: 0; padding: 0; overflow: hidden; }
   .sidebar.open .nav { flex-basis: 100%; max-height: 60vh; overflow-y: auto; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px 8px; }
   .nav-grip { display: none; }
   .resizer { display: none; }
-  .workspace { min-height: 0; }
+  .stage, .workspace { min-height: 0; }
   main { padding: 20px 16px 32px; }
   .crumbs, .notices, #view { min-width: 0; }
   .inspector { position: fixed; inset: 0; width: auto; z-index: 10; }
