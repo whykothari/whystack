@@ -2,7 +2,7 @@
 
 const PANELS = {
   sidebar: { min: 180, max: 480, initial: 220, edge: "left" },
-  inspector: { min: 280, max: 720, initial: 360, edge: "right" },
+  inspector: { min: 408, max: 720, initial: 408, edge: "right" },
 };
 const MAIN_MIN = 320;
 const STEP = 16;

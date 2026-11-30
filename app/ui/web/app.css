@@ -59,7 +59,7 @@
   --radius: 12px;
   --status-height: 26px;
   --sidebar-width: 220px;
-  --inspector-width: 360px;
+  --inspector-width: 408px;
   --sans: -apple-system, BlinkMacSystemFont, "Inter Variable", "Segoe UI", system-ui, sans-serif;
   --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, monospace;
   color-scheme: light dark;
@@ -1001,8 +1001,10 @@ a.chip.active { background: var(--active); color: var(--text); border-color: var
 .resizer:has(+ .inspector[hidden]) { display: none; }
 body.resizing { cursor: col-resize; user-select: none; }
 
-/* A narrow window has no room for a third column, so the inspector floats over the main area. */
-@media (max-width: 1100px) {
+/* The inspector takes its room from the main area. A window too narrow for the sidebar, the inspector at its least
+   width, and main at its least width (220 + 408 + 320 px) has no room for a third column, so the inspector floats
+   over the main area. */
+@media (max-width: 960px) {
   .inspector { position: fixed; top: 0; right: 0; bottom: 0; z-index: 10; box-shadow: -12px 0 32px rgb(0 0 0 / 0.18); }
   .resizer[data-resize="inspector"] { position: fixed; top: 0; bottom: 0; right: var(--inspector-width); }
 }

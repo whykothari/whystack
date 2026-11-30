@@ -261,9 +261,9 @@ const inspector = () => document.getElementById("inspector");
 // The control that opened the inspector. The focus goes back to it when the inspector closes.
 let opener = null;
 
-// Under 1100px the inspector floats over the main area, and under 720px over the sidebar too.
+// Under 960px the inspector floats over the main area, and under 720px over the sidebar too.
 // What it covers is inert, so Tab cannot reach a control under it.
-const floating = matchMedia("(max-width: 1100px)");
+const floating = matchMedia("(max-width: 960px)");
 const covering = matchMedia("(max-width: 720px)");
 const setInert = () => {
   const open = !inspector().hidden;
