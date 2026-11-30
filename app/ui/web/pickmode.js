@@ -460,7 +460,7 @@ function commandRow(command) {
 // The files that Apply changed, folded. The line counts come from the diff that the app keeps of the last run.
 let changesOpen = false;
 
-function changedFold(dir, n) {
+function changedFold(dir, n, link) {
   const data = getJson(`api/project/changes?dir=${encodeURIComponent(dir)}`);
   const lines = (added, removed) => [el("span", { className: "token-add" }, `+${added}`), " ", el("span", { className: "token-del" }, `\u2212${removed}`)];
   const counts = el("span", { className: "journey-changed-sum" });
@@ -482,7 +482,7 @@ function changedFold(dir, n) {
     changesOpen = !changesOpen;
     draw();
   };
-  holder.append(button);
+  holder.append(el("div", { className: "journey-changed-head" }, button, link));
   draw();
   return holder;
 }
@@ -1067,11 +1067,10 @@ export function openPickMode(model, kept = null, keptChecks = null) {
         result.differs ? el("div", { className: "journey-warn" }, el("p", { className: "warn" }, el("strong", {}, "Not the change of the preview: "),
           "another program changed a file while Apply ran. Check the full diff.")) : null,
         nextSession(p, state.run.from),
-        changed ? changedFold(p.dir, changed) : null,
+        // Full diff sits on the line of the changed files, at the right.
+        changed ? changedFold(p.dir, changed, el("a", { className: "button small", href: `${projectHref(p.dir)}/changes`, onclick: () => closeInspector() }, "Full diff")) : null,
         el("div", { className: "journey-foot" },
-          changed
-            ? el("a", { className: "button primary", href: `${projectHref(p.dir)}/changes`, onclick: () => closeInspector() }, "Full diff")
-            : el("a", { className: "button primary", href: projectHref(p.dir), onclick: () => closeInspector() }, "Open the project"),
+          changed ? null : el("a", { className: "button primary", href: projectHref(p.dir), onclick: () => closeInspector() }, "Open the project"),
           button("Pick another project", backToProject)));
     }
     if (result.stale) {
