@@ -569,8 +569,10 @@ a.button.small { min-height: 24px; padding: 2px 8px; font-size: 12px; gap: 5px; 
 .diff-link .icon { width: 14px; height: 14px; }
 .diff-link .icon:last-child { width: 12px; height: 12px; color: var(--muted); }
 /* A title with an icon button on its right, such as MCP servers with its status check. */
-.journey-summary dt.journey-term-action { display: flex; align-items: flex-start; justify-content: space-between; gap: 4px; }
-.journey-term-action .icon-button { width: 22px; height: 22px; margin-top: -2px; }
+/* The title row is only as tall as its content, so the check button centers on the title and not on the whole row. */
+.journey-summary dt.journey-term-action { display: flex; align-self: start; align-items: center; justify-content: space-between; gap: 4px; }
+.journey-term-action > span { display: flex; align-items: baseline; gap: 6px; }
+.journey-term-action .icon-button { width: 22px; height: 22px; margin-block: -2px; }
 /* The token change of a row sits at its right, as a GitHub diffstat: green numbers and squares for added tokens, red
    for removed. Its tip says what it counts. */
 .estimate-tip .reason-tip-text { font-weight: 400; max-width: min(22rem, 85cqi); }
