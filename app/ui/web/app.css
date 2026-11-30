@@ -1027,6 +1027,8 @@ body.resizing { cursor: col-resize; user-select: none; }
 @media (max-width: 960px) {
   .inspector { position: fixed; top: 0; right: 0; bottom: var(--status-height); z-index: 10; box-shadow: -12px 0 32px rgb(0 0 0 / 0.18); }
   .resizer[data-resize="inspector"] { position: fixed; top: 0; bottom: var(--status-height); right: var(--inspector-width); }
+  /* The content of main keeps clear of the floating inspector, so nothing hides behind it. */
+  .workspace:has(~ .inspector:not([hidden])) main { padding-right: calc(var(--inspector-width) + 24px); }
 }
 
 /* Providers: companies on the left, the chosen company on the right. */
@@ -1798,6 +1800,9 @@ dialog > .toast:empty { height: 0; margin: 0; padding: 0; overflow: hidden; }
    goes and the title keeps clear of the buttons. */
 @media (min-width: 641px) {
   @container main (max-width: 520px) { .notice-tag { display: none; } }
+  /* A main too narrow for the banner on one line, such as beside the inspector, hides the banner. It comes back
+     when main is wide again. */
+  @container main (max-width: 400px) { .notices { display: none; } }
 }
 
 /* The connect switch on each product of the Providers page. */
