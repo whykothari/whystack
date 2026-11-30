@@ -232,7 +232,7 @@ function tokenDiffs(ctx, model, was, now) {
     const tip = el("span", { className: "reason-tip-text token-tip", role: "tooltip", id });
     const later = el("span", { className: "token-later muted", hidden: true });
     const node = el("span", { className: "reason-tip token-diff-tip" }, button, tip);
-    // The change of the full tool lists goes on its own line under the row, so the top line stays short.
+    // The change of the full tool lists goes on the line under the token change, in the row's grid.
     node.later = later;
     // lists: the change of the full tool lists, which load only when the agent uses a tool.
     node.fill = ({ added, removed }, extra = "", lists = null) => {
@@ -312,9 +312,10 @@ function pickSummary(ctx, p, mode, model, { choice = null, settings = [], oldMod
     : el("span", { className: "muted" }, none);
   const count = (items) => items.filter((n) => n.tag !== "gone").length;
   const row = (term, ...value) => [el("dt", {}, ...termOf(term)), el("dd", {}, ...value)];
-  // A row with a token change at its right, and under the whole row the on-use change, then a fold or a note.
+  // A row with a token change at its top right and the on-use change under it, and under the whole row a fold or a
+  // note.
   const diffRow = (dt, mark, value, ...below) => [dt, el("dd", { className: "journey-diff-row" }, el("div", { className: "journey-diff-main" }, value), mark,
-    ...[mark.later, ...below].filter(Boolean).map((node) => {
+    mark.later ?? null, ...below.filter(Boolean).map((node) => {
       node.classList.add("journey-diff-below");
       return node;
     }))];

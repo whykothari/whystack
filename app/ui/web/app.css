@@ -573,11 +573,12 @@ a.button.small { min-height: 24px; padding: 2px 8px; font-size: 12px; gap: 5px; 
    for removed. Its tip says what it counts. */
 .estimate-tip .reason-tip-text { font-weight: 400; max-width: min(22rem, 85cqi); }
 /* The token change and the check button stay on the top line at the right. What goes under the row spans both columns. */
-.journey-summary dd.journey-diff-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 4px 12px; }
-.journey-diff-main { min-width: 0; }
+.journey-summary dd.journey-diff-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: min-content 1fr; align-items: start; gap: 4px 12px; }
+.journey-diff-main { grid-row: span 2; min-width: 0; }
+.journey-diff-row > .token-later { grid-column: 2; justify-self: end; margin-top: -4px; }
 .journey-diff-below { grid-column: 1 / -1; min-width: 0; }
 .token-diff-tip { flex: none; display: inline-flex; flex-direction: column; align-items: flex-end; }
-.token-later { justify-self: end; margin-top: -4px; padding: 0 4px; font: 400 11px/1.5 var(--mono); white-space: nowrap; }
+.token-later { padding: 0 4px; font: 400 11px/1.5 var(--mono); white-space: nowrap; }
 .token-diff { display: inline-flex; align-items: center; gap: 8px; min-height: 0; padding: 2px 4px; border: 0; border-radius: 4px; background: none; font: 500 12px/1.5 var(--mono); white-space: nowrap; cursor: default; }
 .token-diff:hover { background: var(--hover); }
 .token-numbers { display: inline-flex; gap: 6px; }
