@@ -248,7 +248,12 @@ function tokenDiffs(ctx, model, was, now) {
       const nums = [added ? `+${fmt(added)}` : "", removed ? `−${fmt(removed)}` : ""].filter(Boolean).join(" ");
       const full = lists ? [lists.added ? `+${fmt(lists.added)}` : "", lists.removed ? `−${fmt(lists.removed)}` : ""].filter(Boolean).join(" ") : "";
       later.hidden = !full;
-      later.textContent = full ? `${full} on use` : "";
+      later.replaceChildren(...(lists ? [
+        lists.added ? el("span", { className: "token-add" }, `+${fmt(lists.added)}`) : null,
+        lists.added && lists.removed ? " " : null,
+        lists.removed ? el("span", { className: "token-del" }, `−${fmt(lists.removed)}`) : null,
+        full ? " on use" : null,
+      ] : []).filter(Boolean));
       tip.replaceChildren(...[
         el("strong", {}, nums ? `${nums} tokens ${DIFF_PARTS[kind]}` : "No token change"),
         full ? el("span", {}, `Full tool lists (${full}) load only when used. Gemini CLI and OpenCode load them at start.`) : null,
@@ -328,7 +333,6 @@ function pickSummary(ctx, p, mode, model, { choice = null, settings = [], oldMod
   const beforeServers = before ? before.servers.filter((s) => !s.tool).map((s) => s.name) : null;
   const servers = now.servers.filter((s) => !s.tool)
     .map((s) => ({ ...s, tag: s.config ? "config" : beforeServers && !beforeServers.includes(s.name) ? "new" : null }));
-  const inTools = now.servers.filter((s) => s.tool);
   const names = now.servers.map((s) => s.name);
   const extra = [
     ...now.off.filter((name) => !toolServers.has(name)).map((name) => ({ name, off: true, tag: "config" })),
@@ -339,10 +343,18 @@ function pickSummary(ctx, p, mode, model, { choice = null, settings = [], oldMod
   const keys = [...new Set([...now.other, ...(before?.other ?? [])].map((s) => s.key))];
   const values = (list_, key) => settingValues(list_.find((s) => s.key === key)?.value ?? []);
   const serverCount = servers.length + extra.filter((x) => x.off).length;
-  const mcp = mcpList(ctx, p, servers, () => changes.redraw(), { extra, choice, onChecked: tokens.refresh, tools, inTools });
+  const mcp = mcpList(ctx, p, servers, () => changes.redraw(), { extra, choice, onChecked: tokens.refresh, tools });
   // The check button goes beside the Tools title when a tool has a server, as most servers come from tools.
   const checkOnTools = tools.some((t) => t.servers.length);
-  const meta = [mode?.name, plural(count(skills), "skill"), plural(count(tools), "tool"), plural(serverCount, "MCP server"),
+  // The Other MCP servers row shows only when it has a server, or when it holds the check button. A check that finds
+  // servers from outside the stack, or that fails, shows it.
+  const otherRow = ([dt, dd]) => {
+    const show = (on) => { dt.hidden = !on; dd.hidden = !on; };
+    show(servers.length > 0 || extra.length > 0 || !checkOnTools);
+    mcp.onShow = () => show(true);
+    return [dt, dd];
+  };
+  const meta = [mode?.name, plural(count(skills), "skill"), plural(count(tools), "tool"), serverCount ? plural(serverCount, "other MCP server") : null,
     choice === "keep" ? "merged" : choice === "only" ? "overridden" : null].filter(Boolean).join(" · ");
   return el("details", { className: "journey-config", open: summaryOpen, ontoggle: (e) => { summaryOpen = e.target.open; } },
     el("summary", {},
@@ -356,12 +368,12 @@ function pickSummary(ctx, p, mode, model, { choice = null, settings = [], oldMod
       ...(about ? row("About", about) : []),
       ...diffRow(el("dt", {}, ...termOf(`Skills (${count(skills)})`)), tokens.marks.skills,
         list(skills, toolSkills.length ? "No skills but the ones in tools" : "No skills", "skill"),
-        inToolsFold("skills", toolSkills.length, () => el("ul", { className: "journey-names skill in-tools" },
+        inToolsFold(toolSkills.length, () => el("ul", { className: "journey-names skill in-tools" },
           ...toolSkills.map((s) => el("li", {}, s.name, s.from === s.name ? null : el("span", { className: "muted" }, ` · ${s.from}`)))))),
       // The note on servers not counted yet goes in the row with the check button, which counts them.
       ...diffRow(actionTerm(`Tools (${count(tools)})`, checkOnTools ? mcp.check : null), tokens.marks.tools, mcp.tools, checkOnTools ? tokens.note : null),
-      ...diffRow(actionTerm(`MCP servers (${serverCount})`, checkOnTools ? null : mcp.check), tokens.marks.servers, mcp, mcp.inTools,
-        checkOnTools ? null : tokens.note),
+      ...otherRow(diffRow(actionTerm(`Other MCP servers (${serverCount})`, checkOnTools ? null : mcp.check), tokens.marks.servers, mcp,
+        checkOnTools ? null : tokens.note)),
       ...(models.length ? row(`Models (${count(models)})`, list(models, "")) : []),
       ...keys.flatMap((key) => {
         const items = tagged(values(now.other, key), values(now.other, key), before ? values(before.other, key) : null);
@@ -372,24 +384,46 @@ function pickSummary(ctx, p, mode, model, { choice = null, settings = [], oldMod
 // The Apply summary stays open or closed while the page is open.
 let summaryOpen = true;
 
-// A toggle under the Skills or MCP servers row that shows or hides the ones that tools give, which the Tools row
-// already counts. Each row keeps its choice while the page is open. body makes the list on the first open.
-const foldOpen = { skills: false, servers: false };
-function inToolsFold(kind, n, body) {
+// The Tools row shows the first SHOWN_TOOLS pills, and a button shows the rest. The list stays open or closed while
+// the page is open.
+const SHOWN_TOOLS = 6;
+let toolsOpen = false;
+function toolPills(chips) {
+  const list = el("ul", { className: "journey-names tool" }, ...chips);
+  const rest = chips.slice(SHOWN_TOOLS);
+  if (!rest.length) return list;
+  const button = el("button", { type: "button", className: "journey-more" });
+  const draw = () => {
+    for (const chip of rest) chip.hidden = !toolsOpen;
+    button.ariaExpanded = String(toolsOpen);
+    button.textContent = toolsOpen ? "Show less" : `+${rest.length} more`;
+  };
+  button.onclick = () => {
+    toolsOpen = !toolsOpen;
+    draw();
+  };
+  list.append(el("li", { className: "journey-more-item" }, button));
+  draw();
+  return list;
+}
+
+// A toggle under the Skills row that shows or hides the skills that tools give, which the Tools row already counts. It
+// starts closed and keeps its choice while the page is open. body makes the list on the first open.
+let skillsFoldOpen = false;
+function inToolsFold(n, body) {
   if (!n) return null;
   let made = null;
   const holder = el("div", { className: "journey-in-tools" });
-  const what = kind === "skills" ? plural(n, "skill") : plural(n, "server");
   const button = el("button", { type: "button", className: "link-button journey-fold" });
   const draw = () => {
-    const open = foldOpen[kind];
+    const open = skillsFoldOpen;
     if (open && !made) holder.append((made = body()));
     if (made) made.hidden = !open;
     button.ariaExpanded = String(open);
-    button.replaceChildren(icon("chevron"), `${open ? "Hide" : "Show"} ${what} in tools`);
+    button.replaceChildren(icon("chevron"), `${open ? "Hide" : "Show"} ${plural(n, "skill")} in tools`);
   };
   button.onclick = () => {
-    foldOpen[kind] = !foldOpen[kind];
+    skillsFoldOpen = !skillsFoldOpen;
     draw();
   };
   holder.prepend(button);
@@ -452,9 +486,9 @@ function offChange(ctx) {
 }
 
 // tools: the tools of the Tools row, each with the servers it gives. Its pill shows the state of those servers and its
-// skill count, and holder.tools holds those pills. inTools: the servers that tools give, which the MCP servers row
-// shows only when the person opens them, in holder.inTools.
-function mcpList(ctx, p, servers, onOff, { extra = [], choice = null, onChecked = null, tools = [], inTools = [] } = {}) {
+// skill count, and holder.tools holds those pills. The caller sets holder.onShow to show the row when a check finds
+// more to show.
+function mcpList(ctx, p, servers, onOff, { extra = [], choice = null, onChecked = null, tools = [] } = {}) {
   // A probe is a pill that shows the state of one or more servers.
   const probe = (chip, names, dot, word) => ({ chip, names, dot, word });
   const serverChip = (server) => {
@@ -474,8 +508,7 @@ function mcpList(ctx, p, servers, onOff, { extra = [], choice = null, onChecked 
     const chip = el("li", { className: `journey-tool${t.tag === "gone" ? " gone" : ""}` }, dot, t.name, skills, word, wordTag(t.tag));
     return probe(chip, t.servers, dot, word);
   }).map((c) => ({ ...c, probes: c.names.length > 0 }));
-  const hiddenChips = inTools.map((s) => serverChip({ ...s, tag: null }));
-  const probes = [...chips, ...toolChips.filter((c) => c.probes), ...hiddenChips];
+  const probes = [...chips, ...toolChips.filter((c) => c.probes)];
   const others = el("div", { className: "journey-mcp-others", hidden: true });
   // An icon button beside the Tools or the MCP servers title. The caller puts it there, from holder.check.
   const checkButton = el("button", { type: "button", className: "icon-button", ariaLabel: "Check the status of each MCP server",
@@ -484,12 +517,12 @@ function mcpList(ctx, p, servers, onOff, { extra = [], choice = null, onChecked 
     servers.length || extra.length
       ? el("ul", { className: "journey-names" }, ...chips.map((c) => c.chip), ...extra.map((x) => el("li", { className: `journey-mcp${x.tag === "gone" ? " gone" : ""}` },
         el("span", { className: "journey-dot t-muted", ariaHidden: "true" }), x.name, x.off ? el("span", { className: "journey-dot-word muted" }, " · off") : null, wordTag(x.tag))))
-      : el("span", { className: "muted" }, inTools.length ? "None but the ones in tools" : "None from this mode"),
+      : el("span", { className: "muted" }, "None from this mode"),
     others);
-  holder.tools = tools.length
-    ? el("ul", { className: "journey-names tool" }, ...toolChips.map((c) => c.chip))
-    : el("span", { className: "muted" }, "No tools");
-  holder.inTools = inToolsFold("servers", hiddenChips.length, () => el("ul", { className: "journey-names" }, ...hiddenChips.map((c) => c.chip)));
+  // A tool that Apply adds, removes, or takes from the config comes first, so the fold never hides a change.
+  const changed = (i) => (tools[i].tag ? 0 : 1);
+  const ordered = toolChips.map((c, i) => [c.chip, changed(i)]).sort((x, y) => x[1] - y[1]).map(([chip]) => chip);
+  holder.tools = tools.length ? toolPills(ordered) : el("span", { className: "muted" }, "No tools");
   holder.check = checkButton;
   const pickReady = offPick(ctx, p.dir, choice);
   const run = () => {
@@ -553,6 +586,7 @@ function mcpList(ctx, p, servers, onOff, { extra = [], choice = null, onChecked 
         return el("li", {}, button);
       };
       others.hidden = false;
+      holder.onShow?.();
       others.replaceChildren(
         el("p", { className: "muted small-text" }, "Also on in every mode. Click one to turn it off here."),
         el("ul", { className: "journey-names" }, ...names.map(pill)));
@@ -563,6 +597,7 @@ function mcpList(ctx, p, servers, onOff, { extra = [], choice = null, onChecked 
         word.textContent = " · not checked";
       }
       others.hidden = false;
+      holder.onShow?.();
       others.replaceChildren(el("p", { className: "muted small-text" }, `Cannot check the servers: ${error.message}`));
     });
   };
