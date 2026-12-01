@@ -43,6 +43,8 @@ function settle() {
   run.done.clear();
 }
 
+const MISSES = 10;
+
 async function track(item, post = true) {
   item.failure = null;
   item.output = "";
@@ -62,9 +64,16 @@ async function track(item, post = true) {
       }
     }
   }
+  let misses = 0;
   for (;;) {
     const job = await getJson("api/updates/jobs").then((r) => r.jobs.find((j) => j.id === item.id), () => "skip");
     if (item.status === "cancelled") break;
+    misses = job === "skip" ? misses + 1 : 0;
+    if (misses >= MISSES) {
+      item.status = "failed";
+      item.failure = "whystack-ui stopped answering during the update. Check again to read the installed version.";
+      break;
+    }
     if (job !== "skip" && ACTIVE.has(job?.state)) {
       item.status = job.state;
       item.seen = true;
