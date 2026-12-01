@@ -687,15 +687,16 @@ fn inherit_list(text: &str) -> Result<Inherit, String> {
         {
             let open = at + line.find('[').ok_or("inherit is not a list")?;
             let close = matching(text, open).ok_or("the inherit list has no end")?;
-            let inner = &text[open + 1..close];
-            let clean: Vec<&str> = inner
-                .lines()
-                .map(|l| l.split('#').next().unwrap_or(""))
-                .collect();
-            let joined = clean.join("\n");
-            let joined = joined.trim().trim_end_matches(',');
-            let items: Vec<String> = serde_json::from_str(&format!("[{joined}]"))
-                .map_err(|_| "inherit must be a list of names in double quotes".to_string())?;
+            let bad = || "inherit must be a list of names".to_string();
+            let table: toml::Table =
+                toml::from_str(&format!("inherit = {}\n", &text[open..=close]))
+                    .map_err(|_| bad())?;
+            let items = table["inherit"]
+                .as_array()
+                .ok_or_else(bad)?
+                .iter()
+                .map(|v| v.as_str().map(str::to_string).ok_or_else(bad))
+                .collect::<Result<Vec<_>, _>>()?;
             return Ok((items, Some((open, close + 1))));
         }
         at += line.len();
@@ -951,6 +952,17 @@ pub fn new_profile_json(body: &str) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_an_inherit_list_as_toml() {
+        let text = "inherit = [\n  'core', # a # note\n  \"a#b\",\n]\n[x]\ninherit = [\"no\"]\n";
+        let (items, span) = inherit_list(text).unwrap();
+        assert_eq!(items, ["core", "a#b"]);
+        let (open, end) = span.unwrap();
+        assert_eq!(&text[open..end], "[\n  'core', # a # note\n  \"a#b\",\n]");
+        assert!(inherit_list("inherit = [1]\n").is_err());
+        assert_eq!(inherit_list("[x]\n").unwrap().0, Vec::<String>::new());
+    }
 
     #[test]
     fn removes_only_its_own_plugin_entry() {
