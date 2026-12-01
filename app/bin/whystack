@@ -345,7 +345,7 @@ new_file() {
 	rm -f "$1.new" || return 1
 	{ [ ! -e "$1.new" ] && [ ! -L "$1.new" ]; } || { say "cannot remove $(short "$1.new")"; return 1; }
 	(umask 077 && set -C && : >"$1.new") || return 1
-	if [ -f "$1" ]; then chmod "$(stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1")" "$1.new"
+	if [ -f "$1" ]; then python3 -c 'import os, sys; os.chmod(sys.argv[2], os.stat(sys.argv[1]).st_mode & 0o7777)' "$1" "$1.new"
 	else chmod 600 "$1.new"; fi
 }
 
@@ -878,13 +878,12 @@ cmd_check() {
 			[ -z "$bad_names" ] || fail "picks names that role $role does not offer: $bad_names"
 		done
 	done
-	local toml_json='import json, sys, tomllib; print(json.dumps(tomllib.load(open(sys.argv[1], "rb"))))'
 	file="$STACK"
-	python3 -c "$toml_json" "$file" >/dev/null 2>&1 || fail "is not valid TOML"
+	toml_json "$file" >/dev/null 2>&1 || fail "is not valid TOML"
 	! grep -qE '/(Users|home)/' "$file" || fail "holds a device path; use ~/ instead"
 	for file in "$STACK" "$ROOT"/roles/*/config/*.toml; do
 		[ -f "$file" ] || continue
-		bad_names="$(python3 -c "$toml_json" "$file" 2>/dev/null | jq -r '.network.allow // [] | .[]
+		bad_names="$(toml_json "$file" 2>/dev/null | jq -r '.network.allow // [] | .[]
 			| select(test("^(\\*\\.)?[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*(:[0-9]{1,5})?$") | not)
 			| @json' | paste -sd ' ' -)"
 		[ -z "$bad_names" ] || fail "these network.allow entries are not domains: $bad_names"
@@ -1202,10 +1201,8 @@ cmd_mode() {
 	[ ! -f "$state/name" ] || undo_ready "$dir" "$state" || exit 1
 	SET_MODE_CHECK=1 set_mode "$project" "$name" || exit 1
 	if [ -n "$mcp_off" ] && [ -z "$only" ]; then set_mcp_off "$project" "$mcp_off" || exit 1; fi
-	UNUSE_KEEP="$(printf '%s' "$mcp" | jq -c 'map_values(if .type == "streamable-http" then .type = "http" else . end)')"
 	KEPT_MCP=""
-	unuse "$dir" "$state" || exit 1
-	UNUSE_KEEP=""
+	unuse "$dir" "$state" "$(printf '%s' "$mcp" | jq -c 'map_values(if .type == "streamable-http" then .type = "http" else . end)')" || exit 1
 	set_mode "$project" "$name" || exit 1
 	unhide "$dir"
 	local settings
@@ -1786,7 +1783,7 @@ undo_ready() {
 }
 
 unuse() {
-	local dir="$1" state="$2" settings codex server left home_cfg
+	local dir="$1" state="$2" keep="${3:-}" settings codex server left home_cfg
 	settings="$(at "$1/.claude/settings.local.json")" codex="$(at "$1/.codex/config.toml")" home_cfg="$(codex_home)"
 	KEPT_MCP=""
 	[ -f "$state/name" ] || return 0
@@ -1795,7 +1792,7 @@ unuse() {
 		local mcp_left=""
 		while read -r server; do
 			[ -n "$server" ] || continue
-			if [ -n "${UNUSE_KEEP:-}" ] && jq -e --arg d "$dir" --arg s "$server" --slurpfile k <(printf '%s' "$UNUSE_KEEP") \
+			if [ -n "$keep" ] && jq -e --arg d "$dir" --arg s "$server" --slurpfile k <(printf '%s' "$keep") \
 				'$k[0][$s] != null and .projects[$d].mcpServers[$s] == $k[0][$s]' "$(claude_json)" >/dev/null 2>&1; then
 				KEPT_MCP="$KEPT_MCP $server "
 				continue
