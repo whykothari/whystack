@@ -105,7 +105,7 @@ The agent handles worktrees. whystack does not.
   - the runner, which starts outside programs
   - the safe writer: atomic write, backup, record
   - the store: SQLite through `rusqlite` (proposed: it needs the owner's yes and a row in `app/ui/DEPENDENCIES.md` before the first PR that uses it)
-  - the vault: one key in the Keychain, and secrets encrypted with it in the store
+  - the vault: one key in the Keychain (Secret Service on Linux), and secrets encrypted with it in the store
   - toml and a web client
   - lanes: a queue by key, so two jobs on one installer do not run at the same time
 
@@ -200,7 +200,7 @@ A pick in a project can also change `~/.codex/config.toml` and `~/.claude.json`.
 - Engine keeps the old copies of the newest record of each project only, because only that record has Undo. When a new record is done, Engine deletes the copies of the older records. After an Undo, it deletes the copies of the undone record. The record rows stay as history.
 - Step 5 of the order of work imports the one-step undo folder of each project as one record with no Undo, because the old files do not hold the written values that a safe Undo needs. The release note tells the user to undo an old switch before the update. Step 5 keeps each old folder until the next switch or `whystack mode none` in that project. That one call reads the old folder to remove the old settings, as today. The pending record lists this cleanup, and Engine deletes the old folder only after the done mark. So a rollback still has the old folder. The record keeps a "cleanup left" mark until the folder is gone. If a crash comes between the done mark and the delete, the next Apply or Undo sees the mark and only deletes the folder.
 - whystack keeps no backup copies of the store, as T3 Code and Codex keep none of their own SQLite files. Each write and each change of the tables runs in one SQLite transaction, so a crash leaves the old state. If the store is lost, the user loses the history and the one Undo, and enters the MCP tokens again.
-- On Linux, there is no Keychain. whystack does not keep secrets in a plain file. So a feature that needs a whystack secret stays off there, as in `app/ui/src/keychain.rs` today, and old copies with a token are not kept.
+- On Linux, the vault keeps its key in Secret Service (GNOME Keyring or KWallet), through the `secret-tool` program. The key goes on stdin, as runner rule 2 says. This is the way of T3 Code on Linux. If no unlocked Secret Service runs, such as on a server, whystack does not keep secrets in a plain file. So a feature that needs a whystack secret stays off there, and old copies with a token are not kept. Today `app/ui/src/keychain.rs` is off on all of Linux.
 
 History map:
 
@@ -245,7 +245,7 @@ Each step is one PR. Each step leaves both faces working.
 
 1. Make the Cargo workspace. Move the shared code of `app/ui/src` into `app/core`, with no change in behavior.
 2. Add the runner to base. Move every outside program call to it, and remove `bash -c`.
-3. Add the store and the vault, after the owner approves `rusqlite` and a crate for AES-256-GCM (proposed: `aes-gcm` from RustCrypto). Move the update jobs and the MCP secrets into it, and delete each old Keychain item after its move.
+3. Add the store and the vault, after the owner approves `rusqlite` and a crate for AES-256-GCM (proposed: `aes-gcm` from RustCrypto). Move the update jobs and the MCP secrets into it, and delete each old Keychain item after its move. Add the Linux key through `secret-tool`, with its row in `app/ui/DEPENDENCIES.md`.
 4. Move the stack rules into `core/stack`, with a compare test against `app/bin/whystack`.
 5. Add `engine::plan` and `engine::apply` with records and undo, and the Rust CLI in `app/cli` with `mode` and `link`. In the same PR, the page and the bash `mode`, `link`, `allow`, and `migrate` all use them, because these commands read or write the old project state. So no face keeps a second undo state. This step imports the old undo folders and keeps each one until its next switch.
 6. Port the other commands and flags to the Rust CLI, `--check` and `--dry-run` included.
