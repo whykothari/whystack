@@ -518,14 +518,6 @@ fn redact(agent: &str, name: &str, mut server: Server, before: Option<&Value>) -
     server
 }
 
-fn redact_stored(agent: &str, name: &str, copy: Server) -> Server {
-    let out = redact(agent, name, copy.clone(), None);
-    if out.get("kept") == Some(&json!(false)) && !copy.contains_key("secrets") {
-        return copy;
-    }
-    out
-}
-
 fn join_secrets(mut old: Map<String, Value>, found: Map<String, Value>) -> Map<String, Value> {
     for (field, value) in found {
         match (old.get_mut(&field).and_then(Value::as_object_mut), value) {
@@ -909,13 +901,6 @@ pub fn add_switches(
             })
             .collect();
         all.insert(agent.to_string(), Value::Object(copies));
-    }
-    for (agent, copies) in all.iter_mut() {
-        for (name, server) in copies.as_object_mut().into_iter().flatten() {
-            if let Some(copy) = server.as_object().cloned() {
-                *server = Value::Object(redact_stored(agent, name, copy));
-            }
-        }
     }
     let saved = save_catalog(&all);
     drop(lock);
@@ -1738,21 +1723,6 @@ mod tests {
         assert!(!holds(&json!({ "env": { "K": "1" } }), &want));
         let plain = server(json!({ "type": "http", "url": "https://a.example/mcp" }));
         assert!(keychain_holds("test-agent", "none", &plain));
-    }
-
-    #[test]
-    fn keeps_an_unmarked_copy_whole_without_a_keychain() {
-        let copy = server(json!({ "type": "stdio", "command": "x", "env": { "K": "sk-1" } }));
-        let account = "test-agent/unmarked";
-        set_keychain_off(true);
-        STORED
-            .lock()
-            .unwrap()
-            .get_or_insert_with(HashMap::new)
-            .remove(account);
-        let out = redact_stored("test-agent", "unmarked", copy.clone());
-        set_keychain_off(false);
-        assert_eq!(out, copy);
     }
 
     #[test]
