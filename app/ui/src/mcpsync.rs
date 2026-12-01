@@ -26,25 +26,25 @@ static STORED: Mutex<Option<HashMap<String, String>>> = Mutex::new(None);
 static TOGGLE: Mutex<()> = Mutex::new(());
 
 #[cfg(not(test))]
-static NO_KEYCHAIN: AtomicBool = AtomicBool::new(false);
+static KEYCHAIN_SAVE_FAILED: AtomicBool = AtomicBool::new(false);
 
 #[cfg(test)]
 thread_local! {
-    static NO_KEYCHAIN_TEST: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static KEYCHAIN_SAVE_FAILED_TEST: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-fn keychain_off() -> bool {
+fn keychain_save_failed() -> bool {
     #[cfg(test)]
-    return NO_KEYCHAIN_TEST.with(|c| c.get());
+    return KEYCHAIN_SAVE_FAILED_TEST.with(|c| c.get());
     #[cfg(not(test))]
-    NO_KEYCHAIN.load(Ordering::Relaxed)
+    KEYCHAIN_SAVE_FAILED.load(Ordering::Relaxed)
 }
 
-fn set_keychain_off(off: bool) {
+fn set_keychain_save_failed(failed: bool) {
     #[cfg(test)]
-    NO_KEYCHAIN_TEST.with(|c| c.set(off));
+    KEYCHAIN_SAVE_FAILED_TEST.with(|c| c.set(failed));
     #[cfg(not(test))]
-    NO_KEYCHAIN.store(off, Ordering::Relaxed);
+    KEYCHAIN_SAVE_FAILED.store(failed, Ordering::Relaxed);
 }
 
 pub fn keep_codex(list: Vec<Value>) {
@@ -436,7 +436,7 @@ fn redact(agent: &str, name: &str, mut server: Server, before: Option<&Value>) -
     let account = format!("{agent}/{name}");
     let old_marks = server.get("secrets").cloned();
     if let Some(marks) = old_marks.as_ref().filter(|_| !found.is_empty()) {
-        if server.get("kept") != Some(&json!(true)) || keychain_off() {
+        if server.get("kept") != Some(&json!(true)) || keychain_save_failed() {
             return original;
         }
         let cached = STORED
@@ -455,7 +455,7 @@ fn redact(agent: &str, name: &str, mut server: Server, before: Option<&Value>) -
         let text = Value::Object(merged).to_string();
         if let Err(e) = crate::keychain::set(SECRETS, &account, &text) {
             if e == crate::keychain::SetError::Failed {
-                set_keychain_off(true);
+                set_keychain_save_failed(true);
             }
             return original;
         }
@@ -492,7 +492,7 @@ fn redact(agent: &str, name: &str, mut server: Server, before: Option<&Value>) -
     let stored = stored.get_or_insert_with(HashMap::new);
     let mut too_long = false;
     let kept = stored.get(&account) == Some(&secret)
-        || (!keychain_off()
+        || (!keychain_save_failed()
             && match crate::keychain::set(SECRETS, &account, &secret) {
                 Ok(()) => {
                     stored.insert(account, secret);
@@ -503,7 +503,7 @@ fn redact(agent: &str, name: &str, mut server: Server, before: Option<&Value>) -
                     false
                 }
                 Err(crate::keychain::SetError::Failed) => {
-                    set_keychain_off(true);
+                    set_keychain_save_failed(true);
                     false
                 }
             });
@@ -853,7 +853,7 @@ pub fn add_switches(
 ) -> Result<(), String> {
     let Some(home) = home() else { return Ok(()) };
     let lock = TOGGLE.lock().unwrap_or_else(|p| p.into_inner());
-    set_keychain_off(false);
+    set_keychain_save_failed(false);
     let mut all = catalog()?;
     let stacked = stack_servers();
     let plugin_servers = |agent: &str| -> HashSet<String> {
@@ -1095,7 +1095,7 @@ pub fn toggle_json(body: &str) -> Result<String, String> {
     }
     let home = home().ok_or("cannot find your home folder")?;
     let _lock = TOGGLE.lock().unwrap_or_else(|p| p.into_inner());
-    set_keychain_off(false);
+    set_keychain_save_failed(false);
     let all = catalog()?;
     let live = own(&agent, &home);
     let mine = live.get(&name).and_then(Value::as_object);
