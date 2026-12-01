@@ -1,13 +1,5 @@
-// The notice carousel at the top of each page of the local app. It shows the changes to the agents on
-// this computer. They go in order of how much they need you: a failed check to fix, then a choice to
-// make, then a change, then plain news. In each level the newest goes first. Your own action in whystack
-// makes no notice, and a notice stays until you click one of its buttons. One banner shows at a time, and it moves to the next after a few
-// seconds. The dots in the banner show the place: the current dot grows into a pill that fills up.
-
 import { el, icon, getJson, postJson, toast, announce } from "./dom.js";
 
-// The levels, most need of you first. The color of a level shows on its banner, its tag, and its main button.
-// fix (red): a check failed. decide (yellow): a choice waits. change (blue): a change. info (gray): plain news.
 const LEVEL = {
   fix: { rank: 1, icon: "warn" },
   decide: { rank: 2, icon: "plug" },
@@ -16,7 +8,6 @@ const LEVEL = {
 };
 
 const SECONDS = 8;
-// The providers are read again now and then while the app is open, so a change shows without a reload.
 const READ_EVERY = 15 * 60 * 1000;
 
 let root = null;
@@ -32,7 +23,6 @@ async function send(url, body, done) {
     data = await postJson(url, body);
     if (done) announce(done);
     draw();
-    // The Providers page shows the same list, so it reads it again.
     window.dispatchEvent(new CustomEvent("whystack:connections"));
   } catch (error) {
     toast(error.message);
@@ -42,7 +32,6 @@ async function send(url, body, done) {
 const connect = (ids, done) => send("api/connections/set", { ids, on: true }, done);
 const dismiss = (id) => send("api/connections/dismiss", { id });
 
-// Why an agent is not found now, from its state in the last read.
 const WHY = {
   signed_out: "It is signed out.",
   unchecked: "whystack could not check its sign-in.",
@@ -50,8 +39,6 @@ const WHY = {
   installed: "It is not installed now.",
 };
 
-// The notices of the last answer: the level with the most need of you first, and the newest first in a level.
-// "when" is the place of the event in the list, where a later place is a newer event.
 export function noticesOf(answer) {
   const list = [];
   const events = (answer?.events ?? []).map((e, when) => ({ ...e, when }));
@@ -143,13 +130,8 @@ function draw() {
   root.replaceChildren(el("div", { className: `notice-viewport level-${list[at].level}` }, track, foot));
 }
 
-// The banners lie on top of each other. The current one shows, and the others wait at the side they come
-// from, so a move fades the old banner out and slides the new one in a short way.
 const place = (k) => (k === at ? "current" : k < at ? "before" : "after");
 
-// Moves without a full redraw, so the banners fade and the pill grows. dir is the way of the move: 1 goes
-// forward and -1 goes back. A move from the last banner to the first still goes forward, so the auto move
-// always slides the same way.
 function show(i, byHand, dir) {
   const list = noticesOf(data);
   if (!list.length || !root) return;
@@ -159,11 +141,9 @@ function show(i, byHand, dir) {
   const ahead = way > 0 ? "after" : "before";
   const behind = way > 0 ? "before" : "after";
   atKey = list[at].key;
-  // The surface takes the color of the new banner, and the color moves there over the change.
   root.querySelector(".notice-viewport").className = `notice-viewport level-${list[at].level}`;
   root.querySelectorAll(".notice").forEach((n, k) => {
     if (k === at && k !== from) {
-      // The new banner jumps with no motion to the side it comes from, and then slides in from there.
       n.classList.add("jump");
       n.classList.remove("current", "before", "after");
       n.classList.add(ahead);
@@ -186,7 +166,6 @@ function show(i, byHand, dir) {
   });
   const dot = dots[at];
   if (dot) {
-    // A reflow between the remove and the add starts the fill of the pill again.
     void dot.offsetWidth;
     dot.classList.add("active");
     if (byHand) dot.focus();
@@ -197,12 +176,9 @@ async function read(fresh) {
   try {
     data = await getJson(fresh ? "api/connections?fresh=1" : "api/connections");
     draw();
-  } catch {
-    // A failed read keeps the last notices. The next read tries again.
-  }
+  } catch {}
 }
 
-// The saved list shows at once. A fresh read of the providers follows, and finds any change.
 export function setupNotices(node) {
   root = node;
   read(false).then(() => read(true));

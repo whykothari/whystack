@@ -1,6 +1,3 @@
-//! Saves a file in one step: write a temp file next to it, then rename it over the old file.
-//! A failed write leaves the old file whole. Each temp name is unique, so two saves at once do not collide.
-
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -17,16 +14,12 @@ fn temp_for(path: &Path) -> PathBuf {
     path.with_file_name(format!(".{name}.{}.{n}.tmp", std::process::id()))
 }
 
-/// Writes text to path in one step. The new file keeps the permissions of the old file.
-/// With mode, the new file has that Unix mode from its creation, such as 0o600 for a file with secrets.
 pub fn write(path: &Path, text: impl AsRef<[u8]>, mode: Option<u32>) -> io::Result<()> {
     let temp = temp_for(path);
     let result = (|| {
         let old = fs::metadata(path).ok();
         let mut open = fs::OpenOptions::new();
         open.write(true).create_new(true);
-        // The temp file is closed to others from its creation, before any text is in it: it has the mode, or
-        // 0600 until it gets the mode of the old file. A new file with no mode gets the usual mode of the umask.
         #[cfg(unix)]
         if let Some(start) = mode.or(old.as_ref().map(|_| 0o600)) {
             use std::os::unix::fs::OpenOptionsExt;
@@ -34,7 +27,6 @@ pub fn write(path: &Path, text: impl AsRef<[u8]>, mode: Option<u32>) -> io::Resu
         }
         open.open(&temp)?.write_all(text.as_ref())?;
         if let Some(mode) = mode {
-            // The umask can take bits away from the mode at create, so it is set again.
             #[cfg(unix)]
             {
                 use std::os::unix::fs::PermissionsExt;

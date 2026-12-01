@@ -1,12 +1,8 @@
-//! HTTPS calls to outside services, through ureq with rustls. The computer's own certificate store
-//! checks each server, as curl does. Only https URLs are permitted, and each answer has a size limit.
-
 use std::sync::OnceLock;
 use std::time::Duration;
 use ureq::Agent;
 use ureq::tls::{RootCerts, TlsConfig};
 
-/// One agent for the whole app, so calls to the same host can share a connection.
 fn agent() -> &'static Agent {
     static AGENT: OnceLock<Agent> = OnceLock::new();
     AGENT.get_or_init(|| {
@@ -23,8 +19,6 @@ fn agent() -> &'static Agent {
     })
 }
 
-/// The body of a GET as text. Fails on a status that is not 2xx, a body over `max_bytes`, or no
-/// answer in `timeout`.
 pub fn get_text(url: &str, max_bytes: u64, timeout: Duration) -> Result<String, String> {
     let mut response = agent()
         .get(url)
@@ -45,9 +39,6 @@ pub fn get_text(url: &str, max_bytes: u64, timeout: Duration) -> Result<String, 
         .map_err(|e| e.to_string())
 }
 
-/// A call with headers and an optional JSON body: a POST with a body, else a GET. Gives the status and
-/// the body, for any status, or None when no answer came. It follows no redirect, so the headers go
-/// only to `url`.
 pub fn call(
     url: &str,
     headers: &[(&str, &str)],

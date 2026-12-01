@@ -1,19 +1,11 @@
-//! Signs in one more browser with one click. A browser with no secret shows a code and a sign-in button. The
-//! button asks the server, and the server shows a macOS dialog with the same code. When the person clicks Allow,
-//! the browser that asked gets the secret. A program on this computer can also ask, but only a person at the Mac
-//! can click Allow, and the code shows which browser asked. One request waits at a time, so no program can fill
-//! the screen with dialogs.
-
 use std::io::Read;
 use std::process::{Command, Stdio};
 use std::sync::Mutex;
 use std::thread;
 use std::time::{Duration, Instant};
 
-/// Seconds that the dialog waits for an answer. After that it counts as Deny.
 const ANSWER_SECONDS: u64 = 120;
 pub(crate) const OSASCRIPT: &str = "/usr/bin/osascript";
-/// Seconds after a Deny or a timeout in which no new dialog shows, so no program can show dialog after dialog.
 const REST_SECONDS: u64 = 30;
 
 enum State {
@@ -23,17 +15,14 @@ enum State {
 }
 
 struct Request {
-    /// Only the browser that asked knows the id, so only that browser gets the secret.
     id: String,
     state: State,
     asked: Instant,
 }
 
 static REQUEST: Mutex<Option<Request>> = Mutex::new(None);
-/// When the last Deny or timeout happened.
 static DENIED_AT: Mutex<Option<Instant>> = Mutex::new(None);
 
-/// Starts a sign-in: makes a code, shows the dialog, and gives the browser the id and the code.
 pub fn start_json() -> Result<String, String> {
     if !cfg!(target_os = "macos") {
         return Err(
@@ -49,7 +38,6 @@ pub fn start_json() -> Result<String, String> {
         return Err(format!("Wait {left} s before trying again."));
     }
     let mut request = REQUEST.lock().map_err(|_| "the sign-in state is broken")?;
-    // The dialog gives up after ANSWER_SECONDS. The extra time covers a slow osascript.
     let busy = request.as_ref().is_some_and(|r| {
         matches!(r.state, State::Waiting)
             && r.asked.elapsed() < Duration::from_secs(ANSWER_SECONDS + 10)
@@ -84,8 +72,6 @@ pub fn start_json() -> Result<String, String> {
     Ok(serde_json::json!({ "id": id, "code": code }).to_string())
 }
 
-/// The answer for the browser that asked: waiting, denied, gone, or allowed with the secret. A final answer
-/// ends the request, so the secret goes out once.
 pub fn status_json(id: &str) -> Result<String, String> {
     let id = id.trim();
     let mut request = REQUEST.lock().map_err(|_| "the sign-in state is broken")?;
@@ -107,22 +93,17 @@ pub fn status_json(id: &str) -> Result<String, String> {
     Ok(answer.to_string())
 }
 
-/// The whole seconds left in the rest after a Deny at `denied`, or None when no rest is left.
 fn rest_left(denied: Option<Instant>) -> Option<u64> {
     let rest = Duration::from_secs(REST_SECONDS);
     let gone = denied?.elapsed();
     (gone < rest).then(|| (rest - gone).as_secs_f64().ceil() as u64)
 }
 
-/// Four digits from two random bytes. The small bias does not matter: the code only shows which browser asked.
 fn code(hex: &str) -> String {
     let n = u16::from_str_radix(hex, 16).unwrap_or(0);
     format!("{:04}", n % 10_000)
 }
 
-/// The dialog, in JavaScript for Automation, so it can use AppKit: a native alert with the code large in its
-/// own box. Return does not click Allow, and Escape clicks Deny, so an Allow is always on purpose. The code comes
-/// in as an argument, never as script text. Codex wrote the copy.
 const DIALOG: &str = r#"ObjC.import("Cocoa");
 function run(argv) {
   const code = argv[0];
@@ -152,7 +133,6 @@ function run(argv) {
   box.borderColor = $.NSColor.separatorColor;
   box.fillColor = $.NSColor.controlBackgroundColor;
   box.contentViewMargins = $.NSMakeSize(0, 0);
-  // The kern also follows the last digit, so the label moves right by half of it to look centred.
   label.setFrameOrigin($.NSMakePoint(24, 9));
   box.contentView.addSubview(label);
   alert.accessoryView = box;
@@ -161,8 +141,6 @@ function run(argv) {
   return alert.runModal == $.NSAlertFirstButtonReturn ? "allow" : "deny";
 }"#;
 
-/// Shows the dialog and returns true only for Allow. Deny, Escape, no answer in ANSWER_SECONDS, or an error all
-/// count as no. With no answer, the server closes the dialog.
 fn dialog(code: &str) -> bool {
     let Ok(mut child) = Command::new(OSASCRIPT)
         .args(["-l", "JavaScript", "-e", DIALOG, code])

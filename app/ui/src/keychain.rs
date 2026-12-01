@@ -1,8 +1,3 @@
-//! Secrets in the macOS Keychain, through the `security` command. Each item is a generic password whose service
-//! name starts with whystack-ui. A secret goes to `security` on its stdin as hex, never in the arguments of a
-//! process, which other accounts can see. Where there is no Keychain, each call fails, and the caller keeps no secret.
-
-// In tests the real Keychain code stays unused, so tests never reach it.
 #![cfg_attr(test, allow(dead_code))]
 
 use std::io::{Read, Write};
@@ -12,15 +7,12 @@ use std::time::{Duration, Instant};
 
 const SECURITY: &str = "/usr/bin/security";
 
-/// A locked Keychain can ask for a password in a window. The page does not wait for it.
 const LIMIT: Duration = Duration::from_secs(10);
 
-/// True when this computer has the security command, so a Keychain can hold secrets.
 pub fn available() -> bool {
     cfg!(target_os = "macos") && std::path::Path::new(SECURITY).is_file()
 }
 
-/// An account name that `security -i` reads as one word: safe characters stay, and any other name is hex.
 fn word(text: &str) -> String {
     let safe = !text.is_empty()
         && text
@@ -37,13 +29,11 @@ fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// Runs security with these arguments and this stdin, for at most LIMIT. Gives success and stdout.
 fn run(args: &[&str], input: &str) -> Option<(bool, String)> {
     if !available() {
         return None;
     }
     let mut command = Command::new(SECURITY);
-    // security runs in a process group of its own, and the whole group goes when it ends or takes too long.
     {
         use std::os::unix::process::CommandExt;
         command.process_group(0);
@@ -55,7 +45,6 @@ fn run(args: &[&str], input: &str) -> Option<(bool, String)> {
         .stderr(Stdio::null())
         .spawn()
         .ok()?;
-    // The input goes in from its own thread, so the time limit also covers a security that stops reading.
     if let Some(mut stdin) = child.stdin.take() {
         let input = input.to_string();
         thread::spawn(move || {
@@ -86,8 +75,6 @@ fn run(args: &[&str], input: &str) -> Option<(bool, String)> {
     Some((status.success(), reader.join().unwrap_or_default()))
 }
 
-/// Kills each process left in the process group of a child that ran with process_group(0), so none of them
-/// keeps a pipe open. A group with no process left gives an error, which does not matter.
 pub fn kill_group(group: u32) {
     let _ = Command::new("/bin/kill")
         .args(["-KILL", "--", &format!("-{group}")])
@@ -96,7 +83,6 @@ pub fn kill_group(group: u32) {
         .status();
 }
 
-/// Tests never reach the real Keychain: each item lives in this map for the run of the tests.
 #[cfg(test)]
 static TEST_STORE: std::sync::Mutex<Option<std::collections::HashMap<(String, String), String>>> =
     std::sync::Mutex::new(None);
@@ -109,21 +95,14 @@ fn test_store<T>(
     f(store.get_or_insert_with(Default::default))
 }
 
-/// Why a secret did not go in the Keychain.
 #[derive(Debug, PartialEq)]
 pub enum SetError {
-    /// The secret is too long for one line of `security -i`. The Keychain itself works.
     TooLong,
-    /// No Keychain took it: there is none, it is locked, or security failed.
     Failed,
 }
 
-/// The size of the line buffer of `security -i`. A line must be shorter, with its newline.
 const MAX_LINE: usize = 4096;
 
-/// The `security -i` line that saves a secret. The item holds the secret as hex text, given with -w as one word
-/// of hex digits, so each byte of the secret takes two bytes of the line, and `find-generic-password -w` gives
-/// the hex text back as it was.
 fn set_line(service: &str, account: &str, secret: &str) -> Result<String, SetError> {
     let line = format!(
         "add-generic-password -U -s {} -a {} -w {}\n",
@@ -131,14 +110,12 @@ fn set_line(service: &str, account: &str, secret: &str) -> Result<String, SetErr
         word(account),
         hex(secret.as_bytes())
     );
-    // security -i reads at most MAX_LINE - 1 bytes of a line, the newline included.
     if line.len() >= MAX_LINE {
         return Err(SetError::TooLong);
     }
     Ok(line)
 }
 
-/// Saves a secret, or replaces the one there.
 pub fn set(service: &str, account: &str, secret: &str) -> Result<(), SetError> {
     let line = set_line(service, account, secret)?;
     #[cfg(test)]
@@ -149,6 +126,7 @@ pub fn set(service: &str, account: &str, secret: &str) -> Result<(), SetError> {
         });
         Ok(())
     }
+
     #[cfg(not(test))]
     if run(&["-i"], &line).is_some_and(|(ok, _)| ok) {
         Ok(())
@@ -157,7 +135,6 @@ pub fn set(service: &str, account: &str, secret: &str) -> Result<(), SetError> {
     }
 }
 
-/// The secret, if the Keychain has it.
 pub fn get(service: &str, account: &str) -> Option<String> {
     #[cfg(test)]
     return test_store(|s| s.get(&(service.into(), account.into())).cloned());
@@ -177,6 +154,7 @@ pub fn get(service: &str, account: &str) -> Option<String> {
     if !ok {
         return None;
     }
+
     #[cfg(not(test))]
     unhex(out.trim())
 }
@@ -217,7 +195,6 @@ mod tests {
         assert_eq!(word("cursor/a b"), "x-637572736f722f612062");
         assert_eq!(word("a\"b"), "x-612262");
         assert_eq!(unhex(&hex("é {}".as_bytes())).as_deref(), Some("é {}"));
-        // A secret of 1,100 bytes fits on one line, and one that does not gets a clear error.
         let line = set_line("whystack-ui-mcp-secrets", "claude/a", &"k".repeat(1100)).unwrap();
         assert!(line.len() <= MAX_LINE && line.contains(&"6b".repeat(1100)));
         assert_eq!(

@@ -1,6 +1,3 @@
-// The manage pages that change the stack: Roles, Skills, Tools, and Hooks.
-// Each edit saves a stack file through the server. whystack link applies it to this computer.
-
 import { el, icon, badge, loadBadge, field, pre, getJson, postJson, focusLost } from "./dom.js";
 import { skillLoad, OFF_TABLES, offLists } from "./model.js";
 import { mcpSection, lastToolCheck, TOOLS_KEY } from "./manage.js";
@@ -26,15 +23,35 @@ export function say(node, text, tone = "muted") {
   node.textContent = text;
 }
 
-// Runs whystack link, so an edit reaches this computer.
-function applyBar() {
-  const out = el("div");
-  // One status line for the life of the bar, so a screen reader hears the start and the result (WCAG 4.1.3).
-  const status = message();
-  const button = el("button", { type: "button" }, icon("link"), "Apply with whystack link");
-  button.onclick = async () => {
+function whileBusy(button, run) {
+  return async () => {
     if (button.ariaDisabled === "true") return;
     button.ariaDisabled = "true";
+    await run();
+    button.ariaDisabled = null;
+  };
+}
+
+function saveTextOnClick(save, area, status, write, done) {
+  save.onclick = whileBusy(save, async () => {
+    say(status, "Saving.");
+    try {
+      const sent = toDisk(area);
+      await write(sent);
+      say(status, "");
+      savedAs(area, sent);
+      await done();
+    } catch (error) {
+      say(status, error.message, "warn");
+    }
+  });
+}
+
+function applyBar() {
+  const out = el("div");
+  const status = message();
+  const button = el("button", { type: "button" }, icon("link"), "Apply with whystack link");
+  button.onclick = whileBusy(button, async () => {
     say(status, "Running whystack link.");
     out.replaceChildren();
     try {
@@ -44,12 +61,10 @@ function applyBar() {
     } catch (error) {
       say(status, error.message, "warn");
     }
-    button.ariaDisabled = null;
-  };
+  });
   return el("div", { className: "apply" }, el("div", { className: "button-row" }, button), status, out);
 }
 
-// Cmd+S or Ctrl+S in a text area clicks its Save button, as in a code editor.
 export function saveKey(area, save) {
   area.addEventListener("keydown", (event) => {
     if (event.key.toLowerCase() === "s" && (event.metaKey || event.ctrlKey)) {
@@ -59,7 +74,6 @@ export function saveKey(area, save) {
   });
 }
 
-// Text that is typed but not saved, by key. A save draws the page again, and the other editors keep their text.
 const drafts = new Map();
 
 export function hasDrafts() {
@@ -70,24 +84,19 @@ export function dropDraft(key) {
   drafts.delete(key);
 }
 
-// A text area that keeps its draft. data-key lets the page put the focus back after it draws again.
-// Save fills only while the text differs from the file, so an editor with no change stays quiet.
 export function saveWhenChanged(area, save) {
   const mark = () => save.classList.toggle("primary", area.value !== area.saved);
   area.addEventListener("input", mark);
   mark();
 }
 
-// A save worked: the sent text is now the saved text. Text typed since then stays a draft, and the Save button and note follow.
 export function savedAs(area, sent) {
   area.saved = lf(sent);
   area.dispatchEvent(new Event("input"));
 }
 
-// A textarea gives "\n" line ends, so the page compares text with "\r\n" turned into "\n".
 const lf = (text) => text.replace(/\r\n/g, "\n");
 
-// The text to write: a file that had Windows line ends keeps them.
 export function toDisk(area) {
   return area.crlf ? area.value.replace(/\n/g, "\r\n") : area.value;
 }
@@ -96,12 +105,10 @@ export function draftArea(key, text, label, rows, status) {
   const draft = drafts.get(key);
   const area = el("textarea", { className: "code-edit", ariaLabel: label, value: draft ?? text ?? "", spellcheck: false, rows });
   area.dataset.key = `text:${key}`;
-  // The text on disk. A save changes it at once, so later typing compares with what was saved.
   area.saved = lf(text ?? "");
   area.crlf = (text ?? "").includes("\r\n");
   if (draft !== undefined && draft !== area.saved) say(status, "Not saved.");
   area.oninput = () => {
-    // Text that is back to the saved text is no draft, so the page does not warn on exit.
     if (area.value === area.saved) {
       drafts.delete(key);
       say(status, "");
@@ -113,29 +120,13 @@ export function draftArea(key, text, label, rows, status) {
   return area;
 }
 
-// A text editor for one stack file. The server checks TOML and JSON before it saves.
 function editor(path, text, refresh) {
   const status = message();
   const area = draftArea(path, text, `Text of ${path}`, Math.min(32, Math.max(8, (text ?? "").split("\n").length + 1)), status);
   const save = el("button", { type: "button" }, "Save");
   save.dataset.key = `save:${path}`;
   saveWhenChanged(area, save);
-  save.onclick = async () => {
-    if (save.ariaDisabled === "true") return;
-    // aria-disabled, not disabled, so the button keeps the keyboard focus during the save.
-    save.ariaDisabled = "true";
-    say(status, "Saving.");
-    try {
-      const sent = toDisk(area);
-      await postJson("api/stack/write", { path, text: sent });
-      say(status, "");
-      savedAs(area, sent);
-      await refresh(`Saved ${path}.`);
-    } catch (error) {
-      say(status, error.message, "warn");
-    }
-    save.ariaDisabled = null;
-  };
+  saveTextOnClick(save, area, status, (sent) => postJson("api/stack/write", { path, text: sent }), () => refresh(`Saved ${path}.`));
   saveKey(area, save);
   return el("div", { className: "editor" }, el("div", { className: "editor-head" }, el("code", {}, path), save), area, status);
 }
@@ -146,18 +137,13 @@ function section(title, ...nodes) {
   return [el("h2", {}, title), ...nodes];
 }
 
-// --- Roles ------------------------------------------------------------------
-
-// The same name field on every make form: a short label, a sample name, and the rule in a hint under it.
 function nameField(sample, input = {}) {
   const hint = `name-hint-${sample}`;
-  // Each form needs a name, so the label says so, as Description does (WCAG 3.3.2). The forms check it themselves.
   const name = el("input", { type: "text", placeholder: sample, autocomplete: "off", spellcheck: false, required: true, ariaRequired: "true", ...input });
   name.setAttribute("aria-describedby", hint);
   const box = el("div", { className: "name-field" },
     el("label", {}, el("span", { className: "muted" }, "Name, required"), name),
     el("p", { className: "meta", id: hint }, "Lowercase letters, digits, and dashes"));
-  // A wrong name is said next to the field, tied to it, and the field takes the focus (WCAG 3.3.1, 3.3.3).
   const note = box.querySelector(`#${hint}`);
   name.addEventListener("input", () => {
     name.removeAttribute("aria-invalid");
@@ -175,7 +161,6 @@ function nameField(sample, input = {}) {
   return [name, box];
 }
 
-// A form that makes a role, a tool, or a profile. post: the API path and body. done: the note and the page to open.
 function makeForm({ what, placeholder, button, post, done, refresh }) {
   const [name, nameBox] = nameField(`my-${what}`, { pattern: "[a-z0-9][a-z0-9\\-]*" });
   const description = el("input", { type: "text", placeholder, required: true, ariaRequired: "true", autocomplete: "off" });
@@ -186,7 +171,6 @@ function makeForm({ what, placeholder, button, post, done, refresh }) {
     el("label", {}, el("span", { className: "muted" }, "Description, one line, required"), description),
     submit,
     status);
-  // The error goes once the field has text, as it does for Name, so a fixed field is not read as invalid.
   description.oninput = () => {
     if (description.ariaInvalid !== "true" || !description.value.trim()) return;
     description.removeAttribute("aria-invalid");
@@ -202,7 +186,6 @@ function makeForm({ what, placeholder, button, post, done, refresh }) {
       return;
     }
     if (submit.ariaDisabled === "true") return;
-    // aria-disabled, not disabled, so the button keeps the keyboard focus during the save.
     submit.ariaDisabled = "true";
     say(status, `Making the ${what}.`);
     try {
@@ -233,13 +216,11 @@ export function rolesArea(model, refresh) {
     el("p", { className: "muted" }, "A role groups skills of one type, and its config is a mode. core holds the skills that every mode gets. Click a role to change it."),
     el("div", { className: "grid" }, ...model.roles.map((role) =>
       el("a", { className: "card", href: `#/roles/${role.name}` },
-        // h2, not h3, so no level is skipped under the h1 (WCAG 1.3.1). The card-name class keeps the h3 look.
         el("h2", { className: "card-name" }, role.name),
         el("p", { className: "muted" }, role.description || "No description."),
         el("div", { className: "badges" },
           badge(plural(role.skills.length, "skill")),
           role.configs.length ? badge(`${role.configs.length} configs`) : badge("base of every role"),
-          // The card gives the tool count. The role page names each tool.
           role.tools.length ? badge(plural(role.tools.length, "tool")) : null)))),
     el("h2", {}, "New role"),
     form,
@@ -248,7 +229,6 @@ export function rolesArea(model, refresh) {
 }
 
 function toolPicker(role, model, refresh) {
-  // A change that is not saved is a draft, so the page warns before you leave and keeps it on a redraw.
   const key = `tools:${role.name}`;
   const picked = drafts.get(key) ?? role.tools;
   const boxes = model.tools.map((tool) => el("input", { type: "checkbox", value: tool.name, checked: picked.includes(tool.name) }));
@@ -266,10 +246,7 @@ function toolPicker(role, model, refresh) {
   };
   for (const box of boxes) box.onchange = mark;
   if (drafts.has(key)) mark();
-  save.onclick = async () => {
-    if (save.ariaDisabled === "true") return;
-    // aria-disabled, not disabled, so the button keeps the keyboard focus during the save.
-    save.ariaDisabled = "true";
+  save.onclick = whileBusy(save, async () => {
     say(status, "Saving.");
     try {
       await postJson("api/stack/role/tools", { role: role.name, tools: chosen() });
@@ -279,8 +256,7 @@ function toolPicker(role, model, refresh) {
     } catch (error) {
       say(status, error.message, "warn");
     }
-    save.ariaDisabled = null;
-  };
+  });
   if (!model.tools.length) return [el("p", {}, "The stack has no tools.")];
   return [
     el("div", { className: "checks", role: "group", ariaLabel: `Tools of ${role.name}` }, ...boxes.map((box) => el("label", {}, box, ` ${box.value}`))),
@@ -319,12 +295,8 @@ export function rolePage(name, model, refresh) {
   ];
 }
 
-// --- Skills -----------------------------------------------------------------
-
 const LOAD_WORDS = { auto: "loads by itself", call: "on call" };
 
-// What most skills of a group share goes in its heading once: the kind, and the load of most rows.
-// A group of one or two keeps its load badges, as nothing repeats.
 function groupFacts(group) {
   const sameKind = group.length > 0 && group.every((s) => s.kind === group[0].kind);
   const loads = group.map((s) => skillLoad(s));
@@ -333,7 +305,6 @@ function groupFacts(group) {
   return { sameKind, usualLoad, summary: `${n}${usualLoad ? `, ${LOAD_WORDS[usualLoad] ?? usualLoad} unless marked` : ""}` };
 }
 
-// The skills of one role or tool, under a line that names what they share.
 function ownerSkills(skills, lists) {
   const { sameKind, usualLoad, summary } = groupFacts(skills);
   return [
@@ -347,11 +318,8 @@ function offBadges(skill, lists) {
     .map(([table]) => badge(table === "skills" ? "off" : `off in ${table.split(".")[0]}`, "warning"));
 }
 
-// The first sentence of the description says what the skill is for. The skill page shows the rest.
 const firstSentence = (text) => (text ?? "").trim().split(/(?<=\.)\s/)[0];
 
-// The group heading names the owner, so a row does not repeat it. When the heading names the kind or the usual load too,
-// a row shows only a badge that differs. The description shows on one line. The full sentence is in the title, and the skill page shows all of it.
 function skillRow(skill, lists, { kindInHeading = false, usualLoad = null } = {}) {
   const load = skillLoad(skill);
   const about = firstSentence(skill.description);
@@ -368,10 +336,8 @@ let toolQuery = "";
 export function skillsArea(model) {
   const skills = allSkills(model);
   const lists = offLists(model);
-  // The search text lives outside the page, so Back to Skills keeps it.
   const search = el("input", { type: "search", value: skillQuery, placeholder: "Find a skill", ariaLabel: "Find a skill", className: "search", spellcheck: false });
   const rows = el("div", { className: "skill-groups" });
-  // The count shows under the search, and the status role says it too (WCAG 4.1.3).
   const count = el("p", { className: "meta search-count", role: "status" });
   const fill = () => {
     const q = search.value.trim().toLowerCase();
@@ -387,7 +353,6 @@ export function skillsArea(model) {
           el("div", { className: "group-head" },
             el("h2", { id: `group-${kind}-${name}` }, name),
             el("span", { className: "muted small-text" }, `${one} · ${summary}`),
-            // The name starts with the visible words, so a voice command "Open role" finds it (WCAG 2.5.3).
             el("a", { className: "group-link", href: `#/${owner}` }, `Open ${one}`, el("span", { className: "visually-hidden" }, ` ${name}`), el("span", { ariaHidden: "true" }, "\u00a0›"))),
           el("div", { className: "rows" }, ...group.map((s) => skillRow(s, lists, { kindInHeading: sameKind, usualLoad }))));
       })
@@ -426,7 +391,6 @@ export function newSkillPage(model, refresh, preset) {
     el("label", { className: "inline" }, callOnly, " Loads only when called. Role skills load by themselves."),
     el("button", { type: "submit", className: "primary" }, "Make the skill"),
     status);
-  // The error goes once the field has text, as it does for Name, so a fixed field is not read as invalid.
   description.oninput = () => {
     if (description.ariaInvalid !== "true" || !description.value.trim()) return;
     description.removeAttribute("aria-invalid");
@@ -471,7 +435,6 @@ function offToggles(skill, model, refresh) {
         say(status, error.message, "warn");
       }
     };
-    // The first box wins over the other two, so its label says so.
     return el("label", {}, box, ` ${table === "skills" ? `${label} (wins over the other two)` : label}`);
   });
   return [el("div", { className: "checks", role: "group", ariaLabel: `Turn ${skill.name} off` }, ...boxes), status];
@@ -485,7 +448,6 @@ function deleteSkill(skill, refresh) {
   const no = el("button", { type: "button" }, "Keep it");
   const ask = el("button", { type: "button" }, "Delete skill");
   confirm.append(el("div", { className: "button-row" }, yes, no));
-  // The server says if git has a committed copy. The default whystack home has no git, so nothing keeps one.
   ask.onclick = async () => {
     const copy = await getJson(`api/stack/skill/copy?owner=${encodeURIComponent(skill.owner)}&name=${encodeURIComponent(skill.name)}`)
       .then((data) => data.committed).catch(() => false);
@@ -537,9 +499,6 @@ export function skillPage(owner, name, file, model, refresh) {
   ];
 }
 
-// --- Tools ------------------------------------------------------------------
-
-// Each MCP server in a tool's mcp.json, with its kind: a URL, or a command on PATH.
 function toolServers(tool, model) {
   let value = {};
   try {
@@ -556,7 +515,6 @@ function toolServers(tool, model) {
 
 const toolKind = (servers) => [...new Set(servers.map((s) => s.kind))].join(", ") || "skills only";
 
-// The servers that Claude or Codex on this computer list, but that no stack tool or role holds.
 const outsideServers = (data) => (data?.servers ?? []).filter((s) => !s.stack && (s.claude || s.codex));
 
 const SWITCH_LINE = "A switch adds the server to Claude or Codex, or removes it, through the agent's own CLI.";
@@ -568,7 +526,6 @@ function toolDetail(tool, model, refresh, onData) {
   const serverNodes = servers.length
     ? mcpSection({ dir: "~" }, SERVER_LINE, ["claude", "codex"], { key: TOOLS_KEY, pick: (s) => s.stack === base, layout: "agents", title: "MCP servers", auto: true, onData, named: true, empty: "No agent loads its server now." })
     : [el("h2", {}, "MCP servers"), el("p", { className: "muted" }, "This tool has no MCP server, so agents get only its skills.")];
-  // A plugin change adds or removes a server, so the server check runs again after it.
   const plugin = pluginSwitches(tool.name, () => serverNodes[0].querySelector?.("button")?.click());
   return el("div", { className: "split-detail" },
     el("div", { className: "product-head" }, el("h2", {}, tool.name), badge(toolKind(servers))),
@@ -580,7 +537,6 @@ function toolDetail(tool, model, refresh, onData) {
     ...section("Skills",
       ...(tool.skills.length ? ownerSkills(tool.skills.map((s) => ({ ...s, owner: base, ownerName: tool.name })), offLists(model)) : [el("p", { className: "muted" }, "No skill yet.")]),
       el("div", { className: "button-row" }, el("a", { className: "button", href: `#/skills/new/${base}` }, "New skill in this tool"))),
-    // The files stay one click away, so the page leads with what the tool does on this computer.
     el("details", { className: "more raw-json" },
       el("summary", {}, "Raw JSON"),
       el("p", { className: "muted small-text" }, "Use type stdio with a command from PATH, or type streamable-http with a URL. Put no secrets in it."),
@@ -596,13 +552,10 @@ function outsideDetail(name, onData) {
     ...mcpSection({ dir: "~" }, SWITCH_LINE, ["claude", "codex"], { key: TOOLS_KEY, pick: (s) => s.name === name, layout: "agents", title: "On this computer", auto: true, onData, empty: "No agent lists this server now." }));
 }
 
-// A list of tools on the left and the chosen tool on the right. The servers outside the stack join the list
-// after the first check, with "@" before the name in the link, as no tool name can hold it.
 export function toolsArea(model, refresh, selected = null) {
   const chosen = selected ?? (model.tools[0] ? model.tools[0].name : null);
   const search = el("input", { type: "search", value: toolQuery, placeholder: "Find a tool", ariaLabel: "Find a tool", className: "search", spellcheck: false });
   const list = el("nav", { className: "rows split-list", ariaLabel: "Tools" });
-  // The count shows under the search, and the status role says it too (WCAG 4.1.3).
   const count = el("p", { className: "meta search-count", role: "status" });
   const row = (id, label, tag) => el("a", { className: id === chosen ? "row active" : "row", href: `#/tools/${encodeURIComponent(id)}`, ariaCurrent: id === chosen ? "page" : null },
     el("span", {}, label), tag);
@@ -614,7 +567,6 @@ export function toolsArea(model, refresh, selected = null) {
       ...tools.map((t) => row(t.name, t.name, badge(toolKind(toolServers(t, model))))),
       ...(outside.length ? [el("div", { className: "row group-head" }, el("span", {}, "Not in the stack")), ...outside.map((s) => row(`@${s.name}`, s.name, null))] : []),
       ...(tools.length + outside.length ? [] : [el("div", { className: "row empty" }, el("span", { className: "muted" }, "No tool matches."))]));
-    // A cleared search says the full count, so the last filtered count does not stay in the status line.
     count.textContent = q ? `${tools.length} of ${model.tools.length} tools shown.` : count.textContent && `All ${model.tools.length} tools shown.`;
   };
   search.oninput = () => {
@@ -639,7 +591,6 @@ export function toolsArea(model, refresh, selected = null) {
     el("label", {}, el("span", { className: "muted" }, "Description, required"), description),
     el("button", { type: "submit", className: "primary" }, "Make the tool"),
     status);
-  // The error goes once the field has text, as it does for Name, so a fixed field is not read as invalid.
   description.oninput = () => {
     if (description.ariaInvalid !== "true" || !description.value.trim()) return;
     description.removeAttribute("aria-invalid");
@@ -666,7 +617,6 @@ export function toolsArea(model, refresh, selected = null) {
   return [
     el("h1", {}, "Tools"),
     el("p", { className: "muted" }, "A tool holds the skills and MCP servers for one outside program or service. Pick one to see it in Claude and Codex on this computer."),
-    // A button, not a link: it moves to the form on this page, so the route does not change.
     el("div", { className: "button-row" }, search, el("button", { type: "button", onclick: () => {
       document.getElementById("new-tool")?.scrollIntoView({ block: "start" });
       name.focus({ preventScroll: true });
@@ -679,10 +629,6 @@ export function toolsArea(model, refresh, selected = null) {
   ];
 }
 
-// --- Hooks ------------------------------------------------------------------
-
-// The hooks in one block of TOML: each event, matcher, and command.
-// The value of a TOML string key on one line: a basic "..." string with escapes, or a literal '...' string.
 function tomlValue(line, key) {
   const m = new RegExp(`^\\s*${key}\\s*=\\s*("(?:[^"\\\\]|\\\\.)*"|'[^']*')`).exec(line);
   if (!m) return null;
@@ -712,8 +658,6 @@ function hookRows(text) {
   return rows;
 }
 
-// A cell that knows its column name, for the stacked rows on a narrow screen.
-// A matcher breaks after each |, so a narrow column wraps between tool names, not inside one.
 function breakAfterBars(text) {
   return text.split("|").flatMap((part, i, all) => (i < all.length - 1 ? [`${part}|`, el("wbr")] : [part]));
 }
@@ -730,26 +674,10 @@ function hookBlock(block, harness, text, refresh) {
   const save = el("button", { type: "button" }, "Save");
   save.dataset.key = `save:hooks:${block}`;
   saveWhenChanged(area, save);
-  save.onclick = async () => {
-    if (save.ariaDisabled === "true") return;
-    // aria-disabled, not disabled, so the button keeps the keyboard focus during the save.
-    save.ariaDisabled = "true";
-    say(status, "Saving.");
-    try {
-      const sent = toDisk(area);
-      await postJson("api/stack/hooks", { block, text: sent });
-      say(status, "");
-      savedAs(area, sent);
-      await refresh(`Saved the ${harness} hooks in agents/stack.toml. Apply them with whystack link.`);
-    } catch (error) {
-      say(status, error.message, "warn");
-    }
-    save.ariaDisabled = null;
-  };
+  saveTextOnClick(save, area, status, (sent) => postJson("api/stack/hooks", { block, text: sent }), () => refresh(`Saved the ${harness} hooks in agents/stack.toml. Apply them with whystack link.`));
   saveKey(area, save);
   const rows = hookRows(text);
   const editorBox = el("div", { className: "editor" }, el("div", { className: "editor-head" }, el("code", {}, `[${block}] in agents/stack.toml`), save), area, status);
-  // With no hooks and no draft, an empty editor is noise. One button opens it.
   const empty = !rows.length && !(text ?? "").trim() && !drafts.has(`hooks:${block}`);
   const add = el("button", { type: "button" }, icon("plus"), `Add a ${harness} hook`);
   add.onclick = () => {
@@ -759,7 +687,6 @@ function hookBlock(block, harness, text, refresh) {
   return [
     el("h2", {}, `${harness} hooks`),
     rows.length
-      // A table, so each value has its column name for a screen reader (WCAG 1.3.1).
       ? el("div", { className: "rows", role: "table", ariaLabel: `${harness} hooks` },
         el("div", { className: "row hook-row head", role: "row" }, ...["Event", "Matcher", "Command"].map((h) => el("span", { role: "columnheader" }, h))),
         ...rows.map((r) => el("div", { className: "row hook-row", role: "row" },
@@ -773,18 +700,15 @@ function hookBlock(block, harness, text, refresh) {
 
 export function hooksArea(model, refresh) {
   const holder = el("div", {}, el("p", { className: "muted" }, "Reading the hooks."));
-  // The status line stays in the page, so a screen reader hears a read error and the retry result (WCAG 4.1.3).
   const status = el("p", { className: "visually-hidden", role: "status" });
   const read = () => getJson("api/stack/hooks")
     .then((data) => {
       holder.replaceChildren(
         ...hookBlock("claude.hooks", "Claude", data["claude.hooks"], refresh),
         ...hookBlock("codex.hooks", "Codex", data["codex.hooks"], refresh));
-      // A save draws the page again before the hooks come in, so the editor gets its focus back here.
       focusLost();
     })
     .then(() => {
-      // A retry that works removes its button. The focus then goes to the first hooks heading (WCAG 2.4.3).
       if (retrying) {
         status.textContent = "Read the hooks.";
         const heading = holder.querySelector("h2");
@@ -796,7 +720,6 @@ export function hooksArea(model, refresh) {
       retrying = false;
     }, (error) => {
       retrying = false;
-      // The button stays during a retry, with aria-disabled, so the focus stays on it.
       const retry = el("button", { type: "button" }, icon("sync"), "Try again");
       retry.onclick = () => {
         if (retry.ariaDisabled === "true") return;

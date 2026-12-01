@@ -1,6 +1,3 @@
-//! How often agents loaded each skill and called each MCP server in the last 30 days, per provider.
-//! It reads the session logs of each provider that keeps them on this computer, and nothing leaves it.
-
 use crate::mac::state_dir;
 use crate::providers::{PROVIDERS, save, seconds_now};
 use crate::setup::{home, stack};
@@ -14,11 +11,8 @@ use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 const DAYS: u64 = 30;
-/// Raise it when the counting rules change, so the saved counts are read again.
 const COUNT_VERSION: u64 = 2;
 const DAY_NANOS: u64 = 24 * 60 * 60 * 1_000_000_000;
-/// Claude makes these folders in each project, but no session log is in them. A computer can have
-/// many thousand, so the walk skips them.
 const SKIP_FOLDERS: [&str; 2] = ["memory", "tool-results"];
 
 #[derive(Clone, Copy, PartialEq)]
@@ -28,7 +22,6 @@ enum Kind {
     Copilot,
 }
 
-/// A provider whose session logs the page can read: its id in `PROVIDERS`, and its log folder in your home folder.
 struct Source {
     id: &'static str,
     dir: &'static str,
@@ -53,15 +46,12 @@ const SOURCES: [Source; 3] = [
     },
 ];
 
-/// True when the page can read the session logs of this provider.
 pub fn has_logs(id: &str) -> bool {
     SOURCES.iter().any(|s| s.id == id)
 }
 
-/// A count per name.
 type Loads = HashMap<String, u64>;
 
-/// The skills that a log loads, and the MCP servers that it calls, on one day.
 #[derive(Clone, Default)]
 struct DayCounts {
     skills: Loads,
@@ -81,8 +71,6 @@ impl DayCounts {
     }
 }
 
-/// What one log file holds, per day since 1970 (UTC). A session can run for weeks, so each record counts on
-/// the day of its own timestamp, and the 30 days leave out its old records.
 #[derive(Clone, Default)]
 struct Counts {
     days: BTreeMap<u64, DayCounts>,
@@ -95,7 +83,6 @@ impl Counts {
         }
     }
 
-    /// The counts from this day on.
     fn since(&self, day: u64) -> DayCounts {
         let mut out = DayCounts::default();
         for counts in self.days.range(day..).map(|(_, c)| c) {
@@ -105,7 +92,6 @@ impl Counts {
     }
 }
 
-/// Days since 1970-01-01 of a date, by the civil calendar.
 fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
     let y = if m <= 2 { y - 1 } else { y };
     let era = y.div_euclid(400);
@@ -115,8 +101,6 @@ fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
     era * 146_097 + doe - 719_468
 }
 
-/// The day of a log record: the date of its first "timestamp":"YYYY-MM-DD... field. Text inside a record is
-/// escaped, so a "timestamp" in a message does not match.
 fn record_day(line: &str) -> Option<u64> {
     let key = "\"timestamp\":\"";
     let at = line.find(key)? + key.len();
@@ -129,10 +113,8 @@ fn record_day(line: &str) -> Option<u64> {
     u64::try_from(days).ok()
 }
 
-/// A log file: its path, its source in `SOURCES`, its size, and its time in nanoseconds.
 pub(crate) type LogFile = (PathBuf, usize, u64, u64);
 
-/// A log file read before: its size and time then, the end of its last full line, and its counts.
 #[derive(Clone)]
 struct Entry {
     size: u64,
@@ -143,8 +125,6 @@ struct Entry {
 
 type Seen = HashMap<PathBuf, Entry>;
 
-/// The logs can hold many gigabytes. A file with the same size and time keeps its count. A log only
-/// grows, so a longer file adds the count of its new lines. The counts stay on disk for the next start.
 static SEEN: Mutex<Option<Seen>> = Mutex::new(None);
 
 pub(crate) fn nanos(time: SystemTime) -> u64 {
@@ -229,8 +209,6 @@ fn store_seen(seen: &Seen) -> Result<(), String> {
     )
 }
 
-/// Every .jsonl file under a folder that changed in the time window. Codex compresses its older logs
-/// to .jsonl.zst, so those count too, unless the plain file is still there.
 pub(crate) fn logs(dir: &Path, since: SystemTime, source: usize, out: &mut Vec<LogFile>) {
     let Ok(entries) = fs::read_dir(dir) else {
         return;
@@ -255,17 +233,14 @@ pub(crate) fn logs(dir: &Path, since: SystemTime, source: usize, out: &mut Vec<L
     }
 }
 
-/// Each name that follows `start` and ends before `end`, such as the skill in "skill":"<name>".
 fn names_between<'a>(text: &'a str, start: &str, end: char) -> impl Iterator<Item = &'a str> {
     text.match_indices(start).filter_map(move |(at, _)| {
         let rest = &text[at + start.len()..];
         let name = &rest[..rest.find(end)?];
-        // A plugin skill is "plugin:name". The skill name is the last part.
         Some(name.rsplit(':').next().unwrap_or(name))
     })
 }
 
-/// Codex reads a skill as a file, so its logs name ".../skills/<name>/SKILL.md".
 fn codex_names(text: &str) -> impl Iterator<Item = &str> {
     text.match_indices("/SKILL.md").filter_map(|(at, _)| {
         let before = &text[..at];
@@ -275,7 +250,6 @@ fn codex_names(text: &str) -> impl Iterator<Item = &str> {
     })
 }
 
-/// The value of each `"key":"<value>"` that follows `start` in the same record.
 fn value_after<'a>(text: &'a str, start: &str, key: &str) -> impl Iterator<Item = &'a str> {
     let key = format!("\"{key}\":\"");
     text.match_indices(start).filter_map(move |(at, _)| {
@@ -286,17 +260,13 @@ fn value_after<'a>(text: &'a str, start: &str, key: &str) -> impl Iterator<Item 
     })
 }
 
-/// The server of an MCP tool name such as "mcp__pencil__execute".
 fn mcp_server(tool: &str) -> Option<&str> {
     let rest = tool.strip_prefix("mcp__")?;
     rest.find("__").map(|end| &rest[..end])
 }
 
-/// Reads a log from `from` to the end of its last full line. Gives the end, so a later read
-/// can start there, and the counts. A line that is still being written waits for the next read.
 pub(crate) fn read_lines(path: &Path, from: u64) -> Option<(u64, String)> {
     if is_zst(path) {
-        // A compressed log does not grow, so it is read whole. Its offset is its full size.
         let text = decode_zst(path)?;
         return Some((
             fs::metadata(path).ok()?.len(),
@@ -322,10 +292,8 @@ pub(crate) fn is_zst(path: &Path) -> bool {
     path.to_string_lossy().ends_with(".jsonl.zst")
 }
 
-/// A compressed log larger than this once decoded is skipped, so that a bad file cannot fill the memory.
 const MAX_DECODED: u64 = 512 * 1024 * 1024;
 
-/// The text of a .zst file. A file can hold more than one frame, one after the other.
 fn decode_zst(path: &Path) -> Option<Vec<u8>> {
     let mut input = BufReader::new(File::open(path).ok()?);
     let mut out = Vec::new();
@@ -342,7 +310,6 @@ fn decode_zst(path: &Path) -> Option<Vec<u8>> {
     Some(out)
 }
 
-/// Counts each record on its own day. A record with no timestamp counts on `fallback`, the day of the file.
 fn count_text(text: &str, kind: Kind, fallback: u64) -> Counts {
     let mut out = Counts::default();
     for line in text.lines() {
@@ -367,7 +334,6 @@ fn count_record(text: &str, kind: Kind) -> DayCounts {
             )) {
                 add(&mut counts.skills, name);
             }
-            // Only a tool_use record is a call. The tool lists in a log also name each MCP tool.
             for server in value_after(text, "\"type\":\"tool_use\",", "name").filter_map(mcp_server)
             {
                 add(&mut counts.mcp, server);
@@ -380,7 +346,6 @@ fn count_record(text: &str, kind: Kind) -> DayCounts {
         }
     }
     if kind == Kind::Codex {
-        // Codex logs each MCP call once as a completed McpToolCall item.
         for line in text
             .lines()
             .filter(|l| l.contains("\"type\":\"item_completed\""))
@@ -393,7 +358,6 @@ fn count_record(text: &str, kind: Kind) -> DayCounts {
     counts
 }
 
-/// What to read in one file: all of it, only its new lines, or nothing.
 fn plan(seen: &Seen, (path, _, size, time): &LogFile) -> Option<(u64, Counts)> {
     match seen.get(path) {
         Some(e) if e.size == *size && e.time == *time => None,
@@ -404,7 +368,6 @@ fn plan(seen: &Seen, (path, _, size, time): &LogFile) -> Option<(u64, Counts)> {
     }
 }
 
-/// The counts of each file, read on all cores. Only new or changed files are read.
 fn count_all(files: &[LogFile], first_day: u64) -> Vec<Counts> {
     let mut lock = SEEN.lock().unwrap_or_else(|p| p.into_inner());
     let seen = lock.get_or_insert_with(load_seen);
@@ -451,14 +414,11 @@ fn count_all(files: &[LogFile], first_day: u64) -> Vec<Counts> {
     });
     let changed = !counted.is_empty() || seen.len() != files.len();
     for (i, mut entry) in counted {
-        // Days before the window drop out, so the saved counts stay small.
         entry.counts.days.retain(|day, _| *day >= first_day);
         seen.insert(files[i].0.clone(), entry);
     }
-    // A file that left the time window drops out, so the saved counts stay small.
     seen.retain(|path, _| files.iter().any(|f| &f.0 == path));
     if changed {
-        // The counts in memory are right, so a failed write costs only time at the next start.
         let _ = store_seen(seen);
     }
     files
@@ -467,7 +427,6 @@ fn count_all(files: &[LogFile], first_day: u64) -> Vec<Counts> {
         .collect()
 }
 
-/// A count per provider id, with only the providers that the page reads.
 type ByProvider = BTreeMap<&'static str, u64>;
 
 fn by_json(by: &ByProvider) -> Value {
@@ -482,7 +441,6 @@ fn sum(by: &ByProvider) -> u64 {
     by.values().sum()
 }
 
-/// Each skill folder name under `<owner>/skills/`.
 fn skill_names(owner: &Path) -> Vec<String> {
     let mut names: Vec<String> = fs::read_dir(owner.join("skills"))
         .into_iter()
@@ -495,7 +453,6 @@ fn skill_names(owner: &Path) -> Vec<String> {
     names
 }
 
-/// The folders under roles/ or tools/. A tool folder is optional, because branches from before tools/ have none.
 fn owners(dir: &Path) -> Vec<(String, PathBuf)> {
     let mut list: Vec<(String, PathBuf)> = fs::read_dir(dir)
         .into_iter()
@@ -508,7 +465,6 @@ fn owners(dir: &Path) -> Vec<(String, PathBuf)> {
     list
 }
 
-/// The MCP server names in the mcp.json of a tool.
 fn tool_servers(tool: &Path) -> Vec<String> {
     let text = fs::read_to_string(tool.join("mcp.json")).unwrap_or_default();
     let parsed: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
@@ -533,7 +489,6 @@ fn result_file() -> Result<PathBuf, String> {
     Ok(state_dir()?.join("usage.json"))
 }
 
-/// The saved result at once, when `fresh` is not set and one exists. Else the logs are counted again.
 pub fn usage_json(fresh: bool) -> Result<String, String> {
     let file = result_file()?;
     if !fresh
@@ -570,7 +525,6 @@ fn count_usage() -> Result<Value, String> {
     }
     let mut skill_loads: HashMap<String, ByProvider> = HashMap::new();
     let mut mcp_calls: HashMap<String, ByProvider> = HashMap::new();
-    // Only the records of the last 30 days count, also in a session file that began before them.
     let first_day = nanos(since) / DAY_NANOS;
     for (counts, file) in count_all(&files, first_day).iter().zip(&files) {
         let id = SOURCES[file.1].id;
@@ -591,7 +545,6 @@ fn count_usage() -> Result<Value, String> {
         }
     }
 
-    // Skills of the roles and the tools.
     let roles = owners(&root.join("roles"));
     let tools = owners(&root.join("tools"));
     let mut skills = Vec::new();
@@ -609,7 +562,6 @@ fn count_usage() -> Result<Value, String> {
     }
     sort_rows(&mut skills, "name");
 
-    // A tool counts the loads of its skills and the calls to its MCP servers.
     let mut server_tool: HashMap<String, String> = HashMap::new();
     let mut tool_rows = Vec::new();
     for (name, dir) in &tools {
@@ -704,7 +656,6 @@ mod tests {
     fn reads_compressed_logs() {
         let dir = std::env::temp_dir().join(format!("whystack-zst-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
-        // Two zstd frames, one after the other: {"skill":"a"} and {"skill":"b"}, each with a newline.
         let frames: [u8; 54] = [
             40, 181, 47, 253, 4, 88, 113, 0, 0, 123, 34, 115, 107, 105, 108, 108, 34, 58, 34, 97,
             34, 125, 10, 41, 74, 39, 184, 40, 181, 47, 253, 4, 88, 113, 0, 0, 123, 34, 115, 107,
@@ -718,13 +669,11 @@ mod tests {
         let mut files = Vec::new();
         logs(&dir, UNIX_EPOCH, 0, &mut files);
         assert_eq!(files.len(), 1);
-        // While Codex compresses a log, both files can be there. Only the plain one counts.
         fs::write(dir.join("log.jsonl"), "").unwrap();
         files.clear();
         logs(&dir, UNIX_EPOCH, 0, &mut files);
         assert_eq!(files.len(), 1);
         assert!(files[0].0.ends_with("log.jsonl"));
-        // A file that is not zstd is skipped, not read as text.
         fs::write(&path, "not zstd").unwrap();
         assert!(read_lines(&path, 0).is_none());
         fs::remove_dir_all(&dir).unwrap();

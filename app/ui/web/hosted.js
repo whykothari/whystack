@@ -1,5 +1,3 @@
-// The hosted view: install, what changed on main, and feedback. The hosted site has no server, so its data is in files.
-
 import { el, icon, badge, getJson } from "./dom.js";
 
 const REPO = "https://github.com/whykothari/whystack";
@@ -55,8 +53,6 @@ export function changesArea() {
   return [holder];
 }
 
-// A bug report with its fields filled in. The person reads it on GitHub before they send it. The link carries no
-// command output, as output can name folders and values of this computer.
 export function feedbackHref({ title, what, where }) {
   const query = new URLSearchParams({ template: "bug.yml", title, what, where });
   return `${REPO}/issues/new?${query}`;
