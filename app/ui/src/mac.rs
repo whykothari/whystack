@@ -212,7 +212,6 @@ fn read_trimmed(path: &Path) -> Option<String> {
 
 struct Project {
     dir: PathBuf,
-    guessed: bool,
     role: String,
     state: PathBuf,
 }
@@ -227,22 +226,11 @@ fn projects() -> Result<Vec<Project>, String> {
         .filter_map(|entry| {
             let state = entry.path();
             let role = read_trimmed(&state.join("name"))?;
-            let (dir, guessed) = match read_trimmed(&state.join("dir")) {
-                Some(dir) => (PathBuf::from(dir), false),
-                None => (
-                    PathBuf::from(entry.file_name().to_string_lossy().replace('_', "/")),
-                    true,
-                ),
-            };
+            let dir = PathBuf::from(read_trimmed(&state.join("dir"))?);
             if repo::main_clone(&dir).is_some() {
                 return None;
             }
-            Some(Project {
-                dir,
-                guessed,
-                role,
-                state,
-            })
+            Some(Project { dir, role, state })
         })
         .collect();
     list.sort_by(|a, b| a.dir.cmp(&b.dir));
@@ -284,7 +272,6 @@ pub fn projects_json() -> Result<String, String> {
             json!({
                 "dir": short(&p.dir),
                 "name": p.dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
-                "guessed": p.guessed,
                 "exists": p.dir.is_dir(),
                 "role": p.role,
                 "claudeKeys": keys,
