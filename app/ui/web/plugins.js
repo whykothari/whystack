@@ -1,7 +1,5 @@
 import { el, badge } from "./dom.js";
 
-// Plugins: what Claude and Codex install. Each one comes from the marketplace, and its folder says what it holds.
-
 const CLAUDE = ".claude-plugin/marketplace.json";
 const CODEX = ".agents/plugins/marketplace.json";
 const KINDS = [
@@ -20,7 +18,6 @@ function json(text) {
 
 const count = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
-// A mod hooks file names modules. A standard hooks file names events.
 function hookParts(text) {
   const hooks = json(text);
   if (!hooks) return [];
@@ -70,7 +67,6 @@ function nameLinks(names, list) {
   }));
 }
 
-// A short list shows in a line. A long one shows its count, and the names open on a click, so the cards stay easy to scan.
 function linkLine(label, names, list) {
   if (!names.length) return null;
   if (names.length <= 4) return el("p", { className: "meta" }, `${label} `, nameLinks(names, list));
@@ -87,11 +83,9 @@ function pluginCard(plugin, list, sameHarness) {
     plugin.commands ? badge(count(plugin.commands, "command")) : null,
     plugin.agents ? badge(count(plugin.agents, "agent")) : null,
   ].filter(Boolean);
-  // A filled badge asks for an action, so it shows only when a needed plugin is not in the marketplace.
   const missing = plugin.needs.filter((n) => !list.some((p) => p.name === n));
   if (missing.length) parts.push(badge(`${count(missing.length, "needed plugin")} missing`, "accent"));
   const href = hrefOf(plugin);
-  // The card is not one link: it holds links to other plugins, and a link in a link breaks keyboard and screen reader use.
   return el("div", { className: "card plugin-card" },
     el("h3", {}, href ? el("a", { href }, plugin.name) : plugin.name),
     el("p", { className: "muted" }, plugin.description || "No description."),
@@ -101,7 +95,6 @@ function pluginCard(plugin, list, sameHarness) {
     sameHarness ? null : el("p", { className: "meta" }, harness(plugin)));
 }
 
-// The parts that a plugin can hold, and the one part that it cannot. It is closed at first, so the plugins come first.
 function anatomy() {
   const part = (title, text) => el("div", { className: "part" }, el("strong", {}, title), el("span", { className: "muted" }, text));
   return el("details", { className: "more" }, el("summary", {}, "How a plugin is built"), el("div", { className: "anatomy" },
@@ -119,7 +112,6 @@ function anatomy() {
 
 export function pluginsArea(model) {
   const list = pluginList(model);
-  // When every plugin works in the same agents, one line says so, not each card.
   const sameHarness = list.length > 0 && list.every((p) => p.codex === list[0].codex);
   const groups = KINDS.map((kind) => ({ kind, plugins: list.filter((p) => p.kind === kind) })).filter((g) => g.plugins.length);
   return [

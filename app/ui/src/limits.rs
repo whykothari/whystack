@@ -1,6 +1,3 @@
-//! Plan usage limits, such as the 5-hour and weekly windows, as each agent CLI reports them.
-//! The page asks the CLI, so it never reads a token. Neither request sends a prompt or costs usage.
-
 use crate::mac::state_dir;
 use crate::providers::{find_bin, save, seconds_now};
 use crate::setup::home;
@@ -14,23 +11,16 @@ use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
 const LIMIT: Duration = Duration::from_secs(30);
-/// The providers that report plan limits, in page order.
 const LIST: [(&str, &str); 3] = [
     ("claude", "Claude Code"),
     ("codex", "Codex"),
     ("muse", "Muse Code"),
 ];
-/// A saved read this new is good enough, so a visit does not start a CLI each time.
 const MAX_AGE: u64 = 5 * 60;
-/// A Codex log this new holds the current limits. An older one can miss use on other computers.
 const LOG_AGE: Duration = Duration::from_secs(60 * 60);
-/// The end of a log holds the last turn, and its limits.
 const LOG_TAIL: u64 = 1024 * 1024;
-/// Two reads at the same time must not both write the saved file.
 static SAVED: Mutex<()> = Mutex::new(());
 
-/// Starts a CLI that speaks JSON lines on stdio, sends the requests, and gives the first reply that
-/// `wanted` accepts. Then it stops the CLI.
 pub fn ask(
     bin: &Path,
     args: &[&str],
@@ -40,7 +30,6 @@ pub fn ask(
     ask_in(None, bin, args, requests, wanted)
 }
 
-/// As `ask`, but the CLI starts in `dir`, so it reads the settings of that project.
 pub fn ask_in(
     dir: Option<&Path>,
     bin: &Path,
@@ -73,7 +62,6 @@ pub fn ask_in(
         for request in requests {
             writeln!(stdin, "{request}").map_err(|e| format!("cannot write to the CLI: {e}"))?;
         }
-        // Stdin stays open: a CLI in stream mode stops when its input ends.
         let start = Instant::now();
         loop {
             let left = LIMIT
@@ -95,12 +83,10 @@ pub fn ask_in(
     result
 }
 
-/// A limit for one model reads as one name, such as "Fable weekly", not as two limits.
 fn scoped(model: &str, label: &str) -> String {
     format!("{model} {}", label.to_lowercase())
 }
 
-/// "5-hour", "Weekly", or the length in hours or days.
 fn window_label(minutes: u64) -> String {
     match minutes {
         300 => "5-hour".to_string(),
@@ -120,8 +106,6 @@ fn group_label(group: &str) -> String {
     }
 }
 
-/// Claude's `get_usage` control request, in the stream-json mode that the Agent SDK uses.
-/// It gives a list of limits, each with a group, a percent, and a reset time.
 fn claude_windows(response: &Value) -> Value {
     let limits = &response["rate_limits"]["limits"];
     let windows: Vec<Value> = limits
@@ -176,7 +160,6 @@ fn claude() -> Result<Value, String> {
     Ok(result)
 }
 
-/// Codex's app-server gives a primary and a secondary window for each limit.
 fn codex_windows(result: &Value) -> Value {
     let mut windows = Vec::new();
     let limits = result["rateLimitsByLimitId"]
@@ -227,7 +210,6 @@ fn codex() -> Result<Value, String> {
     Ok(result)
 }
 
-/// The folders in a folder, newest name first. Codex names its log folders by year, month, and day.
 fn folders(dir: &Path) -> Vec<PathBuf> {
     let mut list: Vec<PathBuf> = fs::read_dir(dir)
         .into_iter()
@@ -241,7 +223,6 @@ fn folders(dir: &Path) -> Vec<PathBuf> {
     list
 }
 
-/// The newest log in the two newest day folders, as a session can run past midnight.
 fn newest_codex_log(root: &Path) -> Option<(PathBuf, SystemTime)> {
     let days: Vec<PathBuf> = folders(root)
         .iter()
@@ -258,7 +239,6 @@ fn newest_codex_log(root: &Path) -> Option<(PathBuf, SystemTime)> {
         .map(|(time, path)| (path, time))
 }
 
-/// The limits in a Codex log record. None after a reset, as the log still holds the old percent.
 fn codex_log_windows(limits: &Value, now: u64) -> Option<Value> {
     let mut windows = Vec::new();
     for slot in ["primary", "secondary"] {
@@ -277,7 +257,6 @@ fn codex_log_windows(limits: &Value, now: u64) -> Option<Value> {
         .then(|| json!({ "plan": limits["plan_type"], "windows": windows, "source": "log" }))
 }
 
-/// Codex writes its limits into the session log after each turn, so a new log needs no CLI start.
 fn codex_from_log() -> Option<Value> {
     let (path, modified) = newest_codex_log(&home()?.join(".codex/sessions"))?;
     if modified.elapsed().ok()? > LOG_AGE {
@@ -298,8 +277,6 @@ fn codex_from_log() -> Option<Value> {
     codex_log_windows(&record["payload"]["rate_limits"], seconds_now())
 }
 
-/// Muse Code sends its session and weekly limits only as a `usage/changed` event in a running
-/// session, so the page cannot ask for them without a prompt.
 fn muse() -> Result<Value, String> {
     find_bin("muse").ok_or("no muse CLI on this computer")?;
     Err("Muse Code shows its session and weekly limits only while a session runs".to_string())
@@ -318,7 +295,6 @@ fn saved() -> Map<String, Value> {
         .unwrap_or_default()
 }
 
-/// The last saved read of one provider.
 pub fn saved_entry(id: &str) -> Option<Value> {
     saved().get(id).cloned()
 }
@@ -330,7 +306,6 @@ fn store(id: &str, entry: &Value) -> Result<(), String> {
     save(&saved_file()?, &Value::Object(all).to_string())
 }
 
-/// A fresh read of Codex asks the CLI, as only the CLI lists the resets.
 fn read(id: &str, fresh: bool) -> Result<Value, String> {
     match id {
         "claude" => claude(),
@@ -340,12 +315,9 @@ fn read(id: &str, fresh: bool) -> Result<Value, String> {
     }
 }
 
-/// With no id: the saved limits of each provider with a CLI on this computer, at once. With an id: that provider, read again
-/// when its saved read is older than `MAX_AGE` or `fresh` is set. A failed read keeps the last good limits.
 pub fn limits_json(id: Option<&str>, fresh: bool) -> Result<String, String> {
     let all = saved();
     let Some(id) = id else {
-        // A provider with no CLI on this computer has no limits to show.
         let providers: Vec<Value> = LIST
             .iter()
             .filter(|(id, _)| find_bin(id).is_some() && crate::connected::usable(id))
@@ -383,7 +355,6 @@ pub fn limits_json(id: Option<&str>, fresh: bool) -> Result<String, String> {
             _ => json!({ "error": e }),
         },
     };
-    // A Codex log has no resets, so the resets of the last CLI read stay.
     if entry["resets"].is_null()
         && let Some(last) = last
     {

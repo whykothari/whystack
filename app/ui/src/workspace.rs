@@ -1,13 +1,9 @@
-//! Workspaces: folders that hold projects. The page lists the projects in each, and shows only the agentic setup of a project.
-//! The list of workspaces is in ~/.whystack/state/workspaces, else ~/.config/whystack/workspaces, one path per line. It stays on this computer.
-
 use crate::mac::project_dir;
 use crate::setup::{home, short};
 use serde_json::{Value, json};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-/// Files at the top of a project that hold agent setup.
 const TOP_FILES: [&str; 10] = [
     "AGENTS.md",
     "AGENTS.override.md",
@@ -21,9 +17,7 @@ const TOP_FILES: [&str; 10] = [
     ".github/copilot-instructions.md",
 ];
 
-/// Folders of a project that hold agent setup. The page lists every file in them.
 const SETUP_DIRS: [&str; 10] = [
-    // .whystack holds config.toml: the mode of the repo and its own changes to the mode.
     ".whystack",
     ".claude",
     ".codex",
@@ -36,7 +30,6 @@ const SETUP_DIRS: [&str; 10] = [
     ".github/prompts",
 ];
 
-/// Folders inside a setup folder that hold data or whole checkouts, not setup.
 const SKIP: [&str; 6] = [
     "node_modules",
     ".git",
@@ -46,24 +39,17 @@ const SKIP: [&str; 6] = [
     "worktrees",
 ];
 
-/// The agent instruction files that a big repo can also keep in a subfolder.
 const NESTED: [&str; 3] = ["AGENTS.md", "CLAUDE.md", "GEMINI.md"];
 
 const MAX_FILES: usize = 400;
 const MAX_DEPTH: usize = 5;
-// The most parts a listed or writable path has: a file in the deepest folder that a walk reads.
-// The walks and the write check share it, so the page can open each file that it makes.
 const MAX_PARTS: usize = MAX_DEPTH + 1;
 const MAX_TEXT: u64 = 256 * 1024;
 
-/// The list of workspaces: folders that hold projects.
 const WORKSPACES: &str = "workspaces";
-/// The list of projects that you added one by one, outside a workspace or in one.
 const ADDED: &str = "projects";
 
-/// A list file: `name` is WORKSPACES or ADDED. bin/whystack reads the same files.
 fn list_file(name: &str) -> Result<PathBuf, String> {
-    // In the whystack home, the list is a machine file in state/.
     if crate::setup::in_home() {
         return Ok(crate::mac::state_dir()?.join(name));
     }
@@ -87,8 +73,6 @@ fn expand(path: &str) -> Result<PathBuf, String> {
     Ok(full)
 }
 
-/// The saved list as text. Only a missing list starts empty. Any other read error stops the request, so a change
-/// never saves a short list over one that the page could not read.
 fn list_text(name: &str) -> Result<String, String> {
     match fs::read_to_string(list_file(name)?) {
         Ok(text) => Ok(text),
@@ -97,8 +81,6 @@ fn list_text(name: &str) -> Result<String, String> {
     }
 }
 
-/// The workspaces in the list, and the lines that are no full path, such as a path that you typed by hand.
-/// A change writes those lines back as they are, so it never drops a line that the page cannot read.
 fn parse(text: &str) -> (Vec<PathBuf>, Vec<String>) {
     let (mut list, mut kept) = (Vec::new(), Vec::new());
     for line in text.lines().filter(|l| !l.trim().is_empty()) {
@@ -110,17 +92,14 @@ fn parse(text: &str) -> (Vec<PathBuf>, Vec<String>) {
     (list, kept)
 }
 
-/// The saved workspaces that the page can read.
 fn saved() -> Result<Vec<PathBuf>, String> {
     Ok(parse(&list_text(WORKSPACES)?).0)
 }
 
-/// The projects that you added one by one.
 fn added() -> Result<Vec<PathBuf>, String> {
     Ok(parse(&list_text(ADDED)?).0)
 }
 
-/// The text of the list: the workspaces, then the kept lines.
 fn joined(list: &[PathBuf], kept: &[String]) -> String {
     list.iter()
         .map(|p| short(p))
@@ -146,7 +125,6 @@ fn is_dir_not_link(path: &Path) -> bool {
     fs::symlink_metadata(path).is_ok_and(|m| m.is_dir())
 }
 
-/// The agent setup markers that a project has, such as "AGENTS.md" or ".claude".
 fn markers(dir: &Path) -> Vec<&'static str> {
     TOP_FILES
         .iter()
@@ -156,7 +134,6 @@ fn markers(dir: &Path) -> Vec<&'static str> {
         .collect()
 }
 
-/// The folders right inside a folder, sorted, with no hidden folder, link, or worktree.
 fn subdirs(dir: &Path) -> Vec<PathBuf> {
     let mut dirs: Vec<PathBuf> = fs::read_dir(dir)
         .into_iter()
@@ -164,7 +141,6 @@ fn subdirs(dir: &Path) -> Vec<PathBuf> {
         .flatten()
         .map(|e| e.path())
         .filter(|p| is_dir_not_link(p))
-        // A worktree is part of its main project, so it gets no row of its own.
         .filter(|p| crate::repo::main_clone(p).is_none())
         .filter(|p| {
             !p.file_name()
@@ -175,8 +151,6 @@ fn subdirs(dir: &Path) -> Vec<PathBuf> {
     dirs
 }
 
-/// A sub-project is a git repo right inside a project that is no git repo. Nothing else counts, and only that one
-/// level, so the page never walks a whole tree. bin/whystack keeps the same rule in workspace_top.
 fn is_sub_project(project: &Path, dir: &Path) -> bool {
     !project.join(".git").exists() && dir.join(".git").exists()
 }
@@ -196,7 +170,6 @@ fn file_name(p: &Path) -> String {
         .unwrap_or_default()
 }
 
-/// A project and its sub-projects, the project first.
 fn with_sub_projects(dir: &Path) -> Vec<Value> {
     let mut rows = vec![project_row(dir, file_name(dir))];
     for inner in subdirs(dir).into_iter().filter(|d| is_sub_project(dir, d)) {
@@ -208,7 +181,6 @@ fn with_sub_projects(dir: &Path) -> Vec<Value> {
     rows
 }
 
-/// The projects in a workspace: each folder right inside it, with git or without, and the sub-projects of each.
 fn projects_in(workspace: &Path) -> Vec<Value> {
     subdirs(workspace)
         .iter()
@@ -237,7 +209,6 @@ pub fn workspaces_json() -> Result<String, String> {
             })
         })
         .collect();
-    // picker: the page can open the Mac folder dialog through choose_json, so it shows a button and no text box.
     Ok(
         json!({ "workspaces": list, "added": projects, "picker": cfg!(target_os = "macos") })
             .to_string(),
@@ -249,8 +220,6 @@ fn path_of(body: &str) -> Result<PathBuf, String> {
     expand(value["path"].as_str().ok_or("path is missing")?)
 }
 
-/// Held by each change to the list of workspaces, from its read to its write, so two changes at once cannot
-/// drop each other.
 static LIST: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 fn list_lock() -> std::sync::MutexGuard<'static, ()> {
@@ -265,7 +234,6 @@ pub fn remove_json(body: &str) -> Result<String, String> {
     remove_from(WORKSPACES, body)
 }
 
-/// Adds one project folder, with git or without.
 pub fn add_project_json(body: &str) -> Result<String, String> {
     add_to(ADDED, body)
 }
@@ -281,7 +249,6 @@ fn add_to(name: &str, body: &str) -> Result<String, String> {
         return Err(format!("{} is not a folder", short(&path)));
     }
     let path = fs::canonicalize(&path).map_err(|e| e.to_string())?;
-    // The home folder holds the config of the whole computer, so it is no workspace and no project.
     let home_real = home().and_then(|h| fs::canonicalize(h).ok());
     if name == ADDED && home_real.as_ref().is_some_and(|h| h.starts_with(&path)) {
         return Err("pick a project folder, not your home folder or a folder above it".to_string());
@@ -297,19 +264,11 @@ fn add_to(name: &str, body: &str) -> Result<String, String> {
     workspaces_json()
 }
 
-/// Seconds that the folder dialog stays open. After that the server closes it, and nothing changes.
 const CHOOSE_SECONDS: u64 = 600;
-/// Seconds that a ready dialog helper waits for a click. After that the server stops it.
 const READY_SECONDS: u64 = 300;
-/// True while a folder dialog is open, so one request shows one dialog and no program can open dialog after dialog.
 static CHOOSING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-/// The dialog helper that is ready for the next click, if any.
 static READY: std::sync::Mutex<Option<std::process::Child>> = std::sync::Mutex::new(None);
 
-/// The Mac folder dialog, in JavaScript for Automation. A new osascript takes seconds to load AppKit and to
-/// connect to the screen, so the helper does that first, without a window and without taking the focus. Then it
-/// waits for one line on stdin. On that line it shows the dialog at once. It prints the path, or nothing on
-/// Cancel. An empty read means the server stopped or gave up, and the helper ends.
 const FOLDER_DIALOG: &str = r#"ObjC.import("Cocoa");
 function run() {
   const app = $.NSApplication.sharedApplication;
@@ -342,8 +301,6 @@ fn spawn_helper() -> Result<std::process::Child, String> {
         .map_err(|e| format!("cannot open the folder dialog: {e}"))
 }
 
-/// Starts a dialog helper for the next click, when none is ready. The page asks for one when it shows the
-/// Choose folder button. A helper that gets no click in READY_SECONDS stops, so at most one waits at a time.
 pub fn ready_json() -> Result<String, String> {
     if !cfg!(target_os = "macos") {
         return Ok(json!({ "ready": false }).to_string());
@@ -371,8 +328,6 @@ pub fn ready_json() -> Result<String, String> {
     Ok(json!({ "ready": true }).to_string())
 }
 
-/// Opens the Mac folder dialog and adds the folder that the person picks as a workspace. Cancel adds nothing and
-/// gives {"cancelled": true}. Only a person at the Mac can pick, so a program that calls this cannot add a folder.
 pub fn choose_json() -> Result<String, String> {
     use std::sync::atomic::Ordering;
     if !cfg!(target_os = "macos") {
@@ -395,7 +350,6 @@ pub fn choose_json() -> Result<String, String> {
 fn folder_dialog() -> Result<String, String> {
     use std::io::{Read, Write};
     use std::time::{Duration, Instant};
-    // The ready helper, if it still runs. Else a new one: the dialog then shows after the slow start.
     let ready = ready_lock().take().and_then(|mut c| match c.try_wait() {
         Ok(None) => Some(c),
         _ => None,
@@ -421,7 +375,6 @@ fn folder_dialog() -> Result<String, String> {
                 if !status.success() {
                     return Err(format!("the folder dialog failed: {}", err.trim()));
                 }
-                // osascript ends its output with a newline. A path can end with a space, so only the newline goes.
                 return Ok(out.strip_suffix('\n').unwrap_or(&out).to_string());
             }
             Ok(None) if Instant::now() < until => std::thread::sleep(Duration::from_millis(50)),
@@ -443,20 +396,15 @@ fn remove_from(name: &str, body: &str) -> Result<String, String> {
     workspaces_json()
 }
 
-/// Takes one folder out of the list. Two folders are the same when their saved paths are, or when both are on
-/// this computer at one place. A folder that is gone has no real path, and two such folders are not the same.
 fn drop_folder(list: &mut Vec<PathBuf>, path: &Path) {
     let real = fs::canonicalize(path).ok();
     list.retain(|p| p != path && (real.is_none() || fs::canonicalize(p).ok() != real));
 }
 
-/// A project folder that the page may read: a project of `whystack mode`, or a listed project.
 pub(crate) fn allowed(dir: &str) -> Result<PathBuf, String> {
     project_dir(dir).or_else(|_| workspace_project(dir))
 }
 
-/// A listed project, with git or without: a folder right inside a workspace, a project that you added, or a
-/// sub-project right inside either. `whystack mode` can give it its first mode, before whystack knows it.
 pub(crate) fn workspace_project(dir: &str) -> Result<PathBuf, String> {
     let full =
         fs::canonicalize(expand(dir)?).map_err(|_| format!("{dir} is not on this computer"))?;
@@ -472,8 +420,6 @@ pub(crate) fn workspace_project(dir: &str) -> Result<PathBuf, String> {
     }
 }
 
-/// True when `dir` is a folder right inside one of `workspaces`, one of `projects`, or a sub-project right inside
-/// either. All paths are real paths.
 fn is_listed(dir: &Path, workspaces: &[PathBuf], projects: &[PathBuf]) -> bool {
     let is_project = |d: &Path| {
         workspaces.iter().any(|w| d.parent() == Some(w.as_path()))
@@ -485,8 +431,6 @@ fn is_listed(dir: &Path, workspaces: &[PathBuf], projects: &[PathBuf]) -> bool {
             .is_some_and(|p| is_project(p) && is_sub_project(p, dir))
 }
 
-/// A file name that can hold a secret, such as .env.local, credentials.json, or auth.json, where Codex keeps
-/// its sign-in. The explorer never lists or reads it.
 fn looks_secret(name: &str) -> bool {
     let name = name.to_ascii_lowercase();
     ["credential", "token", "secret", "password", ".env"]
@@ -531,8 +475,6 @@ fn walk(root: &Path, dir: &Path, depth: usize, out: &mut Vec<String>) {
     }
 }
 
-/// The nested AGENTS.md, CLAUDE.md, and GEMINI.md files under a folder that is not a git repo.
-/// Hidden folders and the SKIP folders stay out, so the walk stays short.
 fn nested_walk(root: &Path, dir: &Path, depth: usize, out: &mut Vec<String>) {
     if depth > MAX_DEPTH || out.len() >= MAX_FILES {
         return;
@@ -561,9 +503,7 @@ fn nested_walk(root: &Path, dir: &Path, depth: usize, out: &mut Vec<String>) {
     }
 }
 
-/// Every agent setup file of a project, as paths from the project folder.
 fn setup_files(root: &Path) -> Vec<String> {
-    // A folder on the way, such as .github, can be a link out of the project. Nothing is listed through it.
     let mut out: Vec<String> = TOP_FILES
         .iter()
         .filter(|f| root.join(f).is_file() && inside(root, &root.join(f)).is_ok())
@@ -572,12 +512,9 @@ fn setup_files(root: &Path) -> Vec<String> {
     for dir in SETUP_DIRS {
         let full = root.join(dir);
         if is_dir_not_link(&full) && inside(root, &full.join("x")).is_ok() {
-            // The depth counts the folder parts, so a two-part folder such as .github/prompts stops at the same path length.
             walk(root, &full, dir.split('/').count(), &mut out);
         }
     }
-    // A big repo can keep AGENTS.md or CLAUDE.md in a subfolder. git lists them fast and skips ignored folders.
-    // A folder that is not a git repo gets a short walk instead, so a nested file that the page made shows in the tree.
     let git = std::process::Command::new("git")
         .arg("-C")
         .arg(root)
@@ -596,7 +533,6 @@ fn setup_files(root: &Path) -> Vec<String> {
             for path in String::from_utf8_lossy(&found.stdout).split('\0') {
                 let skipped = path.split('/').any(|part| SKIP.contains(&part));
                 let deep = path.split('/').count() > MAX_PARTS;
-                // git lists a tracked file that was deleted until the next commit, so a file must still exist.
                 let gone = fs::symlink_metadata(root.join(path)).is_err();
                 if path.contains('/')
                     && !skipped
@@ -627,8 +563,6 @@ pub fn tree_json(dir: &str) -> Result<String, String> {
     .to_string())
 }
 
-/// A nested file in a hidden folder outside the setup folders, such as .devcontainer/AGENTS.md.
-/// The walk does not read hidden folders, so the git list and the write check leave these out too.
 fn hidden_nested(path: &str) -> bool {
     let mut folders = path.split('/').rev().skip(1);
     folders.any(|part| part.starts_with('.'))
@@ -637,8 +571,6 @@ fn hidden_nested(path: &str) -> bool {
             .any(|d| path.starts_with(&format!("{d}/")))
 }
 
-/// A path where the page may make or change a setup file: a top file, a file in a setup folder, or a nested
-/// AGENTS.md, CLAUDE.md, or GEMINI.md. No part may be empty, "." or "..", and no file may look like a secret.
 fn writable(path: &str) -> Result<(), String> {
     let parts: Vec<&str> = path.split('/').collect();
     let safe = |part: &&str| {
@@ -671,7 +603,6 @@ fn writable(path: &str) -> Result<(), String> {
     }
 }
 
-/// Refuses a link on the way from the project folder to the file, so a write never leaves the project.
 pub(crate) fn no_links_between(root: &Path, full: &Path) -> Result<(), String> {
     let rel = full
         .strip_prefix(root)
@@ -689,7 +620,6 @@ pub(crate) fn no_links_between(root: &Path, full: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// Ok when the folder of the file, with each link on the way followed, is in the project.
 fn inside(root: &Path, full: &Path) -> Result<(), String> {
     let real_root = fs::canonicalize(root).map_err(|e| e.to_string())?;
     let parent = full.parent().ok_or("the file has no folder")?;
@@ -704,7 +634,6 @@ fn inside(root: &Path, full: &Path) -> Result<(), String> {
     }
 }
 
-/// Saves one setup file of a project, or makes a new one when "new" is true. TOML and JSON must parse.
 pub fn write_json(body: &str) -> Result<String, String> {
     let value: Value = serde_json::from_str(body).map_err(|e| format!("not valid JSON: {e}"))?;
     let dir = value["dir"].as_str().ok_or("dir is missing")?;
@@ -727,8 +656,6 @@ pub fn write_json(body: &str) -> Result<String, String> {
         Err(_) if !new => return Err(format!("{path} does not exist")),
         _ => {}
     }
-    // In a git repo the tree lists nested AGENTS.md, CLAUDE.md, and GEMINI.md through git, which skips ignored
-    // paths. A new ignored one would then not show, so the page does not make it. Setup folders are walked instead.
     let name = path.rsplit('/').next().unwrap_or_default();
     let listed_by_git = path.contains('/')
         && NESTED.contains(&name)
@@ -748,7 +675,6 @@ pub fn write_json(body: &str) -> Result<String, String> {
     Ok(json!({ "ok": true, "path": path }).to_string())
 }
 
-/// True when git ignores the path in this repo. A folder that is not a git repo ignores nothing.
 fn git_ignored(root: &Path, path: &str) -> bool {
     std::process::Command::new("git")
         .arg("-C")
@@ -758,7 +684,6 @@ fn git_ignored(root: &Path, path: &str) -> bool {
         .is_ok_and(|s| s.success())
 }
 
-/// Deletes one setup file of a project. For a link, it deletes the link and not the file that it points to.
 pub fn delete_json(body: &str) -> Result<String, String> {
     let value: Value = serde_json::from_str(body).map_err(|e| format!("not valid JSON: {e}"))?;
     let dir = value["dir"].as_str().ok_or("dir is missing")?;
@@ -774,7 +699,6 @@ pub fn delete_json(body: &str) -> Result<String, String> {
         return Err(format!("{path} is a folder"));
     }
     fs::remove_file(&full).map_err(|e| format!("cannot delete {path}: {e}"))?;
-    // A folder that the delete left empty goes too, so the project does not still show a setup folder.
     let mut dir = full.parent();
     while let Some(folder) = dir.filter(|d| *d != root && is_empty_dir(d)) {
         if fs::remove_dir(folder).is_err() {
@@ -785,7 +709,6 @@ pub fn delete_json(body: &str) -> Result<String, String> {
     Ok(json!({ "ok": true }).to_string())
 }
 
-/// True when git tracks the file, so a delete or an edit can come back from git.
 fn tracked(root: &Path, path: &str) -> bool {
     std::process::Command::new("git")
         .arg("-C")
@@ -795,7 +718,6 @@ fn tracked(root: &Path, path: &str) -> bool {
         .is_ok_and(|out| out.status.success())
 }
 
-/// The text of one setup file. Only a path from the setup list reaches the disk.
 pub fn file_json(dir: &str, path: &str) -> Result<String, String> {
     let root = allowed(dir)?;
     if !setup_files(&root).iter().any(|p| p == path) {
@@ -808,8 +730,6 @@ pub fn file_json(dir: &str, path: &str) -> Result<String, String> {
         ));
     }
     let full = root.join(path);
-    // A folder on the way can be a link. One that stays in the project is read, but not edited. One that
-    // leaves it is not followed at all, so the page shows nothing from outside the project.
     inside(&root, &full).map_err(|e| format!("{path}: {e}"))?;
     let meta = fs::symlink_metadata(&full).map_err(|e| e.to_string())?;
     if meta.file_type().is_symlink() {
@@ -882,7 +802,6 @@ mod tests {
             .iter()
             .map(|p| p["name"].clone())
             .collect();
-        // Only git counts, one level down, and only in a project that is no git repo.
         assert_eq!(
             names,
             vec![
@@ -915,14 +834,11 @@ mod tests {
         let projects = [space.join("solo")];
         let listed = |d: &str| is_listed(&space.join(d), &workspaces, &projects);
 
-        // A folder right inside a workspace, with git or without, and an added project.
         assert!(listed("work/notes"));
         assert!(listed("work/repo"));
         assert!(listed("solo"));
-        // A git repo right inside a project with no git.
         assert!(listed("work/acme/site"));
         assert!(listed("solo/blog"));
-        // Not the workspace, a plain subfolder, a folder two levels down, a repo inside a repo, or an unlisted folder.
         assert!(!listed("work"));
         assert!(!listed("work/notes/docs"));
         assert!(!listed("solo/drafts"));

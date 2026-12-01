@@ -1,6 +1,3 @@
-//! The price of each model per token, from the public LiteLLM price list, as T3 Code uses it.
-//! The page downloads the list at most once a day and keeps a slim copy. Nothing about you is sent.
-
 use crate::mac::state_dir;
 use crate::providers::{save, seconds_now};
 use serde_json::{Map, Value, json};
@@ -13,14 +10,12 @@ const PRICES_URL: &str =
 const MAX_AGE: u64 = 24 * 60 * 60;
 const MAX_BYTES: u64 = 20_000_000;
 
-/// Dollars per token for each kind of token.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Rates {
     pub input: f64,
     pub output: f64,
     pub cache_read: f64,
     pub cache_write: f64,
-    /// Cache writes that live for 1 hour. The 5-minute rate when the list has none.
     pub cache_write_1h: f64,
 }
 
@@ -30,7 +25,6 @@ struct SpeedRates {
     fast: Option<Rates>,
 }
 
-/// A request whose prompt is above `threshold` tokens pays this rate for every token.
 #[derive(Clone, Debug)]
 struct Tier {
     threshold: u64,
@@ -40,12 +34,10 @@ struct Tier {
 #[derive(Clone, Debug)]
 pub struct ModelRate {
     base: SpeedRates,
-    /// Highest threshold first.
     tiers: Vec<Tier>,
 }
 
 impl ModelRate {
-    /// The rates for one request, from its prompt size and its speed.
     pub fn at(&self, prompt: u64, fast: bool) -> Rates {
         let tier = self
             .tiers
@@ -66,7 +58,6 @@ fn number(entry: &Value, key: &str) -> Option<f64> {
     entry[key].as_f64().filter(|n| n.is_finite())
 }
 
-/// A missing cache rate takes the same ratio to input as the standard rate, or else the input rate.
 fn read_rates(
     entry: &Value,
     suffix: &str,
@@ -118,7 +109,6 @@ fn speed_rates(entry: &Value, standard: Rates, suffix: &str) -> SpeedRates {
     }
 }
 
-/// The thresholds in keys such as input_cost_per_token_above_200k_tokens.
 fn tiers(entry: &Value, base: &Rates) -> Vec<Tier> {
     let mut thresholds: Vec<u64> = entry
         .as_object()
@@ -146,7 +136,6 @@ fn tiers(entry: &Value, base: &Rates) -> Vec<Tier> {
         .collect()
 }
 
-/// The model makers' own APIs. Their price wins over a cloud or a reseller for a bare model name.
 const FIRST_PARTY: [&str; 7] = [
     "anthropic",
     "deepseek",
@@ -157,7 +146,6 @@ const FIRST_PARTY: [&str; 7] = [
     "xai",
 ];
 
-/// Drops each model without an input or output rate, so the page never shows a cost too low.
 pub fn parse(list: &Value) -> Table {
     let mut table: Table = HashMap::new();
     for (name, entry) in list.as_object().into_iter().flatten() {
@@ -174,7 +162,6 @@ pub fn parse(list: &Value) -> Table {
         };
         table.insert(key, rate);
     }
-    // A bare name, such as gpt-5 for openai/gpt-5, points to the first-party price.
     let mut aliases: HashMap<String, (ModelRate, bool)> = HashMap::new();
     for (key, rate) in &table {
         let (alias, first) = match key.rsplit_once('/') {
@@ -203,7 +190,6 @@ pub fn parse(list: &Value) -> Table {
     table
 }
 
-/// Bare family names can mean any generation, so they stay without a price.
 const NO_PRICE: [&str; 6] = [
     "<synthetic>",
     "synthetic",
@@ -215,7 +201,6 @@ const NO_PRICE: [&str; 6] = [
 
 pub fn lookup<'a>(table: &'a Table, model: &str) -> Option<&'a ModelRate> {
     let key = model.trim().to_lowercase();
-    // Claude's bracketed context variants, such as [1m], price at the base model.
     let key = key.split('[').next().unwrap_or("");
     let bare = key.rsplit('/').next().unwrap_or("");
     if bare.is_empty() || NO_PRICE.contains(&bare) {
@@ -256,7 +241,6 @@ fn speed_of(v: &Value) -> Option<SpeedRates> {
     })
 }
 
-/// The slim copy on disk: only the rates, not the whole list.
 fn table_json(table: &Table) -> Value {
     let map: Map<String, Value> = table
         .iter()
@@ -314,8 +298,6 @@ fn download() -> Result<Table, String> {
     Ok(table)
 }
 
-/// The prices, the time they were downloaded, and an error when the download failed.
-/// A saved copy younger than a day is used as it is. `fresh` downloads the list again.
 pub fn table(fresh: bool) -> (Table, Option<u64>, Option<String>) {
     let Ok(file) = state_dir().map(|d| d.join("prices.json")) else {
         return (
@@ -375,7 +357,6 @@ mod tests {
         assert_eq!(sonnet.at(1000, false).input, 3e-6);
         assert_eq!(sonnet.at(250_000, false).input, 6e-6);
         assert_eq!(sonnet.at(1000, true).input, 6e-6);
-        // A missing tier cache rate keeps the base ratio to input.
         assert!((sonnet.at(250_000, false).cache_read - 6e-7).abs() < 1e-12);
         assert_eq!(
             lookup(&table, "gpt-5").expect("gpt-5").at(0, false).input,

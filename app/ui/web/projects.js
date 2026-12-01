@@ -1,11 +1,8 @@
-// Workspaces: folders that hold projects. A project page has an explorer, as in VS Code, with only the agent setup files.
-
 import { el, icon, badge, getJson, postJson, toast, pre } from "./dom.js";
 import { projectTools } from "./toolswitch.js";
 import { message, say, saveKey, draftArea, dropDraft, saveWhenChanged, savedAs, toDisk } from "./edit.js";
 
 let workspaces = null;
-// The place of a removed workspace in the list. The next draw puts the focus on the Remove button there.
 let removedAt = null;
 
 function readWorkspaces() {
@@ -29,21 +26,16 @@ function projectCard(project) {
       project.git ? null : badge("no git")));
 }
 
-// The two lists that the page keeps: workspaces, which hold projects, and projects that you add one by one.
 const LISTS = {
   workspace: { label: "A folder that holds projects", button: "Add workspace", placeholder: "~/workspace", add: "api/workspaces/add", remove: "api/workspaces/remove" },
   project: { label: "One project folder, with git or without", button: "Add project", placeholder: "~/notes", add: "api/workspaces/add-project", remove: "api/workspaces/remove-project" },
 };
 
-// The control that adds a workspace. On a Mac it is one button that opens the Mac folder dialog, and the folder
-// that the person picks is added. Elsewhere, and for one project, it is a text box for the path. onAdded gets the new workspaces list.
 export function workspaceAdder({ picker, kind = "workspace", hint = LISTS[kind].label, onAdded }) {
   const list = LISTS[kind];
   const status = el("p", { className: "small-text", role: "status" });
   const fail = (error) => { status.className = "small-text warn"; status.textContent = error.message; };
-  // The Mac folder dialog adds a workspace only. A project folder is typed.
   if (picker && kind === "workspace") {
-    // The server starts the slow part of the dialog now, so the click shows it at once.
     const ready = () => postJson("api/workspaces/ready").catch(() => {});
     ready();
     const button = el("button", { type: "button" }, "Choose folder");
@@ -95,17 +87,14 @@ function removeButton(path, rerender, report, kind = "workspace") {
       report(`The page could not remove ${path}: ${error.message}`);
       return;
     }
-    // The focus moves only if it is still on this button, so a user who moved on keeps their place.
     if (document.activeElement === button) removedAt = at;
     rerender();
   };
   return button;
 }
 
-// The Workspaces part of the Projects page.
 export function workspacesSection(rerender) {
   const holder = el("div", {}, el("p", { className: "muted" }, "Reading the workspaces."));
-  // The status line stays in the page, so a screen reader hears a read error when it comes (WCAG 4.1.3).
   const status = el("p", { role: "status" });
   const report = (text) => { status.className = "warn"; status.textContent = text; };
   readWorkspaces()
@@ -123,7 +112,6 @@ export function workspacesSection(rerender) {
         workspaceAdder({ picker: data.picker, onAdded: rerender }),
         el("h3", {}, "Projects you added"),
         added.length ? null : el("p", { className: "muted" }, "Add one project folder that is in no workspace, with git or without."),
-        // Each added project shows with its sub-projects: the git repos right inside it, when it is no git repo.
         ...added.flatMap((p) => [
           el("div", { className: "workspace-head" },
             el("h3", {}, p.path), p.projects.length > 1 ? count(p.projects.length) : null, p.exists ? null : badge("missing", "warning"), removeButton(p.path, rerender, report, "project")),
@@ -140,9 +128,6 @@ export function workspacesSection(rerender) {
   return [el("h2", {}, "Workspaces"), status, holder];
 }
 
-// --- Explorer ---------------------------------------------------------------
-
-// A tree of folders from the list of paths: { dirs: Map, files: [] }.
 function buildTree(paths) {
   const root = { dirs: new Map(), files: [] };
   for (const path of paths) {
@@ -157,16 +142,13 @@ function buildTree(paths) {
   return root;
 }
 
-// An icon with one more class. The chevron turns when its folder opens, so a closed folder looks closed.
 function tag(svg, name) {
   svg.classList.add(name);
   return svg;
 }
 
-// opened holds the folder paths that were open before a reload, so a reload keeps them as they were.
 function treeNodes(node, depth, open, opened = null, base = "") {
   const pad = `padding-left:${8 + depth * 14}px`;
-  // A file row starts after the folder chevron, so a file lines up with the folder names at its depth.
   const filePad = `padding-left:${8 + depth * 14 + 18}px`;
   return [
     ...[...node.dirs].sort(([a], [b]) => a.localeCompare(b)).map(([name, child]) => {
@@ -178,21 +160,16 @@ function treeNodes(node, depth, open, opened = null, base = "") {
       return details;
     }),
     ...node.files.sort((a, b) => a.name.localeCompare(b.name)).map((file) => {
-      // Many folders hold an AGENTS.md, so the name is the full path. It still holds the visible file name (WCAG 2.5.3).
       const button = el("button", { type: "button", className: "tree-item", style: filePad, title: file.path, ariaLabel: file.path }, icon("file"), file.name);
       button.dataset.path = file.path;
-      // A key press opens the file and moves the focus into it, as Enter on a link does. A mouse click keeps
-      // the focus in the list, so the next click is near. event.detail is 0 for a key press.
       button.onclick = (event) => open(file.path, event.detail === 0);
       return button;
     }),
   ];
 }
 
-// whystack mode writes these files, so it can overwrite an edit.
 const USE_FILES = [".claude/settings.local.json", ".codex/config.toml"];
 
-// The new files that the page offers, with their first text.
 const TEMPLATES = [
   { path: "AGENTS.md", label: "AGENTS.md: rules for every agent", text: "# Agent rules\n\nWrite the rules for agents in this project here.\n" },
   { path: "CLAUDE.md", label: "CLAUDE.md: Claude reads AGENTS.md", text: "@AGENTS.md\n" },
@@ -201,7 +178,6 @@ const TEMPLATES = [
   { path: "", label: "Another file", text: "" },
 ];
 
-// A delete asks first. The note says if git can bring the file back.
 function deleteControls(dir, file, done) {
   const status = message();
   const what = file.link ? `the link ${file.path}. The file that it points to stays` : file.path;
@@ -234,7 +210,6 @@ function deleteControls(dir, file, done) {
   return [ask, confirm, status];
 }
 
-// The text of a file in an editor, with Save and Delete.
 function fileEditor(dir, file, reload) {
   const key = `project:${dir}:${file.path}`;
   const status = message();
@@ -244,14 +219,12 @@ function fileEditor(dir, file, reload) {
   saveWhenChanged(area, save);
   save.onclick = async () => {
     if (save.ariaDisabled === "true") return;
-    // aria-disabled, not disabled, so the button keeps the keyboard focus during the save.
     save.ariaDisabled = "true";
     say(status, "Saving.");
     try {
       const sent = toDisk(area);
       await postJson("api/project/write", { dir, path: file.path, text: sent });
       savedAs(area, sent);
-      // Text typed during the save keeps its "Not saved." note.
       if (area.value === area.saved) say(status, "Saved.");
       toast(`Saved ${file.path}.`);
     } catch (error) {
@@ -268,7 +241,6 @@ function fileEditor(dir, file, reload) {
   ].filter(Boolean);
 }
 
-// A form that makes a new setup file from a template.
 function newFileForm(dir, reload, cancel) {
   const select = el("select", { ariaLabel: "Kind of file" }, ...TEMPLATES.map((t, i) => el("option", { value: String(i) }, t.label)));
   const path = el("input", { type: "text", value: TEMPLATES[0].path, required: true, spellcheck: false, autocomplete: "off", placeholder: ".claude/commands/review.md" });
@@ -288,8 +260,6 @@ function newFileForm(dir, reload, cancel) {
   form.onsubmit = async (event) => {
     event.preventDefault();
     const wanted = path.value.trim();
-    // The template text fits only its own kind of file. Another kind starts empty, and JSON starts as an
-    // empty object, because an empty file is not valid JSON.
     const template = TEMPLATES[Number(select.value)];
     const kind = (p) => p.split("/").at(-1).split(".").slice(1).at(-1) ?? "";
     const text = template.text && kind(template.path) === kind(wanted) ? template.text : kind(wanted) === "json" ? "{}\n" : "";
@@ -304,19 +274,12 @@ function newFileForm(dir, reload, cancel) {
   return form;
 }
 
-// An explorer of the agent setup files of one project: a tree on the left, the file on the right.
-// It reads, edits, makes, and deletes only agent setup files.
 export function explorer(dir) {
   const tree = el("nav", { className: "explorer-tree", ariaLabel: "Agent setup files" });
   const viewer = el("section", { className: "explorer-view", ariaLabel: "File", tabIndex: 0 }, el("p", { className: "muted" }, "Pick a file."));
-  // A read slower than half a second shows "Reading." and says it on this line, which stays (WCAG 4.1.3).
-  // A fast read shows and says nothing, so the eye and the ear get the same news.
   const reading = el("p", { className: "visually-hidden", role: "status" });
   let current = null;
-  // Each open or New file gets a number. A late reply for an older one is dropped.
   let ticket = 0;
-  // The list is one Tab stop, as a file tree is in an editor: Tab from the list goes to the file, and
-  // Shift+Tab from the file comes back to the row that was last used. The arrow keys move in the list.
   const rows = () => [...tree.querySelectorAll(".tree-item")].filter((row) => {
     const from = row.tagName === "SUMMARY" ? row.parentElement.parentElement : row.parentElement;
     for (let up = from?.closest("details"); up && tree.contains(up); up = up.parentElement.closest("details")) if (!up.open) return false;
@@ -354,20 +317,16 @@ export function explorer(dir) {
     for (const item of tree.querySelectorAll("button.tree-item")) {
       item.classList.toggle("active", item.dataset.path === path);
       item.ariaCurrent = item.dataset.path === path ? "true" : null;
-      // The folders above the open file open too, so its marked row is in view.
       if (item.dataset.path === path) for (let up = item.closest("details"); up; up = up.parentElement.closest("details")) up.open = true;
     }
     rove(tree.querySelector("button.tree-item.active") ?? tree.querySelector(".tree-new"));
   };
-  // focus is true after a new file is made, or for a file opened with a key: the file then takes the focus.
-  // It moves only from the list or from nowhere, so a user who moved on during the read keeps their place.
   const open = async (path, focus = false) => {
     current = path;
     const mine = ++ticket;
     mark(path);
     viewer.replaceChildren(el("div", { className: "explorer-path" }, path));
     viewer.ariaBusy = "true";
-    // The status line is not cleared here, so a tree count said just before stays to be read.
     let said = false;
     const slow = setTimeout(() => {
       if (mine !== ticket) return;
@@ -401,14 +360,11 @@ export function explorer(dir) {
       viewer.replaceChildren(el("p", { className: "warn explorer-note" }, error.message));
     }
   };
-  // focus is true only after a click on New file. A project with no files opens the form without moving the focus.
   const showNew = (focus = true) => {
     ticket++;
     mark(null);
     viewer.ariaBusy = "false";
-    // A click on New file ends a read, so its "Reading" status goes. An empty tree keeps its count status.
     if (focus) reading.textContent = "";
-    // Cancel removes the form and its focus, so the focus goes back to New file (WCAG 2.4.3).
     const cancel = () => {
       if (current) open(current);
       else viewer.replaceChildren(el("p", { className: "muted explorer-note" }, "Choose New file to add a setup file."));
@@ -422,13 +378,10 @@ export function explorer(dir) {
     button.onclick = () => showNew();
     return button;
   };
-  // Reads the tree again, then opens a file: the given one, else AGENTS.md or CLAUDE.md, else the first.
   function load(openPath) {
     let said = false;
-    // The visible line and the status come together, only for a slow read, as for a file.
     const slow = setTimeout(() => {
       said = true;
-      // A tree that shows stays usable during the reload, and a line under New file says that a read runs.
       if (!tree.querySelector("button")) tree.replaceChildren(el("p", { className: "muted small-text" }, "Reading the agent setup."));
       else tree.querySelector(".tree-new")?.after(el("p", { className: "meta tree-reading" }, "Reading the agent setup."));
       reading.textContent = "Reading the agent setup.";
@@ -436,7 +389,6 @@ export function explorer(dir) {
     getJson(`api/project/tree?dir=${encodeURIComponent(dir)}`)
       .then((data) => {
         clearTimeout(slow);
-        // An empty project shows a note and a form, not a file, so its result is said at any speed (WCAG 4.1.3).
         if (said || !data.files.length) reading.textContent = data.files.length ? `${data.files.length} agent setup ${data.files.length === 1 ? "file" : "files"}.` : "This project has no agent setup files.";
         if (!data.files.length) {
           current = null;
@@ -447,14 +399,11 @@ export function explorer(dir) {
         }
         const opened = tree.querySelector("details") ? new Set([...tree.querySelectorAll("details[open]")].map((d) => d.dataset.path)) : null;
         tree.replaceChildren(newButton(), ...treeNodes(buildTree(data.files), 0, open, opened), ...(data.full ? [el("p", { className: "meta" }, "The list stops at 400 files.")] : []));
-        // After a delete, a file in an open folder comes first, so a closed folder stays closed.
         const shown = (p) => !opened || p.split("/").slice(0, -1).every((_, i, parts) => opened.has(parts.slice(0, i + 1).join("/")));
         const pick = (list) => list.find((p) => /(^|\/)(AGENTS|CLAUDE)\.md$/.test(p)) ?? list[0];
         const first = (openPath && data.files.includes(openPath) ? openPath : null)
           ?? pick(data.files.filter(shown)) ?? pick(data.files);
         open(first, first === openPath);
-        // A delete removes the focused control with the old tree, so the focus goes to the open file's row (WCAG 2.4.3).
-        // After a new file, openPath is set and the editor takes the focus instead.
         if (!openPath && document.activeElement === document.body) (tree.querySelector("button.tree-item.active") ?? tree.querySelector(".tree-new"))?.focus();
       })
       .catch((error) => {
@@ -467,9 +416,6 @@ export function explorer(dir) {
   return el("div", { className: "explorer" }, tree, viewer, reading);
 }
 
-// The files that whystack mode needs a yes for. whystack prints "whystack: approve: <path>" for each one. An older
-// whystack names them only in its text: "git tracks this file" after the .whystack/config.toml line, and
-// "git tracks <each .codex/config.toml>, so" for Codex.
 export function approvalFiles(output) {
   const listed = output.split("\n").map((line) => line.match(/^whystack: approve: (.+)$/)?.[1].trim()).filter(Boolean);
   if (listed.length) return [...new Set(listed)];
@@ -477,8 +423,6 @@ export function approvalFiles(output) {
     ...[...output.matchAll(/git tracks ((?:\S*\.codex\/config\.toml ?)+), so/g)].flatMap((m) => m[1].trim().split(/\s+/))].filter(Boolean);
 }
 
-// The mode of a workspace project. A project with a mode links to its project page, where the mode changes.
-// A project with no mode yet, with git or without, gets a picker, which runs whystack mode through the same api/use as that page.
 function modeSection(dir) {
   const holder = el("div", {}, el("p", { className: "muted" }, "Reading the mode."));
   const status = el("p", { role: "status" });
@@ -487,7 +431,6 @@ function modeSection(dir) {
     status.textContent = `Running whystack mode ${role}.`;
     try {
       const result = await postJson("api/use", { dir, role, yes });
-      // whystack stops when the project has a file that can come from someone else, and names each one.
       const output = result.output || "";
       const files = approvalFiles(output);
       const asks = !result.ok && !yes && (files.length > 0 || /--yes/.test(output));
@@ -522,7 +465,6 @@ function modeSection(dir) {
   return [el("h2", {}, "Mode"), holder];
 }
 
-// Five small boxes that show the share of lines put in (green) and taken out (red), as GitHub shows a diff stat.
 function diffStat(added, removed) {
   const total = added + removed;
   const green = total ? Math.round((added / total) * 5) : 0;
@@ -531,9 +473,6 @@ function diffStat(added, removed) {
     ...Array.from({ length: 5 }, (_, i) => el("span", { className: i < green ? "add" : i < green + red ? "del" : "" })));
 }
 
-// The rows of one diff, each as a function that makes the row, so a long diff makes only the rows that show. The
-// --- and +++ lines go, because the header names the file. Each hunk gets a band with
-// the line range, and each line gets its old and new line numbers, a sign, and its text.
 function diffRows(text) {
   let old = 0;
   let now = 0;
@@ -562,15 +501,12 @@ function diffRows(text) {
     if (kind !== "add") old += 1;
     if (kind !== "del") now += 1;
   }
-  // The width of the widest line number, so each number column fits it.
   rows.digits = String(Math.max(old, now)).length;
   return rows;
 }
 
-// A long diff shows its first rows only, so the page stays fast. A button adds the rest on request.
 const DIFF_ROWS = 400;
 
-// One file of a diff: a header with the path, its status, and the count of lines, then the rows.
 function diffFile(change, index) {
   const rows = diffRows(change.diff);
   const body = el("div", { className: "diff", role: "region", ariaLabel: `Diff of ${change.path}`, tabIndex: 0, style: `--digits: ${rows.digits}ch` }, ...rows.slice(0, DIFF_ROWS).map((row) => row()));
@@ -593,7 +529,6 @@ function diffFile(change, index) {
     body, more);
 }
 
-// The list of changed files above the diff, as GitHub shows it. A click on a file opens its diff and goes to it.
 function diffIndex(changes) {
   return el("ul", { className: "diff-index" }, ...changes.map((c, i) => el("li", {},
     el("a", { href: `#diff-${i}`, onclick: (event) => {
@@ -608,36 +543,26 @@ function diffIndex(changes) {
       diffStat(c.added, c.removed)))));
 }
 
-// The Apply page of Pick a mode keeps the body of its Apply here, by project, so the preview page runs the same mode.
 const previews = new Map();
-// The link to the preview of Apply in a project. With a body, it keeps the body for the page first, and back, which
-// opens the Apply page again.
 export function previewHref(dir, body, back) {
   const href = `${projectHref(dir)}/preview`;
   if (body) {
     previews.set(dir, { body, back });
-    // A link to the page that is open now changes no hash, so the page draws again here, with a new dry run.
     if (location.hash === href) setTimeout(() => window.dispatchEvent(new Event("redraw")));
   }
   return href;
 }
 
-// The stamp of the last preview in a project when it had this body. Apply sends it, and stops when its change is not
-// the change of the preview.
 export function previewStamp(dir, body) {
   const seen = previews.get(dir);
   return seen?.stamp && seen.shown === JSON.stringify(body) ? seen.stamp : null;
 }
 
-// After Apply, the preview shows an old change, so the next Apply sends no stamp of it.
 export function forgetPreview(dir) {
   const seen = previews.get(dir);
   if (seen) delete seen.stamp;
 }
 
-// The last diff of whystack mode in this project. The app keeps it in memory, from the run until the app stops.
-// With focus, the section shows even with no diff, and takes the focus, because the page opened for it.
-// With preview, it shows the diff that Apply will make, from a dry run that changes nothing.
 function changesSection(dir, focus, preview = false) {
   const heading = el("h2", { id: "changes", tabIndex: -1 }, preview ? "Preview of whystack mode" : "Changes from whystack mode");
   const holder = el("section", { className: "changes", hidden: !focus }, heading, el("p", { className: "muted" }, "Reading the changes."));
@@ -647,7 +572,6 @@ function changesSection(dir, focus, preview = false) {
     : body
       ? postJson("api/use/preview", body)
       : Promise.reject(new Error("The page has no mode to preview. Open Pick a mode, then press Full diff again."));
-  // A preview says first, in its own box, that nothing changed yet.
   const notice = preview
     ? el("p", { className: "journey-warn", role: "note" }, el("strong", {}, "Nothing has changed yet. "),
       `This is what Apply will change when it runs ${body?.role ?? "the mode"}${body?.yesFor ? " with Merge" : body?.onlyMode ? " with Override" : ""}. `,
@@ -695,8 +619,6 @@ function changesSection(dir, focus, preview = false) {
   return holder;
 }
 
-// What the dry run says beside the diff: the plugins that Apply installs, which no file diff shows, and each warning,
-// such as an MCP server that Claude refuses. A real run says the same.
 function dryNotes(output) {
   const lines = output.split("\n").map((line) => line.replace(/^whystack: /, ""));
   const plugins = lines.map((line) => line.match(/^would install the plugins of this mode[^:]*:\s*(.+)$/)?.[1]).filter(Boolean);
@@ -722,7 +644,6 @@ export function projectAtPage(dir, { changes = false, preview = false } = {}) {
   ];
 }
 
-// First run: save each workspace folder. A folder that does not exist yet stops nothing.
 export async function saveWorkspaces(text) {
   const failed = [];
   for (const path of text.split("\n").map((l) => l.trim()).filter(Boolean)) {

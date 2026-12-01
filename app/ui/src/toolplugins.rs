@@ -1,9 +1,3 @@
-//! The tool plugins of the stack in Claude and Codex. Each agent has three settings per tool:
-//! added to this computer (installed, but off), on in every project, and on or off in one project.
-//! A project setting beats the setting for every project.
-//! The page changes them through each agent's CLI. Codex has no command to turn a plugin on or off, so the
-//! page edits its config files for that, one line at a time, and keeps every other line.
-
 use crate::providers::{find_bin, run_capped_all};
 use crate::setup::{home, root, short};
 use serde_json::{Map, Value, json};
@@ -17,7 +11,6 @@ const LIMIT: Duration = Duration::from_secs(90);
 const MARKETPLACE: &str = ".claude-plugin/marketplace.json";
 pub const AGENTS: [&str; 2] = ["claude", "codex"];
 
-/// The marketplace of the stack: its name and its tool plugins.
 pub struct Market {
     pub name: String,
     pub tools: Vec<String>,
@@ -66,8 +59,6 @@ fn same_dir(a: &str, b: &Path) -> bool {
     a == b || a.canonicalize().ok().as_deref() == b.canonicalize().ok().as_deref()
 }
 
-/// "ok" when the agent knows the marketplace of the stack, "missing" when it does not, and "other" when it
-/// has a marketplace of the same name from another folder.
 fn market_state(path: Option<&str>, repo: &Path) -> &'static str {
     match path {
         None => "missing",
@@ -76,7 +67,6 @@ fn market_state(path: Option<&str>, repo: &Path) -> &'static str {
     }
 }
 
-/// What one agent says about the tool plugins, read from its own files.
 struct Agent {
     market: &'static str,
     added: HashSet<String>,
@@ -128,7 +118,6 @@ fn read_codex(home: &Path, m: &Market, repo: &Path) -> Agent {
     let mut added = HashSet::new();
     let mut every = Map::new();
     for (id, table) in config["plugins"].as_object().into_iter().flatten() {
-        // `codex plugin add` writes the table and copies the plugin into its cache.
         let name = id.split('@').next().unwrap_or_default();
         if home
             .join(".codex/plugins/cache")
@@ -147,13 +136,10 @@ fn read_codex(home: &Path, m: &Market, repo: &Path) -> Agent {
     }
 }
 
-/// The tool plugins that an agent has added to this computer, by tool name. The MCP check uses it to tell a
-/// plugin server from a server in the agent's own settings.
 pub fn added_tools(agent: &str) -> HashSet<String> {
     tools_where(agent, false)
 }
 
-/// The tool plugins that an agent has added and that are on for this computer, by tool name.
 pub fn enabled_tools(agent: &str) -> HashSet<String> {
     tools_where(agent, true)
 }
@@ -177,10 +163,8 @@ fn tools_where(agent: &str, enabled: bool) -> HashSet<String> {
         .collect()
 }
 
-/// The setting of a project for one plugin: true, false, or null when the project follows this computer.
 fn project_value(agent: &str, dir: &Path, id: &str) -> Value {
     if agent == "claude" {
-        // settings.local.json beats settings.json, as in Claude.
         for file in ["settings.local.json", "settings.json"] {
             let value = &read_json(&dir.join(".claude").join(file))["enabledPlugins"][id];
             if value.is_boolean() {
@@ -219,7 +203,6 @@ fn resolve(dir: &str) -> Result<Option<PathBuf>, String> {
     }
 }
 
-/// GET /api/plugins?dir=: each tool plugin in Claude and Codex, for this computer, and for the project in dir.
 pub fn status_json(dir: &str) -> Result<String, String> {
     let project = resolve(dir)?;
     let home = home().ok_or("cannot find your home folder")?;
@@ -270,7 +253,6 @@ pub fn status_json(dir: &str) -> Result<String, String> {
     .to_string())
 }
 
-/// Runs an agent CLI. Its output names only plugins and paths, so the last line comes back with an error.
 fn run(agent: &str, dir: &Path, args: &[&str]) -> Result<(), String> {
     crate::connected::require(agent)?;
     let bin =
@@ -291,7 +273,6 @@ fn run(agent: &str, dir: &Path, args: &[&str]) -> Result<(), String> {
     Err(format!("{agent} {} failed: {last}", args.join(" ")))
 }
 
-/// Adds the marketplace of the stack to the agent when it does not know it yet.
 fn ensure_market(agent: &str, home: &Path, m: &Market, repo: &Path) -> Result<(), String> {
     let state = if agent == "claude" {
         read_claude(home, m, repo).market
@@ -311,10 +292,6 @@ fn ensure_market(agent: &str, home: &Path, m: &Market, repo: &Path) -> Result<()
     }
 }
 
-// --- TOML lines ---------------------------------------------------------------
-
-/// The text of a config file. A missing file is empty; any other read error, such as text that is not
-/// UTF-8, stops the edit, so the page never writes over a file that it could not read.
 pub(crate) fn read_config(path: &Path) -> Result<String, String> {
     match fs::read_to_string(path) {
         Ok(text) => Ok(text),
@@ -323,8 +300,6 @@ pub(crate) fn read_config(path: &Path) -> Result<String, String> {
     }
 }
 
-/// The keys of a header line such as `[a.b]`, `[ a . "b" ] # note`, or `['a'.b]`, each unquoted.
-/// None for a line that is not a table header, such as an array table `[[a]]`.
 pub(crate) fn header_of(line: &str) -> Option<Vec<String>> {
     let rest = line.trim_start().strip_prefix('[')?;
     if rest.starts_with('[') {
@@ -393,7 +368,6 @@ pub(crate) fn header_of(line: &str) -> Option<Vec<String>> {
     Some(keys)
 }
 
-/// A TOML key in quotes, for a table name such as plugins."figma@whystack".
 fn quoted(key: &str) -> Result<String, String> {
     if key.contains(['"', '\\', '\n']) {
         return Err(format!("the page cannot write the key {key}"));
@@ -401,8 +375,6 @@ fn quoted(key: &str) -> Result<String, String> {
     Ok(format!("\"{key}\""))
 }
 
-/// Sets `key` in the table `[header]`, or removes it with None. Every other line stays as it is.
-/// A table that loses its last key loses its header too.
 fn set_line(text: &str, header: &str, key: &str, value: Option<&str>) -> String {
     let mut lines: Vec<String> = text.lines().map(str::to_string).collect();
     let head = format!("[{header}]");
@@ -440,7 +412,6 @@ fn set_line(text: &str, header: &str, key: &str, value: Option<&str>) -> String 
             });
             if empty {
                 lines.drain(start..end);
-                // One blank line stays between the tables around it.
                 let blank = |l: Option<&String>| l.is_none_or(|l| l.trim().is_empty());
                 if start > 0 && blank(lines.get(start - 1)) && blank(lines.get(start)) {
                     lines.remove(start - 1);
@@ -454,15 +425,12 @@ fn set_line(text: &str, header: &str, key: &str, value: Option<&str>) -> String 
     out
 }
 
-/// Held by each edit of an agent config file, so two edits at once cannot drop each other's change.
 static CONFIG: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 pub(crate) fn config_lock() -> std::sync::MutexGuard<'static, ()> {
     CONFIG.lock().unwrap_or_else(|p| p.into_inner())
 }
 
-/// Edits one key in a TOML file, checks that the new text reads back with the new value, and saves it with
-/// the permissions of the old file.
 pub(crate) fn edit_toml(
     path: &Path,
     table: &str,
@@ -474,7 +442,6 @@ pub(crate) fn edit_toml(
     edit_toml_locked(path, table, name, key, value)
 }
 
-/// edit_toml, for a caller that already holds config_lock.
 pub(crate) fn edit_toml_locked(
     path: &Path,
     table: &str,
@@ -483,7 +450,6 @@ pub(crate) fn edit_toml_locked(
     value: Option<Value>,
 ) -> Result<(), String> {
     let old = read_config(path)?;
-    // A table that the file names with a bare key, such as [mcp_servers.figma], keeps that header.
     let bare = format!("{table}.{name}");
     let is_bare = name
         .chars()
@@ -508,12 +474,10 @@ pub(crate) fn edit_toml_locked(
     }
     let dir = path.parent().ok_or("the file has no folder")?;
     fs::create_dir_all(dir).map_err(|e| format!("cannot make {}: {e}", short(dir)))?;
-    // A new config file is closed to other accounts. An old one keeps its mode.
     let mode = (!path.exists()).then_some(0o600);
     crate::atomic::write(path, &new, mode).map_err(|e| format!("cannot save {}: {e}", short(path)))
 }
 
-/// Removes a plugin from settings.local.json of a project, so the project follows this computer again.
 fn clear_claude_project(dir: &Path, id: &str) -> Result<(), String> {
     let path = dir.join(".claude/settings.local.json");
     let Ok(text) = fs::read_to_string(&path) else {
@@ -537,8 +501,6 @@ fn clear_claude_project(dir: &Path, id: &str) -> Result<(), String> {
         .map_err(|e| format!("cannot save {}: {e}", short(&path)))
 }
 
-/// Trusts a project in Codex, because Codex reads the config of a project only when you trust it.
-/// The page does this only when you click its Trust button.
 fn trust_codex_project(home: &Path, dir: &Path) -> Result<(), String> {
     if codex_trusted(home, dir) {
         return Ok(());
@@ -553,9 +515,6 @@ fn trust_codex_project(home: &Path, dir: &Path) -> Result<(), String> {
     )
 }
 
-/// POST /api/plugins/set {dir, agent, tool, what, on}. what: "mac", "every", "project", or "trust".
-/// on: true or false, and null for a project that follows this computer again.
-/// "trust" needs only dir and agent "codex": it trusts the project in Codex.
 pub fn set_json(body: &str) -> Result<String, String> {
     let value: Value = serde_json::from_str(body).map_err(|e| format!("not valid JSON: {e}"))?;
     let agent = value["agent"].as_str().ok_or("agent is missing")?;
@@ -627,8 +586,6 @@ pub fn set_json(body: &str) -> Result<String, String> {
         "project" => {
             let dir = resolve(value["dir"].as_str().unwrap_or_default())?
                 .ok_or("pick a project for a project setting")?;
-            // The setting goes in a project file. A linked .claude or .codex, or a linked file, could send the
-            // write outside the project, so the page refuses it, as the project file editor does.
             let file = if agent == "claude" {
                 dir.join(".claude/settings.local.json")
             } else {
@@ -653,15 +610,12 @@ pub fn set_json(body: &str) -> Result<String, String> {
                     None => clear_claude_project(&dir, &id)?,
                 }
             } else {
-                // Codex ignores the config of a project that you do not trust, so a setting would do nothing.
-                // The page asks you to trust the project first, and never trusts it for you.
                 if on.is_some() && !codex_trusted(&home, &dir) {
                     return Err(
                         "trust this project in Codex first, with the Trust button on this page"
                             .into(),
                     );
                 }
-                // A tracked .codex/config.toml is your own repo file: the change shows in git, and you decide to commit it.
                 edit_toml(
                     &dir.join(".codex/config.toml"),
                     "plugins",
@@ -697,7 +651,6 @@ mod tests {
             set_line("", "p.\"a\"", "enabled", Some("true")),
             "[p.\"a\"]\nenabled = true\n"
         );
-        // A key with a longer name is not the key.
         let long = set_line("[t]\nenabled_x = 1\n", "t", "enabled", Some("true"));
         assert_eq!(long, "[t]\nenabled = true\nenabled_x = 1\n");
     }
@@ -768,7 +721,6 @@ mod tests {
         );
         edit_toml(&file, "plugins", "a@m", "enabled", None).unwrap();
         assert!(!fs::read_to_string(&file).unwrap().contains("a@m"));
-        // A server table with a bare name keeps its header and its other keys.
         fs::write(
             &file,
             "[mcp_servers.figma]\nurl = \"https://f\"\nenabled_tools = [\"a\"]\n",

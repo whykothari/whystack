@@ -1,6 +1,3 @@
-//! The ACP registry: the public list of agents that speak the Agent Client Protocol.
-//! The page only reads it. It installs nothing from it.
-
 use crate::mac::state_dir;
 use crate::providers::{PROVIDERS, save, seconds_now};
 use serde_json::{Value, json};
@@ -8,7 +5,6 @@ use std::fs;
 use std::time::Duration;
 
 const REGISTRY_URL: &str = "https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json";
-/// The registry changes a few times a day, so a saved copy is good for this long.
 const MAX_AGE: u64 = 24 * 60 * 60;
 const MAX_AGENTS: usize = 512;
 const MAX_BYTES: u64 = 2_097_152;
@@ -22,7 +18,6 @@ fn valid_id(id: &str) -> bool {
         && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || "._-".contains(c))
 }
 
-/// The page links only to https pages, so a registry entry cannot give it a script link.
 fn https(value: &Value) -> Value {
     match value.as_str() {
         Some(url) if url.starts_with("https://") && url.len() <= 2048 => json!(url),
@@ -40,7 +35,6 @@ fn text(value: &Value, limit: usize) -> String {
         .collect()
 }
 
-/// Keeps only the fields that the page shows, each with a size limit.
 fn slim(registry: &Value) -> Vec<Value> {
     registry["agents"]
         .as_array()
@@ -90,8 +84,6 @@ fn fetch() -> Result<Vec<Value>, String> {
     Ok(agents)
 }
 
-/// The saved copy when it is new enough. Else the page downloads the registry again.
-/// When the download fails, the page shows the saved copy and says so.
 pub fn registry_json(fresh: bool) -> Result<String, String> {
     let file = state_dir()?.join("acp-registry.json");
     let saved: Option<Value> = fs::read_to_string(&file)

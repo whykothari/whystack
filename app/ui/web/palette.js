@@ -1,6 +1,3 @@
-// Go to: Cmd+K or Ctrl+K opens a list of pages, roles, skills, tools, and sidebar actions. Type to filter, arrows to move, Enter to open.
-// It is a modal <dialog>, so the browser keeps the focus in it and Esc closes it.
-
 import { el, returnTo } from "./dom.js";
 
 const MAX_SHOWN = 50;
@@ -13,7 +10,6 @@ const dialog = () => document.getElementById("palette");
 const input = () => document.getElementById("palette-input");
 const list = () => document.getElementById("palette-list");
 
-// Each letter of the query in order, so "nsk" finds "New skill". A match at the start of a word ranks first.
 function score(label, query) {
   const text = label.toLowerCase();
   if (!query) return 1;
@@ -39,7 +35,6 @@ function show() {
   active = 0;
   list().replaceChildren(...(shown.length
     ? shown.map((entry, i) => {
-      // The hint shows on the first row of each kind, and on every row whose name is not alone, so two rows never look the same.
       const twin = shown.some((other) => other !== entry && other.label === entry.label);
       const first = entry.hint !== shown[i - 1]?.hint || twin;
       const option = el("li", { id: `palette-${i}`, role: "option", className: "palette-option" },
@@ -50,7 +45,6 @@ function show() {
       return option;
     })
     : [el("li", { className: "palette-empty muted" }, "Nothing matches.")]));
-  // The list is not a live region, so a screen reader hears the count from the status line.
   document.getElementById("palette-status").textContent = shown.length ? `${shown.length} ${shown.length === 1 ? "match" : "matches"}.` : "Nothing matches.";
   mark(0);
 }
@@ -66,14 +60,12 @@ function mark(index) {
   list().children[active]?.scrollIntoView({ block: "nearest" });
 }
 
-// An entry opens a page (href) or does an action (run).
 function go(entry) {
   dialog().close();
   if (entry.run) entry.run();
   else location.hash = entry.href;
 }
 
-// The focus goes back to the control that opened Go to, also when a redraw replaced it (WCAG 2.4.3).
 let back = () => {};
 
 export function openPalette() {
@@ -85,7 +77,6 @@ export function openPalette() {
   input().focus();
 }
 
-// entries: a function that gives [{ label, hint, href }] for the view that shows now.
 export function setupPalette(entries) {
   entriesOf = entries;
   const mac = /Mac|iPhone|iPad/.test(navigator.userAgent);
@@ -100,12 +91,9 @@ export function setupPalette(entries) {
       go(shown[active]);
     }
   });
-  // The browser puts the focus back only on the same node. A redrawn opener needs the twin.
-  // A go to a page moves the focus itself, so back runs only when the focus has nowhere to go.
   dialog().addEventListener("close", () => setTimeout(() => {
     if (document.activeElement === document.body) back();
   }));
-  // A click on the dark area outside the box closes it.
   dialog().addEventListener("click", (event) => {
     if (event.target === dialog()) dialog().close();
   });

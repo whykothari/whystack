@@ -1,12 +1,8 @@
-//! Edits to the stack from the manage view: skill files, role configs, tool MCP servers, hooks, and skills that are off.
-//! Each edit writes a stack file only. `whystack link` applies it to this computer.
-
 use crate::setup::{root, stack};
 use serde_json::{Value, json};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-/// The largest file that the page can save.
 pub const MAX_FILE: usize = 512 * 1024;
 
 const STACK_FILE: &str = "agents/stack.toml";
@@ -24,7 +20,6 @@ fn text_of<'a>(value: &'a Value, key: &str) -> Result<&'a str, String> {
         .ok_or_else(|| format!("{key} is missing"))
 }
 
-/// A name for a new skill, tool, or folder: lowercase letters, digits, and dashes.
 fn check_name(name: &str) -> Result<(), String> {
     let ok = !name.is_empty()
         && name.len() <= 64
@@ -41,8 +36,6 @@ fn check_name(name: &str) -> Result<(), String> {
     }
 }
 
-/// A stack path from the page, such as "roles/core/skills/unslop/SKILL.md", as a path on this computer.
-/// It must stay in roles/, tools/, or agents/, and no part may be empty, "." or "..".
 fn stack_path(path: &str) -> Result<PathBuf, String> {
     let parts: Vec<&str> = path.split('/').collect();
     let safe = |part: &&str| {
@@ -62,9 +55,6 @@ fn stack_path(path: &str) -> Result<PathBuf, String> {
     Ok(stack()?.join(path))
 }
 
-/// Refuses a path when any part of it below the repo root is a link: a folder such as agents/ or a role's skills/,
-/// or the file itself. A save or a delete then never goes through a link to a place outside the stack.
-/// Parts that do not exist yet are fine, as a new file or folder makes them.
 pub fn no_links(full: &Path) -> Result<(), String> {
     let root = root()?;
     let rest = full
@@ -87,13 +77,11 @@ pub fn no_links(full: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// Makes a folder in the stack, and every folder above it, with no link on the way.
 fn make_dir(dir: &Path) -> Result<(), String> {
     no_links(dir)?;
     fs::create_dir_all(dir).map_err(|e| format!("cannot make {}: {e}", in_repo(dir)))
 }
 
-/// A path as the page shows it: from the repo root, so it holds no user name.
 fn in_repo(path: &Path) -> String {
     let root = root().unwrap_or_default();
     path.strip_prefix(&root)
@@ -102,13 +90,11 @@ fn in_repo(path: &Path) -> String {
         .to_string()
 }
 
-/// Writes a new file in the stack, with no link on the way.
 fn write_file(file: &Path, text: &str) -> Result<(), String> {
     no_links(file)?;
     fs::write(file, text).map_err(|e| format!("cannot write {}: {e}", in_repo(file)))
 }
 
-/// A TOML or JSON file must still parse after the edit.
 pub fn check_syntax(path: &str, text: &str) -> Result<(), String> {
     if path.ends_with(".toml") {
         toml::from_str::<toml::Table>(text)
@@ -126,7 +112,6 @@ fn save(full: &Path, path: &str, text: &str) -> Result<(), String> {
     crate::atomic::write(full, text, None).map_err(|e| format!("cannot write {path}: {e}"))
 }
 
-/// Saves the text of one stack file. A new file goes only into a folder that exists.
 pub fn write_json(body: &str) -> Result<String, String> {
     let value = parse(body)?;
     let _lock = stack_lock()?;
@@ -147,7 +132,6 @@ pub fn write_json(body: &str) -> Result<String, String> {
     Ok(json!({ "ok": true, "path": path }).to_string())
 }
 
-/// "roles/<role>" or "tools/<tool>", as the owner of a skill.
 fn owner_dir(owner: &str) -> Result<PathBuf, String> {
     let (kind, name) = owner
         .split_once('/')
@@ -168,7 +152,6 @@ fn yaml_quote(text: &str) -> String {
     format!("\"{}\"", text.replace('\\', "\\\\").replace('"', "\\\""))
 }
 
-/// Makes a skill folder with a SKILL.md. A call-only skill also gets the Codex file that says so.
 pub fn new_skill_json(body: &str) -> Result<String, String> {
     let value = parse(body)?;
     let _lock = stack_lock()?;
@@ -206,8 +189,6 @@ pub fn new_skill_json(body: &str) -> Result<String, String> {
     Ok(json!({ "ok": true, "path": format!("{owner}/skills/{name}/SKILL.md") }).to_string())
 }
 
-/// Whether git has a committed copy of a skill folder, so the page can say what a delete loses.
-/// A stack with no git, such as the default whystack home, has none.
 pub fn skill_copy_json(owner: &str, name: &str) -> Result<String, String> {
     check_name(name)?;
     let folder = owner_dir(owner)?.join("skills").join(name);
@@ -222,7 +203,6 @@ pub fn skill_copy_json(owner: &str, name: &str) -> Result<String, String> {
     Ok(json!({ "committed": committed }).to_string())
 }
 
-/// Deletes one skill folder, with all its files. git keeps the last committed copy, if there is one.
 pub fn delete_skill_json(body: &str) -> Result<String, String> {
     let value = parse(body)?;
     let _lock = stack_lock()?;
@@ -238,9 +218,6 @@ pub fn delete_skill_json(body: &str) -> Result<String, String> {
     Ok(json!({ "ok": true }).to_string())
 }
 
-// --- stack.toml -------------------------------------------------------------
-
-/// The name of a table header line, such as "claude.skills" for "[claude.skills]" or "[[claude.skills]]".
 fn header(line: &str) -> Option<&str> {
     let line = line.trim();
     let inner = line
@@ -250,7 +227,6 @@ fn header(line: &str) -> Option<&str> {
     Some(inner.trim())
 }
 
-/// The byte range of a table's lines after its header, up to the next header.
 fn table_body(text: &str, table: &str) -> Option<(usize, usize)> {
     let mut at = 0;
     let mut start = None;
@@ -269,7 +245,6 @@ fn table_body(text: &str, table: &str) -> Option<(usize, usize)> {
     start.map(|s| (s, text.len()))
 }
 
-/// A TOML list. A list that was on one line stays on one line, so an edit back and forth leaves the file as it was.
 fn toml_array(items: &[String], one_line: bool) -> String {
     if items.is_empty() {
         return "[]".to_string();
@@ -288,11 +263,9 @@ fn toml_array(items: &[String], one_line: bool) -> String {
     format!("[\n{lines}]")
 }
 
-/// Sets `off` in one skills table of stack.toml, and keeps every other line and comment as it is.
 fn set_off(text: &str, table: &str, off: &[String]) -> Result<String, String> {
     let new_line = |one_line| format!("off = {}", toml_array(off, one_line));
     let Some((start, end)) = table_body(text, table) else {
-        // A table that does not exist goes at the end.
         let sep = if text.ends_with('\n') { "" } else { "\n" };
         return Ok(format!("{text}{sep}\n[{table}]\n{}\n", new_line(false)));
     };
@@ -317,7 +290,6 @@ fn set_off(text: &str, table: &str, off: &[String]) -> Result<String, String> {
     Ok(format!("{}{new_body}{}", &text[..start], &text[end..]))
 }
 
-/// The index of the bracket that closes the one at `open`, outside strings and comments.
 fn matching(text: &str, open: usize) -> Option<usize> {
     let bytes = text.as_bytes();
     let (opener, closer) = match bytes[open] {
@@ -358,8 +330,6 @@ fn matching(text: &str, open: usize) -> Option<usize> {
 
 fn stack_file() -> Result<(PathBuf, String), String> {
     let full = stack()?.join(STACK_FILE);
-    // A linked folder on the way, such as agents -> elsewhere, can lead out of the stack, so the page reads and
-    // writes the file only as a plain file in the stack.
     if !crate::repo::is_plain_file(&stack()?, &full) {
         return Err(format!(
             "{STACK_FILE} is not a plain file in the stack, so the page does not read it"
@@ -369,7 +339,6 @@ fn stack_file() -> Result<(PathBuf, String), String> {
     Ok((full, text))
 }
 
-/// Turns one skill off or on in [skills], [claude.skills], or [codex.skills].
 pub fn skill_off_json(body: &str) -> Result<String, String> {
     let value = parse(body)?;
     let _lock = stack_lock()?;
@@ -407,7 +376,6 @@ pub fn skill_off_json(body: &str) -> Result<String, String> {
     Ok(json!({ "ok": true, "off": list }).to_string())
 }
 
-/// The byte range of every table whose name starts with `prefix`, when they stand together.
 fn block(text: &str, prefix: &str) -> Result<Option<(usize, usize)>, String> {
     let in_block = |name: &str| name == prefix || name.starts_with(&format!("{prefix}."));
     let mut at = 0;
@@ -432,7 +400,6 @@ fn block(text: &str, prefix: &str) -> Result<Option<(usize, usize)>, String> {
 
 const BLOCKS: [&str; 2] = ["claude.hooks", "codex.hooks"];
 
-/// The TOML text of the hook tables of each harness.
 pub fn hooks_json() -> Result<String, String> {
     let (_, text) = stack_file()?;
     let mut out = serde_json::Map::new();
@@ -443,7 +410,6 @@ pub fn hooks_json() -> Result<String, String> {
     Ok(Value::Object(out).to_string())
 }
 
-/// Replaces the hook tables of one harness. Each table in the new text must belong to that harness.
 pub fn set_hooks_json(body: &str) -> Result<String, String> {
     let value = parse(body)?;
     let _lock = stack_lock()?;
@@ -473,7 +439,6 @@ pub fn set_hooks_json(body: &str) -> Result<String, String> {
     let new_text = match block(&text, prefix)? {
         Some((s, e)) => format!("{}{insert}{}", &text[..s], &text[e..]),
         None => {
-            // New hook tables go before the next harness, or at the end.
             let harness = prefix.split('.').next().unwrap_or("");
             let at = text
                 .match_indices('\n')
@@ -492,7 +457,6 @@ pub fn set_hooks_json(body: &str) -> Result<String, String> {
             format!("{}{sep}{insert}{}", &text[..at], &text[at..])
         }
     };
-    // The new tables come with LF line ends. A CRLF file keeps CRLF on every line, so its line ends do not mix.
     let new_text = if text.contains("\r\n") {
         new_text.replace("\r\n", "\n").replace('\n', "\r\n")
     } else {
@@ -502,19 +466,14 @@ pub fn set_hooks_json(body: &str) -> Result<String, String> {
     Ok(json!({ "ok": true }).to_string())
 }
 
-// --- Marketplaces -----------------------------------------------------------
-
 fn top_file(path: &str) -> Result<(PathBuf, String), String> {
     let full = root()?.join(path);
     let text = fs::read_to_string(&full).map_err(|e| format!("cannot read {path}: {e}"))?;
     Ok((full, text))
 }
 
-/// Words that whystack mode reads as a command, not as the name of a mode.
 const RESERVED_MODES: [&str; 1] = ["none"];
 
-/// A role and a tool are plugins with one name space, so a new one needs a name that is free in both
-/// marketplaces before any file is made.
 fn plugin_name_free(name: &str) -> Result<(), String> {
     for path in [CLAUDE_MARKETPLACE, CODEX_MARKETPLACE] {
         if plugin_names(path)?.iter().any(|n| n == name) {
@@ -524,10 +483,7 @@ fn plugin_name_free(name: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// A mode is a role or a profile, and whystack mode finds it by name in every role. A new one needs a name
-/// that no role and no profile of any role has.
 fn mode_name_free(name: &str) -> Result<(), String> {
-    // whystack mode none removes the mode of a project, so no mode can have that name.
     if RESERVED_MODES.contains(&name) {
         return Err(format!(
             "{name} is a word of whystack mode, so a mode cannot have that name"
@@ -551,7 +507,6 @@ fn mode_name_free(name: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// The name of each plugin in a marketplace, roles and tools alike.
 fn plugin_names(path: &str) -> Result<Vec<String>, String> {
     let (_, text) = top_file(path)?;
     let value: Value =
@@ -565,7 +520,6 @@ fn plugin_names(path: &str) -> Result<Vec<String>, String> {
         .collect())
 }
 
-/// The byte range of each object in the "plugins" list of a marketplace.
 fn plugin_spans(text: &str) -> Result<(Vec<(usize, usize)>, usize), String> {
     let key = text
         .find("\"plugins\"")
@@ -585,7 +539,6 @@ fn plugin_spans(text: &str) -> Result<(Vec<(usize, usize)>, usize), String> {
     Ok((spans, close))
 }
 
-/// Like `matching`, for JSON: no comments, and only double quotes.
 fn json_match(text: &str, open: usize) -> Option<usize> {
     let bytes = text.as_bytes();
     let (opener, closer) = if bytes[open] == b'[' {
@@ -629,8 +582,6 @@ fn source_of(kind: &str, name: &str) -> Result<String, String> {
     Ok(format!("./{prefix}{kind}/{name}"))
 }
 
-/// Sets the tools in `inherit` in the config of a role, and keeps its other entries, such as a role it inherits.
-/// whystack deps then writes the marketplace dependencies from it, so the page and the command agree.
 pub fn role_tools_json(body: &str) -> Result<String, String> {
     let value = parse(body)?;
     let lock = stack_lock()?;
@@ -675,7 +626,6 @@ pub fn role_tools_json(body: &str) -> Result<String, String> {
             )
         }
         None => {
-            // A config with no inherit key gets one above its first table, also when the file starts with one.
             let at = first_table(&text);
             let sep = if at > 0 && !text[..at].ends_with('\n') {
                 "\n"
@@ -691,8 +641,6 @@ pub fn role_tools_json(body: &str) -> Result<String, String> {
         }
     };
     save(&full, &path, &new_text)?;
-    // whystack deps runs under the same lock, so nothing else writes the stack in between. When it fails, the
-    // config gets its old text back, byte for byte, and the page gets the error.
     let deps = crate::repo::whystack_held(&lock, &["deps"]).and_then(|out| {
         let out: Value = serde_json::from_str(&out).map_err(|e| e.to_string())?;
         if out["ok"] == true {
@@ -714,8 +662,6 @@ pub fn role_tools_json(body: &str) -> Result<String, String> {
     Ok(json!({ "ok": true, "inherit": list }).to_string())
 }
 
-/// The byte offset of the first table header line, such as [claude], or the end of the text. A top-level key
-/// must go before it, or TOML reads it as a key of that table.
 fn first_table(text: &str) -> usize {
     let mut at = 0;
     for line in text.split_inclusive('\n') {
@@ -727,7 +673,6 @@ fn first_table(text: &str) -> usize {
     text.len()
 }
 
-/// The names in the top-level `inherit = [...]` of a config, and the byte range of its list.
 type Inherit = (Vec<String>, Option<(usize, usize)>);
 
 fn inherit_list(text: &str) -> Result<Inherit, String> {
@@ -743,7 +688,6 @@ fn inherit_list(text: &str) -> Result<Inherit, String> {
             let open = at + line.find('[').ok_or("inherit is not a list")?;
             let close = matching(text, open).ok_or("the inherit list has no end")?;
             let inner = &text[open + 1..close];
-            // A list of names in double quotes reads as JSON once comments and a last comma go.
             let clean: Vec<&str> = inner
                 .lines()
                 .map(|l| l.split('#').next().unwrap_or(""))
@@ -773,7 +717,6 @@ fn append_plugin(path: &str, entry: &str) -> Result<(), String> {
     save(&full, path, &new_text)
 }
 
-/// Makes a tool folder with a plugin manifest, an empty MCP file, and one skill, and adds it to both marketplaces.
 pub fn new_tool_json(body: &str) -> Result<String, String> {
     let value = parse(body)?;
     let _lock = stack_lock()?;
@@ -787,7 +730,6 @@ pub fn new_tool_json(body: &str) -> Result<String, String> {
     if dir.exists() {
         return Err(format!("a tool named {name} already exists"));
     }
-    // whystack mode reads a tool name as a mode too, so it must not be a role or a profile.
     mode_name_free(name)?;
     plugin_name_free(name)?;
     let source = source_of("tools", name)?;
@@ -815,7 +757,6 @@ pub fn new_tool_json(body: &str) -> Result<String, String> {
                 yaml_quote(description)
             ),
         )?;
-        // A tool skill loads only when called, like every skill that is not a role skill.
         write_new(
             &dir.join("skills").join(name).join("agents/openai.yaml"),
             "policy:\n  allow_implicit_invocation: false\n",
@@ -826,16 +767,10 @@ pub fn new_tool_json(body: &str) -> Result<String, String> {
     Ok(json!({ "ok": true, "path": format!("tools/{name}") }).to_string())
 }
 
-/// The one lock of every writer of the stack: each edit here, and each whystack command, such as whystack deps,
-/// which writes the marketplaces. A new role, tool, or profile holds it for the whole request: the name checks,
-/// the folder, and both marketplaces.
 fn stack_lock() -> Result<crate::repo::RunLock, String> {
     crate::repo::stack_writer()
 }
 
-/// Makes a new folder and adds the plugin `name` to both marketplaces, all or nothing. On any error the folder
-/// goes, and each marketplace loses only the entry of `name` that this request added, read again from the file
-/// as it is now, so an edit made meanwhile stays. The same request can then run again.
 fn all_or_nothing(
     dir: &Path,
     name: &str,
@@ -859,7 +794,6 @@ fn all_or_nothing(
     result
 }
 
-/// Takes the entry of the plugin `name` out of a marketplace, with the comma before or after it.
 fn remove_plugin(path: &str, name: &str) -> Result<(), String> {
     let (full, text) = top_file(path)?;
     match without_plugin(&text, name)? {
@@ -868,7 +802,6 @@ fn remove_plugin(path: &str, name: &str) -> Result<(), String> {
     }
 }
 
-/// The marketplace text with the entry of `name` taken out, or None when it has no such entry.
 fn without_plugin(text: &str, name: &str) -> Result<Option<String>, String> {
     let (spans, _) = plugin_spans(text)?;
     let named = |&(start, end): &(usize, usize)| {
@@ -922,7 +855,6 @@ fn profile_config(role: &str, name: &str) -> String {
     )
 }
 
-/// Makes a role: a mode with its own skill, config, plugin manifest, and MCP file, in both marketplaces.
 pub fn new_role_json(body: &str) -> Result<String, String> {
     let value = parse(body)?;
     let _lock = stack_lock()?;
@@ -977,7 +909,6 @@ pub fn new_role_json(body: &str) -> Result<String, String> {
     Ok(json!({ "ok": true, "path": format!("roles/{name}") }).to_string())
 }
 
-/// Makes a profile in a role: config/<name>.toml and a skill of the same name that loads only when called.
 pub fn new_profile_json(body: &str) -> Result<String, String> {
     let value = parse(body)?;
     let _lock = stack_lock()?;
@@ -997,8 +928,6 @@ pub fn new_profile_json(body: &str) -> Result<String, String> {
     if config.exists() {
         return Err(format!("{role} already has a profile named {name}"));
     }
-    // whystack mode finds a mode by its name in every role, so the name must be free in all of them, and
-    // free of every plugin name too, as the CLI reads a plugin name as a mode.
     mode_name_free(name)?;
     plugin_name_free(name)?;
     let skill = dir.join("skills").join(name);
@@ -1089,7 +1018,6 @@ mod tests {
         assert_eq!(out, "[claude.skills]\noff = [\"z\"]\n");
         let out = set_off("[ui]\n", "codex.skills", &[]).unwrap();
         assert_eq!(out, "[ui]\n\n[codex.skills]\noff = []\n");
-        // A one-line list stays on one line, so off and on again gives the same file.
         let text = "[codex.skills]\noff = [\"g\"]\n";
         let on = set_off(text, "codex.skills", &["g".into(), "h".into()]).unwrap();
         assert_eq!(on, "[codex.skills]\noff = [\"g\", \"h\"]\n");

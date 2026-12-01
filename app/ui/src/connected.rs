@@ -1,8 +1,3 @@
-//! The agents that you connect to whystack. whystack asks an agent, such as for its MCP servers, only
-//! when you connected it and the last read of the providers found it installed and signed in.
-//! Each read compares the found agents with the read before it. A change becomes a notice, and the
-//! notice stays until you act on it. The list is machine state, so it lives in the state folder.
-
 use crate::mac::state_dir;
 use crate::providers::{PROVIDERS, checks_login, save};
 use serde_json::{Value, json};
@@ -11,10 +6,8 @@ use std::sync::Mutex;
 
 const FILE: &str = "connected.json";
 
-/// One read-change-write at a time, as the page can ask from more than one thread.
 static LOCK: Mutex<()> = Mutex::new(());
 
-/// A change that waits for you: a new agent to connect, or a connected agent that is gone.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Event {
     pub id: String,
@@ -23,12 +16,9 @@ pub struct Event {
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct State {
-    /// The agents that you said yes to.
     pub connected: Vec<String>,
-    /// The agents that the last read found installed and signed in.
     pub seen: Vec<String>,
     pub events: Vec<Event>,
-    /// The agents that the update connected on a computer that used whystack before. One gray notice says so.
     pub moved: Vec<String>,
 }
 
@@ -82,9 +72,6 @@ impl State {
         self.connected.iter().any(|c| c == id) && self.seen.iter().any(|s| s == id)
     }
 
-    /// Compares a new read with the last one. A newly found agent that is not connected gets a "new"
-    /// event. A connected agent that is not found now gets a "gone" event. An event for the same agent
-    /// takes the place of the older one, so each agent has at most one.
     pub fn detect(&mut self, found: &[String]) {
         for id in found {
             if !self.seen.contains(id) && !self.connected.contains(id) {
@@ -119,9 +106,6 @@ impl State {
         self.done(id);
     }
 
-    /// The first read after this update, on a computer that used whystack before. It keeps only the
-    /// agents whose sign-in check says signed in, and one notice says so. An agent with no sign-in
-    /// check starts as not used: it gets a notice that asks you to connect it.
     pub fn moved_from(found: &[String]) -> State {
         let (checked, unchecked): (Vec<String>, Vec<String>) =
             found.iter().cloned().partition(|id| checks_login(id));
@@ -141,17 +125,17 @@ fn known(id: &str) -> bool {
     PROVIDERS.iter().any(|p| p.id == id)
 }
 
-/// The agents in a providers read that are installed and signed in. An agent with a sign-in check
-/// (Claude, Codex, Grok) counts only when the check says signed in, so a failed check pauses it.
-/// The providers read keeps one good result over one failure, so one slow check does not.
-/// An agent with no sign-in check counts when it is installed.
-pub fn found_ids(read: &Value) -> Vec<String> {
+fn products(read: &Value) -> impl Iterator<Item = &Value> {
     read["companies"]
         .as_array()
         .into_iter()
         .flatten()
         .filter_map(|c| c["products"].as_array())
         .flatten()
+}
+
+pub fn found_ids(read: &Value) -> Vec<String> {
+    products(read)
         .filter(|p| !p["path"].is_null() || !p["app"].is_null())
         .filter(|p| {
             let id = p["id"].as_str().unwrap_or_default();
@@ -174,8 +158,6 @@ fn store(state: &State) -> Result<(), String> {
     save(&state_dir()?.join(FILE), &state.to_json().to_string())
 }
 
-/// Runs after each read of the providers. Before the first run of the setup there is no stack and no
-/// list, so it waits: the setup page saves the first list.
 pub fn after_read(read: &Value) {
     let _lock = LOCK.lock().unwrap_or_else(|p| p.into_inner());
     let found = found_ids(read);
@@ -190,7 +172,6 @@ pub fn after_read(read: &Value) {
     let _ = store(&state);
 }
 
-/// The saved list. With no list yet on a computer with a stack, it reads the providers first, which makes one.
 fn current() -> Option<State> {
     if let Some(state) = load() {
         return Some(state);
@@ -202,12 +183,10 @@ fn current() -> Option<State> {
     load()
 }
 
-/// True when whystack may ask this agent: you connected it, and the last read found it installed and signed in.
 pub fn usable(id: &str) -> bool {
     current().is_some_and(|s| s.usable(id))
 }
 
-/// The same, as an error for a request that would ask the agent.
 pub fn require(id: &str) -> Result<(), String> {
     if usable(id) {
         return Ok(());
@@ -218,16 +197,8 @@ pub fn require(id: &str) -> Result<(), String> {
     ))
 }
 
-/// The state of an agent in the last saved read: signed_in, signed_out, unchecked (its sign-in check
-/// failed), installed (it has no sign-in check), or missing.
 fn shown_state(read: Option<&Value>, id: &str) -> &'static str {
-    let row = read
-        .and_then(|r| r["companies"].as_array())
-        .into_iter()
-        .flatten()
-        .filter_map(|c| c["products"].as_array())
-        .flatten()
-        .find(|p| p["id"] == id);
+    let row = read.into_iter().flat_map(products).find(|p| p["id"] == id);
     let Some(row) = row else { return "missing" };
     if row["path"].is_null() && row["app"].is_null() {
         return "missing";
@@ -251,7 +222,6 @@ fn agent_json(read: Option<&Value>, id: &str) -> Value {
     })
 }
 
-/// Marks each product of a providers read with whether it is connected, for the Providers page.
 pub fn annotate(read: &mut Value) {
     let state = current().unwrap_or_default();
     let found = found_ids(read);
@@ -268,8 +238,6 @@ pub fn annotate(read: &mut Value) {
     read["connectedCount"] = json!(count);
 }
 
-/// GET /api/connections: the connected list, the found agents, and the notices that wait for you.
-/// With `fresh`, it reads the providers again first, which finds any change.
 pub fn status_json(fresh: bool) -> Result<String, String> {
     if fresh {
         crate::providers::providers_json(true)?;
@@ -324,8 +292,6 @@ fn change(apply: impl FnOnce(&mut State) -> Result<(), String>) -> Result<String
     status_json(false)
 }
 
-/// POST /api/connections/set {id or ids, on}: connects or disconnects agents. Either answers the notice of that agent.
-/// An agent connects only when the last read found it, as whystack cannot use it before that.
 pub fn set_json(body: &str) -> Result<String, String> {
     let value: Value = serde_json::from_str(body).map_err(|e| format!("not valid JSON: {e}"))?;
     let ids = ids_of(&value)?;
@@ -345,7 +311,6 @@ pub fn set_json(body: &str) -> Result<String, String> {
     })
 }
 
-/// POST /api/connections/dismiss {id} or {moved: true}: answers a notice and changes nothing else.
 pub fn dismiss_json(body: &str) -> Result<String, String> {
     let value: Value = serde_json::from_str(body).map_err(|e| format!("not valid JSON: {e}"))?;
     if value["moved"] == true {
@@ -363,8 +328,6 @@ pub fn dismiss_json(body: &str) -> Result<String, String> {
     })
 }
 
-/// POST /api/connections/setup {ids}: the first list, from the setup page. The setup made the stack, so
-/// the list goes to its state folder. It starts with no notices.
 pub fn setup_json(body: &str) -> Result<String, String> {
     let value: Value = serde_json::from_str(body).map_err(|e| format!("not valid JSON: {e}"))?;
     let ids = ids_of(&value)?;
@@ -408,14 +371,11 @@ mod tests {
                 { "id": "nobody", "path": "~/bin/nobody" },
             ] },
         ] });
-        // Codex is signed out, and the sign-in check of Grok failed, so neither counts.
-        // Cursor has no sign-in check, so its install counts.
         assert_eq!(found_ids(&read), ids(&["claude", "cursor"]));
     }
 
     #[test]
     fn the_move_keeps_only_signed_in_agents() {
-        // Cursor has no sign-in check, so the move does not use it. A notice asks you instead.
         let state = State::moved_from(&ids(&["claude", "cursor"]));
         assert_eq!(state.connected, ids(&["claude"]));
         assert_eq!(state.moved, ids(&["claude"]));
@@ -433,7 +393,6 @@ mod tests {
     fn a_change_waits_for_you() {
         let mut state = State::moved_from(&ids(&["claude", "codex"]));
         assert!(state.usable("codex"));
-        // OpenCode is new, and Codex signs out.
         state.detect(&ids(&["claude", "opencode"]));
         assert_eq!(
             state.events,
@@ -450,10 +409,8 @@ mod tests {
         );
         assert!(!state.usable("codex"));
         assert!(!state.usable("opencode"));
-        // A read with no change keeps the events, as you did not act on them.
         state.detect(&ids(&["claude", "opencode"]));
         assert_eq!(state.events.len(), 2);
-        // Codex is back. Its event stays until you answer it, and whystack uses it again.
         state.detect(&ids(&["claude", "opencode", "codex"]));
         assert_eq!(state.events.len(), 2);
         assert!(state.usable("codex"));
@@ -468,11 +425,9 @@ mod tests {
         let mut state = State::moved_from(&ids(&["claude", "cursor"]));
         state.set("cursor", true);
         state.set("cursor", false);
-        // While Cursor stays as it is, only the Providers page shows it. Its removal is no notice either.
         state.detect(&ids(&["claude", "cursor"]));
         state.detect(&ids(&["claude"]));
         assert!(state.events.is_empty());
-        // A new install is a change, so whystack asks again. It still does not use Cursor.
         state.detect(&ids(&["claude", "cursor"]));
         assert_eq!(
             state.events,
@@ -490,7 +445,6 @@ mod tests {
         state.detect(&ids(&["codex"]));
         let back = State::from_json(&state.to_json());
         assert_eq!(back, state);
-        // Unknown ids and kinds in a hand-edited file drop out.
         let odd = State::from_json(
             &json!({ "connected": ["claude", "nobody"], "events": [{ "id": "claude", "kind": "odd" }] }),
         );

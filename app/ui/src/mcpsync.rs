@@ -1,9 +1,3 @@
-//! MCP servers that you turn on and off per agent, for the servers of your user.
-//! A server can come from Claude, from Codex, or from the stack. The page turns it on in one agent through
-//! that agent's own CLI, and turns it off the same way. The page keeps a copy of each server that it saw, so a
-//! server that is off in every agent stays on the list. The copy stays on this computer and never reaches the page.
-//! The copy keeps the names of headers and env keys, but not their values: those go in the Keychain.
-
 use crate::mac::state_dir;
 use crate::providers::{find_bin, run_capped_all};
 use crate::setup::{home, stack};
@@ -17,33 +11,23 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-/// The agents whose servers the page can turn on and off.
 pub const AGENTS: [&str; 2] = ["claude", "codex"];
 
 const TOGGLE_LIMIT: Duration = Duration::from_secs(30);
 
-/// The agent and server pairs that the last list showed with a switch. A toggle works only for one of them,
-/// so no other text reaches a CLI as a server name.
 static SWITCHES: Mutex<Option<HashSet<(String, String)>>> = Mutex::new(None);
 
-/// The last Codex settings, from `codex mcp list --json`, so the page does not run it twice.
 static CODEX: Mutex<Option<Vec<Value>>> = Mutex::new(None);
 
-/// The Keychain service of the secret values of saved servers. Each item's account is "<agent>/<server>".
 const SECRETS: &str = "whystack-ui-mcp-secrets";
 
-/// The secrets that this run saved in the Keychain, so a list does not run `security` for each server each time.
 static STORED: Mutex<Option<HashMap<String, String>>> = Mutex::new(None);
 
-/// Set when a save to the Keychain failed in this run.
-/// Held by each change to the saved copies and to the agent settings, so two tabs that change servers at
-/// once cannot drop each other's change.
 static TOGGLE: Mutex<()> = Mutex::new(());
 
 #[cfg(not(test))]
 static NO_KEYCHAIN: AtomicBool = AtomicBool::new(false);
 
-// Each test runs in its own thread, so a test that turns the Keychain off does not turn it off for another.
 #[cfg(test)]
 thread_local! {
     static NO_KEYCHAIN_TEST: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
@@ -67,8 +51,6 @@ pub fn keep_codex(list: Vec<Value>) {
     *CODEX.lock().unwrap_or_else(|p| p.into_inner()) = Some(list);
 }
 
-/// A server in one shape for all sources. stdio: command, args, env. http or sse: url, headers.
-/// `envVars` and `cwd` come only from Codex.
 type Server = Map<String, Value>;
 
 fn from_claude(value: &Value) -> Option<Server> {
@@ -92,7 +74,6 @@ fn from_claude(value: &Value) -> Option<Server> {
     Some(out)
 }
 
-/// A Claude server with its whole definition, such as its oauth settings, so turning it on again restores it.
 fn from_claude_own(value: &Value) -> Option<Server> {
     let mut out = from_claude(value)?;
     out.insert("definition".into(), value.clone());
@@ -125,7 +106,6 @@ fn from_codex(server: &Value) -> Option<Server> {
     Some(out)
 }
 
-/// A stack server, in the Agent Plugins shape: stdio, or streamable-http.
 fn from_stack(value: &Value) -> Option<Server> {
     match value["type"].as_str() {
         Some("stdio") => from_claude(value),
@@ -150,8 +130,6 @@ fn non_empty(value: &Value) -> bool {
     }
 }
 
-/// Settings that only the agent it came from can give: a start folder or variables from the Codex process, or
-/// an input that VS Code asks you for.
 fn codex_only(server: &Server) -> Option<&'static str> {
     if Value::Object(server.clone())
         .to_string()
@@ -170,12 +148,10 @@ fn codex_only(server: &Server) -> Option<&'static str> {
     None
 }
 
-/// The JSON for `claude mcp add-json`.
 fn to_claude(server: &Server) -> Result<Value, String> {
     if let Some(why) = codex_only(server) {
         return Err(format!("Claude cannot run it: {why}"));
     }
-    // A server that Claude had gets its own definition back, with every key that Claude keeps.
     if let Some(definition) = server.get("definition").filter(|d| d.is_object()) {
         return Ok(definition.clone());
     }
@@ -195,7 +171,6 @@ fn to_claude(server: &Server) -> Result<Value, String> {
             out.insert("type".into(), json!(kind));
             out.insert("url".into(), get("url"));
             let mut headers = get("headers").as_object().cloned().unwrap_or_default();
-            // Claude reads ${VAR} in a header, so a Codex bearer token variable keeps working.
             if let Some(var) = server.get("bearerTokenEnvVar").and_then(Value::as_str) {
                 headers.insert("Authorization".into(), json!(format!("Bearer ${{{var}}}")));
             }
@@ -208,7 +183,6 @@ fn to_claude(server: &Server) -> Result<Value, String> {
     Ok(Value::Object(out))
 }
 
-/// The arguments for `codex mcp add`.
 fn to_codex(name: &str, server: &Server) -> Result<Vec<String>, String> {
     if let Some(why) = codex_only(server) {
         return Err(format!("the page cannot copy it: {why}"));
@@ -223,7 +197,6 @@ fn to_codex(name: &str, server: &Server) -> Result<Vec<String>, String> {
             if let Some(env) = server.get("env").and_then(Value::as_object) {
                 for (key, value) in env {
                     let value = value.as_str().ok_or("an env value is not text")?;
-                    // Claude reads ${VAR} in env, Codex does not. Such a value cannot be copied as it is.
                     if value.contains("${") {
                         return Err(format!("Codex cannot read the variable in env {key}"));
                     }
@@ -259,7 +232,6 @@ fn to_codex(name: &str, server: &Server) -> Result<Vec<String>, String> {
                 .and_then(Value::as_str)
                 .map(str::to_string);
             for (key, value) in &headers {
-                // "Bearer ${VAR}" becomes a bearer token variable. Codex add has no option for other headers.
                 let var = value
                     .as_str()
                     .and_then(|v| v.strip_prefix("Bearer ${"))
@@ -282,11 +254,8 @@ fn to_codex(name: &str, server: &Server) -> Result<Vec<String>, String> {
     Ok(args)
 }
 
-/// The agents whose settings the page only reads. Their servers can be copied into Claude and Codex.
 const READ_ONLY: [&str; 3] = ["vscode", "cursor", "copilot"];
 
-/// The servers of your user that each agent keeps in its own settings. Claude: the user scope of ~/.claude.json.
-/// Codex: the last `codex mcp list --json`. VS Code, Cursor, and Copilot: their settings files.
 fn own(agent: &str, home: &Path) -> Map<String, Value> {
     let mut out = Map::new();
     match agent {
@@ -331,7 +300,6 @@ fn own(agent: &str, home: &Path) -> Map<String, Value> {
     out
 }
 
-/// Every server in the stack, with the file it comes from, such as "roles/core".
 fn stack_servers() -> Vec<(String, Server, String)> {
     let Ok(root) = stack() else { return Vec::new() };
     let mut out = Vec::new();
@@ -342,7 +310,6 @@ fn stack_servers() -> Vec<(String, Server, String)> {
         let mut dirs: Vec<PathBuf> = dirs.flatten().map(|d| d.path()).collect();
         dirs.sort();
         for dir in dirs {
-            // A linked folder can lead out of the stack, so only a plain file in the stack is read.
             let file = dir.join("mcp.json");
             if !crate::repo::is_plain_file(&root, &file) {
                 continue;
@@ -367,9 +334,6 @@ fn catalog_file() -> Result<PathBuf, String> {
     Ok(state_dir()?.join("mcp-servers.json"))
 }
 
-/// The saved copy of each server per agent: {"claude": {name: server}, "codex": {...}}.
-/// The saved copies. Only a missing file starts empty. A file that cannot be read or parsed stops the caller, so
-/// a refresh never saves an empty list over copies that it could not read.
 fn catalog() -> Result<Map<String, Value>, String> {
     let file = catalog_file()?;
     let text = match fs::read_to_string(&file) {
@@ -383,9 +347,6 @@ fn catalog() -> Result<Map<String, Value>, String> {
     }
 }
 
-/// The secret values of a server: each header and env value that is text and not a ${VAR}, by field, and the
-/// whole argument list and a URL with a query. The copy keeps each header and env key with an empty value, no
-/// arguments, and the URL without its query. A server that Claude had also has them in its definition.
 fn take_secrets(server: &mut Server) -> Map<String, Value> {
     let mut found = Map::new();
     let mut take = |map: &mut Map<String, Value>| {
@@ -405,7 +366,6 @@ fn take_secrets(server: &mut Server) -> Map<String, Value> {
                 *value = json!("");
             }
         }
-        // Claude runs headersHelper to make the headers, and it can hold a key inline, so it is a secret whole.
         if let Some(helper) = map
             .get_mut("headersHelper")
             .filter(|h| h.as_str().is_some_and(|t| !t.is_empty()))
@@ -413,7 +373,6 @@ fn take_secrets(server: &mut Server) -> Map<String, Value> {
             found.insert("headersHelper".into(), helper.clone());
             *helper = json!("");
         }
-        // An argument such as --api-key x can hold a secret, and the page cannot tell which one does.
         if let Some(args) = map
             .get_mut("args")
             .filter(|a| a.as_array().is_some_and(|a| !a.is_empty()))
@@ -421,9 +380,6 @@ fn take_secrets(server: &mut Server) -> Map<String, Value> {
             found.insert("args".into(), args.clone());
             *args = json!([]);
         }
-        // A URL can hold one in its query (?key=x), its user-info (user:password@), or its path
-        // (/mcp/<token>). A URL with any of them, or with a path that is not a plain one such as /mcp, goes
-        // whole to the Keychain, and the copy keeps its scheme and host, which is all that the page reads from it.
         if let Some(url) = map.get_mut("url")
             && let Some(text) = url.as_str().map(str::to_string)
         {
@@ -433,8 +389,6 @@ fn take_secrets(server: &mut Server) -> Map<String, Value> {
                 *url = json!(kept);
             }
         }
-        // The URL of the OAuth server can hold a key the same way. It goes to the Keychain as a key of oauth,
-        // and the copy keeps its disk form.
         if let Some(meta) = map
             .get_mut("oauth")
             .and_then(Value::as_object_mut)
@@ -455,8 +409,6 @@ fn take_secrets(server: &mut Server) -> Map<String, Value> {
     found
 }
 
-/// True for a header or env value that is only a reference, such as ${TOKEN}, Bearer ${TOKEN}, or
-/// ${input:key}, with no literal text that could be a secret. Any other value goes to the Keychain.
 fn only_reference(text: &str) -> bool {
     let inner = text
         .strip_prefix("Bearer ")
@@ -467,7 +419,6 @@ fn only_reference(text: &str) -> bool {
         name.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
             && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
     };
-    // ${input:x} asks for the value in the editor. A fallback such as ${KEY:-text} holds text, so it is a secret.
     inner.is_some_and(|name| match name.strip_prefix("input:") {
         Some(id) => {
             !id.is_empty()
@@ -479,16 +430,10 @@ fn only_reference(text: &str) -> bool {
     })
 }
 
-/// The copy of a server to save: its secrets go to the Keychain, and the copy says which keys had one.
-/// "kept": false says that no Keychain took them, so turning the server on again needs them added by hand.
 fn redact(agent: &str, name: &str, mut server: Server, before: Option<&Value>) -> Server {
     let original = server.clone();
     let mut found = take_secrets(&mut server);
     let account = format!("{agent}/{name}");
-    // A copy that is already redacted has its old secrets in the Keychain. A secret found in it now, such as a
-    // value that an older page left on disk, joins that item: the item never loses a field that the copy marks.
-    // If the old item cannot be read or the joined one cannot be saved, the copy stays as it was, with the new
-    // secret still in it, so the next read tries again and the secret is never lost.
     let old_marks = server.get("secrets").cloned();
     if let Some(marks) = old_marks.as_ref().filter(|_| !found.is_empty()) {
         if server.get("kept") != Some(&json!(true)) || keychain_off() {
@@ -526,7 +471,6 @@ fn redact(agent: &str, name: &str, mut server: Server, before: Option<&Value>) -
         return server;
     }
     if found.is_empty() {
-        // A copy that is already redacted keeps its marks. A live server with no secrets drops an old item.
         if !server.contains_key("secrets")
             && before.is_some_and(|b| b.get("kept") == Some(&json!(true)))
         {
@@ -546,7 +490,6 @@ fn redact(agent: &str, name: &str, mut server: Server, before: Option<&Value>) -
     let secret = Value::Object(found).to_string();
     let mut stored = STORED.lock().unwrap_or_else(|p| p.into_inner());
     let stored = stored.get_or_insert_with(HashMap::new);
-    // After one failed save, this read tries no more, so a locked Keychain does not hold up each server.
     let mut too_long = false;
     let kept = stored.get(&account) == Some(&secret)
         || (!keychain_off()
@@ -567,7 +510,6 @@ fn redact(agent: &str, name: &str, mut server: Server, before: Option<&Value>) -
     server.insert("secrets".into(), Value::Object(names));
     server.insert("kept".into(), json!(kept));
     if too_long {
-        // The page says why it kept no copy: the Keychain works, but these secrets are too long for it.
         server.insert(
             "keptWhy".into(),
             json!("its secrets are too long for one Keychain item"),
@@ -576,8 +518,6 @@ fn redact(agent: &str, name: &str, mut server: Server, before: Option<&Value>) -
     server
 }
 
-/// redact for a copy in the catalogue, such as one of a server that is off. That copy can be the only place
-/// that holds a secret, so when no Keychain takes it, the copy stays exactly as it was for the next read.
 fn redact_stored(agent: &str, name: &str, copy: Server) -> Server {
     let out = redact(agent, name, copy.clone(), None);
     if out.get("kept") == Some(&json!(false)) && !copy.contains_key("secrets") {
@@ -586,8 +526,6 @@ fn redact_stored(agent: &str, name: &str, copy: Server) -> Server {
     out
 }
 
-/// The old secrets of a Keychain item with the newly found ones joined in. A key list gains keys, and a field
-/// that is a secret as a whole takes the new value.
 fn join_secrets(mut old: Map<String, Value>, found: Map<String, Value>) -> Map<String, Value> {
     for (field, value) in found {
         match (old.get_mut(&field).and_then(Value::as_object_mut), value) {
@@ -600,8 +538,6 @@ fn join_secrets(mut old: Map<String, Value>, found: Map<String, Value>) -> Map<S
     old
 }
 
-/// The marks of found secrets: true for a field that is a secret as a whole, such as the arguments or the URL,
-/// else the list of its secret keys.
 fn marks_of(found: &Map<String, Value>) -> Map<String, Value> {
     found
         .iter()
@@ -612,7 +548,6 @@ fn marks_of(found: &Map<String, Value>) -> Map<String, Value> {
         .collect()
 }
 
-/// Adds the marks in `new` to `all`. A whole field stays whole, and key lists join.
 fn merge_marks(all: &mut Map<String, Value>, new: &Map<String, Value>) {
     for (field, mark) in new {
         let joined = match (all.get(field), mark) {
@@ -628,7 +563,6 @@ fn merge_marks(all: &mut Map<String, Value>, new: &Map<String, Value>) {
     }
 }
 
-/// A saved copy with its secret values back from the Keychain, ready to add. `from` is the agent it came from.
 fn restore(from: &str, name: &str, mut server: Server) -> Result<Server, String> {
     let Some(names) = server.remove("secrets") else {
         return Ok(server);
@@ -646,7 +580,6 @@ fn restore(from: &str, name: &str, mut server: Server) -> Result<Server, String>
     let values: Value = crate::keychain::get(SECRETS, &format!("{from}/{name}"))
         .and_then(|text| serde_json::from_str(&text).ok())
         .ok_or_else(lost)?;
-    // Each marked secret must be in the item, or Claude would get the server with an empty value.
     let missing = names
         .as_object()
         .into_iter()
@@ -698,9 +631,6 @@ fn restore(from: &str, name: &str, mut server: Server) -> Result<Server, String>
     Ok(server)
 }
 
-/// Whether the Keychain holds now the secrets of the live definition, with the same values, read from the
-/// Keychain itself and not the cache. A different or missing value is written again once and read back.
-/// A live server with no secrets needs nothing.
 fn keychain_holds(agent: &str, name: &str, live: &Server) -> bool {
     let want = take_secrets(&mut live.clone());
     if want.is_empty() {
@@ -722,7 +652,6 @@ fn keychain_holds(agent: &str, name: &str, live: &Server) -> bool {
         && read().is_some_and(|item| holds(&item, &want))
 }
 
-/// Whether a Keychain item has each value of `want`, the same: each key of headers and env, and each whole field.
 fn holds(item: &Value, want: &Map<String, Value>) -> bool {
     want.iter().all(|(field, value)| match value.as_object() {
         Some(values) => values
@@ -732,13 +661,10 @@ fn holds(item: &Value, want: &Map<String, Value>) -> bool {
     })
 }
 
-/// A saved copy whose secrets no Keychain took.
 fn lost_secrets(server: &Server) -> bool {
     server.contains_key("secrets") && server.get("kept") != Some(&json!(true))
 }
 
-/// A server that a desktop app runs and adds to each agent itself, such as Pencil or Rhino: a URL on this
-/// computer, or a command inside an app. Such a server stays the app's, so the page offers no copy of it.
 fn app_managed(server: &Server) -> bool {
     let local = server
         .get("url")
@@ -756,7 +682,6 @@ fn app_managed(server: &Server) -> bool {
     local || in_app
 }
 
-/// The host of a URL, lowercase, with no port, user, or IPv6 brackets.
 fn url_host(url: &str) -> String {
     let rest = url.split_once("://").map_or(url, |(_, r)| r);
     let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
@@ -776,8 +701,6 @@ fn is_local_host(host: &str) -> bool {
         || host.starts_with("127.")
 }
 
-/// Saves the copy. It holds no secret values, and only you can read the file.
-/// True when the copy is on disk. The page offers no off switch without it.
 fn save_catalog(all: &Map<String, Value>) -> bool {
     let Ok(file) = catalog_file() else {
         return false;
@@ -788,19 +711,13 @@ fn save_catalog(all: &Map<String, Value>) -> bool {
     crate::atomic::write(&file, Value::Object(all.clone()).to_string(), Some(0o600)).is_ok()
 }
 
-/// Why the page offers no off switch for a server that an agent has, if it cannot add the server back from
-/// its saved copy: no copy, a copy with no secrets, a server that the page cannot add to that agent, or a
-/// server that an app runs.
 fn off_blocker(agent: &str, name: &str, live: &Server, copy: Option<&Value>) -> Option<String> {
     if app_managed(live) {
         return Some("an app on this computer runs it, so turn it off in that app".into());
     }
-    // Codex turns a server off with its own enabled key, and keeps the whole table, so nothing is lost.
     if agent == "codex" {
         return None;
     }
-    // claude mcp remove also deletes the sign-in that Claude keeps for the server, with the secret of an
-    // OAuth client of its own. The page cannot give that back, so it leaves such a server on.
     if may_be_signed_in(live) {
         return Some("Claude may keep a sign-in for it, and claude mcp remove deletes that sign-in, so you would have to sign in again. Remove it with claude mcp remove if you mean to".into());
     }
@@ -821,10 +738,6 @@ fn off_blocker(agent: &str, name: &str, live: &Server, copy: Option<&Value>) -> 
     if let Err(why) = can_add(agent, name, copy) {
         return Some(format!("the page could not turn it on again: {why}"));
     }
-    // A server with secrets comes back only through claude mcp add-json on stdin, as the page never puts
-    // secrets in arguments. That has to work now, or off would lose the server.
-    // On, the page gives the definition on stdin, or in the arguments when argv_risk allows it. Off runs the
-    // same check, so the page never turns off a server that it could not turn on again now.
     if let Err(why) = claude_stdin() {
         let risk = match to_claude(copy) {
             Ok(definition) => argv_risk(&definition),
@@ -839,13 +752,8 @@ fn off_blocker(agent: &str, name: &str, live: &Server, copy: Option<&Value>) -> 
     None
 }
 
-/// The header names, in lowercase, that show a server signs in with a header and not with OAuth. Only
-/// Authorization counts: an X-API-Key can be the key of a gateway in front of an OAuth server.
 const AUTH_HEADERS: [&str; 1] = ["authorization"];
 
-/// Whether Claude may keep a sign-in for a server: a remote server that does not sign in with a header of its
-/// own, such as Authorization or an API key. claude mcp remove deletes that sign-in, also one with a client that
-/// registered itself, and the page cannot read it or give it back. Its status says nothing about it.
 fn may_be_signed_in(live: &Server) -> bool {
     let remote = matches!(
         live.get("type").and_then(Value::as_str),
@@ -864,11 +772,8 @@ fn may_be_signed_in(live: &Server) -> bool {
     remote && !own_auth
 }
 
-/// The first claude version whose mcp add-json reads the JSON from stdin.
 const CLAUDE_STDIN: [u64; 3] = [2, 1, 327];
 
-/// Whether claude mcp add-json can read a definition on stdin right now. Claude refuses it inside a Claude
-/// Code session, which whystack ui inherits when /whystack starts it, and older versions lack it.
 fn claude_stdin() -> Result<(), String> {
     if std::env::var_os("CLAUDECODE").is_some() {
         return Err("whystack ui runs inside a Claude Code session, where Claude does not read a definition on stdin. Start whystack ui from a terminal".into());
@@ -898,7 +803,6 @@ fn claude_stdin() -> Result<(), String> {
     }
 }
 
-/// The version numbers in `claude --version`, such as [2, 1, 329] from "2.1.329 (Claude Code)".
 fn claude_version(text: &str) -> Vec<u64> {
     text.split_whitespace()
         .next()
@@ -908,8 +812,6 @@ fn claude_version(text: &str) -> Vec<u64> {
         .collect()
 }
 
-/// The server to turn on in `agent`: its own last copy first, then the stack, then the copy of another agent.
-/// It also gives where the copy came from: an agent, or "stack".
 fn source_for(
     agent: &str,
     name: &str,
@@ -939,7 +841,6 @@ fn source_for(
         })
 }
 
-/// Whether the page can turn this server on in `agent`, and why not.
 fn can_add(agent: &str, name: &str, server: &Server) -> Result<(), String> {
     match agent {
         "claude" => to_claude(server).map(|_| ()),
@@ -954,22 +855,15 @@ fn can_add(agent: &str, name: &str, server: &Server) -> Result<(), String> {
     Ok(())
 }
 
-/// Adds the switches to the rows of the user page. Each agent in `present` gets a switch on each server that
-/// it keeps in its own settings, and an off switch on each server that it lacks but can get.
-/// `servers` holds one row per server name, with one entry per agent.
 pub fn add_switches(
     servers: &mut Vec<(String, Map<String, Value>)>,
     present: &[&str],
 ) -> Result<(), String> {
     let Some(home) = home() else { return Ok(()) };
     let lock = TOGGLE.lock().unwrap_or_else(|p| p.into_inner());
-    // Each read tries the Keychain again, so a Keychain that you unlocked since takes the secrets now.
     set_keychain_off(false);
     let mut all = catalog()?;
     let stacked = stack_servers();
-    // The servers of the tool plugins that each agent has added. The plugin switches on the Tools page turn
-    // them on and off, so they get no switch here. Codex lists them with its own servers, by server name.
-    // A disabled plugin serves nothing, so only the plugins that are on count.
     let plugin_servers = |agent: &str| -> HashSet<String> {
         let tools = crate::toolplugins::enabled_tools(agent);
         stacked
@@ -987,8 +881,6 @@ pub fn add_switches(
     for agent in AGENTS.iter().filter(|a| present.contains(a)) {
         let mut mine = own(agent, &home);
         if *agent == "codex" {
-            // A plugin server and a server of your own can share a name. The server is yours when
-            // ~/.codex/config.toml has its table and the live definition is the one in that table.
             let tables = codex_tables(&home);
             mine.retain(|name, server| {
                 !codex_plugins.contains(name) || codex_owns(tables.get(name), server)
@@ -1006,7 +898,6 @@ pub fn add_switches(
         }
         owned.push((agent, mine));
     }
-    // The servers of the agents with no CLI to add one are copies to take from. Each read replaces them.
     for agent in READ_ONLY {
         let before = all.get(agent).cloned().unwrap_or(Value::Null);
         let copies: Map<String, Value> = own(agent, &home)
@@ -1019,7 +910,6 @@ pub fn add_switches(
             .collect();
         all.insert(agent.to_string(), Value::Object(copies));
     }
-    // A copy saved before the page kept secrets apart still has them in the file. They move out now.
     for (agent, copies) in all.iter_mut() {
         for (name, server) in copies.as_object_mut().into_iter().flatten() {
             if let Some(copy) = server.as_object().cloned() {
@@ -1029,7 +919,6 @@ pub fn add_switches(
     }
     let saved = save_catalog(&all);
     drop(lock);
-    // Every server that the page knows: the rows, the saved copies, and the stack.
     let mut names: Vec<String> = servers.iter().map(|(n, _)| n.clone()).collect();
     for agent in AGENTS.iter().chain(&READ_ONLY) {
         names.extend(
@@ -1054,7 +943,6 @@ pub fn add_switches(
         if let Some((_, _, from)) = in_stack {
             row.insert("stack".into(), json!(from));
         }
-        // Claude names a plugin server "plugin:<plugin>:<server>".
         let claude_plugin = name
             .strip_prefix("plugin:")
             .and_then(|rest| rest.split_once(':'))
@@ -1066,7 +954,6 @@ pub fn add_switches(
         for (agent, mine) in &owned {
             let plugin = match *agent {
                 "claude" => claude_plugin.is_some(),
-                // A server of your own with the same name is yours, and keeps its switch.
                 _ => codex_plugins.contains(&name) && !mine.contains_key(&name),
             };
             if plugin {
@@ -1079,16 +966,13 @@ pub fn add_switches(
                 .entry(agent.to_string())
                 .or_insert_with(|| json!({ "state": "off", "remote": false }));
             if let Some(server) = mine.get(&name).and_then(Value::as_object) {
-                // A Codex server that is off in its settings shows off, and turns on through `codex mcp add`.
                 let on = server.get("enabled") != Some(&json!(false));
                 cell["switch"] = json!(true);
                 cell["on"] = json!(on);
                 let blocked = if on {
-                    // Claude removes the server, so off is offered only when the saved copy can bring it back.
                     let copy = all.get(*agent).and_then(|m| m.get(&name)).filter(|_| saved);
                     off_blocker(agent, &name, server, copy)
                 } else if *agent == "codex" {
-                    // Codex turns it on again with its own enabled key.
                     None
                 } else {
                     can_add(agent, &name, server).err()
@@ -1105,14 +989,11 @@ pub fn add_switches(
                 continue;
             }
             if cell["state"] != "off" {
-                // The agent lists it, but not in its own settings: a plugin, a connector, or a project server.
                 continue;
             }
             cell["on"] = json!(false);
             let own_copy = all.get(*agent).and_then(|m| m.get(&name)).is_some();
             if in_stack.is_some() && !own_copy {
-                // A stack tool reaches an agent as a plugin, so the page adds no copy of its server. A server
-                // of the same name that the agent had itself still comes back from its own copy.
                 cell["copy"] = json!(false);
                 continue;
             }
@@ -1121,7 +1002,6 @@ pub fn add_switches(
                 && from != agent
                 && app_managed(server)
             {
-                // The app that runs it adds it to each agent itself.
                 cell["why"] = json!(
                     "an app on this computer runs it and adds it to each agent, so turn it on in that app"
                 );
@@ -1136,7 +1016,6 @@ pub fn add_switches(
                 Some(Err(why)) => cell["why"] = json!(why),
                 None => {
                     cell["why"] = json!("the page has no copy of it");
-                    // The Tools page leaves out such a cell, as it says nothing about the server.
                     cell["copy"] = json!(false);
                 }
             }
@@ -1148,9 +1027,6 @@ pub fn add_switches(
     Ok(())
 }
 
-/// A claude.ai connector has a name of its own, such as "claude.ai Figma", so the page matches it to a stack
-/// server by its URL. The connector row then belongs to the stack tool, and the stack server gets no Claude
-/// switch, because a second copy of the same server would only add the same tools twice.
 fn match_connectors(
     servers: &mut [(String, Map<String, Value>)],
     stacked: &[(String, Server, String)],
@@ -1167,7 +1043,6 @@ fn match_connectors(
     let claude_urls: Vec<(String, String)> = servers
         .iter()
         .filter_map(|(name, row)| {
-            // The whole endpoint, as two servers on one host can differ only in the path.
             let url = row.get("claude")?.get("endpoint")?.as_str()?;
             Some((name.clone(), url.to_string()))
         })
@@ -1186,7 +1061,6 @@ fn match_connectors(
             continue;
         };
         if stack_name != name {
-            // The connector row of a stack server.
             row.entry("stack").or_insert_with(|| json!(from));
             continue;
         }
@@ -1207,8 +1081,6 @@ fn match_connectors(
     }
 }
 
-/// Turns one server on or off in one agent, through that agent's CLI. Its output can hold env values, so the
-/// page gets only whether it worked.
 pub fn toggle_json(body: &str) -> Result<String, String> {
     let value: Value = serde_json::from_str(body).map_err(|e| format!("not valid JSON: {e}"))?;
     if value["dir"] != "~" {
@@ -1243,9 +1115,6 @@ pub fn toggle_json(body: &str) -> Result<String, String> {
     let live = own(&agent, &home);
     let mine = live.get(&name).and_then(Value::as_object);
     if agent == "codex" {
-        // Codex keeps its whole table, with its tool lists and timeouts. Off and on change only `enabled`.
-        // A server that Codex lacks gets a new table, written there and not through codex mcp add, so its
-        // secrets are never in the arguments of a process.
         if let Some(server) = mine {
             if !on && let Some(why) = off_blocker(&agent, &name, server, None) {
                 return Err(format!("The page does not turn {name} off: {why}."));
@@ -1265,26 +1134,22 @@ pub fn toggle_json(body: &str) -> Result<String, String> {
     command.current_dir(&home);
     let ok = if on {
         let (server, secret) = server_to_add(&agent, &name, &all)?;
-        // The definition goes on stdin, with "-" for the JSON, so its secrets are never in the arguments.
-        let json = to_claude(&server)?.to_string();
+        let definition = to_claude(&server)?;
+        let json = definition.to_string();
         command.args(["mcp", "add-json", "--scope", "user", &name, "-"]);
         if run_with_input(&mut command, &json)? {
             true
         } else if secret {
-            // Claude refuses JSON on stdin when it runs inside a Claude Code session, as whystack ui does when
-            // /whystack starts it. The page never puts secrets in the arguments, which other accounts can see.
             return Err(format!(
                 "claude mcp add-json did not take the definition of {name} on stdin. Claude refuses that when whystack ui runs inside a Claude Code session, \
                  and the page never puts its secrets in arguments. Start whystack ui from a terminal, then turn it on again."
             ));
-        } else if let Some(why) = argv_risk(&to_claude(&server)?) {
-            let why = why.as_str();
+        } else if let Some(why) = argv_risk(&definition) {
             return Err(format!(
                 "claude mcp add-json did not take the definition of {name} on stdin, and the page does not put it in arguments, \
                  which other accounts can see, because {why}. Start whystack ui from a terminal, then turn it on again."
             ));
         } else {
-            // A definition with no env, no headers, no arguments, and a plain URL can go in the arguments.
             let mut command = Command::new(find_bin(&agent).ok_or("cannot find the claude CLI")?);
             command
                 .current_dir(&home)
@@ -1297,7 +1162,6 @@ pub fn toggle_json(body: &str) -> Result<String, String> {
                 "The page does not turn {name} off: Claude does not keep it in your user settings."
             ));
         };
-        // The copy that brings it back is the current definition, saved before anything is removed.
         let mut all = all;
         let before = all.get(&agent).and_then(|m| m.get(&name)).cloned();
         let copy = Value::Object(redact(&agent, &name, server.clone(), before.as_ref()));
@@ -1311,7 +1175,6 @@ pub fn toggle_json(body: &str) -> Result<String, String> {
         if let Some(why) = blocked {
             return Err(format!("The page does not turn {name} off: {why}."));
         }
-        // The Keychain item can be gone since the page saved it, so it is read back now, past the cache.
         if !keychain_holds(&agent, &name, server) {
             return Err(format!(
                 "The page does not turn {name} off: the Keychain does not hold its secrets now, so the page could not turn it on again."
@@ -1329,10 +1192,6 @@ pub fn toggle_json(body: &str) -> Result<String, String> {
     Ok(json!({ "ok": true }).to_string())
 }
 
-/// Why a Claude definition cannot go in the arguments of a process. A copy saved before the page kept secrets
-/// apart has no marks, so the arguments take only a definition with known safe fields: its type, a URL in its
-/// disk form, or a command with no arguments. Any other field, such as env, headers, or headersHelper, can hold
-/// a secret.
 fn argv_risk(definition: &Value) -> Option<String> {
     let Some(fields) = definition.as_object() else {
         return Some("the definition is not an object".into());
@@ -1359,7 +1218,6 @@ fn argv_risk(definition: &Value) -> Option<String> {
     None
 }
 
-/// The server to turn on in `agent`, with its secrets back from the Keychain, and whether it has any.
 fn server_to_add(
     agent: &str,
     name: &str,
@@ -1376,12 +1234,8 @@ fn server_to_add(
     Ok((restore(&from, name, server)?, secret))
 }
 
-/// The most bytes that go on stdin. A pipe takes at least this much at once on macOS and Linux, so the write
-/// never waits, also when a process that the command started holds the pipe and reads nothing.
 const MAX_STDIN: usize = 16 * 1024;
 
-/// Runs a command with this text on its stdin, for at most TOGGLE_LIMIT. Its output can hold secrets, so
-/// only success comes back.
 fn run_with_input(command: &mut Command, input: &str) -> Result<bool, String> {
     use std::io::Write;
     if input.len() > MAX_STDIN {
@@ -1390,8 +1244,6 @@ fn run_with_input(command: &mut Command, input: &str) -> Result<bool, String> {
             input.len()
         ));
     }
-    // The command runs in a process group of its own, and the whole group goes when it ends, so no process
-    // that it started keeps the pipe, and the secrets in the writer, alive.
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;
@@ -1404,8 +1256,6 @@ fn run_with_input(command: &mut Command, input: &str) -> Result<bool, String> {
         .spawn()
         .map_err(|e| format!("cannot start the command: {e}"))?;
     let group = child.id();
-    // The input goes in from its own thread, so the time limit covers it. It fits in the pipe, so the write
-    // ends at once.
     let start = Instant::now();
     let writer = child.stdin.take().map(|mut stdin| {
         let input = input.to_string();
@@ -1415,9 +1265,6 @@ fn run_with_input(command: &mut Command, input: &str) -> Result<bool, String> {
         match child.try_wait() {
             Ok(Some(status)) => {
                 crate::keychain::kill_group(group);
-                // A command that closes stdin early, as Claude does when it refuses stdin, breaks the pipe.
-                // That is a refusal, not an error: the exit status says it, and the caller can try the
-                // arguments for a definition that may go there.
                 if let Some(w) = writer {
                     let _ = w.join();
                 }
@@ -1440,7 +1287,6 @@ fn codex_config(home: &Path) -> PathBuf {
     home.join(".codex/config.toml")
 }
 
-/// Turns a Codex server on or off with its `enabled` key in ~/.codex/config.toml. Every other key stays.
 fn codex_enable(home: &Path, name: &str, on: bool) -> Result<(), String> {
     let path = codex_config(home);
     let _lock = crate::toolplugins::config_lock();
@@ -1460,7 +1306,6 @@ fn codex_enable(home: &Path, name: &str, on: bool) -> Result<(), String> {
     crate::toolplugins::edit_toml_locked(&path, "mcp_servers", name, "enabled", value)
 }
 
-/// The [mcp_servers] tables of ~/.codex/config.toml.
 fn codex_tables(home: &Path) -> toml::Table {
     fs::read_to_string(codex_config(home))
         .ok()
@@ -1470,7 +1315,6 @@ fn codex_tables(home: &Path) -> toml::Table {
         .unwrap_or_default()
 }
 
-/// Whether the live Codex server comes from this table of your own: the same URL or the same command.
 fn codex_owns(table: Option<&toml::Value>, live: &Value) -> bool {
     let Some(table) = table.and_then(toml::Value::as_table) else {
         return false;
@@ -1482,7 +1326,6 @@ fn codex_owns(table: Option<&toml::Value>, live: &Value) -> bool {
     same("url") || same("command")
 }
 
-/// The TOML table of a server for ~/.codex/config.toml, from the same checks as `codex mcp add`.
 fn codex_table(name: &str, server: &Server) -> Result<String, String> {
     if name.contains(['"', '\\', '\n']) {
         return Err(format!("the page cannot write the name {name}"));
@@ -1526,8 +1369,6 @@ fn codex_table(name: &str, server: &Server) -> Result<String, String> {
     Ok(lines.join("\n") + "\n")
 }
 
-/// Adds a server that Codex lacks as a new table at the end of ~/.codex/config.toml, and checks that the
-/// file still reads.
 fn codex_add(home: &Path, name: &str, server: &Server) -> Result<(), String> {
     let path = codex_config(home);
     let table = codex_table(name, server)?;
@@ -1552,7 +1393,6 @@ fn codex_add(home: &Path, name: &str, server: &Server) -> Result<(), String> {
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir).map_err(|e| format!("cannot make ~/.codex: {e}"))?;
     }
-    // A new config can get secrets, so only you can read it. An old one keeps its mode.
     let mode = (!path.exists()).then_some(0o600);
     crate::atomic::write(&path, &new, mode)
         .map_err(|e| format!("cannot save ~/.codex/config.toml: {e}"))
@@ -1645,7 +1485,6 @@ mod tests {
             "Claude has it as claude.ai Figma"
         );
         assert!(switches.is_empty());
-        // Two servers on one host with other paths are two servers, though the page shows only the host.
         let stacked = vec![(
             "team-a".to_string(),
             server(json!({ "type": "http", "url": "https://a.example/team-a/mcp" })),
@@ -1692,7 +1531,6 @@ mod tests {
         let text = Value::Object(copy.clone()).to_string();
         assert!(!text.contains("abc"));
         assert_eq!(copy["definition"]["headers"]["X-Var"], "${KEY}");
-        // A copy with no Keychain says so, and cannot turn on again.
         copy.insert("secrets".into(), json!({ "headers": ["Authorization"] }));
         copy.insert("kept".into(), json!(false));
         assert!(can_add("claude", "a", &copy).is_err());
@@ -1761,7 +1599,6 @@ mod tests {
         let key = server(
             json!({ "type": "sse", "url": "https://a.example/sse", "headers": { "X-API-Key": "" } }),
         );
-        // A gateway key can stand in front of an OAuth server, so only Authorization counts.
         assert!(may_be_signed_in(&key));
         for name in [
             "X-Auth-Region",
@@ -1826,7 +1663,6 @@ mod tests {
     fn refuses_a_long_definition_on_stdin() {
         let long = "x".repeat(MAX_STDIN + 1);
         assert!(run_with_input(&mut Command::new("/usr/bin/true"), &long).is_err());
-        // A command that reads nothing and fails is a refusal, not an error.
         assert_eq!(
             run_with_input(&mut Command::new("/usr/bin/false"), "{}"),
             Ok(false)
@@ -1882,7 +1718,6 @@ mod tests {
     fn checks_the_keychain_item_before_off() {
         let live =
             server(json!({ "type": "stdio", "command": "x", "args": ["a"], "env": { "K": "1" } }));
-        // A different value is written again and read back, so the item then holds the live values.
         crate::keychain::set(
             SECRETS,
             "test-agent/held",
@@ -1907,7 +1742,6 @@ mod tests {
 
     #[test]
     fn keeps_an_unmarked_copy_whole_without_a_keychain() {
-        // A copy saved before the marks, of a server that is off: with no Keychain, it stays as it was.
         let copy = server(json!({ "type": "stdio", "command": "x", "env": { "K": "sk-1" } }));
         let account = "test-agent/unmarked";
         set_keychain_off(true);
@@ -1923,7 +1757,6 @@ mod tests {
 
     #[test]
     fn joins_a_new_secret_to_the_saved_item() {
-        // The tests keep Keychain items in memory, so this never reaches the real Keychain.
         let joined = join_secrets(
             server(json!({ "args": ["--key", "k1"], "env": { "A": "a1" } })),
             server(json!({ "env": { "K": "${A:-fallback}" } })),
@@ -1948,7 +1781,6 @@ mod tests {
         assert_eq!(item["args"], json!(["--key", "k1"]));
         assert_eq!(item["env"]["K"], "${A:-fallback}");
 
-        // With no old item to join, the copy stays as it was, the new secret still in it, for the next read.
         let lost = server(json!({
             "type": "stdio", "command": "x", "env": { "K": "${A:-fallback}" },
             "secrets": { "args": true }, "kept": true
