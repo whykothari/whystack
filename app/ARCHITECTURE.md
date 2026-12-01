@@ -156,7 +156,7 @@ Undo works per file and checks before it writes:
 - Any other file: Undo puts back the old copy if the file still has the hash that the apply wrote.
 - A file or key that changed after the apply: Undo skips it and shows it to the user.
 
-Each project shows its own records. Only the newest done record of a project has Undo. A rolled-back record has nothing to undo, so it never has Undo.
+Each project shows its own records. Only the newest done record of a project has Undo, and only one time. After an Undo, Engine marks that record "undone", and no older record gets Undo. The next apply makes a new record with Undo. A rolled-back record has nothing to undo, so it never has Undo.
 
 ### Mode ownership
 
@@ -197,7 +197,7 @@ A pick in a project can also change `~/.codex/config.toml` and `~/.claude.json`.
 - An old file copy can hold an agent's token, because an agent config holds tokens. The vault encrypts each old copy too. The state folder also keeps today's guard: mode 700, and agents get deny rules on it.
 - The vault key never leaves the Keychain item, except into the memory of whystack. A copy of the store without the key holds no readable secret.
 - If the Keychain item is lost, the encrypted data is lost. whystack then asks the user to enter the MCP tokens again, and old copies lose Undo.
-- Engine keeps the old copies of the last 20 records for each project. It deletes older copies and keeps the record rows.
+- Engine keeps the old copies of the newest record of each project only, because only that record has Undo. When a new record is done, Engine deletes the copies of the older records. After an Undo, it deletes the copies of the undone record. The record rows stay as history.
 - Step 5 of the order of work imports the one-step undo folder of each project as one record with no Undo, because the old files do not hold the written values that a safe Undo needs. The release note tells the user to undo an old switch before the update. Step 5 keeps each old folder until the next switch or `whystack mode none` in that project. That one call reads the old folder to remove the old settings, as today. The pending record lists this cleanup, and Engine deletes the old folder only after the done mark. So a rollback still has the old folder. The record keeps a "cleanup left" mark until the folder is gone. If a crash comes between the done mark and the delete, the next Apply or Undo sees the mark and only deletes the folder.
 - The daily copy of the store goes in the state folder, with the same guard. whystack keeps 7 daily copies.
 - On Linux, there is no Keychain. whystack does not keep secrets in a plain file. So a feature that needs a whystack secret stays off there, as in `app/ui/src/keychain.rs` today, and old copies with a token are not kept.
