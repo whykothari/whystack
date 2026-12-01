@@ -14,10 +14,11 @@ The approval gates in `~/.agents/AGENTS.md` apply to each commit, push, and PR.
 
 1. Worktree. When the change is more than a few lines, work in a git worktree off the main branch. Give each parallel subagent its own worktree.
 2. Commits. Give each commit one purpose that can land alone. Put the commits in an order that tells the story. When the fix belongs in the last commit, amend that commit. When the fix can stand alone, make a new commit. Match the commit style of the repo. Do not repeat the subject in the body.
-3. Size. Prefer several narrow PRs to one large PR. In a stack, the root PR targets the main branch, and each child PR targets its parent branch.
-4. Before review. Do the clean-up checks in `~/.agents/AGENTS.md`. Use the `unslop` skill on the title, the body, and each commit message.
-5. Body. Write the body with the template below. The reviewer has the diff, so make the body a one-minute brief.
-6. Ready. Open each PR as ready, not as a draft. Run `gh pr view <number>` before you report its status. An open PR does not start a watch on CI (continuous integration). Watch CI only when I ask.
+3. Size. Prefer several narrow PRs to one large PR. In a stack, the root PR targets the main branch, and each child PR targets its parent branch. After a parent PR merges, read the child's `baseRefName` and retarget the child to the main branch.
+4. Scope. Before each push, compare the diff with the PR title. When the diff does more than the title says, move the extra work to its own PR, or open an issue for it.
+5. Before review. Do the clean-up checks in `~/.agents/AGENTS.md`. Use the `unslop` skill on the title, the body, and each commit message.
+6. Body. Write the body with the template below. The reviewer has the diff, so make the body a one-minute brief.
+7. Ready. Open each PR as ready, not as a draft. Before you report a PR ready, run `gh pr view <number> --json body,headRefOid`. Check that the body has the proof images and that they show that head. An open PR does not start a watch on CI (continuous integration). Watch CI only when I ask.
 
 ## Template
 
@@ -29,6 +30,13 @@ The approval gates in `~/.agents/AGENTS.md` apply to each commit, push, and PR.
 <diagram, diff sketch, or tree>
 
 <optional: scope and trade-offs that a reviewer would ask about>
+
+## How to test
+
+1. <`gh pr checkout <number> --detach`>
+2. <the exact start command and port>
+3. <what to look at before and after>
+4. <edge cases: dark mode, phone width, failure>
 
 ## Evidence
 
@@ -199,6 +207,22 @@ Show concrete proof that the change works. Show a before and an after.
 - If a video proves a claim better, add a video.
 - Put long logs in a linked file, not in the body.
 - If you have no before proof, say so. Never make up proof.
+- Proof from fake data or a stand-in app is not proof that the change works. Label it as fake. If the sandbox blocks the real app, ask once for access before you build a stand-in.
+
+Screenshots:
+
+- Before each shot, draw a red outline on the change with a temporary style in the page. Remove the style after the shot.
+- Blur private figures, such as tokens, costs, and limits, with a CSS `filter: blur()` on those elements only.
+- Take light, dark, and a 375 px width, plus one before shot from the main branch. Show each state that the PR changes, at its target width.
+
+Images:
+
+- Attach images with `gh pr create`, `gh pr edit`, or `gh pr comment` and `--attach`. In the body file, refer to each image by its relative path, for example `./after.jpg` inside an image link. Check `gh pr <command> --help` first, not memory.
+- Never commit images to the repo or to an assets branch.
+
+### How to test
+
+Give steps that the reviewer can copy. Use `gh pr checkout <number> --detach`, because a plain checkout fails when another worktree has the branch. Give the exact start command and port, what to look at before and after, and the edge cases.
 
 ### Merge danger
 

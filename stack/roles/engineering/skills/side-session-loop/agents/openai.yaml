@@ -1,0 +1,5 @@
+interface:
+  display_name: "Side session loop"
+  short_description: "Run work through issue, grill, PR, proof, and merge"
+policy:
+  allow_implicit_invocation: false

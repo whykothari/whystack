@@ -39,7 +39,7 @@ Say your replies again as one big picture. The picture replaces the words. It do
 
 ## Where to draw it
 
-1. A visual tool that renders in the chat, such as `show_widget`: draw it there. Use big text and the tool's own colour names.
+1. A visual tool that renders in the chat, such as `show_widget`: draw it there. Use big text and the tool's own colour names. If I say that the picture does not show, for example on my phone, use option 2 or 3 for the rest of the session.
 2. No such tool, but an Artifact tool: publish a small page.
 3. Neither: write each card as a block of short plain lines, the title in capitals with its mark first (✓ done, ○ open, → next, ! warn, • info), and a blank line between cards.
 

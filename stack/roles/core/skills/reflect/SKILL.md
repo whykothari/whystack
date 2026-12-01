@@ -14,12 +14,12 @@ Skip a session that is trivial, off-topic, or that followed an existing skill co
 
 ## 1. Find this session's transcript
 
-Read only this session's transcript. Other sessions hold unrelated private work.
+Read only this session's transcript and the transcripts of the side sessions that it started. Other sessions hold unrelated private work.
 
 - Claude Code: `~/.claude/projects/<project-folder>/<session-id>.jsonl`. The project folder is the work folder path with each `/` and `.` changed to `-`. Subagent transcripts are in `<session-id>/subagents/`.
 - Codex: `~/.codex/sessions/<year>/<month>/<day>/*.jsonl`.
 
-List the newest files with `ls -t <folder>/*.jsonl | head -5`. Take the file whose first user message matches this session's first prompt. If none matches, write a short digest of the session and pass that instead.
+List the newest files with `ls -t <folder>/*.jsonl | head -5`. Take the file whose first user message matches this session's first prompt. A side session in a worktree has its own project folder, such as `<project-folder>--claude-worktrees-<name>`. Find its file by its session ID across all folders in `~/.claude/projects`. Large transcripts: write a digest of each one (user text, assistant text, tool calls, errors), and drop digests that overlap. If none matches, write a short digest of the session and pass that instead.
 
 ## 2. Start three reviewers at the same time
 
