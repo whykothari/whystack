@@ -193,17 +193,30 @@ fn parse_codex(text: &str) -> Result<Vec<CodexServer>, String> {
                 name: server["name"].as_str()?.to_string(),
                 enabled: server["enabled"].as_bool() != Some(false),
                 remote: server["transport"]["type"].as_str() != Some("stdio"),
-                auth: server["auth_status"].as_str().unwrap_or("").to_string(),
+                auth: camel(server["auth_status"].as_str().unwrap_or("")),
             })
         })
         .collect())
 }
 
+fn camel(snake: &str) -> String {
+    let mut parts = snake.split('_');
+    let mut out = parts.next().unwrap_or("").to_string();
+    for part in parts {
+        let mut chars = part.chars();
+        if let Some(first) = chars.next() {
+            out.extend(first.to_uppercase());
+            out.push_str(chars.as_str());
+        }
+    }
+    out
+}
+
 fn codex_auth(auth: &str) -> &'static str {
     match auth {
-        "o_auth" | "oAuth" => "oauth",
-        "bearer_token" | "bearerToken" => "token",
-        "not_logged_in" | "notLoggedIn" => "needs",
+        "oAuth" => "oauth",
+        "bearerToken" => "token",
+        "notLoggedIn" => "needs",
         _ => "none",
     }
 }
@@ -246,12 +259,15 @@ fn codex_state(
     }
 }
 
-fn codex_rows(config: &[CodexServer], status: Option<&[Value]>) -> Rows {
+fn codex_rows(config: &[CodexServer], status: Result<&[Value], &str>) -> Rows {
+    let failed = status.err().map(|e| format!("live check failed: {e}"));
+    let status = status.ok();
     let find = |name: &str| status.and_then(|all| all.iter().find(|s| s["name"] == name));
     let mut rows: Rows = config
         .iter()
         .map(|server| {
             let (state, detail) = codex_state(server.enabled, &server.auth, find(&server.name));
+            let detail = detail.or_else(|| failed.clone().filter(|_| server.enabled));
             let auth = codex_auth(&server.auth);
             (
                 server.name.clone(),
@@ -519,11 +535,11 @@ fn list(agent: &str, dir: &Path) -> Result<Option<Rows>, String> {
             if home().as_deref() == Some(dir) {
                 crate::mcpsync::keep_codex(serde_json::from_str(&text).unwrap_or_default());
             }
-            let status = codex_status(&bin, dir).ok();
-            if let Some(status) = &status {
+            let status = codex_status(&bin, dir);
+            if let Ok(status) = &status {
                 keep_sizes(status);
             }
-            codex_rows(&config, status.as_deref())
+            codex_rows(&config, status.as_deref().map_err(String::as_str))
         }
         "opencode" => {
             let Some(bin) = bin("opencode") else {
@@ -847,13 +863,19 @@ mod tests {
             {"name":"pencil","enabled":true,"auth_status":"unsupported","transport":{"type":"stdio"}},
             {"name":"old","enabled":false,"auth_status":"o_auth","transport":{"type":"streamable_http"}}]"#;
         let config = parse_codex(text).unwrap();
-        let rows = codex_rows(&config, None);
+        let rows = codex_rows(&config, Err("timed out"));
+        let failed = || Some("live check failed: timed out".to_string());
         assert_eq!(
             rows[0].1,
-            row_with("needs_login", true, Some("needs"), None)
+            row_with("needs_login", true, Some("needs"), failed())
         );
-        assert_eq!(rows[1].1, row_with("no_login", false, Some("none"), None));
+        assert_eq!(
+            rows[1].1,
+            row_with("no_login", false, Some("none"), failed())
+        );
         assert_eq!(rows[2].1, row_with("disabled", true, Some("oauth"), None));
+        assert_eq!(camel("not_logged_in"), "notLoggedIn");
+        assert_eq!(camel("unsupported"), "unsupported");
     }
 
     #[test]
@@ -873,7 +895,7 @@ mod tests {
                 {"name":"codex_apps","authStatus":"bearerToken","runtimeStatus":"connected","tools":{"x":{}},"httpOrigin":"https://a.example"}]"#,
         )
         .unwrap();
-        let rows = codex_rows(&config, Some(&status));
+        let rows = codex_rows(&config, Ok(&status));
         assert_eq!(
             rows[0].1,
             row_with("ok", false, Some("none"), Some("2 tools".into()))
