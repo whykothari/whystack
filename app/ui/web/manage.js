@@ -1302,6 +1302,7 @@ function confirmBox(p, choice) {
 function resetSection(p) {
   const status = resetStatus.get(p.id);
   const message = status ? el("p", { className: "small-text reset-message", tabIndex: -1 }, status) : null;
+  if (p.resets?.error) return el("div", { className: "resets" }, el("p", { className: "small-text muted" }, p.resets.error), message);
   if (!p.resets?.count) return message;
   const busy = status === "Using…";
   const items = (p.resets.items ?? []).map((item) =>
