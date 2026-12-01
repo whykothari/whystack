@@ -53,7 +53,7 @@ while IFS= read -r row; do
 	allowed="$(awk -v f="$f" '$2 == f { print $1 }' "$baseline")"
 	allowed="${allowed:-0}"
 	if [ "$n" -gt "$allowed" ]; then
-		echo "comments: $f has $n comment lines, the limit is $allowed. Delete the new comments, or move a decision into app/adr/." >&2
+		echo "comments: $f has $n comment lines, the limit is $allowed. Delete the new comments." >&2
 		fail=1
 	fi
 done <<EOF

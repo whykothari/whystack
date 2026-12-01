@@ -259,7 +259,6 @@ app/
   cli/      the whystack program
   ui/       the whystack-ui program and its web files
   bin/      the bash CLI, until step 7 makes it a small starter
-  adr/      the decisions, one file each
 stack/      roles, tools, agents, mods
 ```
 
@@ -268,7 +267,7 @@ This matches the `crates/` habit of uv and Zed. Pages keep names by what the use
 ## Code rules
 
 - A source file in `app/`, tests included, has at most 400 lines. A file that a step moves must meet this rule. Other files meet it when a step touches them.
-- Write no code comments. A decision goes in an ADR in `app/adr/`, and a hack gets an issue. `app/tests/comments.sh` holds each file to its comment count in `app/tests/comments-baseline.txt`, and the count only goes down. `/delete-comment` repeats the clean-up.
+- Write no code comments. A hack gets an issue. `app/tests/comments.sh` holds each file to its comment count in `app/tests/comments-baseline.txt`, and the count only goes down. `/delete-comment` repeats the clean-up.
 - Rust std only, with no async. Add a crate only with the owner's yes and a row in `app/ui/DEPENDENCIES.md`.
 - A stack rule has one home, in `core/stack`. A move from bash to Rust keeps a compare test until the bash code goes.
 
