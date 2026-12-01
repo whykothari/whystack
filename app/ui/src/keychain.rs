@@ -1,17 +1,4 @@
-#![cfg_attr(test, allow(dead_code))]
-
-use std::io::{Read, Write};
 use std::process::{Command, Stdio};
-use std::thread;
-use std::time::{Duration, Instant};
-
-const SECURITY: &str = "/usr/bin/security";
-
-const LIMIT: Duration = Duration::from_secs(10);
-
-pub fn available() -> bool {
-    cfg!(target_os = "macos") && std::path::Path::new(SECURITY).is_file()
-}
 
 fn word(text: &str) -> String {
     let safe = !text.is_empty()
@@ -29,8 +16,14 @@ fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
+#[cfg(not(test))]
 fn run(args: &[&str], input: &str) -> Option<(bool, String)> {
-    if !available() {
+    use std::io::{Read, Write};
+    use std::thread;
+    use std::time::{Duration, Instant};
+    const SECURITY: &str = "/usr/bin/security";
+    const LIMIT: Duration = Duration::from_secs(10);
+    if !(cfg!(target_os = "macos") && std::path::Path::new(SECURITY).is_file()) {
         return None;
     }
     let mut command = Command::new(SECURITY);
