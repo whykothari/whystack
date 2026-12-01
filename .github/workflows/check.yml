@@ -18,7 +18,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: bash -n app/bin/whystack && bash app/bin/whystack check
+      # The stack is the main branch of whystack-default, in stack/. The repo is private, so STACK_TOKEN reads it.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: whykothari/whystack-default
+          ref: main
+          path: stack
+          token: ${{ secrets.STACK_TOKEN }}
       # whystack mode merges the configs with chezmoi. The test uses stand-in claude and codex commands.
       - run: /home/linuxbrew/.linuxbrew/bin/brew install chezmoi && echo /home/linuxbrew/.linuxbrew/bin >>"$GITHUB_PATH"
       - run: bash app/tests/cli.sh
@@ -28,6 +34,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The stack is the main branch of whystack-default, in stack/. The repo is private, so STACK_TOKEN reads it.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: whykothari/whystack-default
+          ref: main
+          path: stack
+          token: ${{ secrets.STACK_TOKEN }}
       - run: cargo test --locked --manifest-path app/ui/Cargo.toml
   deps:
     if: ${{ !github.event.pull_request.draft }}

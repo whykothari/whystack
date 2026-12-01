@@ -207,7 +207,7 @@ pub fn new_skill_json(body: &str) -> Result<String, String> {
 }
 
 /// Whether git has a committed copy of a skill folder, so the page can say what a delete loses.
-/// A stack with no git, such as the default whystack home, has none.
+/// A stack with no git, such as an empty stack, has none.
 pub fn skill_copy_json(owner: &str, name: &str) -> Result<String, String> {
     check_name(name)?;
     let folder = owner_dir(owner)?.join("skills").join(name);
@@ -624,9 +624,8 @@ fn plugin_source(plugin: &Value) -> &str {
         .unwrap_or("")
 }
 
-fn source_of(kind: &str, name: &str) -> Result<String, String> {
-    let prefix = crate::setup::stack_prefix(&root()?);
-    Ok(format!("./{prefix}{kind}/{name}"))
+fn source_of(kind: &str, name: &str) -> String {
+    format!("./{kind}/{name}")
 }
 
 /// Sets the tools in `inherit` in the config of a role, and keeps its other entries, such as a role it inherits.
@@ -790,7 +789,7 @@ pub fn new_tool_json(body: &str) -> Result<String, String> {
     // whystack mode reads a tool name as a mode too, so it must not be a role or a profile.
     mode_name_free(name)?;
     plugin_name_free(name)?;
-    let source = source_of("tools", name)?;
+    let source = source_of("tools", name);
     let desc = Value::String(description.to_string());
     let plugin = json!({ "name": name, "description": description, "version": "0.1.0" });
     let mcp = json!({ "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json", "mcpServers": {} });
@@ -938,7 +937,7 @@ pub fn new_role_json(body: &str) -> Result<String, String> {
     }
     mode_name_free(name)?;
     plugin_name_free(name)?;
-    let source = source_of("roles", name)?;
+    let source = source_of("roles", name);
     let pretty = |v: &Value| serde_json::to_string_pretty(v).unwrap_or_default() + "\n";
     let plugin = json!({
         "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",

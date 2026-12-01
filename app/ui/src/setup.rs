@@ -1,35 +1,24 @@
-//! Where the stack is. Both whystack commands look first in the whystack home, ~/.whystack, then in ~/.config/whystack/repo.
-//! The whystack repo keeps its stack in stack/, next to app/. A stack repo of its own keeps it at the top.
+//! Where the stack is. A build from a whystack clone uses stack/ of that clone, a clone of whystack-default.
+//! Else both whystack commands use stack/ of the whystack home, ~/.whystack/stack.
 
 use serde_json::json;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::RwLock;
 
 const MAX_PATH: usize = 1024;
 
 static ROOT: RwLock<Option<PathBuf>> = RwLock::new(None);
+static SKIP_OWN: AtomicBool = AtomicBool::new(false);
 
 pub fn home() -> Option<PathBuf> {
     std::env::var_os("HOME").map(PathBuf::from)
 }
 
-fn config_file() -> Option<PathBuf> {
-    home().map(|h| h.join(".config/whystack/repo"))
-}
-
-/// "stack/" for the whystack repo, or "" for a stack repo of its own.
-pub fn stack_prefix(repo: &Path) -> &'static str {
-    if repo.join("stack/roles").is_dir() {
-        "stack/"
-    } else {
-        ""
-    }
-}
-
-fn is_repo(dir: &Path) -> bool {
-    dir.join(stack_prefix(dir)).join("roles").is_dir()
+fn is_stack(dir: &Path) -> bool {
+    dir.join("roles").is_dir()
 }
 
 fn expand(text: &str) -> Option<PathBuf> {
@@ -78,22 +67,31 @@ pub fn cli() -> PathBuf {
 }
 
 /// app/bin/whystack of the clone that this binary was built from, when that clone is still a whystack checkout:
-/// app/ui with this crate, app/bin/whystack, and the stack in stack/.
-fn own_cli() -> Option<PathBuf> {
+/// app/ui with this crate, app/bin/whystack, and a stack in stack/ of the main clone.
+pub fn own_cli() -> Option<PathBuf> {
     let ui = Path::new(env!("CARGO_MANIFEST_DIR"));
     let repo = ui.ancestors().nth(2)?;
     let manifest = fs::read_to_string(ui.join("Cargo.toml")).ok()?;
     let ours = manifest.contains(&format!("name = \"{}\"", env!("CARGO_PKG_NAME")));
     let bin = repo.join("app/bin/whystack");
-    (ours && repo.join("stack/roles").is_dir() && bin.is_file()).then_some(bin)
+    (ours && own_stack().is_some() && bin.is_file()).then_some(bin)
+}
+
+/// stack/ of the clone that this binary was built from. A worktree has no stack/ of its own, so it uses the
+/// stack of the main clone, as bin/whystack does.
+fn own_stack() -> Option<PathBuf> {
+    // A build from a clone runs in app/ui, two folders down from the repo.
+    let repo = Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().nth(2)?;
+    let repo = crate::repo::main_clone(repo).unwrap_or_else(|| repo.to_path_buf());
+    fs::canonicalize(repo.join("stack"))
+        .ok()
+        .filter(|dir| is_stack(dir))
 }
 
 /// --first-run: show the first-run page even in a build from a clone, to test it with a scratch HOME.
 pub fn forget_own() {
-    let from_config = config_file().is_some_and(|f| f.exists());
-    if !from_config && !in_home() {
-        *ROOT.write().unwrap_or_else(|p| p.into_inner()) = None;
-    }
+    SKIP_OWN.store(true, Ordering::Relaxed);
+    load();
 }
 
 /// The user's whystack home: $WHYSTACK_HOME, else ~/.whystack. It can be a folder or a link to one.
@@ -105,55 +103,43 @@ pub fn whystack_home() -> Option<PathBuf> {
     }
 }
 
-/// True when the stack in use is the whystack home. Then machine files go in its state/ and projects/ folders.
-/// An old whystack clone at ~/.whystack has stack/roles, not roles/, so it is not a home.
+/// stack/ of the whystack home, by its real path, when it holds a stack.
+fn home_stack() -> Option<PathBuf> {
+    whystack_home()
+        .and_then(|dir| fs::canonicalize(dir.join("stack")).ok())
+        .filter(|dir| is_stack(dir))
+}
+
+/// True when the stack in use is the one in the whystack home. Then machine files go in the state/ and projects/
+/// folders of the home, next to the stack.
 pub fn in_home() -> bool {
-    let home = whystack_home()
-        .and_then(|dir| fs::canonicalize(dir).ok())
-        .filter(|dir| dir.join("roles").is_dir());
+    let home = home_stack();
     home.is_some() && root().ok() == home
 }
 
-/// The whystack home wins, as in bin/whystack. Until a user has one, the config file comes next,
-/// and a build from a clone falls back to that clone. All use the real path, as bin/whystack does with pwd -P.
+/// stack/ of the clone wins, as in bin/whystack, then stack/ of the home. Both use the real path, as bin/whystack
+/// does with pwd -P.
 pub fn load() {
-    let from_home = whystack_home()
-        .and_then(|dir| fs::canonicalize(dir).ok())
-        .filter(|dir| dir.join("roles").is_dir());
-    let from_config = config_file()
-        .and_then(|file| fs::read_to_string(file).ok())
-        .and_then(|text| expand(&text))
-        .and_then(|dir| fs::canonicalize(dir).ok())
-        .filter(|dir| is_repo(dir));
-    // A build from a clone runs in app/ui, two folders down from the repo.
-    let own = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .ancestors()
-        .nth(2)
-        .and_then(|dir| fs::canonicalize(dir).ok())
-        .filter(|dir| is_repo(dir));
-    *ROOT.write().unwrap_or_else(|p| p.into_inner()) = from_home.or(from_config).or(own);
+    let own = own_stack().filter(|_| !SKIP_OWN.load(Ordering::Relaxed));
+    *ROOT.write().unwrap_or_else(|p| p.into_inner()) = own.or_else(home_stack);
 }
 
+/// The stack folder, with roles/, tools/, agents/, and the marketplaces. It is a git repo of its own.
 pub fn root() -> Result<PathBuf, String> {
     ROOT.read()
         .unwrap_or_else(|p| p.into_inner())
         .clone()
-        .ok_or_else(|| "no whystack repo is set up yet".to_string())
+        .ok_or_else(|| "no stack is set up yet".to_string())
 }
 
-/// The folder with roles/, tools/, and agents/.
 pub fn stack() -> Result<PathBuf, String> {
-    let repo = root()?;
-    Ok(match stack_prefix(&repo) {
-        "" => repo,
-        prefix => repo.join(prefix.trim_end_matches('/')),
-    })
+    root()
 }
 
-/// First run makes the whystack home with whystack init, so the page and the command make the same stack. Three kinds:
-/// "default": copy the default stack that ships with whystack.
+/// First run makes ~/.whystack/stack with whystack init, so the page and the command make the same stack. Three kinds:
+/// "default": clone whystack-default from GitHub.
 /// "empty": make a bare stack: roles/core, tools/, agents/, and both marketplaces.
-/// "own": clone a stack from a git URL, or link the home to a stack folder on this computer.
+/// "own": clone a stack from a git URL, or link ~/.whystack/stack to a stack folder on this computer.
 pub fn setup_json(body: &str) -> Result<String, String> {
     let value: serde_json::Value =
         serde_json::from_str(body).map_err(|e| format!("not valid JSON: {e}"))?;
@@ -164,7 +150,6 @@ pub fn setup_json(body: &str) -> Result<String, String> {
             .map(str::trim)
             .unwrap_or("")
     };
-    let target = whystack_home().ok_or("cannot find your home folder")?;
     let from;
     let args: Vec<&str> = match field("kind") {
         "default" => vec!["init", "--default"],
@@ -180,7 +165,7 @@ pub fn setup_json(body: &str) -> Result<String, String> {
                 if !dir.is_absolute() {
                     return Err("enter a full path, such as ~/stack".to_string());
                 }
-                if !dir.join("roles").is_dir() {
+                if !is_stack(&dir) {
                     return Err(format!(
                         "{text} has no roles/ folder, so it is not a stack."
                     ));
@@ -191,9 +176,6 @@ pub fn setup_json(body: &str) -> Result<String, String> {
         }
         other => return Err(format!("unknown kind {other}")),
     };
-    let home_text = target.to_str().ok_or("the home path is not valid UTF-8")?;
-    let mut args = args;
-    args.push(home_text);
     let out = Command::new(cli())
         .args(&args)
         // With no terminal, git must fail at once and not wait for a password.

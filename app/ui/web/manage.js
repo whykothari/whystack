@@ -1574,9 +1574,9 @@ export function limitsSection() {
 
 // First run asks one question: use the default stack? Each kind shows only the fields that it needs.
 const KINDS = [
-  { id: "default", label: "Yes, use the default stack", line: "Copy the default stack into ~/.whystack: roles for engineering, design, and marketing, with their skills and tools. The copy is yours to change." },
-  { id: "empty", label: "No, start empty", line: "Make a bare stack in ~/.whystack: roles/core for the skills that every mode gets, tools/, agents/, and both marketplaces." },
-  { id: "own", label: "No, use my own stack", line: "Clone your stack from its git URL into ~/.whystack, or link ~/.whystack to a stack folder on this computer.", wait: "A git URL gets a clone, which can take a minute." },
+  { id: "default", label: "Yes, use the default stack", line: "The app clones whystack-default from GitHub into ~/.whystack/stack. The stack has engineering, design, and marketing roles with their skills and tools. You can change your copy." },
+  { id: "empty", label: "No, start empty", line: "The app makes a bare stack in ~/.whystack/stack. It has roles/core for the skills every mode gets. It also has tools/, agents/, and both marketplaces." },
+  { id: "own", label: "No, use my own stack", line: "Clone your stack from its git URL into ~/.whystack/stack, or link ~/.whystack/stack to a stack folder on this computer.", wait: "A git URL gets a clone, which can take a minute." },
 ];
 
 // The agents that the setup found installed and signed in. whystack uses only the checked ones.
@@ -1661,8 +1661,8 @@ export function setupPage() {
   return [
     el("div", { className: "welcome" },
       el("h1", { className: "hero" }, "Set up whystack"),
-      el("p", { className: "lead muted" }, "Your stack is a folder of roles, skills, and agent config: ~/.whystack. Each role is a mode that you pick per project. Pick a start, and the folders that hold your projects."),
+      el("p", { className: "lead muted" }, "Your stack is the ~/.whystack/stack folder. It holds roles, skills, and agent settings. Each role is a mode you can choose for a project. Choose how to start. Select the folders that hold your projects."),
       form,
-      el("p", { className: "meta" }, "This runs whystack init, so the whystack command makes the same stack. ~/.whystack is a plain folder. To keep it on more computers, make it a git repo of your own.")),
+      el("p", { className: "meta" }, "This runs whystack init, so the whystack command makes the same stack. A cloned stack is a git repo. To keep it on more computers, push it to a repo of your own.")),
   ];
 }

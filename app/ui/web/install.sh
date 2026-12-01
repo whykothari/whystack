@@ -1,7 +1,7 @@
 #!/bin/bash
 # Installs whystack-ui and the whystack command on macOS or Linux:
 #   curl -fsSL https://tools.whykothari.com/whystack/install.sh | bash
-# With a stack of your own, it also clones it into your whystack home, ~/.whystack:
+# With a stack of your own, it also clones it into your whystack home, ~/.whystack/stack:
 #   curl -fsSL https://tools.whykothari.com/whystack/install.sh | bash -s -- --stack https://github.com/you/stack.git
 # With no --stack, whystack-ui asks on first run: use the default stack, start empty, or use your own stack.
 # Written for the bash 3.2 that macOS ships.
@@ -57,8 +57,7 @@ mv "$work/whystack-ui" "$BIN/whystack-ui"
 chmod +x "$BIN/whystack-ui"
 say "installed $BIN/whystack-ui"
 
-# The whystack command goes to ~/.local/share/whystack, with the skeleton that whystack init copies
-# and default/, the default stack that onboarding offers.
+# The whystack command goes to ~/.local/share/whystack, with the skeleton that whystack init copies.
 fetch whystack-cli.tar.gz
 mkdir -p "$(dirname "$SHARE")"
 rm -rf "$SHARE.new"
@@ -78,7 +77,7 @@ for tool in jq python3 chezmoi; do command -v "$tool" >/dev/null || missing="$mi
 # whystack init clones the stack, so the installer and the first-run page make the same home.
 # A second install, to update, keeps the home that is there.
 home="${WHYSTACK_HOME:-$HOME/.whystack}"
-if [ -n "$stack" ] && [ -d "$home/roles" ]; then
+if [ -n "$stack" ] && [ -d "$home/stack/roles" ]; then
 	say "$home has a stack already, so the stack is not cloned"
 elif [ -n "$stack" ]; then
 	"$BIN/whystack" init --from "$stack"

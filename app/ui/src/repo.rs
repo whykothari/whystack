@@ -1,6 +1,6 @@
 //! Read the whystack repo through git, at the working tree or at a branch.
 
-use crate::setup::{root, stack_prefix};
+use crate::setup::root;
 use serde_json::{Value, json};
 use std::fs;
 use std::io::{Read, Write};
@@ -138,38 +138,17 @@ pub fn current_branch() -> Result<String, String> {
         .unwrap_or_default())
 }
 
-/// The page names files from the stack folder. The marketplace files stay at the top of the repo.
+/// The marketplace files at the top of the stack.
 fn is_top(path: &str) -> bool {
     path.starts_with(".claude-plugin/") || path.starts_with(".agents/plugins/")
 }
 
 const STACK_FOLDERS: [&str; 4] = ["roles", "tools", "agents", "mods"];
 
-/// "stack/" when the stack is in stack/ at this reference. Branches from before the split keep it at the top.
-fn prefix_at(reference: &str) -> Result<&'static str, String> {
-    if reference == WORKTREE {
-        return Ok(stack_prefix(&root()?));
-    }
-    let found = git(&["ls-tree", "--name-only", reference, "--", "stack/roles"])?;
-    Ok(if found.is_empty() { "" } else { "stack/" })
-}
-
-fn to_repo(path: &str, prefix: &str) -> String {
-    if is_top(path) {
-        path.to_string()
-    } else {
-        format!("{prefix}{path}")
-    }
-}
-
-/// The page name of a repo path in either layout, or None for a path outside the stack, such as app/.
+/// The path as the page shows it, or None for a file that the page does not show, such as the README.
 fn to_page(path: &str) -> Option<String> {
-    if is_top(path) {
-        return Some(path.to_string());
-    }
-    let rest = path.strip_prefix("stack/").unwrap_or(path);
-    let first = rest.split('/').next().unwrap_or("");
-    STACK_FOLDERS.contains(&first).then(|| rest.to_string())
+    let first = path.split('/').next().unwrap_or("");
+    (is_top(path) || STACK_FOLDERS.contains(&first)).then(|| path.to_string())
 }
 
 /// A symlink in the repo can point out of it, so the page reads plain files only, and only in a folder that is
@@ -189,13 +168,10 @@ fn inside(root: &Path, path: &Path) -> bool {
 
 /// Every file at a reference under these paths. The working tree adds new files that git does not ignore.
 fn paths(reference: &str, scope: &[&str]) -> Result<Vec<String>, String> {
-    let prefix = prefix_at(reference)?;
-    let scope: Vec<String> = scope.iter().map(|s| to_repo(s, prefix)).collect();
-    let scope: Vec<&str> = scope.iter().map(String::as_str).collect();
     let list = if reference == WORKTREE && !is_git() {
         let root = root()?;
         let mut found = Vec::new();
-        for path in &scope {
+        for path in scope {
             walk(&root, &root.join(path), &mut found);
         }
         found
@@ -260,11 +236,11 @@ fn to_text(bytes: Vec<u8>) -> Option<String> {
 /// The text of each path, or None for a binary or a large file.
 fn texts(reference: &str, paths: &[&String]) -> Result<Vec<Option<String>>, String> {
     if reference == WORKTREE {
-        let (root, prefix) = (root()?, prefix_at(WORKTREE)?);
+        let root = root()?;
         return Ok(paths
             .iter()
             .map(|path| {
-                let full = root.join(to_repo(path, prefix));
+                let full = root.join(path);
                 if !is_plain_file(&root, &full) {
                     return None;
                 }
@@ -332,10 +308,9 @@ fn cat_files(reference: &str, paths: &[&String]) -> Result<Vec<Option<String>>, 
         .stdout(Stdio::piped())
         .spawn()
         .map_err(|e| format!("cannot run git: {e}"))?;
-    let prefix = prefix_at(reference)?;
     let input: String = paths
         .iter()
-        .map(|p| format!("{reference}:{}\n", to_repo(p, prefix)))
+        .map(|p| format!("{reference}:{p}\n"))
         .collect();
     let mut stdin = child.stdin.take().expect("stdin is piped");
     // git writes while it reads, so a second thread feeds stdin to keep both pipes moving.
@@ -399,8 +374,6 @@ pub fn changes_json(reference: &str) -> Result<String, String> {
         "--",
         "roles",
         "agents",
-        "stack/roles",
-        "stack/agents",
     ])?;
     let text = String::from_utf8_lossy(&out);
     let commits: Vec<Value> = text
@@ -462,11 +435,6 @@ pub fn lock_for(args: &[&str]) -> Result<RunLock, String> {
     } else {
         Ok(one_at_a_time())
     }
-}
-
-/// whystack, but this copy of the command, such as the one in another clone.
-pub fn whystack_with(cli: &Path, args: &[&str]) -> Result<String, String> {
-    run_cli(&stack_writer()?, cli, args)
 }
 
 /// whystack, for a caller that already holds the lock of the stack.
@@ -547,23 +515,7 @@ mod tests {
     }
 
     #[test]
-    fn maps_paths_in_both_layouts() {
-        assert_eq!(
-            to_repo("roles/core/plugin.json", "stack/"),
-            "stack/roles/core/plugin.json"
-        );
-        assert_eq!(
-            to_repo("roles/core/plugin.json", ""),
-            "roles/core/plugin.json"
-        );
-        assert_eq!(
-            to_repo(".claude-plugin/marketplace.json", "stack/"),
-            ".claude-plugin/marketplace.json"
-        );
-        assert_eq!(
-            to_page("stack/roles/core/plugin.json").as_deref(),
-            Some("roles/core/plugin.json")
-        );
+    fn shows_only_stack_paths() {
         assert_eq!(
             to_page("roles/core/plugin.json").as_deref(),
             Some("roles/core/plugin.json")
@@ -572,6 +524,6 @@ mod tests {
             to_page(".claude-plugin/marketplace.json").as_deref(),
             Some(".claude-plugin/marketplace.json")
         );
-        assert_eq!(to_page("app/ui/src/main.rs"), None);
+        assert_eq!(to_page("README.md"), None);
     }
 }

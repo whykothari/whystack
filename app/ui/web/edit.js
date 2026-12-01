@@ -485,7 +485,7 @@ function deleteSkill(skill, refresh) {
   const no = el("button", { type: "button" }, "Keep it");
   const ask = el("button", { type: "button" }, "Delete skill");
   confirm.append(el("div", { className: "button-row" }, yes, no));
-  // The server says if git has a committed copy. The default whystack home has no git, so nothing keeps one.
+  // The server says if git has a committed copy. An empty stack has no git, so nothing keeps one.
   ask.onclick = async () => {
     const copy = await getJson(`api/stack/skill/copy?owner=${encodeURIComponent(skill.owner)}&name=${encodeURIComponent(skill.name)}`)
       .then((data) => data.committed).catch(() => false);

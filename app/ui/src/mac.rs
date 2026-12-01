@@ -57,18 +57,10 @@ fn link_row(place: &Path, want: &Path) -> Value {
     json!({ "place": short(place), "target": short(want), "now": now, "state": link_state(place, want) })
 }
 
-/// The repo that the links point into: the main clone when the repo is a worktree.
-fn link_root() -> Result<PathBuf, String> {
+/// The stack that the links point into: the main clone when the stack is a worktree.
+fn link_stack() -> Result<PathBuf, String> {
     let root = root()?;
     Ok(repo::main_clone(&root).unwrap_or(root))
-}
-
-fn link_stack() -> Result<PathBuf, String> {
-    let root = link_root()?;
-    Ok(match crate::setup::stack_prefix(&root) {
-        "" => root,
-        prefix => root.join(prefix.trim_end_matches('/')),
-    })
 }
 
 fn on_path(tool: &str) -> bool {
@@ -117,7 +109,7 @@ fn skill_folders(role: &Path) -> Vec<PathBuf> {
 }
 
 pub fn mac_json() -> Result<String, String> {
-    let (root, link_root, stack) = (root()?, link_root()?, link_stack()?);
+    let (root, stack) = (root()?, link_stack()?);
     let home = home_dir()?;
     // A stack can leave out a file, such as the status line or the privacy guard. whystack link then makes no
     // link for it, so the page expects none. A file of your own in that place is yours. An old link to the
@@ -130,9 +122,8 @@ pub fn mac_json() -> Result<String, String> {
         })
         .map(|(place, target)| link_row(&home.join(place), &stack.join(target)))
         .collect();
-    // The whystack repo links its own command. A stack repo of its own uses the installed one.
-    let bin = link_root.join("app/bin/whystack");
-    if bin.is_file() {
+    // A build from a whystack clone links the command of that clone. An installed app uses the installed command.
+    if let Some(bin) = crate::setup::own_cli() {
         links.push(link_row(&home.join(".local/bin/whystack"), &bin));
     }
     let mut styles: Vec<PathBuf> = fs::read_dir(stack.join("agents/styles"))
@@ -210,7 +201,7 @@ pub fn mac_json() -> Result<String, String> {
 /// Machine files: state/ in the whystack home, else ~/.local/state/whystack, as in bin/whystack.
 pub fn state_dir() -> Result<PathBuf, String> {
     if crate::setup::in_home() {
-        return Ok(root()?.join("state"));
+        return home_dir_of("state");
     }
     match std::env::var_os("XDG_STATE_HOME") {
         Some(dir) if !dir.is_empty() => Ok(PathBuf::from(dir).join("whystack")),
@@ -218,10 +209,16 @@ pub fn state_dir() -> Result<PathBuf, String> {
     }
 }
 
+fn home_dir_of(name: &str) -> Result<PathBuf, String> {
+    crate::setup::whystack_home()
+        .map(|dir| dir.join(name))
+        .ok_or_else(|| "cannot find your home folder".to_string())
+}
+
 /// What whystack keeps to undo each project's mode: projects/ in the whystack home, else the older use/ folder.
 fn projects_dir() -> Result<PathBuf, String> {
     if crate::setup::in_home() {
-        return Ok(root()?.join("projects"));
+        return home_dir_of("projects");
     }
     Ok(state_dir()?.join("use"))
 }
@@ -474,12 +471,8 @@ pub fn run_json(body: &str) -> Result<String, String> {
     match value["command"].as_str() {
         Some("status") => repo::whystack(&["status"]),
         Some("log") => repo::whystack(&["log"]),
-        // The computer gets core only, so link needs no roles. In a worktree, the main clone's whystack points the links
-        // into the main clone, never into the worktree.
-        Some("link") => match link_root()?.join("app/bin/whystack") {
-            cli if link_root()? != root()? && cli.is_file() => repo::whystack_with(&cli, &["link"]),
-            _ => repo::whystack(&["link"]),
-        },
+        // The computer gets core only, so link needs no roles.
+        Some("link") => repo::whystack(&["link"]),
         _ => Err("unknown command".to_string()),
     }
 }
