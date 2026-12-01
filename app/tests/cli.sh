@@ -307,6 +307,8 @@ if [ ! -w "$HOME/.codex" ]; then
 	refuse "mode none with a read-only ~/.codex stops" "$whystack" mode none "$q"
 	refuse "a switch with a read-only ~/.codex stops" "$whystack" mode design "$q"
 	has "$q/.whystack/config.toml" 'mode = "engineering"' && pass "a stopped undo keeps the pick" || fail "a stopped undo keeps the pick"
+else
+	printf 'skip the read-only ~/.codex case: this account can write a read-only folder\n'
 fi
 chmod 755 "$HOME/.codex"
 expect "mode none after the fix" "$whystack" mode none "$q"
