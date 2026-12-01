@@ -417,10 +417,7 @@ export function explorer(dir) {
 }
 
 export function approvalFiles(output) {
-  const listed = output.split("\n").map((line) => line.match(/^whystack: approve: (.+)$/)?.[1].trim()).filter(Boolean);
-  if (listed.length) return [...new Set(listed)];
-  return [/git tracks this file/.test(output) ? ".whystack/config.toml" : null,
-    ...[...output.matchAll(/git tracks ((?:\S*\.codex\/config\.toml ?)+), so/g)].flatMap((m) => m[1].trim().split(/\s+/))].filter(Boolean);
+  return [...new Set(output.split("\n").map((line) => line.match(/^whystack: approve: (.+)$/)?.[1].trim()).filter(Boolean))];
 }
 
 function modeSection(dir) {
