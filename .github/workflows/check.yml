@@ -22,6 +22,7 @@ jobs:
       # whystack mode merges the configs with chezmoi. The test uses stand-in claude and codex commands.
       - run: /home/linuxbrew/.linuxbrew/bin/brew install chezmoi && echo /home/linuxbrew/.linuxbrew/bin >>"$GITHUB_PATH"
       - run: bash app/tests/cli.sh
+      - run: bash app/tests/comments.sh
   # release.yml runs the Rust tests again on each target before a release.
   test:
     if: ${{ !github.event.pull_request.draft }}

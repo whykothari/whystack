@@ -1,0 +1,5 @@
+2 app/tests/cli.sh
+2 app/ui/src/mcp.rs
+1 app/ui/web/app.css
+1 app/ui/web/auth.js
+42 app/ui/web/dom.js
