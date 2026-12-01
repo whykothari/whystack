@@ -637,9 +637,7 @@ pub fn updates_json() -> Result<String, String> {
                             (npm_installed(prefix, package), npm_latest(prefix, package))
                         }
                         Source::ClaudeNative => (
-                            item.path
-                                .file_name()
-                                .map(|n| n.to_string_lossy().into_owned()),
+                            cli_version(&item.path),
                             claude_npm
                                 .as_ref()
                                 .and_then(|p| npm_latest(p, "@anthropic-ai/claude-code")),
