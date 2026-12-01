@@ -127,7 +127,16 @@ export function field(label, ...value) {
   return el("div", { className: "field" }, el("span", { className: "muted" }, label), el("span", {}, ...value));
 }
 
-const toastTimers = new WeakMap();
+const liveTimers = new WeakMap();
+
+function speak(node, text, clearAfter = 0) {
+  node.textContent = "";
+  clearTimeout(liveTimers.get(node));
+  liveTimers.set(node, setTimeout(() => {
+    node.textContent = text;
+    if (clearAfter) liveTimers.set(node, setTimeout(() => (node.textContent = ""), clearAfter));
+  }, 30));
+}
 
 function topModal() {
   const open = [...document.querySelectorAll("dialog[open]")];
@@ -146,12 +155,7 @@ export function toast(text) {
       else host.prepend(node);
     }
   }
-  node.textContent = "";
-  clearTimeout(toastTimers.get(node));
-  toastTimers.set(node, setTimeout(() => {
-    node.textContent = text;
-    toastTimers.set(node, setTimeout(() => (node.textContent = ""), 6000));
-  }, 30));
+  speak(node, text, 6000);
 }
 
 function sameControl(node) {
@@ -174,8 +178,7 @@ export function announce(text) {
       node.dataset.announce = "";
     }
   }
-  node.textContent = "";
-  setTimeout(() => (node.textContent = text), 30);
+  speak(node, text);
 }
 
 export function returnTo(node) {
