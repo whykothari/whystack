@@ -329,7 +329,24 @@ fn tool_sizes(status: &[Value]) -> serde_json::Map<String, Value> {
 }
 
 const SIZES: &str = "mcp-tool-sizes.json";
+const SIZES_VERSION: u64 = 2;
 static SIZES_LOCK: Mutex<()> = Mutex::new(());
+
+fn current_sizes(saved: Option<Value>) -> serde_json::Map<String, Value> {
+    let Some(saved) = saved.filter(|v| v["version"].as_u64() == Some(SIZES_VERSION)) else {
+        return serde_json::Map::new();
+    };
+    saved["servers"]
+        .as_object()
+        .map(|servers| {
+            servers
+                .iter()
+                .filter(|(_, size)| size["names"].is_u64() && size["bytes"].is_u64())
+                .map(|(name, size)| (name.clone(), size.clone()))
+                .collect()
+        })
+        .unwrap_or_default()
+}
 
 fn keep_sizes(status: &[Value]) {
     let found = tool_sizes(status);
@@ -339,17 +356,14 @@ fn keep_sizes(status: &[Value]) {
     }
     let _lock = SIZES_LOCK.lock().unwrap_or_else(|p| p.into_inner());
     let path = dir.join(SIZES);
-    let mut all = load(&path)
-        .and_then(|v| v.as_object().cloned())
-        .unwrap_or_default();
+    let mut all = current_sizes(load(&path));
     all.extend(found);
-    let _ = save_with(&path, &Value::Object(all).to_string(), None);
+    let saved = json!({ "version": SIZES_VERSION, "servers": all });
+    let _ = save_with(&path, &saved.to_string(), None);
 }
 
 pub fn sizes_json() -> Result<String, String> {
-    Ok(load(&state_dir()?.join(SIZES))
-        .unwrap_or_else(|| json!({}))
-        .to_string())
+    Ok(Value::Object(current_sizes(load(&state_dir()?.join(SIZES)))).to_string())
 }
 
 fn parse_opencode(text: &str) -> Rows {
@@ -936,6 +950,30 @@ mod tests {
             1,
             "a server with no tools has no size: {sizes:?}"
         );
+    }
+
+    #[test]
+    fn drops_sizes_of_an_old_or_unknown_version() {
+        let pencil = json!({ "tools": 2, "bytes": 40, "names": 4 });
+        assert!(current_sizes(None).is_empty());
+        assert!(current_sizes(Some(json!({ "pencil": { "tools": 2, "bytes": 40 } }))).is_empty());
+        assert!(
+            current_sizes(Some(
+                json!({ "version": 1, "servers": { "pencil": pencil } })
+            ))
+            .is_empty()
+        );
+        assert!(
+            current_sizes(Some(
+                json!({ "version": 99, "servers": { "pencil": pencil } })
+            ))
+            .is_empty()
+        );
+        let kept = current_sizes(Some(json!({
+            "version": SIZES_VERSION,
+            "servers": { "pencil": pencil, "half": { "tools": 1, "bytes": 9 } },
+        })));
+        assert_eq!(Value::Object(kept), json!({ "pencil": pencil }));
     }
 
     #[test]

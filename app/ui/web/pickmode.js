@@ -152,12 +152,12 @@ function modeItems(model, parts, sizes) {
   for (const server of parts.servers) {
     const key = serverKey(server.name);
     const size = known.get(key);
-    if (size?.names === undefined) {
+    if (!size) {
       missing[server.tool ? "tools" : "servers"].push(key);
       continue;
     }
     items[server.tool ? "tools" : "servers"].set(`mcp:${key}`, size.names);
-    items[server.tool ? "toolLists" : "lists"].set(key, size.bytes ?? 0);
+    items[server.tool ? "toolLists" : "lists"].set(key, size.bytes);
   }
   return { items, missing };
 }
