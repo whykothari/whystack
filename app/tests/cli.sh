@@ -750,6 +750,9 @@ mkdir -p "$o/.codex"
 printf 'model = "old"\n' >"$o/.codex/config.toml"
 echo '.codex/' >>"$o/.git/info/exclude"
 echo yes >"$old/use/$(printf '%s' "$o" | tr '/' '_')/codex-file"
+printf '%s\n' "$o" >"$old/use/$(printf '%s' "$o" | tr '/' '_')/dir"
+mkdir -p "$old/use/_nowhere_left"
+echo engineering >"$old/use/_nowhere_left/name"
 echo "old line" >"$old/changelog"
 echo x >"$old/plugins/whystack.engineering"
 printf '%s\n' "$repo" >"$HOME/.config/whystack/repo"
@@ -758,6 +761,8 @@ printf '%s\n' "$work/added" >"$HOME/.config/whystack/projects"
 refuse "migrate with no terminal needs --yes" "$whystack" migrate </dev/null
 [ -d "$old/use" ] && pass "a refused migrate changes nothing" || fail "a refused migrate changes nothing"
 refuse "migrate --yes reports the mode that needs approval" "$whystack" migrate --yes </dev/null
+has "$work/out" "_nowhere_left is from an older whystack and names no project" && pass "migrate skips an old state folder with no dir file" || fail "migrate skips an old state folder with no dir file"
+[ -f "$o/.codex/config.toml" ] && pass "the skipped old Codex file stays" || fail "the skipped old Codex file stays"
 refuse "the mode after migrate needs approval" "$whystack" mode engineering "$o" </dev/null
 h="$HOME/.whystack"
 [ -d "$h/roles" ] && pass "migrate makes the home" || fail "migrate makes the home"
@@ -771,6 +776,7 @@ has "$o/.whystack/config.toml" "old.example" && pass "migrate copies the old dom
 has "$work/out" "approve: .codex/config.toml" && pass "the mode names the file to approve" || fail "the mode names the file to approve"
 ! has "$HOME/.codex/config.toml" "\"$o\"" && pass "migrate grants no Codex trust" || fail "migrate grants no Codex trust"
 expect "mode --yes after migrate" "$whystack" mode --yes engineering "$o"
+has "$work/out" "skips its .codex/config.toml" && pass "unuse skips an old Codex state" || fail "unuse skips an old Codex state"
 jq -e '.enabledPlugins["engineering@whystack-home"] == true' "$o/.claude/settings.local.json" >/dev/null &&
 	pass "migrate applies the mode again" || fail "migrate applies the mode again"
 expect "migrate --yes again finishes the project" "$whystack" migrate --yes </dev/null
