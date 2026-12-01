@@ -53,10 +53,10 @@ There are two programs, `whystack` (the CLI) and `whystack-ui` (the local page).
 
 | Domain | Owns | First doc line |
 | --- | --- | --- |
-| `core/stack` | Roles, tools, modes, and `stack.toml`. It loads, resolves, and checks them. It is the one home for each stack rule. | The stack, as plain files in git. |
+| `core/stack` | Roles, tools, modes, and `stack.toml`. It loads, resolves, and checks them. It is the one home for each stack rule. | The stack: roles, tools, and modes, as plain files. |
 | `core/projects` | Projects, sub-projects, workspaces, and the machine as one target. It keeps the picks of each project. | Where a stack goes. |
 | `core/engine` | Every write to an agent folder or a project. It plans, applies, records, and undoes. | The only part that changes a project or the machine. |
-| `core/providers` | Agent acts: detect, install, update, sign-in, and auth state. Usage and prices are a support view here. | The agents on this Mac. |
+| `core/providers` | Agent acts: detect, install, update, sign-in, and auth state. Usage and prices are a support view here. | The agents on this computer. |
 | `core/health` | `init`, `self_update`, `doctor`, `migrate`, `purge`, and `cleanup`. | whystack's own install, updates, and health. |
 
 Call rules:
