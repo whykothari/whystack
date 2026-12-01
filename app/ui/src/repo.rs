@@ -130,12 +130,8 @@ fn is_top(path: &str) -> bool {
 
 const STACK_FOLDERS: [&str; 4] = ["roles", "tools", "agents", "mods"];
 
-fn prefix_at(reference: &str) -> Result<&'static str, String> {
-    if reference == WORKTREE {
-        return Ok(stack_prefix(&root()?));
-    }
-    let found = git(&["ls-tree", "--name-only", reference, "--", "stack/roles"])?;
-    Ok(if found.is_empty() { "" } else { "stack/" })
+fn prefix() -> Result<&'static str, String> {
+    Ok(stack_prefix(&root()?))
 }
 
 fn to_repo(path: &str, prefix: &str) -> String {
@@ -169,7 +165,7 @@ fn inside(root: &Path, path: &Path) -> bool {
 }
 
 fn paths(reference: &str, scope: &[&str]) -> Result<Vec<String>, String> {
-    let prefix = prefix_at(reference)?;
+    let prefix = prefix()?;
     let scope: Vec<String> = scope.iter().map(|s| to_repo(s, prefix)).collect();
     let scope: Vec<&str> = scope.iter().map(String::as_str).collect();
     let list = if reference == WORKTREE && !is_git() {
@@ -238,7 +234,7 @@ fn to_text(bytes: Vec<u8>) -> Option<String> {
 
 fn texts(reference: &str, paths: &[&String]) -> Result<Vec<Option<String>>, String> {
     if reference == WORKTREE {
-        let (root, prefix) = (root()?, prefix_at(WORKTREE)?);
+        let (root, prefix) = (root()?, prefix()?);
         return Ok(paths
             .iter()
             .map(|path| {
@@ -305,7 +301,7 @@ fn cat_files(reference: &str, paths: &[&String]) -> Result<Vec<Option<String>>, 
         .stdout(Stdio::piped())
         .spawn()
         .map_err(|e| format!("cannot run git: {e}"))?;
-    let prefix = prefix_at(reference)?;
+    let prefix = prefix()?;
     let input: String = paths
         .iter()
         .map(|p| format!("{reference}:{}\n", to_repo(p, prefix)))
