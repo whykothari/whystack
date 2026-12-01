@@ -104,7 +104,7 @@ The agent handles worktrees. whystack does not.
 - Base: shared parts that name no agent. A test checks this. Base holds:
   - the runner, which starts outside programs
   - the safe writer: atomic write, backup, record
-  - the store: SQLite through `rusqlite` (proposed: it needs the owner's yes and a row in `app/ui/DEPENDENCIES.md` before the first PR that uses it). As in T3 Code, it uses WAL, and on macOS `checkpoint_fullfsync`, so a hard shutdown does not break the file.
+  - the store: SQLite through `rusqlite` (proposed: it needs the owner's yes and a row in `app/ui/DEPENDENCIES.md` before the first PR that uses it). It bundles its own SQLite on macOS and Linux, so `cargo deny` checks one version. As in T3 Code, it uses WAL, and on macOS `checkpoint_fullfsync`, so a hard shutdown does not break the file.
   - the vault: one key in the Keychain (Secret Service on Linux), and secrets encrypted with it in the store
   - toml and a web client
   - lanes: a queue by key, so two jobs on one installer do not run at the same time
