@@ -766,10 +766,15 @@ fn may_be_signed_in(live: &Server) -> bool {
 
 const CLAUDE_STDIN: [u64; 3] = [2, 1, 327];
 
-fn claude_stdin() -> Result<(), String> {
-    if std::env::var_os("CLAUDECODE").is_some() {
-        return Err("whystack ui runs inside a Claude Code session, where Claude does not read a definition on stdin. Start whystack ui from a terminal".into());
+fn child_session(var: Option<std::ffi::OsString>) -> Result<(), String> {
+    match var {
+        Some(_) => Err("whystack ui runs as a child of a Claude Code session, where Claude does not read a definition on stdin. Start whystack ui from a terminal".into()),
+        None => Ok(()),
     }
+}
+
+fn claude_stdin() -> Result<(), String> {
+    child_session(std::env::var_os("CLAUDE_CODE_CHILD_SESSION"))?;
     static VERSION: Mutex<Option<Vec<u64>>> = Mutex::new(None);
     let mut cached = VERSION.lock().unwrap_or_else(|p| p.into_inner());
     if cached.is_none() {
@@ -1791,6 +1796,8 @@ mod tests {
         assert_eq!(disk_url("https://u:p@a.example/mcp"), "https://a.example");
         assert_eq!(claude_version("2.1.329 (Claude Code)"), [2, 1, 329]);
         assert!([2, 1, 300].as_slice() < CLAUDE_STDIN.as_slice());
+        assert!(child_session(Some("1".into())).is_err());
+        assert!(child_session(None).is_ok());
     }
 
     #[test]
