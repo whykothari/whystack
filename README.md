@@ -128,7 +128,7 @@ The Projects page lists each folder in each workspace as a project, with its sub
 
 To run it from a clone: `cargo run --release --manifest-path app/ui/Cargo.toml`. To work on the page: `bacon --project app/ui`. It rebuilds after a Rust change, and the page reloads after a change in `app/ui/web/`.
 
-A `v*` tag builds the release for macOS and Linux. Each push to main of whystack deploys the hosted page. whystack-default has no CI, so after a stack push, run the pages workflow by hand. CI reads the private whystack-default with the `STACK_TOKEN` secret.
+A `v*` tag builds the release for macOS and Linux. Each push to main of whystack deploys the hosted page. whystack-default has no CI, so after a stack push, run the pages workflow by hand. CI clones whystack-default, so it passes only while that repo is public.
 
 ## Layout
 
