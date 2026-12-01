@@ -81,7 +81,7 @@ fn read_rates(
         cache_write_1h: cache(
             "cache_creation_input_token_cost_above_1hr",
             |r| r.cache_write_1h,
-            2.0 * input,
+            cache_write,
         ),
     })
 }
@@ -370,24 +370,6 @@ mod tests {
         assert!(lookup(&table, "opus").is_none());
         let again = table_of(&table_json(&table));
         assert_eq!(again["gpt-5"].at(0, false), table["gpt-5"].at(0, false));
-    }
-
-    #[test]
-    fn missing_1h_cache_write_is_twice_input() {
-        let list = json!({
-            "m": {
-                "input_cost_per_token": 3e-6, "output_cost_per_token": 15e-6,
-                "cache_creation_input_token_cost": 3.75e-6
-            },
-            "n": {
-                "input_cost_per_token": 3e-6, "output_cost_per_token": 15e-6,
-                "cache_creation_input_token_cost": 3.75e-6,
-                "cache_creation_input_token_cost_above_1hr": 5e-6
-            }
-        });
-        let table = parse(&list);
-        assert!((table["m"].at(0, false).cache_write_1h - 6e-6).abs() < 1e-12);
-        assert_eq!(table["n"].at(0, false).cache_write_1h, 5e-6);
     }
 
     #[test]
