@@ -1912,7 +1912,7 @@ Usage: whystack <command>
                  whystack-ui is a top too. When a project is no git repo, a git repo right inside it is a
                  project too. Elsewhere, it is the top of the git repo, else the nearest folder with
                  .whystack/config.toml, else the folder. A git worktree uses its main checkout.
-                 No name prints the current mode. Start a new agent session after a switch. use is the old name.
+                 No name prints the current mode. Start a new agent session after a switch.
                  --check names each file to approve and each file that whystack cannot read, and changes nothing.
                  --only-mode skips the other settings in the project file on this computer, and changes no line of them.
                  --dry-run writes nothing. It prints a JSON line with the new text of each file that the run would change.
@@ -1946,5 +1946,6 @@ case "${1:-}" in
 	allow) shift; cmd_allow "$@" ;;
 	stats) cmd_stats ;;
 	link) shift; cmd_link "$@" ;;
-	*) usage ;;
+	"" | help | -h | --help) usage ;;
+	*) say "$1 is no command. Run whystack help"; exit 2 ;;
 esac
