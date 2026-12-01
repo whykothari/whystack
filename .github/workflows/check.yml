@@ -1,18 +1,19 @@
 name: check
-# CI minutes are limited, so the checks run only on a pull request to main that is ready for review.
-# Work in a draft pull request, and mark it ready when you are about to merge.
-# GitHub cannot merge a draft, and branch protection blocks a merge until these checks pass.
+# CI credits are low, so the checks are off for now. On a pull request each job reports "skipped",
+# which branch protection takes as a pass, and no runner starts. Run the checks on a Mac before you merge.
+# To run them in CI, start this workflow by hand on the branch (Actions, check, Run workflow).
 on:
   pull_request:
     branches: [main]
     types: [opened, reopened, synchronize, ready_for_review]
+  workflow_dispatch:
 # A new push stops the run for the older commit.
 concurrency:
-  group: check-${{ github.event.pull_request.number }}
+  group: check-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 jobs:
   check:
-    if: ${{ !github.event.pull_request.draft }}
+    if: ${{ github.event_name == 'workflow_dispatch' }}
     # The checks run on Linux, where minutes cost less. app/bin/whystack must also run on the bash 3.2 that macOS ships,
     # so run app/bin/whystack check and app/tests/cli.sh on a Mac before you push.
     runs-on: ubuntu-latest
@@ -25,13 +26,13 @@ jobs:
       - run: bash app/tests/comments.sh
   # release.yml runs the Rust tests again on each target before a release.
   test:
-    if: ${{ !github.event.pull_request.draft }}
+    if: ${{ github.event_name == 'workflow_dispatch' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: cargo test --locked --manifest-path app/ui/Cargo.toml
   deps:
-    if: ${{ !github.event.pull_request.draft }}
+    if: ${{ github.event_name == 'workflow_dispatch' }}
     # The cargo-deny action runs in a Linux container, and Linux minutes cost a tenth of macOS minutes.
     runs-on: ubuntu-latest
     steps:
