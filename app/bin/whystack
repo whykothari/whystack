@@ -248,20 +248,32 @@ EOF
 	printf '%s\n' "$top"
 }
 
+main_checkout() {
+	local git_dir common
+	git_dir="$(cd "$1" && cd "$(git rev-parse --git-dir 2>/dev/null)" 2>/dev/null && pwd -P)" || return 1
+	common="$(cd "$1" && cd "$(git rev-parse --git-common-dir 2>/dev/null)" 2>/dev/null && pwd -P)" || return 1
+	[ "$git_dir" != "$common" ] && [ "${common##*/}" = .git ] || return 1
+	printf '%s\n' "${common%/.git}"
+}
+
 project_top() {
-	local dir home top d git_top=""
+	local dir home top d git_top="" main
 	dir="$(cd "$1" && pwd -P)" home="$(cd "$HOME" && pwd -P)"
+	if main="$(main_checkout "$dir")"; then
+		say "$(short "$dir") is a worktree of $(short "$main"), so whystack uses the main checkout" >&2
+		dir="$main"
+	fi
 	git_top="$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null)" && git_top="$(cd "$git_top" && pwd -P)" || git_top=""
-	if top="$(workspace_top "$dir")"; then
-		case "$git_top/" in "$top/"?*) top="$git_top" ;; esac
-	elif [ -n "$git_top" ]; then
-		top="$git_top"
-	else
-		top="$dir" d="$dir"
-		while [ "$d" != / ] && [ "$d" != "$home" ]; do
-			[ -f "$d/.whystack/config.toml" ] && { top="$d"; break; }
-			d="$(dirname "$d")"
-		done
+	if ! top="$(workspace_top "$dir")"; then
+		if [ -n "$git_top" ]; then
+			top="$git_top"
+		else
+			top="$dir" d="$dir"
+			while [ "$d" != / ] && [ "$d" != "$home" ]; do
+				[ -f "$d/.whystack/config.toml" ] && { top="$d"; break; }
+				d="$(dirname "$d")"
+			done
+		fi
 	fi
 	case "$home/" in "${top%/}/"*)
 		if [ "$top" = "$home" ]; then d="~"; else d="$top"; fi
@@ -1896,7 +1908,7 @@ Usage: whystack <command>
                  In a workspace, the top is the folder right inside it. A project that you added in
                  whystack-ui is a top too. When a project is no git repo, a git repo right inside it is a
                  project too. Elsewhere, it is the top of the git repo, else the nearest folder with
-                 .whystack/config.toml, else the folder.
+                 .whystack/config.toml, else the folder. A git worktree uses its main checkout.
                  No name prints the current mode. Start a new agent session after a switch. use is the old name.
                  --check names each file to approve and each file that whystack cannot read, and changes nothing.
                  --only-mode skips the other settings in the project file on this computer, and changes no line of them.

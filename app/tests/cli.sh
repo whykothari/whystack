@@ -699,9 +699,33 @@ has "$ws/acme/.whystack/config.toml" 'mode = "engineering"' && [ ! -e "$ws/acme/
 	pass "an AGENTS.md folder is part of its project" || fail "an AGENTS.md folder is part of its project"
 git -C "$ws/acme/site" commit -q --allow-empty -m first
 git -C "$ws/acme/site" worktree add -q "$ws/acme/site/.trees/one" 2>/dev/null
-expect "mode in a worktree of a sub-project" "$whystack" mode engineering "$ws/acme/site/.trees/one"
-[ -f "$ws/acme/site/.trees/one/.whystack/config.toml" ] && pass "a deeper git repo is its own top" || fail "a deeper git repo is its own top"
+expect "mode in a worktree of a sub-project" "$whystack" mode design "$ws/acme/site/.trees/one"
+has "$ws/acme/site/.whystack/config.toml" 'mode = "design"' && [ ! -e "$ws/acme/site/.trees/one/.whystack" ] &&
+	pass "a worktree uses its main checkout" || fail "a worktree uses its main checkout"
+has "$work/out" "is a worktree of" && pass "mode in a worktree names the main checkout" || fail "mode in a worktree names the main checkout"
+new_repo "$ws/acme/site/vendor/lib"
+expect "mode in a git repo deep in a sub-project" "$whystack" mode engineering "$ws/acme/site/vendor/lib"
+has "$ws/acme/site/.whystack/config.toml" 'mode = "engineering"' && [ ! -e "$ws/acme/site/vendor/lib/.whystack" ] &&
+	pass "a git repo deep in a sub-project is no project" || fail "a git repo deep in a sub-project is no project"
+mkdir -p "$ws/acme/notes/old"
+new_repo "$ws/acme/notes/old/repo"
+expect "mode in a git repo two levels down" "$whystack" mode engineering "$ws/acme/notes/old/repo"
+[ ! -e "$ws/acme/notes/old/repo/.whystack" ] && [ ! -e "$ws/acme/notes/.whystack" ] &&
+	pass "a git repo two levels down is no sub-project" || fail "a git repo two levels down is no sub-project"
+new_repo "$ws/mono"
+new_repo "$ws/mono/inner"
+expect "mode in a git repo inside a git project" "$whystack" mode engineering "$ws/mono/inner"
+[ -f "$ws/mono/.whystack/config.toml" ] && [ ! -e "$ws/mono/inner/.whystack" ] &&
+	pass "a git project has no sub-projects" || fail "a git project has no sub-projects"
 rm -f "$HOME/.whystack/state/workspaces"
+
+new_repo "$work/lone"
+git -C "$work/lone" commit -q --allow-empty -m first
+git -C "$work/lone" worktree add -q "$work/lone-tree" 2>/dev/null
+mkdir -p "$work/lone-tree/src"
+expect "mode in a worktree outside a workspace" "$whystack" mode engineering "$work/lone-tree/src"
+[ -f "$work/lone/.whystack/config.toml" ] && [ ! -e "$work/lone-tree/.whystack" ] && [ ! -e "$work/lone-tree/src/.whystack" ] &&
+	pass "a worktree outside a workspace uses its main checkout" || fail "a worktree outside a workspace uses its main checkout"
 
 ad="$work/added-project"
 mkdir -p "$ad/notes/today" "$ad/repo/src" "$ad/plain/deep"
