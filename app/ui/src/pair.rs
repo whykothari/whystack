@@ -17,7 +17,6 @@ enum State {
 struct Request {
     id: String,
     state: State,
-    asked: Instant,
 }
 
 static REQUEST: Mutex<Option<Request>> = Mutex::new(None);
@@ -38,11 +37,10 @@ pub fn start_json() -> Result<String, String> {
         return Err(format!("Wait {left} s before trying again."));
     }
     let mut request = REQUEST.lock().map_err(|_| "the sign-in state is broken")?;
-    let busy = request.as_ref().is_some_and(|r| {
-        matches!(r.state, State::Waiting)
-            && r.asked.elapsed() < Duration::from_secs(ANSWER_SECONDS + 10)
-    });
-    if busy {
+    if request
+        .as_ref()
+        .is_some_and(|r| matches!(r.state, State::Waiting))
+    {
         return Err("Another sign-in dialog is open on your Mac.".into());
     }
     let id = crate::random_hex(16)?;
@@ -50,7 +48,6 @@ pub fn start_json() -> Result<String, String> {
     *request = Some(Request {
         id: id.clone(),
         state: State::Waiting,
-        asked: Instant::now(),
     });
     drop(request);
     let (for_dialog, shown) = (id.clone(), code.clone());
@@ -122,7 +119,7 @@ function run(argv) {
   text.replaceCharactersInRangeWithString($.NSMakeRange(0, 0), code);
   const all = $.NSMakeRange(0, code.length);
   text.addAttributeValueRange($.NSFontAttributeName, $.NSFont.monospacedSystemFontOfSizeWeight(30, $.NSFontWeightSemibold), all);
-  text.addAttributeValueRange($.NSKernAttributeName, $(8), all);
+  text.addAttributeValueRange($.NSKernAttributeName, $(8), $.NSMakeRange(0, code.length - 1));
   const label = $.NSTextField.labelWithAttributedString(text);
   label.sizeToFit;
   const w = label.frame.size.width, h = label.frame.size.height;
@@ -133,7 +130,7 @@ function run(argv) {
   box.borderColor = $.NSColor.separatorColor;
   box.fillColor = $.NSColor.controlBackgroundColor;
   box.contentViewMargins = $.NSMakeSize(0, 0);
-  label.setFrameOrigin($.NSMakePoint(24, 9));
+  label.setFrameOrigin($.NSMakePoint(20, 9));
   box.contentView.addSubview(label);
   alert.accessoryView = box;
   app.activateIgnoringOtherApps(true);
