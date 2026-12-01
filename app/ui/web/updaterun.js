@@ -21,6 +21,7 @@ const lastLine = (text) => {
 };
 
 let saved = new Map();
+let checkVersions = null;
 const loadSaved = (onDone) => getJson("api/updates/jobs").then((r) => {
   saved = new Map(r.jobs.filter((j) => j.state === "failed").map((j) => [j.id, lastLine(j.output) || "The update failed."]));
   follow(r.jobs, onDone);
@@ -71,7 +72,8 @@ async function track(item, post = true) {
     misses = job === "skip" ? misses + 1 : 0;
     if (misses >= MISSES) {
       item.status = "failed";
-      item.failure = "whystack-ui stopped answering during the update. Check again to read the installed version.";
+      item.lost = true;
+      item.failure = "whystack stopped responding. Check if update worked?";
       break;
     }
     if (job !== "skip" && ACTIVE.has(job?.state)) {
@@ -307,9 +309,15 @@ function rowButton(name, key, onUpdate, scope = "row") {
   const found = run?.items.find((i) => i.id === key);
   const item = found && found.status !== "cancelled" ? found : saved.has(key) && !found ? { status: "failed" } : null;
   const busy = item && ACTIVE.has(item.status);
-  const text = !item ? "Update" : item.status === "running" ? "Updating" : item.status === "queued" ? "Queued" : item.status === "done" ? "Updated" : "Retry";
+  const text = !item ? "Update" : item.status === "running" ? "Updating" : item.status === "queued" ? "Queued" : item.status === "done" ? "Updated" : item.lost ? "Check versions" : "Retry";
   const off = Boolean(busy) || item?.status === "done";
-  const button = el("button", { type: "button", className: `small update-row${item?.status === "running" ? " spinning" : ""}${item?.status === "queued" ? " queued" : ""}`, ariaLabel: `${text} ${name}`, dataset: { focusKey: `update:${key}` }, onclick: () => { if (!off) onUpdate(); } },
+  const button = el("button", { type: "button", className: `small update-row${item?.status === "running" ? " spinning" : ""}${item?.status === "queued" ? " queued" : ""}`, ariaLabel: `${text} ${name}`, dataset: { focusKey: `update:${key}` }, onclick: () => {
+    if (off) return;
+    if (!item?.lost) { onUpdate(); return; }
+    run.items = run.items.filter((i) => i !== item);
+    emit();
+    checkVersions?.();
+  } },
     item?.status === "running" ? icon("sync") : item?.status === "queued" ? icon("history") : item?.status === "done" ? icon("check") : item?.status === "failed" ? icon("warn") : "", text,
     item?.status === "running" && item.startedAt ? clock(item.startedAt) : "");
   if (off) button.setAttribute("aria-disabled", "true");
@@ -773,6 +781,7 @@ export function openUpdates(known, check, onDone, knownAt = null) {
     });
   });
   document.body.append(dialog);
+  checkVersions = () => recheck();
   recheck();
   cancel.autofocus = true;
   dialog.showModal();
