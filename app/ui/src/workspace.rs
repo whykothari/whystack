@@ -515,25 +515,27 @@ fn setup_files(root: &Path) -> Vec<String> {
             walk(root, &full, dir.split('/').count(), &mut out);
         }
     }
-    let git = std::process::Command::new("git")
-        .arg("-C")
-        .arg(root)
-        .args([
-            "ls-files",
-            "--cached",
-            "--others",
-            "--exclude-standard",
-            "-z",
-            "--",
-        ])
-        .args(NESTED.iter().map(|n| format!(":(glob)**/{n}")))
-        .output();
-    match git {
-        Ok(found) if found.status.success() => {
-            for path in String::from_utf8_lossy(&found.stdout).split('\0') {
+    let ls_files = |kind: &[&str]| {
+        std::process::Command::new("git")
+            .arg("-C")
+            .arg(root)
+            .arg("ls-files")
+            .args(kind)
+            .args(["-z", "--"])
+            .args(NESTED.iter().map(|n| format!(":(glob)**/{n}")))
+            .output()
+            .ok()
+            .filter(|found| found.status.success())
+            .map(|found| String::from_utf8_lossy(&found.stdout).into_owned())
+    };
+    match ls_files(&["--cached", "--others", "--exclude-standard"]) {
+        Some(found) => {
+            let deleted = ls_files(&["--deleted"]).unwrap_or_default();
+            let deleted: std::collections::HashSet<&str> = deleted.split('\0').collect();
+            for path in found.split('\0') {
                 let skipped = path.split('/').any(|part| SKIP.contains(&part));
                 let deep = path.split('/').count() > MAX_PARTS;
-                let gone = fs::symlink_metadata(root.join(path)).is_err();
+                let gone = deleted.contains(path);
                 if path.contains('/')
                     && !skipped
                     && !deep
@@ -545,7 +547,7 @@ fn setup_files(root: &Path) -> Vec<String> {
                 }
             }
         }
-        _ => nested_walk(root, root, 0, &mut out),
+        None => nested_walk(root, root, 0, &mut out),
     }
     out.sort();
     out.dedup();
@@ -916,6 +918,31 @@ mod tests {
         assert!(git_ignored(&root, "docs/CLAUDE.md"));
         assert!(!git_ignored(&root, "src/CLAUDE.md"));
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn leaves_out_a_deleted_tracked_file() {
+        let root = std::env::temp_dir().join(format!("whystack-del-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        for dir in ["a", "b"] {
+            fs::create_dir_all(root.join(dir)).unwrap();
+            fs::write(root.join(dir).join("CLAUDE.md"), "x").unwrap();
+        }
+        let git = |args: &[&str]| {
+            std::process::Command::new("git")
+                .arg("-C")
+                .arg(&root)
+                .args(args)
+                .status()
+                .is_ok_and(|s| s.success())
+        };
+        if !git(&["init", "-q"]) || !git(&["add", "."]) {
+            let _ = fs::remove_dir_all(&root);
+            return;
+        }
+        fs::remove_file(root.join("a/CLAUDE.md")).unwrap();
+        assert_eq!(setup_files(&root), ["b/CLAUDE.md"]);
+        fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]
