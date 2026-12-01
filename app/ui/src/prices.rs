@@ -81,7 +81,7 @@ fn read_rates(
         cache_write_1h: cache(
             "cache_creation_input_token_cost_above_1hr",
             |r| r.cache_write_1h,
-            cache_write,
+            2.0 * input,
         ),
     })
 }
@@ -200,13 +200,18 @@ const NO_PRICE: [&str; 6] = [
 ];
 
 pub fn lookup<'a>(table: &'a Table, model: &str) -> Option<&'a ModelRate> {
-    let key = model.trim().to_lowercase();
-    let key = key.split('[').next().unwrap_or("");
+    let full = model.trim().to_lowercase();
+    let full_bare = full.rsplit('/').next().unwrap_or("");
+    let key = full.split('[').next().unwrap_or("");
     let bare = key.rsplit('/').next().unwrap_or("");
     if bare.is_empty() || NO_PRICE.contains(&bare) {
         return None;
     }
-    table.get(key).or_else(|| table.get(bare))
+    table
+        .get(full.as_str())
+        .or_else(|| table.get(full_bare))
+        .or_else(|| table.get(key))
+        .or_else(|| table.get(bare))
 }
 
 fn rates_json(r: &Rates) -> Value {
@@ -365,5 +370,39 @@ mod tests {
         assert!(lookup(&table, "opus").is_none());
         let again = table_of(&table_json(&table));
         assert_eq!(again["gpt-5"].at(0, false), table["gpt-5"].at(0, false));
+    }
+
+    #[test]
+    fn missing_1h_cache_write_is_twice_input() {
+        let list = json!({
+            "m": {
+                "input_cost_per_token": 3e-6, "output_cost_per_token": 15e-6,
+                "cache_creation_input_token_cost": 3.75e-6
+            },
+            "n": {
+                "input_cost_per_token": 3e-6, "output_cost_per_token": 15e-6,
+                "cache_creation_input_token_cost": 3.75e-6,
+                "cache_creation_input_token_cost_above_1hr": 5e-6
+            }
+        });
+        let table = parse(&list);
+        assert!((table["m"].at(0, false).cache_write_1h - 6e-6).abs() < 1e-12);
+        assert_eq!(table["n"].at(0, false).cache_write_1h, 5e-6);
+    }
+
+    #[test]
+    fn bracketed_model_key_wins_over_base() {
+        let list = json!({
+            "claude-opus-4-6": { "input_cost_per_token": 5e-6, "output_cost_per_token": 25e-6 },
+            "claude-opus-4-6[1m]": { "input_cost_per_token": 1e-5, "output_cost_per_token": 5e-5 },
+            "anthropic/claude-haiku-4-5[1m]": { "input_cost_per_token": 2e-6, "output_cost_per_token": 1e-5 },
+            "claude-sonnet-4-6": { "input_cost_per_token": 3e-6, "output_cost_per_token": 15e-6 }
+        });
+        let table = parse(&list);
+        let at = |m: &str| lookup(&table, m).expect(m).at(0, false).input;
+        assert_eq!(at("claude-opus-4-6[1m]"), 1e-5);
+        assert_eq!(at("claude-opus-4-6"), 5e-6);
+        assert_eq!(at("claude-haiku-4-5[1m]"), 2e-6);
+        assert_eq!(at("claude-sonnet-4-6[1m]"), 3e-6);
     }
 }
