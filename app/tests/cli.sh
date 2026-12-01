@@ -572,8 +572,8 @@ refuse "a dry run stops at a read-only project folder" "$whystack" mode --dry-ru
 has "$work/out" "dry-readonly is read-only, so whystack cannot write" && pass "the dry run says which folder is read-only" ||
 	fail "the dry run says which folder is read-only"
 chmod u+w "$r"
-"$whystack" use --dry-run design "$y" >"$work/dry.json" 2>/dev/null && jq -e -s 'length > 0' "$work/dry.json" >/dev/null &&
-	pass "whystack use --dry-run prints the report" || fail "whystack use --dry-run prints the report"
+"$whystack" use --dry-run design "$y" >"$work/out" 2>&1
+has "$work/out" "Usage: whystack" && pass "whystack use is gone" || fail "whystack use is gone"
 "$whystack" mode design "$y" >/dev/null 2>&1
 mkdir -p "$y/.claude/settings.local.json.new"
 refuse "a dry run stops where a folder is in the way of settings.local.json.new" "$whystack" mode --dry-run none "$y"

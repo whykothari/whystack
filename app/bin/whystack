@@ -1943,7 +1943,6 @@ case "${1:-}" in
 	deps) cmd_deps ;;
 	mode) shift; run_mode "$@" ;;
 	migrate) shift; cmd_migrate "$@" ;;
-	use) shift; say "whystack use is now whystack mode. use goes away in the next release" >&2; run_mode "$@" ;;
 	allow) shift; cmd_allow "$@" ;;
 	stats) cmd_stats ;;
 	link) shift; cmd_link "$@" ;;
