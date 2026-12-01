@@ -9,14 +9,15 @@ const PRICES_URL: &str =
     "https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json";
 const MAX_AGE: u64 = 24 * 60 * 60;
 const MAX_BYTES: u64 = 20_000_000;
+const FORMAT: u64 = 2;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Rates {
     pub input: f64,
     pub output: f64,
-    pub cache_read: f64,
-    pub cache_write: f64,
-    pub cache_write_1h: f64,
+    pub cache_read: Option<f64>,
+    pub cache_write: Option<f64>,
+    pub cache_write_1h: Option<f64>,
 }
 
 #[derive(Clone, Debug)]
@@ -58,31 +59,16 @@ fn number(entry: &Value, key: &str) -> Option<f64> {
     entry[key].as_f64().filter(|n| n.is_finite())
 }
 
-fn read_rates(
-    entry: &Value,
-    suffix: &str,
-    standard: Option<&Rates>,
-    output_fallback: Option<f64>,
-) -> Option<Rates> {
+fn read_rates(entry: &Value, suffix: &str, output_fallback: Option<f64>) -> Option<Rates> {
     let input = number(entry, &format!("input_cost_per_token{suffix}"))?;
     let output = number(entry, &format!("output_cost_per_token{suffix}")).or(output_fallback)?;
-    let cache = |name: &str, field: fn(&Rates) -> f64, fallback: f64| {
-        number(entry, &format!("{name}{suffix}")).unwrap_or_else(|| match standard {
-            Some(s) if s.input > 0.0 => field(s) / s.input * input,
-            _ => fallback,
-        })
-    };
-    let cache_write = cache("cache_creation_input_token_cost", |r| r.cache_write, input);
+    let cache = |name: &str| number(entry, &format!("{name}{suffix}"));
     Some(Rates {
         input,
         output,
-        cache_read: cache("cache_read_input_token_cost", |r| r.cache_read, input),
-        cache_write,
-        cache_write_1h: cache(
-            "cache_creation_input_token_cost_above_1hr",
-            |r| r.cache_write_1h,
-            cache_write,
-        ),
+        cache_read: cache("cache_read_input_token_cost"),
+        cache_write: cache("cache_creation_input_token_cost"),
+        cache_write_1h: cache("cache_creation_input_token_cost_above_1hr"),
     })
 }
 
@@ -90,9 +76,9 @@ fn scale(r: Rates, by: f64) -> Rates {
     Rates {
         input: r.input * by,
         output: r.output * by,
-        cache_read: r.cache_read * by,
-        cache_write: r.cache_write * by,
-        cache_write_1h: r.cache_write_1h * by,
+        cache_read: r.cache_read.map(|n| n * by),
+        cache_write: r.cache_write.map(|n| n * by),
+        cache_write_1h: r.cache_write_1h.map(|n| n * by),
     }
 }
 
@@ -104,7 +90,7 @@ fn speed_rates(entry: &Value, standard: Rates, suffix: &str) -> SpeedRates {
         standard,
         fast: match multiple {
             Some(m) => Some(scale(standard, m)),
-            None => read_rates(entry, &format!("{suffix}_priority"), Some(&standard), None),
+            None => read_rates(entry, &format!("{suffix}_priority"), None),
         },
     }
 }
@@ -126,8 +112,7 @@ fn tiers(entry: &Value, base: &Rates) -> Vec<Tier> {
         .into_iter()
         .map(|k| {
             let suffix = format!("_above_{k}k_tokens");
-            let standard =
-                read_rates(entry, &suffix, Some(base), Some(base.output)).unwrap_or(*base);
+            let standard = read_rates(entry, &suffix, Some(base.output)).unwrap_or(*base);
             Tier {
                 threshold: k * 1000,
                 rates: speed_rates(entry, standard, &suffix),
@@ -149,7 +134,7 @@ const FIRST_PARTY: [&str; 7] = [
 pub fn parse(list: &Value) -> Table {
     let mut table: Table = HashMap::new();
     for (name, entry) in list.as_object().into_iter().flatten() {
-        let Some(standard) = read_rates(entry, "", None, None) else {
+        let Some(standard) = read_rates(entry, "", None) else {
             continue;
         };
         let key = name.trim().to_lowercase();
@@ -229,9 +214,9 @@ fn rates_of(v: &Value) -> Option<Rates> {
     Some(Rates {
         input: n(0)?,
         output: n(1)?,
-        cache_read: n(2)?,
-        cache_write: n(3)?,
-        cache_write_1h: n(4)?,
+        cache_read: n(2),
+        cache_write: n(3),
+        cache_write_1h: n(4),
     })
 }
 
@@ -314,6 +299,7 @@ pub fn table(fresh: bool) -> (Table, Option<u64>, Option<String>) {
     let saved: Option<Value> = fs::read_to_string(&file)
         .ok()
         .and_then(|t| serde_json::from_str(&t).ok());
+    let saved = saved.filter(|s| s["format"] == FORMAT);
     let at = saved.as_ref().and_then(|s| s["fetchedAt"].as_u64());
     if let (Some(saved), Some(at)) = (&saved, at)
         && !fresh
@@ -326,7 +312,7 @@ pub fn table(fresh: bool) -> (Table, Option<u64>, Option<String>) {
             let now = seconds_now();
             let _ = save(
                 &file,
-                &json!({ "fetchedAt": now, "source": PRICES_URL, "models": table_json(&table) })
+                &json!({ "format": FORMAT, "fetchedAt": now, "source": PRICES_URL, "models": table_json(&table) })
                     .to_string(),
             );
             (table, Some(now), None)
@@ -362,7 +348,9 @@ mod tests {
         assert_eq!(sonnet.at(1000, false).input, 3e-6);
         assert_eq!(sonnet.at(250_000, false).input, 6e-6);
         assert_eq!(sonnet.at(1000, true).input, 6e-6);
-        assert!((sonnet.at(250_000, false).cache_read - 6e-7).abs() < 1e-12);
+        assert_eq!(sonnet.at(1000, false).cache_read, Some(3e-7));
+        assert_eq!(sonnet.at(250_000, false).cache_read, None);
+        assert_eq!(sonnet.at(1000, false).cache_write_1h, None);
         assert_eq!(
             lookup(&table, "gpt-5").expect("gpt-5").at(0, false).input,
             1.25e-6

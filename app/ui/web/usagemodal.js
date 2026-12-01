@@ -122,9 +122,14 @@ function addRow(t, r) {
   t.output += output;
   t.reasoning += reasoning;
   if (cost) {
-    cost.forEach((c, i) => (t.cost[i] += c));
-    if (fast) t.fastCost += cost.reduce((a, b) => a + b, 0);
-    t.savings += savings;
+    const parts = [uncached, cached, write, output];
+    cost.forEach((c, i) => {
+      if (c === null) t.unpriced += parts[i];
+      else t.cost[i] += c;
+    });
+    if (cost[1] === null) t.unpricedCached += cached;
+    if (fast) t.fastCost += cost.reduce((a, b) => a + (b ?? 0), 0);
+    t.savings += savings ?? 0;
   } else {
     t.unpriced += uncached + cached + write + output;
     t.unpricedCached += cached;

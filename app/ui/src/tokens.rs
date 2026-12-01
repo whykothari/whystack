@@ -475,8 +475,8 @@ fn read_all(files: &[LogFile]) -> Vec<(usize, Vec<Rec>)> {
 #[derive(Default)]
 struct Row {
     tokens: [u64; 6],
-    cost: Option<[f64; 4]>,
-    savings: f64,
+    cost: Option<[Option<f64>; 4]>,
+    savings: Option<f64>,
 }
 
 fn add_rec(row: &mut Row, rec: &Rec, table: &Table) {
@@ -492,18 +492,31 @@ fn add_rec(row: &mut Row, rec: &Rec, table: &Table) {
         rec.tokens[UNCACHED] + rec.tokens[CACHED] + rec.tokens[WRITE],
         rec.fast,
     );
-    let write = (t[WRITE] - t[WRITE_1H]) * r.cache_write + t[WRITE_1H] * r.cache_write_1h;
+    let part = |n: f64, rate: Option<f64>| {
+        if n > 0.0 {
+            rate.map(|r| n * r)
+        } else {
+            Some(0.0)
+        }
+    };
+    let write = part(t[WRITE] - t[WRITE_1H], r.cache_write)
+        .zip(part(t[WRITE_1H], r.cache_write_1h))
+        .map(|(a, b)| a + b);
     let cost = [
-        t[UNCACHED] * r.input,
-        t[CACHED] * r.cache_read,
+        Some(t[UNCACHED] * r.input),
+        part(t[CACHED], r.cache_read),
         write,
-        t[OUTPUT] * r.output,
+        Some(t[OUTPUT] * r.output),
     ];
-    let sum = row.cost.get_or_insert([0.0; 4]);
-    for (s, c) in sum.iter_mut().zip(cost) {
-        *s += c;
+    if row.cost.is_none() {
+        row.cost = Some([Some(0.0); 4]);
+        row.savings = Some(0.0);
     }
-    row.savings += t[CACHED] * (r.input - r.cache_read);
+    for (s, c) in row.cost.iter_mut().flatten().zip(cost) {
+        *s = s.zip(c).map(|(a, b)| a + b);
+    }
+    let saved = part(t[CACHED], r.cache_read.map(|c| r.input - c));
+    row.savings = row.savings.zip(saved).map(|(a, b)| a + b);
 }
 
 fn round(n: f64) -> f64 {
@@ -570,8 +583,8 @@ fn count_tokens(fresh_prices: bool) -> Result<Value, String> {
                 t[WRITE],
                 t[OUTPUT],
                 t[REASONING],
-                r.cost.map(|c| c.map(round)),
-                round(r.savings),
+                r.cost.map(|c| c.map(|n| n.map(round))),
+                r.savings.map(round),
             ])
         })
         .collect();
@@ -623,6 +636,57 @@ pub fn tokens_json(fresh: bool) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn priced(rates: Value) -> Row {
+        let table = prices::parse(&json!({ "m": rates }));
+        let mut row = Row::default();
+        let rec = Rec {
+            hour: 0,
+            key: None,
+            model: "m".into(),
+            fast: false,
+            tokens: [100, 1000, 300, 200, 50, 0],
+        };
+        add_rec(&mut row, &rec, &table);
+        row
+    }
+
+    #[test]
+    fn leaves_a_cost_empty_without_its_rate() {
+        let all = json!({
+            "input_cost_per_token": 1.0, "output_cost_per_token": 2.0,
+            "cache_read_input_token_cost": 0.1, "cache_creation_input_token_cost": 1.25,
+            "cache_creation_input_token_cost_above_1hr": 2.0
+        });
+        let row = priced(all.clone());
+        assert_eq!(
+            row.cost,
+            Some([Some(100.0), Some(100.0), Some(525.0), Some(100.0)])
+        );
+        assert_eq!(row.savings, Some(900.0));
+
+        let mut no_1h = all.clone();
+        no_1h
+            .as_object_mut()
+            .map(|o| o.remove("cache_creation_input_token_cost_above_1hr"));
+        let row = priced(no_1h);
+        assert_eq!(
+            row.cost,
+            Some([Some(100.0), Some(100.0), None, Some(100.0)])
+        );
+        assert_eq!(row.savings, Some(900.0));
+
+        let mut no_read = all;
+        no_read
+            .as_object_mut()
+            .map(|o| o.remove("cache_read_input_token_cost"));
+        let row = priced(no_read);
+        assert_eq!(
+            row.cost,
+            Some([Some(100.0), None, Some(525.0), Some(100.0)])
+        );
+        assert_eq!(row.savings, None);
+    }
 
     #[test]
     fn reads_times() {
