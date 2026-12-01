@@ -1,6 +1,3 @@
-//! The MCP servers of one project in each agent, with their health where the agent can check it, and
-//! sign-in through the CLI of each agent. Each agent keeps its own tokens, so the page never sees one.
-
 use crate::limits::ask_in;
 use crate::mac::state_dir;
 use crate::providers::{PROVIDERS, find_bin, load, run_capped, save_with, seconds_now};
@@ -13,14 +10,10 @@ use std::sync::Mutex;
 use std::thread;
 use std::time::{Duration, Instant};
 
-/// `claude mcp list` and the Codex app-server start each server to check its health, so a list can be slow.
 const LIST_LIMIT: Duration = Duration::from_secs(60);
 const LOGOUT_LIMIT: Duration = Duration::from_secs(20);
-/// A sign-in waits for the browser. After this time the page stops it.
 const LOGIN_LIMIT: Duration = Duration::from_secs(300);
 
-/// The remote servers that each agent listed last, per project. A sign-in works only for one of them,
-/// so no other text reaches the CLI as a server name.
 static KNOWN: Mutex<Option<HashMap<String, Vec<String>>>> = Mutex::new(None);
 
 struct Job {
@@ -34,7 +27,6 @@ struct Job {
 
 static JOBS: Mutex<Vec<Job>> = Mutex::new(Vec::new());
 
-/// Each server that one agent lists, with its state.
 type Rows = Vec<(String, Value)>;
 
 fn key(agent: &str, dir: &Path) -> String {
@@ -51,7 +43,6 @@ fn agent_bin(agent: &str) -> Result<PathBuf, String> {
     find_bin(agent).ok_or_else(|| format!("cannot find the {agent} CLI on this computer"))
 }
 
-/// The agents whose MCP servers the page reads, in page order.
 const READERS: [&str; 7] = [
     "claude",
     "codex",
@@ -62,8 +53,6 @@ const READERS: [&str; 7] = [
     "copilot",
 ];
 
-/// How the page reads the MCP servers of an agent. "health": the agent starts each server and says if it
-/// answers. "config": the agent has no such check, so the page reads only its settings.
 pub fn check_kind(agent: &str) -> Option<&'static str> {
     match agent {
         "claude" | "codex" | "opencode" => Some("health"),
@@ -72,12 +61,10 @@ pub fn check_kind(agent: &str) -> Option<&'static str> {
     }
 }
 
-/// One server as an agent sees it: its state, and whether it is remote, as only a remote server has a sign-in.
 fn row(state: &str, remote: bool) -> Value {
     json!({ "state": state, "remote": remote })
 }
 
-/// A row with more facts: the kind of sign-in ("oauth", "token", or "none"), and a short detail such as the tool count.
 fn row_with(state: &str, remote: bool, auth: Option<&str>, detail: Option<String>) -> Value {
     let mut value = row(state, remote);
     if let Some(auth) = auth {
@@ -89,13 +76,11 @@ fn row_with(state: &str, remote: bool, auth: Option<&str>, detail: Option<String
     value
 }
 
-/// Removes the colour codes that a CLI can print.
 fn plain(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut chars = text.chars();
     while let Some(c) = chars.next() {
         if c == '\u{1b}' {
-            // A colour code is ESC [ ... and ends at a letter.
             for c in chars.by_ref() {
                 if c.is_ascii_alphabetic() {
                     break;
@@ -108,12 +93,10 @@ fn plain(text: &str) -> String {
     out
 }
 
-/// Claude prints "<name>: <command or URL> - <status>". A plugin server name holds colons, so the name ends at the first ": ".
 fn parse_claude(text: &str) -> Rows {
     text.lines()
         .filter_map(|line| {
             let (name, rest) = line.split_once(": ")?;
-            // A claude.ai connector is remote too, and `claude mcp login` signs in to it.
             let remote =
                 rest.contains("(HTTP)") || rest.contains("(SSE)") || name.starts_with("claude.ai ");
             let state = if rest.contains("Needs authentication") {
@@ -130,7 +113,6 @@ fn parse_claude(text: &str) -> Rows {
                 return None;
             };
             let mut value = row(state, remote);
-            // The URL of a remote server lets the page match a claude.ai connector to its stack tool.
             let target = rest.rsplit_once(" - ").map_or(rest, |(t, _)| t);
             let target = target
                 .trim()
@@ -138,8 +120,6 @@ fn parse_claude(text: &str) -> Rows {
                 .trim_end_matches("(SSE)")
                 .trim();
             if remote && target.starts_with("https://") {
-                // The page gets only the disk form of the URL. The endpoint, with its whole path, stays in
-                // memory to tell two servers on one host apart, and leaves before the answer goes out.
                 value["url"] = json!(shown_url(target));
                 value["endpoint"] = json!(endpoint(target));
             }
@@ -148,7 +128,6 @@ fn parse_claude(text: &str) -> Rows {
         .collect()
 }
 
-/// A URL with no user-info (user:password@), no query, and no fragment, as each can hold a key.
 pub(crate) fn clean_url(url: &str) -> String {
     let end = url.find(['?', '#']).unwrap_or(url.len());
     let url = &url[..end];
@@ -162,14 +141,10 @@ pub(crate) fn clean_url(url: &str) -> String {
     }
 }
 
-/// The paths that a URL may keep on disk and on the page. Any other path can hold a key, such as
-/// /mcp/<token>, so a URL with one keeps only its scheme and host.
 const PLAIN_PATHS: [&str; 7] = [
     "", "/mcp", "/sse", "/mcp/sse", "/v1/mcp", "/v1/sse", "/mcp/v1",
 ];
 
-/// The form of a URL that may go on disk or to the page: the whole URL when it has no user-info, query, or
-/// fragment and its path is one of PLAIN_PATHS, else only its scheme and host. The whole URL goes to the Keychain.
 pub(crate) fn disk_url(url: &str) -> String {
     let clean = clean_url(url);
     let (scheme, rest) = clean.split_once("://").unwrap_or(("", clean.as_str()));
@@ -184,9 +159,6 @@ pub(crate) fn disk_url(url: &str) -> String {
     }
 }
 
-/// A URL with its whole path and query, to compare two servers: /mcp?tenant=a is not /mcp?tenant=b. Only the
-/// user-info, the fragment, and a slash at the end of the path go. It can hold a key, so it never goes to the
-/// page or to disk.
 pub(crate) fn endpoint(url: &str) -> String {
     let url = url.split('#').next().unwrap_or(url);
     let (base, query) = url
@@ -200,12 +172,10 @@ pub(crate) fn endpoint(url: &str) -> String {
     }
 }
 
-/// The disk form of a URL with no slash at the end, as the page shows and matches it.
 pub(crate) fn shown_url(url: &str) -> String {
     disk_url(url).trim_end_matches('/').to_string()
 }
 
-/// A server in the Codex settings, from `codex mcp list --json`.
 struct CodexServer {
     name: String,
     enabled: bool,
@@ -229,7 +199,6 @@ fn parse_codex(text: &str) -> Result<Vec<CodexServer>, String> {
         .collect())
 }
 
-/// The settings name a sign-in in snake case, and the app-server in camel case.
 fn codex_auth(auth: &str) -> &'static str {
     match auth {
         "o_auth" | "oAuth" => "oauth",
@@ -239,8 +208,6 @@ fn codex_auth(auth: &str) -> &'static str {
     }
 }
 
-/// The state of one Codex server. `status` is its entry from the app-server, which starts each server.
-/// Without it, the state comes from the settings only.
 fn codex_state(
     enabled: bool,
     auth: &str,
@@ -273,15 +240,12 @@ fn codex_state(
         Some("failed" | "cancelled") => ("failed", error),
         Some("disabled") => ("disabled", None),
         Some(_) => ("unknown", None),
-        // This Codex gives no runtime state. A server that answered gives its name and version.
         None if error.is_some() => ("failed", error),
         None if status["serverInfo"].is_object() => ("ok", count),
         None => ("failed", Some("did not start".to_string())),
     }
 }
 
-/// Codex rows: the settings, with the health of each server from the app-server when it answers.
-/// Servers that only the app-server names, such as plugin servers, come after them.
 fn codex_rows(config: &[CodexServer], status: Option<&[Value]>) -> Rows {
     let find = |name: &str| status.and_then(|all| all.iter().find(|s| s["name"] == name));
     let mut rows: Rows = config
@@ -304,13 +268,11 @@ fn codex_rows(config: &[CodexServer], status: Option<&[Value]>) -> Rows {
         }
         let (state, detail) = codex_state(true, "", Some(live));
         let auth = codex_auth(live["authStatus"].as_str().unwrap_or(""));
-        // `codex mcp login` knows only the servers in the settings, so this row has no sign-in.
         rows.push((name.to_string(), row_with(state, false, Some(auth), detail)));
     }
     rows
 }
 
-/// Asks the Codex app-server for the state of each server. It starts each one, as `claude mcp list` does.
 fn codex_status(bin: &Path, dir: &Path) -> Result<Vec<Value>, String> {
     let reply = ask_in(
         Some(dir),
@@ -334,10 +296,6 @@ fn codex_status(bin: &Path, dir: &Path) -> Result<Vec<Value>, String> {
         .ok_or_else(|| "the app-server gave no server list".to_string())
 }
 
-/// The size of the tool list of each server that the Codex app-server started: the number of tools, the bytes of
-/// their names, descriptions, and input schemas as compact JSON, and the bytes of their names alone. Most agents now
-/// put only the names in a new session and load a full tool when the agent uses it. The context estimate of the Apply
-/// page reads it.
 fn tool_sizes(status: &[Value]) -> serde_json::Map<String, Value> {
     status
         .iter()
@@ -346,12 +304,14 @@ fn tool_sizes(status: &[Value]) -> serde_json::Map<String, Value> {
             let tools = server["tools"].as_object().filter(|t| !t.is_empty())?;
             let bytes: usize = tools.values().map(|t| t.to_string().len()).sum();
             let names: usize = tools.keys().map(|k| k.len() + 1).sum();
-            Some((name.to_string(), json!({ "tools": tools.len(), "bytes": bytes, "names": names })))
+            Some((
+                name.to_string(),
+                json!({ "tools": tools.len(), "bytes": bytes, "names": names }),
+            ))
         })
         .collect()
 }
 
-/// A server gives the same tools in each project, so each Codex check adds its sizes to one file in the state folder.
 const SIZES: &str = "mcp-tool-sizes.json";
 static SIZES_LOCK: Mutex<()> = Mutex::new(());
 
@@ -363,18 +323,19 @@ fn keep_sizes(status: &[Value]) {
     }
     let _lock = SIZES_LOCK.lock().unwrap_or_else(|p| p.into_inner());
     let path = dir.join(SIZES);
-    let mut all = load(&path).and_then(|v| v.as_object().cloned()).unwrap_or_default();
+    let mut all = load(&path)
+        .and_then(|v| v.as_object().cloned())
+        .unwrap_or_default();
     all.extend(found);
     let _ = save_with(&path, &Value::Object(all).to_string(), None);
 }
 
-/// The tool list sizes from all Codex checks so far. A server that no check started is not in it.
 pub fn sizes_json() -> Result<String, String> {
-    Ok(load(&state_dir()?.join(SIZES)).unwrap_or_else(|| json!({})).to_string())
+    Ok(load(&state_dir()?.join(SIZES))
+        .unwrap_or_else(|| json!({}))
+        .to_string())
 }
 
-/// OpenCode prints "<mark> <name>  <status>", such as "✓ context7  connected". Other lines, such as
-/// a URL under a server, have no status word, so the page skips them.
 fn parse_opencode(text: &str) -> Rows {
     const MARKS: &[char] = &['✓', '✗', '⚠', '●', '○', '◇', '◆', '│', '┌', '└', '■', '*'];
     plain(text)
@@ -400,7 +361,6 @@ fn parse_opencode(text: &str) -> Rows {
         .collect()
 }
 
-/// Antigravity prints a table: NAME, TYPE, STATUS, and COMMAND/URL. STATUS says only "enabled" or "disabled".
 fn parse_antigravity(text: &str) -> Rows {
     plain(text)
         .lines()
@@ -420,7 +380,6 @@ fn parse_antigravity(text: &str) -> Rows {
         .collect()
 }
 
-/// Drops the comments and the trailing commas that VS Code and Cursor allow in their JSON settings.
 pub(crate) fn strict_json(text: &str) -> String {
     let chars: Vec<char> = text.chars().collect();
     let mut out = String::with_capacity(text.len());
@@ -451,7 +410,6 @@ pub(crate) fn strict_json(text: &str) -> String {
             i += 2;
             continue;
         } else if c == '}' || c == ']' {
-            // A comma with only space or comments before the } or ] is a trailing comma.
             let end = out.trim_end().len();
             if out[..end].ends_with(',') {
                 out.truncate(end - 1);
@@ -465,7 +423,6 @@ pub(crate) fn strict_json(text: &str) -> String {
     out
 }
 
-/// The servers in one settings file, under `key`. A missing file gives None.
 fn config_file(path: &Path, key: &str) -> Result<Option<Rows>, String> {
     let Ok(text) = std::fs::read_to_string(path) else {
         return Ok(None);
@@ -492,7 +449,6 @@ fn config_file(path: &Path, key: &str) -> Result<Option<Rows>, String> {
     ))
 }
 
-/// The servers in the settings files of an agent with no check. A project file comes first, so its server wins.
 fn config_rows(files: &[PathBuf], key: &str) -> Result<Option<Rows>, String> {
     let mut found = None;
     for path in files {
@@ -508,7 +464,6 @@ fn config_rows(files: &[PathBuf], key: &str) -> Result<Option<Rows>, String> {
     Ok(found)
 }
 
-/// The settings files of the agents with no check: the project file, then the file of your user.
 pub(crate) fn config_files(agent: &str, dir: &Path, home: &Path) -> (Vec<PathBuf>, &'static str) {
     let project = |rel: &str| (dir != home).then(|| dir.join(rel));
     let user_code = if cfg!(target_os = "macos") {
@@ -536,7 +491,6 @@ pub(crate) fn config_files(agent: &str, dir: &Path, home: &Path) -> (Vec<PathBuf
     }
 }
 
-/// Runs `<bin> <args>` in the project folder and gives its text.
 fn run_in(agent: &str, bin: &Path, dir: &Path, args: &[&str]) -> Result<String, String> {
     let mut command = Command::new(bin);
     command.current_dir(dir).args(args);
@@ -547,7 +501,6 @@ fn run_in(agent: &str, bin: &Path, dir: &Path, args: &[&str]) -> Result<String, 
     Ok(text)
 }
 
-/// The servers of one agent. None when the agent is not on this computer.
 fn list(agent: &str, dir: &Path) -> Result<Option<Rows>, String> {
     let bin = |name: &str| find_bin(name);
     let rows = match agent {
@@ -566,7 +519,6 @@ fn list(agent: &str, dir: &Path) -> Result<Option<Rows>, String> {
             if home().as_deref() == Some(dir) {
                 crate::mcpsync::keep_codex(serde_json::from_str(&text).unwrap_or_default());
             }
-            // When the app-server fails, the rows keep the states from the settings.
             let status = codex_status(&bin, dir).ok();
             if let Some(status) = &status {
                 keep_sizes(status);
@@ -629,8 +581,6 @@ fn jobs_for(dir: &Path) -> Vec<Value> {
         .collect()
 }
 
-/// "~" means the servers of your user, outside any project. Any other folder must be a project that whystack knows,
-/// or a listed project, which can get its first mode.
 fn resolve(dir: &str) -> Result<PathBuf, String> {
     if dir == "~" {
         home().ok_or_else(|| "cannot find your home folder".to_string())
@@ -643,17 +593,12 @@ fn dir_from(value: &Value) -> Result<PathBuf, String> {
     resolve(value["dir"].as_str().ok_or("dir is missing")?)
 }
 
-/// The MCP servers of a project in each agent. All agents are read at the same time. An agent that is
-/// not on this computer gets no column, and on a project page neither does an agent that lists no server.
-/// The servers of your user are saved after each check, so the Tools page can show them at once.
-/// Without `fresh`, the saved check comes back with `cached`. The page then asks with `fresh` and draws that.
 pub fn status_json(dir: &str, fresh: bool) -> Result<String, String> {
     let path = resolve(dir)?;
     let file = (dir == "~")
         .then(|| state_dir().map(|d| d.join(SAVED)))
         .transpose()?;
     if !fresh && let Some(mut saved) = file.as_deref().and_then(load) {
-        // A saved check can hold an agent that you disconnected since. Its column drops out at once.
         if let Some(agents) = saved["agents"].as_array_mut() {
             agents.retain(|a| a.as_str().is_some_and(crate::connected::usable));
         }
@@ -663,8 +608,6 @@ pub fn status_json(dir: &str, fresh: bool) -> Result<String, String> {
     }
     let mut result = read_all(&path);
     result["checkedAt"] = json!(seconds_now());
-    // Jobs live only in this process, so they are added after the save.
-    // The file holds the server URLs, so only you can read it, as with the saved server copies.
     if let Some(file) = file
         && let Err(e) = save_with(&file, &result.to_string(), Some(0o600))
     {
@@ -675,13 +618,11 @@ pub fn status_json(dir: &str, fresh: bool) -> Result<String, String> {
     Ok(result.to_string())
 }
 
-/// The last check of the servers of your user, in the state folder.
 const SAVED: &str = "mcp-status.json";
 
 fn read_all(dir: &Path) -> Value {
     let dir = dir.to_path_buf();
     let results: Vec<(&str, Result<Option<Rows>, String>)> = thread::scope(|scope| {
-        // whystack asks only the agents that you connected and that are installed and signed in.
         let handles: Vec<_> = READERS
             .iter()
             .filter(|agent| crate::connected::usable(agent))
@@ -704,7 +645,6 @@ fn read_all(dir: &Path) -> Value {
     let mut agents = Vec::new();
     let mut servers: Vec<(String, serde_json::Map<String, Value>)> = Vec::new();
     let mut errors = serde_json::Map::new();
-    // On the page of your user, an agent with no server keeps its column, so a switch can turn a server on in it.
     let user = home().as_deref() == Some(dir.as_path());
     for (agent, result) in results {
         match result {
@@ -730,9 +670,7 @@ fn read_all(dir: &Path) -> Value {
             }
         }
     }
-    // On the page of your user, Claude and Codex get a switch per server, with the servers that they lack.
     if user {
-        // Saved copies that cannot be read stop the switches, and the page says why under each agent.
         if let Err(e) = crate::mcpsync::add_switches(&mut servers, &agents) {
             for agent in crate::mcpsync::AGENTS.iter().filter(|a| agents.contains(a)) {
                 errors.entry(agent.to_string()).or_insert_with(|| json!(e));
@@ -761,7 +699,6 @@ pub fn jobs_json(dir: &str) -> Result<String, String> {
     Ok(json!({ "jobs": jobs_for(&resolve(dir)?) }).to_string())
 }
 
-/// Checks the request against the last list, so only a listed remote server of a known agent gets a command.
 fn checked(body: &str) -> Result<(PathBuf, String, String, PathBuf), String> {
     let value: Value = serde_json::from_str(body).map_err(|e| format!("not valid JSON: {e}"))?;
     let dir = dir_from(&value)?;
@@ -785,8 +722,6 @@ fn checked(body: &str) -> Result<(PathBuf, String, String, PathBuf), String> {
     Ok((dir, agent, name, bin))
 }
 
-/// Starts a sign-in in the background. The CLI opens the browser and waits there, so the page asks for the state later.
-/// Its output stays out of the page, because it can hold the sign-in link.
 pub fn login_json(body: &str) -> Result<String, String> {
     let (dir, agent, name, bin) = checked(body)?;
     let mut jobs = JOBS.lock().unwrap_or_else(|p| p.into_inner());
@@ -838,7 +773,6 @@ mod tests {
         let first = json!({ "agents": ["claude"], "servers": [{ "name": "a", "claude": { "state": "ok" } }], "checkedAt": 1 });
         save_with(&file, &first.to_string(), Some(0o600)).unwrap();
         assert_eq!(load(&file), Some(first));
-        // A new check replaces the saved one.
         let second = json!({ "agents": ["claude", "codex"], "servers": [], "checkedAt": 2 });
         save_with(&file, &second.to_string(), Some(0o600)).unwrap();
         assert_eq!(load(&file), Some(second));
@@ -850,7 +784,6 @@ mod tests {
                 0o600
             );
         }
-        // A broken file counts as no saved check, so the page asks each agent again.
         std::fs::write(&file, "{ not json").unwrap();
         assert_eq!(load(&file), None);
         std::fs::remove_dir_all(&dir).unwrap();
@@ -972,8 +905,15 @@ mod tests {
         let sizes = tool_sizes(&status);
         let a = r#"{"name":"a","description":"Draw.","inputSchema":{"type":"object"}}"#.len();
         let b = r#"{"name":"b"}"#.len();
-        assert_eq!(sizes["pencil"], json!({ "tools": 2, "bytes": a + b, "names": 4 }));
-        assert_eq!(sizes.len(), 1, "a server with no tools has no size: {sizes:?}");
+        assert_eq!(
+            sizes["pencil"],
+            json!({ "tools": 2, "bytes": a + b, "names": 4 })
+        );
+        assert_eq!(
+            sizes.len(),
+            1,
+            "a server with no tools has no size: {sizes:?}"
+        );
     }
 
     #[test]

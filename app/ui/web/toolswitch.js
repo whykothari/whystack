@@ -1,8 +1,5 @@
 import { el, getJson, postJson, openInspector } from "./dom.js";
 
-// The tool plugins in Claude and Codex. Added: the agent has the plugin, but loads it in no project.
-// Every project: the agent loads it everywhere. A project can turn a tool on or off for itself, and that wins.
-
 const NAMES = { claude: "Claude", codex: "Codex" };
 const AGENTS = ["claude", "codex"];
 const reads = new Map();
@@ -16,7 +13,6 @@ export function readPlugins(dir = "~", fresh = false) {
   return reads.get(dir);
 }
 
-// A change in one place can change what every page shows, so the next read of each folder is new.
 async function change(body) {
   try {
     await postJson("api/plugins/set", body);
@@ -27,7 +23,6 @@ async function change(body) {
 
 const failed = (title, error) => openInspector(title, el("p", { className: "warn" }, error.message));
 
-// The notes that say what the page does in each agent beyond the switch itself.
 function agentNotes(data, agents) {
   const notes = [];
   for (const a of AGENTS) {
@@ -40,7 +35,6 @@ function agentNotes(data, agents) {
   return notes.map((n) => el("p", { className: "meta" }, n));
 }
 
-// The Tools page: for one tool, a row per agent with the two switches of this computer.
 export function pluginSwitches(tool, onChange = null) {
   const holder = el("div", {}, el("p", { className: "muted" }, "Reading Claude and Codex."));
   const status = el("p", { className: "visually-hidden", role: "status" });
@@ -109,7 +103,6 @@ export function pluginSwitches(tool, onChange = null) {
   ];
 }
 
-// A project page: one row per tool, with a choice per agent. Follow uses the setting of this computer.
 export function projectTools(dir) {
   const holder = el("div", {}, el("p", { className: "muted" }, "Reading Claude and Codex."));
   const status = el("p", { className: "visually-hidden", role: "status" });
@@ -123,7 +116,6 @@ export function projectTools(dir) {
       el("option", { value: "on", selected: value === "on", disabled: !info.added && value !== "on" }, info.added ? "On" : "On (add it first)"),
       el("option", { value: "off", selected: value === "off" }, "Off"));
     select.dataset.focusKey = `${row.name}:${agent}`;
-    // Codex ignores the settings of a project that you do not trust. Follow stays open, so you can clear a setting.
     if (agent === "codex" && !data.agents.codex.trusted) {
       for (const option of select.options) if (option.value !== "follow" && option.value !== value) option.disabled = true;
       select.title = "Trust this project in Codex first.";

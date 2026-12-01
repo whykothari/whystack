@@ -1,5 +1,3 @@
-//! The agent providers on this computer: each CLI, desktop app, and config folder that the page can find.
-
 use crate::mac::state_dir;
 use crate::setup::{home, short};
 use serde_json::{Value, json};
@@ -13,21 +11,14 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 pub struct Provider {
     pub id: &'static str,
-    /// The company that makes it. The page shows one card per company.
     pub company: &'static str,
     pub name: &'static str,
-    /// The CLI names, first match wins. An editor app can also hold its CLI in the bundle.
     pub bins: &'static [&'static str],
     pub apps: &'static [&'static str],
-    /// The config folder in your home folder. Empty when the provider has none that the page knows.
     config: &'static str,
-    /// The page signs in to MCP servers only through CLIs with a checked `mcp login`, `logout`, and `list`.
     pub mcp: bool,
-    /// The id of this agent in the ACP registry. Empty when the registry has none.
     pub acp: &'static str,
-    /// The command from the maker's install docs. Empty when the maker gives only a download page.
     install: &'static str,
-    /// The maker's page for this product.
     pub site: &'static str,
 }
 
@@ -140,7 +131,6 @@ pub const PROVIDERS: [Provider; 10] = [
         install: "curl -fsSL https://opencode.ai/install | bash",
         site: "https://opencode.ai",
     },
-    // Muse Code has no sign-in check that the page can run: it serves its saved models when you are signed out.
     Provider {
         id: "muse",
         company: "Meta",
@@ -155,7 +145,6 @@ pub const PROVIDERS: [Provider; 10] = [
     },
 ];
 
-/// An app started from the Dock gets a short PATH, so the usual install folders are searched too.
 fn search_dirs() -> Vec<PathBuf> {
     let mut dirs: Vec<PathBuf> = std::env::var_os("PATH")
         .map(|p| std::env::split_paths(&p).collect())
@@ -168,7 +157,6 @@ fn search_dirs() -> Vec<PathBuf> {
     dirs
 }
 
-/// The same folders as one PATH, for an installer that calls npm, node, or curl.
 pub fn search_path() -> std::ffi::OsString {
     std::env::join_paths(search_dirs()).unwrap_or_default()
 }
@@ -180,12 +168,10 @@ pub fn find_bin(name: &str) -> Option<PathBuf> {
         .find(|path| path.is_file())
 }
 
-/// Runs a command for at most `limit`, and kills it after that. Gives success and stdout.
 pub fn run_capped(command: &mut Command, limit: Duration) -> Result<(bool, String), String> {
     run_limited(command, limit, false)
 }
 
-/// The same, but the text holds stderr after stdout, for a CLI that prints its state on either.
 pub fn run_capped_all(command: &mut Command, limit: Duration) -> Result<(bool, String), String> {
     run_limited(command, limit, true)
 }
@@ -205,7 +191,6 @@ fn run_limited(
         })
         .spawn()
         .map_err(|e| format!("cannot start the command: {e}"))?;
-    // A reader thread per pipe keeps it empty, so a long output cannot stop the child.
     let read = |pipe: Option<Box<dyn Read + Send>>| {
         thread::spawn(move || {
             let mut text = String::new();
@@ -264,8 +249,6 @@ pub fn version(bin: &Path) -> Option<String> {
     (ok && line.len() <= 80).then_some(line)
 }
 
-/// Asks the CLI whether you are signed in. Only Claude and Codex have a status command that the page checked.
-/// The detail keeps only the sign-in method, because a status line can end with part of an API key.
 fn auth(id: &str, bin: &Path) -> Value {
     let unknown = json!({ "state": "unknown" });
     let limit = Duration::from_secs(10);
@@ -279,15 +262,10 @@ fn auth(id: &str, bin: &Path) -> Value {
             let Ok(status) = serde_json::from_str::<Value>(&text) else {
                 return unknown;
             };
-            match status["loggedIn"].as_bool() {
-                Some(true) => json!({ "state": "signed_in", "detail": status["authMethod"] }),
-                Some(false) => json!({ "state": "signed_out" }),
-                None => unknown,
-            }
+            signed(status["loggedIn"].as_bool(), status["authMethod"].clone())
         }
         "codex" => match run_capped(Command::new(bin).args(["login", "status"]), limit) {
             Ok((true, text)) => {
-                // Some Codex versions print the method on stderr, which the page does not read.
                 let method = text
                     .lines()
                     .find_map(|l| l.strip_prefix("Logged in using "))
@@ -298,23 +276,24 @@ fn auth(id: &str, bin: &Path) -> Value {
             Err(_) => unknown,
         },
         "grok" => {
-            // An expired token prints the signed-out line, and the CLI refreshes it in the same run.
-            // So a second run tells a refresh from a real sign-out.
             let mut state = grok_state(bin, limit);
             if state == Some(false) {
                 state = grok_state(bin, limit).or(state);
             }
-            match state {
-                Some(true) => json!({ "state": "signed_in", "detail": "Grok account" }),
-                Some(false) => json!({ "state": "signed_out" }),
-                None => unknown,
-            }
+            signed(state, json!("Grok account"))
         }
         _ => unknown,
     }
 }
 
-/// `grok models` always exits 0, so only its text says if you are signed in. A failed run proves nothing.
+fn signed(state: Option<bool>, detail: Value) -> Value {
+    match state {
+        Some(true) => json!({ "state": "signed_in", "detail": detail }),
+        Some(false) => json!({ "state": "signed_out" }),
+        None => json!({ "state": "unknown" }),
+    }
+}
+
 fn grok_state(bin: &Path, limit: Duration) -> Option<bool> {
     match run_capped_all(Command::new(bin).arg("models"), limit) {
         Ok((true, text)) => grok_signed_in(&text),
@@ -333,7 +312,6 @@ fn grok_signed_in(text: &str) -> Option<bool> {
     }
 }
 
-/// The arguments that sign you in to a CLI. Muse Code has one too, but no check.
 fn login_args(id: &str) -> Option<&'static [&'static str]> {
     match id {
         "claude" => Some(&["auth", "login"]),
@@ -342,7 +320,6 @@ fn login_args(id: &str) -> Option<&'static [&'static str]> {
     }
 }
 
-/// The arguments that sign you out of a CLI. Only the CLIs whose sign-in the page checks, so the page can show the result.
 fn logout_args(id: &str) -> Option<&'static [&'static str]> {
     match id {
         "claude" => Some(&["auth", "logout"]),
@@ -351,7 +328,6 @@ fn logout_args(id: &str) -> Option<&'static [&'static str]> {
     }
 }
 
-/// The install command from the maker's docs, for a known provider id.
 pub fn install_command(id: &str) -> Option<(&'static str, &'static str)> {
     PROVIDERS
         .iter()
@@ -359,7 +335,6 @@ pub fn install_command(id: &str) -> Option<(&'static str, &'static str)> {
         .map(|p| (p.name, p.install))
 }
 
-/// The CLIs whose sign-in the page checks.
 pub fn checks_login(id: &str) -> bool {
     matches!(id, "claude" | "codex" | "grok")
 }
@@ -369,7 +344,6 @@ fn login_command(provider: &Provider) -> Option<String> {
     login_args(provider.id).map(|args| format!("{bin} {}", args.join(" ")))
 }
 
-/// ready, warning, error, or missing, with one line that says what to do.
 fn status(provider: &Provider, row: &Value) -> (&'static str, Option<String>) {
     if row["path"].is_null() && row["app"].is_null() {
         return ("missing", None);
@@ -438,7 +412,6 @@ fn detect(provider: &Provider, home: &Path) -> Value {
     })
 }
 
-/// A sign-in waits for the browser. After this time the page stops it.
 const LOGIN_LIMIT: Duration = Duration::from_secs(300);
 
 struct LoginJob {
@@ -473,9 +446,6 @@ pub fn login_jobs_json() -> Result<String, String> {
     Ok(json!({ "jobs": login_jobs() }).to_string())
 }
 
-/// Starts the sign-in of a known CLI in the background. The CLI opens the browser and waits there.
-/// Its output stays out of the page, because it can hold the sign-in link. A CLI that needs a
-/// terminal fails here, and the page then shows the command to run.
 pub fn login_json(body: &str) -> Result<String, String> {
     let value: Value = serde_json::from_str(body).map_err(|e| format!("not valid JSON: {e}"))?;
     let id = value["id"].as_str().ok_or("id is missing")?;
@@ -517,7 +487,6 @@ pub fn login_json(body: &str) -> Result<String, String> {
     Ok(json!({ "ok": true }).to_string())
 }
 
-/// Signs you out of a known CLI. The CLI deletes its saved sign-in, so the page asks first.
 pub fn logout_json(body: &str) -> Result<String, String> {
     let value: Value = serde_json::from_str(body).map_err(|e| format!("not valid JSON: {e}"))?;
     let id = value["id"].as_str().ok_or("id is missing")?;
@@ -547,8 +516,6 @@ fn cache_file() -> Result<PathBuf, String> {
     Ok(state_dir()?.join("providers.json"))
 }
 
-/// One failed sign-in check after a good one keeps the good result, as a CLI can time out
-/// for a moment. A second failed check in a row shows the failure.
 fn keep_last_good(row: &mut Value, last: Option<&Value>) {
     let Some(last) = last else { return };
     let checked = |r: &Value| {
@@ -568,32 +535,27 @@ fn keep_last_good(row: &mut Value, last: Option<&Value>) {
     }
 }
 
-/// Writes in one step, so a reader never sees half a file, and two saves at once do not collide.
 pub fn save(path: &Path, text: &str) -> Result<(), String> {
     save_with(path, text, None)
 }
 
-/// With mode, the file gets that Unix mode, such as 0o600 for a file that only you can read.
 pub fn save_with(path: &Path, text: &str, mode: Option<u32>) -> Result<(), String> {
     let dir = path.parent().ok_or("the cache file has no folder")?;
     fs::create_dir_all(dir).map_err(|e| format!("cannot make {}: {e}", short(dir)))?;
     crate::atomic::write(path, text, mode).map_err(|e| format!("cannot save {}: {e}", short(path)))
 }
 
-/// A saved read, or None when the file is missing or is not JSON.
 pub fn load(path: &Path) -> Option<Value> {
     fs::read_to_string(path)
         .ok()
         .and_then(|t| serde_json::from_str(&t).ok())
 }
 
-/// The last saved read of the providers, if any.
 pub fn saved() -> Option<Value> {
     let text = fs::read_to_string(cache_file().ok()?).ok()?;
     serde_json::from_str(&text).ok()
 }
 
-/// The last saved read, at once. With `fresh`, or with no saved read, it reads each provider again and saves that.
 pub fn providers_json(fresh: bool) -> Result<String, String> {
     let file = cache_file()?;
     let saved = load(&file);
@@ -614,7 +576,6 @@ pub fn providers_json(fresh: bool) -> Result<String, String> {
         .cloned()
         .collect();
     let home = home().ok_or("cannot find your home folder")?;
-    // Each --version call can take a second, so all providers run at the same time.
     let rows: Vec<Value> = thread::scope(|scope| {
         let handles: Vec<_> = PROVIDERS
             .iter()
@@ -634,7 +595,6 @@ pub fn providers_json(fresh: bool) -> Result<String, String> {
             .map(|h| h.join().unwrap_or(Value::Null))
             .collect()
     });
-    // One entry per company, in the order of the list, with each product of that company.
     let mut companies: Vec<(String, Vec<Value>)> = Vec::new();
     for mut row in rows {
         let before = last.iter().find(|l| l["id"] == row["id"]);
@@ -650,12 +610,9 @@ pub fn providers_json(fresh: bool) -> Result<String, String> {
         .map(|(name, products)| json!({ "name": name, "products": products }))
         .collect();
     let mut result = json!({ "companies": companies, "checkedAt": seconds_now() });
-    // Jobs live only in this process, so they are added after the save.
-    // The page still shows the new read when the save fails, and says why.
     if let Err(e) = save(&file, &result.to_string()) {
         result["saveError"] = json!(e);
     }
-    // Each read can find a new agent, or lose a connected one. The connected list keeps that as a notice.
     crate::connected::after_read(&result);
     crate::connected::annotate(&mut result);
     result["cached"] = json!(false);
@@ -709,7 +666,6 @@ mod tests {
         keep_last_good(&mut row, Some(&good));
         assert_eq!(row["auth"]["state"], "signed_in");
         assert_eq!(row["retained"], true);
-        // A second failure in a row shows the failure.
         let mut next =
             json!({ "id": "codex", "path": "~/bin/codex", "auth": { "state": "unknown" } });
         keep_last_good(&mut next, Some(&row));

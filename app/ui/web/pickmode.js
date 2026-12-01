@@ -1,15 +1,9 @@
-// Pick a mode, on one screen in the right panel: pick one local project, then its mode, then apply it. A bar at the
-// top names the three steps. A done step shows its pick there, and a click on it opens that step again. Below the bar
-// only the open step shows. The apply runs whystack mode through api/use, the same call as a project page.
-
 import { el, icon, getJson, postJson, pre, openInspector, closeInspector } from "./dom.js";
 import { approvalFiles, forgetPreview, previewHref, previewStamp, projectHref, workspaceAdder } from "./projects.js";
 import { feedbackHref } from "./hosted.js";
 
-// The search box shows only when the list is longer than this.
 const SEARCH_FROM = 6;
 
-// The first sentence of a description, cut to one short line.
 function firstSentence(text) {
   const sentence = (text || "").trim().split(/(?<=\.)\s/)[0];
   return sentence.length > 90 ? `${sentence.slice(0, 88).trimEnd()}…` : sentence;
@@ -17,8 +11,6 @@ function firstSentence(text) {
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
-// The modes in stack order: each role, then its sub-roles. Each mode has a short line on what it gives.
-// A name that the stack model does not show comes last.
 function modeList(model, names) {
   const known = new Set(names);
   const list = [];
@@ -40,13 +32,10 @@ function modeList(model, names) {
   return [...list, ...names.filter((n) => n !== "none" && !listed.has(n)).map((name) => ({ name, about: "", meta: "" }))];
 }
 
-// Each project once, with its mode, under the workspace that holds it. A known project outside every workspace goes
-// in a last group.
 function projectGroups(projects, spaces) {
   const roleOf = new Map(projects.projects.filter((p) => p.exists).map((p) => [p.dir, p.role]));
   const seen = new Set();
   const groups = [];
-  // A workspace and a project that you added each make one group, with the projects in it.
   for (const w of [...spaces.workspaces, ...(spaces.added ?? [])]) {
     const items = w.projects
       .filter((p) => !seen.has(p.dir) && seen.add(p.dir))
@@ -63,24 +52,18 @@ function projectGroups(projects, spaces) {
 
 const hasMode = (project) => Boolean(project.role && project.role !== "none");
 
-// The tag of a project: its mode as a filled tag, or a muted tag when it has none.
 function projectTag(p) {
   if (hasMode(p)) return el("span", { className: "journey-tag mode" }, p.role);
   return el("span", { className: "journey-tag muted" }, "no mode");
 }
 
-// whystack prints a problem as a "whystack: warning: ..." line. The Done page shows only those, as the person must act
-// on them. A line that only says what whystack did stays out, so the page stays short. A plugin that did not install
-// shows too, as a new session then starts without its skills and tools.
 function warnings(output) {
   return output.split("\n")
     .map((line) => line.match(/^whystack: warning: (.+)$/)?.[1])
     .filter(Boolean)
-    // The name whystack stays in small letters, as in the CLI.
     .map((text) => (/^whystack\b/.test(text) ? text : text.charAt(0).toUpperCase() + text.slice(1)) + ".");
 }
 
-// The settings of the project file, from the "whystack: setting: key = value" lines of whystack mode --check.
 function projectSettings(output) {
   return output.split("\n").map((line) => line.match(/^whystack: setting: (.+?) = (.+)$/)).filter(Boolean).map(([, key, raw]) => {
     try {
@@ -91,13 +74,8 @@ function projectSettings(output) {
   });
 }
 
-// The sum of the files that the check showed. Apply sends it back, so whystack applies only those files.
 const approvalSum = (output) => output.match(/^whystack: approval: ([0-9a-f]+)$/m)?.[1] ?? null;
 
-// A failure that the person cannot fix: a call to whystack-ui that did not answer two times, or a run of whystack
-// that failed. One message for each, with Try again and a bug report that has the steps in it. The output can name
-// folders and values of this computer, so it stays out of the report link. The person copies what they want from
-// Details.
 function broke({ steps, output, buttons }) {
   return [
     el("h3", { className: "journey-title", tabIndex: -1 }, "Something broke"),
@@ -108,7 +86,6 @@ function broke({ steps, output, buttons }) {
   ];
 }
 
-// A call to whystack-ui that does not answer runs again once, after a short wait, before the page says it broke.
 async function twice(call) {
   try {
     return await call();
@@ -118,15 +95,10 @@ async function twice(call) {
   }
 }
 
-// A setting's value as a list of short strings.
 const settingValues = (v) => (Array.isArray(v) ? v : [v]).map((x) => (typeof x === "string" ? x : JSON.stringify(x)));
-// The small word tag on a pill when the project has an existing config: new (Apply adds it), gone (Apply removes it),
-// or config (it comes from the existing config).
-// A screen reader hears the tag after a comma, such as "design, new".
 const wordTag = (tag) => (tag ? el("span", { className: `journey-tag-word ${tag}` }, el("span", { className: "visually-hidden" }, ", "), tag) : null);
 const unique = (items) => items.filter((n, i) => items.findIndex((m) => m.name === n.name) === i);
 
-// A name in inherit as a role or a sub-role of the stack, or null when it names a tool.
 function modeOf(model, name) {
   for (const role of model?.roles ?? []) {
     if (role.name === name) return { role, sub: null };
@@ -138,8 +110,6 @@ function modeOf(model, name) {
 
 const roleSkills = (m) => (m?.role ? [...m.role.skills.filter((s) => s.kind !== "sub-role").map((s) => s.name), ...(m.sub ? [m.sub.name] : [])] : []);
 
-// The skills, tools, MCP servers, models, and other keys that a mode gives with a config's settings. inherit can name
-// a tool, a role, or a sub-role. A role or a sub-role brings its skills, tools, and MCP servers, as in whystack mode.
 function modeParts(mode, model, settings) {
   const role = mode?.role;
   const find = (key) => settings.find((s) => s.key === key);
@@ -153,7 +123,6 @@ function modeParts(mode, model, settings) {
   const tools = [...roleTools, ...configTools];
   const off = settingValues(find("mcp_off")?.value ?? []);
   const own = role?.mcpServers ?? [];
-  // A server that a tool gives shows in the Tools row, so the tool comes first when a role gives the same server.
   const servers = unique([
     ...(model?.tools ?? []).filter((t) => tools.includes(t.name))
       .flatMap((t) => (t.mcpServers ?? []).map((name) => ({ name, from: t.name, tool: t.name, config: configTools.includes(t.name) }))),
@@ -166,13 +135,6 @@ function modeParts(mode, model, settings) {
   return { role, skills: [...skills, ...configSkills], configSkills, tools, configTools, off, own, servers, models, other };
 }
 
-// A rough count of the tokens that a mode puts in each new session, at 4 bytes a token, as three parts: the name and
-// description of each role skill that Claude loads by itself, each tool (its skills and the tool names of its MCP
-// servers), and the tool names of each other MCP server of the mode. A skill body loads only when the agent uses the skill. Claude Code, Codex, Cursor, Copilot, and
-// Antigravity put only the tool names of a server in a new session, and load a full tool when the agent uses it, so
-// lists holds the full tool lists apart. Gemini CLI and OpenCode load the full lists at start. Core skills and the
-// servers outside the stack are in every mode, so they are not counted. A server has sizes only after a Codex check
-// started it: sizes holds them by name, and each server without them goes in missing.tools or missing.servers.
 const utf8 = new TextEncoder();
 function modeItems(model, parts, sizes) {
   const items = { skills: new Map(), tools: new Map(), servers: new Map(), toolLists: new Map(), lists: new Map() };
@@ -190,7 +152,6 @@ function modeItems(model, parts, sizes) {
   for (const server of parts.servers) {
     const key = serverKey(server.name);
     const size = known.get(key);
-    // A size from before the names were saved counts as not measured, so the next check measures it again.
     if (size?.names === undefined) {
       missing[server.tool ? "tools" : "servers"].push(key);
       continue;
@@ -201,26 +162,18 @@ function modeItems(model, parts, sizes) {
   return { items, missing };
 }
 
-// The tokens of what Apply adds and of what it removes, as git counts lines.
 function tokenDiff(was, now) {
   const sum = (from, not) => [...from].reduce((n, [k, b]) => n + (not.has(k) ? 0 : b), 0);
   return { added: Math.round(sum(now, was) / 4), removed: Math.round(sum(was, now) / 4) };
 }
 
-// The tool list sizes from the Codex checks so far. A new MCP check on this panel reads them again.
 function sizesOf(ctx) {
   ctx.sizes ??= getJson("api/mcp/sizes").catch(() => ({}));
   return ctx.sizes;
 }
 
-const ESTIMATE_TIP = "Rough estimate (bytes ÷ 4). Real counts vary by model.";
-
-// The end of the first line of each tip: where the tokens come from.
 const DIFF_PARTS = { mode: "per new session", skills: "from skills", tools: "from tool skills and MCP tool names", servers: "from MCP tool names" };
 
-// The token change of the Mode row and of the Skills, Tools, and MCP servers rows, at the right of each, as a GitHub
-// diffstat: "+1,240 −320" and five squares, green for added and red for removed. A hover or the keyboard focus opens
-// a tip with what it counts. They draw at once with the sizes that the page has, and again when the sizes change.
 function tokenDiffs(ctx, model, was, now) {
   const fmt = (n) => (Math.round(n / 10) * 10).toLocaleString();
   const mark = (kind) => {
@@ -232,9 +185,7 @@ function tokenDiffs(ctx, model, was, now) {
     const tip = el("span", { className: "reason-tip-text token-tip", role: "tooltip", id });
     const later = el("span", { className: "token-later muted", hidden: true });
     const node = el("span", { className: "reason-tip token-diff-tip" }, button, tip);
-    // The change of the full tool lists goes on the line under the token change, in the row's grid.
     node.later = later;
-    // lists: the change of the full tool lists, which load only when the agent uses a tool.
     node.fill = ({ added, removed }, extra = "", lists = null) => {
       numbers.replaceChildren(...[
         added ? el("span", { className: "token-add" }, `+${fmt(added)}`) : null,
@@ -287,9 +238,6 @@ function tokenDiffs(ctx, model, was, now) {
   return { marks, note, refresh: () => { ctx.sizes = null; load(); } };
 }
 
-// The mode that Apply sets. When the project has an existing config, each pill gets a word tag against what the
-// project has now: new, gone, or config. Merge keeps the config's items, and Override drops them on this computer.
-// A title of the summary, such as "Tools (16)": the name, and the count as a small badge, so the eye finds both.
 function termOf(text) {
   const m = /^(.*) \((\d+)\)$/.exec(text);
   return m ? [m[1], el("span", { className: "journey-count" }, m[2])] : [text];
@@ -299,34 +247,26 @@ function pickSummary(ctx, p, mode, model, { choice = null, settings = [], oldMod
   const merged = choice === "keep";
   const now = modeParts(mode, model, merged ? settings : []);
   const before = choice ? modeParts(oldMode, model, settings) : null;
-  // The context estimate compares with the mode that the project has now, also when no config gives tags.
   const was = before ?? (fromMode ? modeParts(fromMode, model, []) : null);
-  // The pills of one row: each name now, with its tag, then each name that Apply removes.
   const tagged = (names, config, old) => [
     ...names.map((name) => ({ name, tag: config.includes(name) ? "config" : old && !old.includes(name) ? "new" : null })),
     ...(old ?? []).filter((name) => !names.includes(name)).map((name) => ({ name, tag: "gone" })),
   ];
-  // kind is skill or tool: each gets the pill look that the rest of the app uses for it.
   const list = (items, none, kind = "") => items.length
     ? el("ul", { className: `journey-names ${kind}`.trim() }, ...items.map((n) => el("li", { className: n.tag === "gone" ? "gone" : "" }, n.name, wordTag(n.tag))))
     : el("span", { className: "muted" }, none);
   const count = (items) => items.filter((n) => n.tag !== "gone").length;
   const row = (term, ...value) => [el("dt", {}, ...termOf(term)), el("dd", {}, ...value)];
-  // A row with a token change at its top right and the on-use change under it, and under the whole row a fold or a
-  // note.
   const diffRow = (dt, mark, value, ...below) => [dt, el("dd", { className: "journey-diff-row" }, el("div", { className: "journey-diff-main" }, value), mark,
     mark.later ?? null, ...below.filter(Boolean).map((node) => {
       node.classList.add("journey-diff-below");
       return node;
     }))];
-  // The token change of a row, with the MCP check button at its right when the button is in that row.
   const withCheck = (mark, button) => (button ? Object.assign(el("div", { className: "journey-diff-end" }, mark, button), { later: mark.later }) : mark);
   const about = mode?.sub?.description || now.role?.description || "";
   const changes = changeList(ctx, p, now.servers.length > 0, body);
   const tokens = tokenDiffs(ctx, model, was, now);
   const skills = tagged(now.skills, now.configSkills, before?.skills);
-  // A tool is its MCP servers and its skills. The Tools row shows each tool once, with the state of its servers and
-  // the count of its skills. The Skills and MCP servers rows show the rest, and a toggle shows the ones in tools too.
   const toolOf = (name) => (model?.tools ?? []).find((t) => t.name === name);
   const tools = tagged(now.tools, now.configTools, before?.tools).map((t) => {
     const tool = toolOf(t.name);
@@ -342,7 +282,6 @@ function pickSummary(ctx, p, mode, model, { choice = null, settings = [], oldMod
   const names = now.servers.map((s) => s.name);
   const extra = [
     ...now.off.filter((name) => !toolServers.has(name)).map((name) => ({ name, off: true, tag: "config" })),
-    // A server that was off and that the new mode does not have changes nothing, so it does not show.
     ...(beforeServers ?? []).filter((n) => !names.includes(n) && !now.off.includes(n)).map((name) => ({ name, tag: "gone" })),
   ];
   const models = tagged(now.models, now.models, before?.models);
@@ -350,10 +289,7 @@ function pickSummary(ctx, p, mode, model, { choice = null, settings = [], oldMod
   const values = (list_, key) => settingValues(list_.find((s) => s.key === key)?.value ?? []);
   const serverCount = servers.length + extra.filter((x) => x.off).length;
   const mcp = mcpList(ctx, p, servers, () => changes.redraw(), { extra, choice, onChecked: tokens.refresh, tools });
-  // The check button goes beside the Tools title when a tool has a server, as most servers come from tools.
   const checkOnTools = tools.some((t) => t.servers.length);
-  // The Other MCP servers row shows only when it has a server, or when it holds the check button. A check that finds
-  // servers from outside the stack, or that fails, shows it.
   const otherRow = ([dt, dd]) => {
     const show = (on) => { dt.hidden = !on; dd.hidden = !on; };
     show(servers.length > 0 || extra.length > 0 || !checkOnTools);
@@ -376,7 +312,6 @@ function pickSummary(ctx, p, mode, model, { choice = null, settings = [], oldMod
         list(skills, toolSkills.length ? "No skills but the ones in tools" : "No skills", "skill"),
         inToolsFold(toolSkills.length, () => el("ul", { className: "journey-names skill in-tools" },
           ...toolSkills.map((s) => el("li", {}, s.name, s.from === s.name ? null : el("span", { className: "muted" }, ` · ${s.from}`)))))),
-      // The note on servers not counted yet goes in the row with the check button, which counts them.
       ...diffRow(el("dt", {}, ...termOf(`Tools (${count(tools)})`)), withCheck(tokens.marks.tools, checkOnTools ? mcp.check : null), mcp.tools,
         checkOnTools ? tokens.note : null),
       ...otherRow(diffRow(el("dt", {}, ...termOf(`Other MCP servers (${serverCount})`)), withCheck(tokens.marks.servers, checkOnTools ? null : mcp.check), mcp,
@@ -388,11 +323,8 @@ function pickSummary(ctx, p, mode, model, { choice = null, settings = [], oldMod
       }),
       ...row("Changes", changes)));
 }
-// The Apply summary stays open or closed while the page is open.
 let summaryOpen = true;
 
-// The Tools row shows the first SHOWN_TOOLS pills, and a button shows the rest. The list stays open or closed while
-// the page is open.
 const SHOWN_TOOLS = 6;
 let toolsOpen = false;
 function toolPills(chips) {
@@ -414,10 +346,6 @@ function toolPills(chips) {
   return list;
 }
 
-// A toggle under the Skills row that shows or hides the skills that tools give, which the Tools row already counts. It
-// starts closed and keeps its choice while the page is open. body makes the list on the first open.
-// The one step left after Apply: a new agent session, as a session that is open keeps the setup that it read at its
-// start. Each agent that whystack sets up gets its command, with a copy button.
 const SESSION_AGENTS = ["claude", "codex"];
 
 function nextSession(p, from) {
@@ -427,8 +355,6 @@ function nextSession(p, from) {
     ...SESSION_AGENTS.map((agent) => commandRow(`cd ${shellDir(p.dir)} && ${agent}`)));
 }
 
-// A folder for the shell. A name with a space or another special character goes in quotes, after the ~/ so the
-// shell still reads the home.
 function shellDir(dir) {
   if (/^[\w./~+-]+$/.test(dir)) return dir;
   const [lead, rest] = dir.startsWith("~/") ? ["~/", dir.slice(2)] : ["", dir];
@@ -443,7 +369,6 @@ function commandRow(command) {
     say.textContent = "";
   }, ms);
   const code = el("code", {}, command);
-  // With no clipboard, the command text gets selected, so the person can copy it with the keyboard.
   const select = () => {
     const range = document.createRange();
     range.selectNodeContents(code);
@@ -457,7 +382,6 @@ function commandRow(command) {
   return el("div", { className: "journey-command" }, code, copy, say);
 }
 
-// The files that Apply changed, folded. The line counts come from the diff that the app keeps of the last run.
 let changesOpen = false;
 
 function changedFold(dir, n, link) {
@@ -509,10 +433,6 @@ function inToolsFold(n, body) {
   return holder;
 }
 
-// The state of each MCP server in the project, from the same check as the MCP page. A chip shows the worst state over
-// all agents: a dot only when each agent connects, and a word for any other state, so the color is never the only sign.
-// The check starts each server, so it runs only when the person asks for it, and one check serves the project while
-// this panel is open.
 const MCP_STATES = {
   ok: [0, "ok", "connected"],
   listed: [1, "muted", "set up"],
@@ -526,15 +446,10 @@ const MCP_STATES = {
 };
 const AGENT_LABELS = { claude: "Claude", codex: "Codex", opencode: "OpenCode", antigravity: "Antigravity", cursor: "Cursor", vscode: "VS Code", copilot: "Copilot" };
 
-// Claude names a plugin server "plugin:<plugin>:<server>" and a connector "claude.ai <name>". Both count as <server>.
 const serverKey = (name) => name.replace(/^plugin:[^:]+:/, "").replace(/^claude\.ai /, "").toLowerCase();
 
-// The checks of one open panel. They go when the panel closes, so a new panel reads the files again, and a pick that
-// the person did not apply does not stay. files: the files check of each project. mcp: the server check of each
-// project. off: the servers from outside the stack that the person leaves off.
 const newChecks = () => ({ files: new Map(), mcp: new Map(), off: null });
 
-// The files check of a project: which files exist, and the servers it leaves off.
 function filesOf(ctx, dir) {
   if (!ctx.files.has(dir)) {
     const check = getJson(`api/use/files?dir=${encodeURIComponent(dir)}`);
@@ -544,9 +459,6 @@ function filesOf(ctx, dir) {
   return ctx.files.get(dir);
 }
 
-// The servers that the person leaves off in a project: the list in the project file (start) and the pick on this page
-// (now). Override reads nothing from the project file, so its list starts empty. Apply sends the pick only when it
-// differs from the start.
 function offPick(ctx, dir, choice) {
   return filesOf(ctx, dir).catch(() => ({})).then((files) => {
     if (!ctx.off || ctx.off.dir !== dir || ctx.off.choice !== choice) {
@@ -563,11 +475,7 @@ function offChange(ctx) {
   return same ? null : [...pick.now];
 }
 
-// tools: the tools of the Tools row, each with the servers it gives. Its pill shows the state of those servers and its
-// skill count, and holder.tools holds those pills. The caller sets holder.onShow to show the row when a check finds
-// more to show.
 function mcpList(ctx, p, servers, onOff, { extra = [], choice = null, onChecked = null, tools = [] } = {}) {
-  // A probe is a pill that shows the state of one or more servers.
   const probe = (chip, names, dot, word) => ({ chip, names, dot, word });
   const serverChip = (server) => {
     const dot = el("span", { className: "journey-dot t-muted", ariaHidden: "true" });
@@ -588,8 +496,6 @@ function mcpList(ctx, p, servers, onOff, { extra = [], choice = null, onChecked 
   }).map((c) => ({ ...c, probes: c.names.length > 0 }));
   const probes = [...chips, ...toolChips.filter((c) => c.probes)];
   const others = el("div", { className: "journey-mcp-others", hidden: true });
-  // An icon button at the right of the token change of the Tools or the Other MCP servers row. The caller puts it
-  // there, from holder.check.
   const checkButton = el("button", { type: "button", className: "icon-button", ariaLabel: "Check the status of each MCP server",
     title: "Check status: starts each server in each agent" }, icon("sync"));
   const holder = el("div", {},
@@ -598,7 +504,6 @@ function mcpList(ctx, p, servers, onOff, { extra = [], choice = null, onChecked 
         el("span", { className: "journey-dot t-muted", ariaHidden: "true" }), x.name, x.off ? el("span", { className: "journey-dot-word muted" }, " · off") : null, wordTag(x.tag))))
       : el("span", { className: "muted" }, "None from this mode"),
     others);
-  // A tool that Apply adds, removes, or takes from the config comes first, so the fold never hides a change.
   const changed = (i) => (tools[i].tag ? 0 : 1);
   const ordered = toolChips.map((c, i) => [c.chip, changed(i)]).sort((x, y) => x[1] - y[1]).map(([chip]) => chip);
   holder.tools = tools.length ? toolPills(ordered) : el("span", { className: "muted" }, "No tools");
@@ -617,7 +522,6 @@ function mcpList(ctx, p, servers, onOff, { extra = [], choice = null, onChecked 
       ctx.mcp.set(p.dir, check);
     }
     Promise.all([ctx.mcp.get(p.dir), pickReady]).then(([data, pick]) => {
-      // A new check saved the size of each tool list that it read, so the context estimate reads the sizes again.
       if (fresh) onChecked?.();
       const agents = data.agents ?? [];
       const found = new Set();
@@ -625,7 +529,6 @@ function mcpList(ctx, p, servers, onOff, { extra = [], choice = null, onChecked 
       for (const { names, chip, dot, word } of probes) {
         const rows = names.map((name) => (data.servers ?? []).find((s) => serverKey(s.name) === serverKey(name)));
         for (const row of rows) if (row) found.add(row.name);
-        // Each agent's state over the servers of the pill, and the worst one for the pill.
         const each = agents.map((a) => [a, worstOf(rows.map((row) => row?.[a]?.state ?? "absent").filter((st) => MCP_STATES[st]))])
           .filter(([, st]) => MCP_STATES[st]);
         const worst = each.reduce((w, [, st]) => (MCP_STATES[st][0] > MCP_STATES[w][0] ? st : w), each.length ? each[0][1] : "absent");
@@ -635,9 +538,6 @@ function mcpList(ctx, p, servers, onOff, { extra = [], choice = null, onChecked 
         word.textContent = worst === "ok" ? ", connected" : ` · ${label}`;
         chip.title = each.length ? each.map(([a, st]) => `${AGENT_LABELS[a] ?? a}: ${MCP_STATES[st][2]}`).join(", ") : "No agent checked";
       }
-      // The servers that the stack does not set, such as one that an app adds (Pencil) or a Claude.ai connector, are on
-      // in every mode. A click on one leaves it off in this project only, from the next Apply on.
-      // A server in the list above, such as one that the config leaves off, shows there only.
       const listed = (name) => extra.some((x) => serverKey(x.name) === serverKey(name));
       const names = [...new Set([
         ...(data.servers ?? []).filter((s) => !found.has(s.name) && agents.some((a) => s[a]?.state === "ok")).map((s) => s.name),
@@ -681,20 +581,16 @@ function mcpList(ctx, p, servers, onOff, { extra = [], choice = null, onChecked 
     });
   };
   checkButton.onclick = run;
-  // A check from earlier in this panel shows at once.
   if (ctx.mcp.has(p.dir)) run();
   return holder;
 }
 
-// The body of api/use for Apply, and of api/use/preview for its diff. Merge sends the sum of the checked files, so
-// whystack approves only the files that Settings showed. Override sends --only-mode, which reads none of them.
 function useBody(ctx, dir, role, choice, check) {
   const off = offChange(ctx);
   const merge = choice === "keep" && check?.approval;
   return { dir, role, ...(merge ? { yesFor: check.approval } : {}), onlyMode: choice === "only", ...(off ? { mcpOff: off } : {}) };
 }
 
-// What each file holds for the mode, as a short note beside its path.
 const FILE_NOTES = {
   ".whystack/config.toml": "the mode pick",
   ".claude/settings.local.json": "plugins for Claude",
@@ -704,19 +600,12 @@ const FILE_NOTES = {
   ".github/copilot/settings.local.json": "MCP servers that Copilot CLI leaves off",
 };
 
-// The files that Apply writes, as GitHub lists changed files: one row per path, with the folder in gray and one small
-// mark on the right. A square with a + is a new file, and a square with a dot is a file that changes, so the shape
-// tells the state without the color. The note on what the file holds shows on hover. The server says which files
-// exist. The Claude file changes only when the role has MCP servers. Full diff opens the project page with the diff
-// of a dry run, which changes nothing, so the person sees each line before Apply.
 function changeList(ctx, p, mcp, body) {
   const holder = el("div", { className: "journey-changes" }, el("p", { className: "muted small-text" }, "Checking the files…"));
   let files = null;
   const draw = () => {
-    // The Claude file changes when the role has MCP servers, or when the list of servers to leave off changes.
     const shown = files.filter((f) => (!f.mcp || mcp || offChange(ctx)) && (!f.off || offChange(ctx)));
     const made = shown.filter((f) => !f.exists).length;
-    // The file count comes first, and Full diff is a quiet link at the right of it.
     const full = el("a", { className: "diff-link", href: previewHref(p.dir), onclick: () => previewHref(p.dir, body(), reopen),
       title: "See each line that Apply will change. Nothing changes yet." }, icon("diff"), "Full diff", icon("chevron"));
     holder.replaceChildren(
@@ -738,60 +627,44 @@ function changeList(ctx, p, mcp, body) {
   return holder;
 }
 
-// Opens Pick a mode again with the picks of the last flow. The preview page has a button for it, as the page closes
-// the panel.
 let reopen = null;
 
 export function openPickMode(model, kept = null, keptChecks = null) {
   const state = kept ?? { groups: null, modes: [], project: null, mode: null, run: null, check: null, choice: null, configOpen: false, step: 0, query: "", picker: false, error: null };
-  // The checks go back with the picks, so the servers left off stay as the preview had them.
   const ctx = keptChecks ?? newChecks();
   const body = el("div", { className: "journey" });
   const bar = el("ol", { className: "journey-bar", ariaLabel: "Steps" });
   reopen = () => openPickMode(model, state, ctx);
   const steps = { project: el("section", { className: "journey-step" }), mode: el("section", { className: "journey-step" }), settings: el("section", { className: "journey-step" }), apply: el("section", { className: "journey-step" }) };
 
-  // The bar shows the step numbers, so a heading has only its text.
   const heading = (n, text) => el("h3", { className: "journey-title", tabIndex: -1 }, text);
   const show = (section, ...nodes) => {
     section.replaceChildren(...nodes.filter(Boolean));
     section.hidden = nodes.filter(Boolean).length === 0;
   };
-  // The focus goes to a heading only when its step opens after a button press, so the arrow keys in a list of
-  // choices keep working.
   const focus = (section) => section.querySelector(".journey-title")?.focus();
   const button = (text, onclick, primary) => el("button", { type: "button", className: primary ? "primary" : "", onclick }, text);
-  // Try again looks the same as on the other pages of the app: the sync icon, then the words.
   const retryButton = (onclick, primary) => el("button", { type: "button", className: primary ? "primary" : "", onclick }, icon("sync"), "Try again");
   const applied = () => Boolean(state.run?.result?.ok);
-  // While Apply runs, the bar takes no click, so the run cannot lose its page.
   const running = () => Boolean(state.run?.busy);
   const allProjects = () => state.groups.flatMap((g) => g.items);
 
-  // The step on screen: 0 Project, 1 Mode, 2 Settings, 3 Apply. Settings shows only when the project file has its own
-  // settings. The picks stay when the step changes, so a click on the bar goes back and forth. They go only when the
-  // sidebar closes or after Apply worked.
   const sections = [steps.project, steps.mode, steps.settings, steps.apply];
   const checked = () => Boolean(state.check && !state.check.busy && !state.check.broke);
   const hasSettings = () => checked() && (state.check.settings.length > 0 || state.check.codex.length > 0);
-  // Apply opens only with a new mode: the mode that the project has now has nothing to apply.
   const newMode = () => Boolean(state.project && state.mode && state.mode !== state.project.role);
   const reach = (n) => n === 0 || (n === 1 && Boolean(state.project))
     || (n === 2 && newMode() && hasSettings())
     || (n === 3 && newMode() && checked() && (!hasSettings() || Boolean(state.choice)));
   function go(n) {
-    // A run that did not work belongs to the Apply page. A new visit there starts with Apply again.
     if (state.run && !applied()) state.run = null;
     state.step = n;
     drawAll();
     focus(sections[n]);
   }
-  // A new project or mode needs a new check, and a new choice about the config.
   function forget() {
     state.check = state.choice = ctx.off = null;
   }
-  // Next on the mode step: the check reads the project file, then Settings opens when the file has its own
-  // settings, else Apply.
   async function next() {
     const token = { busy: true };
     state.check = token;
@@ -808,12 +681,10 @@ export function openPickMode(model, kept = null, keptChecks = null) {
     } catch (error) {
       check = { broke: true, output: error.message };
     }
-    // A newer check wins.
     if (state.check !== token) return;
     state.check = check;
     go(hasSettings() ? 2 : 3);
   }
-  // After Apply worked, the flow is complete, so the earlier steps start a new flow.
   function backToProject() {
     state.project = state.mode = state.run = null;
     forget();
@@ -825,12 +696,8 @@ export function openPickMode(model, kept = null, keptChecks = null) {
     go(1);
   }
 
-  // The bar: Project, Mode, Apply, Done. A step with a pick shows the pick with a check mark. A click on a step that
-  // the picks reach opens it. Settings is the first half of Apply, so on Settings the Apply circle is half filled.
-  // Done lights up once Apply worked.
   function drawBar() {
     const open = applied() ? 4 : state.step === 2 ? 3 : state.step;
-    // From the bar, Apply opens Settings until a choice is made there.
     const applyAt = hasSettings() && !state.choice ? 2 : 3;
     const list = [
       { at: 0, step: "Project", label: state.project?.name, to: applied() ? backToProject : null },
@@ -838,7 +705,6 @@ export function openPickMode(model, kept = null, keptChecks = null) {
       { at: 3, go: applyAt, step: "Apply", done: applied(), half: state.step === 2 && !applied() },
       { at: 4, step: "Done", done: applied() },
     ];
-    // A screen reader hears "Step 1 of 4, project: blog, done" and the button says what a click does.
     bar.replaceChildren(...list.map((s, i) => {
       const n = i + 1;
       const done = s.done ?? Boolean(s.label);
@@ -868,8 +734,6 @@ export function openPickMode(model, kept = null, keptChecks = null) {
     projectTag(p))));
   }
 
-  // The project list, under the workspace that holds each project. The search finds a project by its name, or a
-  // workspace by its name, which shows all the projects in it.
   function projectList() {
     const q = state.query.trim().toLowerCase();
     const has = (text) => text.toLowerCase().includes(q);
@@ -904,12 +768,9 @@ export function openPickMode(model, kept = null, keptChecks = null) {
       search ? found : null,
       count ? list : null,
       addWorkspace(),
-      // Back on this step from the bar, Next keeps the project that is picked.
       state.project ? el("div", { className: "journey-foot sticky" }, button("Next", () => go(1), true)) : null);
   }
 
-  // The control that adds a workspace: the Mac folder dialog, or a text box elsewhere. After the add, the list shows
-  // the projects in the new workspace, and the status line says how many are new.
   function addWorkspace() {
     return workspaceAdder({
       picker: state.picker,
@@ -942,8 +803,6 @@ export function openPickMode(model, kept = null, keptChecks = null) {
           state.mode = m.name;
           forget();
           drawBar();
-          // Another role closes the sub-roles of the old one and opens its own, so the list draws again with the
-          // focus kept on this choice.
           if ((m.of ?? m.name) !== before) {
             drawMode();
             steps.mode.querySelector(`input[value="${CSS.escape(m.name)}"]`)?.focus();
@@ -963,9 +822,6 @@ export function openPickMode(model, kept = null, keptChecks = null) {
       choices);
   }
 
-  // The existing project config, in the rows and pills of the Apply summary, with only the rows that have something:
-  // the mode in the file with its about, skills, tools, and MCP servers, then the providers and models that the file
-  // sets, each other key, and the Codex files of the repo, which Codex reads when it trusts it.
   function drawSettings() {
     const p = state.project;
     if (state.step !== 2 || applied() || !hasSettings()) return show(steps.settings);
@@ -979,7 +835,6 @@ export function openPickMode(model, kept = null, keptChecks = null) {
     const models = settings.filter((s) => s.key.split(".").pop() === "model");
     const other = settings.filter((s) => !["inherit", "mcp_off"].includes(s.key) && !models.includes(s));
     const mode = hasMode(p) ? state.modes.find((m) => m.name === p.role) : null;
-    // The same parts as the Apply summary, so both pages follow inherit the same way.
     const parts = modeParts(mode, model, settings);
     const { skills, tools, off: offList } = parts;
     const servers = parts.servers.map((s) => s.name);
@@ -1025,8 +880,6 @@ export function openPickMode(model, kept = null, keptChecks = null) {
 
   function drawApply() {
     const p = state.project;
-    // Under the mode list the step is only the Next button. Next changes nothing: it runs the check, and only Apply
-    // runs whystack mode.
     steps.apply.classList.toggle("bare", state.step !== 3);
     if (!p || !state.mode || state.step === 0 || state.step === 2) return show(steps.apply);
     if (!state.run && state.mode === p.role) {
@@ -1067,14 +920,12 @@ export function openPickMode(model, kept = null, keptChecks = null) {
         result.differs ? el("div", { className: "journey-warn" }, el("p", { className: "warn" }, el("strong", {}, "Not the change of the preview: "),
           "another program changed a file while Apply ran. Check the full diff.")) : null,
         nextSession(p, state.run.from),
-        // Full diff sits on the line of the changed files, at the right.
         changed ? changedFold(p.dir, changed, el("a", { className: "journey-full-diff", href: `${projectHref(p.dir)}/changes`, onclick: () => closeInspector() }, "Full diff")) : null,
         el("div", { className: "journey-foot" },
           changed ? null : el("a", { className: "button primary", href: projectHref(p.dir), onclick: () => closeInspector() }, "Open the project"),
           button("Pick another project", backToProject)));
     }
     if (result.stale) {
-      // The person can fix this one: a new Full diff shows the change that Apply makes now, and gives a new stamp.
       const full = el("a", { className: "button primary", href: previewHref(p.dir), onclick: () => {
         state.run = null;
         previewHref(p.dir, useBody(ctx, p.dir, state.mode, state.choice, state.check), reopen);
@@ -1089,7 +940,6 @@ export function openPickMode(model, kept = null, keptChecks = null) {
 
   function drawAll() {
     if (state.error) {
-      // A click on Try again shows "Reading your projects."
       return body.replaceChildren(...broke({ steps: ["Open Pick a mode."], output: state.error, buttons: [retryButton(start, true)] }).filter(Boolean));
     }
     if (!state.groups) return body.replaceChildren(el("p", { className: "muted" }, "Reading your projects."));
@@ -1101,7 +951,6 @@ export function openPickMode(model, kept = null, keptChecks = null) {
     drawApply();
   }
 
-  // The same project again keeps its mode pick. Another project starts at the mode that it has now.
   function pickProject(p) {
     if (p.dir !== state.project?.dir) {
       state.project = p;
@@ -1114,10 +963,8 @@ export function openPickMode(model, kept = null, keptChecks = null) {
 
   async function apply() {
     const p = state.project;
-    // The Done page names the mode that an open session keeps.
     const from = hasMode(p) ? p.role : null;
     const body = useBody(ctx, p.dir, state.mode, state.choice, state.check);
-    // After Full diff, Apply makes only the change that the preview showed.
     const stamp = previewStamp(p.dir, body);
     if (stamp) body.stamp = stamp;
     state.run = { busy: true };
@@ -1131,12 +978,10 @@ export function openPickMode(model, kept = null, keptChecks = null) {
     if (result.ok) {
       forgetPreview(p.dir);
       p.role = state.mode;
-      // The project file holds the list now, so the next check reads it again.
       ctx.off = null;
       ctx.files.delete(p.dir);
       ctx.mcp.delete(p.dir);
     } else if (!body.onlyMode && approvalFiles(result.output || "").length) {
-      // A file changed after the check, so whystack stopped to ask. The check runs again, and Settings opens.
       state.run = null;
       return next();
     }
@@ -1152,7 +997,6 @@ export function openPickMode(model, kept = null, keptChecks = null) {
     state.picker = Boolean(spaces.picker);
   }
 
-  // Read the projects, and again after Try again.
   function start() {
     state.error = null;
     state.groups = null;

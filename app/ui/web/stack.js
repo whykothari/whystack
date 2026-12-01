@@ -12,7 +12,6 @@ function plural(n, word) {
   return `${n} ${word}${n === 1 ? "" : "s"}`;
 }
 
-// Skills that stack.toml turns off in every harness.
 let offSkills = [];
 
 function loadSummary(skills) {
@@ -24,7 +23,6 @@ function loadSummary(skills) {
 
 function card(props, title, ...rest) {
   const tag = props.href ? "a" : "button";
-  // The chevron shows that the card opens something. A plain surface alone looks like a stat.
   return el(tag, { className: "card", ...(tag === "button" ? { type: "button" } : {}), ...props }, el("h3", { className: "card-title" }, title, icon("chevron")), ...rest);
 }
 
@@ -136,8 +134,6 @@ function skillSections(owner) {
   return KINDS.flatMap(([kind, title, line]) => {
     const skills = owner.skills.filter((s) => s.kind === kind);
     if (!skills.length) return [];
-    // The load of most chips goes in the line once, and a chip shows its load only when it differs. A group of one or two keeps its badges.
-    // A skill that the stack turns off shows as off.
     const loadOf = (s) => (offSkills.includes(s.name) ? "off" : skillLoad(s));
     const loads = skills.map(loadOf);
     const usual = skills.length > 2 ? [...new Set(loads)].sort((a, b) => loads.filter((l) => l === b).length - loads.filter((l) => l === a).length)[0] : null;
@@ -239,7 +235,6 @@ function codexPage(codex) {
   ];
 }
 
-// Each screen gives its breadcrumb trail. Esc goes to the second-last entry.
 export function stackRoute(parts, model) {
   offSkills = offLists(model).skills;
   const base = [{ label: "Welcome", href: "#/" }, { label: "Stack", href: "#/stack" }];

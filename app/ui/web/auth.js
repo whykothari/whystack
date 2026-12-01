@@ -1,9 +1,3 @@
-// The local app needs the page secret on each API request. The sign-in link that whystack ui opens
-// gives it in the fragment, #token=<secret>, which the browser never sends to a server. This script runs
-// before the page: it keeps the secret in localStorage, which belongs to this origin alone, port included,
-// takes it off the URL, and adds it to each fetch of api/ on this origin as the X-Whystack-Token header.
-// The page reads the API only through fetch, so no request needs another way to carry it.
-// The hosted page has no API, so this script does nothing there.
 (() => {
   const KEY = "whystack-ui-token";
   const given = /^#token=([0-9a-f]{64})$/.exec(location.hash)?.[1] ?? null;
@@ -11,9 +5,7 @@
   try {
     if (given) localStorage.setItem(KEY, given);
     else token = localStorage.getItem(KEY);
-  } catch {
-    // With storage blocked, the secret lasts for this page only.
-  }
+  } catch {}
   if (given) history.replaceState(null, "", location.pathname + location.search);
 
   const toApi = (input) => {
@@ -21,9 +13,6 @@
     return url.origin === location.origin && url.pathname.startsWith("/api/");
   };
 
-  // A request with no valid secret gets 401. The page then shows, once, a banner with a sign-in button. The button
-  // asks the server for a code, and the Mac shows a dialog with the same code. Allow there gives this browser
-  // the secret. See pair.rs. Codex wrote the copy.
   // Lucide 1.70.0. The licence notice is in dom.js.
   const ICONS = {
     lock: '<rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
@@ -52,13 +41,10 @@
   const locked = () => {
     if (said) return;
     said = true;
-    // A signed-out browser shows only this note. The agent notices hide, since their buttons would fail.
     document.documentElement.classList.add("signed-out");
-    // role="alert" reads the banner when it shows and reads each new state.
     const note = make("div", "warn signin");
     note.setAttribute("role", "alert");
 
-    // state: { icon, spin, title, body, code, button: "signin" | "again", busy }
     const show = (state) => {
       const text = make("div", "signin-text");
       if (state.title) text.append(make("b", "", state.title));
@@ -90,9 +76,7 @@
         if (answer.state === "allowed" && answer.token) {
           try {
             localStorage.setItem(KEY, answer.token);
-          } catch {
-            // With storage blocked, the secret lasts for this page only, and a reload loses it.
-          }
+          } catch {}
           token = answer.token;
           show({ icon: "check", body: "You’re signed in." });
           setTimeout(() => location.reload(), 600);
@@ -133,7 +117,6 @@
       body: "Open a dialog on your Mac to sign in.",
       button: "signin",
     });
-    // The note goes at the top of the page column, like the notices, and not across the sidebar.
     const place = () => (document.getElementById("main") ?? document.body).prepend(note);
     if (document.body) place();
     else addEventListener("DOMContentLoaded", place, { once: true });

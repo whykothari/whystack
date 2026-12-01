@@ -1,5 +1,4 @@
 export function el(tag, props, ...children) {
-  // dataset cannot be assigned, so its keys are copied onto the node's own dataset.
   const { dataset, ...rest } = props ?? {};
   const node = Object.assign(document.createElement(tag), rest);
   if (dataset) Object.assign(node.dataset, dataset);
@@ -7,8 +6,7 @@ export function el(tag, props, ...children) {
   return node;
 }
 
-// The icons are Lucide 1.70.0 (lucide.dev), copied by hand from lucide-static. To add one, copy the inner
-// markup of its SVG from lucide.dev. auth.js keeps its own copy of the icons it needs, because it runs before the page.
+// Icons: Lucide 1.70.0 (lucide.dev).
 //
 // ISC License
 //
@@ -84,7 +82,6 @@ const ICONS = {
   plug: '<path d="M12 22v-5"/><path d="M15 8V2"/><path d="M17 8a1 1 0 0 1 1 1v4a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V9a1 1 0 0 1 1-1z"/><path d="M9 8V2"/>',
 };
 
-// The page runs at the root of the local server and under a folder on the hosted site, so every URL is relative.
 export async function getJson(url, options) {
   const response = await fetch(url, options);
   const body = await response.json().catch(() => ({}));
@@ -92,8 +89,6 @@ export async function getJson(url, options) {
   return body;
 }
 
-// A version with a build hash at its end, such as Cursor's 2026.11.22-e9042b2, shows without the hash.
-// The full version stays in the tooltip of the version.
 export const shortVersion = (v) => (v ? String(v).replace(/-[0-9a-f]{7,}$/, "") : v);
 export const versionText = (v) => el("span", { title: v && shortVersion(v) !== v ? v : "" }, shortVersion(v));
 
@@ -107,7 +102,6 @@ export function icon(name) {
   svg.setAttribute("viewBox", "0 0 24 24");
   svg.setAttribute("class", "icon");
   svg.setAttribute("aria-hidden", "true");
-  // The markup is a fixed string in this file, never data.
   svg.innerHTML = ICONS[name];
   return svg;
 }
@@ -131,41 +125,33 @@ export function field(label, ...value) {
   return el("div", { className: "field" }, el("span", { className: "muted" }, label), el("span", {}, ...value));
 }
 
-// A short note at the bottom of the window, such as "Saved". The status role makes a screen reader read it.
-// One timer for each toast, so a toast in a modal does not keep the page toast on screen.
 const toastTimers = new WeakMap();
 
-// The top modal holds the focus. Go to opens over Usage but comes earlier in the page, so page order is no guide.
 function topModal() {
   const open = [...document.querySelectorAll("dialog[open]")];
   return open.find((d) => d.contains(document.activeElement)) ?? open.at(-1) ?? null;
 }
 
 export function toast(text) {
-  // An open modal makes the page inert and covers it, so the note shows in the top modal's own toast (WCAG 4.1.3).
   const host = topModal();
   let node = document.getElementById("toast");
   if (host) {
     node = host.querySelector(":scope > .toast");
     if (!node) {
       node = el("p", { className: "toast", role: "status" });
-      // Under the modal's header, in the flow, so the note covers no control in the modal.
       const head = host.querySelector(":scope > header");
       if (head) head.after(node);
       else host.prepend(node);
     }
   }
-  const target = node;
-  target.textContent = "";
-  clearTimeout(toastTimers.get(target));
-  // A short wait first, so a screen reader reads the same note again. A timer, not a frame, because a background tab runs no frames.
-  toastTimers.set(target, setTimeout(() => {
-    target.textContent = text;
-    toastTimers.set(target, setTimeout(() => (target.textContent = ""), 6000));
+  node.textContent = "";
+  clearTimeout(toastTimers.get(node));
+  toastTimers.set(node, setTimeout(() => {
+    node.textContent = text;
+    toastTimers.set(node, setTimeout(() => (node.textContent = ""), 6000));
   }, 30));
 }
 
-// A selector that finds the same control after a redraw: its focus key, id, label, link, or tag and text.
 function sameControl(node) {
   const attr = (name, value) => `${node.tagName}[${name}="${CSS.escape(value)}"]`;
   if (node.dataset.focusKey) return { selector: attr("data-focus-key", node.dataset.focusKey) };
@@ -176,9 +162,7 @@ function sameControl(node) {
   return { selector: node.tagName, text: node.textContent };
 }
 
-// A note for a screen reader only. The page already shows the result, so a visible toast would only repeat it.
 export function announce(text) {
-  // An open modal makes the page inert, so a note goes to the top modal's own status line (WCAG 4.1.3).
   const host = topModal();
   let node = document.getElementById("announce");
   if (host) {
@@ -189,51 +173,41 @@ export function announce(text) {
     }
   }
   node.textContent = "";
-  // A short timer, not a frame: a background tab runs no frames, and the note must still change.
   setTimeout(() => (node.textContent = text), 30);
 }
 
-// A way back to a control that a redraw can replace while a modal covers it, such as a Usage button under Go to.
 export function returnTo(node) {
   if (!node || node === document.body) return () => {};
   const match = sameControl(node);
   return () => {
-    const twin = node.isConnected ? node : [...document.querySelectorAll(match.selector)].find((n) => match.text === undefined || n.textContent === match.text);
+    const twin = node.isConnected ? node : findTwin(document, match);
     if (!twin) return;
-    // A read can move the row, so the control comes into view with the focus (WCAG 2.4.7).
     twin.focus({ preventScroll: true });
     twin.scrollIntoView({ block: "nearest" });
   };
 }
 
-// A redraw replaces the controls. The focus goes to the same control in the new content, so Tab goes on from there (WCAG 2.4.3).
 export function keepFocus(container, redraw) {
   const focused = document.activeElement;
   const inside = focused && focused !== container && container.contains(focused);
   const match = inside ? sameControl(focused) : null;
-  // A text field keeps its caret and selection across the redraw.
   if (match && typeof focused.selectionStart === "number") match.range = [focused.selectionStart, focused.selectionEnd];
   redraw();
   if (!match) return;
-  // A node that the redraw moved, such as a kept heading, is still in the page but lost the focus.
   if (focused.isConnected) {
     if (document.activeElement !== focused) focused.focus({ preventScroll: true });
     return;
   }
   const twin = findTwin(container, match);
   if (twin) focusTwin(twin, match);
-  // The new content can come after a read, so the match waits for focusLost().
   else lost = { container, match };
 }
 
-// The control that a redraw removed before its twin was drawn.
 let lost = null;
 
 function focusTwin(twin, match) {
-  // A heading takes the focus only with a tabindex. The page put one on the old heading, so the new one gets it too.
   if (/^H[1-6]$/.test(twin.tagName) && !twin.hasAttribute("tabindex")) twin.tabIndex = -1;
   twin.focus({ preventScroll: true });
-  // Only text fields have a selection. A checkbox or button twin throws on setSelectionRange.
   if (match.range && typeof twin.selectionStart === "number") twin.setSelectionRange(...match.range);
 }
 
@@ -241,7 +215,6 @@ function findTwin(container, match) {
   return [...container.querySelectorAll(match.selector)].find((n) => match.text === undefined || n.textContent === match.text);
 }
 
-// After content comes in, the focus goes back to the lost control's twin, if the focus is still on the body (WCAG 2.4.3).
 export function focusLost() {
   if (!lost) return;
   if (!lost.container.isConnected || (document.activeElement && document.activeElement !== document.body)) {
@@ -258,11 +231,8 @@ export function focusLost() {
 
 const inspector = () => document.getElementById("inspector");
 
-// The control that opened the inspector. The focus goes back to it when the inspector closes.
 let opener = null;
 
-// Under 960px the inspector floats over the main area, and under 720px over the sidebar too.
-// What it covers is inert, so Tab cannot reach a control under it.
 const floating = matchMedia("(max-width: 960px)");
 const covering = matchMedia("(max-width: 720px)");
 const setInert = () => {
@@ -275,7 +245,6 @@ covering.addEventListener("change", setInert);
 
 const lostFocus = () => !document.activeElement || document.activeElement === document.body;
 
-// The focus moves into the inspector when it opens, or when new content replaces the focused control in it.
 export function openInspector(title, ...nodes) {
   const wasHidden = inspector().hidden;
   if (wasHidden) opener = document.activeElement;
@@ -293,7 +262,6 @@ export function closeInspector() {
   inspector().hidden = true;
   setInert();
   if (focusInside || lostFocus()) {
-    // A redraw can replace the opener. A control with the same focus key then takes the focus.
     const key = opener?.dataset?.focusKey;
     const twin = key && document.querySelector(`[data-focus-key="${CSS.escape(key)}"]`);
     if (opener?.isConnected) opener.focus();

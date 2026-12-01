@@ -1,5 +1,3 @@
-//! Read the whystack repo through git, at the working tree or at a branch.
-
 use crate::setup::{root, stack_prefix};
 use serde_json::{Value, json};
 use std::fs;
@@ -13,20 +11,13 @@ pub const WORKTREE: &str = "worktree";
 const MAX_TEXT: usize = 256 * 1024;
 const MAX_COMMITS: &str = "60";
 
-// Commands that change files, or that take seconds, run one at a time. Each page still gets a full result.
 static RUN: Mutex<()> = Mutex::new(());
 
-/// The lock file that whystack and whystack-ui share, in the stack root. Each writer holds an flock on it, which
-/// the system lets go when the process ends, so an old lock never stays.
 const LOCK_FILE: &str = ".whystack.lock";
 const LOCK_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
 
-/// The whystack commands that write the stack. They run under the lock file. Others only read.
 const WRITERS: [&str; 5] = ["link", "deps", "mode", "init", "allow"];
 
-/// A lock of this process, and for a writer of the stack also the lock file that the whystack command takes.
-/// It goes when it drops. A whystack child that runs while the file is held gets WHYSTACK_LOCKED=1, so it does
-/// not wait for its parent.
 pub struct RunLock {
     _run: MutexGuard<'static, ()>,
     file: Option<fs::File>,
@@ -38,7 +29,6 @@ impl RunLock {
     }
 }
 
-/// The lock of this process only, for a command that reads. A stack that you cannot write still works.
 pub fn one_at_a_time() -> RunLock {
     RunLock {
         _run: RUN.lock().unwrap_or_else(|poisoned| poisoned.into_inner()),
@@ -46,10 +36,8 @@ pub fn one_at_a_time() -> RunLock {
     }
 }
 
-/// The lock of every writer of the stack: the lock of this process, and an flock on the lock file.
 pub fn stack_writer() -> Result<RunLock, String> {
     let mut lock = one_at_a_time();
-    // whystack-ui that a whystack command started while it holds the lock does not wait for it.
     if std::env::var_os("WHYSTACK_LOCKED").is_some_and(|v| v == "1") {
         return Ok(lock);
     }
@@ -119,7 +107,6 @@ fn split_z(bytes: &[u8]) -> Vec<String> {
         .collect()
 }
 
-/// True when the stack is the top of its own git repo. A whystack home can be a plain folder.
 pub fn is_git() -> bool {
     let top = git(&["rev-parse", "--show-toplevel"]).ok();
     let top = top
@@ -128,7 +115,6 @@ pub fn is_git() -> bool {
     top.is_some() && top == root().ok()
 }
 
-/// The branch of the stack, or "" when the stack has no git.
 pub fn current_branch() -> Result<String, String> {
     if !is_git() {
         return Ok(String::new());
@@ -138,14 +124,12 @@ pub fn current_branch() -> Result<String, String> {
         .unwrap_or_default())
 }
 
-/// The page names files from the stack folder. The marketplace files stay at the top of the repo.
 fn is_top(path: &str) -> bool {
     path.starts_with(".claude-plugin/") || path.starts_with(".agents/plugins/")
 }
 
 const STACK_FOLDERS: [&str; 4] = ["roles", "tools", "agents", "mods"];
 
-/// "stack/" when the stack is in stack/ at this reference. Branches from before the split keep it at the top.
 fn prefix_at(reference: &str) -> Result<&'static str, String> {
     if reference == WORKTREE {
         return Ok(stack_prefix(&root()?));
@@ -162,7 +146,6 @@ fn to_repo(path: &str, prefix: &str) -> String {
     }
 }
 
-/// The page name of a repo path in either layout, or None for a path outside the stack, such as app/.
 fn to_page(path: &str) -> Option<String> {
     if is_top(path) {
         return Some(path.to_string());
@@ -172,8 +155,6 @@ fn to_page(path: &str) -> Option<String> {
     STACK_FOLDERS.contains(&first).then(|| rest.to_string())
 }
 
-/// A symlink in the repo can point out of it, so the page reads plain files only, and only in a folder that is
-/// in the repo with each link on the way followed: a linked parent such as agents -> elsewhere leaves it out.
 pub(crate) fn is_plain_file(root: &Path, path: &Path) -> bool {
     fs::symlink_metadata(path).is_ok_and(|m| m.is_file()) && inside(root, path)
 }
@@ -187,7 +168,6 @@ fn inside(root: &Path, path: &Path) -> bool {
     parent.starts_with(root)
 }
 
-/// Every file at a reference under these paths. The working tree adds new files that git does not ignore.
 fn paths(reference: &str, scope: &[&str]) -> Result<Vec<String>, String> {
     let prefix = prefix_at(reference)?;
     let scope: Vec<String> = scope.iter().map(|s| to_repo(s, prefix)).collect();
@@ -225,7 +205,6 @@ fn paths(reference: &str, scope: &[&str]) -> Result<Vec<String>, String> {
     Ok(list)
 }
 
-/// Every plain file under a path, relative to the root. It skips links, dot folders, and node_modules, as git would ignore them.
 fn walk(root: &Path, path: &Path, found: &mut Vec<String>) {
     if is_plain_file(root, path) {
         if let Some(rel) = path.strip_prefix(root).ok().and_then(Path::to_str) {
@@ -257,7 +236,6 @@ fn to_text(bytes: Vec<u8>) -> Option<String> {
     String::from_utf8(bytes).ok()
 }
 
-/// The text of each path, or None for a binary or a large file.
 fn texts(reference: &str, paths: &[&String]) -> Result<Vec<Option<String>>, String> {
     if reference == WORKTREE {
         let (root, prefix) = (root()?, prefix_at(WORKTREE)?);
@@ -275,7 +253,6 @@ fn texts(reference: &str, paths: &[&String]) -> Result<Vec<Option<String>>, Stri
     cat_files(reference, paths)
 }
 
-/// The Stack screens read these files. Of all other files under roles/, tools/, and agents/, they need only the name.
 fn wanted(path: &str) -> bool {
     let parts: Vec<&str> = path.split('/').collect();
     match parts.as_slice() {
@@ -283,16 +260,13 @@ fn wanted(path: &str) -> bool {
         ["roles", _, "config", name] => name.ends_with(".toml"),
         ["roles" | "tools", _, "skills", _, "SKILL.md"] => true,
         ["roles" | "tools", _, "skills", _, "agents", "openai.yaml"] => true,
-        // The marketplaces say which plugins each role needs, and which plugins Codex gets.
         [".claude-plugin", "marketplace.json"] | [".agents", "plugins", "marketplace.json"] => true,
-        // The Plugins screen shows what each mod holds.
         ["mods", _, ".claude-plugin", "plugin.json"] | ["mods", _, "hooks", "hooks.json"] => true,
         ["agents", ..] => true,
         _ => false,
     }
 }
 
-/// The paths under roles/, tools/, agents/, and mods/, and both marketplaces, each with its text when the screens read it.
 pub fn files_json(reference: &str) -> Result<String, String> {
     let scope = [
         "roles",
@@ -322,7 +296,6 @@ pub fn files_json(reference: &str) -> Result<String, String> {
     Ok(json!({ "ref": reference, "files": files }).to_string())
 }
 
-/// Read many blobs with one git process. The texts come back in the order of the paths.
 fn cat_files(reference: &str, paths: &[&String]) -> Result<Vec<Option<String>>, String> {
     let mut child = Command::new("git")
         .arg("-C")
@@ -338,7 +311,6 @@ fn cat_files(reference: &str, paths: &[&String]) -> Result<Vec<Option<String>>, 
         .map(|p| format!("{reference}:{}\n", to_repo(p, prefix)))
         .collect();
     let mut stdin = child.stdin.take().expect("stdin is piped");
-    // git writes while it reads, so a second thread feeds stdin to keep both pipes moving.
     let writer = thread::spawn(move || stdin.write_all(input.as_bytes()));
     let mut out = Vec::new();
     child
@@ -380,11 +352,7 @@ fn cat_files(reference: &str, paths: &[&String]) -> Result<Vec<Option<String>>, 
     Ok(texts)
 }
 
-// --- History --------------------------------------------------------------
-
-/// The latest commits on a branch that change roles/ or agents/, with the roles and skills that each touches.
 pub fn changes_json(reference: &str) -> Result<String, String> {
-    // A home with no git has no history.
     if !is_git() {
         return Ok(json!({ "ref": reference, "commits": [] }).to_string());
     }
@@ -423,7 +391,6 @@ pub fn changes_json(reference: &str) -> Result<String, String> {
     Ok(json!({ "ref": reference, "commits": commits }).to_string())
 }
 
-/// A short name for the part of the stack that a path is in, such as "engineering/grilling" or "agents".
 fn part_of(path: &str) -> String {
     let parts: Vec<&str> = path.split('/').collect();
     match parts.as_slice() {
@@ -434,9 +401,6 @@ fn part_of(path: &str) -> String {
     }
 }
 
-/// The main clone of a git worktree: the folder that holds its .git folder. None for any other folder.
-/// A worktree is part of its main project, so the links and the project list use the main clone.
-/// It reads only files, so a long list of projects costs no git command.
 pub fn main_clone(dir: &Path) -> Option<PathBuf> {
     let text = fs::read_to_string(dir.join(".git")).ok()?;
     let git_dir = dir.join(text.strip_prefix("gitdir:")?.trim());
@@ -448,14 +412,10 @@ pub fn main_clone(dir: &Path) -> Option<PathBuf> {
     common.parent().map(Path::to_path_buf)
 }
 
-// --- bin/whystack ---------------------------------------------------------
-
-/// Runs the whystack command with these arguments and no terminal. It returns {"ok","output"}.
 pub fn whystack(args: &[&str]) -> Result<String, String> {
     whystack_held(&lock_for(args)?, args)
 }
 
-/// The lock that whystack with these arguments needs: the lock of the stack for a writer, else this process only.
 pub fn lock_for(args: &[&str]) -> Result<RunLock, String> {
     if args.first().is_some_and(|a| WRITERS.contains(a)) {
         stack_writer()
@@ -464,12 +424,10 @@ pub fn lock_for(args: &[&str]) -> Result<RunLock, String> {
     }
 }
 
-/// whystack, but this copy of the command, such as the one in another clone.
 pub fn whystack_with(cli: &Path, args: &[&str]) -> Result<String, String> {
     run_cli(&stack_writer()?, cli, args)
 }
 
-/// whystack, for a caller that already holds the lock of the stack.
 pub fn whystack_held(held: &RunLock, args: &[&str]) -> Result<String, String> {
     run_cli(held, &crate::setup::cli(), args)
 }
@@ -481,8 +439,6 @@ fn run_cli(held: &RunLock, cli: &Path, args: &[&str]) -> Result<String, String> 
     Ok(json!({ "ok": out.status.success(), "output": output.trim_end() }).to_string())
 }
 
-/// whystack, with stdout and stderr apart: (ok, stdout, stderr), for a caller that already holds the lock of the stack.
-/// A dry run prints its data on stdout and its messages on stderr.
 pub fn whystack_split_held(
     held: &RunLock,
     args: &[&str],
@@ -509,7 +465,6 @@ fn run_out(held: &RunLock, cli: &Path, args: &[&str]) -> Result<std::process::Ou
         .map_err(|e| format!("cannot run whystack: {e}"))
 }
 
-/// `bin/whystack check` reads files and makes no change.
 pub fn check_json() -> Result<String, String> {
     whystack(&["check"])
 }
@@ -534,7 +489,6 @@ mod tests {
 
         assert_eq!(main_clone(&tree), Some(fs::canonicalize(&main).unwrap()));
         assert_eq!(main_clone(&main), None);
-        // A submodule also has a .git file, but its git folder has no commondir.
         fs::remove_file(git_dir.join("commondir")).unwrap();
         assert_eq!(main_clone(&tree), None);
         fs::remove_dir_all(&dir).unwrap();

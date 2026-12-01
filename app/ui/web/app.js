@@ -9,14 +9,13 @@ import { setupPalette } from "./palette.js";
 import { navOrder, dragToReorder, ordered } from "./navorder.js";
 import { installArea, changesArea as historyArea, feedbackArea } from "./hosted.js";
 
-// Only the local app runs these parts, so the hosted page does not load them.
 const [edit, plugins, projects, manage, sidefoot, usage, notices] = local
   ? await Promise.all([import("./edit.js"), import("./plugins.js"), import("./projects.js"), import("./manage.js"), import("./sidefoot.js"), import("./usagemodal.js"), import("./notices.js")])
   : [{}, {}, {}, {}, {}, {}, {}];
 const { rolesArea, rolePage, skillsArea, newSkillPage, skillPage, toolsArea, hooksArea, hasDrafts } = edit;
 const { pluginsArea } = plugins;
 const { workspacesSection, projectAtPage } = projects;
-const { macArea, providersArea, projectsArea, projectPage, usageArea, updatesArea, setupPage, prefetchUsage } = manage;
+const { macArea, providersArea, projectsArea, projectPage, updatesArea, setupPage, prefetchUsage } = manage;
 const { setupFooter } = sidefoot;
 const { openUsage, closeUsage, prefetchTokens } = usage;
 
@@ -39,8 +38,6 @@ const AREAS = {
   setup: { name: "Set up", icon: "home" },
 };
 
-// Hosted: the public page of main. Manage: the local app, on the working tree.
-// Setup: the local app before the owner picks a folder for the repo.
 const VIEWS = {
   hosted: { name: "Hosted", areas: ["welcome", "stack", "install", "changes", "feedback"] },
   manage: { name: "Manage", areas: ["welcome", "mac", "projects", "roles", "plugins", "skills", "tools", "hooks", "providers"] },
@@ -52,7 +49,6 @@ const crumbs = document.getElementById("crumbs");
 const nav = document.getElementById("nav");
 const navToggle = document.getElementById("nav-toggle");
 
-// A narrow window hides the area list behind one button that names the current page.
 function setNavOpen(open) {
   navToggle.ariaExpanded = String(open);
   document.querySelector(".sidebar").classList.toggle("open", open);
@@ -63,17 +59,13 @@ const areasOf = () => VIEWS[state.view].areas;
 const home = () => areasOf()[0];
 const hrefOf = (area) => (area === "welcome" ? "#/" : `#/${area}`);
 
-// An area that this view does not have opens the view's first area, so an old link never shows a page that does not fit.
 function areaFor(parts) {
-  // Updates has no place in the sidebar list. The update button and the Go to list open it.
   const pages = local && hasRepo ? [...areasOf(), "updates"] : areasOf();
   return pages.includes(parts[0]) ? parts[0] : home();
 }
 
 const USAGE_TABS = ["tokens", "cost", "limits", "skills"];
 
-// #/usage opens the Usage modal over the page that was open, as in T3 Code. Closing it goes back there.
-// #/usage/analytics/<provider> is the older link to the skill counts, so it opens the Skills tab.
 function usageRoute(parts) {
   if (parts[0] !== "usage" || !local || !hasRepo) {
     closeUsage?.();
@@ -105,7 +97,6 @@ function route(parts, area) {
     case "mac":
       return page(macArea(render));
     case "providers":
-      // The company goes in the trail, so the tab title names it (WCAG 2.4.2).
       return parts[1]
         ? page(providersArea(render, decodeURIComponent(parts[1])), [...areaCrumbs, { label: decodeURIComponent(parts[1]), href: location.hash }])
         : page(providersArea(render, null));
@@ -121,9 +112,6 @@ function route(parts, area) {
       return page([...projectsArea(render), ...workspacesSection(render)]);
     case "updates":
       return page(updatesArea(render));
-    case "usage":
-      if (parts[1] === "analytics") return page(usageArea(render, "analytics", parts[2]), [...areaCrumbs, { label: "Skills and tools", href: "#/usage/analytics" }]);
-      return page(usageArea(render));
     case "install":
       return page(installArea());
     case "changes":
@@ -140,8 +128,6 @@ function route(parts, area) {
 
 const EDIT_AREAS = ["roles", "skills", "tools", "plugins", "hooks"];
 
-// Reads the working tree again after an edit, and draws the page again, so no label on it is stale.
-// The focus goes back to the control with the same data-key, and the note shows at the bottom.
 async function refreshModel(note) {
   const { files } = await getJson(filesUrl);
   state.model = buildModel(files);
@@ -153,7 +139,6 @@ async function refreshModel(note) {
   if (note) toast(note);
 }
 
-// The Go to list: the areas of this view, and in Manage the roles, skills, and tools too.
 function paletteEntries() {
   const areas = areasOf().filter((id) => id !== "setup").map((id) => ({ label: AREAS[id].name, hint: "page", href: hrefOf(id) }));
   if (local && hasRepo) areas.push({ label: "Usage", hint: "page", href: "#/usage" }, { label: "Updates", hint: "page", href: "#/updates" });
@@ -176,7 +161,6 @@ function paletteEntries() {
   ];
 }
 
-// The sidebar order and the panel widths, with clicks only. A drag must not be the only way with a pointer (WCAG 2.5.7).
 function layoutEntries() {
   const ids = ordered(state.view, areasOf());
   const moves = ids.flatMap((id, i) => [
@@ -187,12 +171,10 @@ function layoutEntries() {
     { label: `Wider ${label}`, hint: "layout", run: () => stepPanel(name, 2) },
     { label: `Narrower ${label}`, hint: "layout", run: () => stepPanel(name, -2) },
   ];
-  // Under 720px the panels have fixed widths, so only the moves stay.
   const widths = matchMedia("(max-width: 720px)").matches ? [] : [...width("sidebar", "sidebar"), ...(inspectorOpen() ? width("inspector", "inspector") : [])];
   return { widths, moves };
 }
 
-// The pages of Roles, Skills, Tools, Plugins, and Hooks, with the label of a page under the area.
 function editRoute(area, parts, model) {
   const [, a, b, c, ...more] = parts.map(decodeURIComponent);
   switch (area) {
@@ -212,7 +194,6 @@ function editRoute(area, parts, model) {
   return [[]];
 }
 
-// The sidebar keeps the owner's order. home() still uses the default order, so the first page never moves.
 let navActive = null;
 let navMove = () => {};
 
@@ -227,13 +208,10 @@ function renderNav(active, focusKey) {
   });
   navMove = order.move;
   navToggle.textContent = `Pages: ${AREAS[active]?.name ?? "whystack"}`;
-  // An async redraw keeps the focus on the same sidebar link (WCAG 2.4.3).
   keepFocus(nav, () => nav.replaceChildren(...order.build()));
   if (focusKey) nav.querySelector(`[data-key="${CSS.escape(focusKey)}"]`)?.focus();
 }
 
-// The page can draw the chosen item's details after a read, so the focus waits for the heading.
-// It moves only while no control has the focus, so a user who moved on keeps their place.
 function focusDetail() {
   const go = () => {
     const heading = view.querySelector(".split-detail h2");
@@ -249,7 +227,6 @@ function focusDetail() {
   setTimeout(() => watch.disconnect(), 5000);
 }
 
-// The first heading of the page, else main. The focus goes there after a page change, so a screen reader reads the new page.
 function focusPage() {
   const heading = view.querySelector("h1");
   if (heading) {
@@ -260,7 +237,6 @@ function focusPage() {
   }
 }
 
-// Set by hashchange. Other renders, such as data that comes in, keep the focus and the scroll where they are.
 let navigated = false;
 let shownPage = null;
 
@@ -268,8 +244,6 @@ function render() {
   const moved = navigated;
   navigated = false;
   const parts = usageRoute(location.hash.replace(/^#\/?/, "").split("/").filter(Boolean));
-  // Opening or closing Usage changes the hash but not the page under it. The page stays as it is,
-  // so its scroll and the control that opened Usage are still there when the modal closes.
   const pageKey = parts.join("/");
   if (moved && pageKey === shownPage) return;
   const sameArea = shownPage !== null && shownPage.split("/")[0] === parts[0] && parts.length > 1;
@@ -280,7 +254,6 @@ function render() {
   closeInspector();
   renderNav(area);
   keepFocus(view, () => view.replaceChildren(...nodes.filter(Boolean)));
-  // The sidebar already names the area, so the trail shows only below an area's own page, and starts at the area.
   const areaAt = area === home() || !areasOf().includes(area) ? 0 : 1;
   const shown = trail.length > areaAt + 1 ? trail.slice(areaAt) : [];
   crumbs.replaceChildren(...shown.map((c, i) => (i === shown.length - 1 ? el("span", {}, c.label) : el("a", { href: c.href }, c.label))));
@@ -288,7 +261,6 @@ function render() {
   const title = trail.at(-1)?.label ?? AREAS[area]?.name ?? "";
   document.title = title && title !== "Welcome" ? `${title} · whystack` : "whystack";
   if (moved) {
-    // A new choice in a list on the same page, such as a company, puts the focus on the chosen item's heading.
     if (sameArea && parts[0] === "providers") focusDetail();
     else {
       document.getElementById("main").scrollTop = 0;
@@ -297,7 +269,6 @@ function render() {
   }
 }
 
-// The local app asks the server for the working tree. The hosted site has no server, so main is in files.json next to the page.
 const filesUrl = local ? "api/files" : "files.json";
 
 async function load() {
@@ -310,7 +281,6 @@ async function load() {
   render();
 }
 
-// Watch mode only: reload when a file in ui/web changes, or when the server comes back after a restart.
 function watchPages() {
   if (!watchStamp) return;
   let lost = false;
@@ -328,13 +298,11 @@ function hideStatusBar() {
 
 async function start() {
   if (!local) {
-    // The hosted page shows main only, so it has no status bar.
     hideStatusBar();
     return load();
   }
   if (!hasRepo) {
     hideStatusBar();
-    // The first-run setup has no sidebar: there is no stack yet to go to.
     document.documentElement.classList.add("first-run");
     document.querySelector(".sidebar").hidden = true;
     document.querySelector('[data-resize="sidebar"]').hidden = true;
@@ -352,15 +320,12 @@ async function start() {
 
 for (const slot of document.querySelectorAll("[data-icon]")) slot.replaceWith(icon(slot.dataset.icon));
 document.getElementById("inspector-close").addEventListener("click", closeInspector);
-// Esc closes the inspector, else goes up one page. In a text field, Esc stays with the field, so typed text is safe.
 const typing = (node) => node.matches?.("textarea, select, input:not([type=checkbox], [type=radio], [type=button], [type=submit])");
 document.addEventListener("keydown", (event) => {
   if (event.key !== "Escape" || event.defaultPrevented || document.getElementById("palette").open) return;
-  // A modal closes itself on Esc. The page under it stays where it is.
   if (document.querySelector("dialog.app-modal[open]")) return;
   const inInspector = document.getElementById("inspector").contains(event.target);
   if (inspectorOpen() && (inInspector || !typing(event.target))) closeInspector();
-  // Esc goes up one level below an area. On an area's top page it does nothing, as in Linear and Raycast.
   else if (!typing(event.target) && state.crumbs.length > 2) location.hash = state.crumbs[state.crumbs.length - 2].href;
 });
 document.getElementById("skip").addEventListener("click", focusPage);
@@ -369,7 +334,6 @@ navToggle.addEventListener("click", () => {
   setNavOpen(open);
   if (open) (nav.querySelector(".active") ?? nav.querySelector("a"))?.focus();
 });
-// Esc closes the open list and gives the focus back to its button.
 nav.addEventListener("keydown", (event) => {
   if (event.key !== "Escape" || navToggle.ariaExpanded !== "true") return;
   event.preventDefault();
@@ -378,7 +342,6 @@ nav.addEventListener("keydown", (event) => {
 });
 dragToReorder(nav, { move: () => navMove });
 setupPalette(paletteEntries);
-// A reload or a closed tab would lose typed text that is not saved, so the browser asks first.
 window.addEventListener("beforeunload", (event) => {
   if (hasDrafts?.()) event.preventDefault();
 });
@@ -387,8 +350,6 @@ window.addEventListener("hashchange", () => {
   setNavOpen(false);
   render();
 });
-// A link to the page that is open now changes no hash. The page sends "redraw" to draw itself again, such as the
-// preview of Apply, which then runs a new dry run.
 window.addEventListener("redraw", () => {
   navigated = true;
   shownPage = null;
