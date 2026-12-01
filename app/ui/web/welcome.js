@@ -80,8 +80,8 @@ function limitRows(L) {
 
 const HEADS = [
   { icon: "bolt", name: "Tokens", chip: "7d", spoken: "Tokens, 7 days" },
-  { icon: "chart", name: "Cost", chip: "7d", spoken: "Cost, 7 days" },
-  { icon: "history", name: "Plan limits", chip: "used", spoken: "Plan limits used" },
+  { icon: "coin", name: "Cost", chip: "7d", spoken: "Cost, 7 days" },
+  { icon: "gauge", name: "Plan limits", chip: "used", spoken: "Plan limits used" },
   { icon: "message", name: "Top models", chip: "7d", spoken: "Top models, 7 days" },
 ];
 
