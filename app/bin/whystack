@@ -170,6 +170,7 @@ else
 fi
 CHANGELOG="$STATE/changelog"
 DRY_ROOT=""
+DRY_DIR=""
 
 ask() {
 	local reply
@@ -302,13 +303,17 @@ at() {
 }
 
 dry_report() {
-	local path copy
+	local dir="$1" path copy
 	[ -f "$DRY_ROOT/paths" ] || return 0
 	while IFS= read -r path; do
 		copy="$DRY_ROOT/root$path"
 		if [ -f "$copy" ]; then
 			[ -f "$path" ] && cmp -s "$path" "$copy" && continue
-			jq -Rsc --arg p "$path" '{path: $p, text: .}' <"$copy"
+			if [ "$path" = "${CLAUDE_CONFIG_DIR:-$HOME}/.claude.json" ]; then
+				jq -c --arg p "$path" --arg d "$dir" '{path: $p, text: ({projects: {($d): .projects[$d]}} | tojson)}' <"$copy"
+			else
+				jq -Rsc --arg p "$path" '{path: $p, text: .}' <"$copy"
+			fi
 		elif [ -f "$path" ]; then
 			jq -nc --arg p "$path" '{path: $p, text: null}'
 		fi
@@ -1087,6 +1092,7 @@ cmd_mode() {
 	fi
 	if [ -n "$dry" ]; then
 		DRY_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/whystack-dry.XXXXXX")" && DRY_ROOT="$(cd "$DRY_ROOT" && pwd -P)" || exit 1
+		DRY_DIR="$dir"
 		trap 'rm -rf "$DRY_ROOT"' EXIT
 		exec 3>&1 1>&2
 		if [ -d "$state" ]; then cp -Rp "$state" "$DRY_ROOT/state"; fi
@@ -1929,7 +1935,7 @@ EOF
 
 run_mode() {
 	cmd_mode "$@"
-	[ -z "$DRY_ROOT" ] || { dry_report >&3; say "a dry run: nothing changed"; }
+	[ -z "$DRY_ROOT" ] || { dry_report "$DRY_DIR" >&3; say "a dry run: nothing changed"; }
 }
 
 case "${1:-}" in

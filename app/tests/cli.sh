@@ -510,9 +510,9 @@ dry_matches() {
 			jq -nc --arg p "$f" '{path: $p, text: null}' >>"$work/real.json"
 		fi
 	done < <(mode_files "$dir")
-	local norm='if (.path | endswith("/.claude.json")) and .text != null then .text = (.text | fromjson | {projects} | tojson) else . end'
-	jq -cS "$norm" "$work/dry.json" | LC_ALL=C sort >"$work/dry-a"
-	jq -cS "$norm" "$work/real.json" | LC_ALL=C sort >"$work/dry-b"
+	local norm='if (.path | endswith("/.claude.json")) and .text != null then .text = (.text | fromjson | {projects: {($d): .projects[$d]}} | tojson) else . end'
+	jq -cS . "$work/dry.json" | LC_ALL=C sort >"$work/dry-a"
+	jq -cS --arg d "$dir" "$norm" "$work/real.json" | LC_ALL=C sort >"$work/dry-b"
 	[ -s "$work/real.json" ] && cmp -s "$work/dry-a" "$work/dry-b" &&
 		pass "$name: the dry run shows what the real run writes" ||
 		{ fail "$name: the dry run shows what the real run writes"; jq -r '.path, .text' "$work/dry-a" >"$work/dry-c"; jq -r '.path, .text' "$work/dry-b" >"$work/dry-d"; diff "$work/dry-c" "$work/dry-d" | sed 's/^/     /' | head -n 40 || true; }
@@ -521,7 +521,7 @@ cp "$work/claude.stateful" "$work/bin/claude"
 mkdir -p "$HOME/.cursor"
 echo '{"mcpServers": {"plain": {"type": "http", "url": "https://mcp.example.com/mcp"}}}' >"$core_mcp"
 has "$HOME/.codex/config.toml" '[mcp_servers.pencil]' || printf '\n[mcp_servers.pencil]\ncommand = "pencil-mcp"\n' >>"$HOME/.codex/config.toml"
-echo '{}' >"$HOME/.claude.json"
+jq -n '{own: 1, projects: {"/elsewhere": {mcpServers: {other: {command: "x"}}}}}' >"$HOME/.claude.json"
 y="$work/dry-pick"
 new_repo "$y"
 expect "a mode before the dry runs" "$whystack" mode engineering "$y" --mcp-off '["pencil"]'
@@ -531,6 +531,8 @@ dry_matches "mode none" "$y" none "$y"
 touch "$HOME/refuse-stdin"
 jq '.mcpServers.secret = {command: "x", env: {K: "v"}}' "$core_mcp" >"$work/t" && cp "$work/t" "$core_mcp"
 dry_matches "Claude refuses stdin" "$y" design "$y"
+jq -r 'select(.path | endswith("/.claude.json")) | .text' "$work/dry.json" | jq -e --arg d "$y" 'keys == ["projects"] and (.projects | keys) == [$d]' >/dev/null &&
+	pass "the dry run shows only this project in .claude.json" || fail "the dry run shows only this project in .claude.json"
 jq -r 'select(.path | endswith("/.claude.json")) | .text' "$work/dry.json" | jq -e '[.projects[].mcpServers // {} | keys[]] | index("plain") != null and index("secret") == null' >/dev/null &&
 	pass "the dry run shows no server that Claude refuses" || fail "the dry run shows no server that Claude refuses"
 has "$work/dry.err" "Claude did not read the MCP server secret on stdin" && pass "the dry run says that Claude refused" || fail "the dry run says that Claude refused"
