@@ -1488,8 +1488,7 @@ dialog > .toast:empty { height: 0; margin: 0; padding: 0; overflow: hidden; }
 @media (prefers-reduced-motion: no-preference) {
   .notice-viewport { transition: background-color 1s ease-in-out, border-color 1s ease-in-out; }
   .notice { transition: opacity 0.6s cubic-bezier(0.4, 0, 0.6, 1), transform 0.8s cubic-bezier(0.4, 0, 0.6, 1), filter 0.6s ease-in-out, visibility 0s linear 0.8s; }
-  .notice.current { transition: opacity 0.9s cubic-bezier(0.25, 0.1, 0.25, 1) 0.25s, transform 1.2s cubic-bezier(0.22, 1, 0.36, 1) 0.25s, filter 0.9s ease-out 0.25s, visibility 0s; }
-  .notice.jump { transition: none; }
+  .notice.current { transition: none; }
   .notice-dot { transition: width 0.8s cubic-bezier(0.4, 0, 0.6, 1); }
   .notice-dot.active { transition: width 1.2s cubic-bezier(0.22, 1, 0.36, 1) 0.25s; }
   .notice-dot.active::after { animation-delay: 0.25s; }

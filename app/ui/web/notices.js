@@ -15,6 +15,18 @@ let data = null;
 let at = 0;
 let atKey = null;
 
+const still = matchMedia("(prefers-reduced-motion: reduce)");
+
+function enter(n, side) {
+  n.getAnimations().forEach((a) => a.cancel());
+  n.classList.remove("before", "after");
+  n.classList.add("current");
+  if (still.matches) return;
+  const timing = { delay: 250, fill: "backwards" };
+  n.animate([{ transform: `translateX(${side === "after" ? 16 : -16}px)` }, { transform: "none" }], { ...timing, duration: 1200, easing: "cubic-bezier(0.22, 1, 0.36, 1)" });
+  n.animate([{ opacity: 0, filter: "blur(1px)" }, { opacity: 1, filter: "none" }], { ...timing, duration: 900, easing: "cubic-bezier(0.25, 0.1, 0.25, 1)" });
+}
+
 const providersLink = (agent) => `#/providers/${encodeURIComponent(agent.company ?? "")}`;
 const names = (list) => list.map((a) => a.name).join(", ");
 
@@ -144,13 +156,9 @@ function show(i, byHand, dir) {
   root.querySelector(".notice-viewport").className = `notice-viewport level-${list[at].level}`;
   root.querySelectorAll(".notice").forEach((n, k) => {
     if (k === at && k !== from) {
-      n.classList.add("jump");
-      n.classList.remove("current", "before", "after");
-      n.classList.add(ahead);
-      void n.offsetWidth;
-      n.classList.remove("jump", ahead);
-      n.classList.add("current");
+      enter(n, ahead);
     } else if (k === from && k !== at) {
+      n.getAnimations().forEach((a) => a.cancel());
       n.classList.remove("current");
       n.classList.add(behind);
     }
@@ -166,8 +174,8 @@ function show(i, byHand, dir) {
   });
   const dot = dots[at];
   if (dot) {
-    void dot.offsetWidth;
     dot.classList.add("active");
+    dot.getAnimations({ subtree: true }).forEach((a) => { if (a.animationName === "notice-fill") a.currentTime = 0; });
     if (byHand) dot.focus();
   }
 }
