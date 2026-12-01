@@ -774,6 +774,7 @@ mkdir -p "$o/.codex"
 printf 'model = "old"\n' >"$o/.codex/config.toml"
 echo '.codex/' >>"$o/.git/info/exclude"
 echo yes >"$old/use/$(printf '%s' "$o" | tr '/' '_')/codex-file"
+printf 'model = "mine"\n' >"$old/use/$(printf '%s' "$o" | tr '/' '_')/codex-before.toml"
 printf '%s\n' "$o" >"$old/use/$(printf '%s' "$o" | tr '/' '_')/dir"
 mkdir -p "$old/use/_nowhere_left"
 echo engineering >"$old/use/_nowhere_left/name"
@@ -800,7 +801,8 @@ has "$o/.whystack/config.toml" "old.example" && pass "migrate copies the old dom
 has "$work/out" "approve: .codex/config.toml" && pass "the mode names the file to approve" || fail "the mode names the file to approve"
 ! has "$HOME/.codex/config.toml" "\"$o\"" && pass "migrate grants no Codex trust" || fail "migrate grants no Codex trust"
 expect "mode --yes after migrate" "$whystack" mode --yes engineering "$o"
-has "$work/out" "skips its .codex/config.toml" && pass "unuse skips an old Codex state" || fail "unuse skips an old Codex state"
+has "$o/.codex/config.toml" "mine" &&
+	pass "unuse puts back the Codex file from an old state" || fail "unuse puts back the Codex file from an old state"
 jq -e '.enabledPlugins["engineering@whystack-home"] == true' "$o/.claude/settings.local.json" >/dev/null &&
 	pass "migrate applies the mode again" || fail "migrate applies the mode again"
 expect "migrate --yes again finishes the project" "$whystack" migrate --yes </dev/null
