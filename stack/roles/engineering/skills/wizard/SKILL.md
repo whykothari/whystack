@@ -23,6 +23,8 @@ Work out every manual step the human must take and every value that gets capture
 - For setup: `.env`, `.env.example`, `.env.*`, `README`, `docker-compose*`, framework config, and `.github/workflows/*` (every `secrets.*` / `vars.*` reference is a value the wizard must produce).
 - For a migration or transition: the current state, the target state, and the irreversible actions between them.
 
+Keep only the steps that need the human, such as a browser dashboard or a sign-in. Run the CLI and API steps yourself, for example `gh api`, and do not put them in the wizard.
+
 Then show the user the ordered list of stages and the values each produces, and confirm: they may add, drop, or reorder.
 
 **Done when:** every stage is named in order, and for each captured value you know (a) where the human gets it, (b) where it's written (`.env`, a GitHub secret, both, or nowhere; some stages are pure actions), and (c) whether it's secret (hidden entry) or public.
@@ -30,6 +32,8 @@ Then show the user the ordered list of stages and the values each produces, and 
 ### 2. Map each stage's journey
 
 For each stage, write the precise path a human follows: which URL to open, what to do there, where a value is shown, which variable it fills: e.g. "Dashboard → Developers → API keys → Reveal test key → copy". Where you don't actually know the current UI or the exact command, say so and ask the user or check the docs: never invent steps that may not exist.
+
+When there are options, such as a domain name, rank them by what the user already has, such as their existing DNS records, not by what needs fewer edits from you. When the user does a step in a different way from the plan, ask which one they want. Do not tell them to change their setup to fit the plan.
 
 **Done when:** every stage traces to concrete instructions a stranger could follow.
 
