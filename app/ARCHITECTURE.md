@@ -104,7 +104,7 @@ The agent handles worktrees. whystack does not.
 - Base: shared parts that name no agent. A test checks this. Base holds:
   - the runner, which starts outside programs
   - the safe writer: atomic write, backup, record
-  - the store: SQLite through `rusqlite` (proposed: it needs the owner's yes and a row in `app/ui/DEPENDENCIES.md` before the first PR that uses it)
+  - the store: SQLite through `rusqlite` (proposed: it needs the owner's yes and a row in `app/ui/DEPENDENCIES.md` before the first PR that uses it). As in T3 Code, it uses WAL, and on macOS `checkpoint_fullfsync`, so a hard shutdown does not break the file.
   - the vault: one key in the Keychain (Secret Service on Linux), and secrets encrypted with it in the store
   - toml and a web client
   - lanes: a queue by key, so two jobs on one installer do not run at the same time
@@ -191,8 +191,10 @@ A pick in a project can also change `~/.codex/config.toml` and `~/.claude.json`.
 
 - Machine state goes in `whystack.db` (SQLite) in the state folder of the setup, as `STATE` in `app/bin/whystack` sets it today: `~/.whystack/state` in a home, and `$XDG_STATE_HOME/whystack` (or `~/.local/state/whystack`) for a clone or a stack repo. Engine records and old file copies go there, per project. This replaces the one-step undo folders of each project (`PROJECTS` in `app/bin/whystack`).
 - whystack keeps its own secrets, such as the MCP server tokens that it syncs, in a vault. This is the way of Claude Desktop, T3 Code, and VS Code:
-  - The Keychain holds one random 256-bit key, made from `/dev/urandom`. So the user sees at most one Keychain prompt.
+  - The Keychain holds one random 256-bit key. So the user sees at most one Keychain prompt. T3 Code does the same, and uses one item for all secrets.
+  - The name of the Keychain item holds a hash of the state folder. So a copied state folder cannot read or delete the key of the first one, as in T3 Code.
   - The store holds each secret encrypted with that key (AES-256-GCM), with a new nonce for each write.
+  - The crypto comes from what the build already has, as T3 Code uses its runtime's own crypto: `ring`, which `rustls` brings in, makes the key and the nonces and does AES-256-GCM. So the vault adds no crypto crate.
   - A secret never goes in a log or in program args.
 - An old file copy can hold an agent's token, because an agent config holds tokens. The vault encrypts each old copy too. The state folder also keeps today's guard: mode 700, and agents get deny rules on it.
 - The vault key never leaves the Keychain item, except into the memory of whystack. A copy of the store without the key holds no readable secret.
@@ -245,7 +247,7 @@ Each step is one PR. Each step leaves both faces working.
 
 1. Make the Cargo workspace. Move the shared code of `app/ui/src` into `app/core`, with no change in behavior.
 2. Add the runner to base. Move every outside program call to it, and remove `bash -c`.
-3. Add the store and the vault, after the owner approves `rusqlite` and a crate for AES-256-GCM (proposed: `aes-gcm` from RustCrypto). Move the update jobs and the MCP secrets into it, and delete each old Keychain item after its move. Add the Linux key through `secret-tool`, with its row in `app/ui/DEPENDENCIES.md`.
+3. Add the store and the vault, after the owner approves `rusqlite` and `ring` as a direct crate (it is in the build already, through `rustls`). Move the update jobs and the MCP secrets into it, and delete each old Keychain item after its move. Add the Linux key through `secret-tool`, with its row in `app/ui/DEPENDENCIES.md`.
 4. Move the stack rules into `core/stack`, with a compare test against `app/bin/whystack`.
 5. Add `engine::plan` and `engine::apply` with records and undo, and the Rust CLI in `app/cli` with `mode` and `link`. In the same PR, the page and the bash `mode`, `link`, `allow`, and `migrate` all use them, because these commands read or write the old project state. So no face keeps a second undo state. This step imports the old undo folders and keeps each one until its next switch.
 6. Port the other commands and flags to the Rust CLI, `--check` and `--dry-run` included.
