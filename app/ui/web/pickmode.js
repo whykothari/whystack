@@ -610,13 +610,13 @@ function changeList(ctx, p, mcp, body) {
       title: "See each line that Apply will change. Nothing changes yet." }, icon("diff"), "Full diff", icon("chevron"));
     holder.replaceChildren(
       el("div", { className: "journey-changes-head" },
-        el("p", { className: "muted small-text" }, `${plural(shown.length, "file")} · ${made} new, ${shown.length - made} edited`), full),
+        el("p", { className: "muted small-text" }, `${plural(shown.length, "file")} that Apply writes · ${made} new, ${shown.length - made} existing`), full),
       el("ul", { ariaLabel: "Files that Apply writes" }, ...shown.map((f) => {
         const slash = f.path.lastIndexOf("/") + 1;
         return el("li", { title: FILE_NOTES[f.path] ?? (f.path.endsWith("/mcp-disabled.json") ? "MCP servers that the Cursor CLI leaves off" : "") },
           el("code", {}, el("span", { className: "muted" }, f.path.slice(0, slash)), f.path.slice(slash)),
-          el("span", { className: `journey-change-mark ${f.exists ? "mod" : "add"}`, title: f.exists ? "Edited" : "New" },
-            icon(f.exists ? "square-dot" : "square-plus"), el("span", { className: "visually-hidden" }, f.exists ? ", edited" : ", new")));
+          el("span", { className: `journey-change-mark ${f.exists ? "mod" : "add"}`, title: f.exists ? "Existing file" : "New file" },
+            icon(f.exists ? "square-dot" : "square-plus"), el("span", { className: "visually-hidden" }, f.exists ? ", existing" : ", new")));
       })));
   };
   holder.redraw = () => files && draw();
