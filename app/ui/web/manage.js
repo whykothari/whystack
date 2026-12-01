@@ -278,8 +278,7 @@ function projectCard(project, index) {
     el("h3", {}, project.name || project.dir),
     el("p", { className: "muted clamp" }, project.dir),
     el("div", { className: "badges" }, badge(project.role),
-      project.exists ? null : badge("not on this computer", "warning"),
-      project.guessed ? badge("path guessed", "warning") : null));
+      project.exists ? null : badge("not on this computer", "warning")));
 }
 
 export function projectsArea(rerender) {
@@ -349,7 +348,7 @@ export function projectPage(index, model, rerender) {
     apply.onclick = () => (select.value === project.role ? null : changeRole(project, select.value, rerender));
     return [
       el("p", { className: "muted" }, project.dir),
-      el("div", { className: "badges" }, badge(project.role), project.exists ? null : badge("not on this computer", "warning"), project.guessed ? badge("path guessed", "warning") : null),
+      el("div", { className: "badges" }, badge(project.role), project.exists ? null : badge("not on this computer", "warning")),
       el("h2", {}, "Mode"),
       project.picked && project.picked !== project.role
         ? el("p", { className: "warn" }, `.whystack/config.toml picks ${project.picked}, but the project uses ${project.role}. Pick ${project.picked} and click Change mode to apply it.`)
