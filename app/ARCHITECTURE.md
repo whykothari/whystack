@@ -51,7 +51,7 @@ There are two programs, `whystack` (the CLI) and `whystack-ui` (the local page).
 
 ### Domains
 
-| Domain | Owns | First doc line |
+| Domain | Owns | In one line |
 | --- | --- | --- |
 | `core/stack` | Roles, tools, modes, and `stack.toml`. It loads, resolves, and checks them. It is the one home for each stack rule. | The stack: roles, tools, and modes, as plain files. |
 | `core/projects` | Projects, sub-projects, workspaces, and the machine as one target. It keeps the picks of each project. | Where a stack goes. |
@@ -259,6 +259,7 @@ app/
   cli/      the whystack program
   ui/       the whystack-ui program and its web files
   bin/      the bash CLI, until step 7 makes it a small starter
+  adr/      the decisions, one file each
 stack/      roles, tools, agents, mods
 ```
 
@@ -267,7 +268,7 @@ This matches the `crates/` habit of uv and Zed. Pages keep names by what the use
 ## Code rules
 
 - A source file in `app/`, tests included, has at most 400 lines. A file that a step moves must meet this rule. Other files meet it when a step touches them.
-- Each file starts with one doc line that says what it holds.
+- Write no code comments. A decision goes in an ADR in `app/adr/`, and a hack gets an issue. `app/tests/comments.sh` holds each file to its comment count in `app/tests/comments-baseline.txt`, and the count only goes down. `/delete-comment` repeats the clean-up.
 - Rust std only, with no async. Add a crate only with the owner's yes and a row in `app/ui/DEPENDENCIES.md`.
 - A stack rule has one home, in `core/stack`. A move from bash to Rust keeps a compare test until the bash code goes.
 
@@ -279,4 +280,4 @@ This matches the `crates/` habit of uv and Zed. Pages keep names by what the use
 - Override saves no `mcp_off` today (`app/ui/web/pickmode.js`, `offPick`).
 - The sum today is made before Settings, so it does not cover Merge, Override, or the unticks. The Full diff preview gives a stamp of the final change, and Apply checks it, but only when the user opened Full diff (`previewStamp` in `app/ui/web/projects.js`).
 - `app/ui/src/updates.rs` runs install strings with `bash -c`.
-- 26 source files in `app/`, tests included, are over 400 lines. The largest are `app/bin/whystack` (2,223), `app/ui/src/mcpsync.rs` (2,058), `app/ui/web/app.css` (1,890), `app/ui/web/manage.js` (1,668), and `app/ui/src/updates.rs` (1,474). The design review named `app/ui/web/pickmode.js` (1,167), `app/ui/web/updaterun.js` (1,041), `app/ui/src/modediff.rs` (952), `app/ui/src/providers.rs` (718), and `app/ui/web/welcome.js` (409).
+- 25 source files in `app/`, tests included, are over 400 lines, after the comments went. The largest are `app/bin/whystack` (1,948), `app/ui/src/mcpsync.rs` (1,890), `app/ui/web/app.css` (1,579), `app/ui/web/manage.js` (1,445), and `app/ui/src/updates.rs` (1,343). The design review named `app/ui/web/pickmode.js` (1,011), `app/ui/web/updaterun.js` (816), `app/ui/src/modediff.rs` (887), and `app/ui/src/providers.rs` (674).
