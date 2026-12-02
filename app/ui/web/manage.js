@@ -1,5 +1,5 @@
 import { el, icon, badge, pre, field, getJson, postJson, openInspector, closeInspector, focusLost, toast, keepFocus, announce, shortVersion } from "./dom.js";
-import { explorer, saveWorkspaces, approvalFiles } from "./projects.js";
+import { explorer, saveWorkspaces, approvalFiles, folderPicker } from "./projects.js";
 import { enqueue, updateControl, resumeRun, onRun, updatedSoFar, via, commandTip, chip, change, kind, changelogLink, sort, fullName, unreadVersion } from "./updaterun.js";
 
 const STATE = {
@@ -1389,7 +1389,7 @@ export function setupPage() {
   const agents = setupAgents();
   const from = el("input", { type: "text", placeholder: "https://github.com/you/stack.git or ~/stack", spellcheck: false, autocomplete: "off", id: "setup-from" });
   const fromField = el("label", { hidden: true }, el("span", { className: "muted" }, "Git URL of your stack, or its folder on this computer"), from);
-  const folders = el("textarea", { rows: 3, placeholder: "~/workspace", spellcheck: false });
+  const folders = folderPicker();
   const message = el("p", { className: "small-text gap", role: "status" });
   const submit = el("button", { type: "submit", className: "primary" }, "Set up");
   const pick = (next) => {
@@ -1408,7 +1408,10 @@ export function setupPage() {
   const form = el("form", { className: "form setup" },
     choices,
     fromField,
-    el("label", {}, el("span", { className: "muted" }, "Folders that hold your projects, one per line"), folders),
+    el("fieldset", { className: "kinds" },
+      el("legend", {}, "Folders with projects"),
+      el("p", { className: "muted small-text" }, "Pick each folder that holds your projects. whystack lists the projects inside it."),
+      folders.node),
     agents.node,
     submit,
     message);
@@ -1421,7 +1424,7 @@ export function setupPage() {
     try {
       await postJson("api/setup", { kind: kind.id, from: kind.id === "own" ? from.value : "" });
       await postJson("api/connections/setup", { ids: agents.chosen() }).catch(() => null);
-      const failed = await saveWorkspaces(folders.value);
+      const failed = await saveWorkspaces(folders.paths().join("\n"));
       if (failed.length) {
         message.className = "small-text gap warn";
         message.textContent = `The stack is set up. Some project folders were not added: ${failed.join(" ")} Add them on the Projects page.`;
