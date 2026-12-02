@@ -1121,8 +1121,6 @@ dialog > .toast:empty { height: 0; margin: 0; padding: 0; overflow: hidden; }
 .plugin-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .plugin-head h3 { margin: 0; min-width: 0; }
 .badge.type { color: var(--text); font-weight: 600; }
-.badge.topic { border-style: dashed; }
-.badges.topics { margin-bottom: 0; }
 .section-head.page-head { margin-top: 0; }
 .page-head h1 { margin: 0; }
 .plugin-detail .product-head { flex-wrap: wrap; }

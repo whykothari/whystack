@@ -46,7 +46,6 @@ export function pluginList(model) {
       folder: name,
       kind,
       typed: Boolean(typed),
-      topics: (manifest?.keywords ?? []).filter((k) => typeof k === "string"),
       tool: kind.type === "tool" ? owner : null,
       description: entry.description ?? manifest?.description ?? "",
       skills: owner?.skills.length ?? 0,
@@ -70,9 +69,6 @@ function hrefOf(plugin) {
 
 const typeTag = (plugin) => badge(plugin.kind.type === "other" ? "no type" : plugin.kind.type, "type");
 
-function topicRow(plugin) {
-  return plugin.topics.length ? el("div", { className: "badges topics", ariaLabel: "Topics" }, ...plugin.topics.map((t) => badge(t, "topic"))) : null;
-}
 
 function nameLinks(names, list) {
   return el("span", {}, ...names.flatMap((n, i) => {
@@ -104,7 +100,6 @@ function pluginCard(plugin, list, sameHarness) {
   return el("div", { className: "card plugin-card" },
     el("div", { className: "plugin-head" }, el("h3", {}, href ? el("a", { href }, plugin.name) : plugin.name), typeTag(plugin)),
     el("p", { className: "muted" }, plugin.description || "No description."),
-    topicRow(plugin),
     el("div", { className: "badges" }, ...(parts.length ? parts : [badge("no parts yet")])),
     linkLine("Needs", plugin.needs, list),
     linkLine("Needed by", plugin.neededBy, list),
@@ -176,7 +171,7 @@ export function pluginsArea(model, refresh, type = null) {
 
 export function pluginPage(model, refresh, name) {
   const plugin = pluginList(model).find((p) => p.name === name);
-  const head = plugin ? [typeTag(plugin), ...plugin.topics.map((t) => badge(t, "topic"))] : [];
+  const head = plugin ? [typeTag(plugin)] : [];
   const detail = toolPage(model, refresh, name, head);
   if (detail) return [detail];
   if (plugin?.kind.type === "role") location.replace(hrefOf(plugin));
