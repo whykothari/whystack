@@ -84,18 +84,24 @@ Call rules:
 - In a workspace, each folder right inside it is a project, with git or without.
 - In a project that is no git repo, a git repo right inside it is a sub-project. Only that one level counts.
 - A project that the user adds one by one follows the same sub-project rule.
+- A linked git worktree is no project. It is a worktree of its main checkout. The worktree rules are below.
 - Elsewhere, the top is the top of the git repo, else the nearest folder with `.whystack/config.toml`.
 - The computer holds core only. Engine never links a role to it.
 - A switch tells the user to start a new session. It never reloads one.
 
 ### Worktrees
 
-The agent handles worktrees. whystack does not.
+A worktree is a kind of its own. It is a child of its project, the main checkout, and it is not a project.
 
-- The user picks the mode on the main checkout. A git worktree is not a project of its own.
-- The agent makes the worktree from the main checkout. Claude Code and Codex copy the ignored files that `.worktreeinclude` lists. Cursor runs the commands in `.cursor/worktrees.json`.
-- whystack does not support a different mode in each worktree for now.
-- Later, if it stays simple, whystack can help the user keep these list files in step with the mode.
+- The agent makes the worktree from the main checkout. Claude Code and Codex copy the ignored files that `.worktreeinclude` lists. Cursor runs the commands in `.cursor/worktrees.json`. So a new worktree starts with a copy of the mode files of the main checkout. whystack-ui shows that copy.
+- whystack finds a linked worktree when its git dir is not its common git dir. It does this before the one-level rule, because a Claude Code worktree sits deep, in `<project>/.claude/worktrees/<name>`.
+- A worktree can have its own mode. `whystack mode` in a worktree changes only the worktree folder and its own agent entries.
+- The worktree has no default backup of its own. Its default is the default of the project: the saved original in the state record of the main checkout. When the main checkout has no mode, its files are the default. "none" in a worktree gives back that default.
+- The state record of a worktree is keyed by its own path. It holds the undo of the MCP servers and the other lists, and the path of the main checkout.
+- A switch in a worktree puts back only the keys that a mode sets. Hand edits stay. On the first pick, whystack takes out the copied mode of the main checkout the same way.
+- A switch in the main checkout does not change its worktrees.
+- When a worktree folder is gone, the next `whystack mode`, `whystack status`, and page load remove its state record, its entry in `~/.claude.json`, and its Codex trust entry. They do this only for a record that whystack made for a worktree.
+- whystack-ui lists the worktrees of each git project with `git worktree list --porcelain`, under their project, with a worktree tag and their mode.
 
 ### Low level
 
@@ -273,7 +279,6 @@ This matches the `crates/` habit of uv and Zed. Pages keep names by what the use
 
 ## Known gaps
 
-- `project_top` in `app/bin/whystack` makes a deeper git repo, such as a worktree, a project of its own. The worktree rule above says it is not.
 - Pick a mode has no agent list yet, so the user cannot untick an agent.
 - Pick a mode cannot start an MCP sign-in.
 - Override saves no `mcp_off` today (`app/ui/web/pickmode.js`, `offPick`).
