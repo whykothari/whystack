@@ -1916,13 +1916,17 @@ unuse() {
 		new_file "$settings" || return 1
 		jq --argjson k "$(cat "$state/claude-keys")" --slurpfile old <(cat "$state/claude-before" 2>/dev/null || echo '{}') \
 			'delpaths([$k[] | [.]]) + $old[0]' "$settings" >"$settings.new" && mv "$settings.new" "$settings" || return 1
+	elif [ -f "$state/claude-keys" ] && [ -s "$state/claude-before" ] && [ -d "$dir" ] &&
+		! jq -e '. == {}' "$state/claude-before" >/dev/null 2>&1; then
+		mkdir -p "$(dirname "$settings")" && new_file "$settings" && jq . "$state/claude-before" >"$settings.new" &&
+			mv "$settings.new" "$settings" || return 1
 	fi
 	if [ -f "$state/codex-old" ] && [ -f "$codex" ]; then
 		left="$(put_back "$(as_json "$codex")" "$(cat "$state/codex-old")")" || return 1
 		if [ "$left" = "{}" ]; then rm -f "$codex"; rmdir "$(dirname "$codex")" 2>/dev/null || true
 		else new_file "$codex" && as_toml "$left" >"$codex.new" && mv "$codex.new" "$codex" || return 1; fi
 	elif [ -f "$state/codex-file" ]; then
-		if [ -f "$state/codex-before.toml" ]; then mv "$state/codex-before.toml" "$codex"
+		if [ -f "$state/codex-before.toml" ]; then mkdir -p "$(dirname "$codex")" && mv "$state/codex-before.toml" "$codex" || return 1
 		else rm -f "$codex"; rmdir "$(dirname "$codex")" 2>/dev/null || true; fi
 	fi
 	if [ -s "$state/claude-off" ] && [ -f "$(claude_json)" ]; then

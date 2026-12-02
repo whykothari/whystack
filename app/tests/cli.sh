@@ -864,6 +864,16 @@ echo '.codex/' >>"$o/.git/info/exclude"
 echo yes >"$old/use/$(printf '%s' "$o" | tr '/' '_')/codex-file"
 printf 'model = "mine"\n' >"$old/use/$(printf '%s' "$o" | tr '/' '_')/codex-before.toml"
 printf '%s\n' "$o" >"$old/use/$(printf '%s' "$o" | tr '/' '_')/dir"
+o2="$work/old-bare"
+new_repo "$o2"
+o2s="$old/use/$(printf '%s' "$o2" | tr '/' '_')"
+mkdir -p "$o2s"
+echo engineering >"$o2s/name"
+echo yes >"$o2s/codex-file"
+printf 'model = "bare"\n' >"$o2s/codex-before.toml"
+printf '["mine"]' >"$o2s/claude-keys"
+printf '{"mine": "before"}' >"$o2s/claude-before"
+printf '%s\n' "$o2" >"$o2s/dir"
 mkdir -p "$old/use/_nowhere_left"
 echo engineering >"$old/use/_nowhere_left/name"
 echo "old line" >"$old/changelog"
@@ -893,6 +903,11 @@ has "$o/.codex/config.toml" "mine" &&
 	pass "unuse puts back the Codex file from an old state" || fail "unuse puts back the Codex file from an old state"
 jq -e '.enabledPlugins["engineering@whystack-home"] == true' "$o/.claude/settings.local.json" >/dev/null &&
 	pass "migrate applies the mode again" || fail "migrate applies the mode again"
+expect "mode --yes in an old project with no agent folders" "$whystack" mode --yes engineering "$o2"
+has "$o2/.codex/config.toml" "bare" &&
+	pass "unuse puts back the Codex file of an old state when .codex is gone" || { fail "unuse puts back the Codex file of an old state when .codex is gone"; cat "$work/out"; }
+jq -e '.mine == "before"' "$o2/.claude/settings.local.json" >/dev/null &&
+	pass "unuse puts back the Claude keys of an old state when the settings file is gone" || fail "unuse puts back the Claude keys of an old state when the settings file is gone"
 expect "migrate --yes again finishes the project" "$whystack" migrate --yes </dev/null
 "$whystack" migrate </dev/null >"$work/out" 2>&1 || true
 has "$work/out" "Nothing to migrate" && pass "a second migrate does nothing" || { fail "a second migrate does nothing"; sed 's/^/     /' "$work/out"; }
