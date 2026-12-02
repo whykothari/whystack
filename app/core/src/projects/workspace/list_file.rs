@@ -169,16 +169,13 @@ pub fn common_dir(dir: &Path) -> Option<PathBuf> {
     if !dot.is_file() {
         return None;
     }
-    let out = std::process::Command::new("git")
-        .arg("-C")
-        .arg(dir)
-        .args(["rev-parse", "--git-common-dir"])
-        .stdin(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .output()
-        .ok()?;
-    out.status.success().then_some(())?;
-    Some(dir.join(String::from_utf8_lossy(&out.stdout).trim()))
+    let out = runner::run_ok(
+        Spec::new("git")
+            .arg("-C")
+            .arg(dir)
+            .args(["rev-parse", "--git-common-dir"]),
+    )?;
+    Some(dir.join(out.trim()))
 }
 
 pub fn worktree_paths(dir: &Path) -> Vec<PathBuf> {
@@ -188,21 +185,15 @@ pub fn worktree_paths(dir: &Path) -> Vec<PathBuf> {
     if !trees.is_dir() || is_empty_dir(&trees) {
         return Vec::new();
     }
-    let Ok(out) = std::process::Command::new("git")
-        .arg("-C")
-        .arg(dir)
-        .args(["worktree", "list", "--porcelain"])
-        .stdin(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .output()
-    else {
+    let Some(out) = runner::run_ok(Spec::new("git").arg("-C").arg(dir).args([
+        "worktree",
+        "list",
+        "--porcelain",
+    ])) else {
         return Vec::new();
     };
-    if !out.status.success() {
-        return Vec::new();
-    }
     let main = fs::canonicalize(dir).ok();
-    let mut paths: Vec<PathBuf> = String::from_utf8_lossy(&out.stdout)
+    let mut paths: Vec<PathBuf> = out
         .split("\n\n")
         .filter(|block| {
             !block

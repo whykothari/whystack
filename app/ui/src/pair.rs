@@ -1,11 +1,12 @@
 use std::io::Read;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::Mutex;
 use std::thread;
 use std::time::{Duration, Instant};
 
 const ANSWER_SECONDS: u64 = 120;
 use whystack_core::mac::OSASCRIPT;
+use whystack_core::runner::{self, Spec};
 const REST_SECONDS: u64 = 30;
 
 enum State {
@@ -139,12 +140,11 @@ function run(argv) {
 }"#;
 
 fn dialog(code: &str) -> bool {
-    let Ok(mut child) = Command::new(OSASCRIPT)
-        .args(["-l", "JavaScript", "-e", DIALOG, code])
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-    else {
+    let Ok(mut child) = runner::spawn(
+        Spec::new(OSASCRIPT).args(["-l", "JavaScript", "-e", DIALOG, code]),
+        Stdio::piped(),
+        Stdio::null(),
+    ) else {
         return false;
     };
     let until = Instant::now() + Duration::from_secs(ANSWER_SECONDS);

@@ -1,5 +1,3 @@
-use std::process::{Command, Stdio};
-
 fn word(text: &str) -> String {
     let safe = !text.is_empty()
         && text
@@ -18,62 +16,23 @@ fn hex(bytes: &[u8]) -> String {
 
 #[cfg(not(test))]
 fn run(args: &[&str], input: &str) -> Option<(bool, String)> {
-    use std::io::{Read, Write};
-    use std::thread;
-    use std::time::{Duration, Instant};
+    use crate::runner::{self, Spec};
     const SECURITY: &str = "/usr/bin/security";
-    const LIMIT: Duration = Duration::from_secs(10);
     if !(cfg!(target_os = "macos") && std::path::Path::new(SECURITY).is_file()) {
         return None;
     }
-    let mut command = Command::new(SECURITY);
-    {
-        use std::os::unix::process::CommandExt;
-        command.process_group(0);
-    }
-    let mut child = command
-        .args(args)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .ok()?;
-    if let Some(mut stdin) = child.stdin.take() {
-        let input = input.to_string();
-        thread::spawn(move || {
-            let _ = stdin.write_all(input.as_bytes());
-        });
-    }
-    let mut stdout = child.stdout.take()?;
-    let reader = thread::spawn(move || {
-        let mut text = String::new();
-        let _ = stdout.read_to_string(&mut text);
-        text
-    });
-    let start = Instant::now();
-    let group = child.id();
-    let status = loop {
-        match child.try_wait() {
-            Ok(Some(status)) => break status,
-            Ok(None) if start.elapsed() < LIMIT => thread::sleep(Duration::from_millis(20)),
-            _ => {
-                let _ = child.kill();
-                let _ = child.wait();
-                kill_group(group);
-                return None;
-            }
-        }
-    };
-    kill_group(group);
-    Some((status.success(), reader.join().unwrap_or_default()))
+    let out = runner::run(
+        Spec::new(SECURITY)
+            .args(args)
+            .input(input)
+            .limit(std::time::Duration::from_secs(10)),
+    )
+    .ok()?;
+    Some((out.ok, out.stdout))
 }
 
 pub fn kill_group(group: u32) {
-    let _ = Command::new("/bin/kill")
-        .args(["-KILL", "--", &format!("-{group}")])
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status();
+    crate::runner::kill_group(group);
 }
 
 #[cfg(test)]

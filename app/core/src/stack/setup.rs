@@ -1,11 +1,11 @@
 use serde_json::json;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
 use std::sync::RwLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 const MAX_PATH: usize = 1024;
+pub const CLI_LIMIT: std::time::Duration = std::time::Duration::from_secs(600);
 
 static ROOT: RwLock<Option<PathBuf>> = RwLock::new(None);
 static SKIP_OWN: AtomicBool = AtomicBool::new(false);
@@ -150,22 +150,20 @@ pub fn setup_json(body: &str) -> Result<String, String> {
         }
         other => return Err(format!("unknown kind {other}")),
     };
-    let out = Command::new(cli())
-        .args(&args)
-        .env("GIT_TERMINAL_PROMPT", "0")
-        .stdin(Stdio::null())
-        .output()
-        .map_err(|e| format!("cannot run whystack: {e}. Install it again."))?;
-    let output = format!(
-        "{}{}",
-        String::from_utf8_lossy(&out.stdout),
-        String::from_utf8_lossy(&out.stderr)
-    );
+    let out = crate::runner::run(
+        crate::runner::Spec::new(cli())
+            .args(&args)
+            .env("GIT_TERMINAL_PROMPT", "0")
+            .limit(CLI_LIMIT)
+            .with_stderr(),
+    )
+    .map_err(|e| format!("cannot run whystack: {e}. Install it again."))?;
+    let output = format!("{}{}", out.stdout, out.stderr);
     let mut output = output.trim().replace("whystack: ", "");
     if let Some(h) = home().and_then(|h| h.to_str().map(str::to_string)) {
         output = output.replace(&format!("{h}/"), "~/");
     }
-    if !out.status.success() {
+    if !out.ok {
         return Err(output);
     }
     load();

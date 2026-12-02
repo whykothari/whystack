@@ -258,9 +258,9 @@ pub fn refuses_on_when_the_item_lacks_a_secret() {
 #[test]
 pub fn refuses_a_long_definition_on_stdin() {
     let long = "x".repeat(MAX_STDIN + 1);
-    assert!(run_with_input(&mut Command::new("/usr/bin/true"), &long).is_err());
+    assert!(run_with_input(&mut Spec::new("/usr/bin/true"), &long).is_err());
     assert_eq!(
-        run_with_input(&mut Command::new("/usr/bin/false"), "{}"),
+        run_with_input(&mut Spec::new("/usr/bin/false"), "{}"),
         Ok(false)
     );
 }

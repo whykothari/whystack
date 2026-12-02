@@ -95,7 +95,7 @@ fn picks_a_lane_per_installer() {
 
 fn slow(script: &'static str) -> impl FnOnce() -> Result<String, String> + Send + 'static {
     move || {
-        let mut command = Command::new("/bin/sh");
+        let mut command = Spec::new("/bin/sh");
         command.args(["-c", script]);
         run_capped(&mut command, Duration::from_secs(30)).map(|(_, text)| text)
     }
@@ -346,4 +346,21 @@ fn reads_muse_versions() {
     assert_eq!(muse_version("muse 1.4.24-R3"), Some("1.4.24-R3".into()));
     assert_eq!(muse_version("1.4.24-R3.1"), Some("1.4.24-R3.1".into()));
     assert_eq!(muse_version("muse 1.4.24"), None);
+}
+
+#[test]
+fn install_lines_need_no_shell() {
+    assert_eq!(
+        install_parts("npm install -g @openai/codex"),
+        Ok(InstallParts::Npm("@openai/codex".into()))
+    );
+    assert_eq!(
+        install_parts("curl -fsSL https://claude.ai/install.sh | bash"),
+        Ok(InstallParts::Script("https://claude.ai/install.sh".into()))
+    );
+    assert_eq!(
+        install_parts("curl https://cursor.com/install -fsS | bash"),
+        Ok(InstallParts::Script("https://cursor.com/install".into()))
+    );
+    assert!(install_parts("rm -rf / ; echo").is_err());
 }

@@ -2,12 +2,12 @@ use crate::providers::{
     PROVIDERS, app_path, find_bin, install_command, run_capped, run_capped_all, save_with,
     search_path,
 };
+use crate::runner::Spec;
 use crate::setup::{home, short};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Mutex, MutexGuard, Once};
 use std::thread;

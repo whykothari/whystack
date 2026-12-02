@@ -175,7 +175,7 @@ pub fn claude_resets(block: &Value, now: i64) -> Value {
 
 pub fn claude_token() -> Result<String, String> {
     let text = if cfg!(target_os = "macos") {
-        let mut c = Command::new("/usr/bin/security");
+        let mut c = Spec::new("/usr/bin/security");
         c.args([
             "find-generic-password",
             "-s",

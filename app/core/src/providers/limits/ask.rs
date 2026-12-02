@@ -27,16 +27,12 @@ pub fn ask_in(
     requests: &[Value],
     wanted: impl Fn(&Value) -> bool,
 ) -> Result<Value, String> {
-    let mut command = Command::new(bin);
+    let mut spec = Spec::new(bin);
     if let Some(dir) = dir {
-        command.current_dir(dir);
+        spec.current_dir(dir);
     }
-    let mut child = command
-        .args(args)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
+    spec.args(args);
+    let mut child = runner::spawn_with(&spec, Stdio::piped(), Stdio::piped(), Stdio::null())
         .map_err(|e| format!("cannot start the CLI: {e}"))?;
     let stdout = child.stdout.take().expect("stdout is piped");
     let (send, receive) = mpsc::channel();

@@ -156,7 +156,7 @@ pub fn config_files(agent: &str, dir: &Path, home: &Path) -> (Vec<PathBuf>, &'st
 }
 
 pub fn run_in(agent: &str, bin: &Path, dir: &Path, args: &[&str]) -> Result<String, String> {
-    let mut command = Command::new(bin);
+    let mut command = Spec::new(bin);
     command.current_dir(dir).args(args);
     let (ok, text) = run_capped(&mut command, LIST_LIMIT)?;
     if !ok {

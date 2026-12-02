@@ -73,14 +73,19 @@ pub fn install_json(body: &str) -> Result<String, String> {
         ));
     }
     let job = format!("install:{id}");
-    let mut command = Command::new("/bin/bash");
-    command
-        .args(["-o", "pipefail", "-c", line])
-        .env("PATH", search_path());
-    let task: Task = Box::new(move || match run_capped_all(&mut command, UPDATE_LIMIT) {
-        Ok((true, text)) => ("done", tail(&text)),
-        Ok((false, text)) => ("failed", tail(&text)),
-        Err(e) => ("failed", e),
+    let task: Task = Box::new(move || {
+        let ran = install_spec(line).and_then(|(mut spec, script)| {
+            let out = run_capped_all(&mut spec, UPDATE_LIMIT);
+            if let Some(script) = script {
+                let _ = fs::remove_file(script);
+            }
+            out
+        });
+        match ran {
+            Ok((true, text)) => ("done", tail(&text)),
+            Ok((false, text)) => ("failed", tail(&text)),
+            Err(e) => ("failed", e),
+        }
     });
     enqueue(
         &job,
@@ -91,3 +96,48 @@ pub fn install_json(body: &str) -> Result<String, String> {
     )?;
     Ok(json!({ "ok": true }).to_string())
 }
+
+pub fn install_parts(line: &str) -> Result<InstallParts, String> {
+    let words: Vec<&str> = line.split_whitespace().collect();
+    if let ["npm", "install", "-g", package] = words.as_slice() {
+        return Ok(InstallParts::Npm(package.to_string()));
+    }
+    if words.ends_with(&["|", "bash"]) && words.first() == Some(&"curl") {
+        let url = words
+            .iter()
+            .find(|w| w.starts_with("https://"))
+            .ok_or("the install line has no https URL")?;
+        return Ok(InstallParts::Script(url.to_string()));
+    }
+    Err(format!("whystack cannot run the install line {line}"))
+}
+
+#[derive(Debug, PartialEq)]
+pub enum InstallParts {
+    Npm(String),
+    Script(String),
+}
+
+pub fn install_spec(line: &str) -> Result<(Spec, Option<PathBuf>), String> {
+    match install_parts(line)? {
+        InstallParts::Npm(package) => {
+            let npm = find_bin("npm").ok_or("npm is not on this computer")?;
+            let mut spec = Spec::new(npm);
+            spec.args(["install", "-g", &package])
+                .env("PATH", search_path());
+            Ok((spec, None))
+        }
+        InstallParts::Script(url) => {
+            let body = crate::web::get_text(&url, MAX_SCRIPT, Duration::from_secs(60))?;
+            let dir = crate::mac::state_dir()?;
+            fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+            let file = dir.join(format!("install-{}.sh", std::process::id()));
+            crate::atomic::write(&file, body, Some(0o600)).map_err(|e| e.to_string())?;
+            let mut spec = Spec::new("/bin/bash");
+            spec.arg(&file).env("PATH", search_path());
+            Ok((spec, Some(file)))
+        }
+    }
+}
+
+pub const MAX_SCRIPT: u64 = 1024 * 1024;

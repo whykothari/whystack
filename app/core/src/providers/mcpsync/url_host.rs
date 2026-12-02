@@ -105,7 +105,7 @@ pub fn claude_stdin() -> Result<(), String> {
     let mut cached = VERSION.lock().unwrap_or_else(|p| p.into_inner());
     if cached.is_none() {
         let bin = find_bin("claude").ok_or("cannot find the claude CLI")?;
-        let mut command = Command::new(bin);
+        let mut command = Spec::new(bin);
         command.arg("--version");
         let (_, out) = run_capped_all(&mut command, Duration::from_secs(10))?;
         *cached = Some(claude_version(&out));

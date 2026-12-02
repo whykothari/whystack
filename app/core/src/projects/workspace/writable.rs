@@ -105,12 +105,13 @@ pub fn write_json(body: &str) -> Result<String, String> {
 }
 
 pub fn git_ignored(root: &Path, path: &str) -> bool {
-    std::process::Command::new("git")
-        .arg("-C")
-        .arg(root)
-        .args(["check-ignore", "-q", "--", path])
-        .status()
-        .is_ok_and(|s| s.success())
+    runner::run(
+        Spec::new("git")
+            .arg("-C")
+            .arg(root)
+            .args(["check-ignore", "-q", "--", path]),
+    )
+    .is_ok_and(|out| out.ok)
 }
 
 pub fn delete_json(body: &str) -> Result<String, String> {
@@ -139,12 +140,13 @@ pub fn delete_json(body: &str) -> Result<String, String> {
 }
 
 pub fn tracked(root: &Path, path: &str) -> bool {
-    std::process::Command::new("git")
-        .arg("-C")
-        .arg(root)
-        .args(["ls-files", "--error-unmatch", "--", path])
-        .output()
-        .is_ok_and(|out| out.status.success())
+    runner::run(Spec::new("git").arg("-C").arg(root).args([
+        "ls-files",
+        "--error-unmatch",
+        "--",
+        path,
+    ]))
+    .is_ok_and(|out| out.ok)
 }
 
 pub fn file_json(dir: &str, path: &str) -> Result<String, String> {

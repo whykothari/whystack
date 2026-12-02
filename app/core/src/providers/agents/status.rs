@@ -126,12 +126,7 @@ pub fn login_json(body: &str) -> Result<String, String> {
             provider.name
         ));
     }
-    let child = Command::new(bin)
-        .args(args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
+    let child = runner::spawn(Spec::new(bin).args(args), Stdio::null(), Stdio::null())
         .map_err(|e| format!("cannot start the sign-in: {e}"))?;
     jobs.retain(|j| j.id != provider.id);
     jobs.push(LoginJob {
@@ -157,7 +152,7 @@ pub fn logout_json(body: &str) -> Result<String, String> {
         .iter()
         .find_map(|name| find_bin(name))
         .ok_or_else(|| format!("cannot find the {} CLI on this computer", provider.name))?;
-    let (ok, _) = run_capped(Command::new(bin).args(args), Duration::from_secs(20))?;
+    let (ok, _) = run_capped(Spec::new(bin).args(args), Duration::from_secs(20))?;
     Ok(json!({ "ok": ok }).to_string())
 }
 

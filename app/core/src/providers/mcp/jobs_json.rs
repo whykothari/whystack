@@ -38,14 +38,14 @@ pub fn login_json(body: &str) -> Result<String, String> {
             "a sign-in to {name} in {agent} already waits for the browser"
         ));
     }
-    let child = Command::new(bin)
-        .current_dir(&dir)
-        .args(["mcp", "login", &name])
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(|e| format!("cannot start {agent} mcp login: {e}"))?;
+    let child = runner::spawn(
+        Spec::new(bin)
+            .current_dir(&dir)
+            .args(["mcp", "login", &name]),
+        Stdio::null(),
+        Stdio::null(),
+    )
+    .map_err(|e| format!("cannot start {agent} mcp login: {e}"))?;
     jobs.retain(|j| !(j.dir == dir && j.agent == agent && j.name == name));
     jobs.push(Job {
         dir,
@@ -60,7 +60,7 @@ pub fn login_json(body: &str) -> Result<String, String> {
 
 pub fn logout_json(body: &str) -> Result<String, String> {
     let (dir, _, name, bin) = checked(body)?;
-    let mut command = Command::new(bin);
+    let mut command = Spec::new(bin);
     command.current_dir(&dir).args(["mcp", "logout", &name]);
     let (ok, _) = run_capped(&mut command, LOGOUT_LIMIT)?;
     Ok(json!({ "ok": ok }).to_string())

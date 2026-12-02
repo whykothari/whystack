@@ -137,9 +137,7 @@ pub const PROVIDERS: [Provider; 10] = [
 ];
 
 pub fn search_dirs() -> Vec<PathBuf> {
-    let mut dirs: Vec<PathBuf> = std::env::var_os("PATH")
-        .map(|p| std::env::split_paths(&p).collect())
-        .unwrap_or_default();
+    let mut dirs = runner::path_dirs();
     if let Some(h) = home() {
         dirs.push(h.join(".local/bin"));
         dirs.push(h.join(".grok/bin"));
@@ -153,102 +151,21 @@ pub fn search_path() -> std::ffi::OsString {
 }
 
 pub fn find_bin(name: &str) -> Option<PathBuf> {
-    search_dirs()
-        .into_iter()
-        .map(|dir| dir.join(name))
-        .find(|path| path.is_file())
+    runner::find_in(name, &search_dirs())
 }
 
-pub fn run_capped(command: &mut Command, limit: Duration) -> Result<(bool, String), String> {
-    run_limited(command, limit, false)
+pub fn run_capped(spec: &mut Spec, limit: Duration) -> Result<(bool, String), String> {
+    let out = runner::run(spec.limit(limit))?;
+    Ok((out.ok, out.stdout))
 }
 
-pub fn run_capped_all(command: &mut Command, limit: Duration) -> Result<(bool, String), String> {
-    run_limited(command, limit, true)
-}
-
-pub const PIPE_GRACE: Duration = Duration::from_secs(2);
-
-pub fn run_limited(
-    command: &mut Command,
-    limit: Duration,
-    stderr: bool,
-) -> Result<(bool, String), String> {
-    #[cfg(unix)]
-    {
-        use std::os::unix::process::CommandExt;
-        command.process_group(0);
-    }
-    let mut child = command
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(if stderr {
-            Stdio::piped()
-        } else {
-            Stdio::null()
-        })
-        .spawn()
-        .map_err(|e| format!("cannot start the command: {e}"))?;
-    let group = child.id();
-    let read = |pipe: Option<Box<dyn Read + Send>>| {
-        let (send, take) = mpsc::channel();
-        thread::spawn(move || {
-            let mut text = String::new();
-            if let Some(mut pipe) = pipe {
-                let _ = pipe.read_to_string(&mut text);
-            }
-            let _ = send.send(text);
-        });
-        take
-    };
-    let out = read(
-        child
-            .stdout
-            .take()
-            .map(|p| Box::new(p) as Box<dyn Read + Send>),
-    );
-    let err = read(
-        child
-            .stderr
-            .take()
-            .map(|p| Box::new(p) as Box<dyn Read + Send>),
-    );
-    let start = Instant::now();
-    let status = loop {
-        if let Some(status) = child.try_wait().map_err(|e| e.to_string())? {
-            break Some(status);
-        }
-        if start.elapsed() > limit {
-            let _ = child.kill();
-            let _ = child.wait();
-            crate::keychain::kill_group(group);
-            break None;
-        }
-        thread::sleep(Duration::from_millis(100));
-    };
-    let end = Instant::now().max(start + limit) + PIPE_GRACE;
-    let collect = |take: mpsc::Receiver<String>| {
-        take.recv_timeout(end.saturating_duration_since(Instant::now()))
-            .map_err(|_| crate::keychain::kill_group(group))
-            .unwrap_or_default()
-    };
-    let mut text = collect(out);
-    let err = collect(err);
-    if !err.is_empty() {
-        text.push('\n');
-        text.push_str(&err);
-    }
-    match status {
-        Some(status) => Ok((status.success(), text)),
-        None => Err(format!(
-            "the command took more than {} seconds",
-            limit.as_secs()
-        )),
-    }
+pub fn run_capped_all(spec: &mut Spec, limit: Duration) -> Result<(bool, String), String> {
+    let out = runner::run(spec.limit(limit).with_stderr())?;
+    Ok((out.ok, out.all()))
 }
 
 pub fn version(bin: &Path) -> Option<String> {
-    let (ok, text) = run_capped(Command::new(bin).arg("--version"), Duration::from_secs(5)).ok()?;
+    let (ok, text) = run_capped(Spec::new(bin).arg("--version"), Duration::from_secs(5)).ok()?;
     let line = text
         .lines()
         .find(|l| !l.trim().is_empty())?
@@ -263,7 +180,7 @@ pub fn auth(id: &str, bin: &Path) -> Value {
     match id {
         "claude" => {
             let Ok((_, text)) =
-                run_capped(Command::new(bin).args(["auth", "status", "--json"]), limit)
+                run_capped(Spec::new(bin).args(["auth", "status", "--json"]), limit)
             else {
                 return unknown;
             };
@@ -272,7 +189,7 @@ pub fn auth(id: &str, bin: &Path) -> Value {
             };
             signed(status["loggedIn"].as_bool(), status["authMethod"].clone())
         }
-        "codex" => match run_capped_all(Command::new(bin).args(["login", "status"]), limit) {
+        "codex" => match run_capped_all(Spec::new(bin).args(["login", "status"]), limit) {
             Ok((true, text)) => {
                 let method = text
                     .lines()
@@ -303,7 +220,7 @@ pub fn signed(state: Option<bool>, detail: Value) -> Value {
 }
 
 pub fn grok_state(bin: &Path, limit: Duration) -> Option<bool> {
-    match run_capped_all(Command::new(bin).arg("models"), limit) {
+    match run_capped_all(Spec::new(bin).arg("models"), limit) {
         Ok((true, text)) => grok_signed_in(&text),
         _ => None,
     }

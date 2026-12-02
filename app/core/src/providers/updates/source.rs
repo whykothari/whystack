@@ -197,7 +197,7 @@ pub fn muse_version(text: &str) -> Option<String> {
 }
 
 pub fn muse_installed(path: &Path) -> Option<String> {
-    let mut c = Command::new(path);
+    let mut c = Spec::new(path);
     c.arg("--version").env("MUSE_NO_AUTO_UPDATE", "1");
     let (ok, text) = run_capped(&mut c, QUERY_LIMIT).ok()?;
     if ok { muse_version(&text) } else { None }
@@ -321,7 +321,7 @@ pub fn brew_info(home: &Path) -> Option<Value> {
     if names.is_empty() {
         return None;
     }
-    let mut command = Command::new(brew);
+    let mut command = Spec::new(brew);
     command
         .args(["info", "--json=v2"])
         .args(&names)

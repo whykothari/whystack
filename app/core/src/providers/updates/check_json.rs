@@ -122,7 +122,7 @@ pub fn install_lane(line: &str, job: &str) -> String {
 }
 
 pub fn npm_prefix() -> Option<PathBuf> {
-    let mut command = Command::new(find_bin("npm")?);
+    let mut command = Spec::new(find_bin("npm")?);
     command.args(["prefix", "-g"]).env("PATH", search_path());
     let text = run_capped(&mut command, QUERY_LIMIT)
         .ok()

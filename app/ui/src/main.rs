@@ -7,13 +7,13 @@ use secret::*;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
-use std::process::Command;
+
 use std::sync::OnceLock;
 use std::thread;
 use std::time::{Duration, UNIX_EPOCH};
 use whystack_core::{
     acp, atomic, connected, edit, limits, mac, mcp, mcpsync, modediff, providers, repo, resets,
-    setup, tokens, toolplugins, updates, usage, workspace,
+    runner, setup, tokens, toolplugins, updates, usage, workspace,
 };
 
 static WATCH: OnceLock<bool> = OnceLock::new();
@@ -159,6 +159,9 @@ fn main() {
     whystack_core::page::set_port(port);
     whystack_core::page::on_stack_change(save_token);
     WATCH.set(watch).expect("watch is set once");
+    if watch {
+        runner::set_log(|line| eprintln!("whystack-ui: {line}"));
+    }
     let kept = if watch && !new_secret {
         saved_token()
     } else {
@@ -201,7 +204,7 @@ fn main() {
         } else {
             "xdg-open"
         };
-        let _ = Command::new(opener).arg(&opener_file).status();
+        let _ = runner::run(runner::Spec::new(opener).arg(&opener_file));
     }
     serve(ipv4);
 }

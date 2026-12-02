@@ -19,7 +19,7 @@ pub fn refresh_brew_index(brew: &Path, home: &Path) {
         }
         *tried = Some(Instant::now());
     }
-    let mut command = Command::new(brew);
+    let mut command = Spec::new(brew);
     command
         .args(["update", "--quiet"])
         .env("HOMEBREW_NO_ANALYTICS", "1")
@@ -129,9 +129,9 @@ pub fn brew_versions(info: &Value, source: &Source) -> (Option<String>, Option<S
     }
 }
 
-pub fn npm_command(prefix: &Path) -> Command {
+pub fn npm_command(prefix: &Path) -> Spec {
     let bin = prefix.join("bin");
-    let mut command = Command::new(bin.join("npm"));
+    let mut command = Spec::new(bin.join("npm"));
     let path = std::env::var_os("PATH").unwrap_or_default();
     let mut dirs = vec![bin];
     dirs.extend(std::env::split_paths(&path));
@@ -160,7 +160,7 @@ pub fn npm_installed(prefix: &Path, package: &str) -> Option<String> {
 
 pub fn app_version(app: &Path) -> Option<String> {
     let plist = app.join("Contents/Info.plist");
-    let mut command = Command::new("plutil");
+    let mut command = Spec::new("plutil");
     command.args(["-extract", "CFBundleShortVersionString", "raw", "-o", "-"]);
     command.arg(plist);
     let (ok, text) = run_capped(&mut command, Duration::from_secs(5)).ok()?;
@@ -168,20 +168,20 @@ pub fn app_version(app: &Path) -> Option<String> {
     (ok && !line.is_empty()).then_some(line)
 }
 
-pub fn update_command(item: &Item) -> Option<(Command, String)> {
+pub fn update_command(item: &Item) -> Option<(Spec, String)> {
     match &item.source {
         Source::Formula(name) => {
-            let mut c = Command::new(find_bin("brew")?);
+            let mut c = Spec::new(find_bin("brew")?);
             c.args(["upgrade", name]);
             Some((c, format!("brew upgrade {name}")))
         }
         Source::Cask(token) => {
-            let mut c = Command::new(find_bin("brew")?);
+            let mut c = Spec::new(find_bin("brew")?);
             c.args(["upgrade", "--cask", "--greedy", token]);
             Some((c, format!("brew upgrade --cask --greedy {token}")))
         }
         Source::SiteCask(token) => {
-            let mut c = Command::new(find_bin("brew")?);
+            let mut c = Spec::new(find_bin("brew")?);
             c.args(["install", "--cask", "--force", token]);
             Some((c, format!("brew install --cask --force {token}")))
         }
@@ -191,23 +191,23 @@ pub fn update_command(item: &Item) -> Option<(Command, String)> {
             Some((c, format!("npm install -g {package}@latest")))
         }
         Source::ClaudeNative => {
-            let mut c = Command::new(find_bin("claude")?);
+            let mut c = Spec::new(find_bin("claude")?);
             c.arg("update");
             Some((c, "claude update".to_string()))
         }
         Source::CursorNative => {
-            let mut c = Command::new(&item.path);
+            let mut c = Spec::new(&item.path);
             c.arg("update");
             Some((c, "cursor-agent update".to_string()))
         }
         Source::SelfCli(arg) => {
-            let mut c = Command::new(&item.path);
+            let mut c = Spec::new(&item.path);
             c.arg(arg);
             let bin = item.path.file_name()?.to_string_lossy().into_owned();
             Some((c, format!("{bin} {arg}")))
         }
         Source::MuseLauncher => {
-            let mut c = Command::new(&item.path);
+            let mut c = Spec::new(&item.path);
             c.envs(MUSE_UPDATE_ENV).arg("--version");
             let env: Vec<String> = MUSE_UPDATE_ENV
                 .iter()

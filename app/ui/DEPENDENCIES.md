@@ -109,7 +109,7 @@ The app runs these programs. It does not ship them. A missing program turns off 
 | git | git project, Xcode tools | Stack and project status, history, file lists | PATH |
 | /usr/bin/security | macOS | Keychain: MCP secrets of whystack-ui, and the Claude Code login | Fixed path |
 | plutil | macOS | Read the version of an app in /Applications | PATH |
-| /bin/bash | macOS, Linux | Run an agent installer line, with pipefail | Fixed path |
+| /bin/bash | macOS, Linux | Run a downloaded agent install script, as a file, with no `-c` string | Fixed path |
 | /usr/bin/osascript | macOS | Show the dialog that lets one more browser sign in, and the folder dialog that adds a workspace | Fixed path |
 | open | macOS | Open the page in the browser | PATH |
 | xdg-open | Linux desktops | Open the page in the browser | PATH |

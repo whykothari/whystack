@@ -63,14 +63,14 @@ pub fn ready_lock() -> std::sync::MutexGuard<'static, Option<std::process::Child
 }
 
 pub fn spawn_helper() -> Result<std::process::Child, String> {
-    use std::process::{Command, Stdio};
-    Command::new(crate::mac::OSASCRIPT)
-        .args(["-l", "JavaScript", "-e", FOLDER_DIALOG])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|e| format!("cannot open the folder dialog: {e}"))
+    use std::process::Stdio;
+    runner::spawn_with(
+        Spec::new(crate::mac::OSASCRIPT).args(["-l", "JavaScript", "-e", FOLDER_DIALOG]),
+        Stdio::piped(),
+        Stdio::piped(),
+        Stdio::piped(),
+    )
+    .map_err(|e| format!("cannot open the folder dialog: {e}"))
 }
 
 pub fn ready_json() -> Result<String, String> {
@@ -297,17 +297,15 @@ pub fn setup_files(root: &Path) -> Vec<String> {
         }
     }
     let ls_files = |kind: &[&str]| {
-        std::process::Command::new("git")
-            .arg("-C")
-            .arg(root)
-            .arg("ls-files")
-            .args(kind)
-            .args(["-z", "--"])
-            .args(NESTED.iter().map(|n| format!(":(glob)**/{n}")))
-            .output()
-            .ok()
-            .filter(|found| found.status.success())
-            .map(|found| String::from_utf8_lossy(&found.stdout).into_owned())
+        runner::run_ok(
+            Spec::new("git")
+                .arg("-C")
+                .arg(root)
+                .arg("ls-files")
+                .args(kind)
+                .args(["-z", "--"])
+                .args(NESTED.iter().map(|n| format!(":(glob)**/{n}"))),
+        )
     };
     match ls_files(&["--cached", "--others", "--exclude-standard"]) {
         Some(found) => {

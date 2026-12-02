@@ -103,7 +103,7 @@ pub fn toggle_json(body: &str) -> Result<String, String> {
     }
     let bin =
         find_bin(&agent).ok_or_else(|| format!("cannot find the {agent} CLI on this computer"))?;
-    let mut command = Command::new(bin);
+    let mut command = Spec::new(bin);
     command.current_dir(&home);
     let ok = if on {
         let (server, secret) = server_to_add(&agent, &name, &all)?;
@@ -123,7 +123,7 @@ pub fn toggle_json(body: &str) -> Result<String, String> {
                  which other accounts can see, because {why}. Start whystack ui from a terminal, then turn it on again."
             ));
         } else {
-            let mut command = Command::new(find_bin(&agent).ok_or("cannot find the claude CLI")?);
+            let mut command = Spec::new(find_bin(&agent).ok_or("cannot find the claude CLI")?);
             command
                 .current_dir(&home)
                 .args(["mcp", "add-json", "--scope", "user", &name, &json]);
@@ -209,50 +209,17 @@ pub fn server_to_add(
 
 pub const MAX_STDIN: usize = 16 * 1024;
 
-pub fn run_with_input(command: &mut Command, input: &str) -> Result<bool, String> {
-    use std::io::Write;
+pub fn run_with_input(spec: &mut Spec, input: &str) -> Result<bool, String> {
     if input.len() > MAX_STDIN {
         return Err(format!(
             "the definition is {} bytes, more than the {MAX_STDIN} that the page gives a command on stdin",
             input.len()
         ));
     }
-    #[cfg(unix)]
-    {
-        use std::os::unix::process::CommandExt;
-        command.process_group(0);
-    }
-    let mut child = command
-        .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(|e| format!("cannot start the command: {e}"))?;
-    let group = child.id();
-    let start = Instant::now();
-    let writer = child.stdin.take().map(|mut stdin| {
-        let input = input.to_string();
-        std::thread::spawn(move || stdin.write_all(input.as_bytes()))
-    });
-    loop {
-        match child.try_wait() {
-            Ok(Some(status)) => {
-                crate::keychain::kill_group(group);
-                if let Some(w) = writer {
-                    let _ = w.join();
-                }
-                return Ok(status.success());
-            }
-            Ok(None) if start.elapsed() < TOGGLE_LIMIT => {
-                std::thread::sleep(Duration::from_millis(50))
-            }
-            _ => {
-                let _ = child.kill();
-                let _ = child.wait();
-                crate::keychain::kill_group(group);
-                return Err("the command took too long".into());
-            }
-        }
+    match runner::run(spec.input(input).limit(TOGGLE_LIMIT)) {
+        Ok(out) => Ok(out.ok),
+        Err(runner::Error::Limit(_)) => Err("the command took too long".into()),
+        Err(e) => Err(e.into()),
     }
 }
 

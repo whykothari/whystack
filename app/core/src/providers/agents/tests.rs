@@ -3,7 +3,7 @@ use super::*;
 #[test]
 fn returns_when_a_killed_child_leaves_its_pipe_open() {
     let start = Instant::now();
-    let mut command = Command::new("/bin/sh");
+    let mut command = Spec::new("/bin/sh");
     command.args(["-c", "sleep 20 & kill -9 $$"]);
     let (ok, _) = run_capped(&mut command, Duration::from_secs(1)).unwrap();
     assert!(!ok);
@@ -13,7 +13,7 @@ fn returns_when_a_killed_child_leaves_its_pipe_open() {
 #[test]
 fn stops_the_whole_group_after_the_limit() {
     let start = Instant::now();
-    let mut command = Command::new("/bin/sh");
+    let mut command = Spec::new("/bin/sh");
     command.args(["-c", "sleep 20 & wait"]);
     let reply = run_capped(&mut command, Duration::from_secs(1));
     assert!(reply.unwrap_err().contains("more than 1 seconds"));
