@@ -12,7 +12,7 @@ use std::thread;
 use std::time::{Duration, SystemTime};
 
 const DAYS: u64 = 30;
-const READ_VERSION: u64 = 1;
+const READ_VERSION: u64 = 2;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Kind {
@@ -185,7 +185,7 @@ struct CodexState {
     model: String,
     fast: bool,
     last_total: Option<CodexUsage>,
-    last_seen: Option<CodexUsage>,
+    id: Option<String>,
     forked: bool,
     anchor_ms: i64,
     ledger: bool,
@@ -212,7 +212,6 @@ impl CodexState {
             return true;
         }
         self.forked = false;
-        self.last_seen = None;
         false
     }
 
@@ -225,6 +224,7 @@ impl CodexState {
                     return None;
                 }
                 self.meta = true;
+                self.id = payload["id"].as_str().map(str::to_string);
                 let spawn = &payload["source"]["subagent"]["thread_spawn"]["parent_thread_id"];
                 if payload["forked_from_id"].is_string() || spawn.is_string() {
                     self.forked = true;
@@ -242,7 +242,11 @@ impl CodexState {
             "token_usage_record" => {
                 let (ms, hour) = hour_of(&record)?;
                 let usage = codex_usage(&payload["usage"])?;
-                if self.model.is_empty() || self.fork_copy(ms) {
+                let copied = match (payload["thread_id"].as_str(), &self.id) {
+                    (Some(thread), Some(id)) => thread != id,
+                    _ => self.fork_copy(ms),
+                };
+                if self.model.is_empty() || copied {
                     return None;
                 }
                 if !payload["response_id"]
@@ -281,17 +285,9 @@ impl CodexState {
                     self.last_total = total;
                 }
                 let last = last?;
-                if last[0] + last[3] == 0 {
-                    self.last_seen = None;
+                if last[0] + last[3] == 0 || (total.is_some() && total == before) {
                     return None;
                 }
-                if total.is_some() && total == before {
-                    return None;
-                }
-                if total.is_none() && Some(last) == self.last_seen {
-                    return None;
-                }
-                self.last_seen = Some(last);
                 Some(self.rec(last, hour))
             }
             _ => None,
@@ -519,6 +515,29 @@ fn add_rec(row: &mut Row, rec: &Rec, table: &Table) {
     row.savings = row.savings.zip(saved).map(|(a, b)| a + b);
 }
 
+fn once<'a>(read: impl Iterator<Item = (usize, &'a str, Vec<Rec>)>) -> Vec<(Rec, usize)> {
+    let mut keyed: HashMap<(&str, String), (Rec, usize)> = HashMap::new();
+    let mut plain: Vec<(Rec, usize)> = Vec::new();
+    for (i, provider, recs) in read {
+        for rec in recs {
+            match rec.key.clone() {
+                Some(key) => {
+                    let held = keyed.entry((provider, key)).or_insert((rec.clone(), i));
+                    if size(&rec) > size(&held.0) {
+                        *held = (rec, i);
+                    }
+                }
+                None => plain.push((rec, i)),
+            }
+        }
+    }
+    keyed.into_values().chain(plain).collect()
+}
+
+fn size(rec: &Rec) -> u64 {
+    rec.tokens[UNCACHED] + rec.tokens[CACHED] + rec.tokens[WRITE] + rec.tokens[OUTPUT]
+}
+
 fn round(n: f64) -> f64 {
     (n * 1e6).round() / 1e6
 }
@@ -537,25 +556,13 @@ fn count_tokens(fresh_prices: bool) -> Result<Value, String> {
     let read = read_all(&files);
     let (table, prices_at, price_error) = prices::table(fresh_prices);
 
-    let mut keyed: HashMap<(&str, String), (Rec, usize)> = HashMap::new();
-    let mut plain: Vec<(Rec, usize)> = Vec::new();
-    for (i, recs) in read {
-        for rec in recs.into_iter().filter(|r| r.hour >= first_hour) {
-            let provider = SOURCES[files[i].1].0;
-            match rec.key.clone() {
-                Some(key) => {
-                    let held = keyed.entry((provider, key)).or_insert((rec.clone(), i));
-                    for (h, n) in held.0.tokens.iter_mut().zip(rec.tokens) {
-                        *h = (*h).max(n);
-                    }
-                }
-                None => plain.push((rec, i)),
-            }
-        }
-    }
+    let recs = read.into_iter().map(|(i, recs)| {
+        let recs = recs.into_iter().filter(|r| r.hour >= first_hour).collect();
+        (i, SOURCES[files[i].1].0, recs)
+    });
     let mut rows: BTreeMap<(u64, &str, String, bool), Row> = BTreeMap::new();
     let mut sessions: BTreeMap<usize, Vec<u64>> = BTreeMap::new();
-    for (rec, i) in keyed.into_values().chain(plain) {
+    for (rec, i) in once(recs) {
         let provider = SOURCES[files[i].1].0;
         let row = rows
             .entry((rec.hour, provider, rec.model.clone(), rec.fast))
@@ -736,5 +743,90 @@ mod tests {
         let recs = read_codex(&log);
         assert_eq!(recs.len(), 1);
         assert_eq!(recs[0].tokens[UNCACHED], 5);
+    }
+    fn claude(at: &str, usage: &str) -> String {
+        format!(
+            r#"{{"type":"assistant","timestamp":"{at}","requestId":"r1","message":{{"id":"m1","model":"claude-opus-4-5","usage":{usage}}}}}"#
+        )
+    }
+
+    #[test]
+    fn counts_a_resumed_claude_message_once() {
+        let full = r#"{"input_tokens":2,"cache_read_input_tokens":900,"cache_creation_input_tokens":30,"output_tokens":70}"#;
+        let zero = r#"{"input_tokens":0,"cache_read_input_tokens":0,"cache_creation_input_tokens":0,"output_tokens":0}"#;
+        let first = [
+            claude("1970-01-01T00:00:01Z", full),
+            claude("1970-01-01T00:00:02Z", full),
+        ]
+        .join("\n");
+        let resumed = [
+            claude("1970-01-01T00:00:01Z", full),
+            claude("1970-01-01T00:00:02Z", zero),
+        ]
+        .join("\n");
+        let read = vec![
+            (0, "claude", read_claude(&first)),
+            (1, "claude", read_claude(&resumed)),
+        ];
+        let recs = once(read.into_iter());
+        assert_eq!(recs.len(), 1);
+        assert_eq!(recs[0].0.tokens, [2, 900, 30, 0, 70, 0]);
+    }
+
+    #[test]
+    fn skips_fork_copies_by_thread_id() {
+        let usage = |n: u64| {
+            format!(
+                r#"{{"input_tokens":{n},"output_tokens":1,"total_tokens":{}}}"#,
+                n + 1
+            )
+        };
+        let record = |at: &str, thread: &str, n: u64| {
+            format!(
+                r#"{{"type":"token_usage_record","timestamp":"{at}","payload":{{"response_id":"x","thread_id":"{thread}","usage":{}}}}}"#,
+                usage(n)
+            )
+        };
+        let log = [
+            r#"{"type":"session_meta","timestamp":"1970-01-01T00:00:00Z","payload":{"id":"c","forked_from_id":"p"}}"#.to_string(),
+            r#"{"type":"turn_context","timestamp":"1970-01-01T00:00:00.010Z","payload":{"model":"gpt-5"}}"#.to_string(),
+            record("1970-01-01T00:00:00.020Z", "p", 9),
+            record("1970-01-01T00:00:00.300Z", "c", 5),
+            record("1970-01-01T00:00:09Z", "c", 4),
+        ]
+        .join("\n");
+        let recs = read_codex(&log);
+        let counts: Vec<u64> = recs.iter().map(|r| r.tokens[UNCACHED]).collect();
+        assert_eq!(counts, [5, 4]);
+    }
+
+    #[test]
+    fn counts_two_equal_codex_requests() {
+        let count = |at: &str, total: Option<u64>| {
+            let total = total.map_or(String::new(), |t| {
+                format!(
+                    r#","total_token_usage":{{"input_tokens":{t},"output_tokens":0,"total_tokens":{t}}}"#
+                )
+            });
+            format!(
+                r#"{{"type":"event_msg","timestamp":"{at}","payload":{{"type":"token_count","info":{{"last_token_usage":{{"input_tokens":10,"output_tokens":0,"total_tokens":10}}{total}}}}}}}"#
+            )
+        };
+        let start = r#"{"type":"turn_context","timestamp":"1970-01-01T00:00:00Z","payload":{"model":"gpt-5"}}"#;
+        let with_total = [
+            start.to_string(),
+            count("1970-01-01T00:00:01Z", Some(10)),
+            count("1970-01-01T00:00:02Z", Some(10)),
+            count("1970-01-01T00:00:03Z", Some(20)),
+        ]
+        .join("\n");
+        assert_eq!(read_codex(&with_total).len(), 2);
+        let without_total = [
+            start.to_string(),
+            count("1970-01-01T00:00:01Z", None),
+            count("1970-01-01T00:00:02Z", None),
+        ]
+        .join("\n");
+        assert_eq!(read_codex(&without_total).len(), 2);
     }
 }
