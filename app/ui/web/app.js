@@ -12,8 +12,8 @@ import { installArea, changesArea as historyArea, feedbackArea } from "./hosted.
 const [edit, plugins, projects, manage, sidefoot, usage, notices] = local
   ? await Promise.all([import("./edit.js"), import("./plugins.js"), import("./projects.js"), import("./manage.js"), import("./sidefoot.js"), import("./usagemodal.js"), import("./notices.js")])
   : [{}, {}, {}, {}, {}, {}, {}];
-const { rolesArea, rolePage, skillsArea, newSkillPage, skillPage, toolsArea, hooksArea, hasDrafts } = edit;
-const { pluginsArea } = plugins;
+const { rolesArea, rolePage, skillsArea, newSkillPage, skillPage, hooksArea, hasDrafts } = edit;
+const { pluginsArea, pluginPage } = plugins;
 const { workspacesSection, projectAtPage } = projects;
 const { macArea, providersArea, projectsArea, projectPage, updatesArea, setupPage, prefetchUsage } = manage;
 const { setupFooter } = sidefoot;
@@ -24,7 +24,6 @@ const AREAS = {
   stack: { name: "Stack", icon: "stack" },
   roles: { name: "Roles", icon: "stack" },
   skills: { name: "Skills", icon: "bolt" },
-  tools: { name: "Tools", icon: "terminal" },
   plugins: { name: "Plugins", icon: "link" },
   hooks: { name: "Hooks", icon: "hook" },
   mac: { name: "This computer", icon: "mac" },
@@ -40,7 +39,7 @@ const AREAS = {
 
 const VIEWS = {
   hosted: { name: "Hosted", areas: ["welcome", "stack", "install", "changes", "feedback"] },
-  manage: { name: "Manage", areas: ["welcome", "mac", "projects", "roles", "plugins", "skills", "tools", "hooks", "providers"] },
+  manage: { name: "Manage", areas: ["welcome", "mac", "projects", "roles", "plugins", "skills", "hooks", "providers"] },
   setup: { name: "Setup", areas: ["setup"] },
 };
 
@@ -126,7 +125,7 @@ function route(parts, area) {
   return stackRoute(parts, state.model);
 }
 
-const EDIT_AREAS = ["roles", "skills", "tools", "plugins", "hooks"];
+const EDIT_AREAS = ["roles", "skills", "plugins", "hooks"];
 
 async function refreshModel(note) {
   const { files } = await getJson(filesUrl);
@@ -154,7 +153,7 @@ function paletteEntries() {
     ...widths,
     { label: "New skill", hint: "action", href: "#/skills/new" },
     ...model.roles.map((r) => ({ label: r.name, hint: "role", href: `#/roles/${r.name}` })),
-    ...model.tools.map((t) => ({ label: t.name, hint: "tool", href: `#/tools/${t.name}` })),
+    ...model.tools.map((t) => ({ label: t.name, hint: "tool plugin", href: `#/plugins/${encodeURIComponent(t.name)}` })),
     ...skills("roles", model.roles),
     ...skills("tools", model.tools),
     ...moves,
@@ -180,10 +179,9 @@ function editRoute(area, parts, model) {
   switch (area) {
     case "roles":
       return a ? [rolePage(a, model, refreshModel), a] : [rolesArea(model, refreshModel)];
-    case "tools":
-      return a ? [toolsArea(model, refreshModel, a), a.replace(/^@/, "")] : [toolsArea(model, refreshModel)];
     case "plugins":
-      return [pluginsArea(model)];
+      if (a === "type") return [pluginsArea(model, refreshModel, b)];
+      return a ? [pluginPage(model, refreshModel, a), a.replace(/^@/, "")] : [pluginsArea(model, refreshModel)];
     case "hooks":
       return [hooksArea(model, refreshModel)];
     case "skills":
@@ -244,6 +242,7 @@ function render() {
   const moved = navigated;
   navigated = false;
   const parts = usageRoute(location.hash.replace(/^#\/?/, "").split("/").filter(Boolean));
+  if (parts[0] === "tools") return location.replace(parts[1] ? `#/plugins/${parts[1]}` : "#/plugins/type/tool");
   const pageKey = parts.join("/");
   if (moved && pageKey === shownPage) return;
   const sameArea = shownPage !== null && shownPage.split("/")[0] === parts[0] && parts.length > 1;

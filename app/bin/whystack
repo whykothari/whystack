@@ -916,6 +916,11 @@ cmd_check() {
 		[ "$(jq -r .name "$config" 2>/dev/null)" = "${name%%=*}" ] || fail "${name%%=*} must match the name in $(short "$config")"
 		[ "$(jq -r .description "$config" 2>/dev/null)" = "$(jq -r --arg n "${name%%=*}" '.plugins[] | select(.name == $n) | .description' "$file")" ] ||
 			fail "the description of ${name%%=*} must match the one in $(short "$config")"
+		case "$(jq -r '.extensions["com.whykothari.whystack"]["plugin-type"] // ""' "$config" 2>/dev/null)" in
+			role | tool | mod) ;;
+			"") say "warning: $(short "$config") has no plugin-type, so whystack uses its folder. Set extensions.\"com.whykothari.whystack\".\"plugin-type\" to role, tool, or mod" ;;
+			*) say "$(short "$config"): plugin-type must be role, tool, or mod"; bad=1 ;;
+		esac
 	done
 	for name in $(jq -r --arg p "./" '.plugins[] | select(.source | startswith($p + "roles/")) | select(.mcpServers != "./mcp.json") | .name' "$file"); do
 		fail "role plugin $name needs mcpServers ./mcp.json"

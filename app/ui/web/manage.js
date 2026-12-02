@@ -680,7 +680,7 @@ function companyDetail(company, rerender) {
   return el("div", { className: "split-detail" },
     el("h2", { className: "pane-title" }, company.name),
     ...company.products.map((p) => productBlock(p, rerender)),
-    agents.length ? el("p", { className: "muted" }, "The MCP servers of your user, with their switches and sign-in, are on the ", el("a", { href: "#/tools" }, "Tools page"), ".") : null);
+    agents.length ? el("p", { className: "muted" }, "The MCP servers of your user, with their switches and sign-in, are on each tool page under ", el("a", { href: "#/plugins/type/tool" }, "Plugins"), ".") : null);
 }
 
 let providersRedraw = null;

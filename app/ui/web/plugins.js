@@ -1,12 +1,15 @@
-import { el, badge } from "./dom.js";
+import { el, icon, badge } from "./dom.js";
+import { toolPage, outsideTools, newToolForm } from "./edit.js";
 
 const CLAUDE = ".claude-plugin/marketplace.json";
 const CODEX = ".agents/plugins/marketplace.json";
+const EXTENSION = "com.whykothari.whystack";
 const KINDS = [
-  { folder: "roles", name: "Roles", one: "role", page: "roles" },
-  { folder: "tools", name: "Tools", one: "tool", page: "tools" },
-  { folder: "mods", name: "Mods", one: "mod", page: null },
+  { type: "role", folder: "roles", name: "Role" },
+  { type: "tool", folder: "tools", name: "Tool" },
+  { type: "mod", folder: "mods", name: "Mod" },
 ];
+const OTHER = { type: "other", folder: null, name: "Other" };
 
 function json(text) {
   try {
@@ -34,13 +37,17 @@ export function pluginList(model) {
   const list = (json(model.text.get(CLAUDE))?.plugins ?? []).map((entry) => {
     const folder = String(entry.source ?? "").replace(/^\.\/(stack\/)?/, "");
     const [base, name] = folder.split("/");
-    const kind = KINDS.find((k) => k.folder === base) ?? { name: "Other", one: "plugin", page: null };
-    const owner = base === "roles" ? model.roles.find((r) => r.name === name) : base === "tools" ? model.tools.find((t) => t.name === name) : null;
     const manifest = json(model.text.get(`${folder}/.claude-plugin/plugin.json`) ?? model.text.get(`${folder}/plugin.json`));
+    const typed = KINDS.find((k) => k.type === manifest?.extensions?.[EXTENSION]?.["plugin-type"]);
+    const kind = typed ?? KINDS.find((k) => k.folder === base) ?? OTHER;
+    const owner = kind.type === "role" ? model.roles.find((r) => r.name === name) : kind.type === "tool" ? model.tools.find((t) => t.name === name) : null;
     return {
       name: entry.name,
       folder: name,
       kind,
+      typed: Boolean(typed),
+      topics: (manifest?.keywords ?? []).filter((k) => typeof k === "string"),
+      tool: kind.type === "tool" ? owner : null,
       description: entry.description ?? manifest?.description ?? "",
       skills: owner?.skills.length ?? 0,
       mcp: owner?.mcpServers ?? [],
@@ -56,7 +63,15 @@ export function pluginList(model) {
 }
 
 function hrefOf(plugin) {
-  return plugin.kind.page ? `#/${plugin.kind.page}/${plugin.folder}` : null;
+  if (plugin.kind.type === "role") return `#/roles/${encodeURIComponent(plugin.folder)}`;
+  if (plugin.tool) return `#/plugins/${encodeURIComponent(plugin.name)}`;
+  return null;
+}
+
+const typeTag = (plugin) => badge(plugin.kind.type === "other" ? "no type" : plugin.kind.type, "type");
+
+function topicRow(plugin) {
+  return plugin.topics.length ? el("div", { className: "badges topics", ariaLabel: "Topics" }, ...plugin.topics.map((t) => badge(t, "topic"))) : null;
 }
 
 function nameLinks(names, list) {
@@ -87,8 +102,9 @@ function pluginCard(plugin, list, sameHarness) {
   if (missing.length) parts.push(badge(`${count(missing.length, "needed plugin")} missing`, "accent"));
   const href = hrefOf(plugin);
   return el("div", { className: "card plugin-card" },
-    el("h3", {}, href ? el("a", { href }, plugin.name) : plugin.name),
+    el("div", { className: "plugin-head" }, el("h3", {}, href ? el("a", { href }, plugin.name) : plugin.name), typeTag(plugin)),
     el("p", { className: "muted" }, plugin.description || "No description."),
+    topicRow(plugin),
     el("div", { className: "badges" }, ...(parts.length ? parts : [badge("no parts yet")])),
     linkLine("Needs", plugin.needs, list),
     linkLine("Needed by", plugin.neededBy, list),
@@ -110,22 +126,64 @@ function anatomy() {
       el("span", { className: "muted" }, "Each computer keeps its own. The stack does not set them."))));
 }
 
-export function pluginsArea(model) {
-  const list = pluginList(model);
-  const sameHarness = list.length > 0 && list.every((p) => p.codex === list[0].codex);
-  const groups = KINDS.map((kind) => ({ kind, plugins: list.filter((p) => p.kind === kind) })).filter((g) => g.plugins.length);
+function filterChips(list, chosen) {
+  const chip = (type, label, n) => {
+    const on = (chosen ?? null) === type;
+    return el("a", { className: `chip${on ? " active" : ""}`, href: type ? `#/plugins/type/${type}` : "#/plugins", ariaCurrent: on ? "page" : null }, `${label} (${n})`);
+  };
+  return el("nav", { className: "chips filter", ariaLabel: "Plugin type" },
+    chip(null, "All", list.length),
+    ...KINDS.map((k) => chip(k.type, k.name, list.filter((p) => p.kind === k).length)));
+}
+
+function toolExtras(refresh) {
+  const outside = outsideTools();
+  const form = newToolForm(refresh);
   return [
-    el("h1", {}, "Plugins"),
-    el("p", { className: "muted" }, "What Claude or Codex installs. A tool plugin holds the skills and MCP servers for one outside program."),
+    outside.length ? el("h2", {}, "MCP servers not in the stack") : null,
+    outside.length ? el("p", { className: "muted" }, "Claude or Codex on this computer has these servers, but no tool plugin holds them.") : null,
+    outside.length ? el("div", { className: "chips" }, ...outside.map((n) => el("a", { className: "chip", href: `#/plugins/@${encodeURIComponent(n)}` }, n))) : null,
+    ...form.nodes,
+  ];
+}
+
+export function pluginsArea(model, refresh, type = null) {
+  const list = pluginList(model);
+  const chosen = KINDS.some((k) => k.type === type) ? type : null;
+  const shown = chosen ? list.filter((p) => p.kind.type === chosen) : list;
+  const sameHarness = list.length > 0 && list.every((p) => p.codex === list[0].codex);
+  const untyped = list.filter((p) => !p.typed).length;
+  return [
+    el("div", { className: "section-head page-head" }, el("h1", {}, "Plugins"),
+      chosen === "tool" ? el("a", { className: "button", href: "#new-tool", onclick: (event) => {
+        event.preventDefault();
+        document.getElementById("new-tool")?.scrollIntoView({ block: "start" });
+        document.querySelector("#new-tool + form input")?.focus({ preventScroll: true });
+      } }, icon("plus"), "New tool") : null),
+    el("p", { className: "muted" }, "What Claude or Codex installs. A role is a mode for a project. A tool holds the skills and MCP servers for one outside program. A mod changes Claude Code itself."),
     sameHarness ? el("p", { className: "meta" }, list[0].codex ? "All plugins work in Claude and Codex." : "All plugins work in Claude only.") : null,
-    ...(list.length
-      ? groups.flatMap(({ kind, plugins }) => [
-        el("h2", {}, `${kind.name} (${plugins.length})`),
-        el("div", { className: "grid plugins" }, ...plugins.map((p) => pluginCard(p, list, sameHarness))),
-      ])
-      : [el("p", {}, "The marketplace lists no plugins.")]),
+    untyped ? el("p", { className: "meta warn" }, `${untyped === 1 ? "1 plugin has" : `${untyped} plugins have`} no plugin-type in plugin.json, so whystack uses the folder.`) : null,
+    filterChips(list, chosen),
+    list.length
+      ? el("div", { className: "grid plugins" }, ...shown.map((p) => pluginCard(p, list, sameHarness)))
+      : el("p", {}, "The marketplace lists no plugins."),
+    ...(chosen === "tool" ? toolExtras(refresh) : []),
     el("h2", {}, "About plugins"),
     anatomy(),
-    el("p", { className: "meta" }, "From .claude-plugin/marketplace.json. Codex plugins have no dependencies, so in Codex you turn on each needed plugin yourself."),
+    el("p", { className: "meta" }, "From .claude-plugin/marketplace.json. The type comes from extensions.\"com.whykothari.whystack\".\"plugin-type\" in each plugin.json. Codex plugins have no dependencies, so in Codex you turn on each needed plugin yourself."),
+  ];
+}
+
+export function pluginPage(model, refresh, name) {
+  const plugin = pluginList(model).find((p) => p.name === name);
+  const head = plugin ? [typeTag(plugin), ...plugin.topics.map((t) => badge(t, "topic"))] : [];
+  const detail = toolPage(model, refresh, name, head);
+  if (detail) return [detail];
+  if (plugin?.kind.type === "role") location.replace(hrefOf(plugin));
+  return [
+    el("h1", {}, name),
+    plugin ? el("div", { className: "badges" }, ...head) : null,
+    el("p", { className: "muted" }, plugin ? plugin.description || "No description." : "The marketplace has no plugin with this name."),
+    el("p", {}, el("a", { href: "#/plugins" }, "All plugins")),
   ];
 }
