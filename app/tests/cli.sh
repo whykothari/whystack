@@ -700,9 +700,9 @@ has "$ws/acme/.whystack/config.toml" 'mode = "engineering"' && [ ! -e "$ws/acme/
 git -C "$ws/acme/site" commit -q --allow-empty -m first
 git -C "$ws/acme/site" worktree add -q "$ws/acme/site/.trees/one" 2>/dev/null
 expect "mode in a worktree of a sub-project" "$whystack" mode design "$ws/acme/site/.trees/one"
-has "$ws/acme/site/.whystack/config.toml" 'mode = "design"' && [ ! -e "$ws/acme/site/.trees/one/.whystack" ] &&
-	pass "a worktree uses its main checkout" || fail "a worktree uses its main checkout"
-has "$work/out" "is a worktree of" && pass "mode in a worktree names the main checkout" || fail "mode in a worktree names the main checkout"
+has "$ws/acme/site/.trees/one/.whystack/config.toml" 'mode = "design"' && has "$ws/acme/site/.whystack/config.toml" 'mode = "engineering"' &&
+	pass "a worktree gets its own mode" || fail "a worktree gets its own mode"
+has "$work/out" "the mode goes only to this worktree of" && pass "mode in a worktree names the main checkout" || fail "mode in a worktree names the main checkout"
 new_repo "$ws/acme/site/vendor/lib"
 expect "mode in a git repo deep in a sub-project" "$whystack" mode engineering "$ws/acme/site/vendor/lib"
 has "$ws/acme/site/.whystack/config.toml" 'mode = "engineering"' && [ ! -e "$ws/acme/site/vendor/lib/.whystack" ] &&
@@ -724,8 +724,53 @@ git -C "$work/lone" commit -q --allow-empty -m first
 git -C "$work/lone" worktree add -q "$work/lone-tree" 2>/dev/null
 mkdir -p "$work/lone-tree/src"
 expect "mode in a worktree outside a workspace" "$whystack" mode engineering "$work/lone-tree/src"
-[ -f "$work/lone/.whystack/config.toml" ] && [ ! -e "$work/lone-tree/.whystack" ] && [ ! -e "$work/lone-tree/src/.whystack" ] &&
-	pass "a worktree outside a workspace uses its main checkout" || fail "a worktree outside a workspace uses its main checkout"
+[ -f "$work/lone-tree/.whystack/config.toml" ] && [ ! -e "$work/lone/.whystack" ] && [ ! -e "$work/lone-tree/src/.whystack" ] &&
+	pass "a worktree outside a workspace is its own top" || fail "a worktree outside a workspace is its own top"
+
+mkdir -p "$work/lone/.claude"
+printf '{"enabledPlugins": {"engineering@whystack-home": false}, "keep": 1}\n' >"$work/lone/.claude/settings.local.json"
+expect "mode in the main checkout" "$whystack" mode engineering "$work/lone"
+t="$work/lone/.claude/worktrees/feature"
+git -C "$work/lone" worktree add -q "$t" 2>/dev/null
+mkdir -p "$t/.claude" "$t/.whystack"
+cp "$work/lone/.claude/settings.local.json" "$t/.claude/"
+cp "$work/lone/.whystack/config.toml" "$t/.whystack/"
+expect "mode in a deep Claude worktree" "$whystack" mode design "$t"
+has "$t/.whystack/config.toml" 'mode = "design"' && has "$work/lone/.whystack/config.toml" 'mode = "engineering"' &&
+	jq -e '.enabledPlugins["engineering@whystack-home"] == true' "$work/lone/.claude/settings.local.json" >/dev/null &&
+	pass "mode in a worktree changes only the worktree" || fail "mode in a worktree changes only the worktree"
+jq -e '.enabledPlugins["design@whystack-home"] == true and .enabledPlugins["engineering@whystack-home"] == false and .keep == 1' "$t/.claude/settings.local.json" >/dev/null &&
+	pass "a worktree drops the copied mode of the main checkout" || { fail "a worktree drops the copied mode of the main checkout"; cat "$t/.claude/settings.local.json"; }
+jq '.mine = 2' "$t/.claude/settings.local.json" >"$work/edit.json" && mv "$work/edit.json" "$t/.claude/settings.local.json"
+expect "switch the mode of a worktree" "$whystack" mode engineering "$t"
+jq -e '.mine == 2 and .enabledPlugins["engineering@whystack-home"] == true and (.enabledPlugins | has("design@whystack-home") | not)' "$t/.claude/settings.local.json" >/dev/null &&
+	pass "a hand edit survives a worktree switch" || { fail "a hand edit survives a worktree switch"; cat "$t/.claude/settings.local.json"; }
+cp "$t/.claude/settings.local.json" "$work/tree-before.json"
+expect "switch the main checkout" "$whystack" mode design "$work/lone"
+cmp -s "$t/.claude/settings.local.json" "$work/tree-before.json" && has "$t/.whystack/config.toml" 'mode = "engineering"' &&
+	pass "a main switch leaves the worktree alone" || fail "a main switch leaves the worktree alone"
+expect "mode none in a worktree" "$whystack" mode none "$t"
+jq -e '.enabledPlugins["engineering@whystack-home"] == false and .keep == 1 and .mine == 2 and (.enabledPlugins | has("design@whystack-home") | not)' "$t/.claude/settings.local.json" >/dev/null &&
+	! has "$t/.whystack/config.toml" 'mode =' 2>/dev/null &&
+	pass "mode none in a worktree gives back the default of the main checkout" || { fail "mode none in a worktree gives back the default of the main checkout"; cat "$t/.claude/settings.local.json"; }
+has "$work/lone/.whystack/config.toml" 'mode = "design"' && pass "mode none in a worktree leaves the main checkout alone" || fail "mode none in a worktree leaves the main checkout alone"
+
+g="$work/lone/.claude/worktrees/gone"
+git -C "$work/lone" worktree add -q "$g" 2>/dev/null
+g="$(cd "$g" && pwd -P)"
+expect "mode in a worktree that goes away" "$whystack" mode engineering "$g"
+gs="$HOME/.whystack/projects/$(printf '%s' "$g" | tr '/' '-')-$(printf '%s' "$g" | cksum | cut -d ' ' -f 1)"
+[ -f "$gs/worktree" ] && pass "whystack records a worktree" || fail "whystack records a worktree"
+printf 'one\n' >>"$gs/claude-mcp"
+printf '{"projects": {"%s": {"mcpServers": {"one": {}}}, "%s": {"keep": true}}}\n' "$g" "$work/lone" >"$HOME/.claude.json"
+has "$HOME/.codex/config.toml" "$g" && pass "Codex trusts the worktree" || fail "Codex trusts the worktree"
+git -C "$work/lone" worktree remove --force "$g"
+expect "status after a worktree is gone" "$whystack" status
+[ ! -e "$gs" ] && ! has "$HOME/.codex/config.toml" "$g" &&
+	jq -e --arg g "$g" --arg m "$work/lone" '(.projects | has($g) | not) and .projects[$m].keep == true' "$HOME/.claude.json" >/dev/null &&
+	pass "a gone worktree loses its record and agent entries" || fail "a gone worktree loses its record and agent entries"
+"$whystack" mode "$work/lone" >"$work/out" 2>&1
+has "$work/out" "uses the mode design" && pass "the main checkout keeps its record" || fail "the main checkout keeps its record"
 
 ad="$work/added-project"
 mkdir -p "$ad/notes/today" "$ad/repo/src" "$ad/plain/deep"

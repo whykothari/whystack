@@ -259,12 +259,11 @@ main_checkout() {
 project_top() {
 	local dir home top d git_top="" main
 	dir="$(cd "$1" && pwd -P)" home="$(cd "$HOME" && pwd -P)"
-	if main="$(main_checkout "$dir")"; then
-		say "$(short "$dir") is a worktree of $(short "$main"), so whystack uses the main checkout" >&2
-		dir="$main"
-	fi
 	git_top="$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null)" && git_top="$(cd "$git_top" && pwd -P)" || git_top=""
-	if ! top="$(workspace_top "$dir")"; then
+	if [ -n "$git_top" ] && main="$(main_checkout "$git_top")"; then
+		top="$git_top"
+		say "$(short "$top") is a worktree of $(short "$main"), so the mode goes only to this worktree of $(short "$main")" >&2
+	elif ! top="$(workspace_top "$dir")"; then
 		if [ -n "$git_top" ]; then
 			top="$git_top"
 		else
@@ -1073,8 +1072,69 @@ put_back() {
 		reduce $old[] as $b ($f; (if $b.had then setpath($b.path; $b.value) else delpaths([$b.path]) end) | prune($b.path))'
 }
 
+main_default() {
+	local main="$1" kind="$2" state file text='{}'
+	state="$(project_state "$main")"
+	if [ "$kind" = claude ]; then
+		file="$main/.claude/settings.local.json"
+		[ ! -f "$file" ] || text="$(jq -c . "$file" 2>/dev/null)" ||
+			{ say "$(short "$file") is not valid JSON, so whystack cannot read the default of the project. Nothing changed"; return 1; }
+	else
+		file="$main/.codex/config.toml"
+		[ ! -f "$file" ] || text="$(as_json "$file" 2>/dev/null)" ||
+			{ say "$(short "$file") is not valid TOML, so whystack cannot read the default of the project. Nothing changed"; return 1; }
+	fi
+	if [ -f "$state/name" ] && [ -f "$state/$kind-old" ] && [ "$(head -n 1 "$state/dir" 2>/dev/null)" = "$main" ]; then
+		put_back "$text" "$(cat "$state/$kind-old")"
+	else
+		printf '%s\n' "$text"
+	fi
+}
+
+worktree_seed() {
+	local dir="$1" main="$2" mstate settings codex left
+	mstate="$(project_state "$main")"
+	[ -f "$mstate/name" ] && [ "$(head -n 1 "$mstate/dir" 2>/dev/null)" = "$main" ] || return 0
+	settings="$(at "$dir/.claude/settings.local.json")" codex="$(at "$dir/.codex/config.toml")"
+	if [ -f "$mstate/claude-old" ] && [ -f "$settings" ]; then
+		new_file "$settings" || return 1
+		put_back "$(cat "$settings")" "$(cat "$mstate/claude-old")" | jq . >"$settings.new" && mv "$settings.new" "$settings" || return 1
+	fi
+	if [ -f "$mstate/codex-old" ] && [ -f "$codex" ]; then
+		left="$(put_back "$(as_json "$codex")" "$(cat "$mstate/codex-old")")" || return 1
+		if [ "$left" = "{}" ]; then rm -f "$codex"; rmdir "$(dirname "$codex")" 2>/dev/null || true
+		else new_file "$codex" && as_toml "$left" >"$codex.new" && mv "$codex.new" "$codex" || return 1; fi
+	fi
+}
+
+forget_gone_worktrees() {
+	local quiet="${1:-}" st dir file home_json
+	[ -d "$PROJECTS" ] || return 0
+	for st in "$PROJECTS"/*; do
+		[ -f "$st/worktree" ] && [ -f "$st/dir" ] || continue
+		dir="$(head -n 1 "$st/dir")"
+		case "$dir" in /?*) ;; *) continue ;; esac
+		[ ! -e "$dir" ] || continue
+		file="${CLAUDE_CONFIG_DIR:-$HOME}/.claude.json"
+		if { [ -s "$st/claude-mcp" ] || [ -s "$st/claude-off" ]; } && [ -f "$file" ] &&
+			jq -e --arg d "$dir" '.projects[$d] != null' "$file" >/dev/null 2>&1; then
+			new_file "$file" && jq --arg d "$dir" 'del(.projects[$d])' "$file" >"$file.new" && mv "$file.new" "$file" ||
+				{ rm -f "$file.new"; say "warning: whystack could not take the gone worktree $(short "$dir") out of $(short "$file")"; continue; }
+		fi
+		file="$HOME/.codex/config.toml"
+		if [ -f "$st/codex-trust" ] && [ -f "$file" ] && home_json="$(as_json "$file" 2>/dev/null)" &&
+			[ "$(printf '%s' "$home_json" | jq -c --arg d "$dir" '.projects[$d]')" = '{"trust_level":"trusted"}' ]; then
+			new_file "$file" && as_toml "$(printf '%s' "$home_json" | jq -c --arg d "$dir" 'del(.projects[$d]) | if .projects == {} then del(.projects) else . end')" >"$file.new" &&
+				mv "$file.new" "$file" ||
+				{ rm -f "$file.new"; say "warning: whystack could not take the gone worktree $(short "$dir") out of $(short "$file")"; continue; }
+		fi
+		rm -rf "$st"
+		[ -n "$quiet" ] || say "the worktree $(short "$dir") is gone, so whystack removed its mode record"
+	done
+}
+
 cmd_mode() {
-	local name="" dir="." yes="" yes_for="" check="" only="" dry="" state cfg mcp project top asks="" mcp_off="" settings_from
+	local name="" dir="." yes="" yes_for="" check="" only="" dry="" state cfg mcp project top asks="" mcp_off="" settings_from main had=""
 	while [ $# -gt 0 ]; do
 		case "$1" in
 			--yes) yes=1; shift ;;
@@ -1096,11 +1156,14 @@ cmd_mode() {
 	dir="$(cd "$dir" && pwd -P)"
 	top="$(project_top "$dir")" || exit 1
 	dir="$top"
+	main="$(main_checkout "$dir")" || main=""
+	[ -n "$dry" ] || [ -n "$check" ] || forget_gone_worktrees
 	state="$(project_state "$dir")"
 	if [ -f "$state/dir" ] && [ "$(head -n 1 "$state/dir")" != "$dir" ]; then
 		say "$(short "$state") belongs to $(head -n 1 "$state/dir"), not $(short "$dir"), so nothing changed"
 		exit 1
 	fi
+	[ ! -f "$state/name" ] || had=1
 	if [ -n "$dry" ]; then
 		DRY_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/whystack-dry.XXXXXX")" && DRY_ROOT="$(cd "$DRY_ROOT" && pwd -P)" || exit 1
 		DRY_DIR="$dir"
@@ -1129,12 +1192,14 @@ cmd_mode() {
 		local approved=""
 		[ ! -f "$project" ] || [ "$(cat "$state/approved" 2>/dev/null)" != "$(file_sum "$project" 2>/dev/null)" ] || approved=1
 		unuse "$dir" "$state" || exit 1
+		[ -z "$main" ] || [ -n "$had" ] || worktree_seed "$dir" "$main" || exit 1
 		set_mode "$project" none || exit 1
 		if [ -n "$approved" ] && [ -f "$project" ]; then
 			approve "$project" "$state"
 		fi
 		unhide "$dir"
-		say "removed the mode from $(short "$dir"). Start a new agent session there"
+		if [ -n "$main" ]; then say "removed the mode from $(short "$dir"). It has the default settings of $(short "$main") again. Start a new agent session there"
+		else say "removed the mode from $(short "$dir"). Start a new agent session there"; fi
 		return 0
 	fi
 	if [ -f "$project" ]; then
@@ -1209,12 +1274,17 @@ cmd_mode() {
 		# shellcheck disable=SC2086
 		register_plugins $missing || say "warning: whystack could not install the plugins of this mode. Run whystack link, then pick the mode again"
 	fi
+	local main_claude="" main_codex=""
+	if [ -n "$main" ]; then
+		main_claude="$(main_default "$main" claude)" && main_codex="$(main_default "$main" codex)" || exit 1
+	fi
 	mcp="$(printf '%s' "$pick" | jq -c .mcp)"
 	[ ! -f "$state/name" ] || undo_ready "$dir" "$state" || exit 1
 	SET_MODE_CHECK=1 set_mode "$project" "$name" || exit 1
 	if [ -n "$mcp_off" ] && [ -z "$only" ]; then set_mcp_off "$project" "$mcp_off" || exit 1; fi
 	KEPT_MCP=""
 	unuse "$dir" "$state" "$(printf '%s' "$mcp" | jq -c 'map_values(if .type == "streamable-http" then .type = "http" else . end)')" || exit 1
+	[ -z "$main" ] || [ -n "$had" ] || worktree_seed "$dir" "$main" || exit 1
 	set_mode "$project" "$name" || exit 1
 	unhide "$dir"
 	local settings
@@ -1223,6 +1293,7 @@ cmd_mode() {
 	chmod 700 "$state"
 	printf '%s\n' "$dir" >"$state/dir"
 	echo "$name" >"$state/name"
+	if [ -n "$main" ]; then printf '%s\n' "$main" >"$state/worktree"; else rm -f "$state/worktree"; fi
 
 	local domains own='{}' lists='[]' cfg_file role_name
 	[ -n "$settings_from" ] && [ -f "$settings_from" ] && own="$(toml_json "$settings_from")"
@@ -1240,7 +1311,9 @@ cmd_mode() {
 		* (($pick.plugins | map({key: ., value: true})) + ($pick.offPlugins | map({key: ., value: false}))
 			| if . == [] then {} else {enabledPlugins: from_entries} end)')"
 	[ -f "$settings" ] || (umask 077 && echo '{}' >"$settings")
-	keep_old "$(cat "$settings")" "$(key_paths "$keys")" >"$state/claude-old"
+	local base="$main_claude"
+	[ -n "$main" ] || base="$(cat "$settings")"
+	keep_old "$base" "$(key_paths "$keys")" >"$state/claude-old"
 	new_file "$settings" || exit 1
 	jq --slurpfile k <(printf '%s' "$keys") '. * $k[0]' "$settings" >"$settings.new" && mv "$settings.new" "$settings"
 	printf '%s' "$keys" | jq -c 'keys' >"$state/claude-keys"
@@ -1288,7 +1361,9 @@ cmd_mode() {
 		local file="$codex_file" have='{}'
 		mkdir -p "$(dirname "$file")"
 		[ -f "$file" ] && have="$(as_json "$file")"
-		keep_old "$have" "$(key_paths "$codex")" >"$state/codex-old"
+		base="$main_codex"
+		[ -n "$main" ] || base="$have"
+		keep_old "$base" "$(key_paths "$codex")" >"$state/codex-old"
 		new_file "$file" || exit 1
 		as_toml "$(printf '%s' "$have" | jq -c --slurpfile b <(printf '%s' "$codex") '. * $b[0]')" >"$file.new"
 		mv "$file.new" "$file"
@@ -1882,6 +1957,7 @@ cmd_stats() {
 
 cmd_status() {
 	local n
+	forget_gone_worktrees "${1:-}"
 	[ -d "$HOME_DIR/roles" ] || [ "${1:-}" = --quiet ] || say "$(short "$REPO") is an older setup with no whystack home. whystack migrate moves it into $(short "$HOME_DIR")"
 	is_git || { say "$(short "$REPO") is not a git repo, so whystack has no changes to count"; return 0; }
 	n="$(git -C "$REPO" status --porcelain | wc -l | tr -d ' ')"
@@ -1911,7 +1987,10 @@ Usage: whystack <command>
                  In a workspace, the top is the folder right inside it. A project that you added in
                  whystack-ui is a top too. When a project is no git repo, a git repo right inside it is a
                  project too. Elsewhere, it is the top of the git repo, else the nearest folder with
-                 .whystack/config.toml, else the folder. A git worktree uses its main checkout.
+                 .whystack/config.toml, else the folder. A linked git worktree is no project: it is a worktree
+                 of its main checkout, and the mode goes only to the worktree. "none" there gives back the
+                 settings of the main checkout without its mode. A switch in the main checkout leaves its
+                 worktrees alone. When a worktree folder is gone, mode and status remove its record.
                  No name prints the current mode. Start a new agent session after a switch.
                  --check names each file to approve and each file that whystack cannot read, and changes nothing.
                  --only-mode skips the other settings in the project file on this computer, and changes no line of them.
