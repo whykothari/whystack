@@ -117,17 +117,18 @@ function anatomy() {
       el("span", { className: "muted" }, "Each computer keeps its own. The stack does not set them."))));
 }
 
-function filterChips(list, chosen) {
+function chipLinks(list, chosen) {
   const chip = (type, label, n) => {
     const on = (chosen ?? null) === type;
     return el("a", { className: `chip${on ? " active" : ""}`, href: type ? `#/plugins/type/${type}` : "#/plugins", ariaCurrent: on ? "page" : null }, `${label} (${n})`);
   };
-  return el("nav", { className: "chips filter", ariaLabel: "Plugin type" },
-    chip(null, "All", list.length),
-    ...KINDS.map((k) => chip(k.type, k.name, list.filter((p) => p.kind === k).length)));
+  return [chip(null, "All", list.length), ...KINDS.map((k) => chip(k.type, k.name, list.filter((p) => p.kind === k).length))];
 }
 
 let query = "";
+addEventListener("hashchange", () => {
+  if (!location.hash.startsWith("#/plugins")) query = "";
+});
 
 function searchText(plugin) {
   return `${plugin.name} ${plugin.description} ${plugin.kind.type}`.toLowerCase();
@@ -143,12 +144,15 @@ export function pluginsArea(model, refresh, type = null, selected = null) {
   const untyped = list.filter((p) => !p.typed).length;
   const form = withTools ? newToolForm(refresh) : null;
   const rows = el("nav", { className: "rows split-list", ariaLabel: "Plugins" });
+  const chips = el("nav", { className: "chips filter", ariaLabel: "Plugin type" });
   const count = el("p", { className: "meta search-count", role: "status" });
   const search = el("input", { type: "search", value: query, placeholder: "Find a plugin", ariaLabel: "Find a plugin", className: "search", spellcheck: false, dataset: { focusKey: "plugin-search" } });
   const row = (id, label, tag) => el("a", { className: id === pick ? "row active" : "row", href: hrefOf({ name: id }, chosen), ariaCurrent: id === pick ? "page" : null }, el("span", {}, label), tag);
   const fill = (data = lastToolCheck()) => {
     const q = search.value.trim().toLowerCase();
-    const found = shown.filter((p) => !q || searchText(p).includes(q));
+    const matching = list.filter((p) => !q || searchText(p).includes(q));
+    const found = shown.filter((p) => matching.includes(p));
+    chips.replaceChildren(...chipLinks(matching, chosen));
     const outside = withTools ? outsideServers(data).filter((s) => !q || s.name.toLowerCase().includes(q)) : [];
     rows.replaceChildren(
       ...found.map((p) => row(p.name, p.name, typeTag(p))),
@@ -170,7 +174,7 @@ export function pluginsArea(model, refresh, type = null, selected = null) {
     el("p", { className: "muted" }, "What Claude or Codex installs. A role is a mode for a project. A tool holds the skills and MCP servers for one outside program. A mod changes Claude Code itself. Pick one to see it."),
     sameHarness ? el("p", { className: "meta" }, list[0].codex ? "All plugins work in Claude and Codex." : "All plugins work in Claude only.") : null,
     untyped ? el("p", { className: "meta warn" }, `${untyped === 1 ? "1 plugin has" : `${untyped} plugins have`} no plugin-type in plugin.json, so whystack uses the folder.`) : null,
-    filterChips(list, chosen),
+    chips,
     el("div", { className: "button-row" }, search, form ? el("button", { type: "button", onclick: () => {
       document.getElementById("new-tool")?.scrollIntoView({ block: "start" });
       form.focus();
