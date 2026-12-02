@@ -1,6 +1,6 @@
 import { el, icon, badge, pre, field, getJson, postJson, openInspector, closeInspector, focusLost, toast, keepFocus, announce, shortVersion } from "./dom.js";
 import { explorer, saveWorkspaces, approvalFiles } from "./projects.js";
-import { enqueue, updateControl, resumeRun, onRun, updatedSoFar, via, commandTip, chip, change, kind, changelogLink, sort, fullName, unreadVersion } from "./updaterun.js";
+import { enqueue, updateControl, resumeRun, onRun, afterCheck, updatedSoFar, via, commandTip, chip, change, kind, changelogLink, sort, fullName, unreadVersion } from "./updaterun.js";
 
 const STATE = {
   ok: ["ok", "on"],
@@ -1066,6 +1066,7 @@ const refreshUpdates = () => {
     if (location.hash.startsWith("#/updates")) pageRerender?.();
   }, 300);
 };
+afterCheck(refreshUpdates);
 let updatedSeen = 0;
 onRun(() => {
   if (updatedSoFar() === updatedSeen) return;
