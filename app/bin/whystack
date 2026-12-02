@@ -1143,7 +1143,11 @@ forget_gone_worktrees() {
 				{ rm -f "$file.new"; say "warning: whystack could not take the gone worktree $(short "$dir") out of $(short "$file")"; continue; }
 		fi
 		file="$HOME/.codex/config.toml"
-		if [ -f "$st/codex-trust" ] && [ -f "$file" ] && home_json="$(as_json "$file" 2>/dev/null)" &&
+		if [ -f "$st/codex-trust" ] && [ -f "$file" ] && ! home_json="$(as_json "$file" 2>/dev/null)"; then
+			say "warning: $(short "$file") is not valid TOML, so whystack kept the record of the gone worktree $(short "$dir")"
+			continue
+		fi
+		if [ -f "$st/codex-trust" ] && [ -f "$file" ] &&
 			[ "$(printf '%s' "$home_json" | jq -c --arg d "$dir" '.projects[$d]')" = '{"trust_level":"trusted"}' ]; then
 			new_file "$file" && as_toml "$(printf '%s' "$home_json" | jq -c --arg d "$dir" 'del(.projects[$d]) | if .projects == {} then del(.projects) else . end')" >"$file.new" &&
 				mv "$file.new" "$file" ||

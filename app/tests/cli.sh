@@ -795,6 +795,23 @@ chmod 755 "$work/lone-hold"
 rm -rf "$g"
 expect "status after a worktree folder is deleted" "$whystack" status
 [ ! -e "$gs" ] && pass "a deleted worktree folder that git calls prunable loses its record" || fail "a deleted worktree folder that git calls prunable loses its record"
+
+g="$work/lone/.claude/worktrees/bad-toml"
+git -C "$work/lone" worktree add -q "$g" 2>/dev/null
+g="$(cd "$g" && pwd -P)"
+expect "mode in a worktree before a TOML error" "$whystack" mode engineering "$g"
+gs="$HOME/.whystack/projects/$(printf '%s' "$g" | tr '/' '-')-$(printf '%s' "$g" | cksum | cut -d ' ' -f 1)"
+[ -f "$gs/codex-trust" ] && pass "whystack records the Codex trust of the worktree" || fail "whystack records the Codex trust of the worktree"
+cp "$HOME/.codex/config.toml" "$work/codex-good.toml"
+printf 'broken = [\n' >>"$HOME/.codex/config.toml"
+git -C "$work/lone" worktree remove --force "$g"
+"$whystack" status >"$work/out" 2>&1 || true
+[ -f "$gs/codex-trust" ] && has "$work/out" "is not valid TOML" &&
+	pass "a TOML error keeps the record of a gone worktree" || { fail "a TOML error keeps the record of a gone worktree"; cat "$work/out"; }
+cp "$work/codex-good.toml" "$HOME/.codex/config.toml"
+expect "status after the TOML is fixed" "$whystack" status
+[ ! -e "$gs" ] && ! has "$HOME/.codex/config.toml" "$g" &&
+	pass "the fixed TOML lets the gone worktree lose its record and trust" || fail "the fixed TOML lets the gone worktree lose its record and trust"
 "$whystack" mode "$work/lone" >"$work/out" 2>&1
 has "$work/out" "uses the mode design" && pass "the main checkout keeps its record" || fail "the main checkout keeps its record"
 
