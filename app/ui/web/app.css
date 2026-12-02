@@ -679,7 +679,7 @@ a.button.small { min-height: 24px; padding: 2px 8px; font-size: 12px; gap: 5px; 
   text-align: left;
   transition: border-color 120ms, background-color 120ms;
 }
-.card p { margin: 0; }
+.card p { margin: 0; overflow-wrap: anywhere; }
 .card-title { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .card-title .icon { flex: none; color: var(--muted); }
 a.card:hover .card-title .icon, button.card:hover .card-title .icon { color: var(--text); }
