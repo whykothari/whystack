@@ -1160,39 +1160,63 @@ worktree_gone() {
 		END { exit !(!found || prunable) }'
 }
 
+worktree_id() {
+	local git_dir
+	git_dir="$(git -C "$1" rev-parse --absolute-git-dir 2>/dev/null)" || return 1
+	ls -di "$git_dir" 2>/dev/null | awk '{ print $1 }'
+}
+
+forget_worktree() {
+	local st="$1" dir="$2" note="$3" file home_json
+	file="${CLAUDE_CONFIG_DIR:-$HOME}/.claude.json"
+	if { [ -s "$st/claude-mcp" ] || [ -s "$st/claude-off" ]; } && [ -f "$file" ] &&
+		jq -e --arg d "$dir" '.projects[$d] != null' "$file" >/dev/null 2>&1; then
+		new_file "$file" && jq --arg d "$dir" --rawfile m <(cat "$st/claude-mcp" 2>/dev/null) --slurpfile o <(cat "$st/claude-off" 2>/dev/null || true) '
+			($m | split("\n") | map(select(length > 0))) as $mcp | ($o[0] // []) as $off |
+			if .projects[$d].mcpServers then .projects[$d].mcpServers |= with_entries(select(.key as $k | any($mcp[]; . == $k) | not)) else . end
+			| if .projects[$d].disabledMcpServers then .projects[$d].disabledMcpServers -= $off else . end
+			| if .projects[$d].mcpServers == {} then del(.projects[$d].mcpServers) else . end
+			| if .projects[$d].disabledMcpServers == [] then del(.projects[$d].disabledMcpServers) else . end
+			| if .projects[$d] == {} then del(.projects[$d]) else . end' "$file" >"$file.new" && mv "$file.new" "$file" ||
+			{ rm -f "$file.new"; say "warning: whystack could not take the gone worktree $(short "$dir") out of $(short "$file")"; return 1; }
+	fi
+	file="$HOME/.codex/config.toml"
+	if [ -f "$st/codex-trust" ] && [ -f "$file" ] && ! home_json="$(as_json "$file" 2>/dev/null)"; then
+		say "warning: $(short "$file") is not valid TOML, so whystack kept the record of the gone worktree $(short "$dir")"
+		return 1
+	fi
+	if [ -f "$st/codex-trust" ] && [ -f "$file" ] &&
+		[ "$(printf '%s' "$home_json" | jq -c --arg d "$dir" '.projects[$d]')" = '{"trust_level":"trusted"}' ]; then
+		new_file "$file" && as_toml "$(printf '%s' "$home_json" | jq -c --arg d "$dir" 'del(.projects[$d]) | if .projects == {} then del(.projects) else . end')" >"$file.new" &&
+			mv "$file.new" "$file" ||
+			{ rm -f "$file.new"; say "warning: whystack could not take the gone worktree $(short "$dir") out of $(short "$file")"; return 1; }
+	fi
+	rm -rf "$st"
+	[ -z "$note" ] || say "$note"
+}
+
 forget_gone_worktrees() {
-	local quiet="${1:-}" st dir file home_json
+	local quiet="${1:-}" st dir id note
 	[ -d "$PROJECTS" ] || return 0
 	for st in "$PROJECTS"/*; do
 		[ -f "$st/worktree" ] && [ -f "$st/dir" ] || continue
 		dir="$(head -n 1 "$st/dir")"
 		case "$dir" in /?*) ;; *) continue ;; esac
-		worktree_gone "$dir" "$(head -n 1 "$st/worktree")" || continue
-		file="${CLAUDE_CONFIG_DIR:-$HOME}/.claude.json"
-		if { [ -s "$st/claude-mcp" ] || [ -s "$st/claude-off" ]; } && [ -f "$file" ] &&
-			jq -e --arg d "$dir" '.projects[$d] != null' "$file" >/dev/null 2>&1; then
-			new_file "$file" && jq --arg d "$dir" --rawfile m <(cat "$st/claude-mcp" 2>/dev/null) --slurpfile o <(cat "$st/claude-off" 2>/dev/null || true) '
-				($m | split("\n") | map(select(length > 0))) as $mcp | ($o[0] // []) as $off |
-				if .projects[$d].mcpServers then .projects[$d].mcpServers |= with_entries(select(.key as $k | any($mcp[]; . == $k) | not)) else . end
-				| if .projects[$d].disabledMcpServers then .projects[$d].disabledMcpServers -= $off else . end
-				| if .projects[$d].mcpServers == {} then del(.projects[$d].mcpServers) else . end
-				| if .projects[$d].disabledMcpServers == [] then del(.projects[$d].disabledMcpServers) else . end
-				| if .projects[$d] == {} then del(.projects[$d]) else . end' "$file" >"$file.new" && mv "$file.new" "$file" ||
-				{ rm -f "$file.new"; say "warning: whystack could not take the gone worktree $(short "$dir") out of $(short "$file")"; continue; }
-		fi
-		file="$HOME/.codex/config.toml"
-		if [ -f "$st/codex-trust" ] && [ -f "$file" ] && ! home_json="$(as_json "$file" 2>/dev/null)"; then
-			say "warning: $(short "$file") is not valid TOML, so whystack kept the record of the gone worktree $(short "$dir")"
+		if worktree_gone "$dir" "$(head -n 1 "$st/worktree")"; then
+			note="the worktree $(short "$dir") is gone, so whystack removed its mode record"
+			[ -z "$quiet" ] || note=""
+			forget_worktree "$st" "$dir" "$note" || true
 			continue
 		fi
-		if [ -f "$st/codex-trust" ] && [ -f "$file" ] &&
-			[ "$(printf '%s' "$home_json" | jq -c --arg d "$dir" '.projects[$d]')" = '{"trust_level":"trusted"}' ]; then
-			new_file "$file" && as_toml "$(printf '%s' "$home_json" | jq -c --arg d "$dir" 'del(.projects[$d]) | if .projects == {} then del(.projects) else . end')" >"$file.new" &&
-				mv "$file.new" "$file" ||
-				{ rm -f "$file.new"; say "warning: whystack could not take the gone worktree $(short "$dir") out of $(short "$file")"; continue; }
+		[ -d "$dir" ] && id="$(worktree_id "$dir")" && [ -n "$id" ] || continue
+		if [ ! -f "$st/id" ]; then
+			printf '%s\n' "$id" >"$st/id"
+			continue
 		fi
-		rm -rf "$st"
-		[ -n "$quiet" ] || say "the worktree $(short "$dir") is gone, so whystack removed its mode record"
+		[ "$(cat "$st/id")" != "$id" ] || continue
+		note="$(short "$dir") is a new worktree at the path of a gone one, so whystack removed the mode record of the old one"
+		[ -z "$quiet" ] || note=""
+		forget_worktree "$st" "$dir" "$note" || true
 	done
 }
 
@@ -1226,13 +1250,19 @@ cmd_mode() {
 		say "$(short "$state") belongs to $(head -n 1 "$state/dir"), not $(short "$dir"), so nothing changed"
 		exit 1
 	fi
-	[ ! -f "$state/name" ] || had=1
+	local stale=""
+	[ -z "$main" ] || [ ! -f "$state/id" ] || [ "$(cat "$state/id")" = "$(worktree_id "$dir" || true)" ] || stale=1
+	[ -n "$stale" ] || [ ! -f "$state/name" ] || had=1
+	if [ -n "$stale" ] && [ -z "$dry" ] && [ -z "$check" ]; then
+		say "whystack could not remove the mode record of the old worktree at $(short "$dir"). Fix the warning above, then run again"
+		exit 1
+	fi
 	if [ -n "$dry" ]; then
 		DRY_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/whystack-dry.XXXXXX")" && DRY_ROOT="$(cd "$DRY_ROOT" && pwd -P)" || exit 1
 		DRY_DIR="$dir"
 		trap 'rm -rf "$DRY_ROOT"' EXIT
 		exec 3>&1 1>&2
-		if [ -d "$state" ]; then cp -Rp "$state" "$DRY_ROOT/state"; fi
+		if [ -d "$state" ] && [ -z "$stale" ]; then cp -Rp "$state" "$DRY_ROOT/state"; fi
 		state="$DRY_ROOT/state"
 	fi
 	project="$(at "$dir/.whystack/config.toml")"
@@ -1288,6 +1318,7 @@ cmd_mode() {
 		codex_trust="$(as_json "$codex_cfg" | jq -r --arg d "$dir" '.projects[$d].trust_level // ""')" ||
 			{ say "~/.codex/config.toml is not valid TOML, so nothing changed"; exit 1; }
 	fi
+	[ -z "$stale" ] || [ ! -f "$state/codex-trust" ] || [ "$codex_trust" != trusted ] || codex_trust=""
 	local tracked_codex
 	tracked_codex="$(codex_files "$dir" | paste -sd ' ' -)"
 	if [ -z "$codex_trust" ] && [ -n "$tracked_codex" ] && [ -z "$yes" ] && [ -z "$only" ]; then
@@ -1357,6 +1388,9 @@ cmd_mode() {
 	printf '%s\n' "$dir" >"$state/dir"
 	echo "$name" >"$state/name"
 	if [ -n "$main" ]; then printf '%s\n' "$main" >"$state/worktree"; else rm -f "$state/worktree"; fi
+	local tree_id=""
+	[ -z "$main" ] || tree_id="$(worktree_id "$dir")" || tree_id=""
+	if [ -n "$tree_id" ]; then printf '%s\n' "$tree_id" >"$state/id"; else rm -f "$state/id"; fi
 
 	local values keys
 	values="$(mode_values "$name" "$cfg" "$pick" "$settings_from")" || exit 1

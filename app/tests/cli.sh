@@ -826,6 +826,23 @@ expect "status after the TOML is fixed" "$whystack" status
 "$whystack" mode "$work/lone" >"$work/out" 2>&1
 has "$work/out" "uses the mode design" && pass "the main checkout keeps its record" || fail "the main checkout keeps its record"
 
+r="$work/reuse"
+new_repo "$r"
+mkdir -p "$r/.codex"
+printf 'model = "shared"\n' >"$r/.codex/config.toml"
+git -C "$r" add .codex/config.toml
+git -C "$r" commit -q -m codex
+git -C "$r" worktree add -q "$r/.claude/worktrees/again" 2>/dev/null
+rt="$(cd "$r/.claude/worktrees/again" && pwd -P)"
+expect "--yes trusts a worktree with a Codex file" "$whystack" mode --yes engineering "$rt"
+rs="$HOME/.whystack/projects/$(printf '%s' "$rt" | tr '/' '-')-$(printf '%s' "$rt" | cksum | cut -d ' ' -f 1)"
+[ -f "$rs/id" ] && has "$HOME/.codex/config.toml" "$rt" && pass "whystack records the id of a trusted worktree" || fail "whystack records the id of a trusted worktree"
+git -C "$r" worktree remove --force "$rt"
+git -C "$r" worktree add -q "$rt" 2>/dev/null
+refuse "a new worktree at the same path needs approval again" "$whystack" mode engineering "$rt" </dev/null
+has "$work/out" "approve: .codex/config.toml" && ! has "$HOME/.codex/config.toml" "$rt" && [ ! -f "$rs/name" ] &&
+	pass "a new worktree at the same path loses the old record and trust" || { fail "a new worktree at the same path loses the old record and trust"; cat "$work/out"; }
+
 ad="$work/added-project"
 mkdir -p "$ad/notes/today" "$ad/repo/src" "$ad/plain/deep"
 new_repo "$ad/repo"
