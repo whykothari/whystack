@@ -1091,17 +1091,55 @@ main_default() {
 	fi
 }
 
+mode_values() {
+	local name="$1" cfg="$2" pick="$3" settings_from="$4" domains own='{}' lists='[]' cfg_file role_name mcp keys codex
+	[ -z "$settings_from" ] || [ ! -f "$settings_from" ] || own="$(toml_json "$settings_from")"
+	role_name="$(printf '%s' "$cfg" | jq -r .role)"
+	for cfg_file in "$(config_of core)" "$(config_of "$role_name")" "$(config_of "$name")"; do
+		[ -n "$cfg_file" ] && [ -f "$cfg_file" ] || continue
+		lists="$(jq -cn --argjson l "$lists" --argjson f "$(toml_json "$cfg_file")" '$l + [$f.network.allow // []]')"
+	done
+	domains="$(printf '%s' "$own" | jq -c --argjson s "$(as_json "$STACK")" --argjson l "$lists" \
+		'[(($s, .) | .network.allow // [] | .[]), ($l[][])] | unique')"
+	keys="$(printf '%s' "$cfg" | jq -c --argjson d "$domains" --slurpfile pick <(printf '%s' "$pick") '$pick[0] as $pick | (.claude // {})
+		* (if $d == [] then {} else {sandbox: {network: {allowedDomains: $d}}} end)
+		* (($pick.plugins | map({key: ., value: true})) + ($pick.offPlugins | map({key: ., value: false}))
+			| if . == [] then {} else {enabledPlugins: from_entries} end)')"
+	mcp="$(printf '%s' "$pick" | jq -c .mcp)"
+	codex="$(printf '%s' "$cfg" | jq -c --slurpfile mcp <(printf '%s' "$mcp") --argjson d "$domains" --argjson proxy "$(stack_prefs codex | jq -c '.features.network_proxy // {}')" \
+		--slurpfile pick <(printf '%s' "$pick") \
+		'$mcp[0] as $mcp | $pick[0] as $pick | ((.codex // {}) + (if $mcp == {} then {} else
+		{mcp_servers: ($mcp | map_values(del(.type) | if has("headers") then .http_headers = .headers | del(.headers) else . end))} end))
+		* (if $d == [] then {} else {features: {network_proxy: ($proxy + {enabled: true, domains: ($d | map({key: ., value: "allow"}) | from_entries)})}} end)
+		* (($pick.plugins | map({key: ., value: {enabled: true}})) + ($pick.offPlugins | map({key: ., value: {enabled: false}}))
+			| if . == [] then {} else {plugins: from_entries} end)')"
+	jq -cn --argjson k "$keys" --argjson c "$codex" '{claude: $k, codex: $c}'
+}
+
 worktree_seed() {
-	local dir="$1" main="$2" mstate settings codex left
+	local dir="$1" main="$2" mstate settings codex left copy="" cfg pick values base_claude base_codex claude_old="" codex_old=""
 	mstate="$(project_state "$main")"
-	[ -f "$mstate/name" ] && [ "$(head -n 1 "$mstate/dir" 2>/dev/null)" = "$main" ] || return 0
 	settings="$(at "$dir/.claude/settings.local.json")" codex="$(at "$dir/.codex/config.toml")"
-	if [ -f "$mstate/claude-old" ] && [ -f "$settings" ]; then
-		new_file "$settings" || return 1
-		put_back "$(cat "$settings")" "$(cat "$mstate/claude-old")" | jq . >"$settings.new" && mv "$settings.new" "$settings" || return 1
+	copy="$(at "$dir/.whystack/config.toml")"
+	if [ -f "$copy" ]; then copy="$(toml_json "$copy" 2>/dev/null | jq -r '.mode // ""' 2>/dev/null)" || copy=""; else copy=""; fi
+	if [ -n "$copy" ] && [ -n "$(config_of "$copy")" ] && cfg="$(role_config "$copy" "$(at "$dir/.whystack/config.toml")" 2>/dev/null)" &&
+		pick="$(role_pick "$copy" "$cfg" "$(at "$dir/.whystack/config.toml")" 2>/dev/null)" &&
+		values="$(mode_values "$copy" "$cfg" "$pick" "$(at "$dir/.whystack/config.toml")" 2>/dev/null)"; then
+		base_claude="$(main_default "$main" claude)" && base_codex="$(main_default "$main" codex)" || return 1
+		claude_old="$(keep_old "$base_claude" "$(key_paths "$(printf '%s' "$values" | jq -c .claude)")")" || return 1
+		codex_old="$(keep_old "$base_codex" "$(key_paths "$(printf '%s' "$values" | jq -c .codex)")")" || return 1
+	elif [ -f "$mstate/name" ] && [ "$(head -n 1 "$mstate/dir" 2>/dev/null)" = "$main" ]; then
+		[ ! -f "$mstate/claude-old" ] || claude_old="$(cat "$mstate/claude-old")"
+		[ ! -f "$mstate/codex-old" ] || codex_old="$(cat "$mstate/codex-old")"
+	else
+		return 0
 	fi
-	if [ -f "$mstate/codex-old" ] && [ -f "$codex" ]; then
-		left="$(put_back "$(as_json "$codex")" "$(cat "$mstate/codex-old")")" || return 1
+	if [ -n "$claude_old" ] && [ -f "$settings" ]; then
+		new_file "$settings" || return 1
+		put_back "$(cat "$settings")" "$claude_old" | jq . >"$settings.new" && mv "$settings.new" "$settings" || return 1
+	fi
+	if [ -n "$codex_old" ] && [ -f "$codex" ]; then
+		left="$(put_back "$(as_json "$codex")" "$codex_old")" || return 1
 		if [ "$left" = "{}" ]; then rm -f "$codex"; rmdir "$(dirname "$codex")" 2>/dev/null || true
 		else new_file "$codex" && as_toml "$left" >"$codex.new" && mv "$codex.new" "$codex" || return 1; fi
 	fi
@@ -1320,21 +1358,9 @@ cmd_mode() {
 	echo "$name" >"$state/name"
 	if [ -n "$main" ]; then printf '%s\n' "$main" >"$state/worktree"; else rm -f "$state/worktree"; fi
 
-	local domains own='{}' lists='[]' cfg_file role_name
-	[ -n "$settings_from" ] && [ -f "$settings_from" ] && own="$(toml_json "$settings_from")"
-	role_name="$(printf '%s' "$cfg" | jq -r .role)"
-	for cfg_file in "$(config_of core)" "$(config_of "$role_name")" "$(config_of "$name")"; do
-		[ -n "$cfg_file" ] && [ -f "$cfg_file" ] || continue
-		lists="$(jq -cn --argjson l "$lists" --argjson f "$(toml_json "$cfg_file")" '$l + [$f.network.allow // []]')"
-	done
-	domains="$(printf '%s' "$own" | jq -c --argjson s "$(as_json "$STACK")" --argjson l "$lists" \
-		'[(($s, .) | .network.allow // [] | .[]), ($l[][])] | unique')"
-
-	local keys
-	keys="$(printf '%s' "$cfg" | jq -c --argjson d "$domains" --slurpfile pick <(printf '%s' "$pick") '$pick[0] as $pick | (.claude // {})
-		* (if $d == [] then {} else {sandbox: {network: {allowedDomains: $d}}} end)
-		* (($pick.plugins | map({key: ., value: true})) + ($pick.offPlugins | map({key: ., value: false}))
-			| if . == [] then {} else {enabledPlugins: from_entries} end)')"
+	local values keys
+	values="$(mode_values "$name" "$cfg" "$pick" "$settings_from")" || exit 1
+	keys="$(printf '%s' "$values" | jq -c .claude)"
 	[ -f "$settings" ] || (umask 077 && echo '{}' >"$settings")
 	local base="$main_claude"
 	[ -n "$main" ] || base="$(cat "$settings")"
@@ -1374,13 +1400,7 @@ cmd_mode() {
 	done
 	codex_off="$(jq -cn --argjson have "$codex_have" --argjson off "$(printf '%s' "$cfg" | jq -c '.mcp_off // []')" \
 		'[$off[] | select(IN($have[]))] | map({key: ., value: {enabled: false}}) | from_entries')"
-	codex="$(printf '%s' "$cfg" | jq -c --slurpfile mcp <(printf '%s' "$mcp") --argjson d "$domains" --argjson proxy "$(stack_prefs codex | jq -c '.features.network_proxy // {}')" \
-		--slurpfile pick <(printf '%s' "$pick") \
-		'$mcp[0] as $mcp | $pick[0] as $pick | ((.codex // {}) + (if $mcp == {} then {} else
-		{mcp_servers: ($mcp | map_values(del(.type) | if has("headers") then .http_headers = .headers | del(.headers) else . end))} end))
-		* (if $d == [] then {} else {features: {network_proxy: ($proxy + {enabled: true, domains: ($d | map({key: ., value: "allow"}) | from_entries)})}} end)
-		* (($pick.plugins | map({key: ., value: {enabled: true}})) + ($pick.offPlugins | map({key: ., value: {enabled: false}}))
-			| if . == [] then {} else {plugins: from_entries} end)')"
+	codex="$(printf '%s' "$values" | jq -c .codex)"
 	[ "$codex_off" = '{}' ] || codex="$(printf '%s' "$codex" | jq -c --argjson off "$codex_off" '. * {mcp_servers: $off}')"
 	if [ "$codex" != "{}" ]; then
 		local file="$codex_file" have='{}'

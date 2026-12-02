@@ -755,6 +755,17 @@ jq -e '.enabledPlugins["engineering@whystack-home"] == false and .keep == 1 and 
 	pass "mode none in a worktree gives back the default of the main checkout" || { fail "mode none in a worktree gives back the default of the main checkout"; cat "$t/.claude/settings.local.json"; }
 has "$work/lone/.whystack/config.toml" 'mode = "design"' && pass "mode none in a worktree leaves the main checkout alone" || fail "mode none in a worktree leaves the main checkout alone"
 
+expect "main checkout to engineering before a copy" "$whystack" mode engineering "$work/lone"
+c="$work/lone/.claude/worktrees/copied"
+git -C "$work/lone" worktree add -q "$c" 2>/dev/null
+mkdir -p "$c/.claude" "$c/.whystack"
+jq '.hand = 3' "$work/lone/.claude/settings.local.json" >"$c/.claude/settings.local.json"
+cp "$work/lone/.whystack/config.toml" "$c/.whystack/"
+expect "main checkout switches after the copy" "$whystack" mode design "$work/lone"
+expect "mode in a worktree that copied an older mode" "$whystack" mode marketing "$c"
+jq -e '.enabledPlugins["engineering@whystack-home"] != true and .enabledPlugins["marketing@whystack-home"] == true and .hand == 3 and .keep == 1' "$c/.claude/settings.local.json" >/dev/null &&
+	pass "a worktree drops the copied mode even after the main checkout switched" || { fail "a worktree drops the copied mode even after the main checkout switched"; cat "$c/.claude/settings.local.json"; }
+
 g="$work/lone/.claude/worktrees/gone"
 git -C "$work/lone" worktree add -q "$g" 2>/dev/null
 g="$(cd "$g" && pwd -P)"
