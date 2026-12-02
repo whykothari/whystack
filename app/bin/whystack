@@ -1890,6 +1890,20 @@ Usage: whystack <command>
 EOF
 }
 
+cmd_rule() {
+	case "${1:-}" in
+		mode_plugins) mode_plugins "$2" ;;
+		role_tools) role_tools "$2" ;;
+		role_config) role_config "$2" "${3:-}" ;;
+		role_mcp) role_mcp "$2" ;;
+		role_pick) role_pick "$2" "$(role_config "$2" "${3:-}")" "${3:-}" ;;
+		stack_prefs) stack_prefs "$2" ;;
+		want_deps) want_deps ;;
+		all_skills) { all_skills || true; } | sed "s|^$ROOT/||" ;;
+		*) say "rule needs mode_plugins, role_tools, role_config, role_mcp, role_pick, stack_prefs, want_deps, or all_skills"; exit 2 ;;
+	esac
+}
+
 run_mode() {
 	cmd_mode "$@"
 	[ -z "$DRY_ROOT" ] || { dry_report "$DRY_DIR" >&3; say "a dry run: nothing changed"; }
@@ -1900,6 +1914,7 @@ case "${1:-}" in
 	status) shift; cmd_status "$@" ;;
 	log) shift; cmd_log "$@" ;;
 	check) cmd_check ;;
+	rule) shift; cmd_rule "$@" ;;
 	deps) cmd_deps ;;
 	mode) shift; run_mode "$@" ;;
 	allow) shift; cmd_allow "$@" ;;
