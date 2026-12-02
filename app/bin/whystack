@@ -1118,7 +1118,13 @@ forget_gone_worktrees() {
 		file="${CLAUDE_CONFIG_DIR:-$HOME}/.claude.json"
 		if { [ -s "$st/claude-mcp" ] || [ -s "$st/claude-off" ]; } && [ -f "$file" ] &&
 			jq -e --arg d "$dir" '.projects[$d] != null' "$file" >/dev/null 2>&1; then
-			new_file "$file" && jq --arg d "$dir" 'del(.projects[$d])' "$file" >"$file.new" && mv "$file.new" "$file" ||
+			new_file "$file" && jq --arg d "$dir" --rawfile m <(cat "$st/claude-mcp" 2>/dev/null) --slurpfile o <(cat "$st/claude-off" 2>/dev/null || true) '
+				($m | split("\n") | map(select(length > 0))) as $mcp | ($o[0] // []) as $off |
+				if .projects[$d].mcpServers then .projects[$d].mcpServers |= with_entries(select(.key as $k | any($mcp[]; . == $k) | not)) else . end
+				| if .projects[$d].disabledMcpServers then .projects[$d].disabledMcpServers -= $off else . end
+				| if .projects[$d].mcpServers == {} then del(.projects[$d].mcpServers) else . end
+				| if .projects[$d].disabledMcpServers == [] then del(.projects[$d].disabledMcpServers) else . end
+				| if .projects[$d] == {} then del(.projects[$d]) else . end' "$file" >"$file.new" && mv "$file.new" "$file" ||
 				{ rm -f "$file.new"; say "warning: whystack could not take the gone worktree $(short "$dir") out of $(short "$file")"; continue; }
 		fi
 		file="$HOME/.codex/config.toml"

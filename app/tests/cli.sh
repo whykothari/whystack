@@ -769,6 +769,19 @@ expect "status after a worktree is gone" "$whystack" status
 [ ! -e "$gs" ] && ! has "$HOME/.codex/config.toml" "$g" &&
 	jq -e --arg g "$g" --arg m "$work/lone" '(.projects | has($g) | not) and .projects[$m].keep == true' "$HOME/.claude.json" >/dev/null &&
 	pass "a gone worktree loses its record and agent entries" || fail "a gone worktree loses its record and agent entries"
+
+g="$work/lone/.claude/worktrees/mine"
+git -C "$work/lone" worktree add -q "$g" 2>/dev/null
+g="$(cd "$g" && pwd -P)"
+expect "mode in a worktree with a hand-added server" "$whystack" mode engineering "$g"
+gs="$HOME/.whystack/projects/$(printf '%s' "$g" | tr '/' '-')-$(printf '%s' "$g" | cksum | cut -d ' ' -f 1)"
+printf 'one\n' >>"$gs/claude-mcp"
+printf '["off"]' >"$gs/claude-off"
+printf '{"projects": {"%s": {"mcpServers": {"one": {}, "mine": {}}, "disabledMcpServers": ["off", "own"]}}}\n' "$g" >"$HOME/.claude.json"
+git -C "$work/lone" worktree remove --force "$g"
+expect "status after a worktree with a hand-added server is gone" "$whystack" status
+[ ! -e "$gs" ] && jq -e --arg g "$g" '.projects[$g] == {"mcpServers": {"mine": {}}, "disabledMcpServers": ["own"]}' "$HOME/.claude.json" >/dev/null &&
+	pass "a gone worktree keeps the servers that you added" || { fail "a gone worktree keeps the servers that you added"; cat "$HOME/.claude.json"; }
 "$whystack" mode "$work/lone" >"$work/out" 2>&1
 has "$work/out" "uses the mode design" && pass "the main checkout keeps its record" || fail "the main checkout keeps its record"
 
