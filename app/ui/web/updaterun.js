@@ -38,8 +38,10 @@ function checkAgain(item) {
   emit();
   Promise.resolve(checkVersions ? checkVersions() : recheckAll?.()).then(() => checked.forEach((fn) => fn()), () => {});
 }
+let unsure = new Set();
 const loadSaved = (onDone) => getJson("api/updates/jobs").then((r) => {
   saved = new Map(r.jobs.filter((j) => j.state === "failed").map((j) => [j.id, lastLine(j.output) || "The update failed."]));
+  unsure = new Set(r.jobs.filter((j) => j.confirm).map((j) => j.id));
   follow(r.jobs, onDone);
 }, () => {});
 
@@ -323,7 +325,15 @@ const line = (name, tag, version, how, url, { lead = false, hand = false, getUrl
   cell(onUpdate ? rowButton(fullName(name, tag), key, onUpdate, "list") : "",
     changelogLink(fullName(name, tag), url, key, news, strong) || el("span", { className: "visually-hidden" }, "No changelog")));
 
+function confirmStopped(name, key) {
+  const yes = el("button", { type: "button", className: "small", ariaLabel: `Yes, the ${name} installer stopped`, dataset: { focusKey: `update:${key}` }, onclick: () => {
+    postJson("api/updates/confirm", { id: key }).then(() => loadSaved(), (error) => toast(error.message));
+  } }, icon("check"), "Yes, it stopped");
+  return el("span", { className: "update-how" }, el("span", { className: "muted" }, "Result unknown. Did the installer stop?"), yes);
+}
+
 function rowButton(name, key, onUpdate, scope = "row") {
+  if (unsure.has(key)) return confirmStopped(name, key);
   const found = run?.items.find((i) => i.id === key);
   const item = found && found.status !== "cancelled" ? found : saved.has(key) && !found ? { status: "failed" } : null;
   const busy = item && ACTIVE.has(item.status);

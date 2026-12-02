@@ -22,8 +22,9 @@ pub fn run_json(body: &str) -> Result<String, String> {
         update_command(&item).ok_or_else(|| format!("whystack cannot update {}", item.name))?;
     let busy = format!("{} is updating already", item.name);
     let (name, lane) = (item.name.clone(), lane(&item.source, &id));
+    let job = id.clone();
     let task: Task = Box::new(move || {
-        let (mut state, mut output) = match run_capped_all(&mut command, UPDATE_LIMIT) {
+        let (mut state, mut output) = match run_job(&job, &mut command) {
             Ok((true, text)) => ("done", tail(&text)),
             Ok((false, text)) => ("failed", tail(&text)),
             Err(e) => ("failed", e),
@@ -73,9 +74,10 @@ pub fn install_json(body: &str) -> Result<String, String> {
         ));
     }
     let job = format!("install:{id}");
+    let task_id = job.clone();
     let task: Task = Box::new(move || {
         let ran = install_spec(line).and_then(|(mut spec, script)| {
-            let out = run_capped_all(&mut spec, UPDATE_LIMIT);
+            let out = run_job(&task_id, &mut spec);
             if let Some(script) = script {
                 let _ = fs::remove_file(script);
             }

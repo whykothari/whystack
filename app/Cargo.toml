@@ -3,6 +3,8 @@ resolver = "3"
 members = ["core", "ui"]
 
 [workspace.dependencies]
+ring = "0.17.14"
+rusqlite = { version = "0.43.0", default-features = false, features = ["bundled"] }
 ruzstd = { version = "0.9.1", default-features = false, features = ["std"] }
 serde_json = "1.0.154"
 toml = { version = "1.2.1", default-features = false, features = ["std", "parse", "serde"] }

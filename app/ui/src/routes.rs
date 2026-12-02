@@ -73,6 +73,7 @@ pub fn post(path: &str, body: &str) -> (&'static str, &'static str, String) {
         "/api/providers/install" => updates::install_json(body),
         "/api/updates/run" => updates::run_json(body),
         "/api/updates/cancel" => updates::cancel_json(body),
+        "/api/updates/confirm" => updates::confirm_json(body),
         "/api/limits/reset" => resets::reset_json(body),
         "/api/setup" => setup::setup_json(body),
         "/api/workspaces/add" => workspace::add_json(body),

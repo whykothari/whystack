@@ -98,7 +98,7 @@ pub fn redact(agent: &str, name: &str, mut server: Server, before: Option<&Value
             .as_ref()
             .and_then(|s| s.get(&account).cloned());
         let Some(old) = cached
-            .or_else(|| crate::keychain::get(SECRETS, &account))
+            .or_else(|| crate::secrets::get(SECRETS, &account))
             .and_then(|text| serde_json::from_str::<Map<String, Value>>(&text).ok())
         else {
             return original;
@@ -106,8 +106,8 @@ pub fn redact(agent: &str, name: &str, mut server: Server, before: Option<&Value
         let new_marks = marks_of(&found);
         let merged = join_secrets(old, std::mem::take(&mut found));
         let text = Value::Object(merged).to_string();
-        if let Err(e) = crate::keychain::set(SECRETS, &account, &text) {
-            if e == crate::keychain::SetError::Failed {
+        if let Err(e) = crate::secrets::set(SECRETS, &account, &text) {
+            if e == crate::secrets::SetError::Failed {
                 set_keychain_save_failed(true);
             }
             return original;
@@ -127,7 +127,7 @@ pub fn redact(agent: &str, name: &str, mut server: Server, before: Option<&Value
         if !server.contains_key("secrets")
             && before.is_some_and(|b| b.get("kept") == Some(&json!(true)))
         {
-            crate::keychain::delete(SECRETS, &account);
+            crate::secrets::delete(SECRETS, &account);
             if let Some(stored) = STORED.lock().unwrap_or_else(|p| p.into_inner()).as_mut() {
                 stored.remove(&account);
             }
@@ -146,16 +146,16 @@ pub fn redact(agent: &str, name: &str, mut server: Server, before: Option<&Value
     let mut too_long = false;
     let kept = stored.get(&account) == Some(&secret)
         || (!keychain_save_failed()
-            && match crate::keychain::set(SECRETS, &account, &secret) {
+            && match crate::secrets::set(SECRETS, &account, &secret) {
                 Ok(()) => {
                     stored.insert(account, secret);
                     true
                 }
-                Err(crate::keychain::SetError::TooLong) => {
+                Err(crate::secrets::SetError::TooLong) => {
                     too_long = true;
                     false
                 }
-                Err(crate::keychain::SetError::Failed) => {
+                Err(crate::secrets::SetError::Failed) => {
                     set_keychain_save_failed(true);
                     false
                 }
@@ -248,7 +248,7 @@ pub fn restore(from: &str, name: &str, mut server: Server) -> Result<Server, Str
     if !kept {
         return Err(lost());
     }
-    let values: Value = crate::keychain::get(SECRETS, &format!("{from}/{name}"))
+    let values: Value = crate::secrets::get(SECRETS, &format!("{from}/{name}"))
         .and_then(|text| serde_json::from_str(&text).ok())
         .ok_or_else(lost)?;
     let missing = names
@@ -309,7 +309,7 @@ pub fn keychain_holds(agent: &str, name: &str, live: &Server) -> bool {
     }
     let account = format!("{agent}/{name}");
     let read = || {
-        crate::keychain::get(SECRETS, &account)
+        crate::secrets::get(SECRETS, &account)
             .and_then(|text| serde_json::from_str::<Value>(&text).ok())
     };
     if read().is_some_and(|item| holds(&item, &want)) {
@@ -319,7 +319,7 @@ pub fn keychain_holds(agent: &str, name: &str, live: &Server) -> bool {
         .and_then(|v| v.as_object().cloned())
         .unwrap_or_default();
     item = join_secrets(item, want.clone());
-    crate::keychain::set(SECRETS, &account, &Value::Object(item).to_string()).is_ok()
+    crate::secrets::set(SECRETS, &account, &Value::Object(item).to_string()).is_ok()
         && read().is_some_and(|item| holds(&item, &want))
 }
 

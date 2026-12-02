@@ -78,6 +78,10 @@ fn reader(pipe: Option<Box<dyn Read + Send>>) -> mpsc::Receiver<String> {
 }
 
 pub fn run(spec: &Spec) -> Result<Output, Error> {
+    run_watched(spec, &|_| {})
+}
+
+pub fn run_watched(spec: &Spec, started: &dyn Fn(u32)) -> Result<Output, Error> {
     let err_pipe = if spec.stderr {
         Stdio::piped()
     } else {
@@ -85,6 +89,7 @@ pub fn run(spec: &Spec) -> Result<Output, Error> {
     };
     let mut child = spawn(spec, Stdio::piped(), err_pipe)?;
     let group = child.id();
+    started(group);
     let out = reader(
         child
             .stdout

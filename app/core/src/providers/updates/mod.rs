@@ -1,8 +1,5 @@
-use crate::providers::{
-    PROVIDERS, app_path, find_bin, install_command, run_capped, run_capped_all, save_with,
-    search_path,
-};
-use crate::runner::Spec;
+use crate::providers::{PROVIDERS, app_path, find_bin, install_command, run_capped, search_path};
+use crate::runner::{self, Spec};
 use crate::setup::{home, short};
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -14,13 +11,17 @@ use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 mod check_json;
+mod jobs_store;
 mod refresh_brew_index;
 mod run_json;
 mod source;
 pub use check_json::*;
+pub use jobs_store::*;
 pub use refresh_brew_index::*;
 pub use run_json::*;
 pub use source::*;
 
+#[cfg(test)]
+mod more_tests;
 #[cfg(test)]
 mod tests;

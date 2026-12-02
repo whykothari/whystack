@@ -73,15 +73,15 @@ Watch:
 - getrandom 0.2 is an old line that ring still uses. 0.4 is the latest.
 - security-framework, core-foundation, and libc use much unsafe code, because they call the operating system.
 
-## Proposed for step 3: the store and the vault
+## The store and the vault
 
-Not approved, and not in `Cargo.toml`. These rows are for the owner's decision before step 3 of `app/ARCHITECTURE.md`. Data from crates.io, `cargo tree`, `cargo deny check advisories licenses`, the RustSec advisory database, and the source in the cargo registry, on 2026-12-01, from a scratch project with `rusqlite` and default features off.
+The owner approved `rusqlite` with `bundled`, `ring` as a direct crate, and `secret-tool` on 2026-12-02. The lock holds `cc` 1.11.2 and `smallvec` 1.16.5, releases at least two weeks old. Data from crates.io, `cargo tree`, `cargo deny check advisories licenses`, the RustSec advisory database, and the source in the cargo registry, on 2026-12-01, from a scratch project with `rusqlite` and default features off.
 
 The owner chose the `bundled` feature on macOS and Linux on 2026-12-01, so every build carries one SQLite that `cargo deny` checks. `rusqlite` with `bundled` brings 9 new crates into the app on both (bitflags is in already), and `cc` compiles SQLite from C source. `cargo deny check advisories` finds no open advisory, and `cargo deny check licenses` passes with today's `deny.toml`. The vault adds no crate: `ring` is in the build already, through `rustls`.
 
 | Crate | Role | Latest | License | First release | Last release | Downloads | Dependents | Owners | Unsafe code | Past advisories |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| rusqlite | Direct (proposed): the store `whystack.db` | 0.43.0 | MIT | 2014-11-21 | 2026-11-15 | 173,259,319 | 6,526 | thomcc, gwenn | 515 unsafe uses, as it wraps the C API | 2, fixed |
+| rusqlite | Direct: the store `whystack.db` | 0.43.0 | MIT | 2014-11-21 | 2026-11-15 | 173,259,319 | 6,526 | thomcc, gwenn | 515 unsafe uses, as it wraps the C API | 2, fixed |
 | libsqlite3-sys | rusqlite: SQLite bindings, and the bundled SQLite 3.54.1 | 0.40.0 | MIT | 2015-02-24 | 2026-11-11 | 349,134,501 | 272 | thomcc, gwenn | 6 unsafe uses | 2, fixed |
 | fallible-iterator | rusqlite: row iterators | 0.3.0 | MIT OR Apache-2.0 | 2016-05-06 | 2023-05-22 | 377,484,282 | 168 | sfackler, dpc | no unsafe | none |
 | fallible-streaming-iterator | rusqlite: row iterators | 0.1.9 | MIT OR Apache-2.0 | 2016-12-17 | 2018-05-02 | 190,336,071 | 52 | sfackler | no unsafe | none |
@@ -91,7 +91,7 @@ The owner chose the `bundled` feature on macOS and Linux on 2026-12-01, so every
 | cc | libsqlite3-sys, build only: compile SQLite | 1.12.0 | MIT OR Apache-2.0 | 2014-12-16 | 2026-11-27 | 1,621,984,308 | 4,616 | rust-lang-owner | 36 unsafe uses | none |
 | find-msvc-tools | cc, build only: Windows compiler lookup, not used | 0.1.16 | MIT OR Apache-2.0 | 2025-08-29 | 2026-11-27 | 781,894,199 | 18 | rust-lang-owner | 66 unsafe uses | none |
 | shlex | cc, build only: split compiler flags | 2.0.1 | MIT OR Apache-2.0 | 2015-06-22 | 2026-05-17 | 1,193,435,660 | 863 | comex, fenhl | 7 unsafe uses | 1, fixed |
-| ring | Direct (proposed): the vault's AES-256-GCM, random key, and nonces. In the build already for rustls | 0.17.14 | Apache-2.0 AND ISC | 2016-08-15 | 2025-03-11 | 967,747,686 | 2,312 | briansmith | 230 unsafe uses | 1, fixed |
+| ring | Direct: the vault's AES-256-GCM, random key, and nonces. In the build already for rustls | 0.17.14 | Apache-2.0 AND ISC | 2016-08-15 | 2025-03-11 | 967,747,686 | 2,312 | briansmith | 230 unsafe uses | 1, fixed |
 
 Watch:
 - Why `bundled` on macOS too: an older macOS can ship an SQLite without the fix for CVE-2026-119375 (RUSTSEC-2026-0459, a stale-memory read when a database opens with a `-wal` file that someone else wrote), and `cargo deny` cannot see a system library. The cost is a larger binary.
@@ -107,7 +107,7 @@ The app runs these programs. It does not ship them. A missing program turns off 
 | Program | Who provides it | What the app does with it | Found by |
 | --- | --- | --- | --- |
 | git | git project, Xcode tools | Stack and project status, history, file lists | PATH |
-| /usr/bin/security | macOS | Keychain: MCP secrets of whystack-ui, and the Claude Code login | Fixed path |
+| /usr/bin/security | macOS | Keychain: the one vault key, the move of old MCP secret items, and the Claude Code login | Fixed path |
 | plutil | macOS | Read the version of an app in /Applications | PATH |
 | /bin/bash | macOS, Linux | Run a downloaded agent install script, as a file, with no `-c` string | Fixed path |
 | /usr/bin/osascript | macOS | Show the dialog that lets one more browser sign in, and the folder dialog that adds a workspace | Fixed path |
@@ -119,7 +119,7 @@ The app runs these programs. It does not ship them. A missing program turns off 
 | brew | Homebrew | Agent versions and updates | PATH |
 | npm | npm | Agent versions and updates | PATH |
 | whystack | This repo | Mode, link, and check from the page | The app's own folder, then ~/.local/bin/whystack, then PATH |
-| secret-tool (proposed) | GNOME libsecret, LGPL-2.1-or-later. The package is `libsecret-tools` on Debian and Ubuntu, and `libsecret` on Fedora and Arch | Linux only: keep the vault key in Secret Service (GNOME Keyring or KWallet). `store` reads the key on stdin, and `lookup` prints it to stdout. No CVE is filed against libsecret or secret-tool. CVE-2018-19358, which is disputed, says that any program of the user can read an unlocked GNOME Keyring over D-Bus | PATH. With no secret-tool or no unlocked Secret Service, the vault stays off |
+| secret-tool | GNOME libsecret, LGPL-2.1-or-later. The package is `libsecret-tools` on Debian and Ubuntu, and `libsecret` on Fedora and Arch | Linux only: keep the vault key in Secret Service (GNOME Keyring or KWallet). `store` reads the key on stdin, and `lookup` prints it to stdout. No CVE is filed against libsecret or secret-tool. CVE-2018-19358, which is disputed, says that any program of the user can read an unlocked GNOME Keyring over D-Bus | PATH. With no secret-tool or no unlocked Secret Service, the vault stays off |
 
 ## Other files and tools
 

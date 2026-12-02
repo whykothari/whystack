@@ -233,7 +233,7 @@ pub fn keeps_the_oauth_server_url_out_of_the_copy() {
 
 #[test]
 pub fn refuses_on_when_the_item_lacks_a_secret() {
-    crate::keychain::set(
+    crate::secrets::set(
         SECRETS,
         "test-agent/partial",
         &json!({ "env": { "A": "1" } }).to_string(),
@@ -245,7 +245,7 @@ pub fn refuses_on_when_the_item_lacks_a_secret() {
     );
     let err = restore("test-agent", "partial", copy.clone()).unwrap_err();
     assert!(err.contains("env B"), "{err}");
-    crate::keychain::set(
+    crate::secrets::set(
         SECRETS,
         "test-agent/partial",
         &json!({ "env": { "A": "1", "B": "2" } }).to_string(),
@@ -312,7 +312,7 @@ pub fn keeps_secrets_out_of_arguments() {
 pub fn checks_the_keychain_item_before_off() {
     let live =
         server(json!({ "type": "stdio", "command": "x", "args": ["a"], "env": { "K": "1" } }));
-    crate::keychain::set(
+    crate::secrets::set(
         SECRETS,
         "test-agent/held",
         &json!({ "env": { "K": "old" }, "args": ["a"] }).to_string(),
@@ -320,7 +320,7 @@ pub fn checks_the_keychain_item_before_off() {
     .unwrap();
     assert!(keychain_holds("test-agent", "held", &live));
     let item: Value =
-        serde_json::from_str(&crate::keychain::get(SECRETS, "test-agent/held").unwrap()).unwrap();
+        serde_json::from_str(&crate::secrets::get(SECRETS, "test-agent/held").unwrap()).unwrap();
     assert_eq!(item["env"]["K"], "1");
     let want = take_secrets(&mut live.clone());
     assert!(holds(&item, &want));

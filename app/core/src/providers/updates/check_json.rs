@@ -90,6 +90,9 @@ pub struct Job {
     pub state: &'static str,
     pub output: String,
     pub started: u64,
+    pub pgid: Option<u32>,
+    pub confirm: bool,
+    pub orphan: bool,
 }
 
 pub type Task = Box<dyn FnOnce() -> (&'static str, String) + Send>;
@@ -138,18 +141,6 @@ pub fn npm_lane(prefix: Option<PathBuf>) -> String {
         .map_or_else(|| "npm".to_string(), |p| format!("npm:{}", p.display()))
 }
 
-#[cfg(not(test))]
-pub fn jobs_file() -> Option<PathBuf> {
-    crate::mac::state_dir()
-        .ok()
-        .map(|d| d.join(format!("update-jobs-{}.json", crate::page::port())))
-}
-
-#[cfg(test)]
-pub fn jobs_file() -> Option<PathBuf> {
-    None
-}
-
 pub fn read_jobs(text: &str) -> Vec<Job> {
     let value: Value = serde_json::from_str(text).unwrap_or(Value::Null);
     value["jobs"]
@@ -165,6 +156,7 @@ pub fn read_jobs(text: &str) -> Vec<Job> {
                 "queued" => ("failed", NOT_STARTED.to_string()),
                 _ => ("failed", CUT_SHORT.to_string()),
             };
+            let confirm = output == CUT_SHORT;
             Some(Job {
                 id: j["id"].as_str()?.to_string(),
                 name: j["name"].as_str().unwrap_or("").to_string(),
@@ -172,6 +164,9 @@ pub fn read_jobs(text: &str) -> Vec<Job> {
                 state,
                 output,
                 started: j["started"].as_u64().unwrap_or(0),
+                pgid: None,
+                confirm,
+                orphan: false,
             })
         })
         .collect()
@@ -179,11 +174,7 @@ pub fn read_jobs(text: &str) -> Vec<Job> {
 
 pub fn job_list() -> MutexGuard<'static, Vec<Job>> {
     LOADED.call_once(|| {
-        let saved = jobs_file()
-            .filter(|f| fs::symlink_metadata(f).is_ok_and(|m| m.is_file()))
-            .and_then(|f| fs::read_to_string(f).ok())
-            .map(|t| read_jobs(&t))
-            .unwrap_or_default();
+        let saved = load_saved();
         JOBS.lock().unwrap_or_else(|p| p.into_inner()).extend(saved);
     });
     JOBS.lock().unwrap_or_else(|p| p.into_inner())
@@ -196,26 +187,20 @@ pub fn tasks() -> MutexGuard<'static, Vec<(String, Task)>> {
 pub fn jobs_value(list: &[Job]) -> Vec<Value> {
     list.iter()
         .map(|j| {
-            json!({ "id": j.id, "name": j.name, "lane": j.lane, "state": j.state, "output": j.output, "started": j.started })
+            json!({ "id": j.id, "name": j.name, "lane": j.lane, "state": j.state, "output": j.output, "started": j.started, "confirm": j.confirm })
         })
         .collect()
 }
 
 pub fn jobs() -> Vec<Value> {
+    for lane in settle_orphans() {
+        next(&lane);
+    }
     jobs_value(&job_list())
 }
 
 pub fn jobs_json() -> Result<String, String> {
     Ok(json!({ "jobs": jobs() }).to_string())
-}
-
-pub fn save(list: &[Job]) {
-    if let Some(file) = jobs_file() {
-        let text = json!({ "jobs": jobs_value(list) }).to_string();
-        if let Err(e) = save_with(&file, &text, Some(0o600)) {
-            eprintln!("whystack-ui: {e}");
-        }
-    }
 }
 
 pub fn now_ms() -> u64 {
@@ -233,6 +218,9 @@ pub fn enqueue(id: &str, name: &str, lane: String, task: Task, busy: String) -> 
         {
             return Err(busy);
         }
+        if list.iter().any(|j| j.lane == lane && j.confirm) {
+            return Err(CONFIRM_FIRST.to_string());
+        }
         list.retain(|j| j.id != id);
         list.push(Job {
             id: id.to_string(),
@@ -241,6 +229,9 @@ pub fn enqueue(id: &str, name: &str, lane: String, task: Task, busy: String) -> 
             state: "queued",
             output: String::new(),
             started: 0,
+            pgid: None,
+            confirm: false,
+            orphan: false,
         });
         tasks().push((id.to_string(), task));
         save(&list);
@@ -251,7 +242,10 @@ pub fn enqueue(id: &str, name: &str, lane: String, task: Task, busy: String) -> 
 
 pub fn next(lane: &str) {
     let mut list = job_list();
-    if list.iter().any(|j| j.lane == lane && j.state == "running") {
+    if list
+        .iter()
+        .any(|j| j.lane == lane && (j.state == "running" || j.confirm))
+    {
         return;
     }
     let Some(job) = list

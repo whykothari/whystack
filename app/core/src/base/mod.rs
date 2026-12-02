@@ -3,4 +3,7 @@ pub mod keychain;
 pub mod mac;
 pub mod page;
 pub mod runner;
+pub mod secrets;
+pub mod store;
+pub mod vault;
 pub mod web;
