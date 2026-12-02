@@ -1,4 +1,4 @@
-# cargo-deny policy for whystack-ui. CI runs it on each pull request to main.
+# cargo-deny policy for whystack-ui. CI runs it when the check workflow is started by hand. Run `cargo deny check` before a merge.
 
 [graph]
 all-features = true

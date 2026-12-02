@@ -19,7 +19,12 @@ jobs:
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The hosted page shows the files and the history of the main branch of the stack.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          repository: whykothari/whystack-default
+          ref: main
+          path: stack
           # What changed reads the history of main.
           fetch-depth: 0
       - run: cargo run --release --locked --manifest-path app/ui/Cargo.toml -- --export site

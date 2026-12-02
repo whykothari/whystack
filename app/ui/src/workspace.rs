@@ -257,6 +257,51 @@ fn with_sub_projects(dir: &Path) -> Vec<Value> {
     rows
 }
 
+fn project_node(dir: &Path) -> Value {
+    let subs: Vec<Value> = subdirs(dir)
+        .into_iter()
+        .filter(|d| is_sub_project(dir, d))
+        .map(|inner| {
+            json!({
+                "name": file_name(&inner),
+                "dir": short(&inner),
+                "worktrees": worktrees_of(&inner),
+            })
+        })
+        .collect();
+    json!({
+        "name": file_name(dir),
+        "dir": short(dir),
+        "git": dir.join(".git").exists(),
+        "subs": subs,
+        "worktrees": worktrees_of(dir),
+    })
+}
+
+fn folder_tree(folder: &Path) -> Value {
+    json!({
+        "path": short(folder),
+        "projects": subdirs(folder).iter().map(|d| project_node(d)).collect::<Vec<Value>>(),
+    })
+}
+
+pub fn preview_json(body: &str) -> Result<String, String> {
+    let path = path_of(body)?;
+    let shown = short(&path);
+    let folder = fs::canonicalize(&path)
+        .ok()
+        .filter(|p| p.is_dir())
+        .ok_or_else(|| format!("{shown} is not a folder on this computer"))?;
+    Ok(folder_tree(&folder).to_string())
+}
+
+pub fn pick_json() -> Result<String, String> {
+    match pick_folder()? {
+        Some(path) => preview_json(&json!({ "path": path }).to_string()),
+        None => Ok(json!({ "cancelled": true }).to_string()),
+    }
+}
+
 fn projects_in(workspace: &Path) -> Vec<Value> {
     subdirs(workspace)
         .iter()
@@ -419,6 +464,13 @@ pub fn ready_json() -> Result<String, String> {
 }
 
 pub fn choose_json() -> Result<String, String> {
+    match pick_folder()? {
+        Some(path) => add_json(&json!({ "path": path }).to_string()),
+        None => Ok(json!({ "cancelled": true }).to_string()),
+    }
+}
+
+fn pick_folder() -> Result<Option<String>, String> {
     use std::sync::atomic::Ordering;
     if !cfg!(target_os = "macos") {
         return Err(
@@ -431,10 +483,7 @@ pub fn choose_json() -> Result<String, String> {
     let picked = folder_dialog();
     CHOOSING.store(false, Ordering::SeqCst);
     let path = picked?;
-    if path.is_empty() {
-        return Ok(json!({ "cancelled": true }).to_string());
-    }
-    add_json(&json!({ "path": path }).to_string())
+    Ok((!path.is_empty()).then_some(path))
 }
 
 fn folder_dialog() -> Result<String, String> {
@@ -998,6 +1047,35 @@ mod tests {
         )
         .unwrap();
         assert!(!is_listed(&other, &workspaces, &[]));
+        fs::remove_dir_all(&space).unwrap();
+    }
+
+    #[test]
+    fn a_picked_folder_shows_sub_projects_and_worktrees_under_their_project() {
+        let space = std::env::temp_dir().join(format!("whystack-pick-{}", std::process::id()));
+        fs::create_dir_all(space.join("app")).unwrap();
+        let space = fs::canonicalize(&space).unwrap();
+        git(&space.join("app"), &["init", "-q"]);
+        git(
+            &space.join("app"),
+            &["commit", "-q", "--allow-empty", "-m", "first"],
+        );
+        git(
+            &space.join("app"),
+            &["worktree", "add", "-q", ".claude/worktrees/feature"],
+        );
+        fs::create_dir_all(space.join("acme/site/.git")).unwrap();
+
+        let tree = folder_tree(&space);
+        let projects = tree["projects"].as_array().unwrap();
+        let names: Vec<&str> = projects
+            .iter()
+            .map(|p| p["name"].as_str().unwrap())
+            .collect();
+        assert_eq!(names, vec!["acme", "app"]);
+        assert_eq!(projects[0]["subs"][0]["name"], "site");
+        assert_eq!(projects[1]["worktrees"][0]["name"], "feature");
+        assert!(projects[1]["subs"].as_array().unwrap().is_empty());
         fs::remove_dir_all(&space).unwrap();
     }
 

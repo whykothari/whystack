@@ -1,5 +1,5 @@
 import { el, icon, badge, pre, field, getJson, postJson, openInspector, closeInspector, focusLost, toast, keepFocus, announce, shortVersion } from "./dom.js";
-import { explorer, saveWorkspaces, approvalFiles } from "./projects.js";
+import { explorer, saveWorkspaces, approvalFiles, folderPicker } from "./projects.js";
 import { enqueue, updateControl, resumeRun, onRun, afterCheck, updatedSoFar, via, commandTip, chip, change, kind, changelogLink, sort, fullName, unreadVersion } from "./updaterun.js";
 
 const STATE = {
@@ -1356,9 +1356,9 @@ export function limitsSection() {
 }
 
 const KINDS = [
-  { id: "default", label: "Yes, use the default stack", line: "Copy the default stack into ~/.whystack: roles for engineering, design, and marketing, with their skills and tools. The copy is yours to change." },
-  { id: "empty", label: "No, start empty", line: "Make a bare stack in ~/.whystack: roles/core for the skills that every mode gets, tools/, agents/, and both marketplaces." },
-  { id: "own", label: "No, use my own stack", line: "Clone your stack from its git URL into ~/.whystack, or link ~/.whystack to a stack folder on this computer.", wait: "A git URL gets a clone, which can take a minute." },
+  { id: "default", label: "Yes, use the default stack", line: "The app clones whystack-default from GitHub into ~/.whystack/stack. The stack has engineering, design, and marketing roles with their skills and tools. You can change your copy." },
+  { id: "empty", label: "No, start empty", line: "The app makes a bare stack in ~/.whystack/stack. It has roles/core for the skills every mode gets. It also has tools/, agents/, and both marketplaces." },
+  { id: "own", label: "No, use my own stack", line: "Clone your stack from its git URL into ~/.whystack/stack, or link ~/.whystack/stack to a stack folder on this computer.", wait: "A git URL gets a clone, which can take a minute." },
 ];
 
 function setupAgents() {
@@ -1390,7 +1390,7 @@ export function setupPage() {
   const agents = setupAgents();
   const from = el("input", { type: "text", placeholder: "https://github.com/you/stack.git or ~/stack", spellcheck: false, autocomplete: "off", id: "setup-from" });
   const fromField = el("label", { hidden: true }, el("span", { className: "muted" }, "Git URL of your stack, or its folder on this computer"), from);
-  const folders = el("textarea", { rows: 3, placeholder: "~/workspace", spellcheck: false });
+  const folders = folderPicker();
   const message = el("p", { className: "small-text gap", role: "status" });
   const submit = el("button", { type: "submit", className: "primary" }, "Set up");
   const pick = (next) => {
@@ -1409,7 +1409,10 @@ export function setupPage() {
   const form = el("form", { className: "form setup" },
     choices,
     fromField,
-    el("label", {}, el("span", { className: "muted" }, "Folders that hold your projects, one per line"), folders),
+    el("fieldset", { className: "kinds" },
+      el("legend", {}, "Folders with projects"),
+      el("p", { className: "muted small-text" }, "Pick each folder that holds your projects. whystack lists the projects inside it."),
+      folders.node),
     agents.node,
     submit,
     message);
@@ -1422,7 +1425,7 @@ export function setupPage() {
     try {
       await postJson("api/setup", { kind: kind.id, from: kind.id === "own" ? from.value : "" });
       await postJson("api/connections/setup", { ids: agents.chosen() }).catch(() => null);
-      const failed = await saveWorkspaces(folders.value);
+      const failed = await saveWorkspaces(folders.paths().join("\n"));
       if (failed.length) {
         message.className = "small-text gap warn";
         message.textContent = `The stack is set up. Some project folders were not added: ${failed.join(" ")} Add them on the Projects page.`;
@@ -1439,8 +1442,8 @@ export function setupPage() {
   return [
     el("div", { className: "welcome" },
       el("h1", { className: "hero" }, "Set up whystack"),
-      el("p", { className: "lead muted" }, "Your stack is a folder of roles, skills, and agent config: ~/.whystack. Each role is a mode that you pick per project. Pick a start, and the folders that hold your projects."),
+      el("p", { className: "lead muted" }, "Your stack is the ~/.whystack/stack folder. It holds roles, skills, and agent settings. Each role is a mode you can choose for a project. Choose how to start. Select the folders that hold your projects."),
       form,
-      el("p", { className: "meta" }, "This runs whystack init, so the whystack command makes the same stack. ~/.whystack is a plain folder. To keep it on more computers, make it a git repo of your own.")),
+      el("p", { className: "meta" }, "This runs whystack init, so the whystack command makes the same stack. A cloned stack is a git repo. To keep it on more computers, push it to a repo of your own.")),
   ];
 }

@@ -3,29 +3,19 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::RwLock;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 const MAX_PATH: usize = 1024;
 
 static ROOT: RwLock<Option<PathBuf>> = RwLock::new(None);
+static SKIP_OWN: AtomicBool = AtomicBool::new(false);
 
 pub fn home() -> Option<PathBuf> {
     std::env::var_os("HOME").map(PathBuf::from)
 }
 
-fn config_file() -> Option<PathBuf> {
-    home().map(|h| h.join(".config/whystack/repo"))
-}
-
-pub fn stack_prefix(repo: &Path) -> &'static str {
-    if repo.join("stack/roles").is_dir() {
-        "stack/"
-    } else {
-        ""
-    }
-}
-
-fn is_repo(dir: &Path) -> bool {
-    dir.join(stack_prefix(dir)).join("roles").is_dir()
+fn is_stack(dir: &Path) -> bool {
+    dir.join("roles").is_dir()
 }
 
 fn expand(text: &str) -> Option<PathBuf> {
@@ -68,20 +58,26 @@ pub fn cli() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("whystack"))
 }
 
-fn own_cli() -> Option<PathBuf> {
+pub fn own_cli() -> Option<PathBuf> {
     let ui = Path::new(env!("CARGO_MANIFEST_DIR"));
     let repo = ui.ancestors().nth(2)?;
     let manifest = fs::read_to_string(ui.join("Cargo.toml")).ok()?;
     let ours = manifest.contains(&format!("name = \"{}\"", env!("CARGO_PKG_NAME")));
     let bin = repo.join("app/bin/whystack");
-    (ours && repo.join("stack/roles").is_dir() && bin.is_file()).then_some(bin)
+    (ours && own_stack().is_some() && bin.is_file()).then_some(bin)
+}
+
+fn own_stack() -> Option<PathBuf> {
+    let repo = Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().nth(2)?;
+    let repo = crate::repo::main_clone(repo).unwrap_or_else(|| repo.to_path_buf());
+    fs::canonicalize(repo.join("stack"))
+        .ok()
+        .filter(|dir| is_stack(dir))
 }
 
 pub fn forget_own() {
-    let from_config = config_file().is_some_and(|f| f.exists());
-    if !from_config && !in_home() {
-        *ROOT.write().unwrap_or_else(|p| p.into_inner()) = None;
-    }
+    SKIP_OWN.store(true, Ordering::Relaxed);
+    load();
 }
 
 pub fn whystack_home() -> Option<PathBuf> {
@@ -91,44 +87,31 @@ pub fn whystack_home() -> Option<PathBuf> {
     }
 }
 
+fn home_stack() -> Option<PathBuf> {
+    whystack_home()
+        .and_then(|dir| fs::canonicalize(dir.join("stack")).ok())
+        .filter(|dir| is_stack(dir))
+}
+
 pub fn in_home() -> bool {
     let home = home_stack();
     home.is_some() && root().ok() == home
 }
 
-fn home_stack() -> Option<PathBuf> {
-    whystack_home()
-        .and_then(|dir| fs::canonicalize(dir).ok())
-        .filter(|dir| dir.join("roles").is_dir())
-}
-
 pub fn load() {
-    let from_config = config_file()
-        .and_then(|file| fs::read_to_string(file).ok())
-        .and_then(|text| expand(&text))
-        .and_then(|dir| fs::canonicalize(dir).ok())
-        .filter(|dir| is_repo(dir));
-    let own = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .ancestors()
-        .nth(2)
-        .and_then(|dir| fs::canonicalize(dir).ok())
-        .filter(|dir| is_repo(dir));
-    *ROOT.write().unwrap_or_else(|p| p.into_inner()) = home_stack().or(from_config).or(own);
+    let own = own_stack().filter(|_| !SKIP_OWN.load(Ordering::Relaxed));
+    *ROOT.write().unwrap_or_else(|p| p.into_inner()) = own.or_else(home_stack);
 }
 
 pub fn root() -> Result<PathBuf, String> {
     ROOT.read()
         .unwrap_or_else(|p| p.into_inner())
         .clone()
-        .ok_or_else(|| "no whystack repo is set up yet".to_string())
+        .ok_or_else(|| "no stack is set up yet".to_string())
 }
 
 pub fn stack() -> Result<PathBuf, String> {
-    let repo = root()?;
-    Ok(match stack_prefix(&repo) {
-        "" => repo,
-        prefix => repo.join(prefix.trim_end_matches('/')),
-    })
+    root()
 }
 
 pub fn setup_json(body: &str) -> Result<String, String> {
@@ -141,9 +124,8 @@ pub fn setup_json(body: &str) -> Result<String, String> {
             .map(str::trim)
             .unwrap_or("")
     };
-    let target = whystack_home().ok_or("cannot find your home folder")?;
     let from;
-    let mut args: Vec<&str> = match field("kind") {
+    let args: Vec<&str> = match field("kind") {
         "default" => vec!["init", "--default"],
         "empty" => vec!["init", "--empty"],
         "own" => {
@@ -157,7 +139,7 @@ pub fn setup_json(body: &str) -> Result<String, String> {
                 if !dir.is_absolute() {
                     return Err("enter a full path, such as ~/stack".to_string());
                 }
-                if !dir.join("roles").is_dir() {
+                if !is_stack(&dir) {
                     return Err(format!(
                         "{text} has no roles/ folder, so it is not a stack."
                     ));
@@ -168,8 +150,6 @@ pub fn setup_json(body: &str) -> Result<String, String> {
         }
         other => return Err(format!("unknown kind {other}")),
     };
-    let home_text = target.to_str().ok_or("the home path is not valid UTF-8")?;
-    args.push(home_text);
     let out = Command::new(cli())
         .args(&args)
         .env("GIT_TERMINAL_PROMPT", "0")

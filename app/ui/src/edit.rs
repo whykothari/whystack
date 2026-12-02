@@ -577,9 +577,8 @@ fn plugin_source(plugin: &Value) -> &str {
         .unwrap_or("")
 }
 
-fn source_of(kind: &str, name: &str) -> Result<String, String> {
-    let prefix = crate::setup::stack_prefix(&root()?);
-    Ok(format!("./{prefix}{kind}/{name}"))
+fn source_of(kind: &str, name: &str) -> String {
+    format!("./{kind}/{name}")
 }
 
 pub fn role_tools_json(body: &str) -> Result<String, String> {
@@ -733,7 +732,7 @@ pub fn new_tool_json(body: &str) -> Result<String, String> {
     }
     mode_name_free(name)?;
     plugin_name_free(name)?;
-    let source = source_of("tools", name)?;
+    let source = source_of("tools", name);
     let desc = Value::String(description.to_string());
     let plugin = json!({ "name": name, "description": description, "version": "0.1.0" });
     let mcp = json!({ "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json", "mcpServers": {} });
@@ -871,7 +870,7 @@ pub fn new_role_json(body: &str) -> Result<String, String> {
     }
     mode_name_free(name)?;
     plugin_name_free(name)?;
-    let source = source_of("roles", name)?;
+    let source = source_of("roles", name);
     let pretty = |v: &Value| serde_json::to_string_pretty(v).unwrap_or_default() + "\n";
     let plugin = json!({
         "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
