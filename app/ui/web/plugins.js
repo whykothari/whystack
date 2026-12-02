@@ -1,5 +1,5 @@
 import { el, icon, badge } from "./dom.js";
-import { toolPage, outsideTools, newToolForm } from "./edit.js";
+import { toolPage, outsideSection, newToolForm } from "./edit.js";
 
 const CLAUDE = ".claude-plugin/marketplace.json";
 const CODEX = ".agents/plugins/marketplace.json";
@@ -131,15 +131,15 @@ function filterChips(list, chosen) {
     ...KINDS.map((k) => chip(k.type, k.name, list.filter((p) => p.kind === k).length)));
 }
 
-function toolExtras(refresh) {
-  const outside = outsideTools();
-  const form = newToolForm(refresh);
-  return [
-    outside.length ? el("h2", {}, "MCP servers not in the stack") : null,
-    outside.length ? el("p", { className: "muted" }, "Claude or Codex on this computer has these servers, but no tool plugin holds them.") : null,
-    outside.length ? el("div", { className: "chips" }, ...outside.map((n) => el("a", { className: "chip", href: `#/plugins/@${encodeURIComponent(n)}` }, n))) : null,
-    ...form.nodes,
-  ];
+let query = "";
+
+function searchText(plugin) {
+  return `${plugin.name} ${plugin.description} ${plugin.kind.type}`.toLowerCase();
+}
+
+export function roleHref(model, name) {
+  const plugin = pluginList(model).find((p) => p.name === name);
+  return plugin?.kind.type === "role" ? hrefOf(plugin) : null;
 }
 
 export function pluginsArea(model, refresh, type = null) {
@@ -148,21 +148,41 @@ export function pluginsArea(model, refresh, type = null) {
   const shown = chosen ? list.filter((p) => p.kind.type === chosen) : list;
   const sameHarness = list.length > 0 && list.every((p) => p.codex === list[0].codex);
   const untyped = list.filter((p) => !p.typed).length;
+  const form = chosen === "tool" ? newToolForm(refresh) : null;
+  const cards = shown.map((p) => ({ text: searchText(p), node: pluginCard(p, list, sameHarness) }));
+  const count = el("p", { className: "meta search-count", role: "status" });
+  const search = el("input", { type: "search", value: query, placeholder: "Find a plugin", ariaLabel: "Find a plugin", className: "search", spellcheck: false });
+  const filter = () => {
+    const q = search.value.trim().toLowerCase();
+    let n = 0;
+    for (const card of cards) {
+      card.node.hidden = Boolean(q) && !card.text.includes(q);
+      if (!card.node.hidden) n += 1;
+    }
+    count.textContent = q ? (n ? `${n} of ${cards.length} plugins shown.` : "No plugin matches.") : "";
+  };
+  search.oninput = () => {
+    query = search.value;
+    filter();
+  };
+  filter();
   return [
     el("div", { className: "section-head page-head" }, el("h1", {}, "Plugins"),
-      chosen === "tool" ? el("a", { className: "button", href: "#new-tool", onclick: (event) => {
+      form ? el("a", { className: "button", href: "#new-tool", onclick: (event) => {
         event.preventDefault();
         document.getElementById("new-tool")?.scrollIntoView({ block: "start" });
-        document.querySelector("#new-tool + form input")?.focus({ preventScroll: true });
+        form.focus();
       } }, icon("plus"), "New tool") : null),
     el("p", { className: "muted" }, "What Claude or Codex installs. A role is a mode for a project. A tool holds the skills and MCP servers for one outside program. A mod changes Claude Code itself."),
     sameHarness ? el("p", { className: "meta" }, list[0].codex ? "All plugins work in Claude and Codex." : "All plugins work in Claude only.") : null,
     untyped ? el("p", { className: "meta warn" }, `${untyped === 1 ? "1 plugin has" : `${untyped} plugins have`} no plugin-type in plugin.json, so whystack uses the folder.`) : null,
     filterChips(list, chosen),
+    list.length ? search : null,
+    count,
     list.length
-      ? el("div", { className: "grid plugins" }, ...shown.map((p) => pluginCard(p, list, sameHarness)))
+      ? el("div", { className: "grid plugins" }, ...cards.map((c) => c.node))
       : el("p", {}, "The marketplace lists no plugins."),
-    ...(chosen === "tool" ? toolExtras(refresh) : []),
+    ...(form ? [...outsideSection(), ...form.nodes] : []),
     el("h2", {}, "About plugins"),
     anatomy(),
     el("p", { className: "meta" }, "From .claude-plugin/marketplace.json. The type comes from extensions.\"com.whykothari.whystack\".\"plugin-type\" in each plugin.json. Codex plugins have no dependencies, so in Codex you turn on each needed plugin yourself."),
@@ -174,7 +194,6 @@ export function pluginPage(model, refresh, name) {
   const head = plugin ? [typeTag(plugin)] : [];
   const detail = toolPage(model, refresh, name, head);
   if (detail) return [detail];
-  if (plugin?.kind.type === "role") location.replace(hrefOf(plugin));
   return [
     el("h1", {}, name),
     plugin ? el("div", { className: "badges" }, ...head) : null,

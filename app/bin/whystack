@@ -776,7 +776,7 @@ frontmatter() {
 }
 
 cmd_check() {
-	local bad=0 seen="" skill file name desc link claude codex
+	local bad=0 seen="" skill file name desc link claude codex kind want
 	local probe=""
 	{ read -r probe < <(echo ok); } 2>/dev/null || true
 	[ "$probe" = ok ] || { say "whystack check cannot read its lists here: /dev/fd is blocked. Nothing was checked"; return 1; }
@@ -916,8 +916,11 @@ cmd_check() {
 		[ "$(jq -r .name "$config" 2>/dev/null)" = "${name%%=*}" ] || fail "${name%%=*} must match the name in $(short "$config")"
 		[ "$(jq -r .description "$config" 2>/dev/null)" = "$(jq -r --arg n "${name%%=*}" '.plugins[] | select(.name == $n) | .description' "$file")" ] ||
 			fail "the description of ${name%%=*} must match the one in $(short "$config")"
-		case "$(jq -r '.extensions["com.whykothari.whystack"]["plugin-type"] // ""' "$config" 2>/dev/null)" in
-			role | tool | mod) ;;
+		kind="$(jq -r '.extensions["com.whykothari.whystack"]["plugin-type"] // ""' "$config" 2>/dev/null)"
+		case "$source" in "./roles/"*) want=role ;; "./tools/"*) want=tool ;; "./mods/"*) want=mod ;; *) want="" ;; esac
+		case "$kind" in
+			role | tool | mod)
+				[ -z "$want" ] || [ "$kind" = "$want" ] || { say "$(short "$config"): plugin-type $kind does not match its folder, which holds ${want}s"; bad=1; } ;;
 			"") say "warning: $(short "$config") has no plugin-type, so whystack uses its folder. Set extensions.\"com.whykothari.whystack\".\"plugin-type\" to role, tool, or mod" ;;
 			*) say "$(short "$config"): plugin-type must be role, tool, or mod"; bad=1 ;;
 		esac

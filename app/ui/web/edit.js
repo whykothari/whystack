@@ -1,6 +1,6 @@
 import { el, icon, badge, loadBadge, field, pre, getJson, postJson, focusLost } from "./dom.js";
 import { skillLoad, OFF_TABLES, offLists } from "./model.js";
-import { mcpSection, lastToolCheck, TOOLS_KEY } from "./manage.js";
+import { mcpSection, TOOLS_KEY } from "./manage.js";
 import { pluginSwitches } from "./toolswitch.js";
 
 function allSkills(model) {
@@ -514,7 +514,6 @@ function toolServers(tool, model) {
 
 const toolKind = (servers) => [...new Set(servers.map((s) => s.kind))].join(", ") || "skills only";
 
-const outsideServers = (data) => (data?.servers ?? []).filter((s) => !s.stack && (s.claude || s.codex));
 
 const SWITCH_LINE = "A switch adds the server to Claude or Codex, or removes it, through the agent's own CLI.";
 const SERVER_LINE = "The server of the tool in each agent, with its sign-in. The plugin brings it. An older copy in an agent's own settings has a switch, so you can remove it.";
@@ -557,8 +556,8 @@ export function toolPage(model, refresh, name, head = []) {
   return tool ? toolDetail(tool, model, refresh, head) : null;
 }
 
-export function outsideTools(data = lastToolCheck()) {
-  return outsideServers(data).map((s) => s.name);
+export function outsideSection() {
+  return mcpSection({ dir: "~" }, `Claude or Codex on this computer has these servers, but no tool plugin holds them. ${SWITCH_LINE}`, ["claude", "codex"], { key: TOOLS_KEY, pick: (s) => !s.stack && (s.claude || s.codex), layout: "agents", title: "MCP servers not in the stack", auto: true, named: true, empty: "Each MCP server in Claude and Codex comes from a tool plugin." });
 }
 
 export function newToolForm(refresh) {
