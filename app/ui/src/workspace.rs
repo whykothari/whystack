@@ -165,9 +165,31 @@ fn project_row(dir: &Path, name: String) -> Value {
     })
 }
 
+fn common_dir(dir: &Path) -> Option<PathBuf> {
+    let dot = dir.join(".git");
+    if is_dir_not_link(&dot) {
+        return Some(dot);
+    }
+    if !dot.is_file() {
+        return None;
+    }
+    let out = std::process::Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(["rev-parse", "--git-common-dir"])
+        .stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .output()
+        .ok()?;
+    out.status.success().then_some(())?;
+    Some(dir.join(String::from_utf8_lossy(&out.stdout).trim()))
+}
+
 fn worktree_paths(dir: &Path) -> Vec<PathBuf> {
-    let trees = dir.join(".git/worktrees");
-    if !is_dir_not_link(&dir.join(".git")) || !trees.is_dir() || is_empty_dir(&trees) {
+    let Some(trees) = common_dir(dir).map(|c| c.join("worktrees")) else {
+        return Vec::new();
+    };
+    if !trees.is_dir() || is_empty_dir(&trees) {
         return Vec::new();
     }
     let Ok(out) = std::process::Command::new("git")
@@ -837,17 +859,7 @@ mod tests {
 
     #[test]
     fn a_worktree_is_no_project_of_its_own() {
-        let space = std::env::temp_dir().join(format!("whystack-space-{}", std::process::id()));
-        let git_dir = space.join("main/.git/worktrees/tree");
-        fs::create_dir_all(&git_dir).unwrap();
-        fs::create_dir_all(space.join("tree")).unwrap();
-        fs::write(git_dir.join("commondir"), "../..\n").unwrap();
-        fs::write(
-            space.join("tree/.git"),
-            format!("gitdir: {}\n", git_dir.display()),
-        )
-        .unwrap();
-
+        let space = worktree_space("space");
         let names: Vec<Value> = projects_in(&space)
             .iter()
             .map(|p| p["name"].clone())
@@ -895,6 +907,36 @@ mod tests {
         );
         assert!(worktree_refusal(&main.join(".claude/worktrees/deep")).is_some());
         assert_eq!(worktree_refusal(&main), None);
+        fs::remove_dir_all(&space).unwrap();
+    }
+
+    #[test]
+    fn a_submodule_lists_its_worktrees() {
+        let space = std::env::temp_dir().join(format!("whystack-subtree-{}", std::process::id()));
+        fs::create_dir_all(space.join("lib")).unwrap();
+        fs::create_dir_all(space.join("top")).unwrap();
+        let space = fs::canonicalize(&space).unwrap();
+        git(&space.join("lib"), &["init", "-q"]);
+        git(
+            &space.join("lib"),
+            &["commit", "-q", "--allow-empty", "-m", "first"],
+        );
+        let top = space.join("top");
+        git(&top, &["init", "-q"]);
+        git(
+            &top,
+            &[
+                "-c",
+                "protocol.file.allow=always",
+                "submodule",
+                "add",
+                "-q",
+                "../lib",
+                "lib",
+            ],
+        );
+        git(&top.join("lib"), &["worktree", "add", "-q", "../../tree"]);
+        assert_eq!(worktree_paths(&top.join("lib")), vec![space.join("tree")]);
         fs::remove_dir_all(&space).unwrap();
     }
 

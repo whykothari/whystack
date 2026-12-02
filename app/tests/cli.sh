@@ -843,6 +843,24 @@ refuse "a new worktree at the same path needs approval again" "$whystack" mode e
 has "$work/out" "approve: .codex/config.toml" && ! has "$HOME/.codex/config.toml" "$rt" && [ ! -f "$rs/name" ] &&
 	pass "a new worktree at the same path loses the old record and trust" || { fail "a new worktree at the same path loses the old record and trust"; cat "$work/out"; }
 
+mkdir -p "$work/sub"
+new_repo "$work/sub/lib"
+git -C "$work/sub/lib" commit -q --allow-empty -m first
+new_repo "$work/sub/top"
+git -C "$work/sub/top" -c protocol.file.allow=always submodule add -q ../lib lib 2>/dev/null
+git -C "$work/sub/top/lib" worktree add -q "$work/sub/lib-tree" 2>/dev/null
+expect "mode in a worktree of a submodule" "$whystack" mode engineering "$work/sub/lib-tree"
+has "$work/out" "the mode goes only to this worktree of" && [ -f "$work/sub/lib-tree/.whystack/config.toml" ] &&
+	pass "a worktree of a submodule names its main checkout" || { fail "a worktree of a submodule names its main checkout"; cat "$work/out"; }
+mkdir -p "$work/sep/main"
+git -C "$work/sep/main" init -q --separate-git-dir ../store
+git -C "$work/sep/main" -c user.name=t -c user.email=t@example.com commit -q --allow-empty -m first
+git -C "$work/sep/main" worktree add -q "$work/sep/tree" 2>/dev/null
+git -C "$work/sep/main" config core.worktree "$work/sep/main"
+expect "mode in a worktree of a separate git dir" "$whystack" mode engineering "$work/sep/tree"
+has "$work/out" "the mode goes only to this worktree of" && [ -f "$work/sep/tree/.whystack/config.toml" ] && [ ! -e "$work/sep/main/.whystack" ] &&
+	pass "a worktree of a separate git dir names its main checkout" || { fail "a worktree of a separate git dir names its main checkout"; cat "$work/out"; }
+
 ad="$work/added-project"
 mkdir -p "$ad/notes/today" "$ad/repo/src" "$ad/plain/deep"
 new_repo "$ad/repo"

@@ -398,14 +398,42 @@ fn part_of(path: &str) -> String {
 }
 
 pub fn main_clone(dir: &Path) -> Option<PathBuf> {
-    let text = fs::read_to_string(dir.join(".git")).ok()?;
-    let git_dir = dir.join(text.strip_prefix("gitdir:")?.trim());
-    let common = git_dir.join(fs::read_to_string(git_dir.join("commondir")).ok()?.trim());
-    let common = fs::canonicalize(common).ok()?;
-    if common.file_name()? != ".git" {
+    if !dir.join(".git").is_file() {
         return None;
     }
-    common.parent().map(Path::to_path_buf)
+    let git = |args: &[&str]| -> Option<String> {
+        let out = Command::new("git")
+            .arg("-C")
+            .arg(dir)
+            .args(args)
+            .stdin(Stdio::null())
+            .stderr(Stdio::null())
+            .output()
+            .ok()?;
+        out.status
+            .success()
+            .then(|| String::from_utf8_lossy(&out.stdout).into_owned())
+    };
+    let dirs = git(&["rev-parse", "--absolute-git-dir", "--git-common-dir"])?;
+    let mut lines = dirs.lines();
+    let git_dir = fs::canonicalize(lines.next()?).ok()?;
+    let common = fs::canonicalize(dir.join(lines.next()?)).ok()?;
+    if git_dir == common {
+        return None;
+    }
+    let list = git(&["worktree", "list", "--porcelain"])?;
+    let first = list.split("\n\n").next()?;
+    if first.lines().any(|l| l == "bare") {
+        return None;
+    }
+    let mut main = fs::canonicalize(first.lines().next()?.strip_prefix("worktree ")?).ok()?;
+    if main == common {
+        let config = common.join("config");
+        let config = config.to_str()?;
+        let work = git(&["config", "--file", config, "core.worktree"])?;
+        main = fs::canonicalize(common.join(work.trim())).ok()?;
+    }
+    (fs::canonicalize(dir).ok()? != main).then_some(main)
 }
 
 pub fn whystack(args: &[&str]) -> Result<String, String> {
@@ -469,24 +497,85 @@ pub fn check_json() -> Result<String, String> {
 mod tests {
     use super::*;
 
+    fn git(dir: &Path, args: &[&str]) {
+        let ok = Command::new("git")
+            .args(["-c", "user.name=t", "-c", "user.email=t@example.com"])
+            .arg("-C")
+            .arg(dir)
+            .args(args)
+            .stdin(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .unwrap()
+            .success();
+        assert!(ok, "git {args:?}");
+    }
+
     #[test]
     fn main_clone_finds_the_clone_of_a_worktree() {
         let dir = std::env::temp_dir().join(format!("whystack-wt-{}", std::process::id()));
+        fs::create_dir_all(dir.join("main")).unwrap();
+        let dir = fs::canonicalize(&dir).unwrap();
         let (main, tree) = (dir.join("main"), dir.join("tree"));
-        let git_dir = main.join(".git/worktrees/tree");
-        fs::create_dir_all(&git_dir).unwrap();
-        fs::create_dir_all(&tree).unwrap();
-        fs::write(git_dir.join("commondir"), "../..\n").unwrap();
-        fs::write(
-            tree.join(".git"),
-            format!("gitdir: {}\n", git_dir.display()),
-        )
-        .unwrap();
+        git(&main, &["init", "-q"]);
+        git(&main, &["commit", "-q", "--allow-empty", "-m", "first"]);
+        git(&main, &["worktree", "add", "-q", "../tree"]);
 
-        assert_eq!(main_clone(&tree), Some(fs::canonicalize(&main).unwrap()));
+        assert_eq!(main_clone(&tree), Some(main.clone()));
         assert_eq!(main_clone(&main), None);
-        fs::remove_file(git_dir.join("commondir")).unwrap();
-        assert_eq!(main_clone(&tree), None);
+        assert_eq!(main_clone(&dir), None);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn main_clone_finds_the_checkout_of_a_submodule_worktree() {
+        let dir = std::env::temp_dir().join(format!("whystack-sub-{}", std::process::id()));
+        fs::create_dir_all(dir.join("lib")).unwrap();
+        fs::create_dir_all(dir.join("top")).unwrap();
+        let dir = fs::canonicalize(&dir).unwrap();
+        git(&dir.join("lib"), &["init", "-q"]);
+        git(
+            &dir.join("lib"),
+            &["commit", "-q", "--allow-empty", "-m", "first"],
+        );
+        let top = dir.join("top");
+        git(&top, &["init", "-q"]);
+        git(
+            &top,
+            &[
+                "-c",
+                "protocol.file.allow=always",
+                "submodule",
+                "add",
+                "-q",
+                "../lib",
+                "lib",
+            ],
+        );
+        git(&top.join("lib"), &["worktree", "add", "-q", "../../tree"]);
+
+        assert_eq!(main_clone(&dir.join("tree")), Some(top.join("lib")));
+        assert_eq!(main_clone(&top.join("lib")), None);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn main_clone_skips_a_separate_git_dir_with_no_checkout_on_record() {
+        let dir = std::env::temp_dir().join(format!("whystack-sep-{}", std::process::id()));
+        fs::create_dir_all(dir.join("main")).unwrap();
+        let dir = fs::canonicalize(&dir).unwrap();
+        let main = dir.join("main");
+        git(&main, &["init", "-q", "--separate-git-dir", "../store"]);
+        git(&main, &["commit", "-q", "--allow-empty", "-m", "first"]);
+        git(&main, &["worktree", "add", "-q", "../tree"]);
+
+        assert_eq!(main_clone(&dir.join("tree")), None);
+        assert_eq!(main_clone(&main), None);
+        git(
+            &main,
+            &["config", "core.worktree", &main.display().to_string()],
+        );
+        assert_eq!(main_clone(&dir.join("tree")), Some(main.clone()));
         fs::remove_dir_all(&dir).unwrap();
     }
 

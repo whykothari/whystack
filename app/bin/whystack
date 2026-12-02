@@ -249,11 +249,20 @@ EOF
 }
 
 main_checkout() {
-	local git_dir common
+	local git_dir common main work
 	git_dir="$(cd "$1" && cd "$(git rev-parse --git-dir 2>/dev/null)" 2>/dev/null && pwd -P)" || return 1
 	common="$(cd "$1" && cd "$(git rev-parse --git-common-dir 2>/dev/null)" 2>/dev/null && pwd -P)" || return 1
-	[ "$git_dir" != "$common" ] && [ "${common##*/}" = .git ] || return 1
-	printf '%s\n' "${common%/.git}"
+	[ "$git_dir" != "$common" ] || return 1
+	main="$(git -C "$1" worktree list --porcelain 2>/dev/null | awk 'NR == 1 { sub(/^worktree /, ""); path = $0 } /^$/ { exit } $0 == "bare" { bare = 1 } END { if (!bare) print path }')"
+	case "$main" in /?*) ;; *) return 1 ;; esac
+	main="$(cd "$main" 2>/dev/null && pwd -P)" || return 1
+	if [ "$main" = "$common" ]; then
+		work="$(git config --file "$common/config" core.worktree 2>/dev/null)" || return 1
+		case "$work" in /*) main="$work" ;; *) main="$common/$work" ;; esac
+		main="$(cd "$main" 2>/dev/null && pwd -P)" || return 1
+	fi
+	[ "$main" != "$(cd "$1" && pwd -P)" ] || return 1
+	printf '%s\n' "$main"
 }
 
 project_top() {
