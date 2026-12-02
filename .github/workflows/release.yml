@@ -1,5 +1,5 @@
 name: release
-# A tag such as v0.2.0 builds whystack-ui for macOS and Linux, on Arm and Intel, and packs the whystack command. The installers download these files.
+# A tag such as v0.2.0 builds whystack-ui and whystack-cli for macOS and Linux, on Arm and Intel, and packs the whystack command. The installers download these files.
 on:
   push:
     tags: ["v*"]
@@ -23,8 +23,8 @@ jobs:
       - run: rustup target add ${{ matrix.target }}
       - if: matrix.test
         run: cargo test --workspace --locked --manifest-path app/Cargo.toml --target ${{ matrix.target }}
-      - run: cargo build --release --locked --manifest-path app/ui/Cargo.toml --target ${{ matrix.target }}
-      - run: tar -czf "whystack-ui-${{ matrix.target }}.tar.gz" -C "app/target/${{ matrix.target }}/release" whystack-ui
+      - run: cargo build --release --locked --manifest-path app/Cargo.toml -p whystack-ui -p whystack-cli --target ${{ matrix.target }}
+      - run: tar -czf "whystack-ui-${{ matrix.target }}.tar.gz" -C "app/target/${{ matrix.target }}/release" whystack-ui whystack-cli
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.target }}

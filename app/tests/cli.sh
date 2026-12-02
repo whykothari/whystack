@@ -27,8 +27,15 @@ refuse() {
 	if "$@" >"$work/out" 2>&1; then fail "$name"; sed 's/^/     /' "$work/out"; else pass "$name"; fi
 }
 has() { grep -qF -- "$2" "$1"; }
+row() { sqlite3 "$HOME/.whystack/state/whystack.db" "SELECT json_extract(data, '\$.$2') FROM projects WHERE dir = '$1'" 2>/dev/null || true; }
+has_row() { [ -n "$(sqlite3 "$HOME/.whystack/state/whystack.db" "SELECT 1 FROM projects WHERE dir = '$1'" 2>/dev/null)" ]; }
+row_set() { sqlite3 "$HOME/.whystack/state/whystack.db" "UPDATE projects SET data = json_set(data, '\$.$2', json('$3')) WHERE dir = '$1'"; }
 
 mkdir -p "$work/bin"
+cargo build --quiet --manifest-path "$repo/app/Cargo.toml" -p whystack-cli
+cp "$repo/app/target/debug/whystack-cli" "$work/bin/whystack-cli"
+ln -s "$whystack" "$work/bin/whystack"
+export WHYSTACK_VAULT=off
 for tool in claude codex; do
 	cat >"$work/bin/$tool" <<EOF
 #!/bin/bash
@@ -320,22 +327,21 @@ expect "mode none after the fix" "$whystack" mode none "$q"
 m="$work/mcp-fail"
 new_repo "$m"
 expect "mode for the MCP test" "$whystack" mode engineering "$m"
-mst="$HOME/.whystack/projects/$(printf '%s' "$m" | tr '/' '-')-$(printf '%s' "$m" | cksum | cut -d ' ' -f 1)"
-echo stuck >"$mst/claude-mcp"
+row_set "$m" claude_mcp '["stuck"]'
 jq -n --arg d "$m" '{projects: {($d): {mcpServers: {stuck: {command: "x"}}}}}' >"$HOME/.claude.json"
 cp "$work/bin/claude" "$work/claude.ok"
 printf '#!/bin/bash\ncase "$*" in *"mcp remove"*) exit 1 ;; *"list --json"*) echo "[]" ;; esac\nexit 0\n' >"$work/bin/claude"
 refuse "mode none stops when Claude keeps a server" "$whystack" mode none "$m"
-has "$mst/claude-mcp" stuck && pass "the state keeps the server to take out" || fail "the state keeps the server to take out"
+row "$m" claude_mcp | grep -q stuck && pass "the state keeps the server to take out" || fail "the state keeps the server to take out"
 has "$m/.whystack/config.toml" 'mode = "engineering"' && pass "a stopped mode none keeps the pick" || fail "a stopped mode none keeps the pick"
 refuse "a switch stops when Claude keeps a server" "$whystack" mode design "$m"
 has "$m/.whystack/config.toml" 'mode = "engineering"' && pass "a stopped switch keeps the pick" || fail "a stopped switch keeps the pick"
 echo '{' >"$HOME/.claude.json"
 refuse "mode none stops when ~/.claude.json is not valid" "$whystack" mode none "$m"
-has "$mst/claude-mcp" stuck && pass "a bad ~/.claude.json keeps the state" || fail "a bad ~/.claude.json keeps the state"
+row "$m" claude_mcp | grep -q stuck && pass "a bad ~/.claude.json keeps the state" || fail "a bad ~/.claude.json keeps the state"
 rm -f "$HOME/.claude.json"
 refuse "mode none stops when ~/.claude.json is missing" "$whystack" mode none "$m"
-has "$mst/claude-mcp" stuck && pass "a missing ~/.claude.json keeps the state" || fail "a missing ~/.claude.json keeps the state"
+row "$m" claude_mcp | grep -q stuck && pass "a missing ~/.claude.json keeps the state" || fail "a missing ~/.claude.json keeps the state"
 jq -n --arg d "$m" '{projects: {($d): {mcpServers: {}}}}' >"$HOME/.claude.json"
 cp "$work/claude.ok" "$work/bin/claude"
 expect "mode none after Claude takes it out" "$whystack" mode none "$m"
@@ -362,11 +368,10 @@ core_mcp="$HOME/.whystack/stack/roles/core/mcp.json"
 cp "$core_mcp" "$work/core-mcp.json"
 k="$work/mcp-keep"
 new_repo "$k"
-kst="$HOME/.whystack/projects/$(printf '%s' "$k" | tr '/' '-')-$(printf '%s' "$k" | cksum | cut -d ' ' -f 1)"
 echo '{"mcpServers": {"plain": {"type": "http", "url": "https://mcp.example.com/mcp"}}}' >"$core_mcp"
 expect "mode adds the core server" "$whystack" mode engineering "$k"
 expect "the same mode again" "$whystack" mode engineering "$k"
-has "$kst/claude-mcp" plain && pass "a kept server stays whystack's" || fail "a kept server stays whystack's"
+row "$k" claude_mcp | grep -q plain && pass "a kept server stays whystack's" || fail "a kept server stays whystack's"
 [ "$(grep -c 'mcp add-json --scope local plain' "$HOME/claude.log")" = 1 ] && pass "a kept server is added once" || fail "a kept server is added once"
 expect "mode none after a kept server" "$whystack" mode none "$k"
 jq -e --arg d "$k" '.projects[$d].mcpServers.plain == null' "$HOME/.claude.json" >/dev/null &&
@@ -456,10 +461,9 @@ refuse "a linked .github folder stops mode" "$whystack" mode engineering "$l" --
 b="$work/bad-project"
 new_repo "$b"
 expect "mode for the bad project test" "$whystack" mode engineering "$b"
-bst="$HOME/.whystack/projects/$(printf '%s' "$b" | tr '/' '-')-$(printf '%s' "$b" | cksum | cut -d ' ' -f 1)"
 printf 'mode = "engineering"\n[broken\n' >"$b/.whystack/config.toml"
 refuse "mode none with a bad project file stops" "$whystack" mode none "$b"
-[ -f "$bst/name" ] && pass "a bad project file keeps the undo state" || fail "a bad project file keeps the undo state"
+[ -n "$(row "$b" name)" ] && pass "a bad project file keeps the undo state" || fail "a bad project file keeps the undo state"
 printf 'mode = "engineering"\n' >"$b/.whystack/config.toml"
 
 mkdir "$HOME/.whystack/stack/.claude-plugin/marketplace.json.new"
@@ -774,14 +778,13 @@ g="$work/lone/.claude/worktrees/gone"
 git -C "$work/lone" worktree add -q "$g" 2>/dev/null
 g="$(cd "$g" && pwd -P)"
 expect "mode in a worktree that goes away" "$whystack" mode engineering "$g"
-gs="$HOME/.whystack/projects/$(printf '%s' "$g" | tr '/' '-')-$(printf '%s' "$g" | cksum | cut -d ' ' -f 1)"
-[ -f "$gs/worktree" ] && pass "whystack records a worktree" || fail "whystack records a worktree"
-printf 'one\n' >>"$gs/claude-mcp"
+[ -n "$(row "$g" worktree)" ] && pass "whystack records a worktree" || fail "whystack records a worktree"
+row_set "$g" claude_mcp "$(row "$g" claude_mcp | jq -c '. + ["one"]')"
 printf '{"projects": {"%s": {"mcpServers": {"one": {}}}, "%s": {"keep": true}}}\n' "$g" "$work/lone" >"$HOME/.claude.json"
 has "$HOME/.codex/config.toml" "$g" && pass "Codex trusts the worktree" || fail "Codex trusts the worktree"
 git -C "$work/lone" worktree remove --force "$g"
 expect "status after a worktree is gone" "$whystack" status
-[ ! -e "$gs" ] && ! has "$HOME/.codex/config.toml" "$g" &&
+! has_row "$g" && ! has "$HOME/.codex/config.toml" "$g" &&
 	jq -e --arg g "$g" --arg m "$work/lone" '(.projects | has($g) | not) and .projects[$m].keep == true' "$HOME/.claude.json" >/dev/null &&
 	pass "a gone worktree loses its record and agent entries" || fail "a gone worktree loses its record and agent entries"
 
@@ -789,43 +792,40 @@ g="$work/lone/.claude/worktrees/mine"
 git -C "$work/lone" worktree add -q "$g" 2>/dev/null
 g="$(cd "$g" && pwd -P)"
 expect "mode in a worktree with a hand-added server" "$whystack" mode engineering "$g"
-gs="$HOME/.whystack/projects/$(printf '%s' "$g" | tr '/' '-')-$(printf '%s' "$g" | cksum | cut -d ' ' -f 1)"
-printf 'one\n' >>"$gs/claude-mcp"
-printf '["off"]' >"$gs/claude-off"
+row_set "$g" claude_mcp "$(row "$g" claude_mcp | jq -c '. + ["one"]')"
+row_set "$g" claude_off '["off"]'
 printf '{"projects": {"%s": {"mcpServers": {"one": {}, "mine": {}}, "disabledMcpServers": ["off", "own"]}}}\n' "$g" >"$HOME/.claude.json"
 git -C "$work/lone" worktree remove --force "$g"
 expect "status after a worktree with a hand-added server is gone" "$whystack" status
-[ ! -e "$gs" ] && jq -e --arg g "$g" '.projects[$g] == {"mcpServers": {"mine": {}}, "disabledMcpServers": ["own"]}' "$HOME/.claude.json" >/dev/null &&
+! has_row "$g" && jq -e --arg g "$g" '.projects[$g] == {"mcpServers": {"mine": {}}, "disabledMcpServers": ["own"]}' "$HOME/.claude.json" >/dev/null &&
 	pass "a gone worktree keeps the servers that you added" || { fail "a gone worktree keeps the servers that you added"; cat "$HOME/.claude.json"; }
 
 mkdir -p "$work/lone-hold"
 g="$work/lone-hold/tree"
 git -C "$work/lone" worktree add -q "$g" 2>/dev/null
 expect "mode in a worktree behind a folder" "$whystack" mode engineering "$g"
-gs="$HOME/.whystack/projects/$(printf '%s' "$g" | tr '/' '-')-$(printf '%s' "$g" | cksum | cut -d ' ' -f 1)"
 chmod 000 "$work/lone-hold"
 "$whystack" status >"$work/out" 2>&1 || true
 chmod 755 "$work/lone-hold"
-[ -f "$gs/worktree" ] && pass "a worktree behind a folder that whystack cannot read keeps its record" || fail "a worktree behind a folder that whystack cannot read keeps its record"
+[ -n "$(row "$g" worktree)" ] && pass "a worktree behind a folder that whystack cannot read keeps its record" || fail "a worktree behind a folder that whystack cannot read keeps its record"
 rm -rf "$g"
 expect "status after a worktree folder is deleted" "$whystack" status
-[ ! -e "$gs" ] && pass "a deleted worktree folder that git calls prunable loses its record" || fail "a deleted worktree folder that git calls prunable loses its record"
+! has_row "$g" && pass "a deleted worktree folder that git calls prunable loses its record" || fail "a deleted worktree folder that git calls prunable loses its record"
 
 g="$work/lone/.claude/worktrees/bad-toml"
 git -C "$work/lone" worktree add -q "$g" 2>/dev/null
 g="$(cd "$g" && pwd -P)"
 expect "mode in a worktree before a TOML error" "$whystack" mode engineering "$g"
-gs="$HOME/.whystack/projects/$(printf '%s' "$g" | tr '/' '-')-$(printf '%s' "$g" | cksum | cut -d ' ' -f 1)"
-[ -f "$gs/codex-trust" ] && pass "whystack records the Codex trust of the worktree" || fail "whystack records the Codex trust of the worktree"
+[ "$(row "$g" codex_trust)" = 1 ] && pass "whystack records the Codex trust of the worktree" || fail "whystack records the Codex trust of the worktree"
 cp "$HOME/.codex/config.toml" "$work/codex-good.toml"
 printf 'broken = [\n' >>"$HOME/.codex/config.toml"
 git -C "$work/lone" worktree remove --force "$g"
 "$whystack" status >"$work/out" 2>&1 || true
-[ -f "$gs/codex-trust" ] && has "$work/out" "is not valid TOML" &&
+[ "$(row "$g" codex_trust)" = 1 ] && has "$work/out" "is not valid TOML" &&
 	pass "a TOML error keeps the record of a gone worktree" || { fail "a TOML error keeps the record of a gone worktree"; cat "$work/out"; }
 cp "$work/codex-good.toml" "$HOME/.codex/config.toml"
 expect "status after the TOML is fixed" "$whystack" status
-[ ! -e "$gs" ] && ! has "$HOME/.codex/config.toml" "$g" &&
+! has_row "$g" && ! has "$HOME/.codex/config.toml" "$g" &&
 	pass "the fixed TOML lets the gone worktree lose its record and trust" || fail "the fixed TOML lets the gone worktree lose its record and trust"
 "$whystack" mode "$work/lone" >"$work/out" 2>&1
 has "$work/out" "uses the mode design" && pass "the main checkout keeps its record" || fail "the main checkout keeps its record"
@@ -839,12 +839,11 @@ git -C "$r" commit -q -m codex
 git -C "$r" worktree add -q "$r/.claude/worktrees/again" 2>/dev/null
 rt="$(cd "$r/.claude/worktrees/again" && pwd -P)"
 expect "--yes trusts a worktree with a Codex file" "$whystack" mode --yes engineering "$rt"
-rs="$HOME/.whystack/projects/$(printf '%s' "$rt" | tr '/' '-')-$(printf '%s' "$rt" | cksum | cut -d ' ' -f 1)"
-[ -f "$rs/id" ] && has "$HOME/.codex/config.toml" "$rt" && pass "whystack records the id of a trusted worktree" || fail "whystack records the id of a trusted worktree"
+[ -n "$(row "$rt" id)" ] && has "$HOME/.codex/config.toml" "$rt" && pass "whystack records the id of a trusted worktree" || fail "whystack records the id of a trusted worktree"
 git -C "$r" worktree remove --force "$rt"
 git -C "$r" worktree add -q "$rt" 2>/dev/null
 refuse "a new worktree at the same path needs approval again" "$whystack" mode engineering "$rt" </dev/null
-has "$work/out" "approve: .codex/config.toml" && ! has "$HOME/.codex/config.toml" "$rt" && [ ! -f "$rs/name" ] &&
+has "$work/out" "approve: .codex/config.toml" && ! has "$HOME/.codex/config.toml" "$rt" && [ -z "$(row "$rt" name)" ] &&
 	pass "a new worktree at the same path loses the old record and trust" || { fail "a new worktree at the same path loses the old record and trust"; cat "$work/out"; }
 
 mkdir -p "$work/sub"
@@ -864,22 +863,6 @@ git -C "$work/sep/main" config core.worktree "$work/sep/main"
 expect "mode in a worktree of a separate git dir" "$whystack" mode engineering "$work/sep/tree"
 has "$work/out" "the mode goes only to this worktree of" && [ -f "$work/sep/tree/.whystack/config.toml" ] && [ ! -e "$work/sep/main/.whystack" ] &&
 	pass "a worktree of a separate git dir names its main checkout" || { fail "a worktree of a separate git dir names its main checkout"; cat "$work/out"; }
-
-o2="$work/old-bare"
-new_repo "$o2"
-o2s="$HOME/.whystack/projects/$(printf '%s' "$o2" | tr '/' '-')-$(printf '%s' "$o2" | cksum | cut -d ' ' -f 1)"
-mkdir -p "$o2s"
-echo engineering >"$o2s/name"
-echo yes >"$o2s/codex-file"
-printf 'model = "bare"\n' >"$o2s/codex-before.toml"
-printf '["mine"]' >"$o2s/claude-keys"
-printf '{"mine": "before"}' >"$o2s/claude-before"
-printf '%s\n' "$o2" >"$o2s/dir"
-expect "mode --yes in an old project with no agent folders" "$whystack" mode --yes engineering "$o2"
-has "$o2/.codex/config.toml" "bare" &&
-	pass "unuse puts back the Codex file of an old state when .codex is gone" || { fail "unuse puts back the Codex file of an old state when .codex is gone"; cat "$work/out"; }
-jq -e '.mine == "before"' "$o2/.claude/settings.local.json" >/dev/null &&
-	pass "unuse puts back the Claude keys of an old state when the settings file is gone" || fail "unuse puts back the Claude keys of an old state when the settings file is gone"
 
 ad="$work/added-project"
 mkdir -p "$ad/notes/today" "$ad/repo/src" "$ad/plain/deep"

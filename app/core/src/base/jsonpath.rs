@@ -1,0 +1,200 @@
+use serde_json::{Map, Value, json};
+
+pub type Path = Vec<String>;
+
+pub fn get<'a>(value: &'a Value, path: &[String]) -> Option<&'a Value> {
+    path.iter().try_fold(value, |v, k| v.as_object()?.get(k))
+}
+
+pub fn set(value: &mut Value, path: &[String], new: Value) {
+    let Some((last, parents)) = path.split_last() else {
+        *value = new;
+        return;
+    };
+    let mut at = value;
+    for key in parents {
+        if !at.is_object() {
+            *at = json!({});
+        }
+        at = at
+            .as_object_mut()
+            .map(|m| m.entry(key.clone()).or_insert_with(|| json!({})))
+            .unwrap_or_else(|| unreachable!());
+    }
+    if !at.is_object() {
+        *at = json!({});
+    }
+    if let Some(map) = at.as_object_mut() {
+        map.insert(last.clone(), new);
+    }
+}
+
+pub fn del(value: &mut Value, path: &[String]) {
+    let Some((last, parents)) = path.split_last() else {
+        return;
+    };
+    let mut at = value;
+    for key in parents {
+        match at.as_object_mut().and_then(|m| m.get_mut(key)) {
+            Some(next) => at = next,
+            None => return,
+        }
+    }
+    if let Some(map) = at.as_object_mut() {
+        map.remove(last);
+    }
+}
+
+pub fn leaf_paths(value: &Value) -> Vec<Path> {
+    let mut out = Vec::new();
+    walk(value, &mut Vec::new(), &mut out);
+    out
+}
+
+fn walk(value: &Value, at: &mut Path, out: &mut Vec<Path>) {
+    match value {
+        Value::Object(map) => {
+            for (k, v) in map {
+                at.push(k.clone());
+                walk(v, at, out);
+                at.pop();
+            }
+        }
+        _ if !at.is_empty() => out.push(at.clone()),
+        _ => {}
+    }
+}
+
+pub fn keep_old(file: &Value, paths: &[Path]) -> Value {
+    Value::Array(
+        paths
+            .iter()
+            .map(|p| {
+                let found = get(file, p).cloned().unwrap_or(Value::Null);
+                json!({ "path": p, "had": !found.is_null(), "value": found })
+            })
+            .collect(),
+    )
+}
+
+pub fn path_of(entry: &Value) -> Path {
+    entry["path"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|k| k.as_str().map(str::to_string))
+        .collect()
+}
+
+pub fn put_back(file: &Value, old: &Value) -> Value {
+    let mut out = file.clone();
+    for entry in old.as_array().into_iter().flatten() {
+        let path = path_of(entry);
+        if entry["had"] == Value::Bool(true) {
+            set(&mut out, &path, entry["value"].clone());
+        } else {
+            del(&mut out, &path);
+        }
+        for end in (1..path.len()).rev() {
+            if get(&out, &path[..end]) == Some(&json!({})) {
+                del(&mut out, &path[..end]);
+            }
+        }
+    }
+    out
+}
+
+pub fn merge(left: &Value, right: &Value) -> Value {
+    crate::stack::rules::jq_merge(left, right)
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Op {
+    pub path: Path,
+    pub value: Option<Value>,
+}
+
+pub fn ops(old: &Value, new: &Value) -> Vec<Op> {
+    let mut out = Vec::new();
+    diff(old, new, &mut Vec::new(), &mut out);
+    out
+}
+
+fn diff(old: &Value, new: &Value, at: &mut Path, out: &mut Vec<Op>) {
+    match (old, new) {
+        (Value::Object(a), Value::Object(b)) => {
+            for (k, v) in b {
+                at.push(k.clone());
+                match a.get(k) {
+                    Some(o) => diff(o, v, at, out),
+                    None => out.push(Op {
+                        path: at.clone(),
+                        value: Some(v.clone()),
+                    }),
+                }
+                at.pop();
+            }
+            for k in a.keys().filter(|k| !b.contains_key(*k)) {
+                at.push(k.clone());
+                out.push(Op {
+                    path: at.clone(),
+                    value: None,
+                });
+                at.pop();
+            }
+        }
+        _ if old != new => out.push(Op {
+            path: at.clone(),
+            value: Some(new.clone()),
+        }),
+        _ => {}
+    }
+}
+
+pub fn apply_ops(value: &Value, ops: &[Op]) -> Value {
+    let mut out = value.clone();
+    for op in ops {
+        match &op.value {
+            Some(v) => set(&mut out, &op.path, v.clone()),
+            None => del(&mut out, &op.path),
+        }
+    }
+    out
+}
+
+pub fn object() -> Value {
+    Value::Object(Map::new())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn p(parts: &[&str]) -> Path {
+        parts.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn keeps_and_puts_back_like_jq() {
+        let file = json!({ "a": { "b": 1 }, "keep": 2 });
+        let old = keep_old(&file, &[p(&["a", "b"]), p(&["x", "y"])]);
+        let changed = json!({ "a": { "b": 5 }, "x": { "y": 3 }, "keep": 2 });
+        assert_eq!(put_back(&changed, &old), file);
+        assert_eq!(
+            leaf_paths(&json!({ "a": { "b": [1] }, "c": {} })),
+            vec![p(&["a", "b"])]
+        );
+    }
+
+    #[test]
+    fn ops_carry_a_change_onto_a_newer_file() {
+        let old = json!({ "a": 1, "b": { "c": 2 }, "gone": { "x": 1 } });
+        let new = json!({ "a": 1, "b": { "c": 3, "d": 4 } });
+        let found = ops(&old, &new);
+        let now = json!({ "a": 1, "b": { "c": 2 }, "gone": { "x": 1 }, "act": true });
+        assert_eq!(
+            apply_ops(&now, &found),
+            json!({ "a": 1, "b": { "c": 3, "d": 4 }, "act": true })
+        );
+    }
+}

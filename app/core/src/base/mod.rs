@@ -1,9 +1,12 @@
 pub mod atomic;
+pub mod hash;
+pub mod jsonpath;
 pub mod keychain;
 pub mod mac;
 pub mod page;
 pub mod runner;
 pub mod secrets;
 pub mod store;
+pub mod tomlout;
 pub mod vault;
 pub mod web;

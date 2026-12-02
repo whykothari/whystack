@@ -99,8 +99,41 @@ pub fn in_home() -> bool {
 }
 
 pub fn load() {
-    let own = own_stack().filter(|_| !SKIP_OWN.load(Ordering::Relaxed));
+    let own = if SKIP_OWN.load(Ordering::Relaxed) { None } else { own_stack() };
     *ROOT.write().unwrap_or_else(|p| p.into_inner()) = own.or_else(home_stack);
+}
+
+pub fn set_root(dir: &Path) {
+    SKIP_OWN.store(true, Ordering::Relaxed);
+    *ROOT.write().unwrap_or_else(|p| p.into_inner()) = fs::canonicalize(dir).ok();
+}
+
+pub fn cli_root(exe: &Path) -> Result<PathBuf, String> {
+    if let Some(dir) = std::env::var_os("WHYSTACK_STACK").filter(|d| !d.is_empty()) {
+        return Ok(PathBuf::from(dir));
+    }
+    let clone = exe
+        .parent()
+        .and_then(|d| {
+            crate::runner::run_ok(
+                crate::runner::Spec::new("git")
+                    .arg("-C")
+                    .arg(d)
+                    .args(["rev-parse", "--path-format=absolute", "--git-common-dir"]),
+            )
+        })
+        .map(|t| PathBuf::from(t.trim().trim_end_matches("/.git")));
+    if let Some(stack) = clone.map(|c| c.join("stack")).filter(|s| is_stack(s)) {
+        return Ok(stack);
+    }
+    let home = whystack_home().ok_or("cannot find your home folder")?;
+    if is_stack(&home.join("stack")) {
+        return Ok(home.join("stack"));
+    }
+    if is_stack(&home) {
+        return Err(format!("{} holds a stack in the old layout, at its top. Move that folder away, then run whystack init or whystack ui to set up the home again", home.display()));
+    }
+    Err("no stack found. Run whystack init to make ~/.whystack/stack, or whystack ui".to_string())
 }
 
 pub fn root() -> Result<PathBuf, String> {

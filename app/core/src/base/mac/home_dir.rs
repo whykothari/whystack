@@ -188,40 +188,17 @@ pub fn home_dir_of(name: &str) -> Result<PathBuf, String> {
         .ok_or_else(|| "cannot find your home folder".to_string())
 }
 
-pub fn projects_dir() -> Result<PathBuf, String> {
-    if crate::setup::in_home() {
-        return home_dir_of("projects");
-    }
-    Ok(state_dir()?.join("use"))
-}
-
-pub fn read_trimmed(path: &Path) -> Option<String> {
-    fs::read_to_string(path)
-        .ok()
-        .map(|t| t.trim().to_string())
-        .filter(|t| !t.is_empty())
-}
-
 pub struct Project {
     pub dir: PathBuf,
     pub role: String,
-    pub state: PathBuf,
+    pub row: crate::owned::Owned,
     pub worktree: Option<PathBuf>,
 }
 
 pub fn forget_gone_worktrees() {
-    let Ok(entries) = projects_dir().and_then(|d| fs::read_dir(d).map_err(|e| e.to_string()))
-    else {
-        return;
-    };
-    let gone = entries.flatten().any(|entry| {
-        let state = entry.path();
-        state.join("worktree").is_file()
-            && read_trimmed(&state.join("dir"))
-                .is_some_and(|d| d.starts_with('/') && fs::symlink_metadata(&d).is_err())
-    });
-    if gone && let Ok(lock) = repo::stack_writer() {
-        let _ = repo::whystack_held(&lock, &["status", "--quiet"]);
+    let gone = crate::store::open().is_ok_and(|db| crate::engine::forget::any_gone(&db));
+    if gone {
+        let _ = crate::engine::apply(&crate::engine::Job::Forget { quiet: true }, None);
     }
 }
 
@@ -234,24 +211,20 @@ pub fn mode_of(dir: &Path) -> Option<String> {
 }
 
 pub fn projects() -> Result<Vec<Project>, String> {
-    let Ok(entries) = fs::read_dir(projects_dir()?) else {
-        return Ok(Vec::new());
-    };
-    let mut list: Vec<Project> = entries
-        .flatten()
-        .filter(|e| e.path().is_dir())
-        .filter_map(|entry| {
-            let state = entry.path();
-            let role = read_trimmed(&state.join("name"))?;
-            let dir = PathBuf::from(read_trimmed(&state.join("dir"))?);
-            let worktree = read_trimmed(&state.join("worktree"))
-                .map(PathBuf::from)
-                .or_else(|| repo::main_clone(&dir));
+    let db = crate::store::open()?;
+    let mut list: Vec<Project> = crate::owned::all(&db)?
+        .into_iter()
+        .filter_map(|row| {
+            let role = row.name.clone()?;
+            let worktree = row
+                .worktree
+                .clone()
+                .or_else(|| repo::main_clone(&row.dir));
             Some(Project {
-                dir,
+                dir: row.dir.clone(),
                 role,
-                state,
                 worktree,
+                row,
             })
         })
         .collect();
@@ -286,12 +259,8 @@ pub fn projects_json() -> Result<String, String> {
     let list: Vec<Value> = projects()?
         .iter()
         .map(|p| {
-            let keys: Value = read_trimmed(&p.state.join("claude-keys"))
-                .and_then(|t| serde_json::from_str(&t).ok())
-                .unwrap_or(json!([]));
-            let mcp: Vec<String> = read_trimmed(&p.state.join("claude-mcp"))
-                .map(|t| t.lines().map(str::to_string).collect())
-                .unwrap_or_default();
+            let keys = p.row.claude_keys.clone().unwrap_or(json!([]));
+            let mcp = p.row.claude_mcp.clone();
             json!({
                 "dir": short(&p.dir),
                 "name": p.dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
@@ -299,7 +268,7 @@ pub fn projects_json() -> Result<String, String> {
                 "role": p.role,
                 "claudeKeys": keys,
                 "mcp": mcp,
-                "codex": p.state.join("codex-file").is_file(),
+                "codex": p.row.codex_file,
                 "picked": picked_mode(&p.dir),
                 "worktree": p.worktree.as_deref().map(short),
             })
@@ -338,20 +307,37 @@ pub fn picked_mode(dir: &Path) -> String {
 
 pub fn use_json(body: &str) -> Result<String, String> {
     let value: Value = serde_json::from_str(body).map_err(|e| format!("not valid JSON: {e}"))?;
-    let (project, args) = mode_args(&value)?;
-    let args: Vec<&str> = args.iter().map(String::as_str).collect();
-    let lock = repo::lock_for(&args)?;
-    if value["check"].as_bool() == Some(true) {
-        return repo::whystack_held(&lock, &args);
+    let (project, ask) = mode_ask(&value)?;
+    let _held = repo::stack_writer()?;
+    let job = crate::engine::Job::Mode(ask.clone());
+    if ask.check {
+        let plan = crate::engine::plan(&job, false)?;
+        let mut output = crate::engine::lines(&plan.out);
+        if let Some(e) = &plan.error {
+            output.push_str(&format!("\nwhystack: {e}"));
+        }
+        return Ok(json!({ "ok": plan.error.is_none(), "output": output }).to_string());
     }
+    let mut ask = ask;
+    ask.check = false;
+    let fresh = crate::engine::plan(&job, true)?;
     if let Some(seen) = value["stamp"].as_str()
-        && !crate::modediff::same_as_preview(&project, seen, || dry_run(&lock, &args))?
+        && !crate::modediff::same_as_preview(&project, seen, || plan_lines(&fresh))?
     {
         return Ok(
             json!({ "ok": false, "stale": true, "output": crate::modediff::STALE }).to_string(),
         );
     }
     crate::modediff::record(&project, value["stamp"].as_str(), || {
-        repo::whystack_held(&lock, &args)
+        if crate::store::open().is_ok_and(|db| crate::engine::forget::any_gone(&db)) {
+            let _ = crate::engine::apply(&crate::engine::Job::Forget { quiet: false }, None);
+        }
+        let done = crate::engine::apply(&crate::engine::Job::Mode(ask), Some(&fresh.sum));
+        let output = if done.stale {
+            crate::modediff::STALE.to_string()
+        } else {
+            crate::engine::lines(&done.out)
+        };
+        Ok(json!({ "ok": done.ok, "stale": done.stale, "output": output }).to_string())
     })
 }

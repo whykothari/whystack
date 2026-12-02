@@ -1,0 +1,124 @@
+use super::*;
+use write::{put, to_write};
+
+fn scratch(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("whystack-engine-{name}-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+fn change(path: &Path, orig: Option<&str>, new: Option<&str>) -> view::Change {
+    view::Change {
+        real: path.to_path_buf(),
+        orig: orig.map(str::to_string),
+        new: new.map(str::to_string),
+        mode: 0o644,
+    }
+}
+
+fn applied(db: &Connection, state: &Path, changes: &[view::Change], status: &str) -> i64 {
+    let id = record::begin(db, "/p", "mode", Some("engineering"), &[], None).unwrap();
+    let key = record::key(state);
+    for c in changes {
+        let w = to_write(c);
+        record::add(db, id, &w.entry, key.as_ref()).unwrap();
+        put(&w).unwrap();
+    }
+    if status != record::PENDING {
+        record::finish(db, id, status, None).unwrap();
+    }
+    id
+}
+
+fn read(path: &Path) -> Value {
+    serde_json::from_str(&fs::read_to_string(path).unwrap()).unwrap()
+}
+
+#[test]
+fn a_write_keeps_a_key_that_changed_after_the_plan() {
+    let dir = scratch("merge");
+    let file = dir.join("settings.json");
+    fs::write(&file, "{\"mine\": 2, \"a\": 1}").unwrap();
+    let w = to_write(&change(&file, Some("{\"a\": 1}"), Some("{\"a\": 1, \"b\": 3}")));
+    put(&w).unwrap();
+    assert_eq!(read(&file), json!({ "mine": 2, "a": 1, "b": 3 }));
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn undo_puts_back_keys_and_removes_made_files() {
+    let dir = scratch("undo");
+    let state = dir.join("state");
+    let db = crate::store::open_in(&state).unwrap();
+    let file = dir.join("settings.json");
+    let made = dir.join("new.json");
+    fs::write(&file, "{\"a\": 1}").unwrap();
+    let id = applied(
+        &db,
+        &state,
+        &[
+            change(&file, Some("{\"a\": 1}"), Some("{\"a\": 2, \"b\": 3}")),
+            change(&made, None, Some("{}")),
+        ],
+        record::DONE,
+    );
+    assert!(undo::can_undo(&db, "/p").is_some());
+    let mut value = read(&file);
+    value["mine"] = json!(true);
+    fs::write(&file, pretty(&value)).unwrap();
+    let skipped = undo::revert_all(&db, &state, id).unwrap();
+    assert!(skipped.is_empty(), "{skipped:?}");
+    assert_eq!(read(&file), json!({ "a": 1, "mine": true }));
+    assert!(!made.exists());
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn undo_skips_a_key_that_changed_after_the_apply() {
+    let dir = scratch("skip");
+    let state = dir.join("state");
+    let db = crate::store::open_in(&state).unwrap();
+    let file = dir.join("settings.json");
+    fs::write(&file, "{\"a\": 1}").unwrap();
+    let id = applied(&db, &state, &[change(&file, Some("{\"a\": 1}"), Some("{\"a\": 2}"))], record::DONE);
+    fs::write(&file, "{\"a\": 5}").unwrap();
+    let skipped = undo::revert_all(&db, &state, id).unwrap();
+    assert_eq!(skipped.len(), 1);
+    assert_eq!(read(&file), json!({ "a": 5 }));
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_stale_pending_record_rolls_back() {
+    let dir = scratch("rollback");
+    let state = dir.join("state");
+    let db = crate::store::open_in(&state).unwrap();
+    let file = dir.join("whole.txt");
+    fs::write(&file, "old").unwrap();
+    let id = applied(&db, &state, &[change(&file, Some("old"), Some("new"))], record::PENDING);
+    assert_eq!(fs::read_to_string(&file).unwrap(), "new");
+    let said = undo::rollback_stale(&db, &state).unwrap();
+    assert_eq!(said.len(), 1);
+    assert_eq!(fs::read_to_string(&file).unwrap(), "old");
+    assert!(record::pending(&db).unwrap().is_empty());
+    let row = record::list(&db, "/p").unwrap().into_iter().find(|r| r.id == id).unwrap();
+    assert_eq!(row.state, record::ROLLED_BACK);
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn older_records_lose_their_copies() {
+    let dir = scratch("copies");
+    let state = dir.join("state");
+    let db = crate::store::open_in(&state).unwrap();
+    let file = dir.join("a.txt");
+    fs::write(&file, "one").unwrap();
+    let first = applied(&db, &state, &[change(&file, Some("one"), Some("two"))], record::DONE);
+    let second = applied(&db, &state, &[change(&file, Some("two"), Some("three"))], record::DONE);
+    record::drop_copies(&db, "/p", Some(second)).unwrap();
+    assert!(!record::has_copies(&db, first));
+    assert!(record::has_copies(&db, second));
+    assert_eq!(undo::can_undo(&db, "/p").map(|r| r.id), Some(second));
+    let _ = fs::remove_dir_all(&dir);
+}

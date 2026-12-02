@@ -2,21 +2,20 @@ use super::*;
 
 pub fn preview_json(body: &str) -> Result<String, String> {
     let value: Value = serde_json::from_str(body).map_err(|e| format!("not valid JSON: {e}"))?;
-    let (project, args) = mode_args(&value)?;
-    let args: Vec<&str> = args.iter().map(String::as_str).collect();
-    crate::modediff::preview(&project, || dry_run(&repo::lock_for(&args)?, &args))
+    let (project, ask) = mode_ask(&value)?;
+    let plan = crate::engine::plan(&crate::engine::Job::Mode(ask), true)?;
+    crate::modediff::preview(&project, || plan_lines(&plan))
 }
 
-pub fn dry_run(lock: &repo::RunLock, args: &[&str]) -> Result<(String, String), String> {
-    let mut args = args.to_vec();
-    args.insert(1, "--dry-run");
-    match repo::whystack_split_held(lock, &args)? {
-        (true, out, err) => Ok((out, err)),
-        (false, _, err) => Err(err),
+pub fn plan_lines(plan: &crate::engine::Plan) -> Result<(String, String), String> {
+    let output = crate::engine::lines(&plan.out);
+    match &plan.error {
+        Some(e) => Err(format!("{output}\nwhystack: {e}").trim_start().to_string()),
+        None => Ok((crate::engine::report(plan).join("\n"), output)),
     }
 }
 
-pub fn mode_args(value: &Value) -> Result<(PathBuf, Vec<String>), String> {
+pub fn mode_ask(value: &Value) -> Result<(PathBuf, crate::engine::mode::ModeAsk), String> {
     let dir = value["dir"].as_str().ok_or("dir is missing")?;
     let role = value["role"].as_str().ok_or("role is missing")?;
     let project = project_dir(dir).or_else(|known| {
@@ -25,42 +24,38 @@ pub fn mode_args(value: &Value) -> Result<(PathBuf, Vec<String>), String> {
     if role != "none" && !use_names()?.iter().any(|n| n == role) {
         return Err(format!("no mode named {role}"));
     }
-    let full = project.display().to_string();
+    let mut ask = crate::engine::mode::ModeAsk {
+        name: Some(role.to_string()),
+        dir: project.clone(),
+        ..Default::default()
+    };
     if value["check"].as_bool() == Some(true) {
-        return Ok((
-            project,
-            vec!["mode".into(), "--check".into(), role.into(), full],
-        ));
+        ask.check = true;
+        return Ok((project, ask));
     }
-    let yes_for = match &value["yesFor"] {
+    ask.yes_for = match &value["yesFor"] {
         Value::Null => None,
         Value::String(sum) if !sum.is_empty() && sum.chars().all(|c| c.is_ascii_hexdigit()) => {
-            Some(sum.as_str())
+            Some(sum.clone())
         }
         _ => return Err("yesFor is not the sum from the check".into()),
     };
-    let off = match &value["mcpOff"] {
+    ask.mcp_off = match &value["mcpOff"] {
         Value::Null => None,
-        Value::Array(names)
-            if names
+        Value::Array(names) => Some(
+            names
                 .iter()
-                .all(|n| n.as_str().is_some_and(|s| !s.is_empty())) =>
-        {
-            Some(Value::Array(names.clone()).to_string())
-        }
+                .map(|n| n.as_str().filter(|s| !s.is_empty()).map(str::to_string))
+                .collect::<Option<Vec<String>>>()
+                .ok_or("mcpOff is not a list of server names")?,
+        ),
         _ => return Err("mcpOff is not a list of server names".into()),
     };
-    let mut args = vec!["mode".to_string()];
     if value["onlyMode"].as_bool() == Some(true) {
-        args.push("--only-mode".into());
-    } else if let Some(sum) = yes_for {
-        args.extend(["--yes-for".to_string(), sum.to_string()]);
+        ask.only = true;
+        ask.yes_for = None;
     }
-    args.extend([role.to_string(), full]);
-    if let Some(off) = off {
-        args.extend(["--mcp-off".to_string(), off]);
-    }
-    Ok((project, args))
+    Ok((project, ask))
 }
 
 pub fn project_dir(dir: &str) -> Result<PathBuf, String> {
@@ -79,7 +74,11 @@ pub fn run_json(body: &str) -> Result<String, String> {
     match value["command"].as_str() {
         Some("status") => repo::whystack(&["status"]),
         Some("log") => repo::whystack(&["log"]),
-        Some("link") => repo::whystack(&["link"]),
+        Some("link") => {
+            let _held = repo::stack_writer()?;
+            let done = crate::engine::apply(&crate::engine::Job::Link { dry: false }, None);
+            Ok(json!({ "ok": done.ok, "output": crate::engine::lines(&done.out) }).to_string())
+        }
         _ => Err("unknown command".to_string()),
     }
 }

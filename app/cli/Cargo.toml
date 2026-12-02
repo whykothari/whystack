@@ -1,0 +1,15 @@
+[package]
+name = "whystack-cli"
+version = "0.1.0"
+edition = "2024"
+description = "The whystack command: pick modes, link the stack, and undo changes."
+license = "MIT"
+publish = false
+
+[[bin]]
+name = "whystack-cli"
+path = "src/main.rs"
+
+[dependencies]
+serde_json = { workspace = true }
+whystack-core = { workspace = true }

@@ -1,0 +1,325 @@
+use super::*;
+use std::io::Write as _;
+use write::{Write, put, to_write};
+
+#[derive(Clone, Debug)]
+pub enum Job {
+    Mode(mode::ModeAsk),
+    Link { dry: bool },
+    Allow { domain: String, dir: PathBuf },
+    Forget { quiet: bool },
+}
+
+pub struct Plan {
+    pub out: Vec<Line>,
+    pub changes: Vec<view::Change>,
+    pub acts: Vec<Act>,
+    pub sum: String,
+    pub approvals: Vec<String>,
+    pub trust: Option<PathBuf>,
+    pub project: String,
+    pub error: Option<String>,
+    pub ok: bool,
+}
+
+pub struct Outcome {
+    pub out: Vec<Line>,
+    pub ok: bool,
+    pub stale: bool,
+}
+
+pub fn lock(state: &Path) -> Result<fs::File, String> {
+    fs::create_dir_all(state).map_err(|e| format!("cannot make the state folder: {e}"))?;
+    let file = fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(state.join("engine.lock"))
+        .map_err(|e| format!("cannot open the engine lock: {e}"))?;
+    file.lock().map_err(|e| format!("cannot take the engine lock: {e}"))?;
+    Ok(file)
+}
+
+fn kind_of(job: &Job) -> &'static str {
+    match job {
+        Job::Mode(_) => "mode",
+        Job::Link { .. } => "link",
+        Job::Allow { .. } => "allow",
+        Job::Forget { .. } => "forget",
+    }
+}
+
+fn allow(ctx: &mut Ctx, domain: &str, dir: &Path) -> Result<bool, String> {
+    if !crate::stack::rules::is_domain(domain) || domain.contains('/') {
+        return Err(format!("not a domain: {domain}"));
+    }
+    let mut lines = Vec::new();
+    let found = top::project_top(dir, &ctx.env.workspaces, &ctx.env.added, &mut lines);
+    for l in lines {
+        ctx.say(l);
+    }
+    let dir = found?;
+    ctx.project = dir.display().to_string();
+    top::no_links(&dir)?;
+    let file = dir.join(".whystack/config.toml");
+    let before = modefile::file_sum(ctx, &file);
+    let added = modefile::project_allow(ctx, &dir, &[domain.to_string()])?;
+    let row = ctx.owned(&dir)?;
+    if added && (before.is_none() || row.as_ref().and_then(|r| r.approved.clone()) == before) {
+        let mut row = row.clone().unwrap_or_else(|| Owned::new(&dir));
+        row.approved = modefile::file_sum(ctx, &file);
+        ctx.set_owned(&dir, Some(row));
+    }
+    if added {
+        ctx.log_change(&file, "none", &format!("allowed {domain}"));
+    } else {
+        ctx.say(format!("{}/.whystack/config.toml allows {domain} already", short(&dir)));
+    }
+    if let Some(name) = row.and_then(|r| r.name) {
+        let ask = mode::ModeAsk { name: Some(name), dir: dir.clone(), ..Default::default() };
+        mode::run(ctx, &ask, !ctx.dry)?;
+    } else if added {
+        ctx.say(format!("added {domain} to {}/.whystack/config.toml. Run whystack mode <name> there to apply it.", short(&dir)));
+    }
+    Ok(true)
+}
+
+fn run_job(ctx: &mut Ctx, job: &Job, applying: bool) -> Result<(bool, Vec<String>), String> {
+    match job {
+        Job::Mode(ask) => mode::run(ctx, ask, applying).map(|a| (true, a)),
+        Job::Link { dry } => link::run(ctx, *dry).map(|ok| (ok, Vec::new())),
+        Job::Allow { domain, dir } => allow(ctx, domain, dir).map(|ok| (ok, Vec::new())),
+        Job::Forget { quiet } => forget::run(ctx, *quiet).map(|_| (true, Vec::new())),
+    }
+}
+
+fn sum_of(ctx: &Ctx, changes: &[view::Change]) -> String {
+    let mut all = String::new();
+    for c in changes {
+        all.push_str(&format!("{}\0{}\0", c.real.display(), c.new.as_deref().unwrap_or("\u{1}gone")));
+    }
+    for a in &ctx.acts {
+        all.push_str(&a.to_json().to_string());
+    }
+    if let Some(t) = &ctx.trust {
+        all.push_str(&format!("trust {}", t.dir.display()));
+        for (p, s) in &t.files {
+            all.push_str(&format!("{}={}", p.display(), s.as_deref().unwrap_or("")));
+        }
+    }
+    crate::hash::sha256(all.as_bytes())
+}
+
+pub fn plan(job: &Job, applying: bool) -> Result<Plan, String> {
+    let env = Env::load()?;
+    let mut ctx = Ctx::new(env, kind_of(job))?;
+    ctx.dry = !applying;
+    Ok(finish_plan(&mut ctx, job, applying))
+}
+
+fn finish_plan(ctx: &mut Ctx, job: &Job, applying: bool) -> Plan {
+    let result = run_job(ctx, job, applying);
+    let changes = ctx.view.changes();
+    let sum = sum_of(ctx, &changes);
+    let (ok, approvals, error) = match result {
+        Ok((ok, a)) => (ok, a, None),
+        Err(e) => (false, Vec::new(), Some(e)),
+    };
+    Plan {
+        out: ctx.out.clone(),
+        acts: ctx.acts.clone(),
+        sum,
+        approvals,
+        trust: ctx.trust.as_ref().map(|t| t.dir.clone()),
+        project: ctx.project.clone(),
+        changes,
+        error,
+        ok,
+    }
+}
+
+pub fn run_act(act: &Act, state: &Path, out: &mut Vec<Line>) -> Result<(), String> {
+    match act {
+        Act::Run { program, args, dir, stdin } => {
+            let mut spec = Spec::new(program);
+            spec.args(args).limit(crate::setup::CLI_LIMIT);
+            if let Some(d) = dir {
+                spec.current_dir(d);
+            }
+            if let Some(s) = stdin {
+                spec.input(s.clone());
+            }
+            match runner::run(&spec) {
+                Ok(o) if o.ok => Ok(()),
+                _ => Err(format!("{program} {} failed", args.first().map(String::as_str).unwrap_or(""))),
+            }
+        }
+        Act::Link { src, dst } => link::place_now(src, dst, state, out),
+        Act::Unlink { path } => fs::remove_file(path).map_err(|e| format!("cannot remove {}: {e}", short(path))),
+    }
+}
+
+fn changelog(state: &Path, log: &[(PathBuf, String, String)]) {
+    if log.is_empty() {
+        return;
+    }
+    let stamp = runner::run_ok(Spec::new("date").arg("+%Y-%m-%d %H:%M")).unwrap_or_default();
+    let Ok(mut file) = fs::OpenOptions::new().create(true).append(true).open(state.join("changelog")) else {
+        return;
+    };
+    for (path, from, text) in log {
+        let _ = writeln!(file, "{}\t{}\t{}\t{from}\t{text}", stamp.trim(), part_of(path), short(path));
+    }
+}
+
+pub fn part_of(path: &Path) -> &'static str {
+    let p = path.display().to_string();
+    let has = |s: &str| p.contains(s);
+    if has("roles/") || has("tools/") || has("/.agents/skills/") || has("/.claude/skills/") {
+        "skills"
+    } else if p.ends_with("agents/stack.toml") {
+        "stack"
+    } else if has("agents/styles/") || has("/output-styles/") {
+        "styles"
+    } else if has("agents/claude/") || has("/.claude/") {
+        "claude"
+    } else if has("/.codex/") {
+        "codex"
+    } else if p.ends_with("agents/AGENTS.md") {
+        "agents"
+    } else if has("mods/") || has(".claude-plugin/") {
+        "mods"
+    } else {
+        "repo"
+    }
+}
+
+pub fn apply(job: &Job, want: Option<&str>) -> Outcome {
+    let mut out = Vec::new();
+    match apply_inner(job, want, &mut out) {
+        Ok((ok, stale)) => Outcome { out, ok, stale },
+        Err(e) => {
+            out.push(Line::Say(e));
+            Outcome { out, ok: false, stale: false }
+        }
+    }
+}
+
+fn apply_inner(job: &Job, want: Option<&str>, out: &mut Vec<Line>) -> Result<(bool, bool), String> {
+    let env = Env::load()?;
+    let state = env.state.clone();
+    let _lock = lock(&state)?;
+    let mut ctx = Ctx::new(env, kind_of(job))?;
+    ctx.dry = false;
+    out.extend(undo::rollback_stale(&ctx.db, &state)?.into_iter().map(Line::Say));
+    let plan = finish_plan(&mut ctx, job, true);
+    out.extend(plan.out.iter().cloned());
+    if let Some(e) = plan.error {
+        return Err(e);
+    }
+    if want.is_some_and(|w| w != plan.sum) {
+        return Ok((false, true));
+    }
+    let mut said = Vec::new();
+    for act in &plan.acts {
+        if let Err(e) = run_act(act, &state, &mut said) {
+            out.extend(said);
+            return Err(format!("{e}, so whystack stopped and wrote no file"));
+        }
+    }
+    out.extend(said);
+    let mut writes: Vec<Write> = plan.changes.iter().map(to_write).collect();
+    let codex_home = ctx.env.codex_home();
+    writes.sort_by_key(|w| ctx.trust.is_some() && w.path == codex_home);
+    let project = ctx.project.clone();
+    let before = (!project.is_empty())
+        .then(|| owned::load(&ctx.db, Path::new(&project)).ok().flatten())
+        .flatten()
+        .map(|o| o.to_json());
+    let id = if writes.is_empty() && plan.acts.is_empty() {
+        None
+    } else {
+        let key = record::key(&state);
+        let tx = ctx.db.unchecked_transaction().map_err(crate::store::err)?;
+        let id = record::begin(&tx, &project, &ctx.kind, ctx.mode.as_deref(), &plan.acts, before)?;
+        for w in &writes {
+            record::add(&tx, id, &w.entry, key.as_ref())?;
+        }
+        tx.commit().map_err(crate::store::err)?;
+        Some(id)
+    };
+    for (n, w) in writes.iter().enumerate() {
+        let trust_now = ctx.trust.as_ref().filter(|_| w.path == codex_home);
+        let moved = trust_now.and_then(|t| {
+            t.files.iter().find(|(p, s)| record::hash_of(&fs::read_to_string(p).ok()) != *s)
+        });
+        let done = match moved {
+            Some((p, _)) => Err(format!("{} changed during the apply, so whystack trusted nothing in Codex and rolled back. Run again", short(p))),
+            None => put(w),
+        };
+        if let Err(e) = done {
+            let mut skipped = Vec::new();
+            for back in writes[..n].iter().rev() {
+                let _ = undo::revert(&back.entry, &mut skipped);
+            }
+            if let Some(id) = id {
+                record::finish(&ctx.db, id, record::ROLLED_BACK, Some(&e))?;
+            }
+            return Err(e);
+        }
+    }
+    for dir in &ctx.view.rmdirs {
+        let _ = fs::remove_dir(dir);
+    }
+    if let Some(id) = id {
+        record::finish(&ctx.db, id, record::DONE, None)?;
+        record::drop_copies(&ctx.db, &project, Some(id))?;
+    }
+    for (dir, row) in &ctx.owned {
+        match row {
+            Some(row) => owned::save(&ctx.db, row)?,
+            None => owned::remove(&ctx.db, dir)?,
+        }
+    }
+    for (path, text) in &ctx.state_files {
+        match text {
+            Some(t) => {
+                if let Some(parent) = path.parent() {
+                    let _ = fs::create_dir_all(parent);
+                }
+                let _ = fs::write(path, t);
+            }
+            None => {
+                let _ = fs::remove_file(path);
+            }
+        }
+    }
+    changelog(&state, &ctx.log);
+    Ok((plan.ok, false))
+}
+
+pub fn report(plan: &Plan) -> Vec<String> {
+    let claude = Env::load().map(|e| e.claude_json()).ok();
+    plan.changes
+        .iter()
+        .map(|c| {
+            let text = match (&c.new, Some(&c.real) == claude.as_ref()) {
+                (Some(t), true) => serde_json::from_str::<Value>(t)
+                    .map(|v| json!({ "projects": { &plan.project: v["projects"][&plan.project] } }).to_string())
+                    .unwrap_or_else(|_| t.clone()),
+                (t, _) => t.clone().unwrap_or_default(),
+            };
+            let text = if c.new.is_none() { Value::Null } else { json!(text) };
+            json!({ "path": c.real.display().to_string(), "text": text }).to_string()
+        })
+        .collect()
+}
+
+pub fn lines(out: &[Line]) -> String {
+    out.iter()
+        .map(|l| match l {
+            Line::Say(t) => format!("whystack: {t}"),
+            Line::Raw(t) => t.clone(),
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}

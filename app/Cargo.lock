@@ -672,6 +672,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "whystack-cli"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "whystack-core",
+]
+
+[[package]]
 name = "whystack-core"
 version = "0.1.0"
 dependencies = [

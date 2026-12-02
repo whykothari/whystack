@@ -45,8 +45,9 @@ fetch() {
 fetch "whystack-ui-$target.tar.gz"
 mkdir -p "$BIN"
 mv "$work/whystack-ui" "$BIN/whystack-ui"
-chmod +x "$BIN/whystack-ui"
-say "installed $BIN/whystack-ui"
+mv "$work/whystack-cli" "$BIN/whystack-cli"
+chmod +x "$BIN/whystack-ui" "$BIN/whystack-cli"
+say "installed $BIN/whystack-ui and $BIN/whystack-cli"
 
 fetch whystack-cli.tar.gz
 mkdir -p "$(dirname "$SHARE")"

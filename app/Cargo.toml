@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["core", "ui"]
+members = ["core", "cli", "ui"]
 
 [workspace.dependencies]
 ring = "0.17.14"

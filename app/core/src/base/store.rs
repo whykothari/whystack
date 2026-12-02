@@ -21,6 +21,33 @@ const SCHEMA: &[&str] = &["CREATE TABLE secrets (
         pgid INTEGER,
         seq INTEGER NOT NULL,
         PRIMARY KEY (port, id)
+    );",
+    "CREATE TABLE projects (
+        dir TEXT PRIMARY KEY,
+        data TEXT NOT NULL
+    );
+    CREATE TABLE records (
+        id INTEGER PRIMARY KEY,
+        project TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        mode TEXT,
+        state TEXT NOT NULL,
+        started INTEGER NOT NULL,
+        finished INTEGER,
+        acts TEXT NOT NULL,
+        before TEXT,
+        note TEXT
+    );
+    CREATE INDEX records_project ON records (project, id);
+    CREATE TABLE record_files (
+        record INTEGER NOT NULL,
+        path TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        old_hash TEXT,
+        new_hash TEXT,
+        nonce BLOB,
+        data BLOB,
+        PRIMARY KEY (record, path)
     );"];
 
 pub fn path_in(dir: &Path) -> PathBuf {
