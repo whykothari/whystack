@@ -1,7 +1,3 @@
-//! The tokens that Claude Code and Codex used in the last 30 days, per hour, provider, and model, with
-//! a cost estimate at API prices. It reads the session logs on this computer the way T3 Code does.
-//! Only the counts leave this module. The page groups the hours into local days itself.
-
 use crate::mac::state_dir;
 use crate::prices::{self, Table};
 use crate::providers::{save, seconds_now};
@@ -16,7 +12,6 @@ use std::thread;
 use std::time::{Duration, SystemTime};
 
 const DAYS: u64 = 30;
-/// Raise it when the reading rules change, so the saved records are read again.
 const READ_VERSION: u64 = 1;
 
 #[derive(Clone, Copy, PartialEq)]
@@ -31,7 +26,6 @@ const SOURCES: [(&str, &str, Kind); 3] = [
     ("codex", ".codex/archived_sessions", Kind::Codex),
 ];
 
-/// The token kinds of one request, in this order. Output holds the reasoning tokens too.
 const UNCACHED: usize = 0;
 const CACHED: usize = 1;
 const WRITE: usize = 2;
@@ -39,10 +33,8 @@ const WRITE_1H: usize = 3;
 const OUTPUT: usize = 4;
 const REASONING: usize = 5;
 
-/// One model request.
 #[derive(Clone, Debug, PartialEq)]
 struct Rec {
-    /// Claude repeats a message for each content block and in resumed sessions, so it counts once per key.
     key: Option<String>,
     hour: u64,
     model: String,
@@ -65,7 +57,6 @@ fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
     era * 146_097 + doe - 719_468
 }
 
-/// Milliseconds since 1970 of an ISO 8601 time such as 2026-11-20T05:52:46.209Z or ...+05:30.
 fn parse_time(text: &str) -> Option<i64> {
     let b = text.as_bytes();
     if b.len() < 19 || b[4] != b'-' || b[7] != b'-' || b[13] != b':' || b[16] != b':' {
@@ -123,7 +114,6 @@ fn claude_tokens(usage: &Value) -> [u64; 6] {
     ]
 }
 
-/// One assistant line. An advisor call inside it runs on another model, so it is a request of its own.
 fn claude_line(line: &str) -> Vec<Rec> {
     let Ok(record) = serde_json::from_str::<Value>(line) else {
         return Vec::new();
@@ -172,7 +162,6 @@ fn claude_line(line: &str) -> Vec<Rec> {
     recs
 }
 
-/// Codex token fields: input (with the cached part), cached, cache write, output (with reasoning), reasoning, total.
 type CodexUsage = [u64; 6];
 
 fn codex_usage(v: &Value) -> Option<CodexUsage> {
@@ -189,10 +178,8 @@ fn codex_usage(v: &Value) -> Option<CodexUsage> {
     (u[1] + u[2] <= u[0] && u[4] <= u[3] && u[5] >= u[0] + u[3]).then_some(u)
 }
 
-/// A fork copies the history of its parent in a burst, with gaps below this. Real work comes later.
 const FORK_GAP_MS: i64 = 1000;
 
-/// Codex logs carry the model and the speed only at the start of a turn, so the reader keeps them.
 #[derive(Default)]
 struct CodexState {
     model: String,
@@ -201,7 +188,6 @@ struct CodexState {
     last_seen: Option<CodexUsage>,
     forked: bool,
     anchor_ms: i64,
-    /// Newer Codex logs each request once as a token_usage_record. Then token_count only repeats it.
     ledger: bool,
     meta: bool,
 }
@@ -299,7 +285,6 @@ impl CodexState {
                     self.last_seen = None;
                     return None;
                 }
-                // Codex writes the same count again when nothing new was used.
                 if total.is_some() && total == before {
                     return None;
                 }
@@ -337,7 +322,6 @@ fn read_codex(text: &str) -> Vec<Rec> {
         .collect()
 }
 
-/// A log file read before: its size and time then, the end of its last full line, and its requests.
 #[derive(Clone)]
 struct Entry {
     size: u64,
@@ -348,7 +332,6 @@ struct Entry {
 
 type Seen = HashMap<PathBuf, Entry>;
 
-/// The logs can hold many gigabytes, so each file is read again only when it changed.
 static SEEN: Mutex<Option<Seen>> = Mutex::new(None);
 
 fn seen_file() -> Result<PathBuf, String> {
@@ -415,8 +398,6 @@ fn store_seen(seen: &Seen) -> Result<(), String> {
     )
 }
 
-/// What to read in one file. A Claude log only grows, so it reads the new lines. Codex keeps the
-/// model and the running total from earlier lines, so a changed Codex log is read again in full.
 fn plan(seen: &Seen, (path, source, size, time): &LogFile) -> Option<(u64, Vec<Rec>)> {
     let kind = SOURCES[*source].2;
     match seen.get(path) {
@@ -491,7 +472,6 @@ fn read_all(files: &[LogFile]) -> Vec<(usize, Vec<Rec>)> {
         .collect()
 }
 
-/// The sums of one hour, provider, model, and speed: tokens, then cost per kind, then cache savings.
 #[derive(Default)]
 struct Row {
     tokens: [u64; 6],
@@ -519,7 +499,6 @@ fn add_rec(row: &mut Row, rec: &Rec, table: &Table) {
         write,
         t[OUTPUT] * r.output,
     ];
-    // The first record of a row decides if it has a price. A model has a price or not for every record.
     let sum = row.cost.get_or_insert([0.0; 4]);
     for (s, c) in sum.iter_mut().zip(cost) {
         *s += c;
@@ -545,7 +524,6 @@ fn count_tokens(fresh_prices: bool) -> Result<Value, String> {
     let read = read_all(&files);
     let (table, prices_at, price_error) = prices::table(fresh_prices);
 
-    // Claude counts each key once, with the largest count of each kind, as a stream can grow.
     let mut keyed: HashMap<(&str, String), (Rec, usize)> = HashMap::new();
     let mut plain: Vec<(Rec, usize)> = Vec::new();
     for (i, recs) in read {
@@ -563,7 +541,6 @@ fn count_tokens(fresh_prices: bool) -> Result<Value, String> {
         }
     }
     let mut rows: BTreeMap<(u64, &str, String, bool), Row> = BTreeMap::new();
-    // A session is a log file. Claude's subagent logs belong to the session that started them.
     let mut sessions: BTreeMap<usize, Vec<u64>> = BTreeMap::new();
     for (rec, i) in keyed.into_values().chain(plain) {
         let provider = SOURCES[files[i].1].0;
@@ -624,7 +601,6 @@ fn result_file() -> Result<PathBuf, String> {
     Ok(state_dir()?.join("tokens.json"))
 }
 
-/// The saved result at once, when `fresh` is not set and one exists. Else the logs are read again.
 pub fn tokens_json(fresh: bool) -> Result<String, String> {
     let file = result_file()?;
     if !fresh

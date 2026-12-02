@@ -1,41 +1,33 @@
 #!/bin/bash
-# cli.sh: test the whystack command in a scratch HOME, with stand-in claude and codex commands.
-# It covers init, link, mode, and allow. It never touches the real HOME.
-# It needs git, jq, perl, python3 3.11 or later, and chezmoi. Written for the bash 3.2 that macOS ships.
 set -euo pipefail
-# No test answers a question, so stdin is never the terminal. Run from a terminal, a question would wait for ever.
 exec </dev/null
 
 repo="$(cd "$(dirname "$0")/../.." && pwd -P)"
-# The real claude, before the stand-ins come first on PATH. Only WHYSTACK_REAL_CLAUDE=1 uses it.
 real_claude="$(command -v claude || true)"
 work="$(mktemp -d "${TMPDIR:-/tmp}/whystack-test.XXXXXX")"
 trap 'rm -rf "$work"' EXIT
 work="$(cd "$work" && pwd -P)"
-# Run an installed copy, outside any git repo, as a user has it. In the clone, whystack would use stack/ of the clone.
 mkdir -p "$work/share/whystack"
 cp -R "$repo/app/bin" "$repo/app/skeleton" "$work/share/whystack/"
 whystack="$work/share/whystack/bin/whystack"
-# init --default clones the stack of this clone, not GitHub.
 [ -d "$repo/stack/roles" ] || { echo "cli.sh needs the stack: git clone https://github.com/whykothari/whystack-default.git $repo/stack"; exit 1; }
 export WHYSTACK_DEFAULT_STACK="$repo/stack"
 
 fails=0
 pass() { printf 'ok   %s\n' "$1"; }
 fail() { printf 'FAIL %s\n' "$1"; fails=$((fails + 1)); }
-expect() { # expect <name> <command...>: the command must exit 0
+expect() {
 	local name="$1"
 	shift
 	if "$@" >"$work/out" 2>&1; then pass "$name"; else fail "$name"; sed 's/^/     /' "$work/out"; fi
 }
-refuse() { # refuse <name> <command...>: the command must exit with an error
+refuse() {
 	local name="$1"
 	shift
 	if "$@" >"$work/out" 2>&1; then fail "$name"; sed 's/^/     /' "$work/out"; else pass "$name"; fi
 }
 has() { grep -qF -- "$2" "$1"; }
 
-# The stand-ins log each call and answer the list commands with empty lists.
 mkdir -p "$work/bin"
 for tool in claude codex; do
 	cat >"$work/bin/$tool" <<EOF
@@ -49,20 +41,19 @@ EOF
 	chmod +x "$work/bin/$tool"
 done
 
-fresh() { # fresh <name>: a new scratch HOME
+fresh() {
 	export HOME="$work/$1" XDG_CONFIG_HOME="$work/$1/.config" XDG_STATE_HOME="$work/$1/.local/state"
 	unset WHYSTACK_HOME
 	mkdir -p "$HOME"
 	export PATH="$work/bin:$PATH"
 }
-new_repo() { # new_repo <folder>: an empty git repo
+new_repo() {
 	mkdir -p "$1"
 	git -C "$1" init -q
 	git -C "$1" config user.email test@example.com
 	git -C "$1" config user.name test
 }
 
-# --- A new home -------------------------------------------------------------
 fresh new
 refuse "init with no terminal and no choice stops" "$whystack" init </dev/null
 expect "init --default makes the home" "$whystack" init --default
@@ -73,18 +64,15 @@ expect "link passes" "$whystack" link
 [ -L "$HOME/.agents/skills/unslop" ] && pass "link adds a core skill" || fail "link adds a core skill"
 [ ! -e "$HOME/.agents/skills/engineering" ] && pass "link adds no role skill" || fail "link adds no role skill"
 has "$work/claude.log" "plugin marketplace add" && pass "link adds the marketplace to Claude" || fail "link adds the marketplace to Claude"
-# Codex finds a project top with no git by .whystack, so a session in a subfolder gets the mode.
 has "$HOME/.codex/config.toml" 'project_root_markers = [".git", ".whystack"]' &&
 	pass "link tells Codex that .whystack marks a project top" || { fail "link tells Codex that .whystack marks a project top"; grep -n root_markers "$HOME/.codex/config.toml"; }
 
-# A skill link into a collection of your own stays, even when its path has roles/<name>/skills/.
 mkdir -p "$work/collection/roles/mine/skills/mine"
 printf -- '---\nname: mine\ndescription: x\n---\n' >"$work/collection/roles/mine/skills/mine/SKILL.md"
 ln -s "$work/collection/roles/mine/skills/mine" "$HOME/.agents/skills/mine"
 expect "link again" "$whystack" link
 [ -L "$HOME/.agents/skills/mine" ] && pass "link keeps a skill link of your own" || fail "link keeps a skill link of your own"
 
-# --- Modes ------------------------------------------------------------------
 p="$work/project"
 new_repo "$p"
 mkdir -p "$p/sub"
@@ -100,13 +88,11 @@ expect "allow adds a domain" "$whystack" allow example.com "$p"
 jq -e '.sandbox.network.allowedDomains | index("example.com")' "$p/.claude/settings.local.json" >/dev/null &&
 	pass "the domain reaches Claude" || fail "the domain reaches Claude"
 
-# A tracked project file with keys other than mode needs --yes, as it can come from someone else.
 git -C "$p" add .whystack/config.toml
 git -C "$p" commit -qm pick
 printf '\n[claude]\nmodel = "x"\n' >>"$p/.whystack/config.toml"
 refuse "a changed tracked file needs --yes" "$whystack" mode design "$p" </dev/null
 has "$p/.whystack/config.toml" 'mode = "engineering"' && pass "a refused switch changes nothing" || fail "a refused switch changes nothing"
-# --yes-for approves only the files that --check showed.
 approval() { "$whystack" mode --check design "$p" 2>&1 | sed -n 's/^whystack: approval: //p'; }
 sum="$(approval)"
 [ -n "$sum" ] && pass "--check prints the approval sum" || fail "--check prints the approval sum"
@@ -120,13 +106,11 @@ expect "mode none removes the mode" "$whystack" mode none "$p"
 jq -e '.enabledPlugins // {} | has("design@whystack") | not' "$p/.claude/settings.local.json" >/dev/null &&
 	pass "none takes out the plugins" || fail "none takes out the plugins"
 
-# allow works in a repo with no mode and no config file yet.
 f="$work/fresh-allow"
 new_repo "$f"
 expect "allow in a new repo" "$whystack" allow fresh.example "$f"
 has "$f/.whystack/config.toml" "fresh.example" && pass "allow makes the config file" || fail "allow makes the config file"
 
-# Two paths that give the same dashed name keep apart states.
 new_repo "$work/a-b/c"
 new_repo "$work/a/b-c"
 expect "mode in the first of two look-alike paths" "$whystack" mode engineering "$work/a-b/c"
@@ -134,7 +118,6 @@ expect "mode in the second of two look-alike paths" "$whystack" mode design "$wo
 "$whystack" mode "$work/a-b/c" >"$work/out" 2>&1
 has "$work/out" "uses the mode engineering" && pass "look-alike paths keep their own mode" || fail "look-alike paths keep their own mode"
 
-# A Codex file that git tracks needs --yes before whystack trusts the repo in Codex.
 c="$work/codex-tracked"
 new_repo "$c"
 mkdir -p "$c/.codex"
@@ -146,7 +129,6 @@ refuse "a tracked Codex file needs --yes" "$whystack" mode engineering "$c" </de
 expect "--yes trusts the repo" "$whystack" mode --yes engineering "$c" </dev/null
 has "$HOME/.codex/config.toml" "$c" && pass "Codex trusts the repo" || fail "Codex trusts the repo"
 
-# whystack keeps a trust choice of the user.
 u="$work/codex-untrusted"
 new_repo "$u"
 printf '\n[projects."%s"]\ntrust_level = "untrusted"\n' "$u" >>"$HOME/.codex/config.toml"
@@ -155,7 +137,6 @@ has "$work/out" "untrusted" && pass "mode says the repo stays untrusted" || fail
 python3 -c 'import sys, tomllib; sys.exit(0 if tomllib.load(open(sys.argv[1], "rb"))["projects"][sys.argv[2]]["trust_level"] == "untrusted" else 1)' "$HOME/.codex/config.toml" "$u" &&
 	pass "the repo stays untrusted" || fail "the repo stays untrusted"
 
-# A Codex file that whystack cannot read stops the switch before any change.
 b="$work/bad-codex"
 new_repo "$b"
 mkdir -p "$b/.codex"
@@ -163,7 +144,6 @@ printf 'not = [valid\n' >"$b/.codex/config.toml"
 refuse "a broken Codex file stops the switch" "$whystack" mode engineering "$b"
 [ ! -f "$b/.claude/settings.local.json" ] && pass "a stopped switch writes no Claude file" || fail "a stopped switch writes no Claude file"
 
-# The domains of the role and the sub-role add up.
 printf '\n[network]\nallow = ["role.example"]\n' >>"$HOME/.whystack/stack/roles/engineering/config/engineering.toml"
 sub="$(ls "$HOME/.whystack/stack/roles/engineering/config/" | grep -vx engineering.toml | head -n 1)"
 sub="${sub%.toml}"
@@ -174,20 +154,16 @@ expect "mode with a sub-role" "$whystack" mode "$sub" "$d"
 jq -e '.sandbox.network.allowedDomains | (index("role.example") != null) and (index("sub.example") != null)' "$d/.claude/settings.local.json" >/dev/null &&
 	pass "role and sub-role domains add up" || fail "role and sub-role domains add up"
 
-# The tools key is gone: a mode gets every tool in inherit.
-# A top-level key goes before the first table.
 { echo 'tools = []'; cat "$HOME/.whystack/stack/roles/engineering/config/$sub.toml"; } >"$work/sub.toml"
 mv "$work/sub.toml" "$HOME/.whystack/stack/roles/engineering/config/$sub.toml"
 refuse "check fails on the tools key" "$whystack" check
 
-# A stack path with a space.
 fresh "space home"
 expect "init in a HOME with a space" "$whystack" init --default
 expect "link in a HOME with a space" "$whystack" link
 [ -L "$HOME/.agents/skills/unslop" ] && pass "link adds core skills from a path with a space" || fail "link adds core skills from a path with a space"
 expect "check in a HOME with a space" "$whystack" check
 
-# A link in a project folder that whystack writes stops the switch, so a repo cannot point a write elsewhere.
 l="$work/linked"
 new_repo "$l"
 mkdir -p "$work/elsewhere"
@@ -196,7 +172,6 @@ refuse "a linked .claude folder stops mode" "$whystack" mode engineering "$l"
 [ ! -e "$work/elsewhere/settings.local.json" ] && pass "no write goes through the link" || fail "no write goes through the link"
 refuse "a linked .claude folder stops allow" "$whystack" allow x.example "$l"
 
-# Two tracked files: one --yes approves both, and with no terminal whystack names both first.
 t="$work/two-tracked"
 new_repo "$t"
 mkdir -p "$t/.codex" "$t/.whystack"
@@ -204,7 +179,6 @@ printf 'model = "x"\n' >"$t/.codex/config.toml"
 printf 'mode = "engineering"\n\n[claude]\nmodel = "y"\n' >"$t/.whystack/config.toml"
 git -C "$t" add .codex/config.toml .whystack/config.toml
 git -C "$t" commit -qm two
-# --check names both files before a run, and changes nothing.
 expect "--check passes with files to approve" "$whystack" mode --check design "$t" </dev/null
 has "$work/out" ".codex/config.toml" && has "$work/out" "approve: .whystack/config.toml" && pass "--check names both files" || fail "--check names both files"
 [ ! -e "$t/.claude" ] && ! has "$HOME/.codex/config.toml" "$t" && pass "--check changes nothing" || fail "--check changes nothing"
@@ -214,7 +188,6 @@ mkdir -p "$b/.claude"
 printf '{' >"$b/.claude/settings.local.json"
 refuse "--check stops on a file that whystack cannot read" "$whystack" mode --check design "$b" </dev/null
 
-# --only-mode skips the settings of a project file from someone else, and leaves the file as it is.
 o="$work/only-mode"
 new_repo "$o"
 mkdir -p "$o/.whystack" "$o/.codex"
@@ -238,7 +211,6 @@ has "$work/out" ".codex/config.toml" && has "$work/out" "approve: .whystack/conf
 expect "one --yes approves both" "$whystack" mode --yes design "$t" </dev/null
 has "$HOME/.codex/config.toml" "$t" && pass "Codex trusts the repo after one --yes" || fail "Codex trusts the repo after one --yes"
 
-# allow keeps a [network] table with a comment valid, and refuses an edit it cannot make safely.
 w="$work/allow-comment"
 new_repo "$w"
 mkdir -p "$w/.whystack"
@@ -247,7 +219,6 @@ expect "allow with a comment on the table" "$whystack" allow b.example "$w"
 python3 -c 'import sys, tomllib; sys.exit(0 if tomllib.load(open(sys.argv[1], "rb"))["network"]["allow"] == ["a.example", "b.example"] else 1)' "$w/.whystack/config.toml" &&
 	pass "the file stays valid TOML with both domains" || fail "the file stays valid TOML with both domains"
 
-# A rewrite keeps the mode of a private file.
 m="$work/private-mode"
 new_repo "$m"
 mkdir -p "$m/.claude"
@@ -257,13 +228,11 @@ chmod 600 "$m/.claude/settings.local.json"
 [ "$(stat -c %a "$m/.claude/settings.local.json" 2>/dev/null || stat -f %Lp "$m/.claude/settings.local.json")" = 600 ] &&
 	pass "mode keeps a 0600 file at 0600" || fail "mode keeps a 0600 file at 0600"
 
-# mode none keeps the undo state when it cannot read the settings.
 echo 'not json' >"$m/.claude/settings.local.json"
 refuse "mode none with a broken settings file stops" "$whystack" mode none "$m"
 "$whystack" mode "$m" >"$work/out" 2>&1
 has "$work/out" "uses the mode engineering" && pass "the undo state stays" || fail "the undo state stays"
 
-# A tracked .codex/config.toml in a sub-folder also needs --yes.
 n="$work/nested-codex"
 new_repo "$n"
 mkdir -p "$n/packages/api/.codex"
@@ -272,7 +241,6 @@ git -C "$n" add packages/api/.codex/config.toml
 git -C "$n" commit -qm nested
 refuse "a tracked nested Codex file needs --yes" "$whystack" mode engineering "$n" </dev/null
 
-# whystack mode does not read the old .agents/stack.toml.
 g="$work/legacy-domains"
 new_repo "$g"
 mkdir -p "$g/.agents"
@@ -280,7 +248,6 @@ printf '[network]\nallow = ["legacy.example"]\n' >"$g/.agents/stack.toml"
 expect "mode in a repo with an old stack.toml" "$whystack" mode engineering "$g"
 ! has "$g/.claude/settings.local.json" "legacy.example" && pass "mode skips the old domains" || fail "mode skips the old domains"
 
-# A quoted mode key is the same key, so the edit replaces it.
 q="$work/quoted-mode"
 new_repo "$q"
 mkdir -p "$q/.whystack"
@@ -289,7 +256,6 @@ expect "mode with a quoted mode key" "$whystack" mode design "$q"
 python3 -c 'import sys, tomllib; sys.exit(0 if tomllib.load(open(sys.argv[1], "rb"))["mode"] == "design" else 1)' "$q/.whystack/config.toml" &&
 	pass "the quoted key gets the new mode" || fail "the quoted key gets the new mode"
 
-# Tracked Codex rules also need --yes, as a trusted repo gives them to Codex.
 r="$work/codex-rules"
 new_repo "$r"
 mkdir -p "$r/.codex/rules"
@@ -298,7 +264,6 @@ git -C "$r" add .codex/rules/x.rules
 git -C "$r" commit -qm rules
 refuse "tracked Codex rules need --yes" "$whystack" mode engineering "$r" </dev/null
 
-# The Codex config keeps a 0600 mode after a switch.
 k="$work/codex-private"
 new_repo "$k"
 mkdir -p "$k/.codex"
@@ -308,7 +273,6 @@ chmod 600 "$k/.codex/config.toml"
 [ "$(stat -c %a "$k/.codex/config.toml" 2>/dev/null || stat -f %Lp "$k/.codex/config.toml")" = 600 ] &&
 	pass "mode keeps a 0600 Codex file at 0600" || fail "mode keeps a 0600 Codex file at 0600"
 
-# mode none keeps a project file of the user with only comments.
 h2="$work/comment-only"
 new_repo "$h2"
 mkdir -p "$h2/.whystack"
@@ -316,11 +280,9 @@ printf '# my notes\n' >"$h2/.whystack/config.toml"
 expect "mode none in a repo with a comment-only file" "$whystack" mode none "$h2"
 has "$h2/.whystack/config.toml" "# my notes" && pass "mode none keeps the comments of the user" || fail "mode none keeps the comments of the user"
 
-# Each file that --yes approves gets its own approve line.
 "$whystack" mode engineering "$r" </dev/null >"$work/out" 2>&1 || true
 has "$work/out" "approve: .codex/rules/x.rules" && pass "whystack names each file to approve" || fail "whystack names each file to approve"
 
-# A .codex file that git ignores also needs --yes before whystack trusts the repo.
 i="$work/ignored-codex"
 new_repo "$i"
 mkdir -p "$i/.codex"
@@ -328,14 +290,12 @@ echo '.codex/' >"$i/.gitignore"
 printf 'model = "x"\n' >"$i/.codex/config.toml"
 refuse "an ignored Codex file needs --yes" "$whystack" mode engineering "$i" </dev/null
 
-# An untracked project file with keys needs --yes too, as a setup script can write it.
 y="$work/untracked-project"
 new_repo "$y"
 mkdir -p "$y/.whystack"
 printf 'mode = "engineering"\n\n[claude]\nmodel = "z"\n' >"$y/.whystack/config.toml"
 refuse "an untracked project file with keys needs --yes" "$whystack" mode engineering "$y" </dev/null
 
-# mode none takes out the Codex trust that whystack added.
 z="$work/trust-undo"
 new_repo "$z"
 expect "mode adds Codex trust" "$whystack" mode engineering "$z"
@@ -343,12 +303,10 @@ has "$HOME/.codex/config.toml" "$z" && pass "Codex trusts the repo after mode" |
 expect "mode none" "$whystack" mode none "$z"
 ! has "$HOME/.codex/config.toml" "\"$z\"" && pass "mode none takes out the trust" || fail "mode none takes out the trust"
 
-# A read-only ~/.codex stops mode none and a switch before any change, so the trust can still come out later.
 q="$work/codex-ro"
 new_repo "$q"
 expect "mode for the read-only test" "$whystack" mode engineering "$q"
 chmod 555 "$HOME/.codex"
-# root can write a 555 folder, so this case runs only when the folder is read-only for the test account.
 if [ ! -w "$HOME/.codex" ]; then
 	refuse "mode none with a read-only ~/.codex stops" "$whystack" mode none "$q"
 	refuse "a switch with a read-only ~/.codex stops" "$whystack" mode design "$q"
@@ -357,7 +315,6 @@ fi
 chmod 755 "$HOME/.codex"
 expect "mode none after the fix" "$whystack" mode none "$q"
 
-# A server that Claude does not take out keeps the state, so mode none can try again.
 m="$work/mcp-fail"
 new_repo "$m"
 expect "mode for the MCP test" "$whystack" mode engineering "$m"
@@ -382,9 +339,6 @@ cp "$work/claude.ok" "$work/bin/claude"
 expect "mode none after Claude takes it out" "$whystack" mode none "$m"
 rm -f "$HOME/.claude.json"
 
-# A server that the next mode adds with the same definition stays whystack's, so mode none still takes it out.
-# This stand-in keeps local servers in ~/.claude.json, as Claude does. With refuse-stdin, it refuses a definition on stdin.
-# It reads CLAUDE_CONFIG_DIR as Claude does, so in a dry run it writes only the copy.
 cat >"$work/bin/claude" <<'EOF2'
 #!/bin/bash
 printf '%s\n' "$*" >>"${CLAUDE_CONFIG_DIR:-$HOME}/claude.log"
@@ -416,7 +370,6 @@ expect "mode none after a kept server" "$whystack" mode none "$k"
 jq -e --arg d "$k" '.projects[$d].mcpServers.plain == null' "$HOME/.claude.json" >/dev/null &&
 	pass "mode none takes out a kept server" || fail "mode none takes out a kept server"
 
-# When Claude refuses stdin, only a plain URL goes as an argument. A token in the URL path never does.
 touch "$HOME/refuse-stdin"
 expect "mode with a plain URL and no stdin" "$whystack" mode engineering "$k"
 jq -e --arg d "$k" '.projects[$d].mcpServers.plain != null' "$HOME/.claude.json" >/dev/null &&
@@ -428,13 +381,11 @@ expect "mode with a token in the URL path and no stdin" "$whystack" mode enginee
 expect "mode none after the token test" "$whystack" mode none "$k"
 rm -f "$HOME/refuse-stdin" "$HOME/.claude.json"
 
-# A core mcp.json that jq cannot read stops the mode.
 echo '{' >"$core_mcp"
 refuse "mode stops on a bad core mcp.json" "$whystack" mode engineering "$k"
 cp "$work/core-mcp.json" "$core_mcp"
 cp "$work/claude.ok" "$work/bin/claude"
 
-# --mcp-off keeps servers from outside the stack off in Claude for one project. A name that was on the list stays.
 o="$work/mcp-off"
 new_repo "$o"
 off_list() { jq -c --arg d "$o" '.projects[$d].disabledMcpServers' "$HOME/.claude.json"; }
@@ -448,7 +399,6 @@ expect "a switch with mcp_off in the file" "$whystack" mode design "$o"
 expect "--mcp-off with an empty list" "$whystack" mode design "$o" --mcp-off '[]'
 ! has "$o/.whystack/config.toml" mcp_off && pass "an empty list takes mcp_off out of the file" || fail "an empty list takes mcp_off out of the file"
 [ "$(off_list)" = '["mine"]' ] && pass "an empty list turns the servers on again" || fail "an empty list turns the servers on again: $(off_list)"
-# A list over more lines, and a file with no final newline.
 printf 'mcp_off = [\n  "x",\n]' >>"$o/.whystack/config.toml"
 expect "--mcp-off replaces a list over more lines" "$whystack" mode --yes design "$o" --mcp-off '["y"]'
 has "$o/.whystack/config.toml" 'mcp_off = ["y"]' && ! has "$o/.whystack/config.toml" '"x"' &&
@@ -486,7 +436,6 @@ perl -0pi -e 's/\n\[mcp_servers\.pencil\]\ncommand = "pencil-mcp"\n//' "$HOME/.c
 [ "$(off_list)" = '["mine"]' ] && pass "mode none keeps only the user's names" || fail "mode none keeps only the user's names: $(off_list)"
 rm -f "$HOME/.claude.json"
 
-# Codex also leaves off a server that only the project Codex file has.
 q="$work/codex-project-server"
 new_repo "$q"
 mkdir -p "$q/.codex"
@@ -495,7 +444,6 @@ expect "--mcp-off with a server of the project Codex file" "$whystack" mode --ye
 python3 -c 'import sys, tomllib; d = tomllib.load(open(sys.argv[1], "rb")); sys.exit(d["mcp_servers"]["proj"].get("enabled") is not False)' "$q/.codex/config.toml" &&
 	pass "Codex leaves a server of the project off" || fail "Codex leaves a server of the project off: $(cat "$q/.codex/config.toml")"
 
-# A linked .github folder stops mode, so the Copilot list never goes to another folder.
 l="$work/copilot-link"
 new_repo "$l"
 mkdir -p "$work/elsewhere"
@@ -503,7 +451,6 @@ ln -s "$work/elsewhere" "$l/.github"
 refuse "a linked .github folder stops mode" "$whystack" mode engineering "$l" --mcp-off '["pencil"]'
 [ -z "$(ls -A "$work/elsewhere")" ] && pass "mode writes nothing through the link" || fail "mode writes nothing through the link"
 
-# A project file that whystack cannot edit stops mode none before the undo.
 b="$work/bad-project"
 new_repo "$b"
 expect "mode for the bad project test" "$whystack" mode engineering "$b"
@@ -513,11 +460,9 @@ refuse "mode none with a bad project file stops" "$whystack" mode none "$b"
 [ -f "$bst/name" ] && pass "a bad project file keeps the undo state" || fail "a bad project file keeps the undo state"
 printf 'mode = "engineering"\n' >"$b/.whystack/config.toml"
 
-# deps stops when it cannot write the marketplace.
 mkdir "$HOME/.whystack/stack/.claude-plugin/marketplace.json.new"
 refuse "deps stops on a failed write" "$whystack" deps
 rmdir "$HOME/.whystack/stack/.claude-plugin/marketplace.json.new"
-# deps never writes through a link at marketplace.json.new.
 echo keep >"$work/outside"
 ln -s "$work/outside" "$HOME/.whystack/stack/.claude-plugin/marketplace.json.new"
 expect "deps with a link in the way" "$whystack" deps
@@ -530,24 +475,21 @@ mkdir "$HOME/.whystack/stack/.whystack.lock"
 WHYSTACK_LOCKED= refuse "deps stops on a lock folder" "$whystack" deps
 rmdir "$HOME/.whystack/stack/.whystack.lock"
 
-# A new settings file is private.
 v="$work/new-private"
 new_repo "$v"
 (umask 022 && "$whystack" mode engineering "$v" >/dev/null 2>&1)
 [ "$(stat -c %a "$v/.claude/settings.local.json" 2>/dev/null || stat -f %Lp "$v/.claude/settings.local.json")" = 600 ] &&
 	pass "a new settings file is 0600" || fail "a new settings file is 0600"
 
-# --- Dry run ----------------------------------------------------------------
-# mode --dry-run writes nothing, not even the state, and prints the new text of each file that the real run then writes.
-tree_sum() { # tree_sum <folder>: each path in the folder, and a hash of each file
+tree_sum() {
 	(cd "$1" && find . -print | LC_ALL=C sort && find . -type f -exec shasum {} + | LC_ALL=C sort)
 }
-mode_files() { # mode_files <project>: each file that whystack mode can write for the project, one per line
+mode_files() {
 	printf '%s\n' "$1/.whystack/config.toml" "$1/.claude/settings.local.json" "$1/.codex/config.toml" "$1/.git/info/exclude" \
 		"$1/.github/copilot/settings.local.json" "$HOME/.codex/config.toml" "${CLAUDE_CONFIG_DIR:-$HOME}/.claude.json" "$HOME/.claude/settings.json" \
 		"$HOME/.cursor/projects/$(printf '%s' "$1" | LC_ALL=C sed -e 's/[^a-zA-Z0-9]/-/g' -e 's/--*/-/g' -e 's/^-//' -e 's/-$//')/mcp-disabled.json"
 }
-dry_matches() { # dry_matches <name> <project> <mode arguments...>: the dry run writes nothing, and the real run matches it
+dry_matches() {
 	local name="$1" dir="$2" before after f i=0
 	shift 2
 	before="$(tree_sum "$HOME"; tree_sum "$dir")"
@@ -572,8 +514,6 @@ dry_matches() { # dry_matches <name> <project> <mode arguments...>: the dry run 
 			jq -nc --arg p "$f" '{path: $p, text: null}' >>"$work/real.json"
 		fi
 	done < <(mode_files "$dir")
-	# Claude keeps its own keys in .claude.json too, such as a count of its starts, and each claude command can change
-	# them. whystack writes only under projects, and the preview shows only that part, so only that part must match.
 	local norm='if (.path | endswith("/.claude.json")) and .text != null then .text = (.text | fromjson | {projects} | tojson) else . end'
 	jq -cS "$norm" "$work/dry.json" | LC_ALL=C sort >"$work/dry-a"
 	jq -cS "$norm" "$work/real.json" | LC_ALL=C sort >"$work/dry-b"
@@ -592,8 +532,6 @@ expect "a mode before the dry runs" "$whystack" mode engineering "$y" --mcp-off 
 dry_matches "a plain switch" "$y" design "$y"
 dry_matches "a switch with --mcp-off" "$y" engineering "$y" --mcp-off '["pencil", "claude.ai Gmail"]'
 dry_matches "mode none" "$y" none "$y"
-# Claude refuses a definition on stdin inside a Claude Code session. The dry run runs the same claude on a copy, so
-# like the real run it adds the plain server from an argument, and not the server with a secret.
 touch "$HOME/refuse-stdin"
 jq '.mcpServers.secret = {command: "x", env: {K: "v"}}' "$core_mcp" >"$work/t" && cp "$work/t" "$core_mcp"
 dry_matches "Claude refuses stdin" "$y" design "$y"
@@ -603,8 +541,6 @@ has "$work/dry.err" "Claude did not read the MCP server secret on stdin" && pass
 rm -f "$HOME/refuse-stdin"
 echo '{"mcpServers": {"plain": {"type": "http", "url": "https://mcp.example.com/mcp"}}}' >"$core_mcp"
 "$whystack" mode none "$y" >/dev/null 2>&1
-# WHYSTACK_REAL_CLAUDE=1 checks the real claude CLI too. Run it from a terminal outside Claude Code, which refuses
-# stdin. Claude keeps its config in the scratch HOME here, so the check never touches the real ~/.claude.json.
 if [ "${WHYSTACK_REAL_CLAUDE:-}" = 1 ]; then
 	if [ -z "$real_claude" ]; then
 		fail "the real claude CLI is on PATH"
@@ -615,7 +551,6 @@ if [ "${WHYSTACK_REAL_CLAUDE:-}" = 1 ]; then
 		mkdir -p "$CLAUDE_CONFIG_DIR"
 		jq '.mcpServers.secret = {command: "x", env: {K: "v"}}' "$core_mcp" >"$work/t" && cp "$work/t" "$core_mcp"
 		dry_matches "the real claude CLI" "$y" design "$y"
-		# Say which path the run proved: outside Claude Code, claude reads the server with a secret on stdin.
 		if jq -r 'select(.path | endswith("/.claude.json")) | .text' "$work/dry.json" |
 			jq -e '[.projects[].mcpServers // {} | keys[]] | index("secret") != null' >/dev/null; then
 			pass "the real claude CLI reads a server with a secret on stdin"
@@ -627,11 +562,9 @@ if [ "${WHYSTACK_REAL_CLAUDE:-}" = 1 ]; then
 		"$whystack" mode none "$y" >/dev/null 2>&1
 		echo '{"mcpServers": {"plain": {"type": "http", "url": "https://mcp.example.com/mcp"}}}' >"$core_mcp"
 		unset CLAUDE_CONFIG_DIR
-		# The link goes first, so the copy never writes through it into the real claude.
 		rm -f "$work/bin/claude" && cp "$work/claude.before-real" "$work/bin/claude"
 	fi
 fi
-# A read-only project folder stops the dry run, as it stops the real run, though the dry run writes only copies.
 r="$work/dry-readonly"
 new_repo "$r"
 chmod a-w "$r"
@@ -639,16 +572,13 @@ refuse "a dry run stops at a read-only project folder" "$whystack" mode --dry-ru
 has "$work/out" "dry-readonly is read-only, so whystack cannot write" && pass "the dry run says which folder is read-only" ||
 	fail "the dry run says which folder is read-only"
 chmod u+w "$r"
-# The old name use takes --dry-run too, and prints the same report.
 "$whystack" use --dry-run design "$y" >"$work/dry.json" 2>/dev/null && jq -e -s 'length > 0' "$work/dry.json" >/dev/null &&
 	pass "whystack use --dry-run prints the report" || fail "whystack use --dry-run prints the report"
-# A folder in the way of <file>.new stops the undo. The dry run checks the real folder, not its copy.
 "$whystack" mode design "$y" >/dev/null 2>&1
 mkdir -p "$y/.claude/settings.local.json.new"
 refuse "a dry run stops where a folder is in the way of settings.local.json.new" "$whystack" mode --dry-run none "$y"
 rmdir "$y/.claude/settings.local.json.new"
 "$whystack" mode none "$y" >/dev/null 2>&1
-# A project file and a Codex file from someone else: Merge is --yes, and Override is --only-mode.
 y="$work/dry-tracked"
 new_repo "$y"
 mkdir -p "$y/.codex" "$y/.whystack"
@@ -670,12 +600,9 @@ perl -0pi -e 's/\n\[mcp_servers\.pencil\]\ncommand = "pencil-mcp"\n//' "$HOME/.c
 cp "$work/core-mcp.json" "$core_mcp"
 cp "$work/claude.ok" "$work/bin/claude"
 
-# --- Plugins that link has not installed ------------------------------------
-# mode installs the missing plugins of its mode, turned off on the computer, and leaves the other plugins alone.
 rm -f "$HOME/.whystack/state/plugins/"*marketing*
 m="$work/needs-plugins"
 new_repo "$m"
-# The dry run installs nothing, but it writes the plugin settings in its copies, as the real run then does.
 : >"$work/claude.log"
 : >"$work/codex.log"
 cp "$HOME/.claude/settings.json" "$work/kept-.claude"
@@ -687,7 +614,6 @@ has "$work/dry.err" "would install the plugins of this mode" && pass "the dry ru
 ! grep -qE "plugin (install|add) " "$work/claude.log" "$work/codex.log" && pass "the dry run installs no plugin" || fail "the dry run installs no plugin"
 : >"$work/claude.log"
 "$whystack" mode marketing "$m" >"$work/out" 2>&1
-# A file that the dry run does not print stays as it was.
 for f in "$HOME/.claude/settings.json" "$HOME/.codex/config.toml"; do
 	shown="$(jq -r --arg p "$f" 'select(.path == $p) | .text' "$work/dry.json")"
 	[ -n "$shown" ] || shown="$(cat "$work/kept-$(basename "$(dirname "$f")")")"
@@ -705,15 +631,12 @@ jq -e '.enabledPlugins["marketing@whystack"] == true' "$m/.claude/settings.local
 : >"$work/claude.log"
 "$whystack" mode marketing "$m" >"$work/out" 2>&1
 ! has "$work/claude.log" "plugin install" && pass "a second pick installs nothing" || fail "a second pick installs nothing"
-# An agent with no hash of its own, such as Codex installed after the last link, still gets the plugin.
 rm -f "$HOME/.whystack/state/plugins/codex.whystack.marketing"
 : >"$work/codex.log"
 "$whystack" mode design "$m" >/dev/null 2>&1
 "$whystack" mode marketing "$m" >"$work/out" 2>&1
 has "$work/codex.log" "plugin add marketing@whystack" && pass "mode installs a plugin that only Codex lacks" || { fail "mode installs a plugin that only Codex lacks"; cat "$work/out"; }
 
-# --- A folder with no git --------------------------------------------------
-# With no git, the folder is the top, and .whystack/config.toml marks it for its sub-folders.
 w="$work/plain"
 mkdir -p "$w/docs"
 expect "mode in a folder with no git" "$whystack" mode engineering "$w"
@@ -728,11 +651,9 @@ expect "switch from a sub-folder" "$whystack" mode design "$w/docs"
 	pass "the switch goes to the top" || fail "the switch goes to the top"
 has "$work/out" "no git, so start Claude in" && has "$work/out" "claude --settings" && has "$work/out" "not its MCP servers" && pass "a plain folder says where to start a session" ||
 	{ fail "a plain folder says where to start a session"; sed 's/^/     /' "$work/out"; }
-# Claude Code reads .claude/ only in the folder where a session starts when there is no git, so the status line says so.
 statusline() { printf '{"workspace":{"current_dir":"%s","project_dir":"%s"}}' "$1" "$1" | bash "$repo/stack/agents/claude/statusline.sh"; }
 case "$(statusline "$w")" in *"◆ design"*"not loaded"*) fail "the status line shows the mode at the top" ;; *"◆ design"*) pass "the status line shows the mode at the top" ;; *) fail "the status line shows the mode at the top" ;; esac
 case "$(statusline "$w/docs")" in *"start in"*) fail "the status line warns in a sub-folder" ;; *"◆ design"*"✗ not loaded"*) pass "the status line warns in a sub-folder" ;; *) fail "the status line warns in a sub-folder" ;; esac
-# Claude Code can send a display name with no version. The status line then takes the name and the version from the model id.
 for m in 'claude-opus-5-5|Opus|Opus 5.5' 'us.anthropic.claude-sonnet-4-5-20250929-v1:0|Sonnet|Sonnet 4.5' 'claude-fable-5-2[1m]|Fable 5.2 (1M context)|Fable 5.2 (1M context)'; do
 	IFS='|' read -r id shown want <<EOF
 $m
@@ -750,13 +671,11 @@ jq -e '.enabledPlugins // {} | has("design@whystack") | not' "$w/.claude/setting
 "$whystack" mode "$w" >"$work/out" 2>&1
 has "$work/out" "uses no mode" && pass "the plain folder uses no mode" || fail "the plain folder uses no mode"
 
-# A plain sub-folder with no .whystack above it is a top of its own.
 mkdir -p "$work/plain-parent/child"
 expect "mode in a plain sub-folder" "$whystack" mode engineering "$work/plain-parent/child"
 [ -f "$work/plain-parent/child/.whystack/config.toml" ] && [ ! -e "$work/plain-parent/.whystack" ] &&
 	pass "the sub-folder is its own top" || fail "the sub-folder is its own top"
 
-# In a workspace, each folder right inside it is a project, with git or without.
 ws="$work/workspace"
 mkdir -p "$ws/notes/deep/er" "$ws/group/inner/app/src"
 printf '%s\n' "$ws" "$ws/group" >"$HOME/.whystack/state/workspaces"
@@ -766,7 +685,6 @@ expect "mode deep in a workspace project" "$whystack" mode engineering "$ws/note
 expect "mode in a nested workspace" "$whystack" mode engineering "$ws/group/inner/app/src"
 [ -f "$ws/group/inner/.whystack/config.toml" ] && [ ! -e "$ws/group/.whystack" ] &&
 	pass "the deepest workspace wins" || fail "the deepest workspace wins"
-# In a project that is no git repo, a git repo right inside it is a sub-project. Nothing else counts.
 mkdir -p "$ws/acme/site/src" "$ws/acme/api/.whystack" "$ws/acme/docs/pages"
 new_repo "$ws/acme/site"
 printf 'mode = "engineering"\n' >"$ws/acme/api/.whystack/config.toml"
@@ -779,14 +697,12 @@ has "$ws/acme/.whystack/config.toml" 'mode = "design"' && pass "a .whystack fold
 expect "mode in a folder with AGENTS.md" "$whystack" mode engineering "$ws/acme/docs/pages"
 has "$ws/acme/.whystack/config.toml" 'mode = "engineering"' && [ ! -e "$ws/acme/docs/.whystack" ] &&
 	pass "an AGENTS.md folder is part of its project" || fail "an AGENTS.md folder is part of its project"
-# A git worktree deeper in a project keeps its own mode.
 git -C "$ws/acme/site" commit -q --allow-empty -m first
 git -C "$ws/acme/site" worktree add -q "$ws/acme/site/.trees/one" 2>/dev/null
 expect "mode in a worktree of a sub-project" "$whystack" mode engineering "$ws/acme/site/.trees/one"
 [ -f "$ws/acme/site/.trees/one/.whystack/config.toml" ] && pass "a deeper git repo is its own top" || fail "a deeper git repo is its own top"
 rm -f "$HOME/.whystack/state/workspaces"
 
-# A project that you added in whystack-ui is a top, with git or without, in a workspace or not.
 ad="$work/added-project"
 mkdir -p "$ad/notes/today" "$ad/repo/src" "$ad/plain/deep"
 new_repo "$ad/repo"
@@ -798,7 +714,6 @@ expect "mode in a git repo in an added project" "$whystack" mode engineering "$a
 [ -f "$ad/repo/.whystack/config.toml" ] && pass "a git repo in an added project is a sub-project" || fail "a git repo in an added project is a sub-project"
 rm -f "$HOME/.whystack/state/projects"
 
-# With no git to say where a file came from, a file that this computer has not approved needs --yes.
 k="$work/plain-keys"
 mkdir -p "$k/.whystack"
 printf 'mode = "engineering"\n\n[claude]\nmodel = "x"\n' >"$k/.whystack/config.toml"
@@ -808,7 +723,6 @@ has "$work/out" "approve: .whystack/config.toml" && pass "mode names the plain f
 expect "--yes applies the plain file" "$whystack" mode --yes engineering "$k" </dev/null
 jq -e '.model == "x"' "$k/.claude/settings.local.json" >/dev/null && pass "the plain file key wins" || fail "the plain file key wins"
 
-# find lists each .codex file of a plain folder, as git ls-files does in a repo.
 x="$work/plain-codex"
 mkdir -p "$x/.codex" "$x/tools/.codex/rules"
 printf 'model = "x"\n' >"$x/.codex/config.toml"
@@ -819,14 +733,11 @@ has "$work/out" "approve: .codex/config.toml" && has "$work/out" "approve: tools
 expect "--yes trusts the plain folder" "$whystack" mode --yes engineering "$x" </dev/null
 has "$HOME/.codex/config.toml" "$x" && pass "Codex trusts the plain folder" || fail "Codex trusts the plain folder"
 
-# The home folder holds the config of the whole computer, so it gets no mode.
 refuse "mode in the home folder stops" "$whystack" mode engineering "$HOME"
 has "$work/out" "holds the home folder" && pass "mode names the home folder" || fail "mode names the home folder"
 [ ! -e "$HOME/.claude/settings.local.json" ] && pass "the home folder stays as it was" || fail "the home folder stays as it was"
 refuse "allow in the home folder stops" "$whystack" allow home.example "$HOME"
 
-# --- init ---------------------------------------------------------------------
-# The empty stack, a link to a stack folder, and a home in the old layout.
 fresh empty
 expect "init --empty makes the bare stack" "$whystack" init --empty
 [ -d "$HOME/.whystack/stack/roles/core" ] && pass "the empty stack has roles/core" || fail "the empty stack has roles/core"

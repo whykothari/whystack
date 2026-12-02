@@ -1,5 +1,3 @@
-// Turn the files from /api/files into the parts that the screens show.
-
 export function frontmatter(text) {
   const out = {};
   if (!text || !text.startsWith("---\n")) return out;
@@ -8,7 +6,6 @@ export function frontmatter(text) {
   lines.forEach((line, i) => {
     const match = /^([A-Za-z0-9_-]+):\s*(.*)$/.exec(line);
     if (!match || match[2] === "") return;
-    // A YAML block value, "description: >" or "|", is in the indented lines under its key.
     const block = /^([>|])[-+]?$/.exec(match[2]);
     if (!block) return (out[match[1]] = unquote(match[2]));
     const body = [];
@@ -53,7 +50,6 @@ function parseJson(text) {
   }
 }
 
-// Enough TOML to list the top-level keys and tables. The inspector shows the raw text of each.
 export function tomlSections(text) {
   const sections = [];
   let table = null;
@@ -79,7 +75,6 @@ export function tomlSections(text) {
   return sections.map(({ name, kind, lines }) => ({ name, kind, text: lines.join("\n").trimEnd() }));
 }
 
-// Where `whystack link` puts each generic key of agents/stack.toml. It follows stack_jq in bin/whystack.
 const STACK_TARGETS = {
   "ui.theme": { claude: "theme", codex: "desktop.appearanceTheme" },
   "ui.reduced_motion": { claude: "prefersReducedMotion", codex: "desktop.reduced-motion-preference" },
@@ -102,7 +97,6 @@ const STACK_TARGETS = {
 
 export const HARNESSES = ["claude", "codex"];
 
-// The keys of one TOML table, each with its value text. A value can run over several lines, as an array does.
 function tomlKeys(text) {
   const keys = [];
   for (const line of text.split("\n").slice(1)) {
@@ -132,7 +126,6 @@ export function skillLoad(skill) {
   return skill.claude === skill.codex ? skill.claude : "mixed";
 }
 
-// A role uses a tool when its config lists it in inherit. whystack deps copies that list into the marketplace dependencies, which this reads.
 function toolUsers(marketplace) {
   const users = new Map();
   for (const plugin of marketplace?.value?.plugins ?? []) {
@@ -152,7 +145,6 @@ function buildPlugin(base, name, paths, text) {
     .map((path) => new RegExp(`^${prefix}config/([^/]+)\\.toml$`).exec(path))
     .filter(Boolean)
     .map(([path, config]) => ({ name: config, path, text: text.get(path) ?? "" }))
-    // The mode file of the role comes first, then its profiles.
     .sort((a, b) => (b.name === name) - (a.name === name) || a.name.localeCompare(b.name));
   const skillNames = paths
     .map((path) => new RegExp(`^${prefix}skills/([^/]+)/SKILL\\.md$`).exec(path))
@@ -192,7 +184,6 @@ function buildPlugin(base, name, paths, text) {
 export function buildModel(files) {
   const text = new Map(files.map((file) => [file.path, file.text]));
   const paths = files.map((file) => file.path);
-  // A folder holds files. A file at the top, such as tools/.gitkeep in a new stack, is not a role or a tool.
   const folders = (base) => [...new Set(paths.filter((p) => p.startsWith(`${base}/`) && p.split("/").length > 2).map((p) => p.split("/")[1]))];
   const marketplacePath = ".claude-plugin/marketplace.json";
   const users = toolUsers(text.has(marketplacePath) ? parseJson(text.get(marketplacePath)) : null);
@@ -204,10 +195,8 @@ export function buildModel(files) {
       const role = buildPlugin("roles", name, paths, text);
       return { ...role, tools: tools.filter((tool) => tool.usedBy.includes(name)).map((tool) => tool.name) };
     })
-    // The shared role has no config of its own, so it goes first as the base of every other role.
     .sort((a, b) => (a.configs.length > 0) - (b.configs.length > 0) || a.name.localeCompare(b.name));
 
-  // Branches from before agents/stack.toml keep one config file per harness.
   const claudePath = "agents/claude/settings.json";
   const codexPath = "agents/codex/config.toml";
   const stackPath = "agents/stack.toml";
@@ -240,7 +229,6 @@ export const OFF_TABLES = [
   ["codex.skills", "Off in Codex"],
 ];
 
-// The off lists of [skills], [claude.skills], and [codex.skills] in stack.toml.
 export function offLists(model) {
   const lists = Object.fromEntries(OFF_TABLES.map(([table]) => [table, []]));
   let table = null;

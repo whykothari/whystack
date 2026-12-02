@@ -1,8 +1,3 @@
-//! Limit resets, the same way as T3 Code: some plans bank a few resets that clear a used limit.
-//! Codex reads and uses them through `codex app-server`. The Claude CLI has no request for them, so
-//! the page reads the Claude sign-in token on this computer and asks api.anthropic.com, as the CLI
-//! does. The token goes only to api.anthropic.com, over TLS from inside the app. The page never saves or shows it.
-
 use crate::limits::{ask, limits_json, saved_entry};
 use crate::providers::{find_bin, run_capped, version};
 use crate::setup::home;
@@ -18,7 +13,6 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 const API: &str = "https://api.anthropic.com";
 const PROGRAM: &str = "cedar_ember";
 
-/// Claude Code's own kinds of reset, in the order that the page shows them.
 const KINDS: [(&str, &str, &str); 4] = [
     ("session", "5-hour reset", "Refills your 5-hour limit."),
     ("weekly", "Weekly reset", "Refills your weekly limit."),
@@ -34,7 +28,6 @@ const KINDS: [(&str, &str, &str); 4] = [
     ),
 ];
 
-/// A grant that gives back weekly use is a Fable reset, else its declared type, else what it clears.
 fn claude_kind(grant: &Value) -> &'static str {
     if grant["gives_back_weekly"] == true {
         return "fable";
@@ -75,7 +68,6 @@ fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
     era * 146_097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719_468
 }
 
-/// Seconds since 1970 of a full ISO time such as 2026-11-21T11:00:00.36+00:00. None for any other text.
 fn iso_seconds(text: &str) -> Option<i64> {
     let b = text.as_bytes();
     let num = |from: usize, to: usize| -> Option<i64> {
@@ -137,8 +129,6 @@ fn now_seconds() -> i64 {
         .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
 }
 
-/// The Claude resets that can be used now. As in T3: no count and no buttons without a next grant.
-/// `items` lists each grant with its end, so the page can show until when each one is good.
 fn claude_resets(block: &Value, now: i64) -> Value {
     if block["eligible"] != true {
         return Value::Null;
@@ -193,7 +183,6 @@ fn claude_resets(block: &Value, now: i64) -> Value {
             "nextExpiresAt": next["ends_at"], "options": options, "items": items })
 }
 
-/// The Claude sign-in token. macOS keeps it in the Keychain, Linux in ~/.claude/.credentials.json.
 fn claude_token() -> Result<String, String> {
     let text = if cfg!(target_os = "macos") {
         let mut c = Command::new("/usr/bin/security");
@@ -238,8 +227,6 @@ fn claude_organization() -> Result<String, String> {
         .ok_or_else(|| "Sign in to Claude again to redeem resets.".to_string())
 }
 
-/// Calls api.anthropic.com with the Claude token, as the Claude CLI does. Gives the HTTP status and
-/// the body, or None when no answer came.
 fn claude_api(token: &str, path: &str, body: Option<&Value>, seconds: u64) -> Option<(u16, Value)> {
     let bin = find_bin("claude")?;
     let cli = version(&bin)
@@ -264,7 +251,6 @@ fn claude_api(token: &str, path: &str, body: Option<&Value>, seconds: u64) -> Op
     Some((status, serde_json::from_str(&text).unwrap_or(Value::Null)))
 }
 
-/// The Claude resets, read with the limits. A failed read shows no resets, as in T3.
 pub fn claude_credits() -> Value {
     let Ok(token) = claude_token() else {
         return Value::Null;
@@ -280,7 +266,6 @@ pub fn claude_credits() -> Value {
     }
 }
 
-/// The Codex resets from `account/rateLimits/read`: the count, the next end, and each reset with its end.
 pub fn codex_credits(result: &Value) -> Value {
     let summary = &result["rateLimitResetCredits"];
     if summary.is_null() {
@@ -298,7 +283,6 @@ pub fn codex_credits(result: &Value) -> Value {
             "nextExpiresAt": items.iter().find_map(|c| c["expiresAt"].as_u64()), "items": items })
 }
 
-/// A random version 4 UUID, as T3 uses for each reset attempt.
 fn uuid() -> Result<String, String> {
     let mut b = [0u8; 16];
     File::open("/dev/urandom")
@@ -317,8 +301,6 @@ fn uuid() -> Result<String, String> {
     ))
 }
 
-/// A reset failure, and whether the provider gave an answer. With no answer, the next try sends
-/// the same request id, so the provider cannot use two resets for one click.
 struct Failure {
     message: String,
     settled: bool,
@@ -338,7 +320,6 @@ fn unsettled(message: &str) -> Failure {
     }
 }
 
-/// One request id for each account until the provider answers. The lock also lets one reset run at a time.
 static PENDING: Mutex<Option<HashMap<&'static str, String>>> = Mutex::new(None);
 
 fn claude_reset(grant: &str, request: &str) -> Result<&'static str, Failure> {
@@ -372,7 +353,6 @@ fn claude_reset(grant: &str, request: &str) -> Result<&'static str, Failure> {
     }
 }
 
-/// Codex picks the next reset itself, as no credit id is sent.
 fn codex_reset(request: &str) -> Result<&'static str, Failure> {
     let failed = || unsettled("Codex could not redeem the reset credit.");
     let bin = find_bin("codex").ok_or_else(failed)?;
@@ -398,7 +378,6 @@ fn codex_reset(request: &str) -> Result<&'static str, Failure> {
     }
 }
 
-/// After a reset, reads the limits again until a read works: at most 4 reads, 1, 2, and 4 s apart.
 fn confirm(id: &str) -> Option<Value> {
     for wait in [0, 1, 2, 4] {
         thread::sleep(Duration::from_secs(wait));
@@ -412,8 +391,6 @@ fn confirm(id: &str) -> Option<Value> {
     None
 }
 
-/// Uses one reset. For Claude the page can name a kind of reset that the last read listed, else the
-/// next one. For Codex the provider picks.
 pub fn reset_json(body: &str) -> Result<String, String> {
     let request: Value = serde_json::from_str(body).map_err(|_| "bad request")?;
     let id = request["id"].as_str().ok_or("no provider")?;

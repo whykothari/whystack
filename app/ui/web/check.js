@@ -1,7 +1,5 @@
 import { el, icon, openInspector, inspectorOpen } from "./dom.js";
 
-// The check reads the working tree and the links on this computer. It runs in about two seconds, so the page runs it on load.
-
 let pending = null;
 let last = null;
 
@@ -11,7 +9,6 @@ function problems(output) {
   return output.split("\n").filter(Boolean).map((line) => line.replace(/^whystack: /, ""));
 }
 
-// The status bar item is a button, which a screen reader does not read when it changes. A hidden status line does.
 function announce(text) {
   let live = document.getElementById("check-live");
   if (!live) {
@@ -50,8 +47,6 @@ export function runCheck() {
       document.dispatchEvent(new Event("whystack-check"));
       return result;
     });
-  // Other parts of the page, such as Welcome, show the result too. The event tells them when a run starts and ends.
-  // It goes out after pending is set, so a listener waits for this run, not the last one.
   document.dispatchEvent(new Event("whystack-check"));
   return pending;
 }
@@ -74,7 +69,6 @@ function showResult(result) {
   );
 }
 
-// The newest result, or the check that runs now. Null when no check has run.
 export function checkRunning() {
   return pending !== null;
 }
@@ -87,14 +81,12 @@ export async function openCheck(fresh = false) {
   const title = "whystack check";
   openInspector(title, el("p", { className: "muted" }, "Checking skills, links, configs, MCP files, and marketplaces."));
   const result = fresh || !last ? await runCheck() : last;
-  // The reader can close the inspector or open another item while the check runs. Then the result shows only in the status bar.
   if (inspectorOpen() && document.getElementById("inspector-title").textContent === title) showResult(result);
 }
 
 export function setupCheck() {
   status().hidden = false;
   status().addEventListener("click", () => openCheck());
-  // The status line must exist before its first change, or a screen reader can miss it.
   announce("");
   runCheck();
 }

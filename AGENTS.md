@@ -17,4 +17,6 @@ This repository holds the programs that manage my agentic setup: the `whystack` 
   Ask me before you add a source that is not in this list. An MCP server inside an app, such as Pencil or Rhino, stays app-managed. The app adds it to each agent, and whystack reads it from the agent config.
 - Keep `app/bin/whystack` compatible with the bash 3.2 that macOS ships.
 - `app/ui/` is whystack-ui. Its dev server can use any dev tool. The local app and the hosted page stay lean: Rust std, plus only the crates that I approve. `app/ui/DEPENDENCIES.md` lists each crate and outside program of the app with its metrics. Add a row there, and ask me, before you add a crate.
-- After a change, run `app/bin/whystack check`. After a change to `app/bin/whystack`, also run `app/tests/cli.sh`. After a change to the stack, follow the checks in `stack/AGENTS.md`.
+- Write no code comments in `app/`. A hack gets an issue, not a comment. `app/tests/comments.sh` holds each file to its comment count in `app/tests/comments-baseline.txt`, and the count only goes down.
+- After a change, run `app/bin/whystack check`. After a change to `app/bin/whystack`, also run `app/tests/cli.sh`. After a change in `app/`, also run `app/tests/comments.sh`. After a change to the stack, follow the checks in `stack/AGENTS.md`.
+- Before a merge, run `cargo test` and `cargo deny check` in `app/ui`. CI skips its checks on pull requests while CI credits are low.
