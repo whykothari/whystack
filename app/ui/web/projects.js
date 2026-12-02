@@ -18,12 +18,24 @@ export function projectHref(dir) {
 }
 
 function projectCard(project) {
+  const mode = project.worktree ? (project.mode ? badge(project.mode) : project.picked ? badge(`${project.picked}, a copy of ${project.main}`) : badge("no mode")) : null;
   return el("a", { className: "card", href: projectHref(project.dir) },
     el("h3", {}, project.name),
     el("p", { className: "muted small-text" }, project.dir),
     el("div", { className: "badges" },
+      project.worktree ? badge("worktree") : null, mode,
       ...(project.setup.length ? project.setup.map((m) => badge(m)) : [badge("no agent setup")]),
       project.git ? null : badge("no git")));
+}
+
+function projectGrid(projects) {
+  if (!projects.length) return [];
+  return [
+    el("div", { className: "grid" }, ...projects.map(projectCard)),
+    ...projects.filter((p) => p.worktrees?.length).map((p) => el("details", { className: "more" },
+      el("summary", {}, `${p.worktrees.length} ${p.worktrees.length === 1 ? "worktree" : "worktrees"} of ${p.name}`),
+      el("div", { className: "grid" }, ...p.worktrees.map(projectCard)))),
+  ];
 }
 
 const LISTS = {
@@ -107,7 +119,7 @@ export function workspacesSection(rerender) {
         ...list.flatMap((w) => [
           el("div", { className: "workspace-head" },
             el("h3", {}, w.path), count(w.projects.length), w.exists ? null : badge("missing", "warning"), removeButton(w.path, rerender, report)),
-          w.projects.length ? el("div", { className: "grid" }, ...w.projects.map(projectCard)) : el("p", { className: "muted" }, "No folders in this workspace."),
+          ...(w.projects.length ? projectGrid(w.projects) : [el("p", { className: "muted" }, "No folders in this workspace.")]),
         ]),
         workspaceAdder({ picker: data.picker, onAdded: rerender }),
         el("h3", {}, "Projects you added"),
@@ -115,7 +127,7 @@ export function workspacesSection(rerender) {
         ...added.flatMap((p) => [
           el("div", { className: "workspace-head" },
             el("h3", {}, p.path), p.projects.length > 1 ? count(p.projects.length) : null, p.exists ? null : badge("missing", "warning"), removeButton(p.path, rerender, report, "project")),
-          p.projects.length ? el("div", { className: "grid" }, ...p.projects.map(projectCard)) : null,
+          ...projectGrid(p.projects),
         ]),
         workspaceAdder({ kind: "project", onAdded: rerender })].filter(Boolean));
       if (removedAt !== null) {
@@ -417,10 +429,7 @@ export function explorer(dir) {
 }
 
 export function approvalFiles(output) {
-  const listed = output.split("\n").map((line) => line.match(/^whystack: approve: (.+)$/)?.[1].trim()).filter(Boolean);
-  if (listed.length) return [...new Set(listed)];
-  return [/git tracks this file/.test(output) ? ".whystack/config.toml" : null,
-    ...[...output.matchAll(/git tracks ((?:\S*\.codex\/config\.toml ?)+), so/g)].flatMap((m) => m[1].trim().split(/\s+/))].filter(Boolean);
+  return [...new Set(output.split("\n").map((line) => line.match(/^whystack: approve: (.+)$/)?.[1].trim()).filter(Boolean))];
 }
 
 function modeSection(dir) {

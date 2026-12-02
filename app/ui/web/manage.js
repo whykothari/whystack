@@ -1,6 +1,6 @@
 import { el, icon, badge, pre, field, getJson, postJson, openInspector, closeInspector, focusLost, toast, keepFocus, announce, shortVersion } from "./dom.js";
 import { explorer, saveWorkspaces, approvalFiles, folderPicker } from "./projects.js";
-import { enqueue, updateControl, resumeRun, onRun, updatedSoFar, via, commandTip, chip, change, kind, changelogLink, sort, fullName, unreadVersion } from "./updaterun.js";
+import { enqueue, updateControl, resumeRun, onRun, afterCheck, updatedSoFar, via, commandTip, chip, change, kind, changelogLink, sort, fullName, unreadVersion } from "./updaterun.js";
 
 const STATE = {
   ok: ["ok", "on"],
@@ -277,9 +277,8 @@ function projectCard(project, index) {
   return el("a", { className: "card", href: `#/projects/${index}` },
     el("h3", {}, project.name || project.dir),
     el("p", { className: "muted clamp" }, project.dir),
-    el("div", { className: "badges" }, badge(project.role),
-      project.exists ? null : badge("not on this computer", "warning"),
-      project.guessed ? badge("path guessed", "warning") : null));
+    el("div", { className: "badges" }, badge(project.role), project.worktree ? badge(`worktree of ${project.worktree}`) : null,
+      project.exists ? null : badge("not on this computer", "warning")));
 }
 
 export function projectsArea(rerender) {
@@ -349,7 +348,7 @@ export function projectPage(index, model, rerender) {
     apply.onclick = () => (select.value === project.role ? null : changeRole(project, select.value, rerender));
     return [
       el("p", { className: "muted" }, project.dir),
-      el("div", { className: "badges" }, badge(project.role), project.exists ? null : badge("not on this computer", "warning"), project.guessed ? badge("path guessed", "warning") : null),
+      el("div", { className: "badges" }, badge(project.role), project.exists ? null : badge("not on this computer", "warning")),
       el("h2", {}, "Mode"),
       project.picked && project.picked !== project.role
         ? el("p", { className: "warn" }, `.whystack/config.toml picks ${project.picked}, but the project uses ${project.role}. Pick ${project.picked} and click Change mode to apply it.`)
@@ -1067,6 +1066,7 @@ const refreshUpdates = () => {
     if (location.hash.startsWith("#/updates")) pageRerender?.();
   }, 300);
 };
+afterCheck(refreshUpdates);
 let updatedSeen = 0;
 onRun(() => {
   if (updatedSoFar() === updatedSeen) return;
@@ -1302,6 +1302,7 @@ function confirmBox(p, choice) {
 function resetSection(p) {
   const status = resetStatus.get(p.id);
   const message = status ? el("p", { className: "small-text reset-message", tabIndex: -1 }, status) : null;
+  if (p.resets?.error) return el("div", { className: "resets" }, el("p", { className: "small-text muted" }, p.resets.error), message);
   if (!p.resets?.count) return message;
   const busy = status === "Using…";
   const items = (p.resets.items ?? []).map((item) =>

@@ -130,6 +130,7 @@ else
 fi
 CHANGELOG="$STATE/changelog"
 DRY_ROOT=""
+DRY_DIR=""
 
 ask() {
 	local reply
@@ -207,20 +208,40 @@ EOF
 	printf '%s\n' "$top"
 }
 
+main_checkout() {
+	local git_dir common main work
+	git_dir="$(cd "$1" && cd "$(git rev-parse --git-dir 2>/dev/null)" 2>/dev/null && pwd -P)" || return 1
+	common="$(cd "$1" && cd "$(git rev-parse --git-common-dir 2>/dev/null)" 2>/dev/null && pwd -P)" || return 1
+	[ "$git_dir" != "$common" ] || return 1
+	main="$(git -C "$1" worktree list --porcelain 2>/dev/null | awk 'NR == 1 { sub(/^worktree /, ""); path = $0 } /^$/ { exit } $0 == "bare" { bare = 1 } END { if (!bare) print path }')"
+	case "$main" in /?*) ;; *) return 1 ;; esac
+	main="$(cd "$main" 2>/dev/null && pwd -P)" || return 1
+	if [ "$main" = "$common" ]; then
+		work="$(git config --file "$common/config" core.worktree 2>/dev/null)" || return 1
+		case "$work" in /*) main="$work" ;; *) main="$common/$work" ;; esac
+		main="$(cd "$main" 2>/dev/null && pwd -P)" || return 1
+	fi
+	[ "$main" != "$(cd "$1" && pwd -P)" ] || return 1
+	printf '%s\n' "$main"
+}
+
 project_top() {
-	local dir home top d git_top=""
+	local dir home top d git_top="" main
 	dir="$(cd "$1" && pwd -P)" home="$(cd "$HOME" && pwd -P)"
 	git_top="$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null)" && git_top="$(cd "$git_top" && pwd -P)" || git_top=""
-	if top="$(workspace_top "$dir")"; then
-		case "$git_top/" in "$top/"?*) top="$git_top" ;; esac
-	elif [ -n "$git_top" ]; then
+	if [ -n "$git_top" ] && main="$(main_checkout "$git_top")"; then
 		top="$git_top"
-	else
-		top="$dir" d="$dir"
-		while [ "$d" != / ] && [ "$d" != "$home" ]; do
-			[ -f "$d/.whystack/config.toml" ] && { top="$d"; break; }
-			d="$(dirname "$d")"
-		done
+		say "$(short "$top") is a worktree of $(short "$main"), so the mode goes only to this worktree of $(short "$main")" >&2
+	elif ! top="$(workspace_top "$dir")"; then
+		if [ -n "$git_top" ]; then
+			top="$git_top"
+		else
+			top="$dir" d="$dir"
+			while [ "$d" != / ] && [ "$d" != "$home" ]; do
+				[ -f "$d/.whystack/config.toml" ] && { top="$d"; break; }
+				d="$(dirname "$d")"
+			done
+		fi
 	fi
 	case "$home/" in "${top%/}/"*)
 		if [ "$top" = "$home" ]; then d="~"; else d="$top"; fi
@@ -262,13 +283,17 @@ at() {
 }
 
 dry_report() {
-	local path copy
+	local dir="$1" path copy
 	[ -f "$DRY_ROOT/paths" ] || return 0
 	while IFS= read -r path; do
 		copy="$DRY_ROOT/root$path"
 		if [ -f "$copy" ]; then
 			[ -f "$path" ] && cmp -s "$path" "$copy" && continue
-			jq -Rsc --arg p "$path" '{path: $p, text: .}' <"$copy"
+			if [ "$path" = "${CLAUDE_CONFIG_DIR:-$HOME}/.claude.json" ]; then
+				jq -c --arg p "$path" --arg d "$dir" '{path: $p, text: ({projects: {($d): .projects[$d]}} | tojson)}' <"$copy"
+			else
+				jq -Rsc --arg p "$path" '{path: $p, text: .}' <"$copy"
+			fi
 		elif [ -f "$path" ]; then
 			jq -nc --arg p "$path" '{path: $p, text: null}'
 		fi
@@ -300,7 +325,7 @@ new_file() {
 	rm -f "$1.new" || return 1
 	{ [ ! -e "$1.new" ] && [ ! -L "$1.new" ]; } || { say "cannot remove $(short "$1.new")"; return 1; }
 	(umask 077 && set -C && : >"$1.new") || return 1
-	if [ -f "$1" ]; then chmod "$(stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1")" "$1.new"
+	if [ -f "$1" ]; then python3 -c 'import os, sys; os.chmod(sys.argv[2], os.stat(sys.argv[1]).st_mode & 0o7777)' "$1" "$1.new"
 	else chmod 600 "$1.new"; fi
 }
 
@@ -833,13 +858,12 @@ cmd_check() {
 			[ -z "$bad_names" ] || fail "picks names that role $role does not offer: $bad_names"
 		done
 	done
-	local toml_json='import json, sys, tomllib; print(json.dumps(tomllib.load(open(sys.argv[1], "rb"))))'
 	file="$STACK"
-	python3 -c "$toml_json" "$file" >/dev/null 2>&1 || fail "is not valid TOML"
+	toml_json "$file" >/dev/null 2>&1 || fail "is not valid TOML"
 	! grep -qE '/(Users|home)/' "$file" || fail "holds a device path; use ~/ instead"
 	for file in "$STACK" "$ROOT"/roles/*/config/*.toml; do
 		[ -f "$file" ] || continue
-		bad_names="$(python3 -c "$toml_json" "$file" 2>/dev/null | jq -r '.network.allow // [] | .[]
+		bad_names="$(toml_json "$file" 2>/dev/null | jq -r '.network.allow // [] | .[]
 			| select(test("^(\\*\\.)?[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*(:[0-9]{1,5})?$") | not)
 			| @json' | paste -sd ' ' -)"
 		[ -z "$bad_names" ] || fail "these network.allow entries are not domains: $bad_names"
@@ -1017,8 +1041,156 @@ put_back() {
 		reduce $old[] as $b ($f; (if $b.had then setpath($b.path; $b.value) else delpaths([$b.path]) end) | prune($b.path))'
 }
 
+main_default() {
+	local main="$1" kind="$2" state file text='{}'
+	state="$(project_state "$main")"
+	if [ "$kind" = claude ]; then
+		file="$main/.claude/settings.local.json"
+		[ ! -f "$file" ] || text="$(jq -c . "$file" 2>/dev/null)" ||
+			{ say "$(short "$file") is not valid JSON, so whystack cannot read the default of the project. Nothing changed"; return 1; }
+	else
+		file="$main/.codex/config.toml"
+		[ ! -f "$file" ] || text="$(as_json "$file" 2>/dev/null)" ||
+			{ say "$(short "$file") is not valid TOML, so whystack cannot read the default of the project. Nothing changed"; return 1; }
+	fi
+	if [ -f "$state/name" ] && [ -f "$state/$kind-old" ] && [ "$(head -n 1 "$state/dir" 2>/dev/null)" = "$main" ]; then
+		put_back "$text" "$(cat "$state/$kind-old")"
+	else
+		printf '%s\n' "$text"
+	fi
+}
+
+mode_values() {
+	local name="$1" cfg="$2" pick="$3" settings_from="$4" domains own='{}' lists='[]' cfg_file role_name mcp keys codex
+	[ -z "$settings_from" ] || [ ! -f "$settings_from" ] || own="$(toml_json "$settings_from")"
+	role_name="$(printf '%s' "$cfg" | jq -r .role)"
+	for cfg_file in "$(config_of core)" "$(config_of "$role_name")" "$(config_of "$name")"; do
+		[ -n "$cfg_file" ] && [ -f "$cfg_file" ] || continue
+		lists="$(jq -cn --argjson l "$lists" --argjson f "$(toml_json "$cfg_file")" '$l + [$f.network.allow // []]')"
+	done
+	domains="$(printf '%s' "$own" | jq -c --argjson s "$(as_json "$STACK")" --argjson l "$lists" \
+		'[(($s, .) | .network.allow // [] | .[]), ($l[][])] | unique')"
+	keys="$(printf '%s' "$cfg" | jq -c --argjson d "$domains" --slurpfile pick <(printf '%s' "$pick") '$pick[0] as $pick | (.claude // {})
+		* (if $d == [] then {} else {sandbox: {network: {allowedDomains: $d}}} end)
+		* (($pick.plugins | map({key: ., value: true})) + ($pick.offPlugins | map({key: ., value: false}))
+			| if . == [] then {} else {enabledPlugins: from_entries} end)')"
+	mcp="$(printf '%s' "$pick" | jq -c .mcp)"
+	codex="$(printf '%s' "$cfg" | jq -c --slurpfile mcp <(printf '%s' "$mcp") --argjson d "$domains" --argjson proxy "$(stack_prefs codex | jq -c '.features.network_proxy // {}')" \
+		--slurpfile pick <(printf '%s' "$pick") \
+		'$mcp[0] as $mcp | $pick[0] as $pick | ((.codex // {}) + (if $mcp == {} then {} else
+		{mcp_servers: ($mcp | map_values(del(.type) | if has("headers") then .http_headers = .headers | del(.headers) else . end))} end))
+		* (if $d == [] then {} else {features: {network_proxy: ($proxy + {enabled: true, domains: ($d | map({key: ., value: "allow"}) | from_entries)})}} end)
+		* (($pick.plugins | map({key: ., value: {enabled: true}})) + ($pick.offPlugins | map({key: ., value: {enabled: false}}))
+			| if . == [] then {} else {plugins: from_entries} end)')"
+	jq -cn --argjson k "$keys" --argjson c "$codex" '{claude: $k, codex: $c}'
+}
+
+worktree_seed() {
+	local dir="$1" main="$2" mstate settings codex left copy="" cfg pick values base_claude base_codex claude_old="" codex_old=""
+	mstate="$(project_state "$main")"
+	settings="$(at "$dir/.claude/settings.local.json")" codex="$(at "$dir/.codex/config.toml")"
+	copy="$(at "$dir/.whystack/config.toml")"
+	if [ -f "$copy" ]; then copy="$(toml_json "$copy" 2>/dev/null | jq -r '.mode // ""' 2>/dev/null)" || copy=""; else copy=""; fi
+	if [ -n "$copy" ] && [ -n "$(config_of "$copy")" ] && cfg="$(role_config "$copy" "$(at "$dir/.whystack/config.toml")" 2>/dev/null)" &&
+		pick="$(role_pick "$copy" "$cfg" "$(at "$dir/.whystack/config.toml")" 2>/dev/null)" &&
+		values="$(mode_values "$copy" "$cfg" "$pick" "$(at "$dir/.whystack/config.toml")" 2>/dev/null)"; then
+		base_claude="$(main_default "$main" claude)" && base_codex="$(main_default "$main" codex)" || return 1
+		claude_old="$(keep_old "$base_claude" "$(key_paths "$(printf '%s' "$values" | jq -c .claude)")")" || return 1
+		codex_old="$(keep_old "$base_codex" "$(key_paths "$(printf '%s' "$values" | jq -c .codex)")")" || return 1
+	elif [ -f "$mstate/name" ] && [ "$(head -n 1 "$mstate/dir" 2>/dev/null)" = "$main" ]; then
+		[ ! -f "$mstate/claude-old" ] || claude_old="$(cat "$mstate/claude-old")"
+		[ ! -f "$mstate/codex-old" ] || codex_old="$(cat "$mstate/codex-old")"
+	else
+		return 0
+	fi
+	if [ -n "$claude_old" ] && [ -f "$settings" ]; then
+		new_file "$settings" || return 1
+		put_back "$(cat "$settings")" "$claude_old" | jq . >"$settings.new" && mv "$settings.new" "$settings" || return 1
+	fi
+	if [ -n "$codex_old" ] && [ -f "$codex" ]; then
+		left="$(put_back "$(as_json "$codex")" "$codex_old")" || return 1
+		if [ "$left" = "{}" ]; then rm -f "$codex"; rmdir "$(dirname "$codex")" 2>/dev/null || true
+		else new_file "$codex" && as_toml "$left" >"$codex.new" && mv "$codex.new" "$codex" || return 1; fi
+	fi
+}
+
+worktree_gone() {
+	local dir="$1" main="$2" up list
+	case "$main" in /?*) ;; *) return 1 ;; esac
+	[ -d "$main" ] || return 1
+	up="$(dirname "$dir")"
+	while [ ! -e "$up" ]; do up="$(dirname "$up")"; done
+	[ -x "$up" ] || return 1
+	list="$(git -C "$main" worktree list --porcelain 2>/dev/null)" || return 1
+	printf '%s\n' "$list" | D="$dir" awk '
+		$0 == "worktree " ENVIRON["D"] { found = 1; here = 1; next }
+		/^worktree / { here = 0; next }
+		here && /^prunable/ { prunable = 1 }
+		END { exit !(!found || prunable) }'
+}
+
+worktree_id() {
+	local git_dir
+	git_dir="$(git -C "$1" rev-parse --absolute-git-dir 2>/dev/null)" || return 1
+	ls -di "$git_dir" 2>/dev/null | awk '{ print $1 }'
+}
+
+forget_worktree() {
+	local st="$1" dir="$2" note="$3" file home_json
+	file="${CLAUDE_CONFIG_DIR:-$HOME}/.claude.json"
+	if { [ -s "$st/claude-mcp" ] || [ -s "$st/claude-off" ]; } && [ -f "$file" ] &&
+		jq -e --arg d "$dir" '.projects[$d] != null' "$file" >/dev/null 2>&1; then
+		new_file "$file" && jq --arg d "$dir" --rawfile m <(cat "$st/claude-mcp" 2>/dev/null) --slurpfile o <(cat "$st/claude-off" 2>/dev/null || true) '
+			($m | split("\n") | map(select(length > 0))) as $mcp | ($o[0] // []) as $off |
+			if .projects[$d].mcpServers then .projects[$d].mcpServers |= with_entries(select(.key as $k | any($mcp[]; . == $k) | not)) else . end
+			| if .projects[$d].disabledMcpServers then .projects[$d].disabledMcpServers -= $off else . end
+			| if .projects[$d].mcpServers == {} then del(.projects[$d].mcpServers) else . end
+			| if .projects[$d].disabledMcpServers == [] then del(.projects[$d].disabledMcpServers) else . end
+			| if .projects[$d] == {} then del(.projects[$d]) else . end' "$file" >"$file.new" && mv "$file.new" "$file" ||
+			{ rm -f "$file.new"; say "warning: whystack could not take the gone worktree $(short "$dir") out of $(short "$file")"; return 1; }
+	fi
+	file="$HOME/.codex/config.toml"
+	if [ -f "$st/codex-trust" ] && [ -f "$file" ] && ! home_json="$(as_json "$file" 2>/dev/null)"; then
+		say "warning: $(short "$file") is not valid TOML, so whystack kept the record of the gone worktree $(short "$dir")"
+		return 1
+	fi
+	if [ -f "$st/codex-trust" ] && [ -f "$file" ] &&
+		[ "$(printf '%s' "$home_json" | jq -c --arg d "$dir" '.projects[$d]')" = '{"trust_level":"trusted"}' ]; then
+		new_file "$file" && as_toml "$(printf '%s' "$home_json" | jq -c --arg d "$dir" 'del(.projects[$d]) | if .projects == {} then del(.projects) else . end')" >"$file.new" &&
+			mv "$file.new" "$file" ||
+			{ rm -f "$file.new"; say "warning: whystack could not take the gone worktree $(short "$dir") out of $(short "$file")"; return 1; }
+	fi
+	rm -rf "$st"
+	[ -z "$note" ] || say "$note"
+}
+
+forget_gone_worktrees() {
+	local quiet="${1:-}" st dir id note
+	[ -d "$PROJECTS" ] || return 0
+	for st in "$PROJECTS"/*; do
+		[ -f "$st/worktree" ] && [ -f "$st/dir" ] || continue
+		dir="$(head -n 1 "$st/dir")"
+		case "$dir" in /?*) ;; *) continue ;; esac
+		if worktree_gone "$dir" "$(head -n 1 "$st/worktree")"; then
+			note="the worktree $(short "$dir") is gone, so whystack removed its mode record"
+			[ -z "$quiet" ] || note=""
+			forget_worktree "$st" "$dir" "$note" || true
+			continue
+		fi
+		[ -d "$dir" ] && id="$(worktree_id "$dir")" && [ -n "$id" ] || continue
+		if [ ! -f "$st/id" ]; then
+			printf '%s\n' "$id" >"$st/id"
+			continue
+		fi
+		[ "$(cat "$st/id")" != "$id" ] || continue
+		note="$(short "$dir") is a new worktree at the path of a gone one, so whystack removed the mode record of the old one"
+		[ -z "$quiet" ] || note=""
+		forget_worktree "$st" "$dir" "$note" || true
+	done
+}
+
 cmd_mode() {
-	local name="" dir="." yes="" yes_for="" check="" only="" dry="" state cfg mcp project top asks="" mcp_off="" settings_from
+	local name="" dir="." yes="" yes_for="" check="" only="" dry="" state cfg mcp project top asks="" mcp_off="" settings_from main had=""
 	while [ $# -gt 0 ]; do
 		case "$1" in
 			--yes) yes=1; shift ;;
@@ -1040,16 +1212,26 @@ cmd_mode() {
 	dir="$(cd "$dir" && pwd -P)"
 	top="$(project_top "$dir")" || exit 1
 	dir="$top"
+	main="$(main_checkout "$dir")" || main=""
+	[ -n "$dry" ] || [ -n "$check" ] || forget_gone_worktrees
 	state="$(project_state "$dir")"
 	if [ -f "$state/dir" ] && [ "$(head -n 1 "$state/dir")" != "$dir" ]; then
 		say "$(short "$state") belongs to $(head -n 1 "$state/dir"), not $(short "$dir"), so nothing changed"
 		exit 1
 	fi
+	local stale=""
+	[ -z "$main" ] || [ ! -f "$state/id" ] || [ "$(cat "$state/id")" = "$(worktree_id "$dir" || true)" ] || stale=1
+	[ -n "$stale" ] || [ ! -f "$state/name" ] || had=1
+	if [ -n "$stale" ] && [ -z "$dry" ] && [ -z "$check" ]; then
+		say "whystack could not remove the mode record of the old worktree at $(short "$dir"). Fix the warning above, then run again"
+		exit 1
+	fi
 	if [ -n "$dry" ]; then
 		DRY_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/whystack-dry.XXXXXX")" && DRY_ROOT="$(cd "$DRY_ROOT" && pwd -P)" || exit 1
+		DRY_DIR="$dir"
 		trap 'rm -rf "$DRY_ROOT"' EXIT
 		exec 3>&1 1>&2
-		if [ -d "$state" ]; then cp -Rp "$state" "$DRY_ROOT/state"; fi
+		if [ -d "$state" ] && [ -z "$stale" ]; then cp -Rp "$state" "$DRY_ROOT/state"; fi
 		state="$DRY_ROOT/state"
 	fi
 	project="$(at "$dir/.whystack/config.toml")"
@@ -1072,12 +1254,14 @@ cmd_mode() {
 		local approved=""
 		[ ! -f "$project" ] || [ "$(cat "$state/approved" 2>/dev/null)" != "$(file_sum "$project" 2>/dev/null)" ] || approved=1
 		unuse "$dir" "$state" || exit 1
+		[ -z "$main" ] || [ -n "$had" ] || worktree_seed "$dir" "$main" || exit 1
 		set_mode "$project" none || exit 1
 		if [ -n "$approved" ] && [ -f "$project" ]; then
 			approve "$project" "$state"
 		fi
 		unhide "$dir"
-		say "removed the mode from $(short "$dir"). Start a new agent session there"
+		if [ -n "$main" ]; then say "removed the mode from $(short "$dir"). It has the default settings of $(short "$main") again. Start a new agent session there"
+		else say "removed the mode from $(short "$dir"). Start a new agent session there"; fi
 		return 0
 	fi
 	if [ -f "$project" ]; then
@@ -1103,6 +1287,7 @@ cmd_mode() {
 		codex_trust="$(as_json "$codex_cfg" | jq -r --arg d "$dir" '.projects[$d].trust_level // ""')" ||
 			{ say "~/.codex/config.toml is not valid TOML, so nothing changed"; exit 1; }
 	fi
+	[ -z "$stale" ] || [ ! -f "$state/codex-trust" ] || [ "$codex_trust" != trusted ] || codex_trust=""
 	local tracked_codex
 	tracked_codex="$(codex_files "$dir" | paste -sd ' ' -)"
 	if [ -z "$codex_trust" ] && [ -n "$tracked_codex" ] && [ -z "$yes" ] && [ -z "$only" ]; then
@@ -1152,14 +1337,17 @@ cmd_mode() {
 		# shellcheck disable=SC2086
 		register_plugins $missing || say "warning: whystack could not install the plugins of this mode. Run whystack link, then pick the mode again"
 	fi
+	local main_claude="" main_codex=""
+	if [ -n "$main" ]; then
+		main_claude="$(main_default "$main" claude)" && main_codex="$(main_default "$main" codex)" || exit 1
+	fi
 	mcp="$(printf '%s' "$pick" | jq -c .mcp)"
 	[ ! -f "$state/name" ] || undo_ready "$dir" "$state" || exit 1
 	SET_MODE_CHECK=1 set_mode "$project" "$name" || exit 1
 	if [ -n "$mcp_off" ] && [ -z "$only" ]; then set_mcp_off "$project" "$mcp_off" || exit 1; fi
-	UNUSE_KEEP="$(printf '%s' "$mcp" | jq -c 'map_values(if .type == "streamable-http" then .type = "http" else . end)')"
 	KEPT_MCP=""
-	unuse "$dir" "$state" || exit 1
-	UNUSE_KEEP=""
+	unuse "$dir" "$state" "$(printf '%s' "$mcp" | jq -c 'map_values(if .type == "streamable-http" then .type = "http" else . end)')" || exit 1
+	[ -z "$main" ] || [ -n "$had" ] || worktree_seed "$dir" "$main" || exit 1
 	set_mode "$project" "$name" || exit 1
 	unhide "$dir"
 	local settings
@@ -1168,24 +1356,18 @@ cmd_mode() {
 	chmod 700 "$state"
 	printf '%s\n' "$dir" >"$state/dir"
 	echo "$name" >"$state/name"
+	if [ -n "$main" ]; then printf '%s\n' "$main" >"$state/worktree"; else rm -f "$state/worktree"; fi
+	local tree_id=""
+	[ -z "$main" ] || tree_id="$(worktree_id "$dir")" || tree_id=""
+	if [ -n "$tree_id" ]; then printf '%s\n' "$tree_id" >"$state/id"; else rm -f "$state/id"; fi
 
-	local domains own='{}' lists='[]' cfg_file role_name
-	[ -n "$settings_from" ] && [ -f "$settings_from" ] && own="$(toml_json "$settings_from")"
-	role_name="$(printf '%s' "$cfg" | jq -r .role)"
-	for cfg_file in "$(config_of core)" "$(config_of "$role_name")" "$(config_of "$name")"; do
-		[ -n "$cfg_file" ] && [ -f "$cfg_file" ] || continue
-		lists="$(jq -cn --argjson l "$lists" --argjson f "$(toml_json "$cfg_file")" '$l + [$f.network.allow // []]')"
-	done
-	domains="$(printf '%s' "$own" | jq -c --argjson s "$(as_json "$STACK")" --argjson l "$lists" \
-		'[(($s, .) | .network.allow // [] | .[]), ($l[][])] | unique')"
-
-	local keys
-	keys="$(printf '%s' "$cfg" | jq -c --argjson d "$domains" --slurpfile pick <(printf '%s' "$pick") '$pick[0] as $pick | (.claude // {})
-		* (if $d == [] then {} else {sandbox: {network: {allowedDomains: $d}}} end)
-		* (($pick.plugins | map({key: ., value: true})) + ($pick.offPlugins | map({key: ., value: false}))
-			| if . == [] then {} else {enabledPlugins: from_entries} end)')"
+	local values keys
+	values="$(mode_values "$name" "$cfg" "$pick" "$settings_from")" || exit 1
+	keys="$(printf '%s' "$values" | jq -c .claude)"
 	[ -f "$settings" ] || (umask 077 && echo '{}' >"$settings")
-	keep_old "$(cat "$settings")" "$(key_paths "$keys")" >"$state/claude-old"
+	local base="$main_claude"
+	[ -n "$main" ] || base="$(cat "$settings")"
+	keep_old "$base" "$(key_paths "$keys")" >"$state/claude-old"
 	new_file "$settings" || exit 1
 	jq --slurpfile k <(printf '%s' "$keys") '. * $k[0]' "$settings" >"$settings.new" && mv "$settings.new" "$settings"
 	printf '%s' "$keys" | jq -c 'keys' >"$state/claude-keys"
@@ -1221,19 +1403,15 @@ cmd_mode() {
 	done
 	codex_off="$(jq -cn --argjson have "$codex_have" --argjson off "$(printf '%s' "$cfg" | jq -c '.mcp_off // []')" \
 		'[$off[] | select(IN($have[]))] | map({key: ., value: {enabled: false}}) | from_entries')"
-	codex="$(printf '%s' "$cfg" | jq -c --slurpfile mcp <(printf '%s' "$mcp") --argjson d "$domains" --argjson proxy "$(stack_prefs codex | jq -c '.features.network_proxy // {}')" \
-		--slurpfile pick <(printf '%s' "$pick") \
-		'$mcp[0] as $mcp | $pick[0] as $pick | ((.codex // {}) + (if $mcp == {} then {} else
-		{mcp_servers: ($mcp | map_values(del(.type) | if has("headers") then .http_headers = .headers | del(.headers) else . end))} end))
-		* (if $d == [] then {} else {features: {network_proxy: ($proxy + {enabled: true, domains: ($d | map({key: ., value: "allow"}) | from_entries)})}} end)
-		* (($pick.plugins | map({key: ., value: {enabled: true}})) + ($pick.offPlugins | map({key: ., value: {enabled: false}}))
-			| if . == [] then {} else {plugins: from_entries} end)')"
+	codex="$(printf '%s' "$values" | jq -c .codex)"
 	[ "$codex_off" = '{}' ] || codex="$(printf '%s' "$codex" | jq -c --argjson off "$codex_off" '. * {mcp_servers: $off}')"
 	if [ "$codex" != "{}" ]; then
 		local file="$codex_file" have='{}'
 		mkdir -p "$(dirname "$file")"
 		[ -f "$file" ] && have="$(as_json "$file")"
-		keep_old "$have" "$(key_paths "$codex")" >"$state/codex-old"
+		base="$main_codex"
+		[ -n "$main" ] || base="$have"
+		keep_old "$base" "$(key_paths "$codex")" >"$state/codex-old"
 		new_file "$file" || exit 1
 		as_toml "$(printf '%s' "$have" | jq -c --slurpfile b <(printf '%s' "$codex") '. * $b[0]')" >"$file.new"
 		mv "$file.new" "$file"
@@ -1560,7 +1738,7 @@ undo_ready() {
 }
 
 unuse() {
-	local dir="$1" state="$2" settings codex server left home_cfg
+	local dir="$1" state="$2" keep="${3:-}" settings codex server left home_cfg
 	settings="$(at "$1/.claude/settings.local.json")" codex="$(at "$1/.codex/config.toml")" home_cfg="$(codex_home)"
 	KEPT_MCP=""
 	[ -f "$state/name" ] || return 0
@@ -1569,7 +1747,7 @@ unuse() {
 		local mcp_left=""
 		while read -r server; do
 			[ -n "$server" ] || continue
-			if [ -n "${UNUSE_KEEP:-}" ] && jq -e --arg d "$dir" --arg s "$server" --slurpfile k <(printf '%s' "$UNUSE_KEEP") \
+			if [ -n "$keep" ] && jq -e --arg d "$dir" --arg s "$server" --slurpfile k <(printf '%s' "$keep") \
 				'$k[0][$s] != null and .projects[$d].mcpServers[$s] == $k[0][$s]' "$(claude_json)" >/dev/null 2>&1; then
 				KEPT_MCP="$KEPT_MCP $server "
 				continue
@@ -1593,13 +1771,17 @@ unuse() {
 		new_file "$settings" || return 1
 		jq --argjson k "$(cat "$state/claude-keys")" --slurpfile old <(cat "$state/claude-before" 2>/dev/null || echo '{}') \
 			'delpaths([$k[] | [.]]) + $old[0]' "$settings" >"$settings.new" && mv "$settings.new" "$settings" || return 1
+	elif [ -f "$state/claude-keys" ] && [ -s "$state/claude-before" ] && [ -d "$dir" ] &&
+		! jq -e '. == {}' "$state/claude-before" >/dev/null 2>&1; then
+		mkdir -p "$(dirname "$settings")" && new_file "$settings" && jq . "$state/claude-before" >"$settings.new" &&
+			mv "$settings.new" "$settings" || return 1
 	fi
 	if [ -f "$state/codex-old" ] && [ -f "$codex" ]; then
 		left="$(put_back "$(as_json "$codex")" "$(cat "$state/codex-old")")" || return 1
 		if [ "$left" = "{}" ]; then rm -f "$codex"; rmdir "$(dirname "$codex")" 2>/dev/null || true
 		else new_file "$codex" && as_toml "$left" >"$codex.new" && mv "$codex.new" "$codex" || return 1; fi
 	elif [ -f "$state/codex-file" ]; then
-		if [ -f "$state/codex-before.toml" ]; then mv "$state/codex-before.toml" "$codex"
+		if [ -f "$state/codex-before.toml" ]; then mkdir -p "$(dirname "$codex")" && mv "$state/codex-before.toml" "$codex" || return 1
 		else rm -f "$codex"; rmdir "$(dirname "$codex")" 2>/dev/null || true; fi
 	fi
 	if [ -s "$state/claude-off" ] && [ -f "$(claude_json)" ]; then
@@ -1659,6 +1841,7 @@ cmd_stats() {
 
 cmd_status() {
 	local n
+	forget_gone_worktrees "${1:-}"
 	is_git || { say "$(short "$REPO") is not a git repo, so whystack has no changes to count"; return 0; }
 	n="$(git -C "$REPO" status --porcelain | wc -l | tr -d ' ')"
 	[ "$n" = 0 ] && { [ "${1:-}" = --quiet ] || say "no local changes"; return 0; }
@@ -1687,8 +1870,11 @@ Usage: whystack <command>
                  In a workspace, the top is the folder right inside it. A project that you added in
                  whystack-ui is a top too. When a project is no git repo, a git repo right inside it is a
                  project too. Elsewhere, it is the top of the git repo, else the nearest folder with
-                 .whystack/config.toml, else the folder.
-                 No name prints the current mode. Start a new agent session after a switch. use is the old name.
+                 .whystack/config.toml, else the folder. A linked git worktree is no project: it is a worktree
+                 of its main checkout, and the mode goes only to the worktree. "none" there gives back the
+                 settings of the main checkout without its mode. A switch in the main checkout leaves its
+                 worktrees alone. When a worktree folder is gone, mode and status remove its record.
+                 No name prints the current mode. Start a new agent session after a switch.
                  --check names each file to approve and each file that whystack cannot read, and changes nothing.
                  --only-mode skips the other settings in the project file on this computer, and changes no line of them.
                  --dry-run writes nothing. It prints a JSON line with the new text of each file that the run would change.
@@ -1706,7 +1892,7 @@ EOF
 
 run_mode() {
 	cmd_mode "$@"
-	[ -z "$DRY_ROOT" ] || { dry_report >&3; say "a dry run: nothing changed"; }
+	[ -z "$DRY_ROOT" ] || { dry_report "$DRY_DIR" >&3; say "a dry run: nothing changed"; }
 }
 
 case "${1:-}" in
@@ -1716,9 +1902,9 @@ case "${1:-}" in
 	check) cmd_check ;;
 	deps) cmd_deps ;;
 	mode) shift; run_mode "$@" ;;
-	use) shift; say "whystack use is now whystack mode. use goes away in the next release" >&2; run_mode "$@" ;;
 	allow) shift; cmd_allow "$@" ;;
 	stats) cmd_stats ;;
 	link) shift; cmd_link "$@" ;;
-	*) usage ;;
+	"" | help | -h | --help) usage ;;
+	*) say "$1 is no command. Run whystack help"; exit 2 ;;
 esac

@@ -264,7 +264,7 @@ fn auth(id: &str, bin: &Path) -> Value {
             };
             signed(status["loggedIn"].as_bool(), status["authMethod"].clone())
         }
-        "codex" => match run_capped(Command::new(bin).args(["login", "status"]), limit) {
+        "codex" => match run_capped_all(Command::new(bin).args(["login", "status"]), limit) {
             Ok((true, text)) => {
                 let method = text
                     .lines()

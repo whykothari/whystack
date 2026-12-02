@@ -161,7 +161,83 @@ fn project_row(dir: &Path, name: String) -> Value {
         "dir": short(dir),
         "git": dir.join(".git").exists(),
         "setup": markers(dir),
+        "worktrees": worktrees_of(dir),
     })
+}
+
+fn common_dir(dir: &Path) -> Option<PathBuf> {
+    let dot = dir.join(".git");
+    if is_dir_not_link(&dot) {
+        return Some(dot);
+    }
+    if !dot.is_file() {
+        return None;
+    }
+    let out = std::process::Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(["rev-parse", "--git-common-dir"])
+        .stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .output()
+        .ok()?;
+    out.status.success().then_some(())?;
+    Some(dir.join(String::from_utf8_lossy(&out.stdout).trim()))
+}
+
+fn worktree_paths(dir: &Path) -> Vec<PathBuf> {
+    let Some(trees) = common_dir(dir).map(|c| c.join("worktrees")) else {
+        return Vec::new();
+    };
+    if !trees.is_dir() || is_empty_dir(&trees) {
+        return Vec::new();
+    }
+    let Ok(out) = std::process::Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(["worktree", "list", "--porcelain"])
+        .stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .output()
+    else {
+        return Vec::new();
+    };
+    if !out.status.success() {
+        return Vec::new();
+    }
+    let main = fs::canonicalize(dir).ok();
+    let mut paths: Vec<PathBuf> = String::from_utf8_lossy(&out.stdout)
+        .split("\n\n")
+        .filter(|block| {
+            !block
+                .lines()
+                .any(|l| l == "bare" || l.starts_with("prunable"))
+        })
+        .filter_map(|block| block.lines().find_map(|l| l.strip_prefix("worktree ")))
+        .filter_map(|path| fs::canonicalize(path).ok())
+        .filter(|path| Some(path) != main.as_ref() && path.is_dir())
+        .filter(|path| crate::repo::main_clone(path).is_some())
+        .collect();
+    paths.sort();
+    paths
+}
+
+fn worktrees_of(dir: &Path) -> Vec<Value> {
+    worktree_paths(dir)
+        .iter()
+        .map(|path| {
+            json!({
+                "name": file_name(path),
+                "dir": short(path),
+                "git": true,
+                "setup": markers(path),
+                "worktree": true,
+                "main": short(dir),
+                "mode": crate::mac::mode_of(path),
+                "picked": crate::mac::picked_mode(path),
+            })
+        })
+        .collect()
 }
 
 fn file_name(p: &Path) -> String {
@@ -179,23 +255,6 @@ fn with_sub_projects(dir: &Path) -> Vec<Value> {
         ));
     }
     rows
-}
-
-fn worktrees_of(dir: &Path) -> Vec<Value> {
-    let mut rows: Vec<(String, PathBuf)> = fs::read_dir(dir.join(".git/worktrees"))
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter_map(|entry| {
-            let gitdir = fs::read_to_string(entry.path().join("gitdir")).ok()?;
-            let tree = Path::new(gitdir.trim()).parent()?.to_path_buf();
-            tree.is_dir().then(|| (file_name(&tree), tree))
-        })
-        .collect();
-    rows.sort();
-    rows.into_iter()
-        .map(|(name, tree)| json!({ "name": name, "dir": short(&tree) }))
-        .collect()
 }
 
 fn project_node(dir: &Path) -> Value {
@@ -311,6 +370,11 @@ fn add_to(name: &str, body: &str) -> Result<String, String> {
         return Err(format!("{} is not a folder", short(&path)));
     }
     let path = fs::canonicalize(&path).map_err(|e| e.to_string())?;
+    if name == ADDED {
+        if let Some(refusal) = worktree_refusal(&path) {
+            return Err(refusal);
+        }
+    }
     let home_real = home().and_then(|h| fs::canonicalize(h).ok());
     if name == ADDED && home_real.as_ref().is_some_and(|h| h.starts_with(&path)) {
         return Err("pick a project folder, not your home folder or a folder above it".to_string());
@@ -324,6 +388,15 @@ fn add_to(name: &str, body: &str) -> Result<String, String> {
         store(name, &list, &kept)?;
     }
     workspaces_json()
+}
+
+fn worktree_refusal(path: &Path) -> Option<String> {
+    let main = crate::repo::main_clone(path)?;
+    Some(format!(
+        "{} is a worktree. Add its project {} instead.",
+        file_name(path),
+        short(&main)
+    ))
 }
 
 const CHOOSE_SECONDS: u64 = 600;
@@ -491,10 +564,15 @@ fn is_listed(dir: &Path, workspaces: &[PathBuf], projects: &[PathBuf]) -> bool {
         workspaces.iter().any(|w| d.parent() == Some(w.as_path()))
             || projects.iter().any(|p| p == d)
     };
-    is_project(dir)
-        || dir
-            .parent()
-            .is_some_and(|p| is_project(p) && is_sub_project(p, dir))
+    let listed = |d: &Path| {
+        is_project(d)
+            || d.parent()
+                .is_some_and(|p| is_project(p) && is_sub_project(p, d))
+    };
+    match crate::repo::main_clone(dir) {
+        Some(main) => listed(&main) && worktree_paths(&main).iter().any(|w| w == dir),
+        None => listed(dir),
+    }
 }
 
 fn looks_secret(name: &str) -> bool {
@@ -581,25 +659,27 @@ fn setup_files(root: &Path) -> Vec<String> {
             walk(root, &full, dir.split('/').count(), &mut out);
         }
     }
-    let git = std::process::Command::new("git")
-        .arg("-C")
-        .arg(root)
-        .args([
-            "ls-files",
-            "--cached",
-            "--others",
-            "--exclude-standard",
-            "-z",
-            "--",
-        ])
-        .args(NESTED.iter().map(|n| format!(":(glob)**/{n}")))
-        .output();
-    match git {
-        Ok(found) if found.status.success() => {
-            for path in String::from_utf8_lossy(&found.stdout).split('\0') {
+    let ls_files = |kind: &[&str]| {
+        std::process::Command::new("git")
+            .arg("-C")
+            .arg(root)
+            .arg("ls-files")
+            .args(kind)
+            .args(["-z", "--"])
+            .args(NESTED.iter().map(|n| format!(":(glob)**/{n}")))
+            .output()
+            .ok()
+            .filter(|found| found.status.success())
+            .map(|found| String::from_utf8_lossy(&found.stdout).into_owned())
+    };
+    match ls_files(&["--cached", "--others", "--exclude-standard"]) {
+        Some(found) => {
+            let deleted = ls_files(&["--deleted"]).unwrap_or_default();
+            let deleted: std::collections::HashSet<&str> = deleted.split('\0').collect();
+            for path in found.split('\0') {
                 let skipped = path.split('/').any(|part| SKIP.contains(&part));
                 let deep = path.split('/').count() > MAX_PARTS;
-                let gone = fs::symlink_metadata(root.join(path)).is_err();
+                let gone = deleted.contains(path);
                 if path.contains('/')
                     && !skipped
                     && !deep
@@ -611,7 +691,7 @@ fn setup_files(root: &Path) -> Vec<String> {
                 }
             }
         }
-        _ => nested_walk(root, root, 0, &mut out),
+        None => nested_walk(root, root, 0, &mut out),
     }
     out.sort();
     out.dedup();
@@ -828,17 +908,7 @@ mod tests {
 
     #[test]
     fn a_worktree_is_no_project_of_its_own() {
-        let space = std::env::temp_dir().join(format!("whystack-space-{}", std::process::id()));
-        let git_dir = space.join("main/.git/worktrees/tree");
-        fs::create_dir_all(&git_dir).unwrap();
-        fs::create_dir_all(space.join("tree")).unwrap();
-        fs::write(git_dir.join("commondir"), "../..\n").unwrap();
-        fs::write(
-            space.join("tree/.git"),
-            format!("gitdir: {}\n", git_dir.display()),
-        )
-        .unwrap();
-
+        let space = worktree_space("space");
         let names: Vec<Value> = projects_in(&space)
             .iter()
             .map(|p| p["name"].clone())
@@ -847,22 +917,161 @@ mod tests {
         fs::remove_dir_all(&space).unwrap();
     }
 
+    fn git(dir: &Path, args: &[&str]) {
+        let ok = std::process::Command::new("git")
+            .arg("-C")
+            .arg(dir)
+            .args(["-c", "user.name=t", "-c", "user.email=t@example.com"])
+            .args(args)
+            .output()
+            .unwrap()
+            .status
+            .success();
+        assert!(ok, "git {args:?}");
+    }
+
+    fn worktree_space(name: &str) -> PathBuf {
+        let space = std::env::temp_dir().join(format!("whystack-{name}-{}", std::process::id()));
+        fs::create_dir_all(space.join("main")).unwrap();
+        let space = fs::canonicalize(&space).unwrap();
+        let main = space.join("main");
+        git(&main, &["init", "-q"]);
+        git(&main, &["commit", "-q", "--allow-empty", "-m", "first"]);
+        git(&main, &["worktree", "add", "-q", ".claude/worktrees/deep"]);
+        git(&main, &["worktree", "add", "-q", "../side"]);
+        space
+    }
+
+    #[test]
+    fn a_worktree_cannot_be_added_as_a_project() {
+        let space = worktree_space("tree-add");
+        let main = space.join("main");
+        let refusal = worktree_refusal(&space.join("side")).unwrap();
+        assert_eq!(
+            refusal,
+            format!(
+                "side is a worktree. Add its project {} instead.",
+                short(&main)
+            )
+        );
+        assert!(worktree_refusal(&main.join(".claude/worktrees/deep")).is_some());
+        assert_eq!(worktree_refusal(&main), None);
+        fs::remove_dir_all(&space).unwrap();
+    }
+
+    #[test]
+    fn a_submodule_lists_its_worktrees() {
+        let space = std::env::temp_dir().join(format!("whystack-subtree-{}", std::process::id()));
+        fs::create_dir_all(space.join("lib")).unwrap();
+        fs::create_dir_all(space.join("top")).unwrap();
+        let space = fs::canonicalize(&space).unwrap();
+        git(&space.join("lib"), &["init", "-q"]);
+        git(
+            &space.join("lib"),
+            &["commit", "-q", "--allow-empty", "-m", "first"],
+        );
+        let top = space.join("top");
+        git(&top, &["init", "-q"]);
+        git(
+            &top,
+            &[
+                "-c",
+                "protocol.file.allow=always",
+                "submodule",
+                "add",
+                "-q",
+                "../lib",
+                "lib",
+            ],
+        );
+        git(&top.join("lib"), &["worktree", "add", "-q", "../../tree"]);
+        assert_eq!(worktree_paths(&top.join("lib")), vec![space.join("tree")]);
+        fs::remove_dir_all(&space).unwrap();
+    }
+
+    #[test]
+    fn a_project_lists_its_worktrees_as_children() {
+        let space = worktree_space("trees");
+        let rows = projects_in(&space);
+        let names: Vec<Value> = rows.iter().map(|p| p["name"].clone()).collect();
+        assert_eq!(names, vec![json!("main")]);
+        let trees = rows[0]["worktrees"].as_array().unwrap();
+        let names: Vec<Value> = trees.iter().map(|t| t["name"].clone()).collect();
+        assert_eq!(names, vec![json!("deep"), json!("side")]);
+        for tree in trees {
+            assert_eq!(tree["worktree"], json!(true));
+            assert_eq!(tree["main"], json!(short(&space.join("main"))));
+            assert!(tree["worktrees"].is_null());
+        }
+        assert_eq!(
+            trees[0]["dir"],
+            json!(short(&space.join("main/.claude/worktrees/deep")))
+        );
+        fs::remove_dir_all(&space).unwrap();
+    }
+
+    #[test]
+    fn a_gone_worktree_is_not_listed() {
+        let space = worktree_space("gone");
+        fs::remove_dir_all(space.join("side")).unwrap();
+        let rows = projects_in(&space);
+        let names: Vec<Value> = rows[0]["worktrees"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|t| t["name"].clone())
+            .collect();
+        assert_eq!(names, vec![json!("deep")]);
+        fs::remove_dir_all(&space).unwrap();
+    }
+
+    #[test]
+    fn a_worktree_of_a_listed_project_can_get_a_mode() {
+        let space = worktree_space("tree-listed");
+        let workspaces = [space.clone()];
+        assert!(is_listed(
+            &space.join("main/.claude/worktrees/deep"),
+            &workspaces,
+            &[]
+        ));
+        assert!(is_listed(&space.join("side"), &workspaces, &[]));
+        assert!(!is_listed(&space.join("side"), &[], &[]));
+        let other = space.join("main/.claude/worktrees/fake");
+        fs::create_dir_all(&other).unwrap();
+        fs::write(
+            other.join(".git"),
+            format!(
+                "gitdir: {}\n",
+                space.join("main/.git/worktrees/deep").display()
+            ),
+        )
+        .unwrap();
+        assert!(!is_listed(&other, &workspaces, &[]));
+        fs::remove_dir_all(&space).unwrap();
+    }
+
     #[test]
     fn a_picked_folder_shows_sub_projects_and_worktrees_under_their_project() {
         let space = std::env::temp_dir().join(format!("whystack-pick-{}", std::process::id()));
-        let git_dir = space.join("app/.git/worktrees/feature");
-        fs::create_dir_all(&git_dir).unwrap();
-        fs::create_dir_all(space.join("app/.claude/worktrees/feature")).unwrap();
-        fs::write(
-            git_dir.join("gitdir"),
-            format!("{}\n", space.join("app/.claude/worktrees/feature/.git").display()),
-        )
-        .unwrap();
+        fs::create_dir_all(space.join("app")).unwrap();
+        let space = fs::canonicalize(&space).unwrap();
+        git(&space.join("app"), &["init", "-q"]);
+        git(
+            &space.join("app"),
+            &["commit", "-q", "--allow-empty", "-m", "first"],
+        );
+        git(
+            &space.join("app"),
+            &["worktree", "add", "-q", ".claude/worktrees/feature"],
+        );
         fs::create_dir_all(space.join("acme/site/.git")).unwrap();
 
         let tree = folder_tree(&space);
         let projects = tree["projects"].as_array().unwrap();
-        let names: Vec<&str> = projects.iter().map(|p| p["name"].as_str().unwrap()).collect();
+        let names: Vec<&str> = projects
+            .iter()
+            .map(|p| p["name"].as_str().unwrap())
+            .collect();
         assert_eq!(names, vec!["acme", "app"]);
         assert_eq!(projects[0]["subs"][0]["name"], "site");
         assert_eq!(projects[1]["worktrees"][0]["name"], "feature");
@@ -1005,6 +1214,31 @@ mod tests {
         assert!(git_ignored(&root, "docs/CLAUDE.md"));
         assert!(!git_ignored(&root, "src/CLAUDE.md"));
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn leaves_out_a_deleted_tracked_file() {
+        let root = std::env::temp_dir().join(format!("whystack-del-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        for dir in ["a", "b"] {
+            fs::create_dir_all(root.join(dir)).unwrap();
+            fs::write(root.join(dir).join("CLAUDE.md"), "x").unwrap();
+        }
+        let git = |args: &[&str]| {
+            std::process::Command::new("git")
+                .arg("-C")
+                .arg(&root)
+                .args(args)
+                .status()
+                .is_ok_and(|s| s.success())
+        };
+        if !git(&["init", "-q"]) || !git(&["add", "."]) {
+            let _ = fs::remove_dir_all(&root);
+            return;
+        }
+        fs::remove_file(root.join("a/CLAUDE.md")).unwrap();
+        assert_eq!(setup_files(&root), ["b/CLAUDE.md"]);
+        fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]

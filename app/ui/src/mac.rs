@@ -209,9 +209,33 @@ fn read_trimmed(path: &Path) -> Option<String> {
 
 struct Project {
     dir: PathBuf,
-    guessed: bool,
     role: String,
     state: PathBuf,
+    worktree: Option<PathBuf>,
+}
+
+fn forget_gone_worktrees() {
+    let Ok(entries) = projects_dir().and_then(|d| fs::read_dir(d).map_err(|e| e.to_string()))
+    else {
+        return;
+    };
+    let gone = entries.flatten().any(|entry| {
+        let state = entry.path();
+        state.join("worktree").is_file()
+            && read_trimmed(&state.join("dir"))
+                .is_some_and(|d| d.starts_with('/') && fs::symlink_metadata(&d).is_err())
+    });
+    if gone && let Ok(lock) = repo::stack_writer() {
+        let _ = repo::whystack_held(&lock, &["status", "--quiet"]);
+    }
+}
+
+pub(crate) fn mode_of(dir: &Path) -> Option<String> {
+    projects()
+        .ok()?
+        .into_iter()
+        .find(|p| p.dir == dir)
+        .map(|p| p.role)
 }
 
 fn projects() -> Result<Vec<Project>, String> {
@@ -224,21 +248,15 @@ fn projects() -> Result<Vec<Project>, String> {
         .filter_map(|entry| {
             let state = entry.path();
             let role = read_trimmed(&state.join("name"))?;
-            let (dir, guessed) = match read_trimmed(&state.join("dir")) {
-                Some(dir) => (PathBuf::from(dir), false),
-                None => (
-                    PathBuf::from(entry.file_name().to_string_lossy().replace('_', "/")),
-                    true,
-                ),
-            };
-            if repo::main_clone(&dir).is_some() {
-                return None;
-            }
+            let dir = PathBuf::from(read_trimmed(&state.join("dir"))?);
+            let worktree = read_trimmed(&state.join("worktree"))
+                .map(PathBuf::from)
+                .or_else(|| repo::main_clone(&dir));
             Some(Project {
                 dir,
-                guessed,
                 role,
                 state,
+                worktree,
             })
         })
         .collect();
@@ -269,6 +287,7 @@ pub fn use_names() -> Result<Vec<String>, String> {
 }
 
 pub fn projects_json() -> Result<String, String> {
+    forget_gone_worktrees();
     let list: Vec<Value> = projects()?
         .iter()
         .map(|p| {
@@ -281,20 +300,20 @@ pub fn projects_json() -> Result<String, String> {
             json!({
                 "dir": short(&p.dir),
                 "name": p.dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
-                "guessed": p.guessed,
                 "exists": p.dir.is_dir(),
                 "role": p.role,
                 "claudeKeys": keys,
                 "mcp": mcp,
                 "codex": p.state.join("codex-file").is_file(),
                 "picked": picked_mode(&p.dir),
+                "worktree": p.worktree.as_deref().map(short),
             })
         })
         .collect();
     Ok(json!({ "projects": list, "roles": use_names()? }).to_string())
 }
 
-fn picked_mode(dir: &Path) -> String {
+pub(crate) fn picked_mode(dir: &Path) -> String {
     let Ok(text) = fs::read_to_string(dir.join(".whystack/config.toml")) else {
         return String::new();
     };

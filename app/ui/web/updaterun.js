@@ -21,6 +21,23 @@ const lastLine = (text) => {
 };
 
 let saved = new Map();
+let checkVersions = null;
+let recheckAll = null;
+const checked = new Set();
+export const onCheckVersions = (fn) => { recheckAll = fn; };
+export function afterCheck(fn) {
+  checked.add(fn);
+  return () => checked.delete(fn);
+}
+const LOST = "whystack stopped responding. Check if update worked?";
+function checkAgain(item) {
+  if (run) {
+    run.items = run.items.filter((i) => i !== item);
+    if (!run.items.length) run = null;
+  }
+  emit();
+  Promise.resolve(checkVersions ? checkVersions() : recheckAll?.()).then(() => checked.forEach((fn) => fn()), () => {});
+}
 const loadSaved = (onDone) => getJson("api/updates/jobs").then((r) => {
   saved = new Map(r.jobs.filter((j) => j.state === "failed").map((j) => [j.id, lastLine(j.output) || "The update failed."]));
   follow(r.jobs, onDone);
@@ -37,11 +54,14 @@ function settle() {
   emit();
   const items = run.items.filter((i) => i.pass && i.status !== "cancelled");
   run.items.forEach((i) => { i.pass = false; });
-  const failed = items.filter((i) => i.status === "failed").length;
-  if (items.length) toast(failed ? `${failed} of ${items.length} ${items.length === 1 ? "update" : "updates"} failed. Point at Retry to see the reason.` : `Updated ${items.map((i) => i.name).join(", ")}. Start new agent sessions to use the new versions.`);
+  const failed = items.filter((i) => i.status === "failed" && !i.lost).length;
+  const lost = items.some((i) => i.lost);
+  if (items.length) toast(lost ? `${LOST} Press Check versions.` : failed ? `${failed} of ${items.length} ${items.length === 1 ? "update" : "updates"} failed. Point at Retry to see the reason.` : `Updated ${items.map((i) => i.name).join(", ")}. Start new agent sessions to use the new versions.`);
   run.done.forEach((done) => done());
   run.done.clear();
 }
+
+const MISSES = 10;
 
 async function track(item, post = true) {
   item.failure = null;
@@ -62,9 +82,17 @@ async function track(item, post = true) {
       }
     }
   }
+  let misses = 0;
   for (;;) {
     const job = await getJson("api/updates/jobs").then((r) => r.jobs.find((j) => j.id === item.id), () => "skip");
     if (item.status === "cancelled") break;
+    misses = job === "skip" ? misses + 1 : 0;
+    if (misses >= MISSES) {
+      item.status = "failed";
+      item.lost = true;
+      item.failure = LOST;
+      break;
+    }
     if (job !== "skip" && ACTIVE.has(job?.state)) {
       item.status = job.state;
       item.seen = true;
@@ -139,7 +167,7 @@ export function cancelItem(id) {
 }
 
 export function retryItem(id, onDone) {
-  const old = run?.items.find((i) => i.id === id && i.status === "failed");
+  const old = run?.items.find((i) => i.id === id && i.status === "failed" && !i.lost);
   if (!old) return;
   run.finished = false;
   enqueue([{ id: old.id, name: old.name, installed: old.from, latest: old.to, command: old.command }], onDone);
@@ -298,9 +326,13 @@ function rowButton(name, key, onUpdate, scope = "row") {
   const found = run?.items.find((i) => i.id === key);
   const item = found && found.status !== "cancelled" ? found : saved.has(key) && !found ? { status: "failed" } : null;
   const busy = item && ACTIVE.has(item.status);
-  const text = !item ? "Update" : item.status === "running" ? "Updating" : item.status === "queued" ? "Queued" : item.status === "done" ? "Updated" : "Retry";
+  const text = !item ? "Update" : item.status === "running" ? "Updating" : item.status === "queued" ? "Queued" : item.status === "done" ? "Updated" : item.lost ? "Check versions" : "Retry";
   const off = Boolean(busy) || item?.status === "done";
-  const button = el("button", { type: "button", className: `small update-row${item?.status === "running" ? " spinning" : ""}${item?.status === "queued" ? " queued" : ""}`, ariaLabel: `${text} ${name}`, dataset: { focusKey: `update:${key}` }, onclick: () => { if (!off) onUpdate(); } },
+  const button = el("button", { type: "button", className: `small update-row${item?.status === "running" ? " spinning" : ""}${item?.status === "queued" ? " queued" : ""}`, ariaLabel: `${text} ${name}`, dataset: { focusKey: `update:${key}` }, onclick: () => {
+    if (off) return;
+    if (item?.lost) checkAgain(item);
+    else onUpdate();
+  } },
     item?.status === "running" ? icon("sync") : item?.status === "queued" ? icon("history") : item?.status === "done" ? icon("check") : item?.status === "failed" ? icon("warn") : "", text,
     item?.status === "running" && item.startedAt ? clock(item.startedAt) : "");
   if (off) button.setAttribute("aria-disabled", "true");
@@ -755,6 +787,7 @@ export function openUpdates(known, check, onDone, knownAt = null) {
     clearInterval(tick);
     clearTimeout(slow);
     open = false;
+    if (checkVersions === ownCheck) checkVersions = null;
     scrollWatch.disconnect();
     dialog.remove();
     setTimeout(() => {
@@ -764,6 +797,8 @@ export function openUpdates(known, check, onDone, knownAt = null) {
     });
   });
   document.body.append(dialog);
+  const ownCheck = () => recheck();
+  checkVersions = ownCheck;
   recheck();
   cancel.autofocus = true;
   dialog.showModal();
@@ -777,16 +812,19 @@ function copyOutput(item, button) {
 export function runList(onDone) {
   if (!run) return [];
   const label = { queued: "queued", running: "updating", done: "done", failed: "failed", cancelled: "cancelled" };
+  const lostLabel = "no reply";
   const rows = run.items.map((item) => el("div", { className: "run-item", tabIndex: -1, dataset: { focusKey: `row:${item.id}` } },
     el("div", { className: "run-line" },
       el("span", {}, item.name),
       item.status === "queued" && item.seen !== false ? queuedButton(item.name, item.id)
         : el("span", { className: item.status === "failed" ? "run-failed" : "muted" },
-          label[item.status], item.status === "running" && item.startedAt ? clock(item.startedAt) : "")),
+          item.lost ? lostLabel : label[item.status], item.status === "running" && item.startedAt ? clock(item.startedAt) : "")),
     item.from || item.to ? el("span", { className: "muted" }, versions(item)) : null,
     item.failure ? el("span", { className: "muted run-failure" }, item.failure) : null,
     item.status === "failed" ? el("div", { className: "run-item-actions" },
-      el("button", { type: "button", className: "small run-retry", ariaLabel: `Retry ${item.name}`, dataset: { focusKey: `retry:${item.id}` }, onclick: () => retryItem(item.id, onDone) }, "Retry"),
+      item.lost
+        ? el("button", { type: "button", className: "small run-retry", ariaLabel: `Check versions for ${item.name}`, dataset: { focusKey: `retry:${item.id}` }, onclick: () => checkAgain(item) }, "Check versions")
+        : el("button", { type: "button", className: "small run-retry", ariaLabel: `Retry ${item.name}`, dataset: { focusKey: `retry:${item.id}` }, onclick: () => retryItem(item.id, onDone) }, "Retry"),
       item.output ? el("button", { type: "button", className: "small quiet", ariaLabel: `Copy the installer output for ${item.name}`, dataset: { focusKey: `copy:${item.id}` }, onclick: (event) => copyOutput(item, event.currentTarget) }, "Copy details") : null) : null));
   const actions = run.finished ? el("div", { className: "run-actions" }, el("button", { type: "button", className: "small quiet", dataset: { focusKey: "dismiss" }, onclick: dismissRun }, "Dismiss")) : null;
   return [...rows, actions];
@@ -798,6 +836,7 @@ export function runLabel() {
   if (run.finished) {
     const failed = items.filter((i) => i.status === "failed").length;
     const done = items.length - failed;
+    if (items.some((i) => i.lost)) return { short: "No reply", long: `${LOST} Show the list`, icon: "warn", busy: false, compact: "No reply" };
     if (failed) return { short: `${failed} failed`, long: `${failed} of ${items.length} updates failed. Show why`, icon: "warn", busy: false, compact: `${failed} failed` };
     if (!done) return { short: "All cancelled", long: "You cancelled all updates. Show the update list.", icon: "check", busy: false, compact: "Done" };
     return { short: `Updated ${done}`, long: `Updated ${done} of ${items.length}. Show the list`, icon: "check", busy: false, compact: "Done" };

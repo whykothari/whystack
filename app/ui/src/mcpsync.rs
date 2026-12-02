@@ -26,25 +26,25 @@ static STORED: Mutex<Option<HashMap<String, String>>> = Mutex::new(None);
 static TOGGLE: Mutex<()> = Mutex::new(());
 
 #[cfg(not(test))]
-static NO_KEYCHAIN: AtomicBool = AtomicBool::new(false);
+static KEYCHAIN_SAVE_FAILED: AtomicBool = AtomicBool::new(false);
 
 #[cfg(test)]
 thread_local! {
-    static NO_KEYCHAIN_TEST: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static KEYCHAIN_SAVE_FAILED_TEST: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-fn keychain_off() -> bool {
+fn keychain_save_failed() -> bool {
     #[cfg(test)]
-    return NO_KEYCHAIN_TEST.with(|c| c.get());
+    return KEYCHAIN_SAVE_FAILED_TEST.with(|c| c.get());
     #[cfg(not(test))]
-    NO_KEYCHAIN.load(Ordering::Relaxed)
+    KEYCHAIN_SAVE_FAILED.load(Ordering::Relaxed)
 }
 
-fn set_keychain_off(off: bool) {
+fn set_keychain_save_failed(failed: bool) {
     #[cfg(test)]
-    NO_KEYCHAIN_TEST.with(|c| c.set(off));
+    KEYCHAIN_SAVE_FAILED_TEST.with(|c| c.set(failed));
     #[cfg(not(test))]
-    NO_KEYCHAIN.store(off, Ordering::Relaxed);
+    KEYCHAIN_SAVE_FAILED.store(failed, Ordering::Relaxed);
 }
 
 pub fn keep_codex(list: Vec<Value>) {
@@ -436,7 +436,7 @@ fn redact(agent: &str, name: &str, mut server: Server, before: Option<&Value>) -
     let account = format!("{agent}/{name}");
     let old_marks = server.get("secrets").cloned();
     if let Some(marks) = old_marks.as_ref().filter(|_| !found.is_empty()) {
-        if server.get("kept") != Some(&json!(true)) || keychain_off() {
+        if server.get("kept") != Some(&json!(true)) || keychain_save_failed() {
             return original;
         }
         let cached = STORED
@@ -455,7 +455,7 @@ fn redact(agent: &str, name: &str, mut server: Server, before: Option<&Value>) -
         let text = Value::Object(merged).to_string();
         if let Err(e) = crate::keychain::set(SECRETS, &account, &text) {
             if e == crate::keychain::SetError::Failed {
-                set_keychain_off(true);
+                set_keychain_save_failed(true);
             }
             return original;
         }
@@ -492,7 +492,7 @@ fn redact(agent: &str, name: &str, mut server: Server, before: Option<&Value>) -
     let stored = stored.get_or_insert_with(HashMap::new);
     let mut too_long = false;
     let kept = stored.get(&account) == Some(&secret)
-        || (!keychain_off()
+        || (!keychain_save_failed()
             && match crate::keychain::set(SECRETS, &account, &secret) {
                 Ok(()) => {
                     stored.insert(account, secret);
@@ -503,7 +503,7 @@ fn redact(agent: &str, name: &str, mut server: Server, before: Option<&Value>) -
                     false
                 }
                 Err(crate::keychain::SetError::Failed) => {
-                    set_keychain_off(true);
+                    set_keychain_save_failed(true);
                     false
                 }
             });
@@ -524,6 +524,24 @@ fn redact_stored(agent: &str, name: &str, copy: Server) -> Server {
         return copy;
     }
     out
+}
+
+fn moved_file() -> Result<PathBuf, String> {
+    Ok(state_dir()?.join("mcp-secrets-moved"))
+}
+
+fn move_stored_secrets(all: &mut Map<String, Value>) -> bool {
+    let mut left = false;
+    for (agent, copies) in all.iter_mut() {
+        for (name, server) in copies.as_object_mut().into_iter().flatten() {
+            if let Some(copy) = server.as_object().cloned() {
+                let mut out = redact_stored(agent, name, copy);
+                *server = Value::Object(out.clone());
+                left |= !take_secrets(&mut out).is_empty();
+            }
+        }
+    }
+    !left
 }
 
 fn join_secrets(mut old: Map<String, Value>, found: Map<String, Value>) -> Map<String, Value> {
@@ -774,10 +792,15 @@ fn may_be_signed_in(live: &Server) -> bool {
 
 const CLAUDE_STDIN: [u64; 3] = [2, 1, 327];
 
-fn claude_stdin() -> Result<(), String> {
-    if std::env::var_os("CLAUDECODE").is_some() {
-        return Err("whystack ui runs inside a Claude Code session, where Claude does not read a definition on stdin. Start whystack ui from a terminal".into());
+fn child_session(var: Option<std::ffi::OsString>) -> Result<(), String> {
+    match var {
+        Some(_) => Err("whystack ui runs as a child of a Claude Code session, where Claude does not read a definition on stdin. Start whystack ui from a terminal".into()),
+        None => Ok(()),
     }
+}
+
+fn claude_stdin() -> Result<(), String> {
+    child_session(std::env::var_os("CLAUDE_CODE_CHILD_SESSION"))?;
     static VERSION: Mutex<Option<Vec<u64>>> = Mutex::new(None);
     let mut cached = VERSION.lock().unwrap_or_else(|p| p.into_inner());
     if cached.is_none() {
@@ -861,7 +884,7 @@ pub fn add_switches(
 ) -> Result<(), String> {
     let Some(home) = home() else { return Ok(()) };
     let lock = TOGGLE.lock().unwrap_or_else(|p| p.into_inner());
-    set_keychain_off(false);
+    set_keychain_save_failed(false);
     let mut all = catalog()?;
     let stacked = stack_servers();
     let plugin_servers = |agent: &str| -> HashSet<String> {
@@ -910,14 +933,12 @@ pub fn add_switches(
             .collect();
         all.insert(agent.to_string(), Value::Object(copies));
     }
-    for (agent, copies) in all.iter_mut() {
-        for (name, server) in copies.as_object_mut().into_iter().flatten() {
-            if let Some(copy) = server.as_object().cloned() {
-                *server = Value::Object(redact_stored(agent, name, copy));
-            }
-        }
-    }
+    let moved = moved_file().ok().filter(|f| !f.exists());
+    let all_moved = moved.is_some() && move_stored_secrets(&mut all);
     let saved = save_catalog(&all);
+    if let Some(file) = moved.filter(|_| saved && all_moved) {
+        let _ = fs::write(file, "");
+    }
     drop(lock);
     let mut names: Vec<String> = servers.iter().map(|(n, _)| n.clone()).collect();
     for agent in AGENTS.iter().chain(&READ_ONLY) {
@@ -1110,7 +1131,7 @@ pub fn toggle_json(body: &str) -> Result<String, String> {
     }
     let home = home().ok_or("cannot find your home folder")?;
     let _lock = TOGGLE.lock().unwrap_or_else(|p| p.into_inner());
-    set_keychain_off(false);
+    set_keychain_save_failed(false);
     let all = catalog()?;
     let live = own(&agent, &home);
     let mine = live.get(&name).and_then(Value::as_object);
@@ -1744,15 +1765,29 @@ mod tests {
     fn keeps_an_unmarked_copy_whole_without_a_keychain() {
         let copy = server(json!({ "type": "stdio", "command": "x", "env": { "K": "sk-1" } }));
         let account = "test-agent/unmarked";
-        set_keychain_off(true);
+        set_keychain_save_failed(true);
         STORED
             .lock()
             .unwrap()
             .get_or_insert_with(HashMap::new)
             .remove(account);
         let out = redact_stored("test-agent", "unmarked", copy.clone());
-        set_keychain_off(false);
+        set_keychain_save_failed(false);
         assert_eq!(out, copy);
+    }
+
+    #[test]
+    fn moves_an_old_plain_secret_once() {
+        let mut all = Map::new();
+        all.insert(
+            "test-agent".into(),
+            json!({ "moved": { "type": "stdio", "command": "x", "env": { "K": "sk-2" } } }),
+        );
+        set_keychain_save_failed(false);
+        assert!(move_stored_secrets(&mut all));
+        let copy = &all["test-agent"]["moved"];
+        assert_eq!(copy["env"]["K"], json!(""));
+        assert_eq!(copy["kept"], json!(true));
     }
 
     #[test]
@@ -1821,6 +1856,8 @@ mod tests {
         assert_eq!(disk_url("https://u:p@a.example/mcp"), "https://a.example");
         assert_eq!(claude_version("2.1.329 (Claude Code)"), [2, 1, 329]);
         assert!([2, 1, 300].as_slice() < CLAUDE_STDIN.as_slice());
+        assert!(child_session(Some("1".into())).is_err());
+        assert!(child_session(None).is_ok());
     }
 
     #[test]

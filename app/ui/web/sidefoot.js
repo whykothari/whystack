@@ -1,6 +1,6 @@
 import { el, icon, announce, shortVersion } from "./dom.js";
 import { readUpdates } from "./manage.js";
-import { openUpdates, currentRun, onRun, runLabel, runList, resumeRun, stableHtml, tickElapsed, updatedSoFar } from "./updaterun.js";
+import { openUpdates, currentRun, onRun, onCheckVersions, runLabel, runList, resumeRun, stableHtml, tickElapsed, updatedSoFar } from "./updaterun.js";
 
 const DISMISS_KEY = "whystack-ui.updates-dismissed";
 
@@ -43,6 +43,7 @@ export function setupFooter({ onUsage }) {
     return data;
   });
   const open = () => openUpdates(data, fresh, () => check(true), checkedAt);
+  onCheckVersions(() => check(true));
   const pop = el("div", { className: "update-pop", id: "update-pop", popover: "auto", role: "dialog", ariaLabel: "Updates" });
   document.body.append(pop);
   const drawPop = () => {

@@ -55,6 +55,8 @@ const ICONS = {
   branch: '<line x1="6" x2="6" y1="3" y2="15"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/>',
   folder: '<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>',
   chart: '<path d="M3 3v16a2 2 0 0 0 2 2h16"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/>',
+  coin: '<path d="M13.744 17.736a6 6 0 1 1-7.48-7.48"/><path d="M15 6h1v4"/><path d="m6.134 14.768.866-.5 2 3.464"/><circle cx="16" cy="8" r="6"/>',
+  gauge: '<path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/>',
   check: '<path d="M20 6 9 17l-5-5"/>',
   info: '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/>',
   link: '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
@@ -126,7 +128,16 @@ export function field(label, ...value) {
   return el("div", { className: "field" }, el("span", { className: "muted" }, label), el("span", {}, ...value));
 }
 
-const toastTimers = new WeakMap();
+const liveTimers = new WeakMap();
+
+function speak(node, text, clearAfter = 0) {
+  node.textContent = "";
+  clearTimeout(liveTimers.get(node));
+  liveTimers.set(node, setTimeout(() => {
+    node.textContent = text;
+    if (clearAfter) liveTimers.set(node, setTimeout(() => (node.textContent = ""), clearAfter));
+  }, 30));
+}
 
 function topModal() {
   const open = [...document.querySelectorAll("dialog[open]")];
@@ -145,12 +156,7 @@ export function toast(text) {
       else host.prepend(node);
     }
   }
-  node.textContent = "";
-  clearTimeout(toastTimers.get(node));
-  toastTimers.set(node, setTimeout(() => {
-    node.textContent = text;
-    toastTimers.set(node, setTimeout(() => (node.textContent = ""), 6000));
-  }, 30));
+  speak(node, text, 6000);
 }
 
 function sameControl(node) {
@@ -173,8 +179,7 @@ export function announce(text) {
       node.dataset.announce = "";
     }
   }
-  node.textContent = "";
-  setTimeout(() => (node.textContent = text), 30);
+  speak(node, text);
 }
 
 export function returnTo(node) {

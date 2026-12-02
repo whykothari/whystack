@@ -80,8 +80,8 @@ function limitRows(L) {
 
 const HEADS = [
   { icon: "bolt", name: "Tokens", chip: "7d", spoken: "Tokens, 7 days" },
-  { icon: "chart", name: "Cost", chip: "7d", spoken: "Cost, 7 days" },
-  { icon: "history", name: "Plan limits", chip: "used", spoken: "Plan limits used" },
+  { icon: "coin", name: "Cost", chip: "7d", spoken: "Cost, 7 days" },
+  { icon: "gauge", name: "Plan limits", chip: "used", spoken: "Plan limits used" },
   { icon: "message", name: "Top models", chip: "7d", spoken: "Top models, 7 days" },
 ];
 
@@ -114,6 +114,7 @@ const TILES = [
   } : null,
   (L, s) => s.week && L.tokensOf(s.week.total) > 0 && !L.noPrice(s.week.total) ? {
     value: L.costAmount(s.week.total),
+    tip: s.week.total.unpriced ? "Some usage has no price yet, so the real cost may be higher." : null,
     ...weekParts(L, s, L.costValue, (t) => split(t.cost[3], t.cost[0] + t.cost[1] + t.cost[2], ["Output", "Input"])),
   } : null,
   (L, s) => !s.limit ? null : s.id === "all" ? { rows: limitRows(L), bars: "limit" } : {
@@ -172,6 +173,7 @@ function usageTiles(L) {
         return;
       }
       parts.value.textContent = tile.value;
+      parts.value.title = tile.tip ?? "";
       parts.line.textContent = show(tile.line);
       const said = [];
       parts.extra.replaceChildren();
@@ -194,7 +196,7 @@ function usageTiles(L) {
           el("span", { className: "tile-split-key" }, ...tile.split.map((p) => el("span", {}, `${p.name} ${p.value}`))));
         said.push(tile.split.map((p) => `${p.name.toLowerCase()} ${p.value}`).join(", "));
       }
-      button.ariaLabel = `${label}: ${tile.value}${said.length ? `, ${said.join(", ")}` : ""}${tile.line ? `, ${tile.line}` : ""}. ${scope.name}.${nextText}`;
+      button.ariaLabel = `${label}: ${tile.value}${tile.tip ? `. ${tile.tip}` : ""}${said.length ? `, ${said.join(", ")}` : ""}${tile.line ? `, ${tile.line}` : ""}. ${scope.name}.${nextText}`;
     });
     holder.hidden = buttons.every((b) => b.button.hidden);
   };

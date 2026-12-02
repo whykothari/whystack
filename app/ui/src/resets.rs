@@ -262,7 +262,10 @@ pub fn claude_credits() -> Value {
         10,
     ) {
         Some((200, body)) => claude_resets(&body["cedar_ember"], now_seconds()),
-        _ => Value::Null,
+        Some((status, _)) => {
+            json!({ "error": format!("Claude could not read the resets (HTTP {status}).") })
+        }
+        None => json!({ "error": "Claude could not read the resets." }),
     }
 }
 
