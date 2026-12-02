@@ -161,7 +161,61 @@ fn project_row(dir: &Path, name: String) -> Value {
         "dir": short(dir),
         "git": dir.join(".git").exists(),
         "setup": markers(dir),
+        "worktrees": worktrees_of(dir),
     })
+}
+
+fn worktree_paths(dir: &Path) -> Vec<PathBuf> {
+    let trees = dir.join(".git/worktrees");
+    if !is_dir_not_link(&dir.join(".git")) || !trees.is_dir() || is_empty_dir(&trees) {
+        return Vec::new();
+    }
+    let Ok(out) = std::process::Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(["worktree", "list", "--porcelain"])
+        .stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .output()
+    else {
+        return Vec::new();
+    };
+    if !out.status.success() {
+        return Vec::new();
+    }
+    let main = fs::canonicalize(dir).ok();
+    let mut paths: Vec<PathBuf> = String::from_utf8_lossy(&out.stdout)
+        .split("\n\n")
+        .filter(|block| {
+            !block
+                .lines()
+                .any(|l| l == "bare" || l.starts_with("prunable"))
+        })
+        .filter_map(|block| block.lines().find_map(|l| l.strip_prefix("worktree ")))
+        .filter_map(|path| fs::canonicalize(path).ok())
+        .filter(|path| Some(path) != main.as_ref() && path.is_dir())
+        .filter(|path| crate::repo::main_clone(path).is_some())
+        .collect();
+    paths.sort();
+    paths
+}
+
+fn worktrees_of(dir: &Path) -> Vec<Value> {
+    worktree_paths(dir)
+        .iter()
+        .map(|path| {
+            json!({
+                "name": file_name(path),
+                "dir": short(path),
+                "git": true,
+                "setup": markers(path),
+                "worktree": true,
+                "main": short(dir),
+                "mode": crate::mac::mode_of(path),
+                "picked": crate::mac::picked_mode(path),
+            })
+        })
+        .collect()
 }
 
 fn file_name(p: &Path) -> String {
@@ -425,10 +479,15 @@ fn is_listed(dir: &Path, workspaces: &[PathBuf], projects: &[PathBuf]) -> bool {
         workspaces.iter().any(|w| d.parent() == Some(w.as_path()))
             || projects.iter().any(|p| p == d)
     };
-    is_project(dir)
-        || dir
-            .parent()
-            .is_some_and(|p| is_project(p) && is_sub_project(p, dir))
+    let listed = |d: &Path| {
+        is_project(d)
+            || d.parent()
+                .is_some_and(|p| is_project(p) && is_sub_project(p, d))
+    };
+    match crate::repo::main_clone(dir) {
+        Some(main) => listed(&main) && worktree_paths(&main).iter().any(|w| w == dir),
+        None => listed(dir),
+    }
 }
 
 fn looks_secret(name: &str) -> bool {
@@ -780,6 +839,92 @@ mod tests {
             .map(|p| p["name"].clone())
             .collect();
         assert_eq!(names, vec![json!("main")]);
+        fs::remove_dir_all(&space).unwrap();
+    }
+
+    fn git(dir: &Path, args: &[&str]) {
+        let ok = std::process::Command::new("git")
+            .arg("-C")
+            .arg(dir)
+            .args(["-c", "user.name=t", "-c", "user.email=t@example.com"])
+            .args(args)
+            .output()
+            .unwrap()
+            .status
+            .success();
+        assert!(ok, "git {args:?}");
+    }
+
+    fn worktree_space(name: &str) -> PathBuf {
+        let space = std::env::temp_dir().join(format!("whystack-{name}-{}", std::process::id()));
+        fs::create_dir_all(space.join("main")).unwrap();
+        let space = fs::canonicalize(&space).unwrap();
+        let main = space.join("main");
+        git(&main, &["init", "-q"]);
+        git(&main, &["commit", "-q", "--allow-empty", "-m", "first"]);
+        git(&main, &["worktree", "add", "-q", ".claude/worktrees/deep"]);
+        git(&main, &["worktree", "add", "-q", "../side"]);
+        space
+    }
+
+    #[test]
+    fn a_project_lists_its_worktrees_as_children() {
+        let space = worktree_space("trees");
+        let rows = projects_in(&space);
+        let names: Vec<Value> = rows.iter().map(|p| p["name"].clone()).collect();
+        assert_eq!(names, vec![json!("main")]);
+        let trees = rows[0]["worktrees"].as_array().unwrap();
+        let names: Vec<Value> = trees.iter().map(|t| t["name"].clone()).collect();
+        assert_eq!(names, vec![json!("deep"), json!("side")]);
+        for tree in trees {
+            assert_eq!(tree["worktree"], json!(true));
+            assert_eq!(tree["main"], json!(short(&space.join("main"))));
+            assert!(tree["worktrees"].is_null());
+        }
+        assert_eq!(
+            trees[0]["dir"],
+            json!(short(&space.join("main/.claude/worktrees/deep")))
+        );
+        fs::remove_dir_all(&space).unwrap();
+    }
+
+    #[test]
+    fn a_gone_worktree_is_not_listed() {
+        let space = worktree_space("gone");
+        fs::remove_dir_all(space.join("side")).unwrap();
+        let rows = projects_in(&space);
+        let names: Vec<Value> = rows[0]["worktrees"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|t| t["name"].clone())
+            .collect();
+        assert_eq!(names, vec![json!("deep")]);
+        fs::remove_dir_all(&space).unwrap();
+    }
+
+    #[test]
+    fn a_worktree_of_a_listed_project_can_get_a_mode() {
+        let space = worktree_space("tree-listed");
+        let workspaces = [space.clone()];
+        assert!(is_listed(
+            &space.join("main/.claude/worktrees/deep"),
+            &workspaces,
+            &[]
+        ));
+        assert!(is_listed(&space.join("side"), &workspaces, &[]));
+        assert!(!is_listed(&space.join("side"), &[], &[]));
+        let other = space.join("main/.claude/worktrees/fake");
+        fs::create_dir_all(&other).unwrap();
+        fs::write(
+            other.join(".git"),
+            format!(
+                "gitdir: {}\n",
+                space.join("main/.git/worktrees/deep").display()
+            ),
+        )
+        .unwrap();
+        assert!(!is_listed(&other, &workspaces, &[]));
         fs::remove_dir_all(&space).unwrap();
     }
 

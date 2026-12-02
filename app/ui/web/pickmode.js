@@ -36,15 +36,20 @@ function projectGroups(projects, spaces) {
   const roleOf = new Map(projects.projects.filter((p) => p.exists).map((p) => [p.dir, p.role]));
   const seen = new Set();
   const groups = [];
+  const tree = (t, main) => ({ dir: t.dir, name: t.name, role: roleOf.get(t.dir) ?? null, worktree: true, main: main.name, picked: t.picked || null });
   for (const w of [...spaces.workspaces, ...(spaces.added ?? [])]) {
     const items = w.projects
       .filter((p) => !seen.has(p.dir) && seen.add(p.dir))
-      .map((p) => ({ dir: p.dir, name: p.name, role: roleOf.get(p.dir) ?? null }));
+      .map((p) => {
+        const item = { dir: p.dir, name: p.name, role: roleOf.get(p.dir) ?? null };
+        item.worktrees = (p.worktrees ?? []).filter((t) => !seen.has(t.dir) && seen.add(t.dir)).map((t) => tree(t, item));
+        return item;
+      });
     if (items.length) groups.push({ name: w.path, items });
   }
   const other = projects.projects
     .filter((p) => p.exists && !seen.has(p.dir))
-    .map((p) => ({ dir: p.dir, name: p.name, role: p.role }));
+    .map((p) => ({ dir: p.dir, name: p.name, role: p.role, worktree: Boolean(p.worktree), main: p.worktree ?? null, worktrees: [] }));
   if (other.length) groups.push({ name: "Other projects", items: other });
   for (const g of groups) g.items.sort((a, b) => a.name.localeCompare(b.name));
   return groups;
@@ -54,8 +59,11 @@ const hasMode = (project) => Boolean(project.role && project.role !== "none");
 
 function projectTag(p) {
   if (hasMode(p)) return el("span", { className: "journey-tag mode" }, p.role);
+  if (p.worktree && p.picked) return el("span", { className: "journey-tag muted", title: `A copy of the mode of ${p.main}. Pick a mode to give this worktree its own.` }, `${p.picked}, a copy`);
   return el("span", { className: "journey-tag muted" }, "no mode");
 }
+
+const worktreeTag = (p) => (p.worktree ? el("span", { className: "journey-tag" }, "worktree") : null);
 
 function warnings(output) {
   return output.split("\n")
@@ -647,7 +655,7 @@ export function openPickMode(model, kept = null, keptChecks = null) {
   const retryButton = (onclick, primary) => el("button", { type: "button", className: primary ? "primary" : "", onclick }, icon("sync"), "Try again");
   const applied = () => Boolean(state.run?.result?.ok);
   const running = () => Boolean(state.run?.busy);
-  const allProjects = () => state.groups.flatMap((g) => g.items);
+  const allProjects = () => state.groups.flatMap((g) => g.items.flatMap((p) => [p, ...(p.worktrees ?? [])]));
 
   const sections = [steps.project, steps.mode, steps.settings, steps.apply];
   const checked = () => Boolean(state.check && !state.check.busy && !state.check.broke);
@@ -727,22 +735,38 @@ export function openPickMode(model, kept = null, keptChecks = null) {
     }));
   }
 
-  function choiceList(items) {
-    return el("div", { className: "journey-choices", role: "group" }, ...items.map((p) => el("button", {
+  function choice(p) {
+    return el("button", {
       type: "button", className: "journey-choice", onclick: () => pickProject(p), ariaPressed: p.dir === state.project?.dir ? "true" : null,
     }, el("span", { className: "journey-choice-text" }, el("span", { className: "journey-choice-name" }, p.name), el("span", { className: "muted small-text" }, p.dir)),
-    projectTag(p))));
+    worktreeTag(p), projectTag(p));
+  }
+
+  function choiceList(items, open = false) {
+    return el("div", { className: "journey-choices", role: "group" }, ...items.flatMap((p) => {
+      const trees = p.worktrees ?? [];
+      if (!trees.length) return [choice(p)];
+      const shown = open || trees.some((t) => t.dir === state.project?.dir);
+      return [choice(p), el("details", { className: "more journey-worktrees", open: shown },
+        el("summary", {}, `${trees.length} ${trees.length === 1 ? "worktree" : "worktrees"} of ${p.name}`),
+        el("div", { className: "journey-choices" }, ...trees.map(choice)))];
+    }));
   }
 
   function projectList() {
     const q = state.query.trim().toLowerCase();
     const has = (text) => text.toLowerCase().includes(q);
+    const match = (p) => {
+      if (has(p.name)) return p;
+      const trees = (p.worktrees ?? []).filter((t) => has(t.name));
+      return trees.length ? { ...p, worktrees: trees } : null;
+    };
     const groups = state.groups
-      .map((g) => (!q || has(g.name) ? g : { ...g, items: g.items.filter((p) => has(p.name)) }))
+      .map((g) => (!q || has(g.name) ? g : { ...g, items: g.items.map(match).filter(Boolean) }))
       .filter((g) => g.items.length);
     if (!groups.length) return el("p", { className: "muted" }, `No project matches “${state.query.trim()}”.`);
     return el("div", { className: "journey-groups" }, ...groups.map((g) => el("div", { className: "journey-group", role: "group", ariaLabel: g.name },
-      el("h4", { className: "journey-group-name" }, g.name), choiceList(g.items))));
+      el("h4", { className: "journey-group-name" }, g.name), choiceList(g.items, Boolean(q)))));
   }
 
   function drawProject() {

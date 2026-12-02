@@ -277,7 +277,7 @@ function projectCard(project, index) {
   return el("a", { className: "card", href: `#/projects/${index}` },
     el("h3", {}, project.name || project.dir),
     el("p", { className: "muted clamp" }, project.dir),
-    el("div", { className: "badges" }, badge(project.role),
+    el("div", { className: "badges" }, badge(project.role), project.worktree ? badge(`worktree of ${project.worktree}`) : null,
       project.exists ? null : badge("not on this computer", "warning")));
 }
 
