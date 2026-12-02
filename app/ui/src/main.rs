@@ -529,6 +529,8 @@ fn post(path: &str, body: &str) -> (&'static str, &'static str, String) {
         "/api/setup" => setup::setup_json(body),
         "/api/workspaces/add" => workspace::add_json(body),
         "/api/workspaces/choose" => workspace::choose_json(),
+        "/api/folders/pick" => workspace::pick_json(),
+        "/api/folders/preview" => workspace::preview_json(body),
         "/api/workspaces/ready" => workspace::ready_json(),
         "/api/workspaces/remove" => workspace::remove_json(body),
         "/api/workspaces/add-project" => workspace::add_project_json(body),
