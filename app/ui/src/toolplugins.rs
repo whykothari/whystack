@@ -17,7 +17,8 @@ pub struct Market {
 }
 
 pub fn market() -> Result<Market, String> {
-    let text = fs::read_to_string(root()?.join(MARKETPLACE))
+    let stack = root()?;
+    let text = fs::read_to_string(stack.join(MARKETPLACE))
         .map_err(|e| format!("cannot read the marketplace: {e}"))?;
     let value: Value = serde_json::from_str(&text)
         .map_err(|e| format!("the marketplace is not valid JSON: {e}"))?;
@@ -29,15 +30,36 @@ pub fn market() -> Result<Market, String> {
         .as_array()
         .into_iter()
         .flatten()
-        .filter(|p| {
-            p["source"]
-                .as_str()
-                .or_else(|| p["source"]["path"].as_str())
-                .is_some_and(|s| s.contains("tools/"))
-        })
+        .filter(|p| plugin_type(&stack, p) == "tool")
         .filter_map(|p| p["name"].as_str().map(str::to_string))
         .collect();
     Ok(Market { name, tools })
+}
+
+pub const PLUGIN_TYPES: [&str; 3] = ["role", "tool", "mod"];
+
+pub fn plugin_type(stack: &Path, entry: &Value) -> String {
+    let source = entry["source"]
+        .as_str()
+        .or_else(|| entry["source"]["path"].as_str())
+        .unwrap_or("")
+        .trim_start_matches("./");
+    let dir = stack.join(source);
+    for file in ["plugin.json", ".claude-plugin/plugin.json"] {
+        let value = read_json(&dir.join(file));
+        if let Some(kind) = value["extensions"]["com.whykothari.whystack"]["plugin-type"].as_str()
+            && PLUGIN_TYPES.contains(&kind)
+        {
+            return kind.to_string();
+        }
+    }
+    match source.split('/').next() {
+        Some("roles") => "role",
+        Some("tools") => "tool",
+        Some("mods") => "mod",
+        _ => "",
+    }
+    .to_string()
 }
 
 fn read_json(path: &Path) -> Value {
@@ -633,6 +655,25 @@ pub fn set_json(body: &str) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_the_type_from_plugin_json_then_the_folder() {
+        let dir = std::env::temp_dir().join(format!("whystack-type-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("roles/x")).unwrap();
+        fs::create_dir_all(dir.join("mods/y/.claude-plugin")).unwrap();
+        fs::create_dir_all(dir.join("tools/z")).unwrap();
+        let typed = |t: &str| json!({ "extensions": { "com.whykothari.whystack": { "plugin-type": t } } }).to_string();
+        fs::write(dir.join("roles/x/plugin.json"), typed("tool")).unwrap();
+        fs::write(dir.join("mods/y/.claude-plugin/plugin.json"), typed("mod")).unwrap();
+        fs::write(dir.join("tools/z/plugin.json"), typed("other")).unwrap();
+        assert_eq!(plugin_type(&dir, &json!({ "source": "./roles/x" })), "tool");
+        assert_eq!(plugin_type(&dir, &json!({ "source": { "path": "./mods/y" } })), "mod");
+        assert_eq!(plugin_type(&dir, &json!({ "source": "./tools/z" })), "tool");
+        assert_eq!(plugin_type(&dir, &json!({ "source": "./roles/none" })), "role");
+        assert_eq!(plugin_type(&dir, &json!({ "source": "./other/w" })), "");
+        fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn sets_a_line_and_keeps_the_rest() {

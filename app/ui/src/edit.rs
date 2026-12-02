@@ -570,13 +570,6 @@ fn json_match(text: &str, open: usize) -> Option<usize> {
     None
 }
 
-fn plugin_source(plugin: &Value) -> &str {
-    plugin["source"]
-        .as_str()
-        .or_else(|| plugin["source"]["path"].as_str())
-        .unwrap_or("")
-}
-
 fn source_of(kind: &str, name: &str) -> String {
     format!("./{kind}/{name}")
 }
@@ -594,12 +587,13 @@ pub fn role_tools_json(body: &str) -> Result<String, String> {
         .collect();
     let (_, text) = top_file(CLAUDE_MARKETPLACE)?;
     let market: Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+    let stack_dir = stack()?;
     let tool_names: Vec<String> = market["plugins"]
         .as_array()
         .cloned()
         .unwrap_or_default()
         .iter()
-        .filter(|p| plugin_source(p).contains("tools/"))
+        .filter(|p| crate::toolplugins::plugin_type(&stack_dir, p) == "tool")
         .filter_map(|p| p["name"].as_str().map(str::to_string))
         .collect();
     if let Some(bad) = wanted.iter().find(|t| !tool_names.contains(t)) {
@@ -734,7 +728,7 @@ pub fn new_tool_json(body: &str) -> Result<String, String> {
     plugin_name_free(name)?;
     let source = source_of("tools", name);
     let desc = Value::String(description.to_string());
-    let plugin = json!({ "name": name, "description": description, "version": "0.1.0" });
+    let plugin = json!({ "name": name, "description": description, "version": "0.1.0", "extensions": { "com.whykothari.whystack": { "plugin-type": "tool" } } });
     let mcp = json!({ "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json", "mcpServers": {} });
     let pretty = |v: &Value| serde_json::to_string_pretty(v).unwrap_or_default() + "\n";
     let claude = format!(
@@ -875,6 +869,7 @@ pub fn new_role_json(body: &str) -> Result<String, String> {
     let plugin = json!({
         "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
         "name": name, "version": "0.1.0", "description": description,
+        "extensions": { "com.whykothari.whystack": { "plugin-type": "role" } },
     });
     let mcp = json!({ "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json", "mcpServers": {} });
     all_or_nothing(&dir, name, || {
