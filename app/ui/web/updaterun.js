@@ -213,7 +213,8 @@ function ago(at) {
 function hint(failure) {
   const missing = /^(\S+) is not on PATH/.exec(failure ?? "");
   if (missing) return `Install ${missing[1]} or add it to PATH first.`;
-  if (/took more than|got no reply/.test(failure ?? "")) return "Timed out. Try again later.";
+  if (/gave no reply/.test(failure ?? "")) return "Restart whystack-ui, then try again.";
+  if (/took more than|stopped the check after/.test(failure ?? "")) return "Timed out. Try again later.";
   if (/fetch|network|load failed/i.test(failure ?? "")) return "Refresh the page.";
   return "Error. Try again later.";
 }

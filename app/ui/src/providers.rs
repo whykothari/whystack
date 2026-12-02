@@ -5,7 +5,7 @@ use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::Mutex;
+use std::sync::{Mutex, mpsc};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -176,11 +176,18 @@ pub fn run_capped_all(command: &mut Command, limit: Duration) -> Result<(bool, S
     run_limited(command, limit, true)
 }
 
+const PIPE_GRACE: Duration = Duration::from_secs(2);
+
 fn run_limited(
     command: &mut Command,
     limit: Duration,
     stderr: bool,
 ) -> Result<(bool, String), String> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        command.process_group(0);
+    }
     let mut child = command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -191,14 +198,17 @@ fn run_limited(
         })
         .spawn()
         .map_err(|e| format!("cannot start the command: {e}"))?;
+    let group = child.id();
     let read = |pipe: Option<Box<dyn Read + Send>>| {
+        let (send, take) = mpsc::channel();
         thread::spawn(move || {
             let mut text = String::new();
             if let Some(mut pipe) = pipe {
                 let _ = pipe.read_to_string(&mut text);
             }
-            text
-        })
+            let _ = send.send(text);
+        });
+        take
     };
     let out = read(
         child
@@ -220,12 +230,19 @@ fn run_limited(
         if start.elapsed() > limit {
             let _ = child.kill();
             let _ = child.wait();
+            crate::keychain::kill_group(group);
             break None;
         }
         thread::sleep(Duration::from_millis(100));
     };
-    let mut text = out.join().unwrap_or_default();
-    let err = err.join().unwrap_or_default();
+    let end = Instant::now().max(start + limit) + PIPE_GRACE;
+    let collect = |take: mpsc::Receiver<String>| {
+        take.recv_timeout(end.saturating_duration_since(Instant::now()))
+            .map_err(|_| crate::keychain::kill_group(group))
+            .unwrap_or_default()
+    };
+    let mut text = collect(out);
+    let err = collect(err);
     if !err.is_empty() {
         text.push('\n');
         text.push_str(&err);
@@ -623,6 +640,26 @@ pub fn providers_json(fresh: bool) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn returns_when_a_killed_child_leaves_its_pipe_open() {
+        let start = Instant::now();
+        let mut command = Command::new("/bin/sh");
+        command.args(["-c", "sleep 20 & kill -9 $$"]);
+        let (ok, _) = run_capped(&mut command, Duration::from_secs(1)).unwrap();
+        assert!(!ok);
+        assert!(start.elapsed() < Duration::from_secs(8));
+    }
+
+    #[test]
+    fn stops_the_whole_group_after_the_limit() {
+        let start = Instant::now();
+        let mut command = Command::new("/bin/sh");
+        command.args(["-c", "sleep 20 & wait"]);
+        let reply = run_capped(&mut command, Duration::from_secs(1));
+        assert!(reply.unwrap_err().contains("more than 1 seconds"));
+        assert!(start.elapsed() < Duration::from_secs(8));
+    }
 
     #[test]
     fn reads_grok_models() {
