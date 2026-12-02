@@ -1107,6 +1107,21 @@ worktree_seed() {
 	fi
 }
 
+worktree_gone() {
+	local dir="$1" main="$2" up list
+	case "$main" in /?*) ;; *) return 1 ;; esac
+	[ -d "$main" ] || return 1
+	up="$(dirname "$dir")"
+	while [ ! -e "$up" ]; do up="$(dirname "$up")"; done
+	[ -x "$up" ] || return 1
+	list="$(git -C "$main" worktree list --porcelain 2>/dev/null)" || return 1
+	printf '%s\n' "$list" | D="$dir" awk '
+		$0 == "worktree " ENVIRON["D"] { found = 1; here = 1; next }
+		/^worktree / { here = 0; next }
+		here && /^prunable/ { prunable = 1 }
+		END { exit !(!found || prunable) }'
+}
+
 forget_gone_worktrees() {
 	local quiet="${1:-}" st dir file home_json
 	[ -d "$PROJECTS" ] || return 0
@@ -1114,7 +1129,7 @@ forget_gone_worktrees() {
 		[ -f "$st/worktree" ] && [ -f "$st/dir" ] || continue
 		dir="$(head -n 1 "$st/dir")"
 		case "$dir" in /?*) ;; *) continue ;; esac
-		[ ! -e "$dir" ] || continue
+		worktree_gone "$dir" "$(head -n 1 "$st/worktree")" || continue
 		file="${CLAUDE_CONFIG_DIR:-$HOME}/.claude.json"
 		if { [ -s "$st/claude-mcp" ] || [ -s "$st/claude-off" ]; } && [ -f "$file" ] &&
 			jq -e --arg d "$dir" '.projects[$d] != null' "$file" >/dev/null 2>&1; then

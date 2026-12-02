@@ -782,6 +782,19 @@ git -C "$work/lone" worktree remove --force "$g"
 expect "status after a worktree with a hand-added server is gone" "$whystack" status
 [ ! -e "$gs" ] && jq -e --arg g "$g" '.projects[$g] == {"mcpServers": {"mine": {}}, "disabledMcpServers": ["own"]}' "$HOME/.claude.json" >/dev/null &&
 	pass "a gone worktree keeps the servers that you added" || { fail "a gone worktree keeps the servers that you added"; cat "$HOME/.claude.json"; }
+
+mkdir -p "$work/lone-hold"
+g="$work/lone-hold/tree"
+git -C "$work/lone" worktree add -q "$g" 2>/dev/null
+expect "mode in a worktree behind a folder" "$whystack" mode engineering "$g"
+gs="$HOME/.whystack/projects/$(printf '%s' "$g" | tr '/' '-')-$(printf '%s' "$g" | cksum | cut -d ' ' -f 1)"
+chmod 000 "$work/lone-hold"
+"$whystack" status >"$work/out" 2>&1 || true
+chmod 755 "$work/lone-hold"
+[ -f "$gs/worktree" ] && pass "a worktree behind a folder that whystack cannot read keeps its record" || fail "a worktree behind a folder that whystack cannot read keeps its record"
+rm -rf "$g"
+expect "status after a worktree folder is deleted" "$whystack" status
+[ ! -e "$gs" ] && pass "a deleted worktree folder that git calls prunable loses its record" || fail "a deleted worktree folder that git calls prunable loses its record"
 "$whystack" mode "$work/lone" >"$work/out" 2>&1
 has "$work/out" "uses the mode design" && pass "the main checkout keeps its record" || fail "the main checkout keeps its record"
 
