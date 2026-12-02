@@ -732,7 +732,7 @@ expect "mode in a worktree outside a workspace" "$whystack" mode engineering "$w
 	pass "a worktree outside a workspace is its own top" || fail "a worktree outside a workspace is its own top"
 
 mkdir -p "$work/lone/.claude"
-printf '{"enabledPlugins": {"engineering@whystack-home": false}, "keep": 1}\n' >"$work/lone/.claude/settings.local.json"
+printf '{"enabledPlugins": {"engineering@whystack": false}, "keep": 1}\n' >"$work/lone/.claude/settings.local.json"
 expect "mode in the main checkout" "$whystack" mode engineering "$work/lone"
 t="$work/lone/.claude/worktrees/feature"
 git -C "$work/lone" worktree add -q "$t" 2>/dev/null
@@ -741,20 +741,20 @@ cp "$work/lone/.claude/settings.local.json" "$t/.claude/"
 cp "$work/lone/.whystack/config.toml" "$t/.whystack/"
 expect "mode in a deep Claude worktree" "$whystack" mode design "$t"
 has "$t/.whystack/config.toml" 'mode = "design"' && has "$work/lone/.whystack/config.toml" 'mode = "engineering"' &&
-	jq -e '.enabledPlugins["engineering@whystack-home"] == true' "$work/lone/.claude/settings.local.json" >/dev/null &&
+	jq -e '.enabledPlugins["engineering@whystack"] == true' "$work/lone/.claude/settings.local.json" >/dev/null &&
 	pass "mode in a worktree changes only the worktree" || fail "mode in a worktree changes only the worktree"
-jq -e '.enabledPlugins["design@whystack-home"] == true and .enabledPlugins["engineering@whystack-home"] == false and .keep == 1' "$t/.claude/settings.local.json" >/dev/null &&
+jq -e '.enabledPlugins["design@whystack"] == true and .enabledPlugins["engineering@whystack"] == false and .keep == 1' "$t/.claude/settings.local.json" >/dev/null &&
 	pass "a worktree drops the copied mode of the main checkout" || { fail "a worktree drops the copied mode of the main checkout"; cat "$t/.claude/settings.local.json"; }
 jq '.mine = 2' "$t/.claude/settings.local.json" >"$work/edit.json" && mv "$work/edit.json" "$t/.claude/settings.local.json"
 expect "switch the mode of a worktree" "$whystack" mode engineering "$t"
-jq -e '.mine == 2 and .enabledPlugins["engineering@whystack-home"] == true and (.enabledPlugins | has("design@whystack-home") | not)' "$t/.claude/settings.local.json" >/dev/null &&
+jq -e '.mine == 2 and .enabledPlugins["engineering@whystack"] == true and (.enabledPlugins | has("design@whystack") | not)' "$t/.claude/settings.local.json" >/dev/null &&
 	pass "a hand edit survives a worktree switch" || { fail "a hand edit survives a worktree switch"; cat "$t/.claude/settings.local.json"; }
 cp "$t/.claude/settings.local.json" "$work/tree-before.json"
 expect "switch the main checkout" "$whystack" mode design "$work/lone"
 cmp -s "$t/.claude/settings.local.json" "$work/tree-before.json" && has "$t/.whystack/config.toml" 'mode = "engineering"' &&
 	pass "a main switch leaves the worktree alone" || fail "a main switch leaves the worktree alone"
 expect "mode none in a worktree" "$whystack" mode none "$t"
-jq -e '.enabledPlugins["engineering@whystack-home"] == false and .keep == 1 and .mine == 2 and (.enabledPlugins | has("design@whystack-home") | not)' "$t/.claude/settings.local.json" >/dev/null &&
+jq -e '.enabledPlugins["engineering@whystack"] == false and .keep == 1 and .mine == 2 and (.enabledPlugins | has("design@whystack") | not)' "$t/.claude/settings.local.json" >/dev/null &&
 	! has "$t/.whystack/config.toml" 'mode =' 2>/dev/null &&
 	pass "mode none in a worktree gives back the default of the main checkout" || { fail "mode none in a worktree gives back the default of the main checkout"; cat "$t/.claude/settings.local.json"; }
 has "$work/lone/.whystack/config.toml" 'mode = "design"' && pass "mode none in a worktree leaves the main checkout alone" || fail "mode none in a worktree leaves the main checkout alone"
@@ -767,7 +767,7 @@ jq '.hand = 3' "$work/lone/.claude/settings.local.json" >"$c/.claude/settings.lo
 cp "$work/lone/.whystack/config.toml" "$c/.whystack/"
 expect "main checkout switches after the copy" "$whystack" mode design "$work/lone"
 expect "mode in a worktree that copied an older mode" "$whystack" mode marketing "$c"
-jq -e '.enabledPlugins["engineering@whystack-home"] != true and .enabledPlugins["marketing@whystack-home"] == true and .hand == 3 and .keep == 1' "$c/.claude/settings.local.json" >/dev/null &&
+jq -e '.enabledPlugins["engineering@whystack"] != true and .enabledPlugins["marketing@whystack"] == true and .hand == 3 and .keep == 1' "$c/.claude/settings.local.json" >/dev/null &&
 	pass "a worktree drops the copied mode even after the main checkout switched" || { fail "a worktree drops the copied mode even after the main checkout switched"; cat "$c/.claude/settings.local.json"; }
 
 g="$work/lone/.claude/worktrees/gone"

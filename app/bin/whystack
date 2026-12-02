@@ -1902,7 +1902,6 @@ case "${1:-}" in
 	check) cmd_check ;;
 	deps) cmd_deps ;;
 	mode) shift; run_mode "$@" ;;
-	use) shift; say "whystack use is now whystack mode. use goes away in the next release" >&2; run_mode "$@" ;;
 	allow) shift; cmd_allow "$@" ;;
 	stats) cmd_stats ;;
 	link) shift; cmd_link "$@" ;;
