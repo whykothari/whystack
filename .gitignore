@@ -46,7 +46,7 @@ scratch/
 .whystack.lock
 
 # The stack is its own repo, whykothari/whystack-default. Clone it here; this repo ignores it.
-stack/
+/stack
 
 # Local output of whystack-ui --export
 site/
