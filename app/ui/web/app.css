@@ -706,6 +706,8 @@ a.card:hover, button.card:hover { border-color: var(--strong-border); background
 .row .badge.accent { color: var(--invert-text); }
 .row .badge.on { color: var(--text); }
 .badges { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+.card .badges { min-width: 0; }
+.card .badge { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
 
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .chip { display: inline-flex; align-items: center; gap: 8px; width: auto; padding: 6px 8px 6px 12px; border-radius: 8px; font: 13px var(--mono); }
