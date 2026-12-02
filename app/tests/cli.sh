@@ -67,6 +67,16 @@ expect "init --default makes the home" "$whystack" init --default
 [ -d "$HOME/.whystack/stack/roles/core" ] && pass "the home has stack/roles/core" || fail "the home has stack/roles/core"
 [ -d "$HOME/.whystack/stack/.git" ] && pass "the stack is a git clone" || fail "the stack is a git clone"
 expect "check passes in the home" "$whystack" check
+typed="$HOME/.whystack/stack/roles/core/plugin.json"
+cp "$typed" "$work/typed.json"
+jq '.extensions["com.whykothari.whystack"]["plugin-type"] = "tool"' "$work/typed.json" >"$typed"
+refuse "check stops a plugin-type that differs from the folder" "$whystack" check
+has "$work/out" "does not match its folder" && pass "check names the folder of the plugin-type" || fail "check names the folder of the plugin-type"
+jq '.extensions["com.whykothari.whystack"]["plugin-type"] = "tol"' "$work/typed.json" >"$typed"
+refuse "check stops an unknown plugin-type" "$whystack" check
+jq '.extensions["com.whykothari.whystack"]["plugin-type"] = "role"' "$work/typed.json" >"$typed"
+expect "check passes a plugin-type that matches the folder" "$whystack" check
+cp "$work/typed.json" "$typed"
 expect "link passes" "$whystack" link
 [ -L "$HOME/.agents/skills/unslop" ] && pass "link adds a core skill" || fail "link adds a core skill"
 [ ! -e "$HOME/.agents/skills/engineering" ] && pass "link adds no role skill" || fail "link adds no role skill"

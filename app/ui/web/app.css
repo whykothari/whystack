@@ -1117,7 +1117,10 @@ dialog > .toast:empty { height: 0; margin: 0; padding: 0; overflow: hidden; }
 .anatomy .part.whole { background: var(--hover); flex: 0 1 200px; }
 .anatomy .part.outside { border: 1px dashed var(--strong-border); background: none; flex: 1 1 100%; }
 .anatomy .arrow { font-size: 24px; color: var(--muted); }
-.plugin-card .meta { margin: 4px 0 0; }
+.plugin-detail .meta { margin: 4px 0 0; }
+.badge.type { color: var(--text); font-weight: 600; }
+.plugin-detail .product-head { flex-wrap: wrap; }
+.plugin-detail .product-head h2 { margin: 0 auto 0 0; }
 
 .section-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 32px 0 10px; }
 .section-head h2 { margin: 0; }
@@ -1131,20 +1134,16 @@ dialog > .toast:empty { height: 0; margin: 0; padding: 0; overflow: hidden; }
 .more[open] > summary { margin-bottom: 4px; }
 .update-slot { display: contents; }
 .product .button-row { margin-top: 12px; }
-.grid.plugins { grid-template-columns: repeat(auto-fill, minmax(min(360px, 100%), 1fr)); }
 .split-list .badge.muted { border-color: transparent; padding-inline: 0; }
 .row.empty > span { font: 13px/1.55 var(--sans); color: var(--muted); }
-.plugin-card h3 a { display: inline-block; min-height: 24px; color: inherit; text-decoration: underline; text-decoration-color: var(--control-border); text-underline-offset: 4px; }
-.plugin-card h3 a:hover { text-decoration-color: currentColor; }
-.plugin-card:has(h3 a:hover) { border-color: var(--strong-border); }
 .limit-card { display: flex; flex-direction: column; }
 .limit-card > .meta:last-child { margin-top: auto; padding-top: 12px; }
 .read-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 0 0 16px; }
 .read-line p { margin: 0; }
 .grid.pair { grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); }
 .pane-title { margin: 0 0 12px; }
-.plugin-card .meta a { display: inline-block; min-height: 24px; line-height: 24px; text-decoration-color: var(--control-border); text-underline-offset: 3px; }
-.plugin-card .meta a:hover { text-decoration-color: currentColor; }
+.plugin-detail .meta a { display: inline-block; min-height: 24px; line-height: 24px; text-decoration-color: var(--control-border); text-underline-offset: 3px; }
+.plugin-detail .meta a:hover { text-decoration-color: currentColor; }
 
 .side-foot { margin-top: auto; display: grid; gap: 6px; }
 .side-foot-row { display: flex; align-items: center; justify-content: space-between; gap: 4px; }

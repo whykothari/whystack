@@ -71,8 +71,8 @@ export function pluginSwitches(tool, onChange = null) {
     const agents = AGENTS.filter((a) => data.agents[a]?.found && data.agents[a].market !== "other");
     const cell = (...nodes) => el("span", { role: "cell", className: "plugin-cell" }, ...nodes);
     holder.replaceChildren(
-      agents.length
-        ? el("div", { className: "rows", role: "table", ariaLabel: `${tool} in each agent` },
+      ...(agents.length
+        ? [el("div", { className: "rows", role: "table", ariaLabel: `${tool} in each agent` },
           el("div", { className: "row plugin-row head", role: "row" },
             el("span", { role: "columnheader" }, "Agent"),
             el("span", { role: "columnheader" }, "Added to this computer"),
@@ -82,8 +82,8 @@ export function pluginSwitches(tool, onChange = null) {
             cell(toggle(a, "mac", row[a].added, `${tool} added to this computer in ${NAMES[a]}`)),
             cell(row[a].added
               ? toggle(a, "every", row[a].every, `${tool} on in every project in ${NAMES[a]}`)
-              : el("span", { className: "muted small-text" }, "Add it first")))))
-        : null,
+              : el("span", { className: "muted small-text" }, "Add it first")))))]
+        : []),
       ...agentNotes(data, agents));
   };
 
@@ -168,7 +168,7 @@ export function projectTools(dir) {
             el("span", { role: "columnheader" }, "Tool"),
             ...agents.map((a) => el("span", { role: "columnheader" }, NAMES[a]))),
           ...data.tools.map((row) => el("div", { className: "row mcp-row", role: "row" },
-            el("span", { role: "rowheader" }, el("a", { href: `#/tools/${encodeURIComponent(row.name)}` }, row.name)),
+            el("span", { role: "rowheader" }, el("a", { href: `#/plugins/${encodeURIComponent(row.name)}` }, row.name)),
             ...agents.map((a) => {
               const node = el("span", { role: "cell", className: "mcp-cell" }, choice(data, row, a));
               node.dataset.agent = NAMES[a];
@@ -189,7 +189,7 @@ export function projectTools(dir) {
   load();
   return [
     el("h2", {}, "Tools"),
-    el("p", { className: "muted" }, "Which tools the agents load in this project. Follow uses the setting of this computer, from the Tools page."),
+    el("p", { className: "muted" }, "Which tools the agents load in this project. Follow uses the setting of this computer, from the tool page under Plugins."),
     status,
     holder,
   ];

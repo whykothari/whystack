@@ -72,6 +72,19 @@ pub fn check_market(r: &mut Report) {
                 ),
             );
         }
+        let want = ["role", "tool", "mod"]
+            .into_iter()
+            .find(|k| source.starts_with(&format!("./{k}s/")));
+        match own["extensions"]["com.whykothari.whystack"]["plugin-type"].as_str() {
+            Some(kind @ ("role" | "tool" | "mod")) => {
+                if want.is_some_and(|w| w != kind) {
+                    let want = want.unwrap_or_default();
+                    r.fail(&config, format!("plugin-type {kind} does not match its folder, which holds {want}s"));
+                }
+            }
+            None => {}
+            Some(_) => r.fail(&config, "plugin-type must be role, tool, or mod"),
+        }
     }
     for p in stack.plugins() {
         if source_of(p).starts_with("./roles/") && p.get("mcpServers") != Some(&json!("./mcp.json"))
