@@ -303,6 +303,11 @@ fn add_to(name: &str, body: &str) -> Result<String, String> {
         return Err(format!("{} is not a folder", short(&path)));
     }
     let path = fs::canonicalize(&path).map_err(|e| e.to_string())?;
+    if name == ADDED {
+        if let Some(refusal) = worktree_refusal(&path) {
+            return Err(refusal);
+        }
+    }
     let home_real = home().and_then(|h| fs::canonicalize(h).ok());
     if name == ADDED && home_real.as_ref().is_some_and(|h| h.starts_with(&path)) {
         return Err("pick a project folder, not your home folder or a folder above it".to_string());
@@ -316,6 +321,15 @@ fn add_to(name: &str, body: &str) -> Result<String, String> {
         store(name, &list, &kept)?;
     }
     workspaces_json()
+}
+
+fn worktree_refusal(path: &Path) -> Option<String> {
+    let main = crate::repo::main_clone(path)?;
+    Some(format!(
+        "{} is a worktree. Add its project {} instead.",
+        file_name(path),
+        short(&main)
+    ))
 }
 
 const CHOOSE_SECONDS: u64 = 600;
@@ -865,6 +879,23 @@ mod tests {
         git(&main, &["worktree", "add", "-q", ".claude/worktrees/deep"]);
         git(&main, &["worktree", "add", "-q", "../side"]);
         space
+    }
+
+    #[test]
+    fn a_worktree_cannot_be_added_as_a_project() {
+        let space = worktree_space("tree-add");
+        let main = space.join("main");
+        let refusal = worktree_refusal(&space.join("side")).unwrap();
+        assert_eq!(
+            refusal,
+            format!(
+                "side is a worktree. Add its project {} instead.",
+                short(&main)
+            )
+        );
+        assert!(worktree_refusal(&main.join(".claude/worktrees/deep")).is_some());
+        assert_eq!(worktree_refusal(&main), None);
+        fs::remove_dir_all(&space).unwrap();
     }
 
     #[test]
