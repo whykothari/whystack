@@ -346,7 +346,7 @@ pub fn read_all(dir: &Path) -> Value {
         .into_iter()
         .map(|(name, mut agents)| {
             for cell in agents.values_mut().filter_map(Value::as_object_mut) {
-                cell.remove("endpoint");
+                cell.shift_remove("endpoint");
             }
             agents.insert("name".to_string(), json!(name));
             Value::Object(agents)

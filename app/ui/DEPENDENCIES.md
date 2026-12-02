@@ -6,7 +6,7 @@ Data from crates.io, `cargo tree`, `cargo deny check advisories`, the RustSec ad
 
 ## Crates
 
-The owner approved serde_json and toml on 2026-11-21, ureq on 2026-11-23, and ruzstd on 2026-11-24. The other crates come with them. ureq has default features off, with `rustls` and `platform-verifier` on, so the computer's own certificate store checks each server. ruzstd has default features off, with only `std` on, so it brings in no other crate. 43 crates are built on macOS and 41 on Linux (`cargo tree -e normal --target <target>`). The rest are in `Cargo.lock` but turned off by the features in use or the target.
+The owner approved serde_json and toml on 2026-11-21, ureq on 2026-11-23, and ruzstd on 2026-11-24. On 2026-12-02 the owner approved the `preserve_order` feature of serde_json, so whystack keeps the key order of each JSON file it writes, as jq did. It builds indexmap, hashbrown, equivalent, and foldhash. The other crates come with them. ureq has default features off, with `rustls` and `platform-verifier` on, so the computer's own certificate store checks each server. ruzstd has default features off, with only `std` on, so it brings in no other crate. 47 crates are built on macOS and 45 on Linux (`cargo tree -e normal --target <target>`). The rest are in `Cargo.lock` but turned off by the features in use or the target.
 
 | Crate | Role | Locked | Latest | License | First release | Last release | Downloads | Dependents | Owners | Unsafe code | Past advisories |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -16,9 +16,13 @@ The owner approved serde_json and toml on 2026-11-21, ureq on 2026-11-23, and ru
 | cfg-if | ring: platform switches | 1.0.5 | same | MIT OR Apache-2.0 | 2015-07-08 | 2026-10-13 | 1,828,740,426 | 2,769 | rust-lang-owner | no unsafe | none |
 | core-foundation | rustls-platform-verifier: macOS system types (macOS only) | 0.10.1 | same | MIT OR Apache-2.0 | 2015-02-12 | 2025-05-26 | 578,967,921 | 579 | larsbergstrom, metajack, mbrubeck, pcwalton, github:servo:cargo-publish | 204 unsafe uses | none |
 | core-foundation-sys | core-foundation: macOS bindings (macOS only) | 0.8.7 | same | MIT OR Apache-2.0 | 2015-10-17 | 2024-08-11 | 524,777,832 | 180 | larsbergstrom, github:servo:cargo-publish | 13 unsafe uses | none |
+| equivalent | indexmap: key lookups | 1.0.3 | same | Apache-2.0 OR MIT | 2023-02-05 | 2026-10-13 | 1,101,031,575 | 46 | cuviper | no unsafe | none |
+| foldhash | serde_json: keep key order, its hasher is not used with std | 0.2.0 | same | Zlib | 2024-08-12 | 2025-08-23 | 931,758,582 | 466 | orlp | 11 unsafe uses | none |
 | getrandom | ring: random numbers from the system | 0.2.17 | 0.4.3 | MIT OR Apache-2.0 | 2019-01-19 | 2026-06-17 | 2,723,942,377 | 6,649 | dhardy, github:rust-random:maintainers | 58 unsafe uses | none |
+| hashbrown | indexmap: hash table | 0.17.1 | same | MIT OR Apache-2.0 | 2018-10-29 | 2026-10-13 | 3,200,603,608 | 2,653 | rust-lang-owner | 469 unsafe uses | 1, fixed |
 | http | ureq-proto: HTTP types | 1.5.0 | same | MIT OR Apache-2.0 | 2014-11-20 | 2026-07-29 | 1,301,776,655 | 9,349 | carllerche, seanmonstar | 65 unsafe uses | 2, fixed |
 | httparse | ureq-proto: response parser | 1.10.1 | same | MIT OR Apache-2.0 | 2015-02-20 | 2025-03-03 | 929,677,710 | 673 | seanmonstar | 78 unsafe uses | none |
+| indexmap | serde_json: keep key order | 2.14.2 | same | Apache-2.0 OR MIT | 2018-01-30 | 2026-09-05 | 1,944,274,309 | 6,933 | bluss, cuviper | 12 unsafe uses | none |
 | itoa | serde_json: integers | 1.0.19 | same | MIT OR Apache-2.0 | 2016-06-25 | 2026-11-09 | 1,698,306,982 | 837 | dtolnay | 16 unsafe uses | none |
 | libc | ring, getrandom: system calls | 0.2.191 | same | MIT OR Apache-2.0 | 2015-01-15 | 2026-10-16 | 2,046,333,427 | 19,452 | rust-lang-owner | 810 unsafe uses | none |
 | log | ureq, rustls: log calls, no logger set | 0.4.35 | same | MIT OR Apache-2.0 | 2014-12-13 | 2026-10-30 | 1,588,915,404 | 33,004 | rust-lang-owner | 8 unsafe uses | none |
@@ -27,12 +31,12 @@ The owner approved serde_json and toml on 2026-11-21, ureq on 2026-11-23, and ru
 | openssl-probe | rustls-native-certs: find the certificate files (Linux only) | 0.2.2 | same | MIT OR Apache-2.0 | 2016-11-06 | 2026-10-26 | 774,749,184 | 79 | alexcrichton, djc, github:rustls:publishers | 5 unsafe uses | none |
 | percent-encoding | ureq: URL encoding | 2.3.2 | same | MIT OR Apache-2.0 | 2017-06-13 | 2025-08-21 | 1,145,286,787 | 3,164 | SimonSapin, github:servo:cargo-publish, github:servo:rust-url | 5 unsafe uses | none |
 | ring | rustls: crypto | 0.17.14 | same | Apache-2.0 AND ISC | 2016-08-15 | 2025-03-11 | 938,403,896 | 2,204 | briansmith | 230 unsafe uses | 1, fixed |
-| ruzstd | Direct: decode the compressed Codex logs (.jsonl.zst) | 0.9.1 | same | MIT | 2019-11-04 | 2026-10-11 | 84,235,848 | 378 | KillingSpark | 39 unsafe uses, all in 2 buffer files | 2, fixed |
 | rustls | ureq: TLS | 0.23.46 | same | Apache-2.0 OR ISC OR MIT | 2016-08-27 | 2026-11-12 | 1,161,403,548 | 6,338 | ctz, djc, github:rustls:publishers | 5 unsafe uses | 7, fixed |
 | rustls-native-certs | rustls-platform-verifier: system certificates (Linux only) | 0.8.5 | same | Apache-2.0 OR ISC OR MIT | 2019-11-04 | 2026-10-13 | 713,358,682 | 931 | ctz, djc, github:rustls:publishers | no unsafe | none |
 | rustls-pki-types | rustls: certificate types | 1.16.0 | same | MIT OR Apache-2.0 | 2023-08-31 | 2026-11-10 | 716,503,112 | 1,064 | djc, github:rustls:publishers | 2 unsafe uses | none |
 | rustls-platform-verifier | ureq: check certificates with the system store | 0.7.1 | same | MIT OR Apache-2.0 | 2024-01-03 | 2026-09-24 | 243,808,611 | 362 | djc, complexspaces, github:rustls:publishers | 31 unsafe uses | none |
 | rustls-webpki | rustls: certificate checks | 0.103.17 | same | ISC | 2023-01-09 | 2026-11-12 | 1,017,842,986 | 339 | ctz, djc, github:rustls:publishers | no unsafe | 6, fixed |
+| ruzstd | Direct: decode the compressed Codex logs (.jsonl.zst) | 0.9.1 | same | MIT | 2019-11-04 | 2026-10-11 | 84,235,848 | 378 | KillingSpark | 39 unsafe uses, all in 2 buffer files | 2, fixed |
 | security-framework | rustls-platform-verifier: macOS trust checks (macOS only) | 3.7.0 | same | MIT OR Apache-2.0 | 2015-11-27 | 2026-02-20 | 466,617,271 | 220 | kornelski, djc | 405 unsafe uses | 1, fixed |
 | security-framework-sys | security-framework: macOS bindings (macOS only) | 2.17.0 | same | MIT OR Apache-2.0 | 2015-11-27 | 2026-02-20 | 387,974,458 | 63 | kornelski, djc | 4 unsafe uses | none |
 | serde_core | serde_json, toml: data traits | 1.0.229 | same | MIT OR Apache-2.0 | 2025-09-13 | 2026-07-18 | 905,667,330 | 250 | dtolnay, github:serde-rs:publish | 2 unsafe uses | none |
@@ -50,9 +54,6 @@ The owner approved serde_json and toml on 2026-11-21, ureq on 2026-11-23, and ru
 | winnow | toml_parser: parser kit | 1.0.5 | same | MIT | 2023-02-22 | 2026-11-05 | 1,219,215,788 | 474 | epage | 44 unsafe uses | none |
 | zeroize | rustls-pki-types: wipe secrets from memory | 1.9.2 | same | Apache-2.0 OR MIT | 2018-10-03 | 2026-11-17 | 922,622,562 | 6,020 | tarcieri, github:rustcrypto:utils | 21 unsafe uses | none |
 | zmij | serde_json: floats | 1.0.23 | same | MIT | 2025-12-18 | 2026-07-13 | 731,477,941 | 123 | dtolnay | 70 unsafe uses | none |
-| equivalent | In Cargo.lock, not built | 1.0.3 | same | Apache-2.0 OR MIT | 2023-02-05 | 2026-10-13 | 1,101,031,575 | 46 | cuviper | no unsafe | none |
-| hashbrown | In Cargo.lock, not built | 0.17.1 | same | MIT OR Apache-2.0 | 2018-10-29 | 2026-10-13 | 3,200,603,608 | 2,653 | rust-lang-owner | 469 unsafe uses | 1, fixed |
-| indexmap | In Cargo.lock, not built | 2.14.2 | same | Apache-2.0 OR MIT | 2018-01-30 | 2026-09-05 | 1,944,274,309 | 6,933 | bluss, cuviper | 12 unsafe uses | none |
 | proc-macro2 | In Cargo.lock, not built | 1.0.107 | same | MIT OR Apache-2.0 | 2017-07-06 | 2026-07-19 | 2,010,133,635 | 17,063 | dtolnay | 6 unsafe uses | none |
 | quote | In Cargo.lock, not built | 1.0.47 | same | MIT OR Apache-2.0 | 2016-09-03 | 2026-07-19 | 2,020,321,891 | 18,874 | dtolnay | no unsafe | none |
 | serde | In Cargo.lock, not built | 1.0.229 | same | MIT OR Apache-2.0 | 2014-12-05 | 2026-07-18 | 1,757,899,460 | 143,078 | dtolnay, github:serde-rs:publish | 2 unsafe uses | none |
@@ -70,6 +71,7 @@ Watch:
 - ring has one owner, briansmith. It is the crypto of most Rust TLS. untrusted, by the same owner, has had no release since 2021-07-13, because it is small and complete.
 - ruzstd has one main maintainer. Its decoder is about 2 times slower than C zstd, but each compressed log decodes only once, in about 25 ms. RUSTSEC-2026-0344, a decompression bomb, is fixed in 0.9.1, and the app also stops at 512 MiB for each file. ruzstd reads the frame checksum but never compares it, so the `hash` feature stays off.
 - utf8-zero is new: its first release is 2026-02-28. The ureq maintainer owns it.
+- foldhash has one owner and no release since 2025-08-23. serde_json uses it only in builds without std, so the app compiles it but never runs it.
 - getrandom 0.2 is an old line that ring still uses. 0.4 is the latest.
 - security-framework, core-foundation, and libc use much unsafe code, because they call the operating system.
 

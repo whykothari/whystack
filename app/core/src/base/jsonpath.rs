@@ -41,7 +41,7 @@ pub fn del(value: &mut Value, path: &[String]) {
         }
     }
     if let Some(map) = at.as_object_mut() {
-        map.remove(last);
+        map.shift_remove(last);
     }
 }
 

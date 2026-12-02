@@ -33,7 +33,7 @@ impl Stack {
                 merge_tables(&mut config, &table);
             }
         }
-        config.remove("mode");
+        config.shift_remove("mode");
         config.insert("role".into(), Value::String(role));
         Ok(Value::Object(config))
     }

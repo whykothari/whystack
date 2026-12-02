@@ -235,11 +235,11 @@ pub fn merge_marks(all: &mut Map<String, Value>, new: &Map<String, Value>) {
 }
 
 pub fn restore(from: &str, name: &str, mut server: Server) -> Result<Server, String> {
-    let Some(names) = server.remove("secrets") else {
+    let Some(names) = server.shift_remove("secrets") else {
         return Ok(server);
     };
-    let kept = server.remove("kept") == Some(json!(true));
-    server.remove("keptWhy");
+    let kept = server.shift_remove("kept") == Some(json!(true));
+    server.shift_remove("keptWhy");
     let lost = || {
         format!(
             "the page kept no copy of the secrets of {name}, such as its headers, env values, or arguments; add it again in {from}"

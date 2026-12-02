@@ -22,7 +22,7 @@ fn forget(ctx: &mut Ctx, row: &Owned, note: Option<String>) -> Result<(), String
         }
         if let Some(map) = entry.as_object_mut() {
             if map.get("mcpServers") == Some(&json!({})) {
-                map.remove("mcpServers");
+                map.shift_remove("mcpServers");
             }
             if map.get("disabledMcpServers") == Some(&json!([])) {
                 map.remove("disabledMcpServers");

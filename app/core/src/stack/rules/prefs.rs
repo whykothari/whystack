@@ -60,7 +60,7 @@ fn own(s: &Value, harness: &str) -> Value {
         v => v.clone(),
     };
     if let Value::Object(m) = &mut base {
-        m.remove("skills");
+        m.shift_remove("skills");
     }
     base
 }

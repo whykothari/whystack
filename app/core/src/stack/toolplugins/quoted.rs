@@ -120,13 +120,13 @@ pub fn clear_claude_project(dir: &Path, id: &str) -> Result<(), String> {
     let Some(plugins) = value["enabledPlugins"].as_object_mut() else {
         return Ok(());
     };
-    if plugins.remove(id).is_none() {
+    if plugins.shift_remove(id).is_none() {
         return Ok(());
     }
     if plugins.is_empty()
         && let Some(object) = value.as_object_mut()
     {
-        object.remove("enabledPlugins");
+        object.shift_remove("enabledPlugins");
     }
     let text = serde_json::to_string_pretty(&value).map_err(|e| e.to_string())? + "\n";
     crate::atomic::write(&path, &text, None)
