@@ -1,0 +1,31 @@
+# cargo-deny policy for whystack-ui. CI runs it when the check workflow is started by hand. Run `cargo deny check` before a merge.
+
+[graph]
+all-features = true
+# The targets that a release ships, from .github/workflows/release.yml.
+targets = [
+  "aarch64-apple-darwin",
+  "x86_64-apple-darwin",
+  "x86_64-unknown-linux-musl",
+  "aarch64-unknown-linux-musl",
+]
+
+[advisories]
+# Unmaintained crates fail too, so that a dead dependency shows before it gets a flaw.
+unmaintained = "all"
+yanked = "deny"
+
+[licenses]
+# unicode-ident, through serde_derive at build time, is "(MIT OR Apache-2.0) AND Unicode-3.0".
+# ring, rustls-webpki, and untrusted are ISC, subtle is BSD-3-Clause, and webpki-roots is CDLA-Permissive-2.0.
+allow = ["Apache-2.0", "BSD-3-Clause", "CDLA-Permissive-2.0", "ISC", "MIT", "Unicode-3.0", "Zlib"]
+confidence-threshold = 0.9
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

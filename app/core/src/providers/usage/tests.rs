@@ -1,0 +1,87 @@
+use super::*;
+
+#[test]
+fn finds_skill_names() {
+    let claude = r#"{"input":{"skill":"grilling"}} <command-name>/unslop</command-name> {"skill":"codex:rescue"}"#;
+    let found: Vec<&str> = names_between(claude, "\"skill\":\"", '"')
+        .chain(names_between(claude, "<command-name>/", '<'))
+        .collect();
+    assert_eq!(found, ["grilling", "rescue", "unslop"]);
+    let codex = "cat /x/.agents/skills/bro/SKILL.md and skills/a/b/SKILL.md";
+    assert_eq!(codex_names(codex).collect::<Vec<_>>(), ["bro"]);
+}
+
+#[test]
+fn reads_only_new_full_lines() {
+    let dir = std::env::temp_dir().join(format!("whystack-usage-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("log.jsonl");
+    fs::write(&path, "{\"skill\":\"a\"}\n{\"skill\":\"b").unwrap();
+    let (offset, text) = read_lines(&path, 0).unwrap();
+    assert_eq!(
+        count_text(&text, Kind::Claude, 5).since(0).skills.get("a"),
+        Some(&1)
+    );
+    assert!(!text.contains("\"b"));
+    fs::write(&path, "{\"skill\":\"a\"}\n{\"skill\":\"b\"}\n").unwrap();
+    let (_, rest) = read_lines(&path, offset).unwrap();
+    assert_eq!(rest, "{\"skill\":\"b\"}\n");
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn reads_compressed_logs() {
+    let dir = std::env::temp_dir().join(format!("whystack-zst-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    let frames: [u8; 54] = [
+        40, 181, 47, 253, 4, 88, 113, 0, 0, 123, 34, 115, 107, 105, 108, 108, 34, 58, 34, 97, 34,
+        125, 10, 41, 74, 39, 184, 40, 181, 47, 253, 4, 88, 113, 0, 0, 123, 34, 115, 107, 105, 108,
+        108, 34, 58, 34, 98, 34, 125, 10, 87, 38, 161, 152,
+    ];
+    let path = dir.join("log.jsonl.zst");
+    fs::write(&path, frames).unwrap();
+    let (offset, text) = read_lines(&path, 0).unwrap();
+    assert_eq!(offset, 54);
+    assert_eq!(text, "{\"skill\":\"a\"}\n{\"skill\":\"b\"}\n");
+    let mut files = Vec::new();
+    logs(&dir, UNIX_EPOCH, 0, &mut files);
+    assert_eq!(files.len(), 1);
+    fs::write(dir.join("log.jsonl"), "").unwrap();
+    files.clear();
+    logs(&dir, UNIX_EPOCH, 0, &mut files);
+    assert_eq!(files.len(), 1);
+    assert!(files[0].0.ends_with("log.jsonl"));
+    fs::write(&path, "not zstd").unwrap();
+    assert!(read_lines(&path, 0).is_none());
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn counts_each_record_on_its_day() {
+    assert_eq!(days_from_civil(1970, 1, 1), 0);
+    assert_eq!(days_from_civil(2000, 3, 1), 11_017);
+    let day = |y, m, d| u64::try_from(days_from_civil(y, m, d)).unwrap();
+    let text = "{\"skill\":\"old\",\"timestamp\":\"2026-09-01T10:00:00Z\"}\n\
+                {\"skill\":\"new\",\"timestamp\":\"2026-11-20T10:00:00Z\"}\n\
+                {\"skill\":\"none\"}\n";
+    let counts = count_text(text, Kind::Claude, day(2026, 11, 21));
+    let recent = counts.since(day(2026, 10, 22));
+    assert_eq!(recent.skills.get("new"), Some(&1));
+    assert_eq!(recent.skills.get("none"), Some(&1));
+    assert_eq!(recent.skills.get("old"), None);
+    assert_eq!(counts.since(0).skills.get("old"), Some(&1));
+}
+
+#[test]
+fn finds_mcp_calls() {
+    let claude = r#"{"name":"mcp__pencil__get_style","defer_loading":true} {"type":"tool_use","id":"toolu_1","name":"mcp__pencil__execute","input":{}} {"type":"tool_use","id":"toolu_2","name":"Bash"}"#;
+    let found: Vec<&str> = value_after(claude, "\"type\":\"tool_use\",", "name")
+        .filter_map(mcp_server)
+        .collect();
+    assert_eq!(found, ["pencil"]);
+    let codex = r#"{"payload":{"type":"item_completed","item":{"type":"McpToolCall","id":"x","server":"codex_apps","tool":"drive.list"}}}"#;
+    assert_eq!(
+        value_after(codex, "\"type\":\"McpToolCall\",", "server").collect::<Vec<_>>(),
+        ["codex_apps"]
+    );
+}

@@ -27,6 +27,7 @@ desktop.ini
 
 # Plugin and script build output
 node_modules/
+app/target/
 app/ui/target/
 dist/
 build/

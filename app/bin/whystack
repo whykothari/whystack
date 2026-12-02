@@ -99,8 +99,8 @@ if [ "${1:-}" = ui ]; then
 	command -v whystack-ui >/dev/null && exec whystack-ui "$@"
 	ui="$(dirname "$(dirname "$BIN")")/ui"
 	if [ -f "$ui/Cargo.toml" ] && command -v cargo >/dev/null; then
-		[ -x "$ui/target/release/whystack-ui" ] || { say "building whystack-ui once, which can take a minute"; cargo build --release --quiet --manifest-path "$ui/Cargo.toml"; }
-		exec "$ui/target/release/whystack-ui" "$@"
+		[ -x "$ui/../target/release/whystack-ui" ] || { say "building whystack-ui once, which can take a minute"; cargo build --release --quiet --manifest-path "$ui/Cargo.toml"; }
+		exec "$ui/../target/release/whystack-ui" "$@"
 	fi
 	say "no whystack-ui on PATH. Install it: curl -fsSL https://tools.whykothari.com/whystack/install.sh | bash"
 	exit 1

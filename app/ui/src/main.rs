@@ -1,26 +1,9 @@
-mod acp;
-mod atomic;
-mod connected;
-mod edit;
-mod keychain;
-mod limits;
-mod mac;
-mod mcp;
-mod mcpsync;
-mod modediff;
 mod pair;
-mod prices;
-mod providers;
-mod repo;
-mod resets;
-mod setup;
-mod tokens;
-mod toolplugins;
-mod updates;
-mod usage;
-mod web;
-mod workspace;
+mod routes;
+mod secret;
 
+use routes::*;
+use secret::*;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
@@ -28,9 +11,11 @@ use std::process::Command;
 use std::sync::OnceLock;
 use std::thread;
 use std::time::{Duration, UNIX_EPOCH};
+use whystack_core::{
+    acp, atomic, connected, edit, limits, mac, mcp, mcpsync, modediff, providers, repo, resets,
+    setup, tokens, toolplugins, updates, usage, workspace,
+};
 
-const DEFAULT_PORT: u16 = 4747;
-static PORT: OnceLock<u16> = OnceLock::new();
 static WATCH: OnceLock<bool> = OnceLock::new();
 static TOKEN: OnceLock<String> = OnceLock::new();
 static IPV6: OnceLock<bool> = OnceLock::new();
@@ -140,7 +125,7 @@ fn fail(message: &str) -> ! {
 }
 
 fn main() {
-    let mut port = DEFAULT_PORT;
+    let mut port = whystack_core::page::DEFAULT_PORT;
     let mut open = true;
     let mut watch = false;
     let mut new_secret = false;
@@ -171,7 +156,8 @@ fn main() {
             other => fail(&format!("unknown option {other}")),
         }
     }
-    PORT.set(port).expect("the port is set once");
+    whystack_core::page::set_port(port);
+    whystack_core::page::on_stack_change(save_token);
     WATCH.set(watch).expect("watch is set once");
     let kept = if watch && !new_secret {
         saved_token()
@@ -218,79 +204,6 @@ fn main() {
         let _ = Command::new(opener).arg(&opener_file).status();
     }
     serve(ipv4);
-}
-
-fn saved_token() -> Option<String> {
-    let file = mac::state_dir().ok()?.join(token_name());
-    let text = std::fs::read_to_string(file).ok()?;
-    let token = text.trim();
-    is_token(token).then(|| token.to_string())
-}
-
-fn is_token(text: &str) -> bool {
-    text.len() == 64 && text.bytes().all(|b| b.is_ascii_hexdigit())
-}
-
-fn new_token() -> Result<String, String> {
-    random_hex(32)
-}
-
-pub fn random_hex(n: usize) -> Result<String, String> {
-    let mut bytes = vec![0u8; n];
-    std::fs::File::open("/dev/urandom")
-        .and_then(|mut f| f.read_exact(&mut bytes))
-        .map_err(|e| format!("cannot read /dev/urandom: {e}"))?;
-    Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
-}
-
-pub fn token() -> &'static str {
-    TOKEN.get().map(String::as_str).unwrap_or("")
-}
-
-fn page_host() -> &'static str {
-    if IPV6.get().copied().unwrap_or(false) {
-        PAGE_NAME
-    } else {
-        LOOPBACK
-    }
-}
-
-fn token_name() -> String {
-    format!("ui-token-{}", port())
-}
-
-pub fn port() -> u16 {
-    PORT.get().copied().unwrap_or(DEFAULT_PORT)
-}
-
-pub fn save_token() -> Result<PathBuf, String> {
-    let token = TOKEN.get().ok_or("the page secret is not made yet")?;
-    let dir = mac::state_dir()?;
-    std::fs::create_dir_all(&dir)
-        .map_err(|e| format!("cannot make {}: {e}", setup::short(&dir)))?;
-    let url = format!("http://{}:{}/#token={token}", page_host(), port());
-    let page = format!(
-        "<!doctype html>\n<meta charset=\"utf-8\">\n<meta http-equiv=\"refresh\" content=\"0;url={url}\">\n\
-         <title>whystack</title>\n<p><a href=\"{url}\">Open whystack-ui</a></p>\n"
-    );
-    let opener = dir.join(format!("ui-open-{}.html", port()));
-    for (file, text) in [
-        (dir.join(token_name()), format!("{token}\n")),
-        (opener.clone(), page),
-    ] {
-        atomic::write(&file, text, Some(0o600))
-            .map_err(|e| format!("cannot write {}: {e}", setup::short(&file)))?;
-    }
-    Ok(opener)
-}
-
-pub fn same_secret(given: &str, token: &str) -> bool {
-    given.len() == token.len()
-        && given
-            .bytes()
-            .zip(token.bytes())
-            .fold(0u8, |acc, (a, b)| acc | (a ^ b))
-            == 0
 }
 
 fn export(dir: &Path) -> Result<(), String> {
@@ -449,231 +362,5 @@ fn file_bytes(
             .map_err(|e| format!("cannot read {source}: {e}\n"))
     } else {
         Ok(std::borrow::Cow::Borrowed(built_in))
-    }
-}
-
-fn route(path: &str, query: &str) -> (&'static str, &'static str, String) {
-    if let Some((_, file, built_in)) = PAGES.iter().find(|(p, _, _)| *p == path) {
-        let body = if watch() {
-            std::fs::read_to_string(web_dir().join(file))
-        } else {
-            Ok(built_in.to_string())
-        };
-        return match body {
-            Ok(body) => ("200 OK", content_type(file), body),
-            Err(e) => (
-                "500 Internal Server Error",
-                TEXT,
-                format!("cannot read {file}: {e}\n"),
-            ),
-        };
-    }
-    let get = |key: &str| param(query, key);
-    let result = match path {
-        "/api/mode" => Ok(mode_json()),
-        "/api/files" => repo::files_json(repo::WORKTREE),
-        "/api/mac" => mac::mac_json(),
-        "/api/projects" => mac::projects_json(),
-        "/api/usage" => usage::usage_json(get("fresh").is_some()),
-        "/api/tokens" => tokens::tokens_json(get("fresh").is_some()),
-        "/api/providers" => providers::providers_json(get("fresh").is_some()),
-        "/api/connections" => connected::status_json(get("fresh").is_some()),
-        "/api/stack/hooks" => edit::hooks_json(),
-        "/api/stack/skill/copy" => edit::skill_copy_json(
-            &get("owner").unwrap_or_default(),
-            &get("name").unwrap_or_default(),
-        ),
-        "/api/workspaces" => workspace::workspaces_json(),
-        "/api/project/tree" => workspace::tree_json(&get("dir").unwrap_or_default()),
-        "/api/project/changes" => modediff::changes_json(&get("dir").unwrap_or_default()),
-        "/api/use/files" => modediff::files_json(&get("dir").unwrap_or_default()),
-        "/api/project/file" => workspace::file_json(
-            &get("dir").unwrap_or_default(),
-            &get("path").unwrap_or_default(),
-        ),
-        "/api/mcp" => mcp::status_json(&get("dir").unwrap_or_default(), get("fresh").is_some()),
-        "/api/mcp/jobs" => mcp::jobs_json(&get("dir").unwrap_or_default()),
-        "/api/mcp/sizes" => mcp::sizes_json(),
-        "/api/plugins" => toolplugins::status_json(&get("dir").unwrap_or_default()),
-        "/api/providers/jobs" => providers::login_jobs_json(),
-        "/api/acp" => acp::registry_json(get("fresh").is_some()),
-        "/api/updates" => updates::updates_json(),
-        "/api/limits" => limits::limits_json(get("id").as_deref(), get("fresh").is_some()),
-        "/api/updates/jobs" => updates::jobs_json(),
-        _ => return ("404 Not Found", TEXT, "Not found.\n".to_string()),
-    };
-    json_result(result)
-}
-
-fn post(path: &str, body: &str) -> (&'static str, &'static str, String) {
-    json_result(match path {
-        "/pair/start" => pair::start_json(),
-        "/pair/status" => pair::status_json(body),
-        "/api/check" => repo::check_json(),
-        "/api/use" => mac::use_json(body),
-        "/api/use/preview" => mac::preview_json(body),
-        "/api/run" => mac::run_json(body),
-        "/api/mcp/login" => mcp::login_json(body),
-        "/api/mcp/logout" => mcp::logout_json(body),
-        "/api/mcp/toggle" => mcpsync::toggle_json(body),
-        "/api/plugins/set" => toolplugins::set_json(body),
-        "/api/connections/set" => connected::set_json(body),
-        "/api/connections/dismiss" => connected::dismiss_json(body),
-        "/api/connections/setup" => connected::setup_json(body),
-        "/api/providers/login" => providers::login_json(body),
-        "/api/providers/logout" => providers::logout_json(body),
-        "/api/providers/install" => updates::install_json(body),
-        "/api/updates/run" => updates::run_json(body),
-        "/api/updates/cancel" => updates::cancel_json(body),
-        "/api/limits/reset" => resets::reset_json(body),
-        "/api/setup" => setup::setup_json(body),
-        "/api/workspaces/add" => workspace::add_json(body),
-        "/api/workspaces/choose" => workspace::choose_json(),
-        "/api/folders/pick" => workspace::pick_json(),
-        "/api/folders/preview" => workspace::preview_json(body),
-        "/api/workspaces/ready" => workspace::ready_json(),
-        "/api/workspaces/remove" => workspace::remove_json(body),
-        "/api/workspaces/add-project" => workspace::add_project_json(body),
-        "/api/workspaces/remove-project" => workspace::remove_project_json(body),
-        "/api/project/write" => workspace::write_json(body),
-        "/api/project/delete" => workspace::delete_json(body),
-        "/api/stack/write" => edit::write_json(body),
-        "/api/stack/skill" => edit::new_skill_json(body),
-        "/api/stack/skill/delete" => edit::delete_skill_json(body),
-        "/api/stack/skill/off" => edit::skill_off_json(body),
-        "/api/stack/hooks" => edit::set_hooks_json(body),
-        "/api/stack/tool" => edit::new_tool_json(body),
-        "/api/stack/role" => edit::new_role_json(body),
-        "/api/stack/profile" => edit::new_profile_json(body),
-        "/api/stack/role/tools" => edit::role_tools_json(body),
-        _ => return ("404 Not Found", TEXT, "Not found.\n".to_string()),
-    })
-}
-
-fn body_limit(path: &str) -> usize {
-    if path.starts_with("/api/stack/") || path == "/api/project/write" {
-        edit::MAX_FILE
-    } else {
-        MAX_BODY
-    }
-}
-
-fn json_result(result: Result<String, String>) -> (&'static str, &'static str, String) {
-    match result {
-        Ok(json) => ("200 OK", JSON, json),
-        Err(e) => ("500 Internal Server Error", JSON, error_json(&e)),
-    }
-}
-
-fn watch() -> bool {
-    WATCH.get().copied().unwrap_or(false)
-}
-
-fn crate_dir() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-}
-
-fn web_dir() -> PathBuf {
-    crate_dir().join("web")
-}
-
-fn content_type(file: &str) -> &'static str {
-    match file.rsplit('.').next() {
-        Some("html") => "text/html; charset=utf-8",
-        Some("css") => "text/css; charset=utf-8",
-        Some("woff2") => "font/woff2",
-        Some("svg") => "image/svg+xml",
-        Some("png") => "image/png",
-        Some("ico") => "image/x-icon",
-        Some("webmanifest") => "application/manifest+json",
-        _ => "text/javascript; charset=utf-8",
-    }
-}
-
-fn mode_json() -> String {
-    let mut answer = serde_json::json!({ "mode": "local", "repo": setup::root().is_ok() });
-    if watch() {
-        let stamp = PAGES
-            .iter()
-            .filter_map(|(_, file, _)| {
-                std::fs::metadata(web_dir().join(file))
-                    .ok()?
-                    .modified()
-                    .ok()
-            })
-            .filter_map(|time| time.duration_since(UNIX_EPOCH).ok())
-            .map(|age| age.as_nanos())
-            .max()
-            .unwrap_or(0);
-        answer["watch"] = stamp.to_string().into();
-    }
-    answer.to_string()
-}
-
-fn error_json(message: &str) -> String {
-    serde_json::json!({ "error": message }).to_string()
-}
-
-fn param(query: &str, key: &str) -> Option<String> {
-    query
-        .split('&')
-        .filter_map(|pair| pair.split_once('='))
-        .find(|(k, _)| *k == key)
-        .map(|(_, v)| percent_decode(v))
-}
-
-fn percent_decode(s: &str) -> String {
-    let bytes = s.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        let hex = bytes
-            .get(i + 1..i + 3)
-            .and_then(|h| std::str::from_utf8(h).ok())
-            .and_then(|h| u8::from_str_radix(h, 16).ok());
-        match (bytes[i], hex) {
-            (b'%', Some(b)) => {
-                out.push(b);
-                i += 3;
-            }
-            (b'+', _) => {
-                out.push(b' ');
-                i += 1;
-            }
-            (b, _) => {
-                out.push(b);
-                i += 1;
-            }
-        }
-    }
-    String::from_utf8_lossy(&out).into_owned()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn each_file_has_its_own_type() {
-        for (path, source, built_in) in FILES {
-            assert!(
-                !content_type(source).starts_with("text/javascript"),
-                "{path}"
-            );
-            assert!(!built_in.is_empty(), "{path}");
-        }
-    }
-
-    #[test]
-    fn the_link_card_is_in_the_kit() {
-        assert!(crate_dir().join(LINK_CARD).is_file());
-    }
-
-    #[test]
-    fn a_kept_secret_is_64_hex() {
-        assert!(is_token(&new_token().unwrap()));
-        assert!(!is_token(""));
-        assert!(!is_token(&"a".repeat(63)));
-        assert!(!is_token(&"g".repeat(64)));
     }
 }

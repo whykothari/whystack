@@ -151,13 +151,13 @@ Teams commonly check these before they let a library into a product.
 ## How to update the numbers
 
 ```bash
-cd app/ui && cargo deny check advisories && cargo tree -e normal
+cd app && cargo deny check advisories && cargo tree -e normal
 ```
 
 ```bash
-for c in $(grep '^name = ' app/ui/Cargo.lock | cut -d '"' -f 2); do ls ~/.cargo/advisory-dbs/*/crates/$c 2>/dev/null | sed "s/^/$c /"; done
+for c in $(grep '^name = ' app/Cargo.lock | cut -d '"' -f 2); do ls ~/.cargo/advisory-dbs/*/crates/$c 2>/dev/null | sed "s/^/$c /"; done
 ```
 
 ```bash
-for c in $(grep '^name = ' app/ui/Cargo.lock | cut -d '"' -f 2); do curl -s -A dependency-sheet "https://crates.io/api/v1/crates/$c" | jq -c '{name: .crate.name, downloads: .crate.downloads, updated: .crate.updated_at, max: .crate.max_stable_version}'; done
+for c in $(grep '^name = ' app/Cargo.lock | cut -d '"' -f 2); do curl -s -A dependency-sheet "https://crates.io/api/v1/crates/$c" | jq -c '{name: .crate.name, downloads: .crate.downloads, updated: .crate.updated_at, max: .crate.max_stable_version}'; done
 ```

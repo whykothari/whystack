@@ -5,7 +5,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 const ANSWER_SECONDS: u64 = 120;
-pub(crate) const OSASCRIPT: &str = "/usr/bin/osascript";
+use whystack_core::mac::OSASCRIPT;
 const REST_SECONDS: u64 = 30;
 
 enum State {
