@@ -1,5 +1,0 @@
-interface:
-  display_name: "Benchmark Checklist"
-  short_description: "Check a perf number before you report it"
-policy:
-  allow_implicit_invocation: false

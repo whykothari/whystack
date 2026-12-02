@@ -63,19 +63,18 @@ Call rules:
 
 - A face calls domains. A domain never calls a face.
 - Engine may call Providers. Providers never calls Engine.
-- Stack is outside Engine. In a clone, git is the undo of the stack. A home in `~/.whystack` has no git, so a stack edit there has no undo. The page says so before it saves.
+- Stack is outside Engine. In a cloned stack, git is the undo of the stack. A bare stack from `whystack init --empty` has no git, so a stack edit there has no undo. The page says so before it saves.
 - Health and Providers write no project file and no agent folder by themselves. `migrate` and `init` call `engine::plan` and `engine::apply`. A sign-in writes only through the agent's own command, so the agent keeps its own token.
 - An MCP server inside an app, such as Pencil, stays app-managed. Engine reads it from the agent config and never writes it.
 
 ### Stack layouts
 
-`core/stack` loads a stack from one of 3 roots. All 3 have the same shape: `roles/`, `tools/`, and `agents/`.
+`core/stack` loads a stack from one of 2 roots. Both have the same shape: `roles/`, `tools/`, `agents/`, and both marketplaces at the top.
 
 | Setup | Stack root | Stack undo |
 | --- | --- | --- |
-| Clone of this repo | `stack/` | git |
-| Home | `~/.whystack` | none |
-| Stack repo of its own | the top of that repo | git |
+| Clone of this repo | `stack/`, a clone of whystack-default | git |
+| Home | `~/.whystack/stack`: a clone of a stack repo, a link to a stack folder, or a bare stack | git, else none |
 
 ### Project rules
 
@@ -239,7 +238,6 @@ A vendor install script is no exception to rule 1. Providers downloads the scrip
 - One release tag ships both programs. The installer and `self_update` replace both.
 - Each program checks the version of the other at start. `doctor` explains a mismatch.
 - `whystack ui` starts `whystack-ui` and opens the page.
-- `app/bin/whystack` stays at its path, so `whystack migrate` works for an old clone.
 
 ## Order of work
 

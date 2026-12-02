@@ -17,6 +17,7 @@ case "${WHYSTACK_HOME:-/}" in
 	*) say "WHYSTACK_HOME must be a full path, such as $HOME/.whystack"; exit 2 ;;
 esac
 
+DEFAULT_STACK="${WHYSTACK_DEFAULT_STACK:-https://github.com/whykothari/whystack-default.git}"
 if [ "${1:-}" = init ]; then
 	shift
 	kind="" from=""
@@ -25,14 +26,11 @@ if [ "${1:-}" = init ]; then
 			--default) kind=default; shift ;;
 			--empty) kind=empty; shift ;;
 			--from) [ -n "${2:-}" ] || { say "--from needs a git URL or a folder"; exit 2; }; kind=from from="$2"; shift 2 ;;
-			-*) say "unknown option $1"; exit 2 ;;
-			*) break ;;
+			*) say "unknown option $1"; exit 2 ;;
 		esac
 	done
 	home_dir="${WHYSTACK_HOME:-$HOME/.whystack}"
-	dir="${1:-$home_dir}"
-	dir="${dir/#\~/$HOME}"
-	case "$dir" in /*) ;; *) dir="$PWD/$dir" ;; esac
+	dir="$home_dir/stack"
 	share="$(dirname "$(dirname "$BIN")")"
 	if [ -z "$kind" ]; then
 		[ -t 0 ] || { say "pick a stack: --default, --empty, or --from <git URL or folder>"; exit 2; }
@@ -42,100 +40,57 @@ if [ "${1:-}" = init ]; then
 			*) kind=default ;;
 		esac
 	fi
-	if [ -e "$dir" ] && [ -n "$(ls -A "$dir/" 2>/dev/null)" ]; then say "$dir is not empty; pick a new folder"; exit 1; fi
-	real_parent() { (cd "$(dirname "$1")" 2>/dev/null && printf '%s/%s' "$(pwd -P)" "$(basename "$1")"); }
-	home=no
-	target_real="$(real_parent "$dir")" || target_real=""
-	[ -n "$target_real" ] && [ "$target_real" = "$(real_parent "$home_dir")" ] && home=yes
-	config="$HOME/.config/whystack/repo"
-	if [ "$home" = yes ]; then
-		name=whystack-home
-	else
-		name="$(basename "$dir" | tr '[:upper:]' '[:lower:]' | tr -c 'a-z0-9-\n' '-' | sed 's/^[-.]*//; s/-*$//')"
-		[ -n "$name" ] || name=stack
+	if [ -d "$home_dir/roles" ]; then
+		say "$home_dir holds a stack in the old layout, at its top. Move that folder away, then run whystack init again"
+		exit 1
 	fi
-	exclude_state() {
-		local top
-		top="$(git -C "$1" rev-parse --show-toplevel 2>/dev/null)" || return 0
-		[ "$top" = "$(cd "$1" && pwd -P)" ] || return 0
-		local file
-		file="$(git -C "$1" rev-parse --git-path info/exclude)"
-		case "$file" in /*) ;; *) file="$1/$file" ;; esac
-		mkdir -p "$(dirname "$file")"
-		for line in state/ projects/; do
-			grep -qx "$line" "$file" 2>/dev/null || printf '%s\n' "$line" >>"$file"
-		done
+	if [ -e "$dir" ] && [ -n "$(ls -A "$dir/" 2>/dev/null)" ]; then say "$dir is not empty"; exit 1; fi
+	mkdir -p "$home_dir"
+	clone() {
+		local new
+		new="$(mktemp -d "$home_dir/.stack-clone.XXXXXX")"
+		if ! GIT_TERMINAL_PROMPT=0 git clone --quiet -- "$1" "$new/stack"; then
+			rm -rf "$new"
+			say "cannot clone $1. If the repo is private, sign git in to GitHub first, then try again. Nothing changed."
+			exit 1
+		fi
+		if [ ! -d "$new/stack/roles" ]; then
+			rm -rf "$new"
+			say "$1 has no roles/ folder at its top, so it is not a stack. Nothing changed."
+			exit 1
+		fi
+		[ ! -L "$dir" ] || rm "$dir"
+		[ ! -d "$dir" ] || rmdir "$dir"
+		mv "$new/stack" "$dir" && rmdir "$new"
 	}
 	case "$kind" in
-		default)
-			if [ -d "$share/default" ]; then
-				mkdir -p "$dir"
-				cp -R "$share/default/." "$dir/"
-			elif [ -x "$share/release/pack-default" ] && [ -d "$(dirname "$share")/stack/roles" ]; then
-				mkdir -p "$dir"
-				"$share/release/pack-default" "$(dirname "$share")" "$dir" >/dev/null
-			else
-				say "no default stack at $share/default; install whystack again"; exit 1
-			fi
-			if [ "$name" != whystack-home ]; then
-				find "$dir" -name node_modules -prune -o \( -name marketplace.json -o -name stack.toml -o -name '*.md' \) -type f -print |
-					while IFS= read -r file; do NAME="$name" perl -pi -e 's/whystack-home(?![-\w])/$ENV{NAME}/g' "$file"; done
-			fi
-			;;
+		default) clone "$DEFAULT_STACK" ;;
 		empty)
 			skeleton="$share/skeleton"
 			[ -d "$skeleton" ] || { say "no skeleton at $skeleton; install whystack again"; exit 1; }
 			mkdir -p "$dir"
 			cp -R "$skeleton/." "$dir/"
 			for file in README.md .claude-plugin/marketplace.json .agents/plugins/marketplace.json; do
-				sed "s/__NAME__/$name/g" "$dir/$file" >"$dir/$file.new" && mv "$dir/$file.new" "$dir/$file"
+				sed "s/__NAME__/whystack-home/g" "$dir/$file" >"$dir/$file.new" && mv "$dir/$file.new" "$dir/$file"
 			done
 			;;
 		from)
 			case "$from" in
-				https://* | ssh://* | git@*)
-					mkdir -p "$(dirname "$dir")"
-					new="$(mktemp -d "$(dirname "$dir")/.whystack-clone.XXXXXX")"
-					GIT_TERMINAL_PROMPT=0 git clone --quiet -- "$from" "$new/stack" || { rm -rf "$new"; exit 1; }
-					if [ ! -d "$new/stack/roles" ]; then
-						rm -rf "$new"
-						say "$from has no roles/ folder at its top, so it is not a stack. Nothing changed."
-						exit 1
-					fi
-					[ ! -L "$dir" ] || rm "$dir"
-					[ ! -d "$dir" ] || rmdir "$dir"
-					mv "$new/stack" "$dir" && rmdir "$new"
-					exclude_state "$dir"
-					;;
+				https://* | ssh://* | git@*) clone "$from" ;;
 				*)
 					from="${from/#\~/$HOME}"
-					[ "$home" = yes ] || { say "--from a folder works only for the whystack home, $home_dir"; exit 2; }
 					[ -d "$from/roles" ] || { say "$from has no roles/ folder, so it is not a stack"; exit 1; }
 					from="$(cd "$from" && pwd -P)"
 					[ ! -L "$dir" ] || rm "$dir"
 					[ ! -d "$dir" ] || rmdir "$dir"
-					mkdir -p "$(dirname "$dir")"
 					ln -s "$from" "$dir"
-					exclude_state "$from"
 					say "linked $dir to $from"
 					;;
 			esac
 			;;
 	esac
-	if [ "$home" = yes ]; then
-		case "$dir" in "$HOME"/*) shown="~/${dir#"$HOME"/}" ;; *) shown="$dir" ;; esac
-		say "made your whystack home at $shown. Run whystack check"
-		[ ! -f "$config" ] || say "warning: whystack now uses $dir, not $(head -n 1 "$config") from $config"
-		exit 0
-	fi
-	dir="$(cd "$dir" && pwd -P)"
-	[ -d "$dir/.git" ] || git -C "$dir" init --quiet
-	if [ -f "$config" ]; then
-		say "made $dir. $config points to $(head -n 1 "$config"); put $dir in it to manage the new stack"
-	else
-		mkdir -p "$(dirname "$config")" && printf '%s\n' "$dir" >"$config"
-		say "made $dir and saved it in $config. Run whystack check"
-	fi
+	case "$dir" in "$HOME"/*) shown="~/${dir#"$HOME"/}" ;; *) shown="$dir" ;; esac
+	say "put your stack in $shown. Run whystack check"
 	exit 0
 fi
 
@@ -152,18 +107,23 @@ if [ "${1:-}" = ui ]; then
 fi
 
 HOME_DIR="${WHYSTACK_HOME:-$HOME/.whystack}"
-REPO=""
-if [ -d "$HOME_DIR/roles" ]; then
-	REPO="$HOME_DIR"
+CLONE="$(git -C "$(dirname "$BIN")" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)"
+CLONE="${CLONE%/.git}"
+if [ -n "$CLONE" ] && [ -d "$CLONE/stack/roles" ]; then
+	REPO="$CLONE/stack"
+elif [ -d "$HOME_DIR/stack/roles" ]; then
+	REPO="$HOME_DIR/stack"
+elif [ -d "$HOME_DIR/roles" ]; then
+	say "$HOME_DIR holds a stack in the old layout, at its top. Move that folder away, then run whystack init or whystack ui to set up the home again" >&2
+	exit 1
 else
-	[ -f "$HOME/.config/whystack/repo" ] && REPO="$(head -n 1 "$HOME/.config/whystack/repo")" && REPO="${REPO/#\~/$HOME}"
-	[ -n "$REPO" ] || REPO="$(git -C "$(dirname "$BIN")" rev-parse --show-toplevel 2>/dev/null)" ||
-		{ printf 'whystack: no stack found. Run whystack init to make ~/.whystack, or whystack ui\n' >&2; exit 1; }
+	say "no stack found. Run whystack init to make ~/.whystack/stack, or whystack ui" >&2
+	exit 1
 fi
 REPO="$(cd "$REPO" && pwd -P)"
-if [ -d "$REPO/stack/roles" ]; then ROOT="$REPO/stack" PREFIX="stack/"; else ROOT="$REPO" PREFIX=""; fi
-if [ -d "$HOME_DIR/roles" ] && [ "$REPO" = "$(cd "$HOME_DIR" && pwd -P)" ]; then
-	STATE="$REPO/state" PROJECTS="$REPO/projects" WORKSPACES="$REPO/state/workspaces" ADDED="$REPO/state/projects"
+ROOT="$REPO"
+if [ "$REPO" = "$(cd "$HOME_DIR/stack" 2>/dev/null && pwd -P)" ]; then
+	STATE="$HOME_DIR/state" PROJECTS="$HOME_DIR/projects" WORKSPACES="$HOME_DIR/state/workspaces" ADDED="$HOME_DIR/state/projects"
 else
 	STATE="${XDG_STATE_HOME:-$HOME/.local/state}/whystack" PROJECTS="${XDG_STATE_HOME:-$HOME/.local/state}/whystack/use"
 	WORKSPACES="$HOME/.config/whystack/workspaces" ADDED="$HOME/.config/whystack/projects"
@@ -481,7 +441,7 @@ register_plugins() {
 	local market list plugin have file cfg source hashes="$STATE/plugins" changed="" failed="" now claude_skip="" codex_skip="" list_claude list_codex
 	local changed_claude="" changed_codex="" failed_claude="" failed_codex="" ran_claude="" ran_codex="" agent old
 	market="$(jq -r .name "$REPO/.claude-plugin/marketplace.json")"
-	list="$(jq -r --arg p "./$PREFIX" --arg core "$(core_plugin)" '.plugins[]
+	list="$(jq -r --arg p "./" --arg core "$(core_plugin)" '.plugins[]
 		| select(.source | type == "string" and (startswith($p + "roles/") or startswith($p + "tools/"))) | select(.name != $core) | .name' \
 		"$REPO/.claude-plugin/marketplace.json")"
 	if [ $# -gt 0 ]; then
@@ -606,7 +566,7 @@ config_of() {
 }
 
 role_plugin() {
-	jq -r --arg s "./${PREFIX}roles/$1" '[.plugins[] | select(.source == $s) | .name][0] // empty' "$REPO/.claude-plugin/marketplace.json"
+	jq -r --arg s "./roles/$1" '[.plugins[] | select(.source == $s) | .name][0] // empty' "$REPO/.claude-plugin/marketplace.json"
 }
 
 core_plugin() { role_plugin core; }
@@ -683,7 +643,7 @@ cmd_deps() {
 }
 
 role_tools() {
-	jq -r --arg roles "$1" --arg p "./$PREFIX" '[$roles | splits("\\s+")] as $r
+	jq -r --arg roles "$1" --arg p "./" '[$roles | splits("\\s+")] as $r
 		| [.plugins[] | select(.source | startswith($p + "tools/")) | .name] as $t
 		| .plugins[] | select(.source | startswith($p + "roles/") and (ltrimstr($p + "roles/") | IN($r[])))
 		| (.dependencies // [])[] | select(IN($t[]))' "$REPO/.claude-plugin/marketplace.json" | sort -u | paste -sd ' ' -
@@ -839,7 +799,7 @@ cmd_check() {
 		while IFS= read -r link; do
 			[ -e "$(dirname "$file")/$link" ] || fail "link $link does not exist"
 		done < <(md_links "$file")
-	done < <(md_files | grep -v -e "^${PREFIX}roles/" -e "^${PREFIX}tools/")
+	done < <(md_files | grep -v -e "^roles/" -e "^tools/")
 	local role config cfg_name
 	for role in $(ls "$ROOT/roles" | grep -vx core); do
 		file="$ROOT/roles/$role/config/$role.toml"
@@ -928,12 +888,12 @@ cmd_check() {
 	done
 	for name in $(jq -r '.plugins[] | "\(.name)=\(.source)"' "$file"); do
 		source="${name#*=}"
-		case "$source" in "./${PREFIX}roles/"* | "./${PREFIX}tools/"*) config="$REPO/${source#./}/plugin.json" ;; *) config="$REPO/${source#./}/.claude-plugin/plugin.json" ;; esac
+		case "$source" in "./roles/"* | "./tools/"*) config="$REPO/${source#./}/plugin.json" ;; *) config="$REPO/${source#./}/.claude-plugin/plugin.json" ;; esac
 		[ "$(jq -r .name "$config" 2>/dev/null)" = "${name%%=*}" ] || fail "${name%%=*} must match the name in $(short "$config")"
 		[ "$(jq -r .description "$config" 2>/dev/null)" = "$(jq -r --arg n "${name%%=*}" '.plugins[] | select(.name == $n) | .description' "$file")" ] ||
 			fail "the description of ${name%%=*} must match the one in $(short "$config")"
 	done
-	for name in $(jq -r --arg p "./$PREFIX" '.plugins[] | select(.source | startswith($p + "roles/")) | select(.mcpServers != "./mcp.json") | .name' "$file"); do
+	for name in $(jq -r --arg p "./" '.plugins[] | select(.source | startswith($p + "roles/")) | select(.mcpServers != "./mcp.json") | .name' "$file"); do
 		fail "role plugin $name needs mcpServers ./mcp.json"
 	done
 	local want have
@@ -954,7 +914,7 @@ cmd_check() {
 		[ -z "$have" ] || fail "inherit names that are no plugin in $(short "$market"): $have"
 	done
 	file="$market"
-	for name in $(jq -r --arg p "./$PREFIX" '.plugins[] | select(.source | startswith($p + "tools/"))
+	for name in $(jq -r --arg p "./" '.plugins[] | select(.source | startswith($p + "tools/"))
 		| select(.mcpServers != "./mcp.json" or .name != (.source | ltrimstr($p + "tools/")) or has("dependencies"))
 		| .name' "$file"); do
 		fail "tool plugin $name needs mcpServers ./mcp.json, the name of its folder, and no dependencies"
@@ -964,9 +924,9 @@ cmd_check() {
 	local roles_in='.plugins[] | [.name, (.source | if type == "object" then .path else . end)]
 		| select(.[1] | startswith($p + "roles/") or startswith($p + "tools/")) | join(" ")'
 	file="$REPO/.agents/plugins/marketplace.json"
-	[ "$(jq -r --arg p "./$PREFIX" "$roles_in" "$REPO/.claude-plugin/marketplace.json" | sort)" = "$(jq -r --arg p "./$PREFIX" "$roles_in" "$file" | sort)" ] ||
+	[ "$(jq -r --arg p "./" "$roles_in" "$REPO/.claude-plugin/marketplace.json" | sort)" = "$(jq -r --arg p "./" "$roles_in" "$file" | sort)" ] ||
 		fail "its role and tool plugins must match .claude-plugin/marketplace.json"
-	[ "$(jq '.plugins | length' "$file")" = "$(jq -r --arg p "./$PREFIX" "$roles_in" "$file" | wc -l | tr -d ' ')" ] ||
+	[ "$(jq '.plugins | length' "$file")" = "$(jq -r --arg p "./" "$roles_in" "$file" | wc -l | tr -d ' ')" ] ||
 		fail "list only role and tool plugins; Codex cannot run the mods"
 	local doc
 	_ifs="$IFS" IFS='
@@ -1032,7 +992,7 @@ $entry"; fi
 	local servers
 	servers="$(role_mcp core "")" && [ -n "$servers" ] || { say "cannot read the MCP servers of core"; return 1; }
 	offer_plugins="$(toml_json "$ROOT/roles/$role/config/$role.toml" | jq -c '.plugins // []')"
-	printf '%s' "$cfg" | jq -c --arg role "$role" --arg list "$plugins" --arg market "$market" --arg p "./$PREFIX" \
+	printf '%s' "$cfg" | jq -c --arg role "$role" --arg list "$plugins" --arg market "$market" --arg p "./" \
 		--slurpfile servers <(printf '%s' "$servers") --argjson offer_plugins "$offer_plugins" \
 		--slurpfile m "$REPO/.claude-plugin/marketplace.json" '
 		. as $cfg | $servers[0] as $servers
@@ -1514,186 +1474,6 @@ path.write_text(out)
 PY
 }
 
-cmd_migrate() {
-	local yes="" old_state old_repo kind from projects=0 st dir name moved="" home_real
-	[ "${1:-}" = --yes ] && yes=1
-	[ $# -le 1 ] && { [ $# -eq 0 ] || [ -n "$yes" ]; } || { say "usage: whystack migrate [--yes]"; exit 2; }
-	old_state="${XDG_STATE_HOME:-$HOME/.local/state}/whystack"
-	old_repo="$REPO"
-	if [ -d "$HOME_DIR/roles" ] && [ ! -f "$HOME_DIR/bin/whystack" ] && [ ! -f "$HOME_DIR/app/bin/whystack" ]; then
-		home_real="$(cd "$HOME_DIR" && pwd -P)"
-		[ -d "$old_state" ] || [ -f "$HOME/.config/whystack/workspaces" ] || [ -f "$HOME/.config/whystack/projects" ] || [ -s "$home_real/state/migrate-pending" ] || [ -f "$home_real/state/migrate-link" ] || { say "$(short "$HOME_DIR") is your home, and no older state is left. Nothing to migrate"; return 0; }
-	elif [ -e "$HOME_DIR" ] && [ -n "$(ls -A "$HOME_DIR/" 2>/dev/null)" ]; then
-		say "$(short "$HOME_DIR") is an older whystack clone, not a home. Move it to another folder, point ~/.config/whystack/repo at it, then run whystack migrate again"
-		exit 1
-	else
-		if [ -d "$old_repo/roles" ] && [ ! -f "$old_repo/bin/whystack" ] && [ ! -f "$old_repo/app/bin/whystack" ]; then
-			kind=--from from="$old_repo"
-		else
-			kind=--default from=""
-		fi
-	fi
-
-	say "whystack migrate does these steps:"
-	if [ -n "${kind:-}" ]; then
-		if [ "$kind" = --from ]; then say "  make $(short "$HOME_DIR"), a link to your stack $(short "$old_repo")"
-		else
-			say "  make $(short "$HOME_DIR") from a copy of the default stack. After this, edits in $(short "$old_repo")/stack no longer reach the agents"
-			if [ -d "$(dirname "$(dirname "$BIN")")/default" ]; then
-				[ -z "$(git -C "$old_repo" status --porcelain -- stack 2>/dev/null)" ] ||
-					say "  warning: $(short "$old_repo") has changes in stack/. The home does not get them: copy them in by hand"
-			else
-				[ -z "$(git -C "$old_repo" status --porcelain --untracked-files=all -- stack 2>/dev/null | grep '^??')" ] ||
-					say "  warning: $(short "$old_repo")/stack has files that git does not track. The home does not get them: copy them in by hand"
-			fi
-		fi
-	fi
-	[ -d "$old_state/use" ] && for st in "$old_state"/use/*/; do [ -f "$st/name" ] && projects=$((projects + 1)); done
-	[ "$projects" -eq 0 ] || say "  move the state of $projects project(s) into $(short "$HOME_DIR")/projects, then apply each mode again"
-	[ -d "$old_state" ] && say "  move the files of $(short "$old_state") to $(short "$HOME_DIR")/state. The old plugin hashes go to state/old"
-	[ -f "$HOME/.config/whystack/workspaces" ] && say "  move ~/.config/whystack/workspaces to $(short "$HOME_DIR")/state/workspaces"
-	[ -f "$HOME/.config/whystack/projects" ] && say "  move ~/.config/whystack/projects to $(short "$HOME_DIR")/state/projects"
-	say "  run whystack link: it removes the role links of the computer, and installs the plugins for Claude and Codex"
-	if [ -z "$yes" ]; then
-		[ -t 0 ] || { say "run whystack migrate --yes to do these steps"; exit 1; }
-		case "$(ask "Migrate now?" "y/N")" in y | Y) ;; *) say "stopped. Nothing changed"; exit 1 ;; esac
-	fi
-
-	if [ -n "${kind:-}" ]; then
-		if [ "$kind" = --from ]; then "$BIN" init --from "$from" "$HOME_DIR"
-		else "$BIN" init --default "$HOME_DIR"; fi
-		[ -d "$HOME_DIR/roles" ] || { say "the home was not made, so migrate stops. Nothing else changed"; exit 1; }
-		home_real="$(cd "$HOME_DIR" && pwd -P)"
-	fi
-	mkdir -p "$home_real/state" "$home_real/projects"
-
-	if [ -d "$old_state/use" ]; then
-		for st in "$old_state"/use/*/; do
-			st="${st%/}"
-			[ -f "$st/name" ] || continue
-			dir="$(head -n 1 "$st/dir" 2>/dev/null || true)"
-			if [ -z "$dir" ]; then
-				dir="$(python3 -c '
-import itertools, os, sys
-parts = sys.argv[1].split("_")
-found = set()
-for seps in itertools.islice(itertools.product("/_", repeat=len(parts) - 1), 4096):
-    path = parts[0] + "".join(s + p for s, p in zip(seps, parts[1:]))
-    if path.startswith("/") and os.path.isdir(path):
-        found.add(path)
-print(found.pop() if len(found) == 1 else "")' "$(basename "$st")")"
-				if [ -z "$dir" ]; then
-					say "whystack cannot tell the project of the state folder $(basename "$st"), so it stays in state/old/use. Run whystack mode $(cat "$st/name") in that repo"
-					continue
-				fi
-				say "found the path $dir from the state folder $(basename "$st")"
-			fi
-			local to
-			to="$(PROJECTS="$home_real/projects" project_state "$dir")"
-			if [ -e "$to" ]; then say "$(short "$to") is there already, so the old state of $(short "$dir") goes to state/old/use"; continue; fi
-			[ -f "$st/dir" ] || printf '%s\n' "$dir" >"$st/dir"
-			printf '%s\n' "$dir" >>"$home_real/state/migrate-pending"
-			mv "$st" "$to"
-		done
-		rmdir "$old_state/use" 2>/dev/null || true
-	fi
-	if [ -d "$old_state" ]; then
-		local item base
-		mkdir -p "$home_real/state/old"
-		for item in "$old_state"/* "$old_state"/.[!.]*; do
-			[ -e "$item" ] || continue
-			base="$(basename "$item")"
-			if [ "$base" = changelog ] && [ -f "$home_real/state/changelog" ]; then
-				cat "$home_real/state/changelog" >>"$item" && mv "$item" "$home_real/state/changelog"
-			elif [ "$base" = plugins ] || [ "$base" = ignore ] || [ "$base" = use ] || [ -e "$home_real/state/$base" ]; then
-				if [ -e "$home_real/state/old/$base" ]; then say "$(short "$home_real")/state/old/$base is there already, so $(short "$item") stays"
-				else mv "$item" "$home_real/state/old/$base"; fi
-			else
-				mv "$item" "$home_real/state/$base"
-			fi
-		done
-		rmdir "$old_state" 2>/dev/null || true
-		rmdir "$home_real/state/old" 2>/dev/null || true
-	fi
-	local ui_list
-	for ui_list in workspaces projects; do
-		[ -f "$HOME/.config/whystack/$ui_list" ] || continue
-		if [ -e "$home_real/state/$ui_list" ]; then say "$(short "$home_real")/state/$ui_list is there already, so ~/.config/whystack/$ui_list stays"
-		else mv "$HOME/.config/whystack/$ui_list" "$home_real/state/$ui_list"; fi
-	done
-
-	local pending="$home_real/state/migrate-pending"
-	moved="$(cat "$pending" 2>/dev/null | awk 'NF && !seen[$0]++' || true)"
-
-	: >"$home_real/state/migrate-link"
-	"$BIN" link || { say "whystack link failed, so migrate stops here. The state is in $(short "$home_real") already. Fix the error, then run whystack migrate again"; exit 1; }
-	rm -f "$home_real/state/migrate-link"
-	local errors=0
-	STATE="$home_real/state" PROJECTS="$home_real/projects" CHANGELOG="$home_real/state/changelog"
-	done_dir() { grep -vxF -- "$1" "$pending" >"$pending.new" || true; mv "$pending.new" "$pending"; }
-
-	_ifs="$IFS" IFS='
-'
-	for dir in $moved; do
-		IFS="$_ifs"
-		if [ ! -d "$dir" ]; then say "$(short "$dir") is not on this computer, so its mode is not applied again"; done_dir "$dir"; continue; fi
-		local old_st top
-		old_st="$(PROJECTS="$home_real/projects" project_state "$dir")"
-		name="$(cat "$old_st/name")"
-		top="$(project_top "$dir")" ||
-			{ say "so the mode of $(short "$dir") is not applied again"; errors=$((errors + 1)); continue; }
-		if ! (no_links "$top") || { [ "$dir" != "$top" ] && ! (no_links "$dir"); }; then errors=$((errors + 1)); continue; fi
-		local new_st before=""
-		new_st="$(PROJECTS="$home_real/projects" project_state "$top")"
-		[ ! -f "$top/.whystack/config.toml" ] || before="$(file_sum "$top/.whystack/config.toml")"
-		if [ -f "$dir/.agents/stack.toml" ]; then
-			local domains code=0
-			domains="$(as_json "$dir/.agents/stack.toml" | jq -r '.network.allow // [] | .[]')"
-			# shellcheck disable=SC2086
-			[ -z "$domains" ] || project_allow "$top" $domains || code=$?
-			if [ "$code" != 0 ] && [ "$code" != 3 ]; then
-				say "cannot copy the domains of $(short "$dir")/.agents/stack.toml. Fix it, then run whystack migrate again"
-				errors=$((errors + 1))
-				continue
-			fi
-			if [ -n "$domains" ] && [ "$code" = 0 ] && [ -f "$top/.whystack/config.toml" ] &&
-				{ [ -z "$before" ] || [ "$(cat "$new_st/approved" 2>/dev/null)" = "$before" ]; }; then
-				approve "$top/.whystack/config.toml" "$new_st"
-			fi
-			say "$(short "$dir")/.agents/stack.toml is old. Its domains are in .whystack/config.toml now, so you can delete it"
-		fi
-		if "$BIN" mode "$name" "$top" </dev/null; then
-			if [ "$dir" != "$top" ] && [ -d "$old_st" ]; then
-				if unuse "$dir" "$old_st"; then
-					say "undid the old mode of $(short "$dir"). The mode $name is at the top of the repo, $(short "$top")"
-					done_dir "$dir"
-				else
-					say "cannot undo the old mode of $(short "$dir"). Fix it, then run whystack migrate again"
-					errors=$((errors + 1))
-				fi
-			else
-				done_dir "$dir"
-			fi
-		else
-			say "whystack mode $name $(short "$top") did not apply. If it named files to approve, read them, then run: whystack mode --yes $name $(short "$top")"
-			say "then run whystack migrate again"
-			errors=$((errors + 1))
-		fi
-	done
-	IFS="$_ifs"
-	[ -s "$pending" ] || rm -f "$pending"
-	[ ! -f "$HOME/.config/whystack/repo" ] ||
-		say "whystack now uses $(short "$HOME_DIR") and skips ~/.config/whystack/repo. You can delete that file"
-	if command -v claude >/dev/null && claude plugin marketplace list --json 2>/dev/null | jq -e '.[]? | select(.name == "whystack")' >/dev/null 2>&1; then
-		say "Claude still has the older marketplace whystack. Remove it with: claude plugin marketplace remove whystack"
-	fi
-	if command -v codex >/dev/null && codex plugin marketplace list 2>/dev/null | grep -qE '^[[:space:]]*whystack([[:space:]]|$)'; then
-		say "Codex still has the older marketplace whystack. Remove it with: codex plugin marketplace remove whystack"
-	fi
-	[ "$errors" -eq 0 ] || { say "migrated, but $errors project mode(s) failed. Fix them as said above"; exit 1; }
-	say "migrated. Start new agent sessions to load the change"
-}
-
 cmd_allow() {
 	local domain="${1:-}" dir="${2:-.}"
 	printf '%s' "$domain" | grep -qE '^(\*\.)?[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*(:[0-9]{1,5})?$' ||
@@ -1879,7 +1659,6 @@ cmd_stats() {
 
 cmd_status() {
 	local n
-	[ -d "$HOME_DIR/roles" ] || [ "${1:-}" = --quiet ] || say "$(short "$REPO") is an older setup with no whystack home. whystack migrate moves it into $(short "$HOME_DIR")"
 	is_git || { say "$(short "$REPO") is not a git repo, so whystack has no changes to count"; return 0; }
 	n="$(git -C "$REPO" status --porcelain | wc -l | tr -d ' ')"
 	[ "$n" = 0 ] && { [ "${1:-}" = --quiet ] || say "no local changes"; return 0; }
@@ -1899,7 +1678,7 @@ usage() {
 	cat <<'EOF'
 Usage: whystack <command>
 
-  status         Count the files changed in whystack. --quiet prints nothing when clean.
+  status         Count the files changed in the stack. --quiet prints nothing when clean.
   log [part]     Show the changelog of this device. Parts: agents stack skills styles claude codex mods.
   check          Check skills, links, role configs, agents/stack.toml, MCP files, and both marketplaces.
   deps           Write the dependencies of each role in .claude-plugin/marketplace.json from inherit in its config.
@@ -1913,13 +1692,11 @@ Usage: whystack <command>
                  --check names each file to approve and each file that whystack cannot read, and changes nothing.
                  --only-mode skips the other settings in the project file on this computer, and changes no line of them.
                  --dry-run writes nothing. It prints a JSON line with the new text of each file that the run would change.
-  migrate [--yes] Move an older setup into ~/.whystack: the stack, the state of each project, and the workspaces.
-                 Then it runs whystack link and applies the mode of each project again.
   allow <domain> [folder]  Let agent shell commands in a project reach a domain. It adds the domain to .whystack/config.toml.
   stats          Count how often agents loaded each skill in the last 30 days.
-  init [--default | --empty | --from <git URL or folder>] [folder]
-                 Make a stack. --default copies the default stack. --empty makes roles/core, tools/, agents/, and both
-                 marketplaces. --from clones a stack, or links the home to a stack folder. The default folder is ~/.whystack.
+  init [--default | --empty | --from <git URL or folder>]
+                 Put a stack in ~/.whystack/stack. --default clones whystack-default from GitHub. --empty makes
+                 roles/core, tools/, agents/, and both marketplaces. --from clones your stack, or links to a stack folder.
   ui [options]   Open whystack-ui, the page that shows and edits the stack. In a clone, it builds whystack-ui once.
   link           Link the agent files, the core skills and the skills of the tools that core uses, and unpack agents/stack.toml.
                  A role is never linked to the computer. Pick one per project with whystack mode.
@@ -1939,7 +1716,6 @@ case "${1:-}" in
 	check) cmd_check ;;
 	deps) cmd_deps ;;
 	mode) shift; run_mode "$@" ;;
-	migrate) shift; cmd_migrate "$@" ;;
 	use) shift; say "whystack use is now whystack mode. use goes away in the next release" >&2; run_mode "$@" ;;
 	allow) shift; cmd_allow "$@" ;;
 	stats) cmd_stats ;;

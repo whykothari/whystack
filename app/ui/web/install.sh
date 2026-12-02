@@ -64,7 +64,7 @@ for tool in jq python3 chezmoi; do command -v "$tool" >/dev/null || missing="$mi
 	say "the whystack command needs python3 3.11 or later. Install it with your package manager."
 
 home="${WHYSTACK_HOME:-$HOME/.whystack}"
-if [ -n "$stack" ] && [ -d "$home/roles" ]; then
+if [ -n "$stack" ] && [ -d "$home/stack/roles" ]; then
 	say "$home has a stack already, so the stack is not cloned"
 elif [ -n "$stack" ]; then
 	"$BIN/whystack" init --from "$stack"

@@ -3,11 +3,15 @@ set -euo pipefail
 exec </dev/null
 
 repo="$(cd "$(dirname "$0")/../.." && pwd -P)"
-whystack="$repo/app/bin/whystack"
 real_claude="$(command -v claude || true)"
 work="$(mktemp -d "${TMPDIR:-/tmp}/whystack-test.XXXXXX")"
 trap 'rm -rf "$work"' EXIT
 work="$(cd "$work" && pwd -P)"
+mkdir -p "$work/share/whystack"
+cp -R "$repo/app/bin" "$repo/app/skeleton" "$work/share/whystack/"
+whystack="$work/share/whystack/bin/whystack"
+[ -d "$repo/stack/roles" ] || { echo "cli.sh needs the stack: git clone https://github.com/whykothari/whystack-default.git $repo/stack"; exit 1; }
+export WHYSTACK_DEFAULT_STACK="$repo/stack"
 
 fails=0
 pass() { printf 'ok   %s\n' "$1"; }
@@ -53,8 +57,8 @@ new_repo() {
 fresh new
 refuse "init with no terminal and no choice stops" "$whystack" init </dev/null
 expect "init --default makes the home" "$whystack" init --default
-[ -d "$HOME/.whystack/roles/core" ] && pass "the home has roles/core" || fail "the home has roles/core"
-[ ! -d "$HOME/.whystack/.git" ] && pass "the home has no git" || fail "the home has no git"
+[ -d "$HOME/.whystack/stack/roles/core" ] && pass "the home has stack/roles/core" || fail "the home has stack/roles/core"
+[ -d "$HOME/.whystack/stack/.git" ] && pass "the stack is a git clone" || fail "the stack is a git clone"
 expect "check passes in the home" "$whystack" check
 expect "link passes" "$whystack" link
 [ -L "$HOME/.agents/skills/unslop" ] && pass "link adds a core skill" || fail "link adds a core skill"
@@ -74,9 +78,9 @@ new_repo "$p"
 mkdir -p "$p/sub"
 expect "mode engineering from a sub-folder" "$whystack" mode engineering "$p/sub"
 has "$p/.whystack/config.toml" 'mode = "engineering"' && pass "the pick is at the top of the repo" || fail "the pick is at the top of the repo"
-jq -e '.enabledPlugins["engineering@whystack-home"] == true' "$p/.claude/settings.local.json" >/dev/null &&
+jq -e '.enabledPlugins["engineering@whystack"] == true' "$p/.claude/settings.local.json" >/dev/null &&
 	pass "Claude gets the engineering plugin" || fail "Claude gets the engineering plugin"
-has "$p/.codex/config.toml" '"engineering@whystack-home"' && pass "Codex gets the engineering plugin" || fail "Codex gets the engineering plugin"
+has "$p/.codex/config.toml" '"engineering@whystack"' && pass "Codex gets the engineering plugin" || fail "Codex gets the engineering plugin"
 "$whystack" mode "$p" >"$work/out" 2>&1
 has "$work/out" "uses the mode engineering" && pass "mode with a folder shows the mode" || fail "mode with a folder shows the mode"
 refuse "mode with an unknown name stops" "$whystack" mode no-such-mode "$p"
@@ -99,7 +103,7 @@ expect "--yes-for applies the checked files" "$whystack" mode --yes-for "$(appro
 expect "--yes applies it" "$whystack" mode --yes design "$p" </dev/null
 jq -e '.model == "x"' "$p/.claude/settings.local.json" >/dev/null && pass "the project key wins" || fail "the project key wins"
 expect "mode none removes the mode" "$whystack" mode none "$p"
-jq -e '.enabledPlugins // {} | has("design@whystack-home") | not' "$p/.claude/settings.local.json" >/dev/null &&
+jq -e '.enabledPlugins // {} | has("design@whystack") | not' "$p/.claude/settings.local.json" >/dev/null &&
 	pass "none takes out the plugins" || fail "none takes out the plugins"
 
 f="$work/fresh-allow"
@@ -140,18 +144,18 @@ printf 'not = [valid\n' >"$b/.codex/config.toml"
 refuse "a broken Codex file stops the switch" "$whystack" mode engineering "$b"
 [ ! -f "$b/.claude/settings.local.json" ] && pass "a stopped switch writes no Claude file" || fail "a stopped switch writes no Claude file"
 
-printf '\n[network]\nallow = ["role.example"]\n' >>"$HOME/.whystack/roles/engineering/config/engineering.toml"
-sub="$(ls "$HOME/.whystack/roles/engineering/config/" | grep -vx engineering.toml | head -n 1)"
+printf '\n[network]\nallow = ["role.example"]\n' >>"$HOME/.whystack/stack/roles/engineering/config/engineering.toml"
+sub="$(ls "$HOME/.whystack/stack/roles/engineering/config/" | grep -vx engineering.toml | head -n 1)"
 sub="${sub%.toml}"
-printf '\n[network]\nallow = ["sub.example"]\n' >>"$HOME/.whystack/roles/engineering/config/$sub.toml"
+printf '\n[network]\nallow = ["sub.example"]\n' >>"$HOME/.whystack/stack/roles/engineering/config/$sub.toml"
 d="$work/domains"
 new_repo "$d"
 expect "mode with a sub-role" "$whystack" mode "$sub" "$d"
 jq -e '.sandbox.network.allowedDomains | (index("role.example") != null) and (index("sub.example") != null)' "$d/.claude/settings.local.json" >/dev/null &&
 	pass "role and sub-role domains add up" || fail "role and sub-role domains add up"
 
-{ echo 'tools = []'; cat "$HOME/.whystack/roles/engineering/config/$sub.toml"; } >"$work/sub.toml"
-mv "$work/sub.toml" "$HOME/.whystack/roles/engineering/config/$sub.toml"
+{ echo 'tools = []'; cat "$HOME/.whystack/stack/roles/engineering/config/$sub.toml"; } >"$work/sub.toml"
+mv "$work/sub.toml" "$HOME/.whystack/stack/roles/engineering/config/$sub.toml"
 refuse "check fails on the tools key" "$whystack" check
 
 fresh "space home"
@@ -352,7 +356,7 @@ exit 0
 EOF2
 chmod +x "$work/bin/claude"
 cp "$work/bin/claude" "$work/claude.stateful"
-core_mcp="$HOME/.whystack/roles/core/mcp.json"
+core_mcp="$HOME/.whystack/stack/roles/core/mcp.json"
 cp "$core_mcp" "$work/core-mcp.json"
 k="$work/mcp-keep"
 new_repo "$k"
@@ -456,20 +460,20 @@ refuse "mode none with a bad project file stops" "$whystack" mode none "$b"
 [ -f "$bst/name" ] && pass "a bad project file keeps the undo state" || fail "a bad project file keeps the undo state"
 printf 'mode = "engineering"\n' >"$b/.whystack/config.toml"
 
-mkdir "$HOME/.whystack/.claude-plugin/marketplace.json.new"
+mkdir "$HOME/.whystack/stack/.claude-plugin/marketplace.json.new"
 refuse "deps stops on a failed write" "$whystack" deps
-rmdir "$HOME/.whystack/.claude-plugin/marketplace.json.new"
+rmdir "$HOME/.whystack/stack/.claude-plugin/marketplace.json.new"
 echo keep >"$work/outside"
-ln -s "$work/outside" "$HOME/.whystack/.claude-plugin/marketplace.json.new"
+ln -s "$work/outside" "$HOME/.whystack/stack/.claude-plugin/marketplace.json.new"
 expect "deps with a link in the way" "$whystack" deps
 has "$work/outside" keep && pass "deps leaves the link target alone" || fail "deps leaves the link target alone"
-[ ! -L "$HOME/.whystack/.claude-plugin/marketplace.json" ] && pass "the marketplace stays a file" || fail "the marketplace stays a file"
+[ ! -L "$HOME/.whystack/stack/.claude-plugin/marketplace.json" ] && pass "the marketplace stays a file" || fail "the marketplace stays a file"
 WHYSTACK_LOCKED= expect "a second deps gets the lock" "$whystack" deps
 mkdir -p "$work/lockdir"
-mv "$HOME/.whystack/.whystack.lock" "$work/lockdir/"
-mkdir "$HOME/.whystack/.whystack.lock"
+mv "$HOME/.whystack/stack/.whystack.lock" "$work/lockdir/"
+mkdir "$HOME/.whystack/stack/.whystack.lock"
 WHYSTACK_LOCKED= refuse "deps stops on a lock folder" "$whystack" deps
-rmdir "$HOME/.whystack/.whystack.lock"
+rmdir "$HOME/.whystack/stack/.whystack.lock"
 
 v="$work/new-private"
 new_repo "$v"
@@ -617,29 +621,29 @@ for f in "$HOME/.claude/settings.json" "$HOME/.codex/config.toml"; do
 		pass "the dry run shows the plugin settings in $(basename "$(dirname "$f")")" || fail "the dry run shows the plugin settings in $(basename "$(dirname "$f")")"
 done
 has "$work/out" "installs the plugins of this mode" && pass "mode says it installs the missing plugins" || { fail "mode says it installs the missing plugins"; cat "$work/out"; }
-has "$work/claude.log" "plugin install marketing@whystack-home --scope user" && pass "mode installs the marketing plugin in Claude" || fail "mode installs the marketing plugin in Claude"
+has "$work/claude.log" "plugin install marketing@whystack --scope user" && pass "mode installs the marketing plugin in Claude" || fail "mode installs the marketing plugin in Claude"
 ! grep -qE "plugin install (engineering|design)@" "$work/claude.log" && pass "mode installs no plugin of another mode" || fail "mode installs no plugin of another mode"
-jq -e '.enabledPlugins["marketing@whystack-home"] == false' "$HOME/.claude/settings.json" >/dev/null &&
+jq -e '.enabledPlugins["marketing@whystack"] == false' "$HOME/.claude/settings.json" >/dev/null &&
 	pass "the plugin stays off on the computer" || fail "the plugin stays off on the computer"
-jq -e '.enabledPlugins["marketing@whystack-home"] == true' "$m/.claude/settings.local.json" >/dev/null &&
+jq -e '.enabledPlugins["marketing@whystack"] == true' "$m/.claude/settings.local.json" >/dev/null &&
 	pass "the project turns the plugin on" || fail "the project turns the plugin on"
 ! has "$work/out" "warning:" && pass "mode gives no link warning" || { fail "mode gives no link warning"; cat "$work/out"; }
 : >"$work/claude.log"
 "$whystack" mode marketing "$m" >"$work/out" 2>&1
 ! has "$work/claude.log" "plugin install" && pass "a second pick installs nothing" || fail "a second pick installs nothing"
-rm -f "$HOME/.whystack/state/plugins/codex.whystack-home.marketing"
+rm -f "$HOME/.whystack/state/plugins/codex.whystack.marketing"
 : >"$work/codex.log"
 "$whystack" mode design "$m" >/dev/null 2>&1
 "$whystack" mode marketing "$m" >"$work/out" 2>&1
-has "$work/codex.log" "plugin add marketing@whystack-home" && pass "mode installs a plugin that only Codex lacks" || { fail "mode installs a plugin that only Codex lacks"; cat "$work/out"; }
+has "$work/codex.log" "plugin add marketing@whystack" && pass "mode installs a plugin that only Codex lacks" || { fail "mode installs a plugin that only Codex lacks"; cat "$work/out"; }
 
 w="$work/plain"
 mkdir -p "$w/docs"
 expect "mode in a folder with no git" "$whystack" mode engineering "$w"
 has "$w/.whystack/config.toml" 'mode = "engineering"' && pass "the pick is in the plain folder" || fail "the pick is in the plain folder"
-jq -e '.enabledPlugins["engineering@whystack-home"] == true' "$w/.claude/settings.local.json" >/dev/null &&
+jq -e '.enabledPlugins["engineering@whystack"] == true' "$w/.claude/settings.local.json" >/dev/null &&
 	pass "Claude gets the plugin in a plain folder" || fail "Claude gets the plugin in a plain folder"
-has "$w/.codex/config.toml" '"engineering@whystack-home"' && pass "Codex gets the plugin in a plain folder" || fail "Codex gets the plugin in a plain folder"
+has "$w/.codex/config.toml" '"engineering@whystack"' && pass "Codex gets the plugin in a plain folder" || fail "Codex gets the plugin in a plain folder"
 "$whystack" mode "$w/docs" >"$work/out" 2>&1
 has "$work/out" "uses the mode engineering" && pass "a sub-folder finds the top by .whystack" || fail "a sub-folder finds the top by .whystack"
 expect "switch from a sub-folder" "$whystack" mode design "$w/docs"
@@ -662,7 +666,7 @@ expect "allow in a plain folder" "$whystack" allow plain.example "$w"
 jq -e '.sandbox.network.allowedDomains | index("plain.example")' "$w/.claude/settings.local.json" >/dev/null &&
 	pass "the domain reaches Claude in a plain folder" || fail "the domain reaches Claude in a plain folder"
 expect "mode none in a plain folder" "$whystack" mode none "$w"
-jq -e '.enabledPlugins // {} | has("design@whystack-home") | not' "$w/.claude/settings.local.json" >/dev/null &&
+jq -e '.enabledPlugins // {} | has("design@whystack") | not' "$w/.claude/settings.local.json" >/dev/null &&
 	pass "none takes out the plugins in a plain folder" || fail "none takes out the plugins in a plain folder"
 "$whystack" mode "$w" >"$work/out" 2>&1
 has "$work/out" "uses no mode" && pass "the plain folder uses no mode" || fail "the plain folder uses no mode"
@@ -734,44 +738,20 @@ has "$work/out" "holds the home folder" && pass "mode names the home folder" || 
 [ ! -e "$HOME/.claude/settings.local.json" ] && pass "the home folder stays as it was" || fail "the home folder stays as it was"
 refuse "allow in the home folder stops" "$whystack" allow home.example "$HOME"
 
-fresh old
-o="$work/old-project"
-new_repo "$o"
-mkdir -p "$o/.agents"
-printf '[network]\nallow = ["old.example"]\n' >"$o/.agents/stack.toml"
-old="$XDG_STATE_HOME/whystack"
-mkdir -p "$old/use/$(printf '%s' "$o" | tr '/' '_')" "$old/plugins" "$HOME/.config/whystack"
-echo engineering >"$old/use/$(printf '%s' "$o" | tr '/' '_')/name"
-mkdir -p "$o/.codex"
-printf 'model = "old"\n' >"$o/.codex/config.toml"
-echo '.codex/' >>"$o/.git/info/exclude"
-echo yes >"$old/use/$(printf '%s' "$o" | tr '/' '_')/codex-file"
-echo "old line" >"$old/changelog"
-echo x >"$old/plugins/whystack.engineering"
-printf '%s\n' "$repo" >"$HOME/.config/whystack/repo"
-printf '%s\n' "$work" >"$HOME/.config/whystack/workspaces"
-printf '%s\n' "$work/added" >"$HOME/.config/whystack/projects"
-refuse "migrate with no terminal needs --yes" "$whystack" migrate </dev/null
-[ -d "$old/use" ] && pass "a refused migrate changes nothing" || fail "a refused migrate changes nothing"
-refuse "migrate --yes reports the mode that needs approval" "$whystack" migrate --yes </dev/null
-refuse "the mode after migrate needs approval" "$whystack" mode engineering "$o" </dev/null
-h="$HOME/.whystack"
-[ -d "$h/roles" ] && pass "migrate makes the home" || fail "migrate makes the home"
-[ -f "$h/projects/$(printf '%s' "$o" | tr '/' '-')-$(printf '%s' "$o" | cksum | cut -d ' ' -f 1)/name" ] && pass "migrate moves the project state" || fail "migrate moves the project state"
-has "$h/state/changelog" "old line" && pass "migrate keeps the changelog" || fail "migrate keeps the changelog"
-[ -d "$h/state/old/plugins" ] && pass "the old plugin hashes go to state/old" || fail "the old plugin hashes go to state/old"
-[ -f "$h/state/workspaces" ] && pass "migrate moves the workspaces" || fail "migrate moves the workspaces"
-[ -f "$h/state/projects" ] && pass "migrate moves the added projects" || fail "migrate moves the added projects"
-[ ! -e "$old" ] && pass "the old state folder is gone" || fail "the old state folder is gone"
-has "$o/.whystack/config.toml" "old.example" && pass "migrate copies the old domains" || fail "migrate copies the old domains"
-has "$work/out" "approve: .codex/config.toml" && pass "the mode names the file to approve" || fail "the mode names the file to approve"
-! has "$HOME/.codex/config.toml" "\"$o\"" && pass "migrate grants no Codex trust" || fail "migrate grants no Codex trust"
-expect "mode --yes after migrate" "$whystack" mode --yes engineering "$o"
-jq -e '.enabledPlugins["engineering@whystack-home"] == true' "$o/.claude/settings.local.json" >/dev/null &&
-	pass "migrate applies the mode again" || fail "migrate applies the mode again"
-expect "migrate --yes again finishes the project" "$whystack" migrate --yes </dev/null
-"$whystack" migrate </dev/null >"$work/out" 2>&1 || true
-has "$work/out" "Nothing to migrate" && pass "a second migrate does nothing" || { fail "a second migrate does nothing"; sed 's/^/     /' "$work/out"; }
+fresh empty
+expect "init --empty makes the bare stack" "$whystack" init --empty
+[ -d "$HOME/.whystack/stack/roles/core" ] && pass "the empty stack has roles/core" || fail "the empty stack has roles/core"
+has "$HOME/.whystack/stack/.claude-plugin/marketplace.json" '"whystack-home"' && pass "the empty marketplace is whystack-home" || fail "the empty marketplace is whystack-home"
+refuse "init again into a full stack stops" "$whystack" init --empty
+fresh linked
+expect "init --from a folder links the stack" "$whystack" init --from "$repo/stack"
+[ -L "$HOME/.whystack/stack" ] && pass "the stack is a link to the folder" || fail "the stack is a link to the folder"
+fresh oldlayout
+mkdir -p "$HOME/.whystack/roles/core"
+refuse "init stops on a home in the old layout" "$whystack" init --default
+has "$work/out" "old layout" && pass "init names the old layout" || fail "init names the old layout"
+refuse "a command stops on a home in the old layout" "$whystack" check
+has "$work/out" "old layout" && pass "check names the old layout" || fail "check names the old layout"
 
 [ "$fails" -eq 0 ] || { printf '%s checks failed\n' "$fails"; exit 1; }
 echo "all checks pass"

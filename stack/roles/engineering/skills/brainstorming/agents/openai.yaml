@@ -1,5 +1,0 @@
-interface:
-  display_name: "Brainstorming"
-  short_description: "Agree on what to build and why before you build it"
-policy:
-  allow_implicit_invocation: false
