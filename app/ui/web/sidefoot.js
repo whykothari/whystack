@@ -162,7 +162,7 @@ export function setupFooter({ onUsage }) {
     draw();
     try {
       let timer;
-      const late = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error("the update check got no reply in 90 seconds")), 90000); });
+      const late = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error("the server gave no reply in 90 seconds, but it must reply in 60")), 90000); });
       const read = await Promise.race([readUpdates(fresh), late]).finally(() => clearTimeout(timer));
       if (!Array.isArray(read?.items)) throw new Error("the update check gave no list");
       const same = (i) => `${i.id}\n${i.path ?? ""}`;

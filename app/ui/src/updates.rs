@@ -8,11 +8,13 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Mutex, MutexGuard, Once};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const QUERY_LIMIT: Duration = Duration::from_secs(20);
+const CHECK_LIMIT: Duration = Duration::from_secs(60);
 const UPDATE_LIMIT: Duration = Duration::from_secs(20 * 60);
 const TAIL_CHARS: usize = 2000;
 
@@ -606,6 +608,30 @@ fn newer(latest: &str, installed: &str) -> bool {
 }
 
 pub fn updates_json() -> Result<String, String> {
+    within(CHECK_LIMIT, check_json)
+}
+
+fn within<F>(limit: Duration, work: F) -> Result<String, String>
+where
+    F: FnOnce() -> Result<String, String> + Send + 'static,
+{
+    let (send, take) = mpsc::channel();
+    thread::spawn(move || {
+        let _ = send.send(work());
+    });
+    match take.recv_timeout(limit) {
+        Ok(result) => result,
+        Err(RecvTimeoutError::Timeout) => Err(format!(
+            "the server stopped the check after {} seconds, because Homebrew, npm, or a provider did not answer",
+            limit.as_secs()
+        )),
+        Err(RecvTimeoutError::Disconnected) => {
+            Err("the server check stopped with an internal error".to_string())
+        }
+    }
+}
+
+fn check_json() -> Result<String, String> {
     let home = home().ok_or("cannot find your home folder")?;
     let info = brew_info(&home).unwrap_or(Value::Null);
     let list = items(&home, &cask_apps(&info));
@@ -1126,6 +1152,42 @@ mod tests {
             install_lane("curl -fsSL https://x | bash", "install:x"),
             "install:x"
         );
+    }
+
+    fn slow(script: &'static str) -> impl FnOnce() -> Result<String, String> + Send + 'static {
+        move || {
+            let mut command = Command::new("/bin/sh");
+            command.args(["-c", script]);
+            run_capped(&mut command, Duration::from_secs(30)).map(|(_, text)| text)
+        }
+    }
+
+    #[test]
+    fn replies_at_the_limit_when_a_command_hangs() {
+        let start = Instant::now();
+        let reply = within(Duration::from_secs(1), slow("sleep 20"));
+        assert!(start.elapsed() < Duration::from_secs(5));
+        assert!(reply.unwrap_err().contains("stopped the check after 1 seconds"));
+    }
+
+    #[test]
+    fn replies_at_the_limit_when_a_child_is_killed() {
+        let start = Instant::now();
+        let reply = within(Duration::from_secs(1), slow("sleep 20 & kill -9 $$"));
+        assert!(start.elapsed() < Duration::from_secs(5));
+        assert!(reply.unwrap_err().contains("stopped the check after 1 seconds"));
+    }
+
+    #[test]
+    fn replies_when_the_check_panics() {
+        let reply = within(Duration::from_secs(5), || panic!("a test panic"));
+        assert!(reply.unwrap_err().contains("internal error"));
+    }
+
+    #[test]
+    fn gives_the_check_result_in_time() {
+        let reply = within(Duration::from_secs(5), slow("echo fine"));
+        assert_eq!(reply.unwrap().trim(), "fine");
     }
 
     fn state_of(id: &str) -> &'static str {
