@@ -514,19 +514,18 @@ function toolServers(tool, model) {
 
 const toolKind = (servers) => [...new Set(servers.map((s) => s.kind))].join(", ") || "skills only";
 
-
 const SWITCH_LINE = "A switch adds the server to Claude or Codex, or removes it, through the agent's own CLI.";
 const SERVER_LINE = "The server of the tool in each agent, with its sign-in. The plugin brings it. An older copy in an agent's own settings has a switch, so you can remove it.";
 
-function toolDetail(tool, model, refresh, head) {
+function toolDetail(tool, model, refresh, head, onData) {
   const servers = toolServers(tool, model);
   const base = `tools/${tool.name}`;
   const serverNodes = servers.length
-    ? mcpSection({ dir: "~" }, SERVER_LINE, ["claude", "codex"], { key: TOOLS_KEY, pick: (s) => s.stack === base, layout: "agents", title: "MCP servers", auto: true, named: true, empty: "No agent loads its server now." })
+    ? mcpSection({ dir: "~" }, SERVER_LINE, ["claude", "codex"], { key: TOOLS_KEY, pick: (s) => s.stack === base, layout: "agents", title: "MCP servers", auto: true, onData, named: true, empty: "No agent loads its server now." })
     : [el("h2", {}, "MCP servers"), el("p", { className: "muted" }, "This tool has no MCP server, so agents get only its skills.")];
   const plugin = pluginSwitches(tool.name, () => serverNodes[0].querySelector?.("button")?.click());
-  return el("div", { className: "plugin-detail" },
-    el("div", { className: "product-head" }, el("h1", {}, tool.name), ...head, badge(toolKind(servers))),
+  return el("div", { className: "split-detail plugin-detail" },
+    el("div", { className: "product-head" }, el("h2", {}, tool.name), ...head, badge(toolKind(servers))),
     el("p", { className: "muted" }, tool.description || "No description."),
     ...servers.map((s) => field(servers.length > 1 ? `Runs, ${s.name}` : "Runs", el("code", {}, s.runs))),
     field("Roles that list it", tool.usedBy.length ? el("span", {}, ...tool.usedBy.flatMap((r, i) => [i ? ", " : "", el("a", { href: `#/roles/${r}` }, r)])) : "no role yet"),
@@ -543,22 +542,20 @@ function toolDetail(tool, model, refresh, head) {
       applyBar()));
 }
 
-function outsideDetail(name) {
-  return el("div", { className: "plugin-detail" },
-    el("div", { className: "product-head" }, el("h1", {}, name), badge("not in the stack", "warning")),
+function outsideDetail(name, onData) {
+  return el("div", { className: "split-detail plugin-detail" },
+    el("div", { className: "product-head" }, el("h2", {}, name), badge("not in the stack", "warning")),
     el("p", { className: "muted" }, "Claude or Codex on this computer has this server, but no stack tool holds it."),
-    ...mcpSection({ dir: "~" }, SWITCH_LINE, ["claude", "codex"], { key: TOOLS_KEY, pick: (s) => s.name === name, layout: "agents", title: "On this computer", auto: true, empty: "No agent lists this server now." }));
+    ...mcpSection({ dir: "~" }, SWITCH_LINE, ["claude", "codex"], { key: TOOLS_KEY, pick: (s) => s.name === name, layout: "agents", title: "On this computer", auto: true, onData, empty: "No agent lists this server now." }));
 }
 
-export function toolPage(model, refresh, name, head = []) {
-  if (name.startsWith("@")) return outsideDetail(name.slice(1));
+export function toolPage(model, refresh, name, head = [], onData = null) {
+  if (name.startsWith("@")) return outsideDetail(name.slice(1), onData);
   const tool = model.tools.find((t) => t.name === name);
-  return tool ? toolDetail(tool, model, refresh, head) : null;
+  return tool ? toolDetail(tool, model, refresh, head, onData) : null;
 }
 
-export function outsideSection() {
-  return mcpSection({ dir: "~" }, `Claude or Codex on this computer has these servers, but no tool plugin holds them. ${SWITCH_LINE}`, ["claude", "codex"], { key: TOOLS_KEY, pick: (s) => !s.stack && (s.claude || s.codex), layout: "agents", title: "MCP servers not in the stack", auto: true, named: true, empty: "Each MCP server in Claude and Codex comes from a tool plugin." });
-}
+export const outsideServers = (data) => (data?.servers ?? []).filter((s) => !s.stack && (s.claude || s.codex));
 
 export function newToolForm(refresh) {
   const [name, nameBox] = nameField("my-tool");

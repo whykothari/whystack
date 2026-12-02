@@ -13,7 +13,7 @@ const [edit, plugins, projects, manage, sidefoot, usage, notices] = local
   ? await Promise.all([import("./edit.js"), import("./plugins.js"), import("./projects.js"), import("./manage.js"), import("./sidefoot.js"), import("./usagemodal.js"), import("./notices.js")])
   : [{}, {}, {}, {}, {}, {}, {}];
 const { rolesArea, rolePage, skillsArea, newSkillPage, skillPage, hooksArea, hasDrafts } = edit;
-const { pluginsArea, pluginPage, roleHref } = plugins;
+const { pluginsArea } = plugins;
 const { workspacesSection, projectAtPage } = projects;
 const { macArea, providersArea, projectsArea, projectPage, updatesArea, setupPage, prefetchUsage } = manage;
 const { setupFooter } = sidefoot;
@@ -180,8 +180,8 @@ function editRoute(area, parts, model) {
     case "roles":
       return a ? [rolePage(a, model, refreshModel), a] : [rolesArea(model, refreshModel)];
     case "plugins":
-      if (a === "type") return [pluginsArea(model, refreshModel, b)];
-      return a ? [pluginPage(model, refreshModel, a), a.replace(/^@/, "")] : [pluginsArea(model, refreshModel)];
+      if (a === "type") return c ? [pluginsArea(model, refreshModel, b, c), c.replace(/^@/, "")] : [pluginsArea(model, refreshModel, b)];
+      return a ? [pluginsArea(model, refreshModel, null, a), a.replace(/^@/, "")] : [pluginsArea(model, refreshModel)];
     case "hooks":
       return [hooksArea(model, refreshModel)];
     case "skills":
@@ -243,8 +243,6 @@ function render() {
   navigated = false;
   const parts = usageRoute(location.hash.replace(/^#\/?/, "").split("/").filter(Boolean));
   if (parts[0] === "tools") return location.replace(parts[1] ? `#/plugins/${parts[1]}` : "#/plugins/type/tool");
-  const roleAt = parts[0] === "plugins" && parts[1] && state.model && roleHref?.(state.model, decodeURIComponent(parts[1]));
-  if (roleAt) return location.replace(roleAt);
   const pageKey = parts.join("/");
   if (moved && pageKey === shownPage) return;
   const sameArea = shownPage !== null && shownPage.split("/")[0] === parts[0] && parts.length > 1;
@@ -262,7 +260,7 @@ function render() {
   const title = trail.at(-1)?.label ?? AREAS[area]?.name ?? "";
   document.title = title && title !== "Welcome" ? `${title} · whystack` : "whystack";
   if (moved) {
-    if (sameArea && parts[0] === "providers") focusDetail();
+    if (sameArea && (parts[0] === "providers" || parts[0] === "plugins")) focusDetail();
     else {
       document.getElementById("main").scrollTop = 0;
       focusPage();
