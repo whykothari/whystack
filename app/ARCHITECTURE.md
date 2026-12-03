@@ -298,4 +298,4 @@ This matches the `crates/` habit of uv and Zed. Pages keep names by what the use
 - Pick a mode cannot start an MCP sign-in.
 - Override saves no `mcp_off` today (`app/ui/web/pickmode.js`, `offPick`).
 - The sum today is made before Settings, so it does not cover Merge, Override, or the unticks. The Full diff preview gives a stamp of the final change, and Apply checks it, but only when the user opened Full diff (`previewStamp` in `app/ui/web/projects.js`).
-- 8 source files in `app/`, tests included, are over 400 lines. All are web files or tests. The largest are `app/ui/web/app.css` (1,609), `app/ui/web/manage.js` (1,449), `app/ui/web/pickmode.js` (1,035), and `app/tests/cli.sh` (964).
+- 6 source files in `app/`, tests included, are over 400 lines. All are web files. The largest are `app/ui/web/app.css` (1,867), `app/ui/web/manage.js` (1,451), `app/ui/web/edit.js` (1,358), and `app/ui/web/pickmode.js` (1,035).

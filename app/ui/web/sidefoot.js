@@ -1,6 +1,8 @@
 import { el, icon, announce, shortVersion } from "./dom.js";
 import { readUpdates } from "./manage.js";
-import { openUpdates, currentRun, onRun, onCheckVersions, runLabel, runList, resumeRun, stableHtml, tickElapsed, updatedSoFar } from "./updaterun.js";
+import { currentRun, onRun, onCheckVersions, resumeRun, updatedSoFar } from "./updaterun.js";
+import { stableHtml, tickElapsed } from "./updaterows.js";
+import { openUpdates, runLabel, runList } from "./updatepane.js";
 
 const DISMISS_KEY = "whystack-ui.updates-dismissed";
 

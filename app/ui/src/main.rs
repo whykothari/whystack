@@ -34,7 +34,7 @@ macro_rules! page {
     };
 }
 
-const PAGES: [(&str, &str, &str); 26] = [
+const PAGES: [(&str, &str, &str); 28] = [
     page!("/", "index.html"),
     page!("/app.css", "app.css"),
     page!("/app.js", "app.js"),
@@ -56,6 +56,8 @@ const PAGES: [(&str, &str, &str); 26] = [
     page!("/plugins.js", "plugins.js"),
     page!("/toolswitch.js", "toolswitch.js"),
     page!("/updaterun.js", "updaterun.js"),
+    page!("/updaterows.js", "updaterows.js"),
+    page!("/updatepane.js", "updatepane.js"),
     page!("/projects.js", "projects.js"),
     page!("/resize.js", "resize.js"),
     page!("/search.js", "search.js"),

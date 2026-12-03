@@ -1,5 +1,5 @@
 2 app/core/src/providers/mcp/tests.rs
-2 app/tests/cli.sh
+1 app/tests/cli.sh
 1 app/ui/web/app.css
 1 app/ui/web/auth.js
 42 app/ui/web/dom.js

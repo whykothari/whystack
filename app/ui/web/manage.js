@@ -1,6 +1,7 @@
 import { el, icon, badge, pre, field, getJson, postJson, openInspector, closeInspector, focusLost, toast, keepFocus, announce, shortVersion } from "./dom.js";
 import { explorer, saveWorkspaces, approvalFiles, folderPicker } from "./projects.js";
-import { enqueue, updateControl, resumeRun, onRun, afterCheck, updatedSoFar, via, commandTip, chip, change, kind, changelogLink, sort, fullName, unreadVersion } from "./updaterun.js";
+import { enqueue, resumeRun, onRun, afterCheck, updatedSoFar } from "./updaterun.js";
+import { updateControl, via, commandTip, chip, change, kind, changelogLink, sort, fullName, unreadVersion } from "./updaterows.js";
 
 const STATE = {
   ok: ["ok", "on"],

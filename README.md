@@ -169,7 +169,7 @@ whystack/
     plugin/                     the whystack agent plugin: MCP entry and skill. mod/ is whystack-mod
     skeleton/                   the bare stack that whystack init --empty makes
     ui/                         whystack-ui: Rust server in src/, page in web/
-    tests/cli.sh                the tests of the whystack command
+    tests/cli.sh                the tests of the whystack command, with its parts in cli-*.sh
   assets/brand/                 the brand kit
   .claude-plugin/ .agents/      whystack-plugins, the marketplace of whystack and whystack-mod
   .github/                      checks, hosted page, releases, issue forms
