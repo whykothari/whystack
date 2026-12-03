@@ -1681,7 +1681,7 @@ button.chip.active { background: var(--active); color: var(--text); border-color
 .seg-1 { background: color-mix(in srgb, var(--text) 55%, transparent); }
 .seg-2 { background: color-mix(in srgb, var(--text) 32%, transparent); }
 .seg-3 { background: color-mix(in srgb, var(--text) 18%, transparent); }
-.overview-source { margin: 0; padding-top: 10px; border-top: 1px solid var(--border); font-size: 13px; }
+.overview-source { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 0 16px; margin: 0; padding-top: 10px; border-top: 1px solid var(--border); font-size: 13px; }
 .overview-source dt { color: var(--muted); }
 .overview-source dd { margin: 2px 0 10px; overflow-wrap: anywhere; }
 .skill-table tbody tr.open.on-file { background: none; }

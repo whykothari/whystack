@@ -551,7 +551,7 @@ function skillDetails(skill, model) {
     ["Arguments", text(fm["argument-hint"])],
     ["Source", skill.owner],
   ].filter(([, v]) => v);
-  return el("dl", { className: "overview-source" }, ...rows.flatMap(([k, v]) => [el("dt", {}, k), el("dd", {}, v)]));
+  return el("dl", { className: "overview-source" }, ...rows.map(([k, v]) => el("div", {}, el("dt", {}, k), el("dd", {}, v))));
 }
 
 function skillOverview(skill, model, lists) {
