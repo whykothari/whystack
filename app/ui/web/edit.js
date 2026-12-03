@@ -375,7 +375,8 @@ function readCounts(redraw) {
 const usesOf = (skill) => usageCounts?.get(skillKey(skill))?.total ?? (usageCounts ? 0 : null);
 const usesBy = (skill) => usageCounts?.get(skillKey(skill))?.by ?? {};
 const tokens = (text) => Math.round((text ?? "").length / 4);
-const tokenText = (n) => (n === 0 ? "0" : n >= 1e6 ? `~${(n / 1e6).toFixed(1)}M` : n >= 1e4 ? `~${Math.round(n / 1e3)}k` : `~${n.toLocaleString()}`);
+const tokenText = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e4 ? `${Math.round(n / 1e3)}k` : n.toLocaleString());
+const ROUGH = "Rough estimate (bytes ÷ 4). Varies by model.";
 
 const usesText = (skill) => (usageCounts ? String(usesOf(skill) ?? 0) : "–");
 
@@ -494,11 +495,11 @@ function skillFacts(skill, model, text = model.text.get(`${skill.folder}SKILL.md
   return el("div", { className: "skill-facts" },
     el("dl", {},
       el("dt", {}, "Loads"), el("dd", {}, loads),
-      el("dt", {}, "Tokens"), el("dd", { title: "Active tokens are in every session. Lazy tokens load when the skill runs." }, `${tokenText(active)} active · ${tokenText(lazy)} lazy`)),
+      el("dt", {}, "Tokens"), el("dd", { title: `Active tokens are in every session. Lazy tokens load when the skill runs. ${ROUGH}` }, `${tokenText(active)} active · ${tokenText(lazy)} lazy`)),
     el("p", { className: "skill-facts-head" }, "Usage, 30 days"),
     el("dl", {},
       el("dt", {}, "Uses"), el("dd", {}, uses === null ? "Counting." : [uses.toLocaleString(), ...by.map(([id, n]) => `${agent(id)} ${n.toLocaleString()}`)].join(" · ")),
-      el("dt", {}, "Tokens"), el("dd", {}, uses === null ? "Counting." : tokenText(uses * lazy))));
+      el("dt", {}, "Tokens"), el("dd", { title: ROUGH }, uses === null ? "Counting." : tokenText(uses * lazy))));
 }
 
 function skillOverview(skill, model, lists) {
