@@ -14,13 +14,19 @@ const START = 'w="$(command -v whystack || echo "$HOME/.local/bin/whystack")"; n
 
 const MODE = 'w="$(command -v whystack || echo "$HOME/.local/bin/whystack")"; exec "$w" mode "$@"'
 
+const COMMANDS = [
+  { name: 'whystack', description: 'Open whystack-ui in your browser' },
+  { name: 'mode', description: 'Show or switch the mode of this repo: /mode <mode> [--yes]' },
+]
+
 export const register: Register = (on) => {
   on('session.start', async ($, e, next) => {
-    try {
-      await $.command.register({ name: 'whystack', description: 'Open whystack-ui in your browser', immediate: true })
-      await $.command.register({ name: 'mode', description: 'Show or switch the mode of this repo: /mode <mode> [--yes]', immediate: true })
-    } catch (error) {
-      $.ui.log('cannot add the whystack commands: ' + String((error as Error)?.message ?? error))
+    for (const command of COMMANDS) {
+      try {
+        await $.command.register({ ...command, immediate: true })
+      } catch (error) {
+        $.ui.log('cannot add /' + command.name + ': ' + String((error as Error)?.message ?? error))
+      }
     }
     return next(e)
   })
