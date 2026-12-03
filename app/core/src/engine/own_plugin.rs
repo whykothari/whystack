@@ -1,8 +1,8 @@
 use super::plugins::{act, run_text};
 use super::*;
 
-pub const MARKET: &str = "whystack-app";
-pub const ID: &str = "whystack-app@whystack-app";
+pub const MARKET: &str = "whystack-plugins";
+pub const ID: &str = "whystack@whystack-plugins";
 const REPO: &str = "whykothari/whystack";
 
 fn clone_top(ctx: &Ctx) -> Option<String> {

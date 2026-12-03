@@ -1,5 +1,5 @@
 {
-  "name": "whystack-app",
+  "name": "whystack-plugins",
   "description": "The whystack plugin: the whystack MCP tools, the whystack skill, and the /whystack and /mode commands",
   "owner": {
     "name": "whykothari",
@@ -7,7 +7,7 @@
   },
   "plugins": [
     {
-      "name": "whystack-app",
+      "name": "whystack",
       "source": "./app/plugin",
       "description": "Lets an agent change whystack only through the whystack MCP tools, after the user agrees. With no MCP tools, the agent opens whystack-ui in the browser."
     }

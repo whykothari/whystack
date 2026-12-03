@@ -82,9 +82,9 @@ expect "link passes" "$whystack" link
 [ ! -e "$HOME/.agents/skills/engineering" ] && pass "link adds no role skill" || fail "link adds no role skill"
 has "$work/claude.log" "plugin marketplace add" && pass "link adds the marketplace to Claude" || fail "link adds the marketplace to Claude"
 has "$work/claude.log" "plugin marketplace add whykothari/whystack --sparse .claude-plugin app/plugin" && pass "link adds only the plugin part of whystack to Claude" || fail "link adds only the plugin part of whystack to Claude"
-has "$work/claude.log" "plugin install whystack-app@whystack-app --scope user" && pass "link installs the whystack plugin in Claude" || fail "link installs the whystack plugin in Claude"
+has "$work/claude.log" "plugin install whystack@whystack-plugins --scope user" && pass "link installs the whystack plugin in Claude" || fail "link installs the whystack plugin in Claude"
 has "$work/codex.log" "plugin marketplace add whykothari/whystack --sparse .agents --sparse app/plugin" && pass "link adds only the plugin part of whystack to Codex" || fail "link adds only the plugin part of whystack to Codex"
-has "$work/codex.log" "plugin add whystack-app@whystack-app" && pass "link installs the whystack plugin in Codex" || fail "link installs the whystack plugin in Codex"
+has "$work/codex.log" "plugin add whystack@whystack-plugins" && pass "link installs the whystack plugin in Codex" || fail "link installs the whystack plugin in Codex"
 has "$HOME/.codex/config.toml" 'default_tools_approval_mode = "writes"' && pass "Codex asks before a whystack write tool" || fail "Codex asks before a whystack write tool"
 has "$HOME/.codex/config.toml" 'project_root_markers = [".git", ".whystack"]' &&
 	pass "link tells Codex that .whystack marks a project top" || { fail "link tells Codex that .whystack marks a project top"; grep -n root_markers "$HOME/.codex/config.toml"; }

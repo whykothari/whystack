@@ -1,11 +1,11 @@
 {
-  "name": "whystack-app",
+  "name": "whystack-plugins",
   "interface": {
     "displayName": "whystack"
   },
   "plugins": [
     {
-      "name": "whystack-app",
+      "name": "whystack",
       "source": {
         "source": "local",
         "path": "./app/plugin"
