@@ -130,7 +130,7 @@ function editor(path, text, refresh, label = path) {
   saveWhenChanged(area, save);
   saveTextOnClick(save, area, status, (sent) => postJson("api/stack/write", { path, text: sent }), () => refresh(`Saved ${path}.`));
   saveKey(area, save);
-  const discard = el("button", { type: "button", title: "Discard the changes that are not saved" }, "Discard");
+  const discard = el("button", { type: "button", title: "Discard the changes that are not saved" }, icon("undo"), "Discard");
   const markDiscard = () => (discard.disabled = area.value === area.saved);
   area.addEventListener("input", markDiscard);
   markDiscard();
