@@ -1,42 +1,5 @@
 use super::*;
 
-pub fn skill_off_json(body: &str) -> Result<String, String> {
-    let value = parse(body)?;
-    let _lock = stack_lock()?;
-    let name = text_of(&value, "name")?;
-    let table = text_of(&value, "table")?;
-    let off = value["off"].as_bool().ok_or("off is missing")?;
-    if !["skills", "claude.skills", "codex.skills"].contains(&table) {
-        return Err(format!("{table} is not a skills table"));
-    }
-    if name.is_empty() || name.contains(['"', '\n', '\\']) {
-        return Err("not a skill name".to_string());
-    }
-    let (full, text) = stack_file()?;
-    let parsed: toml::Table = toml::from_str(&text).map_err(|e| e.to_string())?;
-    let mut node = Some(&parsed);
-    for part in table.split('.') {
-        node = node.and_then(|t| t.get(part)).and_then(|v| v.as_table());
-    }
-    let mut list: Vec<String> = node
-        .and_then(|t| t.get("off"))
-        .and_then(|v| v.as_array())
-        .map(|a| {
-            a.iter()
-                .filter_map(|v| v.as_str().map(str::to_string))
-                .collect()
-        })
-        .unwrap_or_default();
-    list.retain(|item| item != name);
-    if off {
-        list.push(name.to_string());
-        list.sort();
-    }
-    let new_text = set_off(&text, table, &list)?;
-    save(&full, STACK_FILE, &new_text)?;
-    Ok(json!({ "ok": true, "off": list }).to_string())
-}
-
 pub fn block(text: &str, prefix: &str) -> Result<Option<(usize, usize)>, String> {
     let in_block = |name: &str| name == prefix || name.starts_with(&format!("{prefix}."));
     let mut at = 0;

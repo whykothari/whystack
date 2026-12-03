@@ -12,8 +12,8 @@ use std::sync::OnceLock;
 use std::thread;
 use std::time::{Duration, UNIX_EPOCH};
 use whystack_core::{
-    acp, atomic, connected, edit, limits, mac, mcp, mcpsync, modediff, providers, repo, resets,
-    runner, setup, tokens, toolplugins, updates, usage, workspace,
+    acp, addskill, atomic, connected, edit, limits, mac, mcp, mcpsync, modediff, providers, repo,
+    resets, runner, setup, tokens, toolplugins, updates, usage, workspace,
 };
 
 static WATCH: OnceLock<bool> = OnceLock::new();
@@ -34,7 +34,7 @@ macro_rules! page {
     };
 }
 
-const PAGES: [(&str, &str, &str); 24] = [
+const PAGES: [(&str, &str, &str); 26] = [
     page!("/", "index.html"),
     page!("/app.css", "app.css"),
     page!("/app.js", "app.js"),
@@ -44,6 +44,7 @@ const PAGES: [(&str, &str, &str); 24] = [
     page!("/edit.js", "edit.js"),
     page!("/hosted.js", "hosted.js"),
     page!("/manage.js", "manage.js"),
+    page!("/md.js", "md.js"),
     page!("/mode.js", "mode.js"),
     page!("/model.js", "model.js"),
     page!("/navorder.js", "navorder.js"),
@@ -57,6 +58,7 @@ const PAGES: [(&str, &str, &str); 24] = [
     page!("/updaterun.js", "updaterun.js"),
     page!("/projects.js", "projects.js"),
     page!("/resize.js", "resize.js"),
+    page!("/search.js", "search.js"),
     page!("/stack.js", "stack.js"),
     page!("/welcome.js", "welcome.js"),
 ];

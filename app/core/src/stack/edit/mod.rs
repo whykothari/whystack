@@ -5,10 +5,10 @@ use std::path::{Path, PathBuf};
 
 mod inherit_list;
 mod parse;
-mod skill_off_json;
+mod hooks;
 pub use inherit_list::*;
 pub use parse::*;
-pub use skill_off_json::*;
+pub use hooks::*;
 
 #[cfg(test)]
 mod tests;

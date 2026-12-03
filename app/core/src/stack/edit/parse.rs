@@ -186,20 +186,6 @@ pub fn new_skill_json(body: &str) -> Result<String, String> {
     Ok(json!({ "ok": true, "path": format!("{owner}/skills/{name}/SKILL.md") }).to_string())
 }
 
-pub fn skill_copy_json(owner: &str, name: &str) -> Result<String, String> {
-    check_name(name)?;
-    let folder = owner_dir(owner)?.join("skills").join(name);
-    let rel = folder
-        .strip_prefix(root()?)
-        .map_err(|_| "the skill is not in the stack".to_string())?
-        .to_string_lossy()
-        .into_owned();
-    let committed = crate::repo::is_git()
-        && crate::repo::git(&["ls-tree", "--name-only", "HEAD", "--", &rel])
-            .is_ok_and(|out| !crate::repo::lines(&out).is_empty());
-    Ok(json!({ "committed": committed }).to_string())
-}
-
 pub fn delete_skill_json(body: &str) -> Result<String, String> {
     let value = parse(body)?;
     let _lock = stack_lock()?;
@@ -211,7 +197,7 @@ pub fn delete_skill_json(body: &str) -> Result<String, String> {
     if !folder.join("SKILL.md").is_file() {
         return Err(format!("{owner} has no skill named {name}"));
     }
-    fs::remove_dir_all(&folder).map_err(|e| format!("cannot delete {name}: {e}"))?;
+    crate::trash::put_skill(&folder, owner, name)?;
     Ok(json!({ "ok": true }).to_string())
 }
 
@@ -222,24 +208,6 @@ pub fn header(line: &str) -> Option<&str> {
         .and_then(|l| l.split("]]").next())
         .or_else(|| line.strip_prefix('[').and_then(|l| l.split(']').next()))?;
     Some(inner.trim())
-}
-
-pub fn table_body(text: &str, table: &str) -> Option<(usize, usize)> {
-    let mut at = 0;
-    let mut start = None;
-    for line in text.split_inclusive('\n') {
-        let end = at + line.len();
-        if let Some(name) = header(line) {
-            if start.is_some() {
-                return start.map(|s| (s, at));
-            }
-            if name == table && !line.trim_start().starts_with("[[") {
-                start = Some(end);
-            }
-        }
-        at = end;
-    }
-    start.map(|s| (s, text.len()))
 }
 
 pub fn toml_array(items: &[String], one_line: bool) -> String {
@@ -258,33 +226,6 @@ pub fn toml_array(items: &[String], one_line: bool) -> String {
         .map(|item| format!("  {},\n", Value::String(item.clone())))
         .collect();
     format!("[\n{lines}]")
-}
-
-pub fn set_off(text: &str, table: &str, off: &[String]) -> Result<String, String> {
-    let new_line = |one_line| format!("off = {}", toml_array(off, one_line));
-    let Some((start, end)) = table_body(text, table) else {
-        let sep = if text.ends_with('\n') { "" } else { "\n" };
-        return Ok(format!("{text}{sep}\n[{table}]\n{}\n", new_line(false)));
-    };
-    let body = &text[start..end];
-    let key = body
-        .match_indices("off")
-        .find(|(i, _)| {
-            let line_start = body[..*i].rfind('\n').map_or(0, |n| n + 1);
-            body[line_start..*i].trim().is_empty() && body[i + 3..].trim_start().starts_with('=')
-        })
-        .map(|(i, _)| i);
-    let new_body = match key {
-        Some(i) => {
-            let rest = &body[i..];
-            let open = rest.find('[').ok_or("off is not a list")?;
-            let close = matching(rest, open).ok_or("the off list has no end")?;
-            let one_line = !rest[open..close].contains('\n');
-            format!("{}{}{}", &body[..i], new_line(one_line), &rest[close + 1..])
-        }
-        None => format!("{}\n{body}", new_line(false)),
-    };
-    Ok(format!("{}{new_body}{}", &text[..start], &text[end..]))
 }
 
 pub fn matching(text: &str, open: usize) -> Option<usize> {

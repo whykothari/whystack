@@ -1,7 +1,7 @@
 use super::*;
 
 pub const DAYS: u64 = 30;
-pub const COUNT_VERSION: u64 = 2;
+pub const COUNT_VERSION: u64 = 3;
 pub const DAY_NANOS: u64 = 24 * 60 * 60 * 1_000_000_000;
 pub const SKIP_FOLDERS: [&str; 2] = ["memory", "tool-results"];
 
@@ -240,6 +240,32 @@ pub fn codex_names(text: &str) -> impl Iterator<Item = &str> {
     })
 }
 
+pub fn codex_reads(line: &str) -> Vec<String> {
+    if !line.contains("\"type\":\"item_completed\"")
+        || !line.contains("\"type\":\"CommandExecution\"")
+    {
+        return Vec::new();
+    }
+    let Ok(record) = serde_json::from_str::<serde_json::Value>(line) else {
+        return Vec::new();
+    };
+    let item = &record["payload"]["item"];
+    if item["type"] != "CommandExecution" {
+        return Vec::new();
+    }
+    let command: Vec<&str> = item["command"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|part| part.as_str())
+        .collect();
+    let command = command.join(" ");
+    let mut names: Vec<String> = codex_names(&command).map(str::to_string).collect();
+    names.sort();
+    names.dedup();
+    names
+}
+
 pub fn value_after<'a>(text: &'a str, start: &str, key: &str) -> impl Iterator<Item = &'a str> {
     let key = format!("\"{key}\":\"");
     text.match_indices(start).filter_map(move |(at, _)| {
@@ -329,7 +355,12 @@ pub fn count_record(text: &str, kind: Kind) -> DayCounts {
                 add(&mut counts.mcp, server);
             }
         }
-        Kind::Codex | Kind::Copilot => {
+        Kind::Codex => {
+            for name in text.lines().flat_map(codex_reads) {
+                add(&mut counts.skills, &name);
+            }
+        }
+        Kind::Copilot => {
             for name in codex_names(text) {
                 add(&mut counts.skills, name);
             }

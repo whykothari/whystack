@@ -88,6 +88,13 @@ fn knows_the_commands_that_write() {
 }
 
 #[test]
+fn keeps_the_newest_time_of_each_file() {
+    let times = parse_times("@200\n\nroles/a/SKILL.md\n@100\n\nroles/a/SKILL.md\nroles/a/LICENSE\n");
+    assert_eq!(times["roles/a/SKILL.md"], 200);
+    assert_eq!(times["roles/a/LICENSE"], 100);
+}
+
+#[test]
 fn shows_only_stack_paths() {
     assert_eq!(
         to_page("roles/core/plugin.json").as_deref(),

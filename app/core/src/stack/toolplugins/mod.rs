@@ -9,8 +9,10 @@ use std::time::Duration;
 
 mod market;
 mod quoted;
+mod sources;
 pub use market::*;
 pub use quoted::*;
+pub use sources::*;
 
 #[cfg(test)]
 mod tests;

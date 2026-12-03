@@ -61,29 +61,6 @@ fn puts_top_level_keys_before_the_first_table() {
 }
 
 #[test]
-fn sets_off_and_keeps_comments() {
-    let text = "[skills]\n# keep me\noff = [\n  \"a\", # why\n  \"b\",\n]\n\n[claude]\nx = 1\n";
-    let out = set_off(text, "skills", &["a".into(), "c".into()]).unwrap();
-    assert_eq!(
-        out,
-        "[skills]\n# keep me\noff = [\n  \"a\",\n  \"c\",\n]\n\n[claude]\nx = 1\n"
-    );
-    let out = set_off(
-        "[claude.skills]\noff = []\n",
-        "claude.skills",
-        &["z".into()],
-    )
-    .unwrap();
-    assert_eq!(out, "[claude.skills]\noff = [\"z\"]\n");
-    let out = set_off("[ui]\n", "codex.skills", &[]).unwrap();
-    assert_eq!(out, "[ui]\n\n[codex.skills]\noff = []\n");
-    let text = "[codex.skills]\noff = [\"g\"]\n";
-    let on = set_off(text, "codex.skills", &["g".into(), "h".into()]).unwrap();
-    assert_eq!(on, "[codex.skills]\noff = [\"g\", \"h\"]\n");
-    assert_eq!(set_off(&on, "codex.skills", &["g".into()]).unwrap(), text);
-}
-
-#[test]
 fn finds_the_hook_block() {
     let text = "[claude]\na = 1\n\n[[claude.hooks.PreToolUse]]\nm = \"x\"\n\n[[claude.hooks.PreToolUse.hooks]]\nc = \"y\"\n\n[codex]\n";
     let (s, e) = block(text, "claude.hooks").unwrap().unwrap();

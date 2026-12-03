@@ -85,3 +85,15 @@ fn finds_mcp_calls() {
         ["codex_apps"]
     );
 }
+
+#[test]
+fn counts_a_codex_read_once() {
+    let read = r#"{"type":"event_msg","payload":{"type":"item_completed","item":{"type":"CommandExecution","command":["/bin/zsh","-lc","cat ~/.agents/skills/unslop/SKILL.md ~/.agents/skills/bro/SKILL.md ~/.agents/skills/unslop/SKILL.md"],"aggregated_output":"see skills/grilling/SKILL.md"}}}"#;
+    let call = r#"{"type":"response_item","payload":{"type":"custom_tool_call","name":"exec","input":"cat ~/.agents/skills/unslop/SKILL.md"}}"#;
+    let said = r#"{"type":"response_item","payload":{"type":"message","role":"assistant","content":"I read skills/unslop/SKILL.md"}}"#;
+    let text = [read, call, said, "{\"type\":\"world_state\",\"skills/unslop/SKILL.md\"}"].join("\n");
+    let counts = count_record(&text, Kind::Codex);
+    assert_eq!(counts.skills.get("unslop"), Some(&1));
+    assert_eq!(counts.skills.get("bro"), Some(&1));
+    assert_eq!(counts.skills.get("grilling"), None);
+}

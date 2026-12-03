@@ -230,8 +230,7 @@ pub fn wanted(path: &str) -> bool {
     match parts.as_slice() {
         ["roles" | "tools", _, "plugin.json" | "mcp.json"] => true,
         ["roles", _, "config", name] => name.ends_with(".toml"),
-        ["roles" | "tools", _, "skills", _, "SKILL.md"] => true,
-        ["roles" | "tools", _, "skills", _, "agents", "openai.yaml"] => true,
+        ["roles" | "tools", _, "skills", _, _, ..] => true,
         [".claude-plugin", "marketplace.json"] | [".agents", "plugins", "marketplace.json"] => true,
         ["mods", _, ".claude-plugin", "plugin.json"] | ["mods", _, "hooks", "hooks.json"] => true,
         ["agents", ..] => true,
@@ -265,7 +264,41 @@ pub fn files_json(reference: &str) -> Result<String, String> {
             json!({ "path": path, "text": text })
         })
         .collect();
-    Ok(json!({ "ref": reference, "files": files }).to_string())
+    Ok(json!({ "ref": reference, "files": files, "times": file_times(reference) }).to_string())
+}
+
+fn file_times(reference: &str) -> serde_json::Map<String, Value> {
+    if reference == WORKTREE && !is_git() {
+        return serde_json::Map::new();
+    }
+    let rev = if reference == WORKTREE {
+        "HEAD"
+    } else {
+        reference
+    };
+    let log = git(&[
+        "log",
+        "--format=@%ct",
+        "--name-only",
+        rev,
+        "--",
+        "roles",
+        "tools",
+    ]);
+    parse_times(&String::from_utf8_lossy(&log.unwrap_or_default()))
+}
+
+pub fn parse_times(log: &str) -> serde_json::Map<String, Value> {
+    let mut times = serde_json::Map::new();
+    let mut at = 0_u64;
+    for line in log.lines().filter(|line| !line.is_empty()) {
+        if let Some(stamp) = line.strip_prefix('@') {
+            at = stamp.parse().unwrap_or(0);
+        } else if !times.contains_key(line) {
+            times.insert(line.to_string(), json!(at));
+        }
+    }
+    times
 }
 
 pub fn cat_files(reference: &str, paths: &[&String]) -> Result<Vec<Option<String>>, String> {

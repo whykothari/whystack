@@ -8,4 +8,4 @@ pub use base::{atomic, hash, jsonpath, keychain, mac, page, runner, secrets, sto
 pub use engine::modediff;
 pub use projects::{owned, top, workspace};
 pub use providers::{acp, connected, limits, mcp, mcpsync, prices, resets, tokens, updates, usage};
-pub use stack::{edit, repo, setup, toolplugins};
+pub use stack::{addskill, edit, repo, setup, toolplugins, trash};
