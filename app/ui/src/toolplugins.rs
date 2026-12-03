@@ -709,7 +709,7 @@ fn skill_sources(home: &Path, name: &str) -> Vec<Value> {
     for (name, dir) in dirs(&catalog) {
         let skill_dir = dir.join("skills").join(skill);
         if plugin.is_none_or(|p| p == name) && skill_dir.join("SKILL.md").is_file() {
-            found.push(json!({ "agent": "Codex", "plugin": name, "state": "in the plugin catalog, not installed", "path": short(&skill_dir) }));
+            found.push(json!({ "agent": "Codex", "plugin": name, "state": "not installed", "path": short(&skill_dir) }));
         }
     }
     if plugin.is_none() {
@@ -762,7 +762,7 @@ mod tests {
         assert_eq!(skill_sources(&home, "gmail:gmail")[1]["state"], "not installed");
         let plans = skill_sources(&home, "writing-plans");
         assert_eq!(plans[0]["plugin"], "superpowers");
-        assert_eq!(plans[0]["state"], "in the plugin catalog, not installed");
+        assert_eq!(plans[0]["state"], "not installed");
         assert!(skill_sources(&home, "gone").is_empty());
         let _ = fs::remove_dir_all(&home);
     }

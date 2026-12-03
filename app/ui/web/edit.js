@@ -418,23 +418,30 @@ function askModal(title, body, buttons) {
   });
 }
 
-function sourceText(source) {
-  return source.plugin ? `${source.agent} plugin ${source.plugin}, ${source.state}` : `${source.agent} ${source.state}`;
+function pluginGroups(skills) {
+  const groups = new Map();
+  for (const skill of skills) {
+    const source = skill.sources.find((s) => s.state === "on") ?? skill.sources.find((s) => s.state === "off") ?? skill.sources[0];
+    const key = !source ? "Not found" : source.plugin ? source.plugin.split("@")[0] : `${source.agent} skill folder`;
+    if (!groups.has(key)) groups.set(key, { name: key, where: source ? [source.agent, source.state].join(" · ") : "", skills: [] });
+    groups.get(key).skills.push(skill.name);
+  }
+  return [...groups.values()].sort((a, b) => (a.name === "Not found") - (b.name === "Not found") || b.skills.length - a.skills.length);
 }
 
 async function showSources(names, opener) {
-  const list = el("ul", { className: "ask-list" }, el("li", {}, el("span", { className: "ask-meta" }, "Reading the plugin folders.")));
-  const asked = askModal("Where external skills come from", [
-    el("p", {}, "Add, turn off, or remove these plugins in Codex or Claude. agents/stack.toml keeps their skills off."), list],
+  const list = el("div", { className: "plugin-groups" }, el("p", { className: "meta" }, "Reading the plugin folders."));
+  const asked = askModal("Other plugins", [
+    el("p", {}, "Manage these plugins in Codex or Claude. agents/stack.toml keeps their skills off."), list],
   [{ label: "Close", value: null }]);
   try {
     const data = await getJson(`api/skills/sources?names=${encodeURIComponent(names.join(","))}`);
-    list.replaceChildren(...data.skills.map((skill) => el("li", {}, el("span", { className: "ask-name" }, skill.name),
-      el("span", { className: "ask-meta ask-wrap" }, ...(skill.sources.length
-        ? skill.sources.map((source) => el("span", { title: source.path }, sourceText(source)))
-        : [el("span", {}, "Not found on this computer")])))));
+    list.replaceChildren(...pluginGroups(data.skills).map((group) => el("details", { className: "plugin-group" },
+      el("summary", {}, icon("chevron"), el("span", { className: "ask-name" }, group.name),
+        el("span", { className: "ask-meta" }, [plural(group.skills.length, "skill"), group.where].filter(Boolean).join(" · "))),
+      el("p", { className: "meta mono-list" }, group.skills.join(", ")))));
   } catch (error) {
-    list.replaceChildren(el("li", {}, el("span", { className: "ask-meta" }, `Cannot read the sources: ${error.message}`)));
+    list.replaceChildren(el("p", { className: "meta" }, `Cannot read the plugins: ${error.message}`));
   }
   await asked;
   opener?.focus();
@@ -658,10 +665,10 @@ export function skillsArea(model, refresh) {
       picked.clear();
       fill();
     };
-    const sources = el("button", { type: "button", className: "primary small" }, "See sources");
+    const sources = el("button", { type: "button", className: "primary small" }, "See plugins");
     sources.onclick = () => showSources(offOther.map(([name]) => name), sources);
     const external = offOther.length ? el("p", { className: "meta skill-external" },
-      `${plural(offOther.length, "external skill")} ${offOther.length === 1 ? "is" : "are"} off. Codex and Claude plugins add them, not your stack.`, sources) : null;
+      `${plural(offOther.length, "skill")} from other plugins ${offOther.length === 1 ? "is" : "are"} off.`, sources) : null;
     keepFocus(holder, () => holder.replaceChildren(...[
       chosen.length ? el("div", { className: "bulk-bar", role: "region", ariaLabel: "Picked skills" },
         el("span", {}, `${plural(chosen.length, "skill")} picked`), delButton, clear) : null,
