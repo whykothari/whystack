@@ -1667,11 +1667,11 @@ button.chip.active { background: var(--active); color: var(--text); border-color
 .overview-side .skill-facts dd { margin-bottom: 10px; }
 .overview-side .skill-facts .skill-facts-head { margin: 4px 0 6px !important; }
 .usage-block { grid-column: 1 / -1; margin-bottom: 10px; }
-.usage-tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.usage-tile { display: flex; flex-direction: column; padding: 10px 12px; border-radius: 8px; background: var(--hover); }
-.usage-tile strong { font-size: 20px; font-weight: 600; line-height: 1.2; font-variant-numeric: tabular-nums; }
-.usage-tile span { color: var(--muted); font-size: 12px; }
-.usage-split { display: flex; gap: 2px; height: 6px; margin: 12px 0 8px; overflow: hidden; border-radius: 3px; }
+.usage-tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.usage-tile { display: flex; flex-direction: column; padding: 6px 10px; border-radius: 6px; background: var(--hover); }
+.usage-tile strong { font-size: 16px; font-weight: 600; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.usage-tile span { color: var(--muted); font-size: 11px; }
+.usage-split { display: flex; gap: 2px; height: 4px; margin: 8px 0 6px; overflow: hidden; border-radius: 3px; }
 .usage-split span { min-width: 2px; }
 .usage-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 0; padding: 0; list-style: none; color: var(--muted); font-size: 12px; }
 .usage-legend li { display: flex; align-items: center; gap: 6px; }

@@ -505,7 +505,7 @@ function skillFacts(skill, model, text = model.text.get(`${skill.folder}SKILL.md
 }
 
 function usageTiles(uses, by, lazy, agent) {
-  const tile = (value, label, title = null) => el("div", { className: "usage-tile", title }, el("strong", {}, value), el("span", {}, label));
+  const tile = (value, label, title) => el("div", { className: "usage-tile", ...(title ? { title } : {}) }, el("strong", {}, value), el("span", {}, label));
   const tiles = el("div", { className: "usage-tiles" },
     tile(uses === null ? "…" : uses.toLocaleString(), uses === 1 ? "use" : "uses"),
     tile(uses === null ? "…" : tokenText(uses * lazy), "tokens", ROUGH));
