@@ -525,12 +525,14 @@ function skillDetails(skill, model) {
   const licenseText = licenseFile ? model.text.get(`${skill.folder}${licenseFile}`) ?? "" : "";
   const holder = /copyright\s+(?:\(c\)|©)?\s*(?:\d{4}(?:\s*[-–]\s*\d{4})?,?\s*)?(.+)/i.exec(licenseText)?.[1]?.trim();
   const text = (v) => (typeof v === "string" && v ? v : null);
+  const updated = Math.max(0, ...skill.files.map((f) => model.times?.[`${skill.folder}${f}`] ?? 0));
   const rows = [
     ["Version", text(fm.version) ?? text(meta.version)],
     ["Author", text(fm.author) ?? text(meta.author) ?? holder],
     ["License", text(fm.license) ?? (licenseText.split("\n")[0].replace(/\s+license$/i, "").trim() || null)],
     ["Compatibility", text(fm.compatibility)],
     ["Allowed tools", text(fm["allowed-tools"])],
+    ["Updated", updated ? new Date(updated * 1000).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" }) : null],
     ["Model", text(fm.model)],
     ["Arguments", text(fm["argument-hint"])],
     ["Source", skill.owner],

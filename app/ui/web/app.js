@@ -128,8 +128,8 @@ function route(parts, area) {
 const EDIT_AREAS = ["roles", "skills", "plugins", "hooks"];
 
 async function refreshModel(note) {
-  const { files } = await getJson(filesUrl);
-  state.model = buildModel(files);
+  const { files, times } = await getJson(filesUrl);
+  state.model = { ...buildModel(files), times: times ?? {} };
   const key = document.activeElement?.dataset?.key;
   const scroll = document.getElementById("main").scrollTop;
   render();
@@ -273,7 +273,8 @@ const filesUrl = local ? "api/files" : "files.json";
 async function load() {
   render();
   try {
-    state.model = buildModel((await getJson(filesUrl)).files);
+    const { files, times } = await getJson(filesUrl);
+    state.model = { ...buildModel(files), times: times ?? {} };
   } catch (error) {
     state.error = `Cannot read the repo: ${error.message}`;
   }

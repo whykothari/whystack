@@ -42,7 +42,10 @@ fn safe_path(path: &str) -> Result<(), String> {
 fn decode(text: &str) -> Result<Vec<u8>, String> {
     let mut out = Vec::new();
     let (mut buf, mut bits) = (0u32, 0);
-    for c in text.bytes().filter(|c| !c.is_ascii_whitespace() && *c != b'=') {
+    for c in text
+        .bytes()
+        .filter(|c| !c.is_ascii_whitespace() && *c != b'=')
+    {
         let value = BASE64
             .iter()
             .position(|&b| b == c)
@@ -131,7 +134,8 @@ fn source_url(source: &str) -> Result<(String, Option<String>), String> {
                 .chars()
                 .all(|c| c.is_ascii_alphanumeric() || "._-".contains(c))
     };
-    if !ok(owner) || !ok(name) || (repo.contains("://") && !repo.starts_with("https://github.com/")) {
+    if !ok(owner) || !ok(name) || (repo.contains("://") && !repo.starts_with("https://github.com/"))
+    {
         return Err(format!("{repo} is not owner/repo or a github.com link"));
     }
     Ok((format!("https://github.com/{owner}/{name}.git"), skill))
@@ -263,7 +267,11 @@ pub fn add_skill_json(body: &str) -> Result<String, String> {
         "text" => {
             let text = text_of(&value, "text")?;
             let name = front_name(text).ok_or("SKILL.md needs a name: line in its front matter")?;
-            place(owner, &name, &vec![("SKILL.md".to_string(), text.as_bytes().to_vec())])
+            place(
+                owner,
+                &name,
+                &vec![("SKILL.md".to_string(), text.as_bytes().to_vec())],
+            )
         }
         "files" => {
             let files = uploaded(&value)?;
@@ -288,7 +296,8 @@ mod tests {
 
     #[test]
     fn reads_a_skills_add_command() {
-        let (url, skill) = source_url("npx skills add vercel-labs/skills --skill find-skills").unwrap();
+        let (url, skill) =
+            source_url("npx skills add vercel-labs/skills --skill find-skills").unwrap();
         assert_eq!(url, "https://github.com/vercel-labs/skills.git");
         assert_eq!(skill.as_deref(), Some("find-skills"));
         let (url, skill) = source_url("https://github.com/a/b.git").unwrap();
@@ -303,7 +312,10 @@ mod tests {
     fn decodes_base64_and_reads_front_matter() {
         assert_eq!(decode("aGVsbG8=").unwrap(), b"hello");
         assert_eq!(decode("aGk").unwrap(), b"hi");
-        assert_eq!(front_name("---\nname: \"my-skill\"\ndescription: x\n---\nbody").as_deref(), Some("my-skill"));
+        assert_eq!(
+            front_name("---\nname: \"my-skill\"\ndescription: x\n---\nbody").as_deref(),
+            Some("my-skill")
+        );
         assert_eq!(front_name("# no front matter"), None);
         assert!(safe_path("references/a.md").is_ok());
         assert!(safe_path("../a.md").is_err());

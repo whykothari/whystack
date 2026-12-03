@@ -682,7 +682,9 @@ fn plugin_state(agent: &str, home: &Path, id: &str) -> &'static str {
 }
 
 fn skill_sources(home: &Path, name: &str) -> Vec<Value> {
-    let (plugin, skill) = name.split_once(':').map_or((None, name), |(p, s)| (Some(p), s));
+    let (plugin, skill) = name
+        .split_once(':')
+        .map_or((None, name), |(p, s)| (Some(p), s));
     let mut found = Vec::new();
     for (agent, cache) in [
         ("Claude", claude_home(home).join("plugins/cache")),
@@ -752,14 +754,22 @@ mod tests {
         };
         skill(".codex/plugins/cache/openai-curated/gmail/1.0.0/skills/gmail");
         skill(".codex/.tmp/plugins/plugins/superpowers/skills/writing-plans");
-        fs::write(home.join(".codex/config.toml"), "[plugins.\"gmail@openai-curated\"]\nenabled = false\n").unwrap();
+        fs::write(
+            home.join(".codex/config.toml"),
+            "[plugins.\"gmail@openai-curated\"]\nenabled = false\n",
+        )
+        .unwrap();
 
         let gmail = skill_sources(&home, "gmail:gmail");
         assert_eq!(gmail.len(), 1);
         assert_eq!(gmail[0]["plugin"], "gmail@openai-curated");
         assert_eq!(gmail[0]["state"], "off");
-        fs::create_dir_all(home.join(".codex/plugins/cache/openai-curated-remote/gmail/0.1.0")).unwrap();
-        assert_eq!(skill_sources(&home, "gmail:gmail")[1]["state"], "not installed");
+        fs::create_dir_all(home.join(".codex/plugins/cache/openai-curated-remote/gmail/0.1.0"))
+            .unwrap();
+        assert_eq!(
+            skill_sources(&home, "gmail:gmail")[1]["state"],
+            "not installed"
+        );
         let plans = skill_sources(&home, "writing-plans");
         assert_eq!(plans[0]["plugin"], "superpowers");
         assert_eq!(plans[0]["state"], "not installed");
@@ -774,14 +784,22 @@ mod tests {
         fs::create_dir_all(dir.join("roles/x")).unwrap();
         fs::create_dir_all(dir.join("mods/y/.claude-plugin")).unwrap();
         fs::create_dir_all(dir.join("tools/z")).unwrap();
-        let typed = |t: &str| json!({ "extensions": { "com.whykothari.whystack": { "plugin-type": t } } }).to_string();
+        let typed = |t: &str| {
+            json!({ "extensions": { "com.whykothari.whystack": { "plugin-type": t } } }).to_string()
+        };
         fs::write(dir.join("roles/x/plugin.json"), typed("tool")).unwrap();
         fs::write(dir.join("mods/y/.claude-plugin/plugin.json"), typed("mod")).unwrap();
         fs::write(dir.join("tools/z/plugin.json"), typed("other")).unwrap();
         assert_eq!(plugin_type(&dir, &json!({ "source": "./roles/x" })), "tool");
-        assert_eq!(plugin_type(&dir, &json!({ "source": { "path": "./mods/y" } })), "mod");
+        assert_eq!(
+            plugin_type(&dir, &json!({ "source": { "path": "./mods/y" } })),
+            "mod"
+        );
         assert_eq!(plugin_type(&dir, &json!({ "source": "./tools/z" })), "tool");
-        assert_eq!(plugin_type(&dir, &json!({ "source": "./roles/none" })), "role");
+        assert_eq!(
+            plugin_type(&dir, &json!({ "source": "./roles/none" })),
+            "role"
+        );
         assert_eq!(plugin_type(&dir, &json!({ "source": "./other/w" })), "");
         fs::remove_dir_all(&dir).unwrap();
     }
