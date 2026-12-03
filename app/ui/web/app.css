@@ -1711,6 +1711,13 @@ button.chip.active { background: var(--active); color: var(--text); border-color
   .skill-split.open > .skill-list-col { display: none; }
   .skill-detail { position: static; max-height: none; }
 }
+@media (min-width: 721px) {
+  .skill-split.open:not(.skill-edit) { grid-template-columns: 248px minmax(0, 1fr); gap: 0; }
+  .skill-split.open:not(.skill-edit) > .skill-list-col { position: sticky; top: 0; max-height: calc(100vh - var(--status-height) - 48px); overflow-y: auto; padding: 0 8px 0 0; border-right: 1px solid var(--border); }
+  .skill-split.open:not(.skill-edit) > .skill-detail { position: static; max-height: none; overflow: visible; padding: 0 0 24px 32px; border: 0; border-radius: 0; background: none; }
+  .skill-split.open:not(.skill-edit) > .skill-detail > * { max-width: 960px; }
+  .skill-split.open:not(.skill-edit) .skill-detail-head h2 { font-size: 22px; }
+}
 .skill-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px; }
 .skill-head h1 { margin: 0; display: flex; align-items: baseline; gap: 10px; }
 .skill-add { display: inline-flex; flex: none; align-items: center; gap: 4px; padding-left: 8px; }
