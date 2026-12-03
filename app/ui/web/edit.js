@@ -501,19 +501,11 @@ function skillFacts(skill, model, text = model.text.get(`${skill.folder}SKILL.md
       el("dt", {}, "Tokens"), el("dd", {}, uses === null ? "Counting." : tokenText(uses * lazy))));
 }
 
-function skillOverview(skill, model, lists, pick) {
-  const files = [...skill.files].sort((a, b) => b.includes("/") - a.includes("/") || a.localeCompare(b));
+function skillOverview(skill, model, lists) {
   const off = offBadges(skill, lists);
-  const row = (file) => {
-    const button = el("button", { type: "button", className: "overview-file" }, icon("file"), el("span", {}, file), icon("chevron"));
-    button.onclick = () => pick(file);
-    return el("li", {}, button);
-  };
   return el("div", { className: "skill-overview" },
     el("div", { className: "overview-main" },
-      el("p", { className: "skill-panel-about" }, skill.description || "No description."),
-      el("h3", { className: "overview-head" }, "Files"),
-      el("ul", { className: "overview-files" }, ...files.map(row))),
+      el("p", { className: "skill-panel-about" }, skill.description || "No description.")),
     el("div", { className: "overview-side" },
       off.length ? el("div", { className: "badges" }, ...off) : null,
       skillFacts(skill, model),
@@ -529,15 +521,13 @@ function skillPanel(skill, model, refresh, hide) {
   const menuHolder = el("div", { className: "file-menu-holder" });
   const showFile = (file) => {
     body.classList.toggle("on-file", Boolean(file));
-    body.replaceChildren(file ? filePreview(skill, file, model) : skillOverview(skill, model, lists, showFile));
+    body.replaceChildren(file ? filePreview(skill, file, model) : skillOverview(skill, model, lists));
     tree.replaceChildren(fileTree(skill, file ?? "", 1, showFile, true));
     tree.closest(".tree-tr")?.previousElementSibling?.classList.toggle("on-file", Boolean(file));
-    filePick.hidden = !file;
     const fromMenu = menuHolder.contains(document.activeElement);
-    menuHolder.replaceChildren(file ? fileMenu(skill, file, filePick, showFile) : "");
-    if (!file) return;
-    filePick.ariaLabel = `File: ${file}. Choose another file`;
-    filePick.replaceChildren(icon("file"), el("span", {}, file), icon("chevron"));
+    menuHolder.replaceChildren(fileMenu(skill, file ?? "", filePick, showFile));
+    filePick.ariaLabel = `${file ? `File: ${file}` : "Overview"}. Choose a file`;
+    filePick.replaceChildren(icon(file ? "file" : "info"), el("span", {}, file ?? "Overview"), icon("chevron"));
     filePick.ariaExpanded = "false";
     if (fromMenu) filePick.focus();
   };
@@ -940,7 +930,7 @@ function guardLeave(area, path, refresh) {
 }
 
 function fileMenu(skill, current, opener, pick = null) {
-  const overview = pick ? el("button", { type: "button", className: "tree-row tree-file", style: "--depth: 0" }, icon("chevronLeft"), "Overview") : null;
+  const overview = pick ? el("button", { type: "button", className: `tree-row tree-file${current ? "" : " active"}`, ariaCurrent: current ? null : "true", style: "--depth: 0" }, icon("info"), "Overview") : null;
   if (overview) overview.onclick = () => pick(null);
   const menu = el("nav", { className: "file-menu", popover: "auto", ariaLabel: `Files in ${skill.name}` },
     overview,

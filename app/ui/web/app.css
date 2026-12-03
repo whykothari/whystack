@@ -1662,14 +1662,6 @@ button.chip.active { background: var(--active); color: var(--text); border-color
 .skill-preview.on-file { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
 .skill-overview { display: grid; gap: 20px; }
 @container (min-width: 600px) { .skill-overview { grid-template-columns: minmax(0, 1fr) 200px; gap: 32px; } }
-.overview-head { margin: 16px 0 8px; font-size: 14px; font-weight: 600; }
-.overview-files { margin: 0; padding: 0 12px; list-style: none; border-radius: 8px; background: var(--hover); }
-.overview-files li + li { border-top: 1px solid var(--border); }
-.overview-file { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 40px; padding: 8px 0; border: 0; background: none; color: var(--text); font: 13px var(--mono); text-align: left; cursor: pointer; }
-.overview-file > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.overview-file .icon { width: 16px; height: 16px; color: var(--muted); flex: none; }
-.overview-file:hover .icon:last-child { color: var(--text); }
-.overview-file:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 4px; }
 .overview-side .badges { margin-bottom: 12px; }
 .overview-side .skill-facts { grid-template-columns: 1fr; gap: 2px; padding: 0; background: none; }
 .overview-side .skill-facts dd { margin-bottom: 10px; }
