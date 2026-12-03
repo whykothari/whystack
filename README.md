@@ -128,7 +128,7 @@ On first run, whystack-ui asks "Use the default stack?": yes clones whystack-def
 
 The Projects page lists each folder in each workspace as a project, with its sub-projects. You can also add one project folder that is in no workspace, with git or without. Its explorer shows, edits, makes, and deletes only agent setup files, such as `AGENTS.md`, `CLAUDE.md`, `.mcp.json`, and the files in `.claude/` and `.codex/`. It never lists a file that looks like a secret, and it asks before a delete.
 
-To run it from a clone: `cargo run --release --manifest-path app/ui/Cargo.toml`. To work on the page: `bacon --project app/ui`. It rebuilds after a Rust change, and the page reloads after a change in `app/ui/web/`.
+To run it from a clone: `cargo run --release -p whystack-ui`. The Cargo workspace is at the top of the repo. To work on the page: `bacon --project app/ui`. It rebuilds after a Rust change, and the page reloads after a change in `app/ui/web/`.
 
 A `v*` tag builds the release for macOS and Linux. Each push to main of whystack deploys the hosted page. whystack-default has no CI, so after a stack push, run the pages workflow by hand. CI clones whystack-default, so it passes only while that repo is public.
 
@@ -138,15 +138,13 @@ The whystack plugin lets an agent change whystack only through the whystack MCP 
 
 The whystack-mod plugin is for Claude Code only. `/whystack-mod` opens a pane with the root, the mode, the plugins, MCP servers and skills of the session, and the whystack MCP tools. Its buttons open whystack-ui and refresh the pane. `/mode` shows or switches the mode of the repo.
 
-`whystack link` installs both plugins in Claude, and the whystack plugin in Codex. To install them by hand:
+The package of whystack holds both plugins and their marketplace files, in `~/.local/share/whystack`. `whystack link` adds that folder as the marketplace `whystack-plugins`, with no download. It installs both plugins in Claude, and the whystack plugin in Codex. If an install fails, link warns and goes on. To install them by hand, use the package folder or a clone:
 
 | Agent | Command |
 | --- | --- |
-| Claude Code | `claude plugin marketplace add whykothari/whystack --sparse .claude-plugin app/plugin`, then `claude plugin install whystack@whystack-plugins` and `claude plugin install whystack-mod@whystack-plugins` |
-| Codex | `codex plugin marketplace add whykothari/whystack --sparse .agents --sparse app/plugin`, then `codex plugin add whystack@whystack-plugins` |
-| Antigravity | `agy plugin install <clone>/app/plugin` |
-
-`--sparse` checks out only the marketplace files and `app/plugin`, not the whole repo.
+| Claude Code | `claude plugin marketplace add ~/.local/share/whystack`, then `claude plugin install whystack@whystack-plugins` and `claude plugin install whystack-mod@whystack-plugins` |
+| Codex | `codex plugin marketplace add ~/.local/share/whystack`, then `codex plugin add whystack@whystack-plugins`, then add `default_tools_approval_mode = "writes"` under `[plugins."whystack@whystack-plugins".mcp_servers.whystack]` in `~/.codex/config.toml`, so Codex asks before each write tool |
+| Antigravity | `agy plugin install ~/.local/share/whystack/app/plugin` |
 
 ## Layout
 

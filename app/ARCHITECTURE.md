@@ -47,7 +47,7 @@ flowchart TD
 
 ### Faces
 
-There are two programs, `whystack` (the CLI) and `whystack-ui` (the local page). Both are Rust. Both depend on the core library in one Cargo workspace. A face has no rules. It shows data, asks the user, and calls the core.
+There are two programs, `whystack` (the CLI) and `whystack-ui` (the local page). Both are Rust. Both depend on the core library in one Cargo workspace, whose `Cargo.toml` is at the top of the repo, as in uv and Zed. A face has no rules. It shows data, asks the user, and calls the core.
 
 A third face is for agents: `whystack mcp`, the MCP server in `app/mcp`. It works like the servers of Canva, GitHub, and Supabase:
 
@@ -56,7 +56,7 @@ A third face is for agents: `whystack mcp`, the MCP server in `app/mcp`. It work
 - `whystack mcp` offers only the read tools. `whystack mcp --write` adds the apply tools. The plugin starts it with `--write`.
 - A bypass mode skips every ask. Claude Code still asks for a tool with `anthropic/requiresUserInteraction`. agy with `--dangerously-skip-permissions` and Codex with its bypass flag do not. The sum still stops a write to files that changed after the plan.
 
-The plugin in `app/plugin` brings the server to an agent. It holds `mcp.json` (and `mcp_config.json` for agy) and the `whystack` skill. The skill stays, because only Claude Code has mods. `app/plugin/mod` is a second plugin, `whystack-mod`, for Claude Code only. Its mod in `hooks/` adds `/whystack-mod`, a status pane, and `/mode`. It is a separate plugin, because Claude Code refuses a mod command with the name of a skill of the same plugin, such as `/whystack` next to `/whystack:whystack`. Each part tells the agent to use the MCP tools and never the CLI for a change, and to run `whystack ui` when it has no tools. The marketplace files at the top of this repo list it as `whystack` in the marketplace `whystack-plugins`. The Claude marketplace also lists `whystack-mod`. The stack marketplace has the name `whystack`, and a harness keeps one marketplace per name. `whystack link` adds that marketplace to Claude and Codex and installs the plugin, and `whystack-mod` in Claude. From a clone it adds the clone folder. Else it adds `whykothari/whystack` with `--sparse`, so the harness checks out only the marketplace files and `app/plugin`. agy installs it from a folder: `agy plugin install app/plugin`.
+The plugin in `app/plugin` brings the server to an agent. It holds `mcp.json` (and `mcp_config.json` for agy) and the `whystack` skill. The skill stays, because only Claude Code has mods. `app/plugin/mod` is a second plugin, `whystack-mod`, for Claude Code only. Its mod in `hooks/` adds `/whystack-mod`, a status pane, and `/mode`. It is a separate plugin, because Claude Code refuses a mod command with the name of a skill of the same plugin, such as `/whystack` next to `/whystack:whystack`. Each part tells the agent to use the MCP tools and never the CLI for a change, and to run `whystack ui` when it has no tools. The marketplace files at the top of this repo list it as `whystack` in the marketplace `whystack-plugins`. The Claude marketplace also lists `whystack-mod`. The stack marketplace has the name `whystack`, and a harness keeps one marketplace per name. The release packs the marketplace files and `app/plugin` next to the whystack command. `whystack link` adds that folder, or the clone, as the marketplace in Claude and Codex, so it downloads nothing. It installs the plugin, and `whystack-mod` in Claude. These installs are `Try` acts: a failure prints a warning, and the apply goes on. agy installs it from a folder: `agy plugin install app/plugin`.
 
 An agent shell cannot change whystack around the server. The harness sandbox lets a shell write only in its project and temp folders, so a CLI write fails on `~/.whystack/state` and names the MCP tools. The stack also lists the CLI write commands in `[claude.autoMode] soft_deny`, so in auto mode Claude asks before it runs one outside the sandbox. A change to `.whystack/config.toml` still needs the user's approval, as before.
 
@@ -272,6 +272,7 @@ All 7 steps are in one PR, with one commit per step. Each step leaves both faces
 ## Folders
 
 ```text
+Cargo.toml  the workspace: app/core, app/cli, app/mcp, app/ui
 app/
   core/     the library: 5 domains, adapters, agent table, base
   cli/      the whystack program
@@ -297,4 +298,4 @@ This matches the `crates/` habit of uv and Zed. Pages keep names by what the use
 - Pick a mode cannot start an MCP sign-in.
 - Override saves no `mcp_off` today (`app/ui/web/pickmode.js`, `offPick`).
 - The sum today is made before Settings, so it does not cover Merge, Override, or the unticks. The Full diff preview gives a stamp of the final change, and Apply checks it, but only when the user opened Full diff (`previewStamp` in `app/ui/web/projects.js`).
-- 8 source files in `app/`, tests included, are over 400 lines. All are web files or tests. The largest are `app/ui/web/app.css` (1,609), `app/ui/web/manage.js` (1,449), `app/ui/web/pickmode.js` (1,035), and `app/tests/cli.sh` (953).
+- 8 source files in `app/`, tests included, are over 400 lines. All are web files or tests. The largest are `app/ui/web/app.css` (1,609), `app/ui/web/manage.js` (1,449), `app/ui/web/pickmode.js` (1,035), and `app/tests/cli.sh` (964).

@@ -19,4 +19,4 @@ This repository holds the programs that manage my agentic setup: the `whystack` 
 - `app/ui/` is whystack-ui. Its dev server can use any dev tool. The local app and the hosted page stay lean: Rust std, plus only the crates that I approve. `app/ui/DEPENDENCIES.md` lists each crate and outside program of the app with its metrics. Add a row there, and ask me, before you add a crate.
 - Write no code comments in `app/`. A hack gets an issue, not a comment. `app/tests/comments.sh` holds each file to its comment count in `app/tests/comments-baseline.txt`, and the count only goes down.
 - After a change, run `app/bin/whystack check`. After a change to `app/bin/whystack`, also run `app/tests/cli.sh`. After a change in `app/`, also run `app/tests/comments.sh`. After a change to the stack, follow the checks in `stack/AGENTS.md`.
-- Before a merge, run `cargo test` and `cargo deny check` in `app/ui`. CI skips its checks on pull requests while CI credits are low.
+- Before a merge, run `cargo test` and `cargo deny check` at the top of the repo. CI skips its checks on pull requests while CI credits are low.

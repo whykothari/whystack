@@ -8,7 +8,9 @@ work="$(mktemp -d "${TMPDIR:-/tmp}/whystack-test.XXXXXX")"
 trap 'rm -rf "$work"' EXIT
 work="$(cd "$work" && pwd -P)"
 mkdir -p "$work/share/whystack"
-cp -R "$repo/app/bin" "$repo/app/skeleton" "$work/share/whystack/"
+mkdir -p "$work/share/whystack/app"
+cp -R "$repo/app/bin" "$repo/app/skeleton" "$repo/.claude-plugin" "$repo/.agents" "$work/share/whystack/"
+cp -R "$repo/app/plugin" "$work/share/whystack/app/"
 whystack="$work/share/whystack/bin/whystack"
 [ -d "$repo/stack/roles" ] || { echo "cli.sh needs the stack: git clone https://github.com/whykothari/whystack-default.git $repo/stack"; exit 1; }
 export WHYSTACK_DEFAULT_STACK="$repo/stack"
@@ -32,8 +34,8 @@ has_row() { [ -n "$(sqlite3 "$HOME/.whystack/state/whystack.db" "SELECT 1 FROM p
 row_set() { sqlite3 "$HOME/.whystack/state/whystack.db" "UPDATE projects SET data = json_set(data, '\$.$2', json('$3')) WHERE dir = '$1'"; }
 
 mkdir -p "$work/bin"
-cargo build --quiet --manifest-path "$repo/app/Cargo.toml" -p whystack-cli
-cp "$repo/app/target/debug/whystack-cli" "$work/bin/whystack-cli"
+cargo build --quiet --manifest-path "$repo/Cargo.toml" -p whystack-cli
+cp "$repo/target/debug/whystack-cli" "$work/bin/whystack-cli"
 ln -s "$whystack" "$work/bin/whystack"
 export WHYSTACK_VAULT=off
 for tool in claude codex; do
@@ -42,6 +44,7 @@ for tool in claude codex; do
 printf '%s\n' "\$*" >>"$work/$tool.log"
 case "\$*" in
 	*"list --json"*) echo '[]' ;;
+	*"marketplace add $work/share/whystack"*) [ ! -f "$work/fail-add" ] || exit 1 ;;
 esac
 exit 0
 EOF
@@ -81,15 +84,20 @@ expect "link passes" "$whystack" link
 [ -L "$HOME/.agents/skills/unslop" ] && pass "link adds a core skill" || fail "link adds a core skill"
 [ ! -e "$HOME/.agents/skills/engineering" ] && pass "link adds no role skill" || fail "link adds no role skill"
 has "$work/claude.log" "plugin marketplace add" && pass "link adds the marketplace to Claude" || fail "link adds the marketplace to Claude"
-has "$work/claude.log" "plugin marketplace add whykothari/whystack --sparse .claude-plugin app/plugin" && pass "link adds only the plugin part of whystack to Claude" || fail "link adds only the plugin part of whystack to Claude"
+has "$work/claude.log" "plugin marketplace add $work/share/whystack" && pass "link adds the whystack plugins from the package folder to Claude" || fail "link adds the whystack plugins from the package folder to Claude"
 has "$work/claude.log" "plugin install whystack@whystack-plugins --scope user" && pass "link installs the whystack plugin in Claude" || fail "link installs the whystack plugin in Claude"
 has "$work/claude.log" "plugin install whystack-mod@whystack-plugins --scope user" && pass "link installs the whystack-mod plugin in Claude" || fail "link installs the whystack-mod plugin in Claude"
 ! has "$work/codex.log" "whystack-mod" && pass "link adds no whystack-mod to Codex" || fail "link adds no whystack-mod to Codex"
-has "$work/codex.log" "plugin marketplace add whykothari/whystack --sparse .agents --sparse app/plugin" && pass "link adds only the plugin part of whystack to Codex" || fail "link adds only the plugin part of whystack to Codex"
+has "$work/codex.log" "plugin marketplace add $work/share/whystack" && pass "link adds the whystack plugins from the package folder to Codex" || fail "link adds the whystack plugins from the package folder to Codex"
+! grep -q "whykothari/whystack " "$work/claude.log" "$work/codex.log" && pass "link fetches no whystack repo from GitHub" || fail "link fetches no whystack repo from GitHub"
 has "$work/codex.log" "plugin add whystack@whystack-plugins" && pass "link installs the whystack plugin in Codex" || fail "link installs the whystack plugin in Codex"
 has "$HOME/.codex/config.toml" 'default_tools_approval_mode = "writes"' && pass "Codex asks before a whystack write tool" || fail "Codex asks before a whystack write tool"
 has "$HOME/.codex/config.toml" 'project_root_markers = [".git", ".whystack"]' &&
 	pass "link tells Codex that .whystack marks a project top" || { fail "link tells Codex that .whystack marks a project top"; grep -n root_markers "$HOME/.codex/config.toml"; }
+touch "$work/fail-add"
+expect "link goes on when the whystack plugin add fails" "$whystack" link
+has "$work/out" "the whystack plugin is not installed there" && pass "link warns that the whystack plugin add failed" || { fail "link warns that the whystack plugin add failed"; cat "$work/out"; }
+rm "$work/fail-add"
 
 mkdir -p "$work/collection/roles/mine/skills/mine"
 printf -- '---\nname: mine\ndescription: x\n---\n' >"$work/collection/roles/mine/skills/mine/SKILL.md"
@@ -108,6 +116,9 @@ has "$p/.codex/config.toml" '"engineering@whystack"' && pass "Codex gets the eng
 "$whystack" mode "$p" >"$work/out" 2>&1
 has "$work/out" "uses the mode engineering" && pass "mode with a folder shows the mode" || fail "mode with a folder shows the mode"
 refuse "mode with an unknown name stops" "$whystack" mode no-such-mode "$p"
+mkdir -p "$work/stray/engineering/config" && printf '[claude]\nmodel = "x"\n' >"$work/stray/engineering/config/evil.toml"
+refuse "mode with a path for a name stops" "$whystack" mode "$work/stray/engineering/config/evil" "$p"
+has "$work/out" "no mode named" && pass "mode names the path as no mode" || { fail "mode names the path as no mode"; cat "$work/out"; }
 expect "allow adds a domain" "$whystack" allow example.com "$p"
 jq -e '.sandbox.network.allowedDomains | index("example.com")' "$p/.claude/settings.local.json" >/dev/null &&
 	pass "the domain reaches Claude" || fail "the domain reaches Claude"

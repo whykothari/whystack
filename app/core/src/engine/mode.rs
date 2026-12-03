@@ -94,7 +94,7 @@ pub fn run(ctx: &mut Ctx, ask: &ModeAsk, applying: bool) -> Result<Vec<String>, 
         return Ok(Vec::new());
     };
     ctx.mode = Some(name.clone());
-    if name != "none" && ctx.env.stack.config_of(&name).is_none() {
+    if name != "none" && !modes(&ctx.env.stack).contains(&name) {
         return Err(format!(
             "no mode named {name}. The modes: {}",
             modes(&ctx.env.stack).join(" ")

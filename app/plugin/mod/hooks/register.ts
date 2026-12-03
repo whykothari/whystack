@@ -7,8 +7,8 @@ const MAX = 6
 
 const OPEN = [
   'h="${WHYSTACK_HOME:-}"; case "$h" in /*) ;; *) h="$HOME/.whystack" ;; esac',
-  'if [ -d "$h/roles" ]; then d="$h/state"; else d="${XDG_STATE_HOME:-$HOME/.local/state}/whystack"; fi',
-  'u="$2"; [ -f "$d/ui-open-$1.html" ] && u="$d/ui-open-$1.html"',
+  'a="$h/state/ui-open-$1.html"; b="${XDG_STATE_HOME:-$HOME/.local/state}/whystack/ui-open-$1.html"',
+  'u="$2"; [ -f "$b" ] && u="$b"; [ -f "$a" ] && { [ ! -f "$b" ] || [ "$a" -nt "$b" ]; } && u="$a"',
   'command -v open >/dev/null && exec open "$u" || exec xdg-open "$u"',
 ].join('\n')
 

@@ -19,11 +19,12 @@ case "${WHYSTACK_HOME:-/}" in
 esac
 
 app="$(dirname "$(dirname "$BIN")")"
-cli="$app/target/release/whystack-cli"
-if [ -f "$app/cli/Cargo.toml" ] && command -v cargo >/dev/null; then
-	if [ ! -x "$cli" ] || { [ "${2:-}" != --applied ] && [ -n "$(find "$app/core" "$app/cli" "$app/Cargo.lock" \( -name '*.rs' -o -name '*.toml' -o -name Cargo.lock \) -newer "$cli" -print 2>/dev/null | head -n 1)" ]; }; then
+top="$(dirname "$app")"
+cli="$top/target/release/whystack-cli"
+if [ -f "$app/cli/Cargo.toml" ] && [ -f "$top/Cargo.toml" ] && command -v cargo >/dev/null; then
+	if [ ! -x "$cli" ] || { [ "${2:-}" != --applied ] && [ -n "$(find "$app/core" "$app/cli" "$app/mcp" "$top/Cargo.toml" "$top/Cargo.lock" \( -name '*.rs' -o -name '*.toml' -o -name Cargo.lock \) -newer "$cli" -print 2>/dev/null | head -n 1)" ]; }; then
 		say "building whystack-cli, which can take a minute"
-		cargo build --release --quiet --manifest-path "$app/Cargo.toml" -p whystack-cli
+		(cd "$top" && cargo build --release --quiet -p whystack-cli)
 		touch "$cli"
 	fi
 elif [ -x "$cli" ]; then

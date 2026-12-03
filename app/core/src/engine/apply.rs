@@ -157,6 +157,17 @@ pub fn run_act(act: &Act, state: &Path, out: &mut Vec<Line>) -> Result<(), Strin
         }
         Act::Link { src, dst } => link::place_now(src, dst, state, out),
         Act::Unlink { path } => fs::remove_file(path).map_err(|e| format!("cannot remove {}: {e}", short(path))),
+        Act::Try { program, args } => {
+            let mut spec = Spec::new(program);
+            spec.args(args).limit(crate::setup::CLI_LIMIT);
+            if !runner::run(&spec).is_ok_and(|o| o.ok) {
+                out.push(Line::Say(format!(
+                    "{program} {} failed, so the whystack plugin is not installed there. Run whystack link again later",
+                    args.join(" ")
+                )));
+            }
+            Ok(())
+        }
     }
 }
 

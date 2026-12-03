@@ -22,9 +22,9 @@ pub fn share_dirs() -> Vec<PathBuf> {
         dirs.push(share.to_path_buf());
     }
     if let Ok(exe) = std::env::current_exe()
-        && let Some(app) = exe.ancestors().nth(3)
+        && let Some(top) = exe.ancestors().nth(3)
     {
-        dirs.push(app.to_path_buf());
+        dirs.push(top.join("app"));
     }
     if let Some(home) = setup::home() {
         dirs.push(home.join(".local/share/whystack"));
@@ -194,15 +194,15 @@ pub fn ui(args: &[String]) -> ExitCode {
         .filter(|p| p.is_file());
     let found = runner::find("whystack-ui").or(beside).or_else(|| {
         let app = share_dirs().into_iter().find(|d| d.join("ui/Cargo.toml").is_file())?;
+        let top = app.parent().filter(|t| t.join("Cargo.toml").is_file())?.to_path_buf();
         runner::find("cargo")?;
-        let built = app.join("target/release/whystack-ui");
+        let built = top.join("target/release/whystack-ui");
         if !built.is_file() {
             say("building whystack-ui once, which can take a minute");
-            let manifest = app.join("ui/Cargo.toml");
             let built = runner::run(
                 Spec::new("cargo")
-                    .args(["build", "--release", "--quiet", "--manifest-path"])
-                    .arg(&manifest)
+                    .args(["build", "--release", "--quiet", "-p", "whystack-ui"])
+                    .current_dir(&top)
                     .limit(setup::CLI_LIMIT),
             );
             match built {

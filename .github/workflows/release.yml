@@ -22,9 +22,9 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y musl-tools
       - run: rustup target add ${{ matrix.target }}
       - if: matrix.test
-        run: cargo test --workspace --locked --manifest-path app/Cargo.toml --target ${{ matrix.target }}
-      - run: cargo build --release --locked --manifest-path app/Cargo.toml -p whystack-ui -p whystack-cli --target ${{ matrix.target }}
-      - run: tar -czf "whystack-ui-${{ matrix.target }}.tar.gz" -C "app/target/${{ matrix.target }}/release" whystack-ui whystack-cli
+        run: cargo test --workspace --locked --target ${{ matrix.target }}
+      - run: cargo build --release --locked -p whystack-ui -p whystack-cli --target ${{ matrix.target }}
+      - run: tar -czf "whystack-ui-${{ matrix.target }}.tar.gz" -C "target/${{ matrix.target }}/release" whystack-ui whystack-cli
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.target }}
@@ -39,11 +39,12 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           merge-multiple: true
-      # The whystack command and the skeleton that whystack init copies. One archive serves every platform.
+      # The whystack command, the skeleton that whystack init copies, and the whystack plugins with their marketplaces, which whystack link adds from this folder. One archive serves every platform.
       # whystack init clones the default stack from GitHub, so the archive has no copy of it.
       - run: |
-          mkdir -p cli/whystack
-          cp -R src/app/bin src/app/skeleton cli/whystack/
+          mkdir -p cli/whystack/app
+          cp -R src/app/bin src/app/skeleton src/.claude-plugin src/.agents cli/whystack/
+          cp -R src/app/plugin cli/whystack/app/
           tar -czf whystack-cli.tar.gz -C cli whystack
       - run: sha256sum whystack-ui-*.tar.gz whystack-cli.tar.gz >checksums.txt
       - name: Publish the release

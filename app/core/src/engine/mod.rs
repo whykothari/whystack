@@ -113,6 +113,10 @@ pub enum Act {
     Unlink {
         path: PathBuf,
     },
+    Try {
+        program: String,
+        args: Vec<String>,
+    },
 }
 
 impl Act {
@@ -127,6 +131,7 @@ impl Act {
                 json!({ "link": dst.display().to_string(), "to": src.display().to_string() })
             }
             Act::Unlink { path } => json!({ "unlink": path.display().to_string() }),
+            Act::Try { program, args } => json!({ "try": program, "args": args }),
         }
     }
 
@@ -135,6 +140,7 @@ impl Act {
             Act::Run { program, args, .. } => format!("run {program} {}", args.join(" ")),
             Act::Link { src, dst } => format!("link {} -> {}", short(dst), short(src)),
             Act::Unlink { path } => format!("remove the link {}", short(path)),
+            Act::Try { program, args } => format!("run {program} {}", args.join(" ")),
         }
     }
 }
