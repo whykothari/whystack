@@ -3,7 +3,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-pub const KEEP_DAYS: u64 = 7;
+const KEEP_DAYS: u64 = 7;
 const DAY: u64 = 24 * 60 * 60;
 const META: &str = "meta.json";
 const ITEM: &str = "skill";
@@ -46,10 +46,9 @@ fn move_dir(from: &Path, to: &Path) -> Result<(), String> {
         .map_err(|e| format!("cannot move {}: {e}", from.display()))
 }
 
-fn meta(dir: &Path) -> Option<Value> {
+fn deleted_at(dir: &Path) -> Option<u64> {
     let value: Value = serde_json::from_str(&fs::read_to_string(dir.join(META)).ok()?).ok()?;
-    (value["owner"].is_string() && value["name"].is_string() && value["deleted"].is_u64())
-        .then_some(value)
+    value["deleted"].as_u64()
 }
 
 fn purge(root: &Path, at: u64) {
@@ -58,34 +57,10 @@ fn purge(root: &Path, at: u64) {
     };
     for entry in entries.flatten() {
         let dir = entry.path();
-        if let Some(value) = meta(&dir)
-            && value["deleted"].as_u64().unwrap_or(at) + KEEP_DAYS * DAY <= at
-        {
+        if deleted_at(&dir).is_some_and(|deleted| deleted + KEEP_DAYS * DAY <= at) {
             let _ = fs::remove_dir_all(&dir);
         }
     }
-}
-
-fn entries(root: &Path, at: u64) -> Vec<Value> {
-    let mut list: Vec<Value> = fs::read_dir(root)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter_map(|entry| {
-            let value = meta(&entry.path())?;
-            let deleted = value["deleted"].as_u64()?;
-            let left = (deleted + KEEP_DAYS * DAY).saturating_sub(at).div_ceil(DAY);
-            Some(json!({
-                "id": entry.file_name().to_string_lossy(),
-                "owner": value["owner"],
-                "name": value["name"],
-                "deleted": deleted,
-                "daysLeft": left,
-            }))
-        })
-        .collect();
-    list.sort_by_key(|item| std::cmp::Reverse(item["deleted"].as_u64()));
-    list
 }
 
 fn put(root: &Path, folder: &Path, owner: &str, name: &str, at: u64) -> Result<String, String> {
@@ -103,42 +78,11 @@ fn put(root: &Path, folder: &Path, owner: &str, name: &str, at: u64) -> Result<S
     Ok(id)
 }
 
-fn take(root: &Path, id: &str) -> Result<(PathBuf, String, String), String> {
-    if id.is_empty() || id.contains(['/', '\\']) || id.starts_with('.') {
-        return Err("not a trash item".to_string());
-    }
-    let dir = root.join(id);
-    let value = meta(&dir).ok_or("the trash has no such item")?;
-    let text = |key: &str| value[key].as_str().unwrap_or_default().to_string();
-    Ok((dir, text("owner"), text("name")))
-}
-
 pub fn put_skill(folder: &Path, owner: &str, name: &str) -> Result<String, String> {
     let root = root()?;
     let at = now();
     purge(&root, at);
     put(&root, folder, owner, name, at)
-}
-
-pub fn skill_trash_json() -> Result<String, String> {
-    let root = root()?;
-    let at = now();
-    purge(&root, at);
-    Ok(json!({ "items": entries(&root, at), "keepDays": KEEP_DAYS }).to_string())
-}
-
-pub fn restore_skill(
-    id: &str,
-    target: impl Fn(&str, &str) -> Result<PathBuf, String>,
-) -> Result<(String, String), String> {
-    let (dir, owner, name) = take(&root()?, id)?;
-    let to = target(&owner, &name)?;
-    if to.exists() {
-        return Err(format!("{owner} already has a skill named {name}"));
-    }
-    move_dir(&dir.join(ITEM), &to)?;
-    let _ = fs::remove_dir_all(&dir);
-    Ok((owner, name))
 }
 
 #[cfg(test)]
@@ -162,34 +106,10 @@ mod tests {
             "y"
         );
 
-        let list = entries(&root, 1000 + DAY);
-        assert_eq!(list.len(), 1);
-        assert_eq!(list[0]["owner"], "roles/core");
-        assert_eq!(list[0]["daysLeft"], 6);
-
         purge(&root, 1000 + KEEP_DAYS * DAY - 1);
-        assert_eq!(entries(&root, 1000).len(), 1);
+        assert!(root.join(&id).exists());
         purge(&root, 1000 + KEEP_DAYS * DAY);
-        assert!(entries(&root, 1000).is_empty());
-
-        assert!(take(&root, "../x").is_err());
-        assert!(take(&root, "").is_err());
-        let _ = fs::remove_dir_all(&base);
-    }
-
-    #[test]
-    fn gives_a_skill_back() {
-        let base = std::env::temp_dir().join(format!("whystack-trash-back-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&base);
-        let root = base.join("trash");
-        let folder = base.join("skills/b");
-        fs::create_dir_all(&folder).unwrap();
-        fs::write(folder.join("SKILL.md"), "z").unwrap();
-        let id = put(&root, &folder, "tools/t", "b", 5).unwrap();
-        let (dir, owner, name) = take(&root, &id).unwrap();
-        assert_eq!((owner.as_str(), name.as_str()), ("tools/t", "b"));
-        move_dir(&dir.join(ITEM), &folder).unwrap();
-        assert_eq!(fs::read_to_string(folder.join("SKILL.md")).unwrap(), "z");
+        assert!(!root.join(&id).exists());
         let _ = fs::remove_dir_all(&base);
     }
 }

@@ -200,22 +200,8 @@ pub fn delete_skill_json(body: &str) -> Result<String, String> {
     if !folder.join("SKILL.md").is_file() {
         return Err(format!("{owner} has no skill named {name}"));
     }
-    let id = crate::trash::put_skill(&folder, owner, name)?;
-    Ok(json!({ "ok": true, "id": id, "keepDays": crate::trash::KEEP_DAYS }).to_string())
-}
-
-pub fn restore_skill_json(body: &str) -> Result<String, String> {
-    let value = parse(body)?;
-    let _lock = stack_lock()?;
-    let id = text_of(&value, "id")?;
-    let (owner, name) = crate::trash::restore_skill(id, |owner, name| {
-        check_name(name)?;
-        let skills = owner_dir(owner)?.join("skills");
-        no_links(&skills)?;
-        make_dir(&skills)?;
-        Ok(skills.join(name))
-    })?;
-    Ok(json!({ "ok": true, "owner": owner, "name": name }).to_string())
+    crate::trash::put_skill(&folder, owner, name)?;
+    Ok(json!({ "ok": true }).to_string())
 }
 
 fn header(line: &str) -> Option<&str> {
