@@ -340,6 +340,9 @@ nav.addEventListener("keydown", (event) => {
   setNavOpen(false);
   navToggle.focus();
 });
+document.addEventListener("pointerdown", (event) => {
+  if (navToggle.ariaExpanded === "true" && !event.target.closest(".sidebar")) setNavOpen(false);
+});
 dragToReorder(nav, { move: () => navMove });
 setupPalette(paletteEntries);
 window.addEventListener("beforeunload", (event) => {

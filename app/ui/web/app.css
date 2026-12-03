@@ -1084,7 +1084,7 @@ dialog > .toast:empty { height: 0; margin: 0; padding: 0; overflow: hidden; }
   .explorer { grid-template-columns: minmax(0, 1fr); grid-template-rows: 200px minmax(0, 1fr); }
   .explorer-tree { border-right: 0; border-bottom: 1px solid var(--border); }
   .search { min-width: 0; flex: 1; }
-  .goto { width: auto; flex: none; }
+  .goto { justify-content: center; width: 34px; flex: none; padding: 4px 0; }
   .goto-label, .goto kbd { display: none; }
   .hero { font-size: 30px; }
   .stats { grid-template-columns: minmax(0, 1fr); }
