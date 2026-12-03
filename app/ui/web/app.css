@@ -1627,7 +1627,7 @@ dialog > .toast:empty { height: 0; margin: 0; padding: 0; overflow: hidden; }
 }
 .skill-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 14px; table-layout: fixed; }
 .skill-table th { padding: 0; text-align: left; font-weight: 500; color: var(--muted); border-bottom: 1px solid var(--border); }
-.skill-table th.col-pick, .skill-table td.col-pick { width: 36px; padding-right: 0; text-align: center; }
+.skill-table th.col-pick, .skill-table td.col-pick { width: 36px; padding-left: 10px; padding-right: 0; text-align: center; }
 .skill-table th.col-load, .skill-table td.col-load { width: 96px; }
 .skill-table th.col-uses, .skill-table td.col-uses { width: 170px; text-align: right; }
 .skill-table .sort { display: flex; align-items: center; gap: 4px; width: 100%; padding: 6px 10px; border: 0; border-radius: 0; background: none; color: inherit; font: inherit; font-size: 12px; cursor: pointer; }
@@ -1645,7 +1645,7 @@ dialog > .toast:empty { height: 0; margin: 0; padding: 0; overflow: hidden; }
 .skill-table tbody tr.open > td:first-child { box-shadow: inset 3px 0 0 var(--text); }
 .skill-table td.col-name { display: flex; align-items: baseline; gap: 12px; min-width: 0; }
 .skill-table td.col-uses { font-variant-numeric: tabular-nums; }
-.skill-open { display: block; max-width: 100%; padding: 0; border: 0; background: none; flex: none; color: var(--text); font: 500 14px/1.4 var(--mono); text-align: left; cursor: pointer; overflow-wrap: anywhere; }
+.skill-open { display: block; min-width: 24px; max-width: 100%; padding: 0; border: 0; background: none; flex: none; color: var(--text); font: 500 14px/1.4 var(--mono); text-align: left; cursor: pointer; overflow-wrap: anywhere; }
 .skill-open:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 4px; }
 .skill-table .skill-about { flex: 1; min-width: 0; font-size: 13px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bulk-bar { position: sticky; top: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 8px 12px; border: 1px solid var(--strong-border); border-radius: var(--radius); background: var(--surface); font-size: 13px; }
@@ -1682,12 +1682,12 @@ button.chip.active { background: var(--active); color: var(--text); border-color
 }
 .skill-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px; }
 .skill-head h1 { margin: 0; display: flex; align-items: baseline; gap: 10px; }
-.skill-head-title { display: flex; align-items: center; gap: 12px; }
-.skill-add { display: inline-flex; align-items: center; gap: 4px; padding-left: 8px; }
+.skill-add { display: inline-flex; flex: none; align-items: center; gap: 4px; padding-left: 8px; }
 .skill-add .icon { width: 14px; height: 14px; }
 .add-modal form { display: flex; flex-direction: column; gap: 12px; }
 .add-modal h2 { margin: 0; }
 .add-owner { display: flex; align-items: center; gap: 8px; }
+.add-owner select { border-color: var(--control-border); }
 .add-ways { display: flex; flex-wrap: wrap; gap: 6px; }
 .add-ways label { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border: 1px solid var(--border); border-radius: 999px; font-size: 13px; cursor: pointer; }
 .add-ways label:has(input:checked) { background: var(--active); border-color: var(--strong-border); }
@@ -1696,19 +1696,18 @@ button.chip.active { background: var(--active); color: var(--text); border-color
 .add-ways .icon { width: 14px; height: 14px; }
 .add-panel { display: flex; flex-direction: column; gap: 8px; }
 .add-panel[hidden] { display: none; }
-.add-panel input[type="text"], .add-panel select, .add-panel textarea { width: 100%; font: 13px var(--mono); }
+.add-panel input[type="text"], .add-panel select, .add-panel textarea { width: 100%; min-height: 32px; padding: 6px 10px; font: 13px var(--mono); color: inherit; background: var(--bg); border: 1px solid var(--control-border); border-radius: 8px; }
 .add-panel .meta { margin: 0; }
 .add-panel .button-row { margin: 0; }
 .add-panel .button-row button { display: inline-flex; align-items: center; gap: 6px; }
 .skill-check.busy .icon { animation: spin 1s linear infinite; }
-.skill-total { font-size: 14px; font-weight: 500; color: var(--muted); }
 .skill-head .button-row { margin: 0; flex: 1; justify-content: flex-end; }
 .use-bar { display: inline-block; width: 90px; height: 8px; margin-right: 10px; vertical-align: middle; border-radius: 4px; background: linear-gradient(to right, var(--muted) var(--share), var(--surface) var(--share)); }
-.pick-hit input[type="checkbox"] { width: 18px; height: 18px; }
+.pick-hit input[type="checkbox"] { width: 16px; height: 16px; }
 .pick-hit { display: inline-grid; place-items: center; min-width: 24px; min-height: 24px; cursor: pointer; }
 @media (max-width: 720px) {
   .skill-head .button-row { flex: 1 1 100%; justify-content: flex-start; }
-  .skill-head .search { flex: 1 1 100%; }
+  .skill-head .search { flex: 1 1 0; min-width: 0; }
 }
 .skill-split.open .skill-table thead, .skill-split.open .skill-table .col-pick, .skill-split.open .skill-table .col-load, .skill-split.open .skill-table .col-uses, .skill-split.open .skill-table .skill-about { display: none; }
 .skill-split.open .skill-table td { padding: 5px 10px; border-top: 0; font-size: 13px; }
@@ -1724,7 +1723,7 @@ button.chip.active { background: var(--active); color: var(--text); border-color
 @media (max-width: 720px) {
   #view:has(.skill-split.open:not(.skill-edit)) > .skill-head { display: none; }
   .skill-split.open { margin-top: 0; }
-  .skill-title .skill-back { display: inline-flex; align-items: center; gap: 2px; min-height: 0; margin: 0 6px 0 -4px; padding: 0; border: 0; background: none; color: var(--muted); font: 500 17px/1.3 var(--sans); text-decoration: none; cursor: pointer; }
+  .skill-title .skill-back { display: inline-flex; align-items: center; gap: 2px; min-height: 24px; margin: 0 6px 0 -4px; padding: 0; border: 0; background: none; color: var(--muted); font: 500 17px/1.3 var(--sans); text-decoration: none; cursor: pointer; }
   .skill-title .skill-back:hover, .skill-title .skill-back:focus-visible { color: var(--text); background: none; }
   .skill-title .skill-back:hover span { text-decoration: underline; text-underline-offset: 3px; }
   .skill-back .icon { width: 18px; height: 18px; }
@@ -1754,7 +1753,7 @@ button.chip.active { background: var(--active); color: var(--text); border-color
 .plugin-group > .mono-list { margin: 0 0 10px 22px; font-family: var(--mono); }
 .ask-modal .button-row { justify-content: flex-end; margin-top: 8px; }
 .skill-names { display: flex; flex-direction: column; }
-.tree-row { display: flex; align-items: center; gap: 4px; width: 100%; min-height: 0; padding: 4px 10px 4px calc(6px + var(--depth, 0) * 14px); border: 0; border-radius: 0; background: none; font: 13px var(--mono); color: var(--text); text-align: left; text-decoration: none; cursor: pointer; }
+.tree-row { display: flex; align-items: center; gap: 4px; width: 100%; min-height: 24px; padding: 4px 10px 4px calc(6px + var(--depth, 0) * 14px); border: 0; border-radius: 0; background: none; font: 13px var(--mono); color: var(--text); text-align: left; text-decoration: none; cursor: pointer; }
 .tree-row:hover { background: var(--hover); }
 .tree-row.active { background: var(--active); box-shadow: inset 3px 0 0 var(--text); }
 .tree-row .icon { width: 14px; height: 14px; color: var(--muted); transition: transform 0.15s; }

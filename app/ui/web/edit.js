@@ -667,8 +667,10 @@ export function skillsArea(model, refresh) {
     };
     const sources = el("button", { type: "button", className: "primary small" }, "See plugins");
     sources.onclick = () => showSources(offOther.map(([name]) => name), sources);
-    const external = offOther.length ? el("p", { className: "meta skill-external" },
-      `${plural(offOther.length, "skill")} from other plugins ${offOther.length === 1 ? "is" : "are"} off.`, sources) : null;
+    const external = el("p", { className: "meta skill-external" },
+      `${plural(skills.length, "skill")} in the stack.`,
+      offOther.length ? ` ${offOther.length} more from other plugins ${offOther.length === 1 ? "is" : "are"} off.` : null,
+      offOther.length ? sources : null);
     keepFocus(holder, () => holder.replaceChildren(...[
       chosen.length ? el("div", { className: "bulk-bar", role: "region", ariaLabel: "Picked skills" },
         el("span", {}, `${plural(chosen.length, "skill")} picked`), delButton, clear) : null,
@@ -687,10 +689,8 @@ export function skillsArea(model, refresh) {
   panelKey = null;
   return [
     el("div", { className: "skill-head" },
-      el("div", { className: "skill-head-title" },
-        el("h1", {}, "Skills", el("span", { className: "skill-total" }, String(skills.length))),
-        add, check),
-      el("div", { className: "button-row" }, search)),
+      el("h1", {}, "Skills"),
+      el("div", { className: "button-row" }, search, check, add)),
     split,
   ];
 }
