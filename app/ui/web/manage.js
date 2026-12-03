@@ -1357,7 +1357,7 @@ export function limitsSection() {
 
 const KINDS = [
   { id: "default", label: "Yes, use the default stack", line: "The app clones whystack-default from GitHub into ~/.whystack/stack. The stack has engineering, design, and marketing roles with their skills and tools. You can change your copy." },
-  { id: "empty", label: "No, start empty", line: "The app makes a bare stack in ~/.whystack/stack. It has roles/core for the skills every mode gets. It also has tools/, agents/, and both marketplaces." },
+  { id: "empty", label: "No, start empty", line: "The app clones the empty stack from GitHub into ~/.whystack/stack. It has roles/core for the skills every mode gets. It also has tools/, agents/, and both marketplaces." },
   { id: "own", label: "No, use my own stack", line: "Clone your stack from its git URL into ~/.whystack/stack, or link ~/.whystack/stack to a stack folder on this computer.", wait: "A git URL gets a clone, which can take a minute." },
 ];
 

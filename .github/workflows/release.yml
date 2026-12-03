@@ -39,11 +39,11 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           merge-multiple: true
-      # The whystack command and the skeleton that whystack init copies. One archive serves every platform.
-      # whystack init clones the default stack from GitHub, so the archive has no copy of it.
+      # The whystack command. One archive serves every platform.
+      # whystack init clones the default or empty stack from GitHub, so the archive has no copy of a stack.
       - run: |
           mkdir -p cli/whystack
-          cp -R src/app/bin src/app/skeleton cli/whystack/
+          cp -R src/app/bin cli/whystack/
           tar -czf whystack-cli.tar.gz -C cli whystack
       - run: sha256sum whystack-ui-*.tar.gz whystack-cli.tar.gz >checksums.txt
       - name: Publish the release

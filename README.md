@@ -93,11 +93,11 @@ Agent shell commands run in a sandbox and reach only the listed domains. A role 
 | `whystack init [--default \| --empty \| --from <git URL or folder>]` | Put a stack in `~/.whystack/stack`. See [A stack of your own](#a-stack-of-your-own). |
 | `whystack ui` | Open whystack-ui. In a clone with no whystack-ui on PATH, it builds one with cargo first. |
 
-`whystack link` puts the command in `~/.local/bin/whystack`. The installer puts it there too, in `~/.local/share/whystack`, with the skeleton that `whystack init --empty` copies. The command is a small bash starter for whystack-cli, which the installer puts next to it. In a clone, the starter builds whystack-cli with cargo. The command needs git.
+`whystack link` puts the command in `~/.local/bin/whystack`. The installer puts it there too, in `~/.local/share/whystack`. The command is a small bash starter for whystack-cli, which the installer puts next to it. In a clone, the starter builds whystack-cli with cargo. The command needs git.
 
 ## A stack of your own
 
-`app/` works with any stack repo that keeps `roles/`, `tools/`, `agents/`, and both marketplaces at its top. `whystack init` puts one in `~/.whystack/stack`, and whystack-ui runs the same command on first run. `--default` clones whystack-default from GitHub, `--empty` makes the bare stack from `app/skeleton/`, and `--from` clones your stack or links `~/.whystack/stack` to its folder. A clone keeps its `origin`, so `git pull` in `~/.whystack/stack` gets updates. The bare stack holds:
+`app/` works with any stack repo that keeps `roles/`, `tools/`, `agents/`, and both marketplaces at its top. `whystack init` puts one in `~/.whystack/stack`, and whystack-ui runs the same command on first run. `--default` clones whystack-default from GitHub, `--empty` clones the `empty` branch of whystack-default, and `--from` clones your stack or links `~/.whystack/stack` to its folder. A clone keeps its `origin`, so `git pull` in `~/.whystack/stack` gets updates. The bare stack holds:
 
 | Path | What it holds |
 | --- | --- |
@@ -149,7 +149,6 @@ whystack/
     bin/whystack                the whystack command: a bash 3.2 starter for whystack-cli
     core/                       the library that both programs use
     cli/                        whystack-cli, the Rust CLI
-    skeleton/                   the bare stack that whystack init --empty makes
     ui/                         whystack-ui: Rust server in src/, page in web/
     tests/cli.sh                the tests of the whystack command
   assets/brand/                 the brand kit

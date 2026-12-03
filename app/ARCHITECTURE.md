@@ -63,7 +63,7 @@ Call rules:
 
 - A face calls domains. A domain never calls a face.
 - Engine may call Providers. Providers never calls Engine.
-- Stack is outside Engine. In a cloned stack, git is the undo of the stack. A bare stack from `whystack init --empty` has no git, so a stack edit there has no undo. The page says so before it saves.
+- Stack is outside Engine. In a cloned stack, git is the undo of the stack. A stack folder with no git, linked with `whystack init --from`, has no undo for a stack edit. The page says so before it saves.
 - Health and Providers write no project file and no agent folder by themselves. `migrate` and `init` call `engine::plan` and `engine::apply`. A sign-in writes only through the agent's own command, so the agent keeps its own token.
 - An MCP server inside an app, such as Pencil, stays app-managed. Engine reads it from the agent config and never writes it.
 
