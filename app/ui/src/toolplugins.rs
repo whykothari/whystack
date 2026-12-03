@@ -266,11 +266,29 @@ pub fn status_json(dir: &str) -> Result<String, String> {
             row
         })
         .collect();
+    let ours = format!("@{}", m.name);
+    let mut outside: std::collections::BTreeMap<String, Value> = std::collections::BTreeMap::new();
+    for (agent, state) in &states {
+        let ids: Vec<&String> = if *agent == "claude" {
+            state.added.iter().collect()
+        } else {
+            state.every.keys().collect()
+        };
+        for id in ids
+            .into_iter()
+            .filter(|id| id.contains('@') && !id.ends_with(&ours))
+        {
+            outside
+                .entry(id.clone())
+                .or_insert_with(|| json!({ "id": id }))[*agent] = json!(true);
+        }
+    }
     Ok(json!({
         "marketplace": m.name,
         "dir": project.as_deref().map(short),
         "agents": agents,
         "tools": tools,
+        "outside": outside.into_values().collect::<Vec<_>>(),
     })
     .to_string())
 }

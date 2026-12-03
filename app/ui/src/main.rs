@@ -7,8 +7,10 @@ mod keychain;
 mod limits;
 mod mac;
 mod mcp;
+mod mcpreg;
 mod mcpsync;
 mod modediff;
+mod newmode;
 mod pair;
 mod prices;
 mod providers;
@@ -52,7 +54,7 @@ macro_rules! page {
     };
 }
 
-const PAGES: [(&str, &str, &str); 26] = [
+const PAGES: [(&str, &str, &str); 29] = [
     page!("/", "index.html"),
     page!("/app.css", "app.css"),
     page!("/app.js", "app.js"),
@@ -60,6 +62,9 @@ const PAGES: [(&str, &str, &str); 26] = [
     page!("/check.js", "check.js"),
     page!("/dom.js", "dom.js"),
     page!("/edit.js", "edit.js"),
+    page!("/modes.js", "modes.js"),
+    page!("/roles.js", "roles.js"),
+    page!("/wizard.js", "wizard.js"),
     page!("/hosted.js", "hosted.js"),
     page!("/manage.js", "manage.js"),
     page!("/md.js", "md.js"),
@@ -413,6 +418,8 @@ fn handle(stream: TcpStream) -> std::io::Result<()> {
             reader.read_exact(&mut body)?;
             post(path, &String::from_utf8_lossy(&body))
         }
+    } else if let Some((kind, bytes)) = (method == "GET").then(|| mcpreg::icon(path)).flatten() {
+        return send_icon(&stream, kind, &bytes);
     } else if let Some((_, source, built_in)) =
         FILES.iter().find(|(p, _, _)| method == "GET" && *p == path)
     {
@@ -439,6 +446,18 @@ fn send(stream: &TcpStream, status: &str, content_type: &str, body: &[u8]) -> st
         out,
         "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\n\
          Referrer-Policy: no-referrer\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n",
+        body.len()
+    )?;
+    out.write_all(body)
+}
+
+fn send_icon(stream: &TcpStream, content_type: &str, body: &[u8]) -> std::io::Result<()> {
+    let mut out = stream;
+    write!(
+        out,
+        "HTTP/1.1 200 OK\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\n\
+         Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; sandbox\r\n\
+         Referrer-Policy: no-referrer\r\nCache-Control: max-age=86400\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n",
         body.len()
     )?;
     out.write_all(body)
@@ -501,6 +520,9 @@ fn route(path: &str, query: &str) -> (&'static str, &'static str, String) {
         "/api/mcp" => mcp::status_json(&get("dir").unwrap_or_default(), get("fresh").is_some()),
         "/api/mcp/jobs" => mcp::jobs_json(&get("dir").unwrap_or_default()),
         "/api/mcp/sizes" => mcp::sizes_json(),
+        "/api/mcp/registry" => {
+            mcpreg::search_json(&get("q").unwrap_or_default(), get("fresh").is_some())
+        }
         "/api/plugins" => toolplugins::status_json(&get("dir").unwrap_or_default()),
         "/api/providers/jobs" => providers::login_jobs_json(),
         "/api/acp" => acp::registry_json(get("fresh").is_some()),
@@ -550,8 +572,7 @@ fn post(path: &str, body: &str) -> (&'static str, &'static str, String) {
         "/api/stack/skill/delete" => edit::delete_skill_json(body),
         "/api/stack/hooks" => edit::set_hooks_json(body),
         "/api/stack/tool" => edit::new_tool_json(body),
-        "/api/stack/role" => edit::new_role_json(body),
-        "/api/stack/profile" => edit::new_profile_json(body),
+        "/api/stack/mode" => newmode::mode_json(body),
         "/api/stack/role/tools" => edit::role_tools_json(body),
         "/api/stack/refresh" => edit::refresh_json(body),
         _ => return ("404 Not Found", TEXT, "Not found.\n".to_string()),

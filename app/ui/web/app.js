@@ -9,10 +9,11 @@ import { setupPalette } from "./palette.js";
 import { navOrder, dragToReorder, ordered } from "./navorder.js";
 import { installArea, changesArea as historyArea, feedbackArea } from "./hosted.js";
 
-const [edit, plugins, projects, manage, sidefoot, usage, notices] = local
-  ? await Promise.all([import("./edit.js"), import("./plugins.js"), import("./projects.js"), import("./manage.js"), import("./sidefoot.js"), import("./usagemodal.js"), import("./notices.js")])
-  : [{}, {}, {}, {}, {}, {}, {}];
-const { rolesArea, rolePage, skillsArea, newSkillPage, skillPage, hooksArea, hasDrafts } = edit;
+const [edit, plugins, projects, manage, sidefoot, usage, notices, roles] = local
+  ? await Promise.all([import("./edit.js"), import("./plugins.js"), import("./projects.js"), import("./manage.js"), import("./sidefoot.js"), import("./usagemodal.js"), import("./notices.js"), import("./roles.js")])
+  : [{}, {}, {}, {}, {}, {}, {}, {}];
+const { rolesArea } = roles;
+const { skillsArea, newSkillPage, skillPage, hooksArea, hasDrafts } = edit;
 const { pluginsArea } = plugins;
 const { workspacesSection, projectAtPage } = projects;
 const { macArea, providersArea, projectsArea, projectPage, updatesArea, setupPage, prefetchUsage } = manage;
@@ -180,7 +181,8 @@ function editRoute(area, parts, model) {
   const [, a, b, c, ...more] = parts.map(decodeURIComponent);
   switch (area) {
     case "roles":
-      return a ? [rolePage(a, model, refreshModel), a] : [rolesArea(model, refreshModel)];
+      if (a === "new") return [rolesArea(model, refreshModel, "new", b ?? null), "New role"];
+      return a ? [rolesArea(model, refreshModel, a, b ?? null), a] : [rolesArea(model, refreshModel)];
     case "plugins":
       if (a === "type") return c ? [pluginsArea(model, refreshModel, b, c), c.replace(/^@/, "")] : [pluginsArea(model, refreshModel, b)];
       return a ? [pluginsArea(model, refreshModel, null, a), a.replace(/^@/, "")] : [pluginsArea(model, refreshModel)];
