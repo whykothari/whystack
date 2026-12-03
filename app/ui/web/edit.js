@@ -122,7 +122,7 @@ export function draftArea(key, text, label, rows, status) {
   return area;
 }
 
-function editor(path, text, refresh, label = path) {
+function editor(path, text, refresh, label = path, close = () => {}) {
   const status = message();
   const area = draftArea(path, text, `Text of ${path}`, Math.min(32, Math.max(8, (text ?? "").split("\n").length + 1)), status);
   const save = el("button", { type: "button", className: "icon-button", ariaLabel: "Save", title: "Save (⌘S)" }, icon("save"));
@@ -130,14 +130,11 @@ function editor(path, text, refresh, label = path) {
   saveWhenChanged(area, save);
   saveTextOnClick(save, area, status, (sent) => postJson("api/stack/write", { path, text: sent }), () => refresh(`Saved ${path}.`));
   saveKey(area, save);
-  const discard = el("button", { type: "button", className: "icon-button", ariaLabel: "Discard changes", title: "Discard the changes that are not saved" }, icon("undo"));
-  const markDiscard = () => (discard.disabled = area.value === area.saved);
-  area.addEventListener("input", markDiscard);
-  markDiscard();
+  const discard = el("button", { type: "button", className: "icon-button", ariaLabel: "Discard changes and close", title: "Discard changes and close" }, icon("undo"));
   discard.onclick = () => {
     area.value = area.saved;
     area.dispatchEvent(new Event("input"));
-    area.focus();
+    close();
   };
   return el("div", { className: "editor" }, el("div", { className: "editor-head" }, el("code", { title: path }, label), el("div", { className: "button-row" }, save, discard)), area, status);
 }
@@ -344,6 +341,7 @@ function skillRow(skill, lists, { kindInHeading = false, usualLoad = null } = {}
 let skillQuery = "";
 let skillSort = null;
 let panelKey = null;
+let reopenKey = null;
 let panelTree = null;
 const treeRow = () => el("tr", { className: "tree-tr" }, el("td", {}, panelTree));
 const openFolders = new Set();
@@ -774,6 +772,9 @@ export function skillsArea(model, refresh) {
   else if (checked) say(status, checked.text);
   readCounts(() => holder.isConnected && fill());
   panelKey = null;
+  const reopen = reopenKey && skills.find((s) => skillKey(s) === reopenKey);
+  reopenKey = null;
+  if (reopen) show(reopen);
   return [
     el("div", { className: "skill-head" },
       el("h1", {}, "Skills"),
@@ -1088,7 +1089,10 @@ export function skillPage(owner, name, file, model, refresh) {
   const tools = [];
   if (text === undefined || text === null) box.append(el("p", { className: "muted" }, "The page cannot show this file. It is binary or too large."));
   else {
-    const edit = editor(path, text, refresh, `${skill.name}/${current}`);
+    const edit = editor(path, text, refresh, `${skill.name}/${current}`, () => {
+      reopenKey = skillKey(skill);
+      location.hash = "#/skills";
+    });
     const area = edit.querySelector("textarea");
     guardLeave(area, path, refresh);
     const view = el("div", { className: "skill-edit-preview", hidden: true });

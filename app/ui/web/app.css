@@ -967,7 +967,6 @@ body.resizing { cursor: col-resize; user-select: none; }
 .editor-head .button-row > button.icon-button { display: inline-grid; place-items: center; gap: 0; }
 .editor-head .button-row > button.icon-button .icon { width: 16px; height: 16px; }
 .editor-head .icon-button.primary { color: var(--text); background: var(--active); }
-.editor-head .icon-button:disabled { opacity: 0.4; cursor: default; }
 .editor-head button .icon { width: 14px; height: 14px; }
 .editor-head code { font: 12px var(--mono); color: var(--muted); overflow-wrap: anywhere; }
 .code-edit { width: 100%; box-sizing: border-box; font: 12.5px/1.5 var(--mono); color: inherit; background: var(--surface); border: 1px solid var(--control-border); border-radius: 8px; padding: 10px 12px; resize: vertical; tab-size: 2; }
