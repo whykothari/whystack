@@ -164,6 +164,38 @@ fn applied(dir: Option<&str>) -> ExitCode {
     ExitCode::SUCCESS
 }
 
+fn mcp(args: &[String]) -> ExitCode {
+    let mut write = false;
+    for a in args {
+        match a.as_str() {
+            "--write" => write = true,
+            other => return fail(&format!("unknown option {other}"), 2),
+        }
+    }
+    match whystack_mcp::serve(write) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => fail(&format!("the MCP server stopped: {e}"), 1),
+    }
+}
+
+fn state_writable() -> Result<(), String> {
+    let state = whystack_core::mac::state_dir()?;
+    if !state.is_dir() {
+        return Ok(());
+    }
+    let probe = state.join(format!(".write-{}", std::process::id()));
+    match std::fs::File::create(&probe) {
+        Ok(_) => {
+            let _ = std::fs::remove_file(&probe);
+            Ok(())
+        }
+        Err(_) => Err(format!(
+            "cannot write {}. When an agent runs whystack, its sandbox blocks this. Use the whystack MCP tools, or ask the user to run the command in a terminal",
+            setup::short(&state)
+        )),
+    }
+}
+
 fn usage() {
     println!("{}", USAGE);
 }
@@ -190,7 +222,17 @@ fn main() -> ExitCode {
         Err(e) => return fail(&e, 1),
     }
     let rest = args.get(1..).unwrap_or_default();
+    let writes = match args.first().map(String::as_str) {
+        Some("mode") => rest.iter().any(|a| !a.starts_with('-')) && !rest.iter().any(|a| a == "--check" || a == "--dry-run"),
+        Some("link") => !rest.iter().any(|a| a == "--dry-run"),
+        Some("allow" | "undo" | "deps") => true,
+        _ => false,
+    };
+    if writes && let Err(e) = state_writable() {
+        return fail(&e, 1);
+    }
     match args.first().map(String::as_str) {
+        Some("mcp") => mcp(rest),
         Some("mode") => mode::run(rest),
         Some("link") => link(rest),
         Some("allow") => allow(rest),
@@ -225,6 +267,8 @@ const USAGE: &str = r#"Usage: whystack <command>
                  --only-mode skips the other settings in the project file on this computer, and changes no line of them.
                  --dry-run writes nothing. It prints a JSON line with the new text of each file that the run would change.
   allow <domain> [folder] [--yes]  Let agent shell commands in a project reach a domain. It adds the domain to .whystack/config.toml.
+  mcp [--write]  Run the MCP server for agents on stdin and stdout. It offers plan and read tools. --write adds the apply
+                 tools, which the agent harness asks the user about before each run.
   stats          Count how often agents loaded each skill in the last 30 days.
   undo [folder | --computer]  Undo the last change that whystack made in a project, or with --computer on this computer.
   init [--default | --empty | --from <git URL or folder>]

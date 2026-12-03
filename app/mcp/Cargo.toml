@@ -1,0 +1,11 @@
+[package]
+name = "whystack-mcp"
+version = "0.1.0"
+edition = "2024"
+description = "The whystack MCP server: lets an agent plan a change, and apply it only after the harness asks the user."
+license = "MIT"
+publish = false
+
+[dependencies]
+serde_json = { workspace = true }
+whystack-core = { workspace = true }

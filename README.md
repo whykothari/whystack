@@ -18,6 +18,7 @@ flowchart LR
   subgraph repo["whystack repo"]
     subgraph app["app/"]
       cli["cli/ (whystack)"]
+      mcp["mcp/ (whystack mcp)"]
       ui["ui/ (whystack-ui)"]
     end
   end
@@ -149,6 +150,7 @@ whystack/
     bin/whystack                the whystack command: a bash 3.2 starter for whystack-cli
     core/                       the library that both programs use
     cli/                        whystack-cli, the Rust CLI
+    mcp/                        the MCP server for agents, started by whystack mcp
     skeleton/                   the bare stack that whystack init --empty makes
     ui/                         whystack-ui: Rust server in src/, page in web/
     tests/cli.sh                the tests of the whystack command

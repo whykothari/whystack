@@ -330,3 +330,22 @@ pub fn lines(out: &[Line]) -> String {
         .collect::<Vec<_>>()
         .join("\n")
 }
+
+pub fn summary(plan: &Plan) -> Vec<String> {
+    let mut out = vec![format!("plan for {}:", short(Path::new(&plan.project)))];
+    out.extend(plan.approvals.iter().map(|f| format!("  approve  {f}")));
+    for c in &plan.changes {
+        let verb = match (&c.orig, &c.new) {
+            (None, _) => "make",
+            (_, None) => "delete",
+            _ => "write",
+        };
+        out.push(format!("  {verb:<7}  {}", short(&c.real)));
+    }
+    out.extend(plan.acts.iter().map(|a| format!("  run      {}", a.shown())));
+    if let Some(dir) = &plan.trust {
+        out.push(format!("  trust    {} in Codex", short(dir)));
+    }
+    out.push(format!("  sum      {}", &plan.sum[..12.min(plan.sum.len())]));
+    out
+}

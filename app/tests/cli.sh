@@ -123,6 +123,24 @@ expect "mode none removes the mode" "$whystack" mode none "$p"
 jq -e '.enabledPlugins // {} | has("design@whystack") | not' "$p/.claude/settings.local.json" >/dev/null &&
 	pass "none takes out the plugins" || fail "none takes out the plugins"
 
+rpc() { jq -cn --arg m "$1" --argjson a "$2" '{jsonrpc: "2.0", id: 1, method: "tools/call", params: {name: $m, arguments: $a}}'; }
+mcp_text() { "$whystack" mcp "$@" | jq -r '.result.content[0].text // .error.message'; }
+rpc plan "{\"action\": \"mode\", \"folder\": \"$p\", \"mode\": \"design\"}" | mcp_text >"$work/out"
+has "$work/out" "plan for" && has "$work/out" "sum: " && pass "the MCP plan shows the plan and its sum" || fail "the MCP plan shows the plan and its sum"
+has "$p/.whystack/config.toml" 'mode = "design"' && fail "the MCP plan changes nothing" || pass "the MCP plan changes nothing"
+msum="$(sed -n 's/^sum: //p' "$work/out")"
+rpc mode_apply "{\"folder\": \"$p\", \"mode\": \"design\", \"sum\": \"$msum\"}" | mcp_text >"$work/out"
+has "$work/out" "read-only" && pass "a read-only MCP server refuses an apply" || fail "a read-only MCP server refuses an apply"
+rpc mode_apply "{\"folder\": \"$p\", \"mode\": \"design\", \"sum\": \"0000\"}" | mcp_text --write >"$work/out"
+has "$work/out" "Plan again" && pass "an MCP apply with a wrong sum changes nothing" || fail "an MCP apply with a wrong sum changes nothing"
+rpc mode_apply "{\"folder\": \"$p\", \"mode\": \"design\", \"sum\": \"$msum\"}" | mcp_text --write >"$work/out"
+has "$p/.whystack/config.toml" 'mode = "design"' && pass "the MCP apply with the plan sum applies the mode" || fail "the MCP apply with the plan sum applies the mode"
+expect "mode none after the MCP apply" "$whystack" mode none "$p"
+chmod 500 "$HOME/.whystack/state"
+refuse "a write stops when the state folder is read-only" "$whystack" link
+has "$work/out" "Use the whystack MCP tools" && pass "a blocked write points to the MCP tools" || fail "a blocked write points to the MCP tools"
+chmod 700 "$HOME/.whystack/state"
+
 f="$work/fresh-allow"
 new_repo "$f"
 expect "allow in a new repo" "$whystack" allow fresh.example "$f"

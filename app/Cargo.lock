@@ -685,6 +685,7 @@ version = "0.1.0"
 dependencies = [
  "serde_json",
  "whystack-core",
+ "whystack-mcp",
 ]
 
 [[package]]
@@ -697,6 +698,14 @@ dependencies = [
  "serde_json",
  "toml",
  "ureq",
+]
+
+[[package]]
+name = "whystack-mcp"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "whystack-core",
 ]
 
 [[package]]

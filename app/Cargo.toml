@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["core", "cli", "ui"]
+members = ["core", "cli", "mcp", "ui"]
 
 [workspace.dependencies]
 ring = "0.17.14"
@@ -10,6 +10,7 @@ serde_json = { version = "1.0.154", features = ["preserve_order"] }
 toml = { version = "1.2.1", default-features = false, features = ["std", "parse", "serde"] }
 ureq = { version = "3.5.2", default-features = false, features = ["rustls", "platform-verifier"] }
 whystack-core = { path = "core" }
+whystack-mcp = { path = "mcp" }
 
 [profile.release]
 opt-level = "s"

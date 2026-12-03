@@ -61,25 +61,13 @@ fn parse(args: &[String]) -> Result<(ModeAsk, bool), (String, u8)> {
 }
 
 fn show_plan(plan: &Plan) {
-    say(&format!("plan for {}:", short(std::path::Path::new(&plan.project))));
-    for f in &plan.approvals {
-        println!("  approve  {f}");
+    let mut lines = engine::summary(plan).into_iter();
+    if let Some(head) = lines.next() {
+        say(&head);
     }
-    for c in &plan.changes {
-        let verb = match (&c.orig, &c.new) {
-            (None, _) => "make",
-            (_, None) => "delete",
-            _ => "write",
-        };
-        println!("  {verb:<7}  {}", short(&c.real));
+    for line in lines {
+        println!("{line}");
     }
-    for a in &plan.acts {
-        println!("  run      {}", a.shown());
-    }
-    if let Some(dir) = &plan.trust {
-        println!("  trust    {} in Codex", short(dir));
-    }
-    println!("  sum      {}", &plan.sum[..12.min(plan.sum.len())]);
 }
 
 fn dry_run(ask: ModeAsk) -> ExitCode {

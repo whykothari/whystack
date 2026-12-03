@@ -49,6 +49,14 @@ flowchart TD
 
 There are two programs, `whystack` (the CLI) and `whystack-ui` (the local page). Both are Rust. Both depend on the core library in one Cargo workspace. A face has no rules. It shows data, asks the user, and calls the core.
 
+A third face is for agents: `whystack mcp`, the MCP server in `app/mcp`. It works like the servers of Canva, GitHub, and Supabase:
+
+- Each tool has a tier in one table: read, write, or risky. The tier sets the standard MCP marks (`readOnlyHint`, `destructiveHint`). Write and risky tools also set `anthropic/requiresUserInteraction`, so Claude Code asks the user before each call, also in auto mode.
+- A change takes two calls. `plan` changes nothing and returns the plan and its sum. An apply tool (`mode_apply`, `allow_apply`, `link_apply`) writes only when the files still match that sum.
+- `whystack mcp` offers only the read tools. `whystack mcp --write` adds the apply tools. The core role starts it with `--write`.
+
+An agent shell cannot change whystack around the server. The harness sandbox lets a shell write only in its project and temp folders, so a CLI write fails on `~/.whystack/state` and names the MCP tools. The stack also lists the CLI write commands in `[claude.autoMode] soft_deny`, so in auto mode Claude asks before it runs one outside the sandbox. A change to `.whystack/config.toml` still needs the user's approval, as before.
+
 ### Domains
 
 | Domain | Owns | In one line |
@@ -264,6 +272,7 @@ All 7 steps are in one PR, with one commit per step. Each step leaves both faces
 app/
   core/     the library: 5 domains, adapters, agent table, base
   cli/      the whystack program
+  mcp/      the MCP server for agents
   ui/       the whystack-ui program and its web files
   bin/      a small bash starter for the CLI
 stack/      roles, tools, agents, mods
@@ -284,4 +293,4 @@ This matches the `crates/` habit of uv and Zed. Pages keep names by what the use
 - Pick a mode cannot start an MCP sign-in.
 - Override saves no `mcp_off` today (`app/ui/web/pickmode.js`, `offPick`).
 - The sum today is made before Settings, so it does not cover Merge, Override, or the unticks. The Full diff preview gives a stamp of the final change, and Apply checks it, but only when the user opened Full diff (`previewStamp` in `app/ui/web/projects.js`).
-- 8 source files in `app/`, tests included, are over 400 lines. All are web files or tests. The largest are `app/ui/web/app.css` (1,609), `app/ui/web/manage.js` (1,449), `app/ui/web/pickmode.js` (1,035), and `app/tests/cli.sh` (928).
+- 8 source files in `app/`, tests included, are over 400 lines. All are web files or tests. The largest are `app/ui/web/app.css` (1,609), `app/ui/web/manage.js` (1,449), `app/ui/web/pickmode.js` (1,035), and `app/tests/cli.sh` (946).
