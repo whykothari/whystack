@@ -496,10 +496,16 @@ function skillFacts(skill, model, text = model.text.get(`${skill.folder}SKILL.md
   const loads = skill.claude === skill.codex
     ? LOAD_TEXT[skill.claude] ?? skill.claude
     : [["Claude", skill.claude], ["Codex", skill.codex]].map(([name, load]) => `${LOAD_TEXT[load] ?? load} in ${name}`).join(", ");
+  const whole = active + lazy || 1;
   return el("div", { className: "skill-facts" },
-    el("dl", {},
-      el("dt", {}, "Loads"), el("dd", {}, loads),
-      el("dt", {}, "Tokens"), el("dd", { title: `Active tokens are in every session. Lazy tokens load when the skill runs. ${ROUGH}` }, `${tokenText(active)} active · ${tokenText(lazy)} lazy`)),
+    el("div", { className: "cost-block", title: ROUGH },
+      el("div", { className: "cost-head" }, el("span", {}, "Context cost"), el("span", { className: "cost-load", title: "Loads" }, loads)),
+      el("div", { className: "cost-bar", ariaHidden: "true" },
+        el("span", { className: "cost-on", style: `width: ${(active / whole) * 100}%` }),
+        el("span", { className: "cost-use", style: `width: ${(lazy / whole) * 100}%` })),
+      el("div", { className: "cost-legend" },
+        el("span", {}, el("i", { className: "cost-on", ariaHidden: "true" }), `Always on ${tokenText(active)}`),
+        el("span", {}, el("i", { className: "cost-use", ariaHidden: "true" }), `Per use ${tokenText(lazy)}`))),
     el("p", { className: "skill-facts-head" }, "Usage, 30 days"),
     usageTiles(uses, by, lazy, agent));
 }

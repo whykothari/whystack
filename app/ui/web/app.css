@@ -1667,6 +1667,18 @@ button.chip.active { background: var(--active); color: var(--text); border-color
 .overview-side .skill-facts dd { margin-bottom: 10px; }
 .overview-side .skill-facts .skill-facts-head { margin: 4px 0 6px !important; }
 .usage-block { grid-column: 1 / -1; margin-bottom: 10px; }
+.cost-block { grid-column: 1 / -1; margin-bottom: 4px; }
+.cost-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 6px; color: var(--muted); }
+.cost-load { padding: 0 8px; border: 1px solid var(--strong-border); border-radius: 999px; color: var(--text); font-size: 12px; }
+.cost-bar { display: flex; gap: 2px; height: 6px; overflow: hidden; border-radius: 3px; background: var(--hover); }
+.cost-bar span { min-width: 0; }
+.cost-bar .cost-on:not([style*="width: 0%"]) { min-width: 2px; }
+.cost-on { background: var(--text); }
+.cost-use { background: repeating-linear-gradient(90deg, var(--muted) 0 4px, transparent 4px 6px); }
+.cost-legend { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px; margin-top: 6px; color: var(--muted); font-size: 12px; }
+.cost-legend span { display: flex; align-items: center; gap: 6px; }
+.cost-legend i { width: 8px; height: 8px; border-radius: 2px; }
+.cost-legend i.cost-use { background: var(--muted); }
 .usage-tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 .usage-tile { display: flex; flex-direction: column; padding: 6px 10px; border-radius: 6px; background: var(--hover); }
 .usage-tile strong { font-size: 16px; font-weight: 600; line-height: 1.2; font-variant-numeric: tabular-nums; }
