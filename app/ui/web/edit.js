@@ -1,4 +1,4 @@
-import { el, icon, badge, loadBadge, field, pre, getJson, postJson, focusLost } from "./dom.js";
+import { el, icon, badge, loadBadge, field, pre, getJson, postJson } from "./dom.js";
 import { skillLoad, OFF_TABLES, offLists } from "./model.js";
 import { mcpSection, TOOLS_KEY } from "./manage.js";
 import { pluginSwitches } from "./toolswitch.js";
@@ -23,7 +23,7 @@ export function say(node, text, tone = "muted") {
   node.textContent = text;
 }
 
-function whileBusy(button, run) {
+export function whileBusy(button, run) {
   return async () => {
     if (button.ariaDisabled === "true") return;
     button.ariaDisabled = "true";
@@ -47,7 +47,7 @@ function saveTextOnClick(save, area, status, write, done) {
   });
 }
 
-function applyBar() {
+export function applyBar() {
   const out = el("div");
   const status = message();
   const button = el("button", { type: "button" }, icon("link"), "Apply with whystack link");
@@ -120,7 +120,7 @@ export function draftArea(key, text, label, rows, status) {
   return area;
 }
 
-function editor(path, text, refresh) {
+export function editor(path, text, refresh) {
   const status = message();
   const area = draftArea(path, text, `Text of ${path}`, Math.min(32, Math.max(8, (text ?? "").split("\n").length + 1)), status);
   const save = el("button", { type: "button" }, "Save");
@@ -130,8 +130,6 @@ function editor(path, text, refresh) {
   saveKey(area, save);
   return el("div", { className: "editor" }, el("div", { className: "editor-head" }, el("code", {}, path), save), area, status);
 }
-
-const plural = (n, one) => `${n} ${n === 1 ? one : `${one}s`}`;
 
 function section(title, ...nodes) {
   return [el("h2", {}, title), ...nodes];
@@ -161,128 +159,9 @@ function nameField(sample, input = {}) {
   return [name, box];
 }
 
-function makeForm({ what, placeholder, button, post, done, refresh }) {
-  const [name, nameBox] = nameField(`my-${what}`, { pattern: "[a-z0-9][a-z0-9\\-]*" });
-  const description = el("input", { type: "text", placeholder, required: true, ariaRequired: "true", autocomplete: "off" });
-  const status = message();
-  const submit = el("button", { type: "submit", className: "primary" }, button);
-  const form = el("form", { className: "form", noValidate: true },
-    nameBox,
-    el("label", {}, el("span", { className: "muted" }, "Description, one line, required"), description),
-    submit,
-    status);
-  description.oninput = () => {
-    if (description.ariaInvalid !== "true" || !description.value.trim()) return;
-    description.removeAttribute("aria-invalid");
-    say(status, "");
-  };
-  form.onsubmit = async (event) => {
-    event.preventDefault();
-    if (!name.check()) return;
-    if (!description.value.trim()) {
-      say(status, "Type a one-line description.", "warn");
-      description.ariaInvalid = "true";
-      description.focus();
-      return;
-    }
-    if (submit.ariaDisabled === "true") return;
-    submit.ariaDisabled = "true";
-    say(status, `Making the ${what}.`);
-    try {
-      const [path, body] = post(name.value.trim(), description.value);
-      await postJson(path, body);
-      const [note, href] = done(name.value.trim());
-      await refresh(note);
-      if (href) location.hash = href;
-    } catch (error) {
-      say(status, error.message, "warn");
-    }
-    submit.ariaDisabled = null;
-  };
-  return form;
-}
+export const staleRoles = () => getJson("api/stack/refresh").then((data) => data.stale ?? []).catch(() => []);
 
-export function rolesArea(model, refresh) {
-  const form = makeForm({
-    what: "role",
-    placeholder: "The kind of work, and the skills that it groups",
-    button: "Make the role",
-    post: (name, description) => ["api/stack/role", { name, description }],
-    done: (name) => [`Made the role ${name}.`, `#/roles/${name}`],
-    refresh,
-  });
-  const cards = model.roles.map((role) => {
-    const badges = el("div", { className: "badges" },
-      badge(plural(role.skills.length, "skill")),
-      role.name === "core" ? badge("base of every role") : badge(plural(role.configs.length, "config")),
-      role.tools.length ? badge(plural(role.tools.length, "tool")) : null);
-    badges.dataset.role = role.name;
-    return el("a", { className: "card", href: `#/roles/${role.name}` },
-      el("h2", { className: "card-name" }, role.name),
-      el("p", { className: "muted" }, role.description || "No description."),
-      badges);
-  });
-  if (model.shelf) {
-    staleRoles().then((stale) => {
-      for (const card of cards) {
-        const badges = card.querySelector(".badges");
-        if (stale.includes(badges.dataset.role)) badges.append(badge("needs Refresh", "warning"));
-      }
-    });
-  }
-  return [
-    el("h1", {}, "Roles"),
-    el("p", { className: "muted" }, "A role groups skills of one type, and its config is a mode. core holds the skills that every mode gets. Click a role to change it."),
-    el("div", { className: "grid" }, ...cards),
-    el("h2", {}, "New role"),
-    form,
-    el("p", { className: "meta" }, model.shelf
-      ? "A new role gets plugin.json, config/<role>.toml, a skill of the same name in skills-registry/, and an entry in both marketplaces."
-      : "A new role gets a skill and config/<role>.toml of the same name, plugin.json, an empty mcp.json, and an entry in both marketplaces."),
-  ];
-}
-
-function toolPicker(role, model, refresh) {
-  const key = `tools:${role.name}`;
-  const picked = drafts.get(key) ?? role.tools;
-  const boxes = model.tools.map((tool) => el("input", { type: "checkbox", value: tool.name, checked: picked.includes(tool.name) }));
-  const status = message();
-  const save = el("button", { type: "button" }, "Save tools");
-  save.dataset.key = "save:tools";
-  const chosen = () => boxes.filter((b) => b.checked).map((b) => b.value);
-  const mark = () => {
-    const now = chosen();
-    const same = now.length === role.tools.length && now.every((t) => role.tools.includes(t));
-    if (same) drafts.delete(key);
-    else drafts.set(key, now);
-    save.classList.toggle("primary", !same);
-    say(status, same ? "" : "Not saved.");
-  };
-  for (const box of boxes) box.onchange = mark;
-  if (drafts.has(key)) mark();
-  save.onclick = whileBusy(save, async () => {
-    say(status, "Saving.");
-    try {
-      await postJson("api/stack/role/tools", { role: role.name, tools: chosen() });
-      drafts.delete(key);
-      say(status, "");
-      await refresh("Saved the tools in .claude-plugin/marketplace.json.");
-    } catch (error) {
-      say(status, error.message, "warn");
-    }
-  });
-  if (!model.tools.length) return [el("p", {}, "The stack has no tools.")];
-  return [
-    el("div", { className: "checks", role: "group", ariaLabel: `Tools of ${role.name}` }, ...boxes.map((box) => el("label", {}, box, ` ${box.value}`))),
-    el("div", { className: "button-row" }, save),
-    status,
-    el("p", { className: "meta" }, "A role uses a tool when inherit in its config/<role>.toml lists it. Save writes the list, then runs whystack deps."),
-  ];
-}
-
-const staleRoles = () => getJson("api/stack/refresh").then((data) => data.stale ?? []).catch(() => []);
-
-function refreshBar(role, refresh) {
+export function refreshBar(role, refresh) {
   const out = el("div");
   const status = message();
   const button = el("button", { type: "button" }, icon("sync"), "Refresh");
@@ -314,38 +193,6 @@ function refreshBar(role, refresh) {
   ];
 }
 
-export function rolePage(name, model, refresh) {
-  const role = model.roles.find((r) => r.name === name);
-  if (!role) return [el("h1", {}, name), el("p", {}, "No such role."), el("a", { href: "#/roles" }, "Back to Roles")];
-  const owner = `roles/${role.name}`;
-  return [
-    el("h1", {}, role.name),
-    el("p", { className: "muted" }, role.description || "No description."),
-    ...section("Skills",
-      ...ownerSkills(role.skills.map((s) => ({ ...s, owner, ownerName: role.name })), offLists(model)),
-      el("div", { className: "button-row" }, el("a", { className: "button", href: `#/skills/new/${owner}` }, "New skill in this role"))),
-    ...(model.shelf && role.name !== "core" ? section("Refresh", ...refreshBar(role, refresh)) : []),
-    ...section("Tools", ...toolPicker(role, model, refresh)),
-    ...(role.name === "core"
-      ? section("Mode", el("p", {}, "core is not a mode of its own. Every mode gets its skills and MCP servers."))
-      : section("Mode and profiles",
-        el("p", { className: "muted" }, model.shelf
-          ? `config/${role.name}.toml is the mode. A profile in config/<profile>.toml overrides it. Lists replace, except inherit, skills, and mcp, which add up. A profile can add skills and MCP servers by name, and add tools through inherit.`
-          : `config/${role.name}.toml is the mode. A profile in config/<profile>.toml overrides it, and lists replace. A profile can pick MCP servers and plugins by name, and add tools through inherit.`),
-        el("div", {}, ...role.configs.map((c) => editor(c.path, c.text, refresh))),
-        el("h3", {}, "New profile"),
-        makeForm({
-          what: "profile",
-          placeholder: "When to use this profile",
-          button: "Make the profile",
-          post: (name, description) => ["api/stack/profile", { role: role.name, name, description }],
-          done: (name) => [`Made the profile ${name}. Apply it with whystack mode ${name}.`, null],
-          refresh,
-        }))),
-    applyBar(),
-  ];
-}
-
 const LOAD_WORDS = { auto: "loads by itself", call: "on call" };
 
 function groupFacts(group) {
@@ -356,7 +203,7 @@ function groupFacts(group) {
   return { sameKind, usualLoad, summary: `${n}${usualLoad ? `, ${LOAD_WORDS[usualLoad] ?? usualLoad} unless marked` : ""}` };
 }
 
-function ownerSkills(skills, lists) {
+export function ownerSkills(skills, lists) {
   const { sameKind, usualLoad, summary } = groupFacts(skills);
   return [
     el("p", { className: "muted small-text" }, `${summary[0].toUpperCase()}${summary.slice(1)}.`),

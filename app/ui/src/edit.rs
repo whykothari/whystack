@@ -7,21 +7,21 @@ use std::path::{Path, PathBuf};
 pub const MAX_FILE: usize = 512 * 1024;
 
 const STACK_FILE: &str = "agents/stack.toml";
-const CLAUDE_MARKETPLACE: &str = ".claude-plugin/marketplace.json";
-const CODEX_MARKETPLACE: &str = ".agents/plugins/marketplace.json";
+pub(crate) const CLAUDE_MARKETPLACE: &str = ".claude-plugin/marketplace.json";
+pub(crate) const CODEX_MARKETPLACE: &str = ".agents/plugins/marketplace.json";
 pub const TEXT_TYPES: [&str; 8] = ["md", "toml", "json", "yaml", "yml", "py", "sh", "txt"];
 
-fn parse(body: &str) -> Result<Value, String> {
+pub(crate) fn parse(body: &str) -> Result<Value, String> {
     serde_json::from_str(body).map_err(|e| format!("not valid JSON: {e}"))
 }
 
-fn text_of<'a>(value: &'a Value, key: &str) -> Result<&'a str, String> {
+pub(crate) fn text_of<'a>(value: &'a Value, key: &str) -> Result<&'a str, String> {
     value[key]
         .as_str()
         .ok_or_else(|| format!("{key} is missing"))
 }
 
-fn check_name(name: &str) -> Result<(), String> {
+pub(crate) fn check_name(name: &str) -> Result<(), String> {
     let ok = !name.is_empty()
         && name.len() <= 64
         && !name.starts_with('-')
@@ -80,7 +80,7 @@ pub fn no_links(full: &Path) -> Result<(), String> {
     Ok(())
 }
 
-fn make_dir(dir: &Path) -> Result<(), String> {
+pub(crate) fn make_dir(dir: &Path) -> Result<(), String> {
     no_links(dir)?;
     fs::create_dir_all(dir).map_err(|e| format!("cannot make {}: {e}", in_repo(dir)))
 }
@@ -109,7 +109,7 @@ pub fn check_syntax(path: &str, text: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn save(full: &Path, path: &str, text: &str) -> Result<(), String> {
+pub(crate) fn save(full: &Path, path: &str, text: &str) -> Result<(), String> {
     check_syntax(path, text)?;
     no_links(full)?;
     crate::atomic::write(full, text, None).map_err(|e| format!("cannot write {path}: {e}"))
@@ -170,7 +170,7 @@ fn own_config(owner: &str) -> Option<(String, PathBuf)> {
     })
 }
 
-fn yaml_quote(text: &str) -> String {
+pub(crate) fn yaml_quote(text: &str) -> String {
     format!("\"{}\"", text.replace('\\', "\\\\").replace('"', "\\\""))
 }
 
@@ -297,7 +297,7 @@ fn table_body(text: &str, table: &str) -> Option<(usize, usize)> {
     start.map(|s| (s, text.len()))
 }
 
-fn toml_array(items: &[String], one_line: bool) -> String {
+pub(crate) fn toml_array(items: &[String], one_line: bool) -> String {
     if items.is_empty() {
         return "[]".to_string();
     }
@@ -518,7 +518,7 @@ pub fn set_hooks_json(body: &str) -> Result<String, String> {
     Ok(json!({ "ok": true }).to_string())
 }
 
-fn top_file(path: &str) -> Result<(PathBuf, String), String> {
+pub(crate) fn top_file(path: &str) -> Result<(PathBuf, String), String> {
     let full = root()?.join(path);
     let text = fs::read_to_string(&full).map_err(|e| format!("cannot read {path}: {e}"))?;
     Ok((full, text))
@@ -526,7 +526,7 @@ fn top_file(path: &str) -> Result<(PathBuf, String), String> {
 
 const RESERVED_MODES: [&str; 1] = ["none"];
 
-fn plugin_name_free(name: &str) -> Result<(), String> {
+pub(crate) fn plugin_name_free(name: &str) -> Result<(), String> {
     for path in [CLAUDE_MARKETPLACE, CODEX_MARKETPLACE] {
         if plugin_names(path)?.iter().any(|n| n == name) {
             return Err(format!("{path} already has a plugin named {name}"));
@@ -535,7 +535,7 @@ fn plugin_name_free(name: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn mode_name_free(name: &str) -> Result<(), String> {
+pub(crate) fn mode_name_free(name: &str) -> Result<(), String> {
     if RESERVED_MODES.contains(&name) {
         return Err(format!(
             "{name} is a word of whystack mode, so a mode cannot have that name"
@@ -559,7 +559,7 @@ fn mode_name_free(name: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn plugin_names(path: &str) -> Result<Vec<String>, String> {
+pub(crate) fn plugin_names(path: &str) -> Result<Vec<String>, String> {
     let (_, text) = top_file(path)?;
     let value: Value =
         serde_json::from_str(&text).map_err(|e| format!("{path} is not valid JSON: {e}"))?;
@@ -622,8 +622,22 @@ fn json_match(text: &str, open: usize) -> Option<usize> {
     None
 }
 
-fn source_of(kind: &str, name: &str) -> String {
+pub(crate) fn source_of(kind: &str, name: &str) -> String {
     format!("./{kind}/{name}")
+}
+
+pub(crate) fn tool_plugins() -> Result<Vec<String>, String> {
+    let (_, text) = top_file(CLAUDE_MARKETPLACE)?;
+    let market: Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+    let stack_dir = stack()?;
+    Ok(market["plugins"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default()
+        .iter()
+        .filter(|p| crate::toolplugins::plugin_type(&stack_dir, p) == "tool")
+        .filter_map(|p| p["name"].as_str().map(str::to_string))
+        .collect())
 }
 
 pub fn role_tools_json(body: &str) -> Result<String, String> {
@@ -637,21 +651,13 @@ pub fn role_tools_json(body: &str) -> Result<String, String> {
         .iter()
         .filter_map(|t| t.as_str().map(str::to_string))
         .collect();
-    let (_, text) = top_file(CLAUDE_MARKETPLACE)?;
-    let market: Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
-    let stack_dir = stack()?;
-    let tool_names: Vec<String> = market["plugins"]
-        .as_array()
-        .cloned()
-        .unwrap_or_default()
-        .iter()
-        .filter(|p| crate::toolplugins::plugin_type(&stack_dir, p) == "tool")
-        .filter_map(|p| p["name"].as_str().map(str::to_string))
-        .collect();
+    let tool_names = tool_plugins()?;
     if let Some(bad) = wanted.iter().find(|t| !tool_names.contains(t)) {
         return Err(format!("{bad} is not a tool plugin in the marketplace"));
     }
-    let path = format!("roles/{role}/config/{role}.toml");
+    let mode = value["mode"].as_str().unwrap_or(role);
+    check_name(mode)?;
+    let path = format!("roles/{role}/config/{mode}.toml");
     let full = stack_path(&path)?;
     let text = fs::read_to_string(&full).map_err(|e| format!("cannot read {path}: {e}"))?;
     let (old, _) = key_list(&text, "inherit")?;
@@ -695,7 +701,7 @@ fn first_table(text: &str) -> usize {
 
 type KeyList = (Vec<String>, Option<(usize, usize)>);
 
-fn key_list(text: &str, key: &str) -> Result<KeyList, String> {
+pub(crate) fn key_list(text: &str, key: &str) -> Result<KeyList, String> {
     let mut at = 0;
     for line in text.split_inclusive('\n') {
         let trimmed = line.trim_start();
@@ -723,7 +729,7 @@ fn key_list(text: &str, key: &str) -> Result<KeyList, String> {
     Ok((Vec::new(), None))
 }
 
-fn with_list(text: &str, key: &str, list: &[String]) -> Result<String, String> {
+pub(crate) fn with_list(text: &str, key: &str, list: &[String]) -> Result<String, String> {
     let (_, span) = key_list(text, key)?;
     Ok(match span {
         Some((start, end)) => {
@@ -772,18 +778,21 @@ fn remove_from_list(full: &Path, path: &str, key: &str, name: &str) -> Result<()
     save(full, path, &with_list(&text, key, &list)?)
 }
 
-fn append_plugin(path: &str, entry: &str) -> Result<(), String> {
-    let (full, text) = top_file(path)?;
-    let (spans, close) = plugin_spans(&text)?;
-    let new_text = match spans.last() {
+pub(crate) fn with_plugin(text: &str, entry: &str) -> Result<String, String> {
+    let (spans, close) = plugin_spans(text)?;
+    Ok(match spans.last() {
         Some(&(_, end)) => format!("{},\n{entry}{}", &text[..end], &text[end..]),
         None => format!(
             "{}\n{entry}\n  {}",
             text[..close].trim_end(),
             &text[close..]
         ),
-    };
-    save(&full, path, &new_text)
+    })
+}
+
+fn append_plugin(path: &str, entry: &str) -> Result<(), String> {
+    let (full, text) = top_file(path)?;
+    save(&full, path, &with_plugin(&text, entry)?)
 }
 
 pub fn new_tool_json(body: &str) -> Result<String, String> {
@@ -836,7 +845,7 @@ pub fn new_tool_json(body: &str) -> Result<String, String> {
     Ok(json!({ "ok": true, "path": format!("tools/{name}") }).to_string())
 }
 
-fn stack_lock() -> Result<crate::repo::RunLock, String> {
+pub(crate) fn stack_lock() -> Result<crate::repo::RunLock, String> {
     crate::repo::stack_writer()
 }
 
@@ -890,164 +899,11 @@ fn without_plugin(text: &str, name: &str) -> Result<Option<String>, String> {
     Ok(Some(new_text))
 }
 
-fn write_new(file: &Path, text: &str) -> Result<(), String> {
+pub(crate) fn write_new(file: &Path, text: &str) -> Result<(), String> {
     if let Some(parent) = file.parent() {
         make_dir(parent)?;
     }
     write_file(file, text)
-}
-
-fn mode_config(name: &str) -> String {
-    format!(
-        "# The {name} mode. whystack mode {name} applies it to a project.\n\
-         # A profile in config/<profile>.toml overrides this file. Lists replace, except inherit, skills, and mcp, which add up.\n\
-         \n\
-         # The plugins that this mode turns on with the role: tools, and other roles or sub-roles.\n\
-         # whystack writes them as the dependencies of the role in .claude-plugin/marketplace.json.\n\
-         inherit = []\n\
-         \n\
-         # The skills of this mode, by name in skills-registry/. whystack copies them into the role plugin.\n\
-         skills = [\"{name}\"]\n\
-         \n\
-         # mcp = []     # the MCP servers of this mode, by name in mcp-registry/. Tools bring their own.\n\
-         # plugins = [] # outside plugins that this mode turns on, such as \"name@marketplace\".\n\
-         \n\
-         # [network]\n\
-         # allow = []   # domains that agent shell commands can reach\n"
-    )
-}
-
-fn profile_config(role: &str, name: &str) -> String {
-    format!(
-        "# The {name} profile of the {role} mode. whystack mode {name} applies it to a project.\n\
-         # It overrides config/{role}.toml. Lists replace, except inherit, skills, and mcp, which add up.\n\
-         \n\
-         # The skills of this mode, by name in skills-registry/. whystack copies them into the role plugin.\n\
-         skills = [\"{name}\"]\n\
-         \n\
-         # mcp = []     # more MCP servers for this profile, by name in mcp-registry/\n\
-         # plugins = [] # a part of the plugins in config/{role}.toml\n"
-    )
-}
-
-pub fn new_role_json(body: &str) -> Result<String, String> {
-    let value = parse(body)?;
-    let _lock = stack_lock()?;
-    let name = text_of(&value, "name")?;
-    let description = text_of(&value, "description")?.trim();
-    check_name(name)?;
-    if description.is_empty() || description.contains('\n') {
-        return Err("give a description of one line".to_string());
-    }
-    let stack = stack()?;
-    let dir = stack.join("roles").join(name);
-    if dir.exists() {
-        return Err(format!("a role named {name} already exists"));
-    }
-    let shelf = crate::shelf::on(&stack);
-    let skill = if shelf {
-        stack.join(SKILLS).join(name)
-    } else {
-        dir.join("skills").join(name)
-    };
-    if shelf && skill.exists() {
-        return Err(format!("{SKILLS}/ already has a skill named {name}"));
-    }
-    mode_name_free(name)?;
-    plugin_name_free(name)?;
-    let source = source_of("roles", name);
-    let pretty = |v: &Value| serde_json::to_string_pretty(v).unwrap_or_default() + "\n";
-    let plugin = json!({
-        "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
-        "name": name, "version": "0.1.0", "description": description,
-        "extensions": { "com.whykothari.whystack": { "plugin-type": "role" } },
-    });
-    let mcp = json!({ "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json", "mcpServers": {} });
-    let servers = if shelf {
-        ""
-    } else {
-        ",\n      \"mcpServers\": \"./mcp.json\""
-    };
-    let made = all_or_nothing(&dir, name, || {
-        write_new(&dir.join("plugin.json"), &pretty(&plugin))?;
-        if !shelf {
-            write_new(&dir.join("mcp.json"), &pretty(&mcp))?;
-        }
-        write_new(
-            &dir.join("config").join(format!("{name}.toml")),
-            &mode_config(name),
-        )?;
-        write_new(
-            &skill.join("SKILL.md"),
-            &format!(
-                "---\nname: {name}\ndescription: {}\n---\n\n# {name}\n\nWrite the shared rules of this mode here. Name its profiles, and when to use each one.\n",
-                yaml_quote(description)
-            ),
-        )?;
-        let quote = |t: &str| Value::String(t.to_string());
-        let claude = format!(
-            "    {{\n      \"name\": {},\n      \"source\": {},\n      \"description\": {},\n      \"strict\": false{servers}\n    }}",
-            quote(name),
-            quote(&source),
-            quote(description)
-        );
-        let codex = format!(
-            "    {{\n      \"name\": {},\n      \"source\": {{\n        \"source\": \"local\",\n        \"path\": {}\n      }},\n      \"policy\": {{\n        \"installation\": \"AVAILABLE\",\n        \"authentication\": \"ON_INSTALL\"\n      }},\n      \"category\": \"Productivity\"\n    }}",
-            quote(name),
-            quote(&source)
-        );
-        append_plugin(CLAUDE_MARKETPLACE, &claude)?;
-        append_plugin(CODEX_MARKETPLACE, &codex)
-    });
-    if made.is_err() && shelf && skill.is_dir() && no_links(&skill).is_ok() {
-        let _ = fs::remove_dir_all(&skill);
-    }
-    made?;
-    Ok(json!({ "ok": true, "path": format!("roles/{name}") }).to_string())
-}
-
-pub fn new_profile_json(body: &str) -> Result<String, String> {
-    let value = parse(body)?;
-    let _lock = stack_lock()?;
-    let role = text_of(&value, "role")?;
-    let name = text_of(&value, "name")?;
-    let description = text_of(&value, "description")?.trim();
-    check_name(role)?;
-    check_name(name)?;
-    if role == "core" {
-        return Err("core is the base of every mode, so it has no profiles".to_string());
-    }
-    if description.is_empty() || description.contains('\n') {
-        return Err("give a description of one line".to_string());
-    }
-    let dir = owner_dir(&format!("roles/{role}"))?;
-    let config = dir.join("config").join(format!("{name}.toml"));
-    if config.exists() {
-        return Err(format!("{role} already has a profile named {name}"));
-    }
-    mode_name_free(name)?;
-    plugin_name_free(name)?;
-    let stack = stack()?;
-    let skill = if crate::shelf::on(&stack) {
-        stack.join(SKILLS).join(name)
-    } else {
-        dir.join("skills").join(name)
-    };
-    if !skill.join("SKILL.md").is_file() {
-        write_new(
-            &skill.join("SKILL.md"),
-            &format!(
-                "---\nname: {name}\ndescription: {}\ndisable-model-invocation: true\n---\n\n# {name}\n\nWrite what this profile does that the {role} mode does not.\n",
-                yaml_quote(description)
-            ),
-        )?;
-        write_new(
-            &skill.join("agents/openai.yaml"),
-            "policy:\n  allow_implicit_invocation: false\n",
-        )?;
-    }
-    write_new(&config, &profile_config(role, name))?;
-    Ok(json!({ "ok": true, "path": format!("roles/{role}/config/{name}.toml") }).to_string())
 }
 
 pub fn refresh_status_json() -> Result<String, String> {

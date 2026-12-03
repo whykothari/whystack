@@ -1,6 +1,7 @@
 import { el, icon, getJson, postJson, pre, openInspector, closeInspector } from "./dom.js";
 import { approvalFiles, forgetPreview, previewHref, previewStamp, projectHref, workspaceAdder } from "./projects.js";
 import { feedbackHref } from "./hosted.js";
+import { serverKey } from "./modes.js";
 
 const SEARCH_FROM = 6;
 
@@ -454,7 +455,6 @@ const MCP_STATES = {
 };
 const AGENT_LABELS = { claude: "Claude", codex: "Codex", opencode: "OpenCode", antigravity: "Antigravity", cursor: "Cursor", vscode: "VS Code", copilot: "Copilot" };
 
-const serverKey = (name) => name.replace(/^plugin:[^:]+:/, "").replace(/^claude\.ai /, "").toLowerCase();
 
 const newChecks = () => ({ files: new Map(), mcp: new Map(), off: null });
 
@@ -637,8 +637,8 @@ function changeList(ctx, p, mcp, body) {
 
 let reopen = null;
 
-export function openPickMode(model, kept = null, keptChecks = null) {
-  const state = kept ?? { groups: null, modes: [], project: null, mode: null, run: null, check: null, choice: null, configOpen: false, step: 0, query: "", picker: false, error: null };
+export function openPickMode(model, kept = null, keptChecks = null, preset = null) {
+  const state = kept ?? { groups: null, modes: [], project: null, mode: null, preset, run: null, check: null, choice: null, configOpen: false, step: 0, query: "", picker: false, error: null };
   const ctx = keptChecks ?? newChecks();
   const body = el("div", { className: "journey" });
   const bar = el("ol", { className: "journey-bar", ariaLabel: "Steps" });
@@ -980,7 +980,8 @@ export function openPickMode(model, kept = null, keptChecks = null) {
       state.project = p;
       state.run = null;
       forget();
-      state.mode = hasMode(p) && state.modes.some((m) => m.name === p.role) ? p.role : null;
+      const has = (name) => state.modes.some((m) => m.name === name);
+      state.mode = state.preset && has(state.preset) ? state.preset : hasMode(p) && has(p.role) ? p.role : null;
     }
     go(1);
   }

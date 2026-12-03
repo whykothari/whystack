@@ -364,6 +364,47 @@ fn catalog() -> Result<Map<String, Value>, String> {
     }
 }
 
+pub fn stack_copy(name: &str) -> Result<Value, String> {
+    let all = catalog()?;
+    let mut server = AGENTS
+        .iter()
+        .chain(&READ_ONLY)
+        .find_map(|agent| all.get(*agent)?.get(name)?.as_object().cloned())
+        .ok_or_else(|| format!("no agent on this Mac has an MCP server named {name}"))?;
+    let marks = server.remove("secrets").unwrap_or(Value::Null);
+    server.remove("kept");
+    server.remove("keptWhy");
+    if !marks["args"].is_null() || !marks["headersHelper"].is_null() {
+        return Err(format!(
+            "{name} keeps a secret in its arguments, so the page cannot copy it to the stack; add it with Paste JSON"
+        ));
+    }
+    let mut definition = to_claude(&server)?;
+    for field in ["headers", "env"] {
+        for (key, value) in definition
+            .get_mut(field)
+            .and_then(Value::as_object_mut)
+            .into_iter()
+            .flatten()
+        {
+            if value.as_str() == Some("") {
+                let var: String = key
+                    .chars()
+                    .map(|c| {
+                        if c.is_ascii_alphanumeric() {
+                            c.to_ascii_uppercase()
+                        } else {
+                            '_'
+                        }
+                    })
+                    .collect();
+                *value = json!(format!("${{{var}}}"));
+            }
+        }
+    }
+    Ok(definition)
+}
+
 fn take_secrets(server: &mut Server) -> Map<String, Value> {
     let mut found = Map::new();
     let mut take = |map: &mut Map<String, Value>| {
