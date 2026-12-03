@@ -3,7 +3,7 @@ import type { Register } from 'claude-code'
 const PORT = '4747'
 const PAGE = `http://127.0.0.1:${PORT}/`
 const PANE = 'whystack-mod'
-const MAX = 12
+const MAX = 6
 
 const OPEN = [
   'h="${WHYSTACK_HOME:-}"; case "$h" in /*) ;; *) h="$HOME/.whystack" ;; esac',
@@ -18,30 +18,74 @@ const MODE = WHYSTACK + 'exec "$w" mode "$@"'
 const APPLIED = WHYSTACK + 'exec "$w" mode --applied "$1"'
 
 const TOOLS: [string, 'read' | 'write' | 'risky', string][] = [
-  ['mode_show', 'read', 'Show the mode and the modes of the stack'],
-  ['plan', 'read', 'Plan a mode, allow or link change. Changes nothing'],
-  ['mode_apply', 'write', 'Apply a mode plan with its sum. Asks you first'],
-  ['allow_apply', 'write', 'Allow a domain with its sum. Asks you first'],
-  ['link_apply', 'risky', 'Link the stack to this computer. Asks you first'],
+  ['mode_show', 'read', 'Show the mode'],
+  ['plan', 'read', 'Plan a change'],
+  ['mode_apply', 'write', 'Apply a mode'],
+  ['allow_apply', 'write', 'Allow a domain'],
+  ['link_apply', 'risky', 'Link the stack'],
 ]
 
 const TIER = { read: 'success', write: 'warning', risky: 'error' } as const
+
+type Group = { label: string; items: string[] }
 
 type Status = {
   root: string
   mode: string
   top: string
-  plugins: string[]
-  servers: string[]
-  skills: string[]
+  plugins: Group[]
+  servers: Group[]
+  skills: Group[]
+  counts: [number, number, number]
+  alerts: string[]
 }
 
 let status: Status | undefined
 
 const slug = (name: string) => name.replace(/[^A-Za-z0-9_-]/g, '_')
 
-const words = (list: string[]) =>
-  list.length > MAX ? list.slice(0, MAX).join('  ') + `  +${list.length - MAX}` : list.join('  ') || 'none'
+const common = (names: string[]) => {
+  let prefix = names[0] ?? ''
+  for (const name of names) while (!name.startsWith(prefix)) prefix = prefix.slice(0, -1)
+  return prefix.slice(0, prefix.lastIndexOf('-') + 1)
+}
+
+function byPrefix(names: string[]): Group[] {
+  const keys = new Map<string, string[]>()
+  for (const name of names) {
+    const key = name.split('-')[0] ?? name
+    keys.set(key, [...(keys.get(key) ?? []), name])
+  }
+  const groups: Group[] = []
+  const rest: string[] = []
+  for (const list of keys.values()) {
+    const prefix = list.length > 1 ? common(list) : ''
+    if (prefix) groups.push({ label: prefix.slice(0, -1), items: list.map((n) => n.slice(prefix.length)) })
+    else rest.push(...list)
+  }
+  if (rest.length) groups.push({ label: groups.length ? 'other' : '', items: rest })
+  return groups
+}
+
+function byHost(servers: [string, number][]): Group[] {
+  const hosts = new Map<string, string[]>()
+  for (const [name, count] of servers) {
+    const space = name.indexOf(' ')
+    const host = space > 0 && servers.filter(([n]) => n.startsWith(name.slice(0, space + 1))).length > 1 ? name.slice(0, space) : 'local'
+    hosts.set(host, [...(hosts.get(host) ?? []), `${host === 'local' ? name : name.slice(space + 1)} ${count}`])
+  }
+  return [...hosts].map(([label, items]) => ({ label, items })).sort((a, b) => Number(a.label === 'local') - Number(b.label === 'local'))
+}
+
+function bySource(commands: { name: string; plugin?: string; source: string }[]): Group[] {
+  const counts = new Map<string, number>()
+  for (const c of commands) {
+    const from = c.name.includes(':') ? (c.name.split(':')[0] ?? c.name) : c.source === 'user' ? 'yours' : (c.plugin ?? 'yours')
+    counts.set(from, (counts.get(from) ?? 0) + 1)
+  }
+  const items = [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([name, n]) => `${name} ${n}`)
+  return [{ label: '', items }]
+}
 
 async function read($: any): Promise<Status> {
   const root: string = await $.session.root()
@@ -57,23 +101,31 @@ async function read($: any): Promise<Status> {
   } catch {
     mode = '?'
   }
-  const plugins = ((await $.state.get({ plugin: 'engine', key: 'plugins' })).value ?? [])
+  const plugins: string[] = ((await $.state.get({ plugin: 'engine', key: 'plugins' })).value ?? [])
     .filter((p: { state: string }) => p.state === 'enabled')
     .map((p: { name: string }) => p.name)
     .sort()
   const tools: string[] = ((await $.tool.list()) ?? []).map((t: { name: string }) => t.name)
-  const servers = ((await $.state.get({ plugin: 'engine', key: 'servers' })).value ?? [])
+  const live: { name: string; state: string }[] = ((await $.state.get({ plugin: 'engine', key: 'servers' })).value ?? [])
     .filter((s: { state: string }) => s.state !== 'disabled')
-    .map((s: { name: string; state: string }) => {
-      const count = tools.filter((t) => t.startsWith(`mcp__${slug(s.name)}__`)).length
-      return s.state === 'connected' ? `${s.name} ${count}` : `${s.name} (${s.state})`
-    })
-    .sort()
-  const skills = ((await $.command.list()) ?? [])
-    .filter((c: { source: string; plugin?: string }) => (c.source === 'plugin' || c.source === 'user') && c.plugin !== PANE)
-    .map((c: { name: string }) => c.name)
-    .sort()
-  return { root, mode, top, plugins, servers, skills }
+    .sort((a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name))
+  const servers: [string, number][] = live
+    .filter((s) => s.state === 'connected')
+    .map((s) => [s.name, tools.filter((t) => t.startsWith(`mcp__${slug(s.name)}__`)).length])
+  const alerts = live.filter((s) => s.state !== 'connected').map((s) => `${s.name.replace(/^\S+ (?=\S)/, '')} ${s.state === 'needs-auth' ? 'needs sign-in' : s.state}`)
+  const skills = ((await $.command.list()) ?? []).filter(
+    (c: { source: string; plugin?: string }) => (c.source === 'plugin' || c.source === 'user') && c.plugin !== PANE,
+  )
+  return {
+    root,
+    mode,
+    top,
+    plugins: byPrefix(plugins),
+    servers: byHost(servers),
+    skills: bySource(skills),
+    counts: [plugins.length, live.length, skills.length],
+    alerts,
+  }
 }
 
 async function openPage($: any): Promise<string> {
@@ -138,39 +190,53 @@ export const register: Register = (on) => {
     if (e.requestId !== PANE) return next(e)
     const { Box, Text, Button } = $.ui.resolve(e)
     const s = status ?? (status = await read($))
-    const row = (label: string, value: string, color?: string) =>
-      Box({ flexDirection: 'row', children: [Text({ dimColor: true, children: [label.padEnd(9)] }), Text({ color, children: [value] })] })
-    const head = (text: string) => Text({ bold: true, color: 'suggestion', children: [text] })
-    const gap = Text({ children: [' '] })
-    const tools = TOOLS.map(([name, tier, text]) =>
-      Box({
-        flexDirection: 'row',
-        children: [Text({ children: [name.padEnd(13)] }), Text({ color: TIER[tier], children: [tier.padEnd(7)] }), Text({ wrap: 'wrap', children: [text] })],
-      }),
-    )
+    const cell = (width: number, text: string, props: object = {}) =>
+      Box({ width, flexShrink: 0, children: [Text({ ...props, wrap: 'truncate-end', children: [text] })] })
+    const line = (label: string, value: string) =>
+      Box({ flexDirection: 'row', children: [cell(9, label, { dimColor: true }), Text({ wrap: 'truncate-middle', children: [value] })] })
+    const head = (text: string) => Box({ marginTop: 1, children: [Text({ bold: true, color: 'suggestion', children: [text] })] })
+    const items = (list: string[], join: string) =>
+      list.length > MAX ? list.slice(0, MAX).join(join) + ` +${list.length - MAX}` : list.join(join) || 'none'
+    const groups = (list: Group[], join: string) =>
+      list.map((g) =>
+        Box({
+          flexDirection: 'row',
+          children: [
+            ...(list.some((x) => x.label) ? [cell(11, g.label, { dimColor: true })] : []),
+            Box({ flexGrow: 1, flexShrink: 1, children: [Text({ wrap: 'wrap', children: [items(g.items, join)] })] }),
+          ],
+        }),
+      )
+    const [plugins, servers, skills] = s.counts
     return Box({
       flexDirection: 'column',
       children: [
-        row('project', s.root),
-        row('root', s.top),
         s.mode
-          ? row('mode', s.mode, 'success')
-          : row('mode', 'none · type /mode <name> or ask Claude', 'warning'),
-        gap,
-        head(`PLUGINS · ${s.plugins.length}`),
-        Text({ wrap: 'wrap', children: [words(s.plugins)] }),
-        head(`MCP SERVERS · ${s.servers.length}`),
-        Text({ wrap: 'wrap', children: [words(s.servers)] }),
-        head(`SKILLS AND COMMANDS · ${s.skills.length}`),
-        Text({ wrap: 'wrap', children: [words(s.skills)] }),
-        gap,
-        head('WHYSTACK MCP TOOLS'),
-        ...tools,
-        Text({ dimColor: true, wrap: 'wrap', children: ['Ask Claude: "switch this repo to design". It plans, shows you the plan, then applies.'] }),
-        gap,
+          ? Box({
+              flexDirection: 'row',
+              columnGap: 1,
+              children: [Text({ inverse: true, bold: true, color: 'success', children: [` ● ${s.mode} `] }), Text({ dimColor: true, children: ['mode'] })],
+            })
+          : Text({ color: 'warning', wrap: 'wrap', children: ['No mode · type /mode <name> or ask Claude'] }),
+        line('root', s.top),
+        ...(s.root !== s.top ? [line('project', s.root)] : []),
+        Text({ dimColor: true, children: [`${plugins} plugins · ${servers} servers · ${skills} skills`] }),
+        ...s.alerts.map((a) => Text({ color: 'warning', wrap: 'truncate-end', children: [`! ${a}`] })),
+        head('PLUGINS'),
+        ...groups(s.plugins, ' '),
+        head('MCP SERVERS · TOOLS'),
+        ...groups(s.servers, ' · '),
+        head('SKILLS BY SOURCE'),
+        ...groups(s.skills, ' · '),
+        head('WHYSTACK TOOLS'),
+        ...TOOLS.map(([name, tier, text]) =>
+          Box({ flexDirection: 'row', children: [cell(13, name), cell(7, tier, { color: TIER[tier] }), Text({ wrap: 'truncate-end', children: [text] })] }),
+        ),
+        Text({ dimColor: true, children: ['write and risky ask you first'] }),
         Box({
           flexDirection: 'row',
           columnGap: 2,
+          marginTop: 1,
           children: [
             Button({ key: 'open', label: 'Open whystack-ui', hotkey: 'o', onPress: async () => $.ui.toast(await openPage($)) }),
             Button({
