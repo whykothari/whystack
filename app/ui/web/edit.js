@@ -767,11 +767,11 @@ export function skillsArea(model, refresh) {
     skillQuery = search.value;
     fill();
   };
+  panelKey = null;
   fill();
   if (checked?.quiet) announce(checked.text);
   else if (checked) say(status, checked.text);
   readCounts(() => holder.isConnected && fill());
-  panelKey = null;
   const reopen = reopenKey && skills.find((s) => skillKey(s) === reopenKey);
   reopenKey = null;
   if (reopen) show(reopen);
