@@ -16,7 +16,7 @@ An agent stack: skills, modes, and agent config for every agent that reads Agent
 | `agents/AGENTS.md` | The rules that every agent reads on every computer. |
 | `agents/stack.toml` | The agent settings that whystack sets on every computer. |
 
-Each role and tool is a plugin. Git ignores `roles/<role>/skills/`: whystack makes it from the shelf. List it in both marketplaces: `.claude-plugin/marketplace.json` and `.agents/plugins/marketplace.json`.
+Each role and tool is a plugin. whystack makes `roles/<role>/skills/` from the shelf, and git keeps it. Never edit it: run `whystack refresh` after an edit to a skill, and commit the copies. List it in both marketplaces: `.claude-plugin/marketplace.json` and `.agents/plugins/marketplace.json`.
 
 ## Commands
 

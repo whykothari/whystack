@@ -11,7 +11,7 @@ use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 const DAYS: u64 = 30;
-const COUNT_VERSION: u64 = 2;
+const COUNT_VERSION: u64 = 3;
 const DAY_NANOS: u64 = 24 * 60 * 60 * 1_000_000_000;
 const SKIP_FOLDERS: [&str; 2] = ["memory", "tool-results"];
 
@@ -250,6 +250,32 @@ fn codex_names(text: &str) -> impl Iterator<Item = &str> {
     })
 }
 
+fn codex_reads(line: &str) -> Vec<String> {
+    if !line.contains("\"type\":\"item_completed\"")
+        || !line.contains("\"type\":\"CommandExecution\"")
+    {
+        return Vec::new();
+    }
+    let Ok(record) = serde_json::from_str::<serde_json::Value>(line) else {
+        return Vec::new();
+    };
+    let item = &record["payload"]["item"];
+    if item["type"] != "CommandExecution" {
+        return Vec::new();
+    }
+    let command: Vec<&str> = item["command"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|part| part.as_str())
+        .collect();
+    let command = command.join(" ");
+    let mut names: Vec<String> = codex_names(&command).map(str::to_string).collect();
+    names.sort();
+    names.dedup();
+    names
+}
+
 fn value_after<'a>(text: &'a str, start: &str, key: &str) -> impl Iterator<Item = &'a str> {
     let key = format!("\"{key}\":\"");
     text.match_indices(start).filter_map(move |(at, _)| {
@@ -339,7 +365,12 @@ fn count_record(text: &str, kind: Kind) -> DayCounts {
                 add(&mut counts.mcp, server);
             }
         }
-        Kind::Codex | Kind::Copilot => {
+        Kind::Codex => {
+            for name in text.lines().flat_map(codex_reads) {
+                add(&mut counts.skills, &name);
+            }
+        }
+        Kind::Copilot => {
             for name in codex_names(text) {
                 add(&mut counts.skills, name);
             }
@@ -647,6 +678,24 @@ mod tests {
         assert_eq!(found, ["grilling", "rescue", "unslop"]);
         let codex = "cat /x/.agents/skills/bro/SKILL.md and skills/a/b/SKILL.md";
         assert_eq!(codex_names(codex).collect::<Vec<_>>(), ["bro"]);
+    }
+
+    #[test]
+    fn counts_a_codex_read_once() {
+        let read = r#"{"type":"event_msg","payload":{"type":"item_completed","item":{"type":"CommandExecution","command":["/bin/zsh","-lc","cat ~/.agents/skills/unslop/SKILL.md ~/.agents/skills/bro/SKILL.md ~/.agents/skills/unslop/SKILL.md"],"aggregated_output":"see skills/grilling/SKILL.md"}}}"#;
+        let call = r#"{"type":"response_item","payload":{"type":"custom_tool_call","name":"exec","input":"cat ~/.agents/skills/unslop/SKILL.md"}}"#;
+        let said = r#"{"type":"response_item","payload":{"type":"message","role":"assistant","content":"I read skills/unslop/SKILL.md"}}"#;
+        let text = [
+            read,
+            call,
+            said,
+            "{\"type\":\"world_state\",\"skills/unslop/SKILL.md\"}",
+        ]
+        .join("\n");
+        let counts = count_record(&text, Kind::Codex);
+        assert_eq!(counts.skills.get("unslop"), Some(&1));
+        assert_eq!(counts.skills.get("bro"), Some(&1));
+        assert_eq!(counts.skills.get("grilling"), None);
     }
 
     #[test]

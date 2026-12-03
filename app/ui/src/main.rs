@@ -1,4 +1,5 @@
 mod acp;
+mod addskill;
 mod atomic;
 mod connected;
 mod edit;
@@ -19,6 +20,7 @@ mod setup;
 mod shelf;
 mod tokens;
 mod toolplugins;
+mod trash;
 mod updates;
 mod usage;
 mod web;
@@ -52,7 +54,7 @@ macro_rules! page {
     };
 }
 
-const PAGES: [(&str, &str, &str); 27] = [
+const PAGES: [(&str, &str, &str); 29] = [
     page!("/", "index.html"),
     page!("/app.css", "app.css"),
     page!("/app.js", "app.js"),
@@ -65,6 +67,7 @@ const PAGES: [(&str, &str, &str); 27] = [
     page!("/wizard.js", "wizard.js"),
     page!("/hosted.js", "hosted.js"),
     page!("/manage.js", "manage.js"),
+    page!("/md.js", "md.js"),
     page!("/mode.js", "mode.js"),
     page!("/model.js", "model.js"),
     page!("/navorder.js", "navorder.js"),
@@ -78,6 +81,7 @@ const PAGES: [(&str, &str, &str); 27] = [
     page!("/updaterun.js", "updaterun.js"),
     page!("/projects.js", "projects.js"),
     page!("/resize.js", "resize.js"),
+    page!("/search.js", "search.js"),
     page!("/stack.js", "stack.js"),
     page!("/welcome.js", "welcome.js"),
 ];
@@ -504,6 +508,7 @@ fn route(path: &str, query: &str) -> (&'static str, &'static str, String) {
             &get("owner").unwrap_or_default(),
             &get("name").unwrap_or_default(),
         ),
+        "/api/skills/sources" => toolplugins::skill_sources_json(&get("names").unwrap_or_default()),
         "/api/workspaces" => workspace::workspaces_json(),
         "/api/project/tree" => workspace::tree_json(&get("dir").unwrap_or_default()),
         "/api/project/changes" => modediff::changes_json(&get("dir").unwrap_or_default()),
@@ -563,8 +568,8 @@ fn post(path: &str, body: &str) -> (&'static str, &'static str, String) {
         "/api/project/delete" => workspace::delete_json(body),
         "/api/stack/write" => edit::write_json(body),
         "/api/stack/skill" => edit::new_skill_json(body),
+        "/api/stack/skill/add" => addskill::add_skill_json(body),
         "/api/stack/skill/delete" => edit::delete_skill_json(body),
-        "/api/stack/skill/off" => edit::skill_off_json(body),
         "/api/stack/hooks" => edit::set_hooks_json(body),
         "/api/stack/tool" => edit::new_tool_json(body),
         "/api/stack/mode" => newmode::mode_json(body),

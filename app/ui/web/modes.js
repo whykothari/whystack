@@ -1,21 +1,10 @@
 import { el, getJson } from "./dom.js";
-import { frontmatter } from "./model.js";
+import { frontmatter, listIn } from "./model.js";
 
-export function listIn(text, key) {
-  const top = (text ?? "").split(/^\s*\[/m)[0];
-  const match = new RegExp(`^\\s*${key}\\s*=\\s*\\[([^\\]]*)\\]`, "m").exec(top);
-  if (!match) return [];
-  return [...match[1].replace(/#.*$/gm, "").matchAll(/"([^"]*)"|'([^']*)'/g)].map((m) => m[1] ?? m[2]);
-}
-
-const SHELF = /^skills-registry\/([^/]+)\/SKILL\.md$/;
 const SERVER = /^mcp-registry\/([^/]+)\.json$/;
 
 export function shelfSkills(model) {
-  return [...model.text.keys()].map((p) => SHELF.exec(p)?.[1]).filter(Boolean).sort().map((name) => {
-    const meta = frontmatter(model.text.get(`skills-registry/${name}/SKILL.md`));
-    return { name, description: meta.description ?? "", auto: meta["disable-model-invocation"] !== "true" };
-  });
+  return model.shelfSkills.map((s) => ({ name: s.name, description: s.description, auto: s.claude === "auto" }));
 }
 
 export function shelfServers(model) {

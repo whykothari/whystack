@@ -93,18 +93,17 @@ function rail(modes, selected) {
 }
 
 function skillsTab(model, modes, mode, refresh) {
-  const owner = `roles/${mode.role.name}`;
-  const listed = mode.skills.map((name) => mode.role.skills.find((s) => s.name === name)
+  const listed = mode.skills.map((name) => model.shelfSkills.find((s) => s.name === name)
     ?? { name, folder: "", description: "Not in skills-registry/ yet.", claude: "call", codex: "call", kind: "task", files: [] });
   const parent = mode.parent ? modes.find((m) => m.name === mode.parent) : null;
   const core = modes.find((m) => m.name === "core");
   const folded = (label, names) => (names.length ? el("details", { className: "more" }, el("summary", {}, label),
     el("div", { className: "chips" }, ...names.map((n) => el("span", { className: "chip static" }, n)))) : null);
   return [
-    listed.length ? ownerSkills(listed.map((s) => ({ ...s, owner, ownerName: mode.role.name })), offLists(model)) : [el("p", { className: "muted" }, "This mode lists no skill.")],
+    listed.length ? ownerSkills(listed.map((s) => ({ ...s, owner: "skills-registry", ownerName: mode.role.name })), offLists(model)) : [el("p", { className: "muted" }, "This mode lists no skill.")],
     parent ? folded(`${plural(parent.skills.length, "skill")} from ${parent.name}`, parent.skills) : null,
     mode.name === "core" ? null : folded(`${plural(core?.skills.length ?? 0, "skill")} always on, from core`, core?.skills ?? []),
-    mode.parent ? null : el("div", { className: "button-row" }, el("a", { className: "button", href: `#/skills/new/${owner}` }, icon("plus"), "New skill in this mode")),
+    mode.parent ? null : el("div", { className: "button-row" }, el("a", { className: "button", href: `#/skills/new/roles/${mode.role.name}` }, icon("plus"), "New skill in this mode")),
     model.shelf && mode.name !== "core" && !mode.parent ? el("div", { className: "refresh-box" }, ...refreshBar(mode.role, refresh)) : null,
   ].flat();
 }

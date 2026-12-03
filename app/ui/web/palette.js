@@ -1,4 +1,5 @@
 import { el, returnTo } from "./dom.js";
+import { score } from "./search.js";
 
 const MAX_SHOWN = 50;
 
@@ -9,20 +10,6 @@ let active = 0;
 const dialog = () => document.getElementById("palette");
 const input = () => document.getElementById("palette-input");
 const list = () => document.getElementById("palette-list");
-
-function score(label, query) {
-  const text = label.toLowerCase();
-  if (!query) return 1;
-  const at = text.indexOf(query);
-  if (at === 0) return 4;
-  if (at > 0) return text[at - 1] === " " || text[at - 1] === "/" ? 3 : 2;
-  let from = 0;
-  for (const letter of query) {
-    from = text.indexOf(letter, from) + 1;
-    if (!from) return 0;
-  }
-  return 1;
-}
 
 function show() {
   const query = input().value.trim().toLowerCase();
