@@ -1097,7 +1097,7 @@ export function skillPage(owner, name, file, model, refresh) {
       mark(on);
       if (on) draw();
       view.hidden = !on;
-      edit.hidden = on;
+      area.hidden = on;
     };
     edit.querySelector(".editor-head > button")?.prepend(icon("save"));
     edit.querySelector(".editor-head")?.prepend(filePick);
