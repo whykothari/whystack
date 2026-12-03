@@ -1645,15 +1645,6 @@ dialog > .toast:empty { height: 0; margin: 0; padding: 0; overflow: hidden; }
 .skill-table .skill-about { flex: 1; min-width: 0; font-size: 13px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bulk-bar { position: sticky; top: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 8px 12px; border: 1px solid var(--strong-border); border-radius: var(--radius); background: var(--surface); font-size: 13px; }
 .bulk-bar > span { font-weight: 600; margin-right: auto; }
-.skill-fold { border: 1px solid var(--border); border-radius: var(--radius); }
-.skill-fold > summary { display: flex; align-items: center; gap: 8px; padding: 8px 10px; cursor: pointer; list-style: none; color: var(--muted); font-size: 13px; font-weight: 500; }
-.skill-fold > summary::-webkit-details-marker { display: none; }
-.skill-fold > summary:hover { color: var(--text); background: var(--hover); }
-.skill-fold > summary > svg { width: 14px; height: 14px; transition: transform 0.15s; }
-.skill-fold[open] > summary > svg { transform: rotate(90deg); }
-.skill-fold-body { padding: 0 10px 10px; }
-.skill-fold-body > .meta { margin: 8px 0 0; }
-.skill-fold-body > .meta:first-child { margin: 0 0 8px; }
 .skill-panel-about { margin: 0 0 12px; font-size: 14px; }
 .skill-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 16px; margin: 0 0 12px; padding: 8px 10px; border-radius: 6px; background: var(--hover); font-size: 13px; }
 .skill-facts dt { color: var(--muted); }
@@ -1700,8 +1691,8 @@ button.chip.active { background: var(--active); color: var(--text); border-color
 .skill-split.open .skill-table td { padding: 5px 10px; border-top: 0; font-size: 13px; }
 .skill-split.open .skill-table tbody tr:first-child td { border-top: 0; }
 .skill-split.open .skill-table tbody tr.open > td.col-name { box-shadow: inset 3px 0 0 var(--text); }
-.skill-split.open .skill-fold { display: none; }
-.skill-head + .skill-split .skill-fold { margin-top: 12px; }
+.skill-split.open .skill-external { display: none; }
+.skill-external { margin: 12px 0 0; }
 .skill-tools { display: flex; align-items: center; gap: 4px; }
 .tool-gap { width: 1px; height: 18px; margin: 0 4px; background: var(--border); }
 .icon-button.danger-icon { color: var(--warn); }

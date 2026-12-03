@@ -334,7 +334,6 @@ function skillRow(skill, lists, { kindInHeading = false, usualLoad = null } = {}
 
 let skillQuery = "";
 let skillSort = null;
-let showOther = false;
 let panelKey = null;
 const picked = new Set();
 
@@ -595,22 +594,15 @@ export function skillsArea(model, refresh) {
       picked.clear();
       fill();
     };
-    const hit = (name) => !q || name.toLowerCase().includes(q.toLowerCase());
-    const others = offOther.filter(([name]) => hit(name));
-    const otherFold = el("details", { className: "skill-fold", open: showOther },
-      el("summary", {}, icon("chevron"), `Off, from other plugins (${others.length})`),
-      el("div", { className: "skill-fold-body" },
-        el("div", { className: "chips" }, ...others.map(([name, where]) => el("span", { className: "chip static" }, where ? `${name} (${where})` : name))),
-        el("p", { className: "meta" }, "These skills come from plugins outside the stack. agents/stack.toml turns them off.")));
-    otherFold.ontoggle = () => {
-      showOther = otherFold.open;
-    };
+    const external = offOther.length ? el("p", { className: "meta skill-external", title: offOther.map(([name, where]) => where ? `${name} (${where})` : name).join("\n") },
+      `${plural(offOther.length, "external skill")} ${offOther.length === 1 ? "is" : "are"} off. Plugins that you installed in Codex or Claude add them, not your stack. agents/stack.toml turns them off. See `,
+      el("a", { href: "#/plugins" }, "Plugins"), ".") : null;
     keepFocus(holder, () => holder.replaceChildren(...[
       chosen.length ? el("div", { className: "bulk-bar", role: "region", ariaLabel: "Picked skills" },
         el("span", {}, `${plural(chosen.length, "skill")} picked`), delButton, clear) : null,
       status,
       sorted.length ? skillTable(sorted, show, fill, "Skills", offTags) : el("p", { className: "muted" }, q ? "No skill matches." : "No skills yet."),
-      others.length ? otherFold : null].filter(Boolean)));
+      external].filter(Boolean)));
     count.textContent = q ? `${found.length} of ${skills.length} skills shown.` : count.textContent && `All ${skills.length} skills shown.`;
   };
   search.oninput = () => {
