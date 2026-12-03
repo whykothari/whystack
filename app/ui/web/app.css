@@ -962,6 +962,8 @@ body.resizing { cursor: col-resize; user-select: none; }
 
 .editor { margin: 12px 0 20px; }
 .editor-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 6px; }
+.editor-head > button:has(.icon) { display: inline-flex; align-items: center; gap: 6px; }
+.editor-head > button .icon { width: 14px; height: 14px; }
 .editor-head code { font: 12px var(--mono); color: var(--muted); overflow-wrap: anywhere; }
 .code-edit { width: 100%; box-sizing: border-box; font: 12.5px/1.5 var(--mono); color: inherit; background: var(--surface); border: 1px solid var(--control-border); border-radius: 8px; padding: 10px 12px; resize: vertical; tab-size: 2; }
 
@@ -1702,9 +1704,13 @@ button.chip.active { background: var(--active); color: var(--text); border-color
 @media (max-width: 720px) {
   #view:has(.skill-split.open:not(.skill-edit)) > .skill-head { display: none; }
   .skill-split.open { margin-top: 0; }
-  .skill-back { display: inline-grid; margin-left: -8px; }
+  .skill-title .skill-back { display: inline-grid; place-items: center; width: 32px; height: 32px; min-height: 32px; padding: 0; margin-right: 6px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); color: var(--text); }
+  .skill-back:hover { background: var(--hover); }
+  .skill-back .icon { width: 18px; height: 18px; }
   .skill-crumb { display: inline; }
   .skill-detail-head .skill-close, .skill-detail-head .tool-gap { display: none; }
+  #main:has(.skill-edit) .crumbs, .skill-edit .editor-head code { display: none; }
+  .skill-edit .editor-head { justify-content: flex-end; }
 }
 .app-modal.ask-modal { width: min(28rem, calc(100vw - 32px)); height: fit-content; padding: 20px 22px; gap: 10px; }
 .ask-modal h2 { margin: 0; font-size: 17px; }

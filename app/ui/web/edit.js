@@ -560,7 +560,7 @@ export function skillsArea(model, refresh) {
   const show = (skill, focus = true) => {
     panelKey = skillKey(skill);
     const title = el("h2", { id: "skill-detail-title", tabIndex: -1 }, el("span", { className: "skill-crumb" }, "Skills / "), skill.name);
-    const back = el("button", { type: "button", className: "icon-button skill-back", ariaLabel: "Back to Skills", title: "Back" }, icon("chevronLeft"));
+    const back = el("button", { type: "button", className: "skill-back", ariaLabel: "Back to Skills", title: "Back to Skills" }, icon("arrowLeft"));
     const close = el("button", { type: "button", className: "icon-button skill-close", ariaLabel: `Close ${skill.name}`, title: "Close (Esc)" }, icon("close"));
     back.onclick = hide;
     close.onclick = hide;
@@ -724,16 +724,23 @@ export function skillPage(owner, name, file, model, refresh) {
     const area = edit.querySelector("textarea");
     guardLeave(area, path, refresh);
     const view = el("div", { className: "skill-edit-preview", hidden: true });
-    const preview = el("button", { type: "button", ariaPressed: "false" }, "Preview");
+    const preview = el("button", { type: "button", className: "icon-button", ariaPressed: "false" });
     const draw = () => view.replaceChildren(...skillPreview(skill, current, area.value, model));
+    const mark = (on) => {
+      preview.ariaPressed = String(on);
+      preview.ariaLabel = on ? "Stop preview" : "Preview";
+      preview.title = on ? "Stop preview and edit again" : "Preview: see the skill as it will look";
+      preview.replaceChildren(icon(on ? "eyeOff" : "eye"));
+    };
+    mark(false);
     preview.onclick = () => {
       const on = preview.ariaPressed !== "true";
-      preview.ariaPressed = String(on);
-      preview.textContent = on ? "Edit" : "Preview";
+      mark(on);
       if (on) draw();
       view.hidden = !on;
       edit.hidden = on;
     };
+    edit.querySelector(".editor-head > button")?.prepend(icon("save"));
     readCounts(() => view.isConnected && !view.hidden && draw());
     tools.push(preview);
     box.append(edit, view);
@@ -749,7 +756,7 @@ export function skillPage(owner, name, file, model, refresh) {
     el("div", { className: "skill-split open skill-edit" },
       el("div", { className: "skill-list-col" }, names),
       el("section", { className: "skill-edit-main", ariaLabelledby: "skill-edit-title" },
-        el("div", { className: "skill-detail-head" }, el("h1", { id: "skill-edit-title" }, skill.name), el("div", { className: "skill-tools" }, ...tools, remove)),
+        el("div", { className: "skill-detail-head" }, el("div", { className: "skill-title" }, el("a", { href: "#/skills", className: "button skill-back", ariaLabel: "Back to Skills", title: "Back to Skills" }, icon("arrowLeft")), el("h1", { id: "skill-edit-title" }, el("span", { className: "skill-crumb" }, "Skills / "), skill.name)), el("div", { className: "skill-tools" }, ...tools, remove)),
         status, chips, box)),
   ];
 }
