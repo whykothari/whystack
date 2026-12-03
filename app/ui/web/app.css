@@ -1716,6 +1716,10 @@ button.chip.active { background: var(--active); color: var(--text); border-color
 .skill-split.open .skill-external { display: none; }
 .skill-external { margin: 12px 0 0; }
 .skill-external .link-button { display: inline; min-height: 0; padding: 4px 0; color: var(--text); text-decoration-color: currentColor; }
+.skill-external .link-button .icon { width: 14px; height: 14px; margin-left: 2px; vertical-align: -2px; opacity: 0; transform: translateX(-4px); transition: opacity 120ms, transform 120ms; }
+.skill-external .link-button:hover, .skill-external .link-button:focus-visible { text-decoration-thickness: 2px; }
+.skill-external .link-button:hover .icon, .skill-external .link-button:focus-visible .icon { opacity: 1; transform: none; }
+@media (prefers-reduced-motion: reduce) { .skill-external .link-button .icon { transition: none; } }
 .skill-tools { display: flex; align-items: center; gap: 4px; }
 .icon-button.danger-icon { color: var(--warn); }
 .skill-title { display: flex; align-items: center; gap: 4px; min-width: 0; }

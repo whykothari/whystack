@@ -665,13 +665,12 @@ export function skillsArea(model, refresh) {
       picked.clear();
       fill();
     };
-    const sources = el("button", { type: "button", className: "link-button", ariaHaspopup: "dialog" }, `${plural(offOther.length, "skill")} from other plugins ${offOther.length === 1 ? "is" : "are"} off`);
+    const sources = el("button", { type: "button", className: "link-button", ariaHaspopup: "dialog", title: "See the plugins" }, `${plural(offOther.length, "skill")} from other plugins ${offOther.length === 1 ? "is" : "are"} off.`, icon("chevron"));
     sources.onclick = () => showSources(offOther.map(([name]) => name), sources);
     const external = el("p", { className: "meta skill-external" },
       q ? `${found.length} of ${plural(skills.length, "skill")} shown.` : `${plural(skills.length, "skill")} in the stack.`,
       offOther.length ? " " : null,
-      offOther.length ? sources : null,
-      offOther.length ? "." : null);
+      offOther.length ? sources : null);
     keepFocus(holder, () => holder.replaceChildren(...[
       chosen.length ? el("div", { className: "bulk-bar", role: "region", ariaLabel: "Picked skills" },
         el("span", {}, `${plural(chosen.length, "skill")} picked`), delButton, clear) : null,
