@@ -502,6 +502,42 @@ function skillFacts(skill, model, text = model.text.get(`${skill.folder}SKILL.md
       el("dt", {}, "Tokens"), el("dd", { title: ROUGH }, uses === null ? "Counting." : tokenText(uses * lazy))));
 }
 
+function frontmatter(text) {
+  const block = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text ?? "");
+  const fields = {};
+  let parent = null;
+  for (const line of block ? block[1].split(/\r?\n/) : []) {
+    const match = /^(\s*)([\w-]+):\s*(.*)$/.exec(line);
+    if (!match) continue;
+    const value = match[3].replace(/^["']|["']$/g, "");
+    if (!match[1]) {
+      parent = value ? null : match[2];
+      fields[match[2]] = value || {};
+    } else if (parent) fields[parent][match[2]] = value;
+  }
+  return fields;
+}
+
+function skillDetails(skill, model) {
+  const fm = frontmatter(model.text.get(`${skill.folder}SKILL.md`));
+  const meta = typeof fm.metadata === "object" ? fm.metadata : {};
+  const licenseFile = skill.files.find((f) => /^LICEN[CS]E(\.|$)/i.test(f));
+  const licenseText = licenseFile ? model.text.get(`${skill.folder}${licenseFile}`) ?? "" : "";
+  const holder = /copyright\s+(?:\(c\)|©)?\s*(?:\d{4}(?:\s*[-–]\s*\d{4})?,?\s*)?(.+)/i.exec(licenseText)?.[1]?.trim();
+  const text = (v) => (typeof v === "string" && v ? v : null);
+  const rows = [
+    ["Version", text(fm.version) ?? text(meta.version)],
+    ["Author", text(fm.author) ?? text(meta.author) ?? holder],
+    ["License", text(fm.license) ?? (licenseText.split("\n")[0].replace(/\s+license$/i, "").trim() || null)],
+    ["Compatibility", text(fm.compatibility)],
+    ["Allowed tools", text(fm["allowed-tools"])],
+    ["Model", text(fm.model)],
+    ["Arguments", text(fm["argument-hint"])],
+    ["Source", skill.owner],
+  ].filter(([, v]) => v);
+  return el("dl", { className: "overview-source" }, ...rows.flatMap(([k, v]) => [el("dt", {}, k), el("dd", {}, v)]));
+}
+
 function skillOverview(skill, model, lists) {
   const off = offBadges(skill, lists);
   return el("div", { className: "skill-overview" },
@@ -510,7 +546,7 @@ function skillOverview(skill, model, lists) {
     el("div", { className: "overview-side" },
       off.length ? el("div", { className: "badges" }, ...off) : null,
       skillFacts(skill, model),
-      el("dl", { className: "overview-source" }, el("dt", {}, "Source"), el("dd", {}, skill.owner))));
+      skillDetails(skill, model)));
 }
 
 function skillPanel(skill, model, refresh, hide) {
