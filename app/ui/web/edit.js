@@ -781,7 +781,7 @@ const asBase64 = (file) => new Promise((resolve, reject) => {
 function addSkillModal(refresh, opener) {
   let way = "git";
   let chosen = [];
-  const source = el("input", { type: "text", placeholder: "npx skills add vercel-labs/skills --skill find-skills", autocomplete: "off", spellcheck: false, ariaLabel: "Command, owner/repo, or GitHub link" });
+  const source = el("input", { type: "text", placeholder: "npx skills add owner/repo --skill name", autocomplete: "off", spellcheck: false, ariaLabel: "Command, owner/repo, or GitHub link" });
   const pick = el("select", { ariaLabel: "Skill in the repo", hidden: true });
   const folderInput = el("input", { type: "file", multiple: true, hidden: true });
   folderInput.webkitdirectory = true;
