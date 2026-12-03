@@ -8,6 +8,5 @@
   },
   "repository": "https://github.com/whykothari/whystack",
   "license": "MIT",
-  "mcpServers": "./mcp.json",
-  "hooks": "./mod/hooks.json"
+  "mcpServers": "./mcp.json"
 }
