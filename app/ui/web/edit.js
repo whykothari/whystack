@@ -2,7 +2,7 @@ import { el, icon, badge, loadBadge, field, pre, getJson, postJson, focusLost, k
 import { findAll } from "./search.js";
 import { markdown, withoutFrontmatter } from "./md.js";
 import { skillLoad, OFF_TABLES, offLists } from "./model.js";
-import { mcpSection, TOOLS_KEY, readUsage } from "./manage.js";
+import { mcpSection, TOOLS_KEY, readUsage, readUsageAgain } from "./manage.js";
 import { pluginSwitches } from "./toolswitch.js";
 
 function allSkills(model) {
@@ -336,6 +336,20 @@ let skillQuery = "";
 let skillSort = null;
 let panelKey = null;
 const closedFolders = new Set();
+let checkBefore = null;
+let skillChanges = { added: new Set(), changed: new Set() };
+
+function skillPrints(model) {
+  return new Map(allSkills(model).map((s) => [skillKey(s), [...s.files, ...s.files.map((f) => model.text.get(`${s.folder}${f}`) ?? "")].join("\0")]));
+}
+
+function changeSummary(before, after) {
+  const added = new Set([...after.keys()].filter((key) => !before.has(key)));
+  const changed = new Set([...after.keys()].filter((key) => before.has(key) && before.get(key) !== after.get(key)));
+  const removed = [...before.keys()].filter((key) => !after.has(key)).length;
+  const parts = [added.size ? `${added.size} new` : "", changed.size ? `${changed.size} changed` : "", removed ? `${removed} removed` : ""].filter(Boolean);
+  return { added, changed, text: parts.length ? `${plural(added.size + changed.size + removed, "skill")}: ${parts.join(", ")}.` : "No skill changes." };
+}
 const picked = new Set();
 
 const skillKey = (skill) => `${skill.owner}/${skill.name}`;
@@ -563,7 +577,31 @@ export function skillsArea(model, refresh) {
   [...picked].forEach((key) => known.has(key) || picked.delete(key));
   const search = el("input", { type: "search", value: skillQuery, placeholder: "Find by name or description", ariaLabel: "Find a skill", className: "search", spellcheck: false });
   const holder = el("div", { className: "skill-list" });
-  const offTags = (skill) => offBadges(skill, lists);
+  const offTags = (skill) => [
+    ...(skillChanges.added.has(skillKey(skill)) ? [badge("new", "on")] : skillChanges.changed.has(skillKey(skill)) ? [badge("changed", "on")] : []),
+    ...offBadges(skill, lists)];
+  const checked = checkBefore && changeSummary(checkBefore, skillPrints(model));
+  if (checked) {
+    skillChanges = checked;
+    checkBefore = null;
+  }
+  const check = el("button", { type: "button", className: "icon-button skill-check", ariaLabel: "Check for skill changes", title: "Check for skill changes" }, icon("sync"));
+  check.onclick = async () => {
+    check.classList.add("busy");
+    check.disabled = true;
+    checkBefore = skillPrints(model);
+    await readUsageAgain().then((data) => {
+      usageCounts = new Map(data.skills.map((s) => [`${s.kind}s/${s.owner}/${s.name}`, s]));
+    }, () => {});
+    try {
+      await refresh();
+    } catch (error) {
+      checkBefore = null;
+      check.classList.remove("busy");
+      check.disabled = false;
+      say(status, `Cannot read the skills again: ${error.message}`, "warn");
+    }
+  };
   const offOther = [...new Set(Object.values(lists).flat())]
     .filter((name) => !skills.some((s) => s.name === name))
     .map((name) => [name, lists.skills.includes(name) ? "" : `off in ${OFF_TABLES.filter(([t]) => lists[t].includes(name)).map(([t]) => t[0].toUpperCase() + t.slice(1).split(".")[0]).join(", ")}`]);
@@ -635,13 +673,14 @@ export function skillsArea(model, refresh) {
     fill();
   };
   fill();
+  if (checked) say(status, checked.text);
   readCounts(() => holder.isConnected && fill());
   panelKey = null;
   return [
     el("div", { className: "skill-head" },
       el("div", { className: "skill-head-title" },
         el("h1", {}, "Skills", el("span", { className: "skill-total" }, String(skills.length))),
-        el("a", { className: "button skill-add", href: "#/skills/new", title: "Add a skill" }, icon("plus"), "Add")),
+        el("a", { className: "button skill-add", href: "#/skills/new", title: "Add a skill" }, icon("plus"), "Add"), check),
       el("div", { className: "button-row" }, search)),
     split,
   ];
