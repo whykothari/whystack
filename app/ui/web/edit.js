@@ -130,7 +130,16 @@ function editor(path, text, refresh) {
   saveWhenChanged(area, save);
   saveTextOnClick(save, area, status, (sent) => postJson("api/stack/write", { path, text: sent }), () => refresh(`Saved ${path}.`));
   saveKey(area, save);
-  return el("div", { className: "editor" }, el("div", { className: "editor-head" }, el("code", {}, path), save), area, status);
+  const discard = el("button", { type: "button", title: "Discard the changes that are not saved" }, "Discard");
+  const markDiscard = () => (discard.disabled = area.value === area.saved);
+  area.addEventListener("input", markDiscard);
+  markDiscard();
+  discard.onclick = () => {
+    area.value = area.saved;
+    area.dispatchEvent(new Event("input"));
+    area.focus();
+  };
+  return el("div", { className: "editor" }, el("div", { className: "editor-head" }, el("code", {}, path), el("div", { className: "button-row" }, discard, save)), area, status);
 }
 
 const plural = (n, one) => `${n} ${n === 1 ? one : `${one}s`}`;
@@ -1099,7 +1108,7 @@ export function skillPage(owner, name, file, model, refresh) {
       view.hidden = !on;
       area.hidden = on;
     };
-    edit.querySelector(".editor-head > button")?.prepend(icon("save"));
+    edit.querySelector(`[data-key="save:${CSS.escape(path)}"]`)?.prepend(icon("save"));
     edit.querySelector(".editor-head")?.prepend(filePick);
     readCounts(() => view.isConnected && !view.hidden && draw());
     if (current === "SKILL.md") tools.push(preview);

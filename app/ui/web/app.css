@@ -962,8 +962,9 @@ body.resizing { cursor: col-resize; user-select: none; }
 
 .editor { margin: 12px 0 20px; }
 .editor-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 6px; }
-.editor-head > button:has(.icon) { display: inline-flex; align-items: center; gap: 6px; }
-.editor-head > button .icon { width: 14px; height: 14px; }
+.editor-head button:has(.icon) { display: inline-flex; align-items: center; gap: 6px; }
+.editor-head > .button-row { flex: none; gap: 8px; margin: 0; }
+.editor-head button .icon { width: 14px; height: 14px; }
 .editor-head code { font: 12px var(--mono); color: var(--muted); overflow-wrap: anywhere; }
 .code-edit { width: 100%; box-sizing: border-box; font: 12.5px/1.5 var(--mono); color: inherit; background: var(--surface); border: 1px solid var(--control-border); border-radius: 8px; padding: 10px 12px; resize: vertical; tab-size: 2; }
 
@@ -1806,7 +1807,7 @@ button.chip.active { background: var(--active); color: var(--text); border-color
   .skill-detail-head .skill-close { display: none; }
   #main:has(.skill-edit) .crumbs, .skill-edit .editor-head code { display: none; }
   .skill-edit .editor-head { justify-content: space-between; }
-  .skill-edit .editor-head > button:last-child { margin-left: auto; }
+  .skill-edit .editor-head > .button-row { margin-left: auto; }
 }
 .app-modal.ask-modal { width: min(34rem, calc(100vw - 32px)); height: fit-content; padding: 20px 22px; gap: 10px; }
 .ask-modal h2 { margin: 0; font-size: 17px; }
