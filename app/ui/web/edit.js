@@ -501,43 +501,55 @@ function skillFacts(skill, model, text = model.text.get(`${skill.folder}SKILL.md
       el("dt", {}, "Tokens"), el("dd", {}, uses === null ? "Counting." : tokenText(uses * lazy))));
 }
 
+function skillOverview(skill, model, lists, pick) {
+  const files = ["SKILL.md", ...skill.files.filter((f) => f !== "SKILL.md").sort()];
+  const off = offBadges(skill, lists);
+  const row = (file) => {
+    const button = el("button", { type: "button", className: "overview-file" }, icon("file"), el("span", {}, file), icon("chevron"));
+    button.onclick = () => pick(file);
+    return el("li", {}, button);
+  };
+  return el("div", { className: "skill-overview" },
+    el("div", { className: "overview-main" },
+      el("p", { className: "skill-panel-about" }, skill.description || "No description."),
+      el("h3", { className: "overview-head" }, "Files"),
+      el("ul", { className: "overview-files" }, ...files.map(row))),
+    el("div", { className: "overview-side" },
+      off.length ? el("div", { className: "badges" }, ...off) : null,
+      skillFacts(skill, model),
+      el("dl", { className: "overview-source" }, el("dt", {}, "Source"), el("dd", {}, skill.owner))));
+}
+
 function skillPanel(skill, model, refresh, hide) {
   const lists = offLists(model);
   const status = message();
   const body = el("div", { className: "skill-preview" });
-  const many = skill.files.length > 1;
   const tree = el("nav", { className: "panel-tree", ariaLabel: `Files in ${skill.name}` });
-  const filePick = many ? el("button", { type: "button", className: "skill-file-pick", ariaHaspopup: "true", ariaExpanded: "false" }) : null;
+  const filePick = el("button", { type: "button", className: "skill-file-pick", ariaHaspopup: "true", ariaExpanded: "false" });
   const menuHolder = el("div", { className: "file-menu-holder" });
   const showFile = (file) => {
-    body.replaceChildren(filePreview(skill, file, model));
-    tree.replaceChildren(fileRow(skill, "SKILL.md", file, 1, showFile), fileTree(skill, file, 1, showFile));
-    if (!filePick) return;
+    body.classList.toggle("on-file", Boolean(file));
+    body.replaceChildren(file ? filePreview(skill, file, model) : skillOverview(skill, model, lists, showFile));
+    tree.replaceChildren(fileRow(skill, "SKILL.md", file, 1, showFile), fileTree(skill, file ?? "", 1, showFile));
+    tree.closest(".tree-tr")?.previousElementSibling?.classList.toggle("on-file", Boolean(file));
+    filePick.hidden = !file;
+    const fromMenu = menuHolder.contains(document.activeElement);
+    menuHolder.replaceChildren(file ? fileMenu(skill, file, filePick, showFile) : "");
+    if (!file) return;
     filePick.ariaLabel = `File: ${file}. Choose another file`;
     filePick.replaceChildren(icon("file"), el("span", {}, file), icon("chevron"));
-    const fromMenu = menuHolder.contains(document.activeElement);
-    menuHolder.replaceChildren(fileMenu(skill, file, filePick, showFile));
     filePick.ariaExpanded = "false";
     if (fromMenu) filePick.focus();
   };
-  showFile("SKILL.md");
+  showFile(null);
   const del = deleteSkills([skill], refresh, status, hide);
   const edit = el("a", { className: "icon-button", href: skillHref(skill), ariaLabel: `Edit ${skill.name}`, title: "Edit" }, icon("pencil"));
   const remove = el("button", { type: "button", className: "icon-button danger-icon", ariaLabel: `Delete ${skill.name}`, title: "Delete" }, icon("trash"));
   remove.onclick = () => del(remove);
-  const off = offBadges(skill, lists);
   return {
     tools: [edit, remove],
-    body: [
-      off.length ? el("div", { className: "badges" }, ...off) : null,
-      el("p", { className: "skill-panel-about" }, skill.description || "No description."),
-      skillFacts(skill, model),
-      status,
-      filePick,
-      filePick ? menuHolder : null,
-      body,
-    ],
-    tree: many ? tree : null,
+    body: [status, filePick, menuHolder, body],
+    tree,
   };
 }
 
@@ -632,6 +644,7 @@ export function skillsArea(model, refresh) {
     panelKey = null;
     panelTree = null;
     holder.querySelectorAll(".tree-tr").forEach((tr) => tr.remove());
+    holder.querySelectorAll("tr.on-file").forEach((tr) => tr.classList.remove("on-file"));
     detail.hidden = true;
     split.classList.remove("open");
     holder.querySelectorAll("tr.open").forEach((tr) => tr.classList.remove("open"));
@@ -650,6 +663,7 @@ export function skillsArea(model, refresh) {
     detail.replaceChildren(el("div", { className: "skill-detail-head" }, el("div", { className: "skill-title" }, back, title), el("div", { className: "skill-tools" }, ...panel.tools, close)), ...panel.body.filter(Boolean));
     panelTree = panel.tree;
     holder.querySelectorAll(".tree-tr").forEach((tr) => tr.remove());
+    holder.querySelectorAll("tr.on-file").forEach((tr) => tr.classList.remove("on-file"));
     if (panelTree) holder.querySelector(`tr[data-key="${CSS.escape(panelKey)}"]`)?.after(treeRow());
     detail.onkeydown = (event) => {
       if (event.key === "Escape") {
@@ -926,7 +940,10 @@ function guardLeave(area, path, refresh) {
 }
 
 function fileMenu(skill, current, opener, pick = null) {
+  const overview = pick ? el("button", { type: "button", className: "tree-row tree-file", style: "--depth: 0" }, icon("chevronLeft"), "Overview") : null;
+  if (overview) overview.onclick = () => pick(null);
   const menu = el("nav", { className: "file-menu", popover: "auto", ariaLabel: `Files in ${skill.name}` },
+    overview,
     fileRow(skill, "SKILL.md", current, 0, pick),
     fileTree(skill, current, 0, pick));
   const place = () => {
