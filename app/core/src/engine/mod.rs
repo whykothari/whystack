@@ -18,6 +18,7 @@ pub mod mode_steps;
 pub mod modediff;
 pub mod modefile;
 pub mod off;
+pub mod own_plugin;
 pub mod plugins;
 pub mod record;
 pub mod undo;

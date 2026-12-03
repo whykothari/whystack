@@ -19,6 +19,7 @@ flowchart LR
     subgraph app["app/"]
       cli["cli/ (whystack)"]
       mcp["mcp/ (whystack mcp)"]
+      plugin["plugin/ (whystack-app)"]
       ui["ui/ (whystack-ui)"]
     end
   end
@@ -53,7 +54,7 @@ The computer links core only. Roles come per project. Do not also install the co
 | --- | --- |
 | Any session | Ask in plain words, or call a sub-role with a task: `/copywriter headline` in Claude, `$copywriter headline` in Codex. |
 | A project | In the project folder, run `whystack mode software-engineer`, then start a new session there. |
-| A project, from Claude | Run `/mode software-engineer` in a session. The whystack-ui mod adds `/mode`. It runs `whystack mode` in the folder of the session. `/mode` alone shows the mode. |
+| A project, from Claude | Run `/mode software-engineer` in a session. The whystack-app plugin adds `/mode`. It runs `whystack mode` in the folder of the session. `/mode` alone shows the mode. |
 | A project, from the page | Open the project in whystack-ui and pick a mode. |
 | Stop | `whystack mode none` |
 
@@ -131,6 +132,20 @@ To run it from a clone: `cargo run --release --manifest-path app/ui/Cargo.toml`.
 
 A `v*` tag builds the release for macOS and Linux. Each push to main of whystack deploys the hosted page. whystack-default has no CI, so after a stack push, run the pages workflow by hand. CI clones whystack-default, so it passes only while that repo is public.
 
+## Agent plugin
+
+The whystack-app plugin lets an agent change whystack only through the whystack MCP tools. The agent plans a change, shows it to you, and applies it after you agree. The harness asks you before each apply. With no MCP tools, the agent runs `whystack ui` and you make the change on the page. The plugin also adds `/whystack` and `/mode` to Claude Code.
+
+`whystack link` installs it in Claude and Codex. To install it by hand:
+
+| Agent | Command |
+| --- | --- |
+| Claude Code | `claude plugin marketplace add whykothari/whystack --sparse .claude-plugin app/plugin`, then `claude plugin install whystack-app@whystack-app` |
+| Codex | `codex plugin marketplace add whykothari/whystack --sparse .agents --sparse app/plugin`, then `codex plugin add whystack-app@whystack-app` |
+| Antigravity | `agy plugin install <clone>/app/plugin` |
+
+`--sparse` checks out only the marketplace files and `app/plugin`, not the whole repo.
+
 ## Layout
 
 Your whystack home, `~/.whystack` (`$WHYSTACK_HOME` overrides it):
@@ -151,10 +166,12 @@ whystack/
     core/                       the library that both programs use
     cli/                        whystack-cli, the Rust CLI
     mcp/                        the MCP server for agents, started by whystack mcp
+    plugin/                     the whystack-app agent plugin: MCP entry, skill, /whystack and /mode
     skeleton/                   the bare stack that whystack init --empty makes
     ui/                         whystack-ui: Rust server in src/, page in web/
     tests/cli.sh                the tests of the whystack command
   assets/brand/                 the brand kit
+  .claude-plugin/ .agents/      the marketplace of the whystack-app plugin
   .github/                      checks, hosted page, releases, issue forms
 ```
 

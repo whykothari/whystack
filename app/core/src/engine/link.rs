@@ -216,6 +216,7 @@ pub fn run(ctx: &mut Ctx, dry: bool) -> Result<bool, String> {
     unpack(ctx, "claude", &h(".claude/settings.json"), true)?;
     unpack(ctx, "codex", &h(".codex/config.toml"), true)?;
     let plugins_ok = plugins::register(ctx, None).is_ok();
+    own_plugin::install(ctx)?;
     if a("agents/claude/hooks/privacy-guard.py").exists() && !h(".claude/hooks/private-terms.txt").is_file() {
         ctx.say("add your private terms to ~/.claude/hooks/private-terms.txt, one per line, so the privacy guard can find them");
     }

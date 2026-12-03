@@ -36,7 +36,7 @@ pub fn plugin_hash(dir: &Path) -> String {
     crate::hash::sha1(all.as_bytes())
 }
 
-fn run_text(program: &str, args: &[&str]) -> String {
+pub(super) fn run_text(program: &str, args: &[&str]) -> String {
     runner::run(Spec::new(program).args(args))
         .ok()
         .filter(|o| o.ok)
@@ -44,7 +44,7 @@ fn run_text(program: &str, args: &[&str]) -> String {
         .unwrap_or_default()
 }
 
-fn act(ctx: &mut Ctx, program: &str, args: &[&str]) -> bool {
+pub(super) fn act(ctx: &mut Ctx, program: &str, args: &[&str]) -> bool {
     ctx.act(Act::Run {
         program: program.into(),
         args: args.iter().map(|a| a.to_string()).collect(),
