@@ -963,7 +963,9 @@ body.resizing { cursor: col-resize; user-select: none; }
 .editor { margin: 12px 0 20px; }
 .editor-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 6px; }
 .editor-head button:has(.icon) { display: inline-flex; align-items: center; gap: 6px; }
-.editor-head > .button-row { flex: none; gap: 8px; margin: 0; }
+.editor-head > .button-row { flex: none; gap: 2px; margin: 0; }
+.editor-head .icon-button.primary { color: var(--text); background: var(--active); }
+.editor-head .icon-button:disabled { opacity: 0.4; cursor: default; }
 .editor-head button .icon { width: 14px; height: 14px; }
 .editor-head code { font: 12px var(--mono); color: var(--muted); overflow-wrap: anywhere; }
 .code-edit { width: 100%; box-sizing: border-box; font: 12.5px/1.5 var(--mono); color: inherit; background: var(--surface); border: 1px solid var(--control-border); border-radius: 8px; padding: 10px 12px; resize: vertical; tab-size: 2; }

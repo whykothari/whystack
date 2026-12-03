@@ -125,12 +125,12 @@ export function draftArea(key, text, label, rows, status) {
 function editor(path, text, refresh, label = path) {
   const status = message();
   const area = draftArea(path, text, `Text of ${path}`, Math.min(32, Math.max(8, (text ?? "").split("\n").length + 1)), status);
-  const save = el("button", { type: "button" }, "Save");
+  const save = el("button", { type: "button", className: "icon-button", ariaLabel: "Save", title: "Save (⌘S)" }, icon("save"));
   save.dataset.key = `save:${path}`;
   saveWhenChanged(area, save);
   saveTextOnClick(save, area, status, (sent) => postJson("api/stack/write", { path, text: sent }), () => refresh(`Saved ${path}.`));
   saveKey(area, save);
-  const discard = el("button", { type: "button", title: "Discard the changes that are not saved" }, icon("undo"), "Discard");
+  const discard = el("button", { type: "button", className: "icon-button", ariaLabel: "Discard changes", title: "Discard the changes that are not saved" }, icon("undo"));
   const markDiscard = () => (discard.disabled = area.value === area.saved);
   area.addEventListener("input", markDiscard);
   markDiscard();
@@ -139,7 +139,7 @@ function editor(path, text, refresh, label = path) {
     area.dispatchEvent(new Event("input"));
     area.focus();
   };
-  return el("div", { className: "editor" }, el("div", { className: "editor-head" }, el("code", { title: path }, label), el("div", { className: "button-row" }, discard, save)), area, status);
+  return el("div", { className: "editor" }, el("div", { className: "editor-head" }, el("code", { title: path }, label), el("div", { className: "button-row" }, save, discard)), area, status);
 }
 
 const plural = (n, one) => `${n} ${n === 1 ? one : `${one}s`}`;
@@ -1108,7 +1108,6 @@ export function skillPage(owner, name, file, model, refresh) {
       view.hidden = !on;
       area.hidden = on;
     };
-    edit.querySelector(`[data-key="save:${CSS.escape(path)}"]`)?.prepend(icon("save"));
     edit.querySelector(".editor-head")?.prepend(filePick);
     readCounts(() => view.isConnected && !view.hidden && draw());
     if (current === "SKILL.md") tools.push(preview);
