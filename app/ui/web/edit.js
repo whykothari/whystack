@@ -337,7 +337,7 @@ let skillSort = null;
 let panelKey = null;
 let panelTree = null;
 const treeRow = () => el("tr", { className: "tree-tr" }, el("td", {}, panelTree));
-const closedFolders = new Set();
+const openFolders = new Set();
 let checkBefore = null;
 let skillChanges = { added: new Set(), changed: new Set() };
 
@@ -482,19 +482,23 @@ function filePreview(skill, file, model) {
 }
 
 function skillFacts(skill, model, text = model.text.get(`${skill.folder}SKILL.md`)) {
-  const body = withoutFrontmatter(text);
-  const each = tokens(body);
+  const lazy = tokens(withoutFrontmatter(text));
   const auto = skill.claude === "auto" || skill.codex === "auto";
+  const active = auto ? tokens(`${skill.name} ${skill.description}`) : 0;
   const uses = usesOf(skill);
   const by = Object.entries(usesBy(skill)).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]);
   const agent = (id) => id[0].toUpperCase() + id.slice(1);
-  const starts = [["Claude", skill.claude], ["Codex", skill.codex]].map(([name, load]) => `${LOAD_TEXT[load] ?? load} in ${name}`).join(", ");
-  return el("dl", { className: "skill-facts" },
-    el("dt", {}, "Always loaded"), el("dd", {}, auto ? `${tokenText(tokens(`${skill.name} ${skill.description}`))} tokens (description)` : "Nothing until called"),
-    el("dt", {}, "Each use"), el("dd", {}, `${tokenText(each)} tokens (SKILL.md)`),
-    el("dt", {}, "Uses, 30 days"), el("dd", {}, uses === null ? "Counting." : [uses.toLocaleString(), ...by.map(([id, n]) => `${agent(id)} ${n.toLocaleString()}`)].join(" · ")),
-    el("dt", {}, "Tokens, 30 days"), el("dd", {}, uses === null ? "Counting." : `${tokenText(uses * each)}`),
-    el("dt", {}, "Starts"), el("dd", {}, starts));
+  const loads = skill.claude === skill.codex
+    ? LOAD_TEXT[skill.claude] ?? skill.claude
+    : [["Claude", skill.claude], ["Codex", skill.codex]].map(([name, load]) => `${LOAD_TEXT[load] ?? load} in ${name}`).join(", ");
+  return el("div", { className: "skill-facts" },
+    el("dl", {},
+      el("dt", {}, "Loads"), el("dd", {}, loads),
+      el("dt", {}, "Tokens"), el("dd", { title: "Active tokens are in every session. Lazy tokens load when the skill runs." }, `${tokenText(active)} active · ${tokenText(lazy)} lazy`)),
+    el("p", { className: "skill-facts-head" }, "Usage, 30 days"),
+    el("dl", {},
+      el("dt", {}, "Uses"), el("dd", {}, uses === null ? "Counting." : [uses.toLocaleString(), ...by.map(([id, n]) => `${agent(id)} ${n.toLocaleString()}`)].join(" · ")),
+      el("dt", {}, "Tokens"), el("dd", {}, uses === null ? "Counting." : tokenText(uses * lazy))));
 }
 
 function skillPanel(skill, model, refresh, hide) {
@@ -973,7 +977,7 @@ function fileTree(skill, current, top = 1, pick = null) {
   const draw = (node, prefix, depth) => el("ul", { className: "tree", role: "group" },
     ...[...node.dirs].sort(([a], [b]) => a.localeCompare(b)).map(([dir, child]) => {
       const key = `${skill.folder}${prefix}${dir}`;
-      const open = !closedFolders.has(key);
+      const open = openFolders.has(key) || current.startsWith(`${prefix}${dir}/`);
       const kids = draw(child, `${prefix}${dir}/`, depth + 1);
       const row = el("button", { type: "button", className: `tree-row tree-folder${open ? " open" : ""}`, ariaExpanded: String(open), style: `--depth: ${depth}` }, icon("chevron"), dir);
       kids.hidden = !open;
@@ -982,8 +986,8 @@ function fileTree(skill, current, top = 1, pick = null) {
         kids.hidden = !now;
         row.classList.toggle("open", now);
         row.ariaExpanded = String(now);
-        if (now) closedFolders.delete(key);
-        else closedFolders.add(key);
+        if (now) openFolders.add(key);
+        else openFolders.delete(key);
       };
       return el("li", {}, row, kids);
     }),
