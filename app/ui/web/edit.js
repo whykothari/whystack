@@ -593,7 +593,7 @@ export function skillsArea(model, refresh) {
     checkBefore = null;
   }
   const add = el("button", { type: "button", className: "skill-add", title: "Add a skill" }, icon("plus"), "Add");
-  add.onclick = () => addSkillModal(model, refresh, add);
+  add.onclick = () => addSkillModal(refresh, add);
   const check = el("button", { type: "button", className: "icon-button skill-check", ariaLabel: "Check for skill changes", title: "Check for skill changes" }, icon("sync"));
   check.onclick = async () => {
     check.classList.add("busy");
@@ -697,11 +697,24 @@ export function skillsArea(model, refresh) {
 }
 
 const ADD_WAYS = [
-  ["git", "Paste a command", "terminal"],
-  ["files", "Choose files", "file"],
-  ["text", "Write SKILL.md", "pencil"],
+  ["git", "Command"],
+  ["files", "Folder"],
+  ["text", "Write"],
 ];
 const SKILL_TEMPLATE = "---\nname: my-skill\ndescription: What it does, and when to use it.\n---\n\n# my-skill\n\nWrite the steps of the skill here.\n";
+
+const MAX_SKILL_FILES = 200;
+const SKIPPED_FOLDERS = new Set(["node_modules"]);
+
+async function readFolder(dir, prefix = "", out = []) {
+  for await (const [name, handle] of dir.entries()) {
+    if (out.length > MAX_SKILL_FILES) break;
+    if (name.startsWith(".") || SKIPPED_FOLDERS.has(name)) continue;
+    if (handle.kind === "directory") await readFolder(handle, `${prefix}${name}/`, out);
+    else out.push({ file: await handle.getFile(), path: `${prefix}${name}` });
+  }
+  return out;
+}
 
 const asBase64 = (file) => new Promise((resolve, reject) => {
   const reader = new FileReader();
@@ -710,45 +723,56 @@ const asBase64 = (file) => new Promise((resolve, reject) => {
   reader.readAsDataURL(file);
 });
 
-function addSkillModal(model, refresh, opener) {
-  const owners = [...model.roles.map((r) => `roles/${r.name}`), ...model.tools.map((t) => `tools/${t.name}`)];
-  const owner = el("select", { ariaLabel: "Role or tool" }, ...owners.map((o) => el("option", { value: o, selected: o === "roles/core" }, o)));
+function addSkillModal(refresh, opener) {
   let way = "git";
   let chosen = [];
   const source = el("input", { type: "text", placeholder: "npx skills add vercel-labs/skills --skill find-skills", autocomplete: "off", spellcheck: false, ariaLabel: "Command, owner/repo, or GitHub link" });
   const pick = el("select", { ariaLabel: "Skill in the repo", hidden: true });
   const folderInput = el("input", { type: "file", multiple: true, hidden: true });
   folderInput.webkitdirectory = true;
-  const fileInput = el("input", { type: "file", accept: ".md", hidden: true });
-  const folderButton = el("button", { type: "button" }, icon("file"), "Choose a folder");
-  const fileButton = el("button", { type: "button" }, icon("file"), "Choose a SKILL.md");
-  const picked = el("p", { className: "meta" }, "No files chosen.");
+  const folderButton = el("button", { type: "button" }, icon("folder"), "Choose a skill folder");
+  const picked = el("p", { className: "meta", role: "status" }, "Choose the folder that holds SKILL.md.");
   const text = el("textarea", { rows: 10, spellcheck: false, ariaLabel: "Text of SKILL.md" });
   text.value = SKILL_TEMPLATE;
   const status = message();
   const panels = {
     git: el("div", { className: "add-panel" }, source, pick, el("p", { className: "meta" }, "whystack reads the repo from GitHub with git. It does not run npx.")),
-    files: el("div", { className: "add-panel" }, el("div", { className: "button-row" }, folderButton, fileButton), folderInput, fileInput, picked),
+    files: el("div", { className: "add-panel" }, el("div", { className: "button-row" }, folderButton), folderInput, picked),
     text: el("div", { className: "add-panel" }, text, el("p", { className: "meta" }, "Only SKILL.md. Add more files later in the file tree.")),
   };
-  const take = (files, strip) => {
-    chosen = [...files]
-      .map((file) => ({ file, path: strip ? (file.webkitRelativePath || file.name).split("/").slice(1).join("/") : "SKILL.md" }))
-      .filter(({ path }) => path && !path.split("/").some((part) => part.startsWith(".")));
-    picked.textContent = chosen.length ? `${plural(chosen.length, "file")} chosen${chosen.some((c) => c.path === "SKILL.md") ? "." : ". There is no SKILL.md at the top."}` : "No files chosen.";
+  const take = (files, folder) => {
+    chosen = files;
+    if (chosen.length > MAX_SKILL_FILES) say(picked, `${folder} has more than ${MAX_SKILL_FILES} files. Choose the skill folder itself.`, "warn");
+    else if (!chosen.length) say(picked, `${folder} has no files.`, "warn");
+    else if (!chosen.some((c) => c.path === "SKILL.md")) say(picked, `${folder}: ${plural(chosen.length, "file")}, but no SKILL.md at the top.`, "warn");
+    else say(picked, `${folder}: ${plural(chosen.length, "file")} chosen.`);
   };
-  folderButton.onclick = () => folderInput.click();
-  fileButton.onclick = () => fileInput.click();
-  folderInput.onchange = () => take(folderInput.files, true);
-  fileInput.onchange = () => take(fileInput.files, false);
-  const tabs = el("div", { className: "add-ways", role: "radiogroup", ariaLabel: "How to add the skill" }, ...ADD_WAYS.map(([id, label, glyph]) => {
+  folderButton.onclick = async () => {
+    if (!window.showDirectoryPicker) return folderInput.click();
+    let dir;
+    try {
+      dir = await window.showDirectoryPicker({ id: "add-skill" });
+    } catch {
+      return;
+    }
+    say(picked, `Reading ${dir.name}.`);
+    take(await readFolder(dir), dir.name);
+  };
+  folderInput.onchange = () => {
+    const files = [...folderInput.files];
+    const folder = files[0]?.webkitRelativePath.split("/")[0] ?? "The folder";
+    take(files
+      .map((file) => ({ file, path: file.webkitRelativePath.split("/").slice(1).join("/") }))
+      .filter(({ path }) => path && !path.split("/").some((part) => part.startsWith(".") || SKIPPED_FOLDERS.has(part))), folder);
+  };
+  const tabs = el("div", { className: "add-ways", role: "radiogroup", ariaLabel: "How to add the skill" }, ...ADD_WAYS.map(([id, label]) => {
     const input = el("input", { type: "radio", name: "add-way", value: id, checked: id === way });
     input.onchange = () => {
       way = id;
       Object.entries(panels).forEach(([key, panel]) => (panel.hidden = key !== id));
       say(status, "");
     };
-    return el("label", {}, input, icon(glyph), label);
+    return el("label", {}, input, label);
   }));
   Object.entries(panels).forEach(([key, panel]) => (panel.hidden = key !== way));
   const cancel = el("button", { type: "button" }, "Cancel");
@@ -756,19 +780,19 @@ function addSkillModal(model, refresh, opener) {
   const dialog = el("dialog", { className: "app-modal ask-modal add-modal", ariaLabelledby: "add-title" },
     el("form", { method: "dialog", noValidate: true },
       el("h2", { id: "add-title" }, "Add a skill"),
-      el("label", { className: "add-owner" }, el("span", { className: "muted" }, "Add to"), owner),
+      el("p", { className: "meta add-where" }, "It goes to roles/core."),
       tabs, ...Object.values(panels), status,
-      el("div", { className: "button-row" }, cancel, submit)));
+      el("div", { className: "button-row add-foot" }, cancel, submit)));
   const form = dialog.querySelector("form");
   cancel.onclick = () => dialog.close();
   form.onsubmit = async (event) => {
     event.preventDefault();
-    let body = { owner: owner.value, way };
+    let body = { owner: "roles/core", way };
     if (way === "git") {
       if (!source.value.trim()) return say(status, "Paste a command, owner/repo, or a GitHub link.", "warn");
       body = { ...body, source: source.value.trim(), skill: pick.hidden ? "" : pick.value };
     } else if (way === "files") {
-      if (!chosen.some((c) => c.path === "SKILL.md")) return say(status, "Choose a skill folder or a SKILL.md.", "warn");
+      if (chosen.length > MAX_SKILL_FILES || !chosen.some((c) => c.path === "SKILL.md")) return say(status, "Choose a skill folder with SKILL.md at the top.", "warn");
       body.files = await Promise.all(chosen.map(async ({ file, path }) => ({ path, data: await asBase64(file) })));
     } else {
       body.text = text.value;
