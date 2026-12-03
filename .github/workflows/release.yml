@@ -40,11 +40,15 @@ jobs:
         with:
           merge-multiple: true
       # The whystack command, the skeleton that whystack init copies, and the whystack plugins with their marketplaces, which whystack link adds from this folder. One archive serves every platform.
+      # The plugins get the tag as their version, so whystack link updates them in Claude and Codex after an upgrade.
       # whystack init clones the default stack from GitHub, so the archive has no copy of it.
       - run: |
           mkdir -p cli/whystack/app
           cp -R src/app/bin src/app/skeleton src/.claude-plugin src/.agents cli/whystack/
           cp -R src/app/plugin cli/whystack/app/
+          for file in cli/whystack/app/plugin/plugin.json cli/whystack/app/plugin/.claude-plugin/plugin.json cli/whystack/app/plugin/mod/.claude-plugin/plugin.json; do
+            jq --arg v "${GITHUB_REF_NAME#v}" '.version = $v' "$file" >"$file.new" && mv "$file.new" "$file"
+          done
           tar -czf whystack-cli.tar.gz -C cli whystack
       - run: sha256sum whystack-ui-*.tar.gz whystack-cli.tar.gz >checksums.txt
       - name: Publish the release

@@ -214,3 +214,16 @@ fn a_file_that_appeared_after_the_plan_is_merged() {
     assert!(to_write(&change(&text, None, Some("mine"))).is_err());
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn finds_a_secret_in_the_old_settings() {
+    let mut row = Owned::new(Path::new("/p"));
+    let old = |path: Value, value: Value| json!([{ "path": path, "had": true, "value": value }]);
+    row.codex_old = Some(old(json!(["mcp_servers", "github", "http_headers", "Authorization"]), json!("Bearer x")));
+    assert_eq!(row.secret_old().as_deref(), Some("mcp_servers.github.http_headers.Authorization"));
+    row.codex_old = Some(old(json!(["mcp_servers", "github"]), json!({ "env": { "GITHUB_TOKEN": "x" } })));
+    assert_eq!(row.secret_old().as_deref(), Some("mcp_servers.github.env.GITHUB_TOKEN"));
+    row.codex_old = Some(json!([{ "path": ["env", "API_TOKEN"], "had": false, "value": null }]));
+    row.claude_old = Some(old(json!(["enabledPlugins", "figma@whystack"]), json!(true)));
+    assert_eq!(row.secret_old(), None);
+}

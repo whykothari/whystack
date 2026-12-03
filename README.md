@@ -138,7 +138,7 @@ The whystack plugin lets an agent change whystack only through the whystack MCP 
 
 The whystack-mod plugin is for Claude Code only. `/whystack-mod` opens a pane with the root, the mode, the plugins, MCP servers and skills of the session, and the whystack MCP tools. Its buttons open whystack-ui and refresh the pane. `/mode` shows or switches the mode of the repo.
 
-The package of whystack holds both plugins and their marketplace files, in `~/.local/share/whystack`. `whystack link` adds that folder as the marketplace `whystack-plugins`, with no download. It installs both plugins in Claude, and the whystack plugin in Codex. If an install fails, link warns and goes on. To install them by hand, use the package folder or a clone:
+The package of whystack holds both plugins and their marketplace files, in `~/.local/share/whystack`. `whystack link` adds that folder as the marketplace `whystack-plugins`, with no download. It installs both plugins in Claude, and the whystack plugin in Codex. Each release gives the plugins its own version. After an upgrade, link updates a plugin whose installed version is older. If an install or update fails, link warns and goes on. To install them by hand, use the package folder or a clone:
 
 | Agent | Command |
 | --- | --- |

@@ -43,6 +43,7 @@ for tool in claude codex; do
 #!/bin/bash
 printf '%s\n' "\$*" >>"$work/$tool.log"
 case "\$*" in
+	*"plugin list --json"*) cat "$work/claude-list" 2>/dev/null || echo '[]' ;;
 	*"list --json"*) echo '[]' ;;
 	*"marketplace add $work/share/whystack"*) [ ! -f "$work/fail-add" ] || exit 1 ;;
 esac
@@ -98,6 +99,15 @@ touch "$work/fail-add"
 expect "link goes on when the whystack plugin add fails" "$whystack" link
 has "$work/out" "the whystack plugin is not installed there" && pass "link warns that the whystack plugin add failed" || { fail "link warns that the whystack plugin add failed"; cat "$work/out"; }
 rm "$work/fail-add"
+printf '[{"id":"whystack@whystack-plugins","version":"0.0.1"},{"id":"whystack-mod@whystack-plugins","version":"0.1.0"}]' >"$work/claude-list"
+mkdir -p "$HOME/.codex/plugins/cache/whystack-plugins/whystack/0.1.0"
+: >"$work/claude.log"
+: >"$work/codex.log"
+expect "link with an old whystack plugin" "$whystack" link
+has "$work/claude.log" "plugin update whystack@whystack-plugins --scope user" && pass "link updates an old whystack plugin in Claude" || fail "link updates an old whystack plugin in Claude"
+! has "$work/claude.log" "whystack-mod@whystack-plugins" && pass "link leaves a current whystack-mod plugin" || fail "link leaves a current whystack-mod plugin"
+! has "$work/codex.log" "plugin add whystack@whystack-plugins" && pass "link leaves a current whystack plugin in Codex" || fail "link leaves a current whystack plugin in Codex"
+rm "$work/claude-list"
 
 mkdir -p "$work/collection/roles/mine/skills/mine"
 printf -- '---\nname: mine\ndescription: x\n---\n' >"$work/collection/roles/mine/skills/mine/SKILL.md"

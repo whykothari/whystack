@@ -106,6 +106,41 @@ impl Owned {
         }
         Ok(out)
     }
+
+    pub fn secret_old(&self) -> Option<String> {
+        [&self.claude_old, &self.codex_old]
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_array)
+            .flatten()
+            .filter(|e| e["had"] == Value::Bool(true))
+            .find_map(|e| {
+                let path: Vec<&str> = e["path"].as_array()?.iter().filter_map(Value::as_str).collect();
+                let inner = secret_in(&e["value"]);
+                (path.iter().any(|p| secret_word(p)) || inner.is_some())
+                    .then(|| path.iter().map(|p| p.to_string()).chain(inner).collect::<Vec<_>>().join("."))
+            })
+    }
+}
+
+fn secret_word(name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    ["token", "secret", "password", "passwd", "auth", "credential", "cookie", "api_key", "apikey", "private_key"]
+        .iter()
+        .any(|w| name.contains(w))
+}
+
+fn secret_in(value: &Value) -> Option<String> {
+    match value {
+        Value::Object(map) => map.iter().find_map(|(k, v)| {
+            if secret_word(k) {
+                Some(k.clone())
+            } else {
+                secret_in(v).map(|inner| format!("{k}.{inner}"))
+            }
+        }),
+        _ => None,
+    }
 }
 
 fn is_sealed(v: &Value) -> bool {

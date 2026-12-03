@@ -225,7 +225,21 @@ fn apply_inner(job: &Job, want: Option<&str>, out: &mut Vec<Line>) -> Result<(bo
     ctx.dry = false;
     out.extend(undo::rollback_stale(&ctx.db, &state)?.into_iter().map(Line::Say));
     let plan = finish_plan(&mut ctx, job, true);
+    let mut notes = Vec::new();
+    if plan.error.is_none() && record::key(&state).is_none() {
+        let kept: Vec<&Owned> = ctx.owned.values().flatten().filter(|o| o.claude_old.is_some() || o.codex_old.is_some()).collect();
+        if let Some((o, at)) = kept.iter().find_map(|o| o.secret_old().map(|at| (o, at))) {
+            return Err(format!(
+                "no vault key from the Keychain or secret-tool, and the old settings of {} hold a secret: {at}. Nothing changed. Allow whystack in the Keychain, or install secret-tool on Linux, then run the command again",
+                short(&o.dir)
+            ));
+        }
+        for o in kept {
+            notes.push(Line::Say(format!("no vault key from the Keychain or secret-tool, so whystack saves the old settings of {} with no seal. They hold no secret", short(&o.dir))));
+        }
+    }
     out.extend(plan.out.iter().cloned());
+    out.extend(notes);
     if let Some(e) = plan.error {
         return Err(e);
     }

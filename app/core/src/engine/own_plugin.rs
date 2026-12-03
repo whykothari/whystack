@@ -17,6 +17,13 @@ fn top(ctx: &Ctx) -> Option<String> {
         })
 }
 
+fn version(top: &str, file: &str) -> Option<String> {
+    let path = Path::new(top).join(file);
+    crate::stack::rules::read_json(&path).ok()?["version"]
+        .as_str()
+        .map(String::from)
+}
+
 fn try_run(ctx: &mut Ctx, program: &str, args: &[&str]) {
     ctx.act(Act::Try {
         program: program.into(),
@@ -45,9 +52,21 @@ pub fn install(ctx: &mut Ctx) -> Result<(), String> {
         }
         let have: Value = serde_json::from_str(&run_text("claude", &["plugin", "list", "--json"]))
             .unwrap_or(json!([]));
-        for id in [ID, MOD] {
-            if !have.as_array().into_iter().flatten().any(|p| p["id"] == id) {
-                try_run(ctx, "claude", &["plugin", "install", id, "--scope", "user"]);
+        for (id, file) in [
+            (ID, "app/plugin/.claude-plugin/plugin.json"),
+            (MOD, "app/plugin/mod/.claude-plugin/plugin.json"),
+        ] {
+            let found = have
+                .as_array()
+                .into_iter()
+                .flatten()
+                .find(|p| p["id"] == id);
+            match (found, version(&top, file)) {
+                (None, _) => try_run(ctx, "claude", &["plugin", "install", id, "--scope", "user"]),
+                (Some(p), Some(v)) if p["version"] != v.as_str() => {
+                    try_run(ctx, "claude", &["plugin", "update", id, "--scope", "user"])
+                }
+                _ => {}
             }
         }
     }
@@ -60,7 +79,15 @@ pub fn install(ctx: &mut Ctx) -> Result<(), String> {
             try_run(ctx, "codex", &["plugin", "marketplace", "add", &top]);
         }
         let file = ctx.env.codex_home();
-        if ctx.read_json(&file)?.unwrap_or(json!({}))["plugins"][ID].is_null() {
+        let cache = ctx
+            .env
+            .home
+            .join(".codex/plugins/cache")
+            .join(MARKET)
+            .join("whystack");
+        let stale =
+            version(&top, "app/plugin/plugin.json").is_some_and(|v| !cache.join(v).is_dir());
+        if ctx.read_json(&file)?.unwrap_or(json!({}))["plugins"][ID].is_null() || stale {
             try_run(ctx, "codex", &["plugin", "add", ID]);
         }
         let mut cfg = ctx.read_json(&file)?.unwrap_or(json!({}));
