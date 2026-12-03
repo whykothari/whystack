@@ -1666,6 +1666,21 @@ button.chip.active { background: var(--active); color: var(--text); border-color
 .overview-side .skill-facts { grid-template-columns: 1fr; gap: 2px; padding: 0; background: none; }
 .overview-side .skill-facts dd { margin-bottom: 10px; }
 .overview-side .skill-facts .skill-facts-head { margin: 4px 0 6px !important; }
+.usage-block { grid-column: 1 / -1; margin-bottom: 10px; }
+.usage-tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.usage-tile { display: flex; flex-direction: column; padding: 10px 12px; border-radius: 8px; background: var(--hover); }
+.usage-tile strong { font-size: 20px; font-weight: 600; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.usage-tile span { color: var(--muted); font-size: 12px; }
+.usage-split { display: flex; gap: 2px; height: 6px; margin: 12px 0 8px; overflow: hidden; border-radius: 3px; }
+.usage-split span { min-width: 2px; }
+.usage-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 0; padding: 0; list-style: none; color: var(--muted); font-size: 12px; }
+.usage-legend li { display: flex; align-items: center; gap: 6px; }
+.usage-legend li span { width: 8px; height: 8px; border-radius: 2px; }
+.usage-none { margin: 6px 0 0; color: var(--muted); font-size: 12px; }
+.seg-0 { background: var(--text); }
+.seg-1 { background: color-mix(in srgb, var(--text) 55%, transparent); }
+.seg-2 { background: color-mix(in srgb, var(--text) 32%, transparent); }
+.seg-3 { background: color-mix(in srgb, var(--text) 18%, transparent); }
 .overview-source { margin: 0; padding-top: 10px; border-top: 1px solid var(--border); font-size: 13px; }
 .overview-source dt { color: var(--muted); }
 .overview-source dd { margin: 2px 0 10px; overflow-wrap: anywhere; }

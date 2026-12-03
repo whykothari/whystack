@@ -501,9 +501,19 @@ function skillFacts(skill, model, text = model.text.get(`${skill.folder}SKILL.md
       el("dt", {}, "Loads"), el("dd", {}, loads),
       el("dt", {}, "Tokens"), el("dd", { title: `Active tokens are in every session. Lazy tokens load when the skill runs. ${ROUGH}` }, `${tokenText(active)} active · ${tokenText(lazy)} lazy`)),
     el("p", { className: "skill-facts-head" }, "Usage, 30 days"),
-    el("dl", {},
-      el("dt", {}, "Uses"), el("dd", {}, uses === null ? "Counting." : [uses.toLocaleString(), ...by.map(([id, n]) => `${agent(id)} ${n.toLocaleString()}`)].join(" · ")),
-      el("dt", {}, "Tokens"), el("dd", { title: ROUGH }, uses === null ? "Counting." : tokenText(uses * lazy))));
+    usageTiles(uses, by, lazy, agent));
+}
+
+function usageTiles(uses, by, lazy, agent) {
+  const tile = (value, label, title = null) => el("div", { className: "usage-tile", title }, el("strong", {}, value), el("span", {}, label));
+  const tiles = el("div", { className: "usage-tiles" },
+    tile(uses === null ? "…" : uses.toLocaleString(), uses === 1 ? "use" : "uses"),
+    tile(uses === null ? "…" : tokenText(uses * lazy), "tokens", ROUGH));
+  if (!uses) return el("div", { className: "usage-block" }, tiles, uses === null ? el("p", { className: "usage-none" }, "Counting.") : null);
+  const share = (n) => `${(n / uses) * 100}%`;
+  return el("div", { className: "usage-block" }, tiles,
+    el("div", { className: "usage-split", ariaHidden: "true" }, ...by.map(([, n], i) => el("span", { className: `seg-${Math.min(i, 3)}`, style: `width: ${share(n)}` }))),
+    el("ul", { className: "usage-legend", ariaLabel: "Uses by agent" }, ...by.map(([id, n], i) => el("li", {}, el("span", { className: `seg-${Math.min(i, 3)}`, ariaHidden: "true" }), `${agent(id)} ${n.toLocaleString()}`))));
 }
 
 function frontmatter(text) {
