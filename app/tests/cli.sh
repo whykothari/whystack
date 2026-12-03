@@ -98,6 +98,7 @@ has "$p/.whystack/config.toml" 'mode = "engineering"' && pass "the pick is at th
 jq -e '.enabledPlugins["engineering@whystack"] == true' "$p/.claude/settings.local.json" >/dev/null &&
 	pass "Claude gets the engineering plugin" || fail "Claude gets the engineering plugin"
 has "$p/.codex/config.toml" '"engineering@whystack"' && pass "Codex gets the engineering plugin" || fail "Codex gets the engineering plugin"
+has "$p/.codex/config.toml" 'default_tools_approval_mode = "writes"' && pass "Codex asks before a whystack write tool" || fail "Codex asks before a whystack write tool"
 "$whystack" mode "$p" >"$work/out" 2>&1
 has "$work/out" "uses the mode engineering" && pass "mode with a folder shows the mode" || fail "mode with a folder shows the mode"
 refuse "mode with an unknown name stops" "$whystack" mode no-such-mode "$p"

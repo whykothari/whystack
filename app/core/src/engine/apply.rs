@@ -332,7 +332,8 @@ pub fn lines(out: &[Line]) -> String {
 }
 
 pub fn summary(plan: &Plan) -> Vec<String> {
-    let mut out = vec![format!("plan for {}:", short(Path::new(&plan.project)))];
+    let place = if plan.project.is_empty() { "this computer".to_string() } else { short(Path::new(&plan.project)) };
+    let mut out = vec![format!("plan for {place}:")];
     out.extend(plan.approvals.iter().map(|f| format!("  approve  {f}")));
     for c in &plan.changes {
         let verb = match (&c.orig, &c.new) {
@@ -342,7 +343,7 @@ pub fn summary(plan: &Plan) -> Vec<String> {
         };
         out.push(format!("  {verb:<7}  {}", short(&c.real)));
     }
-    out.extend(plan.acts.iter().map(|a| format!("  run      {}", a.shown())));
+    out.extend(plan.acts.iter().map(|a| format!("  {}", a.shown())));
     if let Some(dir) = &plan.trust {
         out.push(format!("  trust    {} in Codex", short(dir)));
     }

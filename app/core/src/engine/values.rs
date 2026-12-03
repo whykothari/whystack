@@ -67,6 +67,9 @@ pub fn mode_values(
                     if let Some(h) = m.remove("headers") {
                         m.insert("http_headers".into(), h);
                     }
+                    if k == "whystack" && !m.contains_key("default_tools_approval_mode") {
+                        m.insert("default_tools_approval_mode".into(), json!("writes"));
+                    }
                 }
                 (k, v)
             })

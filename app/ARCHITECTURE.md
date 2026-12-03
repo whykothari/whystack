@@ -51,7 +51,7 @@ There are two programs, `whystack` (the CLI) and `whystack-ui` (the local page).
 
 A third face is for agents: `whystack mcp`, the MCP server in `app/mcp`. It works like the servers of Canva, GitHub, and Supabase:
 
-- Each tool has a tier in one table: read, write, or risky. The tier sets the standard MCP marks (`readOnlyHint`, `destructiveHint`). Write and risky tools also set `anthropic/requiresUserInteraction`, so Claude Code asks the user before each call, also in auto mode.
+- Each tool has a tier in one table: read, write, or risky. The tier sets the standard MCP marks (`readOnlyHint`, `destructiveHint`). Write and risky tools also set `anthropic/requiresUserInteraction`, so Claude Code asks the user before each call, also in auto mode. For Codex, the mode writes `default_tools_approval_mode = "writes"` on the whystack server, so Codex asks before each tool that is not read-only. Without it, Codex runs an apply tool with no ask.
 - A change takes two calls. `plan` changes nothing and returns the plan and its sum. An apply tool (`mode_apply`, `allow_apply`, `link_apply`) writes only when the files still match that sum.
 - `whystack mcp` offers only the read tools. `whystack mcp --write` adds the apply tools. The core role starts it with `--write`.
 
@@ -293,4 +293,4 @@ This matches the `crates/` habit of uv and Zed. Pages keep names by what the use
 - Pick a mode cannot start an MCP sign-in.
 - Override saves no `mcp_off` today (`app/ui/web/pickmode.js`, `offPick`).
 - The sum today is made before Settings, so it does not cover Merge, Override, or the unticks. The Full diff preview gives a stamp of the final change, and Apply checks it, but only when the user opened Full diff (`previewStamp` in `app/ui/web/projects.js`).
-- 8 source files in `app/`, tests included, are over 400 lines. All are web files or tests. The largest are `app/ui/web/app.css` (1,609), `app/ui/web/manage.js` (1,449), `app/ui/web/pickmode.js` (1,035), and `app/tests/cli.sh` (946).
+- 8 source files in `app/`, tests included, are over 400 lines. All are web files or tests. The largest are `app/ui/web/app.css` (1,609), `app/ui/web/manage.js` (1,449), `app/ui/web/pickmode.js` (1,035), and `app/tests/cli.sh` (947).
