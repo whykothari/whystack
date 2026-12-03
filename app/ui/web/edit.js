@@ -478,8 +478,12 @@ function deleteSkills(skills, refresh, status, done) {
 function filePreview(skill, file, model) {
   const text = model.text.get(`${skill.folder}${file}`);
   if (text === undefined || text === null) return el("p", { className: "muted small-text" }, "This file has no preview. Open the full page to see it.");
-  if (/\.md$/i.test(file)) return el("div", { className: "md" }, ...markdown(file === "SKILL.md" ? withoutFrontmatter(text) : text));
-  return el("pre", { className: "md-file" }, text);
+  if (!/\.md$/i.test(file)) return el("pre", { className: "md-file" }, text);
+  const nodes = markdown(file === "SKILL.md" ? withoutFrontmatter(text) : text);
+  const plain = (t) => t.toLowerCase().replace(/[^a-z0-9]/g, "");
+  const first = nodes[0];
+  if (file === "SKILL.md" && /^H[1-3]$/.test(first?.tagName) && plain(first.textContent) === plain(skill.name)) nodes.shift();
+  return el("div", { className: "md" }, ...nodes);
 }
 
 function skillFacts(skill, model, text = model.text.get(`${skill.folder}SKILL.md`)) {
