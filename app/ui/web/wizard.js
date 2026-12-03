@@ -661,7 +661,7 @@ export function wizardPanel(model, modes, refresh, parentPreset) {
 
   function draw() {
     const step = [nameStep, toolsStep, serversStep, skillsStep, previewStep][state.step]();
-    const title = state.parent ? `New sub-role of ${state.parent}` : "New mode";
+    const title = state.parent ? `New sub-role of ${state.parent}` : "New role";
     keepFocus(panel, () => panel.replaceChildren(
       el("div", { className: "mode-head" },
         el("div", { className: "mode-head-text" }, el("h2", { className: "wizard-title", tabIndex: -1 }, title),

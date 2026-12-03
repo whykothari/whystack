@@ -181,7 +181,7 @@ function editRoute(area, parts, model) {
   const [, a, b, c, ...more] = parts.map(decodeURIComponent);
   switch (area) {
     case "roles":
-      if (a === "new") return [rolesArea(model, refreshModel, "new", b ?? null), "New mode"];
+      if (a === "new") return [rolesArea(model, refreshModel, "new", b ?? null), "New role"];
       return a ? [rolesArea(model, refreshModel, a, b ?? null), a] : [rolesArea(model, refreshModel)];
     case "plugins":
       if (a === "type") return c ? [pluginsArea(model, refreshModel, b, c), c.replace(/^@/, "")] : [pluginsArea(model, refreshModel, b)];

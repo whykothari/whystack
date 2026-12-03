@@ -68,7 +68,7 @@ function listPage(model, modes) {
   return [
     el("div", { className: "page-head" },
       el("h1", {}, "Roles"),
-      el("a", { className: "button primary", href: "#/roles/new" }, icon("plus"), "New mode")),
+      el("a", { className: "button primary", href: "#/roles/new" }, icon("plus"), "New role")),
     el("p", { className: "muted" }, "A mode is a role or a sub-role. Pick one for a project, and its agents get its skills, tools, and MCP servers. Click a mode to change it."),
     core ? el("a", { className: "core-strip", href: modeHref("core") },
       el("strong", {}, "core"),
@@ -76,7 +76,7 @@ function listPage(model, modes) {
       el("span", { className: "muted small-text" }, plural(core.skills.length, "skill")),
       el("span", { className: "core-strip-go", ariaHidden: "true" }, "›")) : null,
     el("div", { className: "mode-list" }, ...cards),
-    roles.length ? null : el("p", { className: "muted" }, "The stack has no role yet. Click New mode to make the first one."),
+    roles.length ? null : el("p", { className: "muted" }, "The stack has no role yet. Click New role to make the first one."),
   ];
 }
 
@@ -89,7 +89,7 @@ function rail(modes, selected) {
   return el("nav", { className: "rows split-list mode-rail", ariaLabel: "Modes" },
     ...modes.map(row),
     el("a", { className: `row new-row${selected === "new" ? " active" : ""}`, href: "#/roles/new", ariaCurrent: selected === "new" ? "page" : null },
-      el("span", {}, icon("plus"), "New mode")));
+      el("span", {}, icon("plus"), "New role")));
 }
 
 function skillsTab(model, modes, mode, refresh) {
@@ -225,7 +225,7 @@ function splitPage(modes, selected, panel) {
     el("div", { className: "page-head roles-head" },
       el("a", { className: "roles-back", href: "#/roles" }, "‹ Roles"),
       el("h1", {}, "Roles"),
-      selected === "new" ? null : el("a", { className: "button", href: "#/roles/new" }, icon("plus"), "New mode")),
+      selected === "new" ? null : el("a", { className: "button", href: "#/roles/new" }, icon("plus"), "New role")),
     el("div", { className: "split gap roles-split" }, rail(modes, selected), panel),
   ];
 }

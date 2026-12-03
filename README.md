@@ -109,7 +109,7 @@ Agent shell commands run in a sandbox and reach only the listed domains. A role 
 | `agents/stack.toml` | Empty. `whystack link` sets only the keys that you add. |
 | `.claude-plugin/`, `.agents/plugins/` | Both marketplaces, named whystack-home. |
 
-Then make modes in whystack-ui: on the Roles page, click New mode. The wizard picks the tools, MCP servers, and skills, and shows each file diff before Apply. A role gets a skill in `skills-registry/` and `config/<role>.toml` of the same name. A sub-role gets `config/<sub-role>.toml` in its parent and a skill that loads only when called. `whystack link` leaves out each agent file that the stack does not have, such as the status line.
+Then make modes in whystack-ui: on the Roles page, click New role. The wizard picks the tools, MCP servers, and skills, and shows each file diff before Apply. A role gets a skill in `skills-registry/` and `config/<role>.toml` of the same name. A sub-role gets `config/<sub-role>.toml` in its parent and a skill that loads only when called. `whystack link` leaves out each agent file that the stack does not have, such as the status line.
 
 To install both commands and clone your stack into `~/.whystack/stack` in one step: `curl -fsSL https://tools.whykothari.com/whystack/install.sh | bash -s -- --stack <git URL>`.
 
