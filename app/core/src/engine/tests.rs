@@ -14,6 +14,7 @@ fn change(path: &Path, orig: Option<&str>, new: Option<&str>) -> view::Change {
         orig: orig.map(str::to_string),
         new: new.map(str::to_string),
         mode: 0o644,
+        keep: Vec::new(),
     }
 }
 
@@ -21,7 +22,7 @@ fn applied(db: &Connection, state: &Path, changes: &[view::Change], status: &str
     let id = record::begin(db, "/p", "mode", Some("engineering"), &[], None).unwrap();
     let key = record::key(state);
     for c in changes {
-        let w = to_write(c);
+        let w = to_write(c).unwrap();
         record::add(db, id, &w.entry, key.as_ref()).unwrap();
         put(&w).unwrap();
     }
@@ -40,7 +41,7 @@ fn a_write_keeps_a_key_that_changed_after_the_plan() {
     let dir = scratch("merge");
     let file = dir.join("settings.json");
     fs::write(&file, "{\"mine\": 2, \"a\": 1}").unwrap();
-    let w = to_write(&change(&file, Some("{\"a\": 1}"), Some("{\"a\": 1, \"b\": 3}")));
+    let w = to_write(&change(&file, Some("{\"a\": 1}"), Some("{\"a\": 1, \"b\": 3}"))).unwrap();
     put(&w).unwrap();
     assert_eq!(read(&file), json!({ "mine": 2, "a": 1, "b": 3 }));
     let _ = fs::remove_dir_all(&dir);
@@ -120,5 +121,96 @@ fn older_records_lose_their_copies() {
     assert!(!record::has_copies(&db, first));
     assert!(record::has_copies(&db, second));
     assert_eq!(undo::can_undo(&db, "/p").map(|r| r.id), Some(second));
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn undo_keeps_keys_that_an_agent_added_inside_a_new_object() {
+    let dir = scratch("inner");
+    let state = dir.join("state");
+    let db = crate::store::open_in(&state).unwrap();
+    let file = dir.join("claude.json");
+    fs::write(&file, "{\"projects\": {}}").unwrap();
+    let id = applied(
+        &db,
+        &state,
+        &[change(&file, Some("{\"projects\": {}}"), Some("{\"projects\": {\"/p\": {\"mcp\": {\"a\": 1}}}}"))],
+        record::DONE,
+    );
+    fs::write(&file, "{\"projects\": {\"/p\": {\"mcp\": {\"a\": 1}, \"cost\": 3}}}").unwrap();
+    let skipped = undo::revert_all(&db, &state, id).unwrap();
+    assert!(skipped.is_empty(), "{skipped:?}");
+    assert_eq!(read(&file), json!({ "projects": { "/p": { "cost": 3 } } }));
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn undo_puts_back_a_null_value() {
+    let dir = scratch("null");
+    let state = dir.join("state");
+    let db = crate::store::open_in(&state).unwrap();
+    let file = dir.join("settings.json");
+    fs::write(&file, "{\"a\": null}").unwrap();
+    let id = applied(&db, &state, &[change(&file, Some("{\"a\": null}"), Some("{\"a\": 2}"))], record::DONE);
+    undo::revert_all(&db, &state, id).unwrap();
+    assert_eq!(read(&file), json!({ "a": null }));
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn undo_stops_when_it_cannot_read_a_copy() {
+    let dir = scratch("nokey");
+    let state = dir.join("state");
+    let db = crate::store::open_in(&state).unwrap();
+    let file = dir.join("whole.txt");
+    fs::write(&file, "old").unwrap();
+    let id = applied(&db, &state, &[change(&file, Some("old"), Some("new"))], record::DONE);
+    assert!(record::entries(&db, id, None).is_err());
+    let wrong = [7u8; 32];
+    assert!(record::entries(&db, id, Some(&wrong)).is_err());
+    assert_eq!(fs::read_to_string(&file).unwrap(), "new");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn undo_makes_a_removed_file_again_with_its_mode() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = scratch("mode");
+    let state = dir.join("state");
+    let db = crate::store::open_in(&state).unwrap();
+    let file = dir.join("secret.json");
+    fs::write(&file, "{}").unwrap();
+    let mut gone = change(&file, Some("{}"), None);
+    gone.mode = 0o600;
+    let id = applied(&db, &state, &[gone], record::DONE);
+    assert!(!file.exists());
+    undo::revert_all(&db, &state, id).unwrap();
+    assert_eq!(fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o600);
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_kept_key_wins_over_an_act() {
+    let dir = scratch("keep");
+    let file = dir.join("settings.json");
+    fs::write(&file, "{\"on\": {\"x\": true}}").unwrap();
+    let mut c = change(&file, Some("{\"on\": {\"x\": false}}"), Some("{\"on\": {\"x\": false}}"));
+    c.keep = vec![vec!["on".to_string(), "x".to_string()]];
+    put(&to_write(&c).unwrap()).unwrap();
+    assert_eq!(read(&file), json!({ "on": { "x": false } }));
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_file_that_appeared_after_the_plan_is_merged() {
+    let dir = scratch("appeared");
+    let file = dir.join("settings.json");
+    fs::write(&file, "{\"theirs\": 1}").unwrap();
+    let w = to_write(&change(&file, None, Some("{\"mine\": 2}"))).unwrap();
+    put(&w).unwrap();
+    assert_eq!(read(&file), json!({ "theirs": 1, "mine": 2 }));
+    let text = dir.join("notes.txt");
+    fs::write(&text, "theirs").unwrap();
+    assert!(to_write(&change(&text, None, Some("mine"))).is_err());
     let _ = fs::remove_dir_all(&dir);
 }

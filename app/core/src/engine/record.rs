@@ -148,10 +148,15 @@ pub fn entries(db: &Connection, id: i64, key: Option<&[u8; 32]>) -> Result<Vec<E
     let mut out = Vec::new();
     for found in rows.flatten() {
         let (path, kind, old_hash, new_hash, nonce, data) = found;
-        let data = match (key, nonce, data) {
-            (Some(key), Some(n), Some(d)) => vault::open(key, &n, &d)
-                .ok()
-                .and_then(|p| serde_json::from_slice(&p).ok()),
+        let data = match (nonce, data) {
+            (Some(n), Some(d)) => {
+                let key = key.ok_or_else(|| {
+                    format!("cannot read the undo copy of {path}: the vault key is not available. Nothing changed")
+                })?;
+                let plain = vault::open(key, &n, &d)
+                    .map_err(|e| format!("cannot read the undo copy of {path}: {e}. Nothing changed"))?;
+                Some(serde_json::from_slice(&plain).map_err(|e| format!("the undo copy of {path} is damaged: {e}"))?)
+            }
             _ => None,
         };
         out.push(Entry {

@@ -121,7 +121,14 @@ fn interactive(mut ask: ModeAsk) -> ExitCode {
     {
         ask.no_trust = true;
         match engine::plan(&Job::Mode(ask.clone()), true) {
-            Ok(p) if p.error.is_none() => sum = p.sum,
+            Ok(p) if p.error.is_none() => {
+                show_plan(&p);
+                if !crate::ask("Apply this plan, with no trust in Codex?") {
+                    say("stopped. Nothing changed");
+                    return ExitCode::from(1);
+                }
+                sum = p.sum;
+            }
             Ok(p) => return fail(p.error.as_deref().unwrap_or("the plan failed"), 1),
             Err(e) => return fail(&e, 1),
         }
@@ -137,6 +144,9 @@ pub fn run(args: &[String]) -> ExitCode {
     if dry {
         return dry_run(ask);
     }
+    if !ask.check {
+        forget(false);
+    }
     if ask.name.is_none() || ask.check {
         return match engine::plan(&Job::Mode(ask), false) {
             Ok(plan) => {
@@ -149,7 +159,6 @@ pub fn run(args: &[String]) -> ExitCode {
             Err(e) => fail(&e, 1),
         };
     }
-    forget(false);
     if std::io::stdin().is_terminal() && !ask.yes {
         return interactive(ask);
     }

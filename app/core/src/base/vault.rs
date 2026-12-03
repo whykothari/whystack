@@ -43,8 +43,8 @@ fn to_key(bytes: &[u8]) -> Option<[u8; KEY_LEN]> {
 }
 
 #[cfg(test)]
-fn os_get(_account: &str) -> Option<String> {
-    TEST_KEY.lock().unwrap().clone()
+fn os_get(_account: &str) -> Result<Option<String>, String> {
+    Ok(TEST_KEY.lock().unwrap().clone())
 }
 
 #[cfg(test)]
@@ -57,8 +57,8 @@ fn os_set(_account: &str, text: &str) -> Result<(), String> {
 static TEST_KEY: Mutex<Option<String>> = Mutex::new(None);
 
 #[cfg(all(not(test), target_os = "macos"))]
-fn os_get(account: &str) -> Option<String> {
-    crate::keychain::get(SERVICE, account)
+fn os_get(account: &str) -> Result<Option<String>, String> {
+    crate::keychain::lookup(SERVICE, account)
 }
 
 #[cfg(all(not(test), target_os = "macos"))]
@@ -68,11 +68,33 @@ fn os_set(account: &str, text: &str) -> Result<(), String> {
 }
 
 #[cfg(all(not(test), not(target_os = "macos")))]
-fn os_get(account: &str) -> Option<String> {
-    let tool = crate::runner::find("secret-tool")?;
-    crate::runner::run_ok(
+fn os_get(account: &str) -> Result<Option<String>, String> {
+    let tool = crate::runner::find("secret-tool")
+        .ok_or("secret-tool is not on this computer, so the vault is off")?;
+    let out = crate::runner::run(
         crate::runner::Spec::new(tool).args(["lookup", "service", SERVICE, "account", account]),
-    )
+    )?;
+    match (out.ok, out.code) {
+        (true, _) => Ok(Some(out.stdout)),
+        (false, Some(1)) if out.stdout.is_empty() && out.stderr.trim().is_empty() => Ok(None),
+        _ => Err("Secret Service did not answer".to_string()),
+    }
+}
+
+#[cfg(not(test))]
+fn creation_lock(state: &Path) -> Result<std::fs::File, String> {
+    std::fs::create_dir_all(state).map_err(|e| format!("cannot make the state folder: {e}"))?;
+    std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(state.join("vault.lock"))
+        .and_then(|f| f.lock().map(|_| f))
+        .map_err(|e| format!("cannot take the vault lock: {e}"))
+}
+
+#[cfg(test)]
+fn creation_lock(_state: &Path) -> Result<(), String> {
+    Ok(())
 }
 
 #[cfg(all(not(test), not(target_os = "macos")))]
@@ -106,21 +128,25 @@ pub fn key_for(state: &Path) -> Result<[u8; KEY_LEN], String> {
     {
         return Ok(*key);
     }
-    let key = match os_get(&account)
-        .and_then(|t| unhex(&t))
-        .and_then(|b| to_key(&b))
-    {
+    let stored = |text: Option<String>| -> Result<Option<[u8; KEY_LEN]>, String> {
+        text.map(|t| unhex(&t).and_then(|b| to_key(&b)).ok_or("the vault key is damaged".to_string()))
+            .transpose()
+    };
+    let key = match stored(os_get(&account)?)? {
         Some(key) => key,
         None => {
-            let key = to_key(&random(KEY_LEN)?).ok_or("bad key length")?;
-            os_set(&account, &hex(&key))?;
-            let back = os_get(&account)
-                .and_then(|t| unhex(&t))
-                .and_then(|b| to_key(&b));
-            if back != Some(key) {
-                return Err("the vault key did not save".to_string());
+            let _held = creation_lock(state)?;
+            match stored(os_get(&account)?)? {
+                Some(key) => key,
+                None => {
+                    let key = to_key(&random(KEY_LEN)?).ok_or("bad key length")?;
+                    os_set(&account, &hex(&key))?;
+                    if stored(os_get(&account)?)? != Some(key) {
+                        return Err("the vault key did not save".to_string());
+                    }
+                    key
+                }
             }
-            key
         }
     };
     *cached = Some((account, key));

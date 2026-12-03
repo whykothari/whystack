@@ -1,4 +1,4 @@
-use crate::store;
+use crate::{store, vault};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
@@ -75,6 +75,52 @@ impl Owned {
     pub fn has_mode(&self) -> bool {
         self.name.is_some()
     }
+
+    pub fn seal(&self, key: Option<&[u8; 32]>) -> Result<Owned, String> {
+        let mut out = self.clone();
+        if let Some(key) = key {
+            for field in [&mut out.claude_old, &mut out.codex_old] {
+                if let Some(v) = field.as_ref().filter(|v| !is_sealed(v)) {
+                    let (nonce, data) = vault::seal(key, v.to_string().as_bytes())?;
+                    *field = Some(json!({ "sealed": [hex(&nonce), hex(&data)] }));
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    pub fn open(&self, key: impl FnOnce() -> Option<[u8; 32]>) -> Result<Owned, String> {
+        let mut out = self.clone();
+        if ![&out.claude_old, &out.codex_old].iter().any(|f| f.as_ref().is_some_and(is_sealed)) {
+            return Ok(out);
+        }
+        let shown = crate::setup::short(&self.dir);
+        let key = key().ok_or_else(|| format!("cannot read the old settings of {shown}: the vault key is not available. Nothing changed"))?;
+        for field in [&mut out.claude_old, &mut out.codex_old] {
+            if let Some(v) = field.as_ref().filter(|v| is_sealed(v)) {
+                let part = |i: usize| v["sealed"][i].as_str().and_then(unhex).unwrap_or_default();
+                let plain = vault::open(&key, &part(0), &part(1))
+                    .map_err(|e| format!("cannot read the old settings of {shown}: {e}. Nothing changed"))?;
+                *field = Some(serde_json::from_slice(&plain).map_err(|e| e.to_string())?);
+            }
+        }
+        Ok(out)
+    }
+}
+
+fn is_sealed(v: &Value) -> bool {
+    v.as_object().is_some_and(|m| m.len() == 1 && m["sealed"].is_array())
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+fn unhex(text: &str) -> Option<Vec<u8>> {
+    (0..text.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(text.get(i..i + 2)?, 16).ok())
+        .collect()
 }
 
 pub fn key(dir: &Path) -> String {
@@ -95,11 +141,12 @@ pub fn load(db: &Connection, dir: &Path) -> Result<Option<Owned>, String> {
         .map(|v| Owned::from_json(&v)))
 }
 
-pub fn save(db: &Connection, owned: &Owned) -> Result<(), String> {
+pub fn save(db: &Connection, owned: &Owned, vault_key: Option<&[u8; 32]>) -> Result<(), String> {
+    let stored = owned.seal(vault_key)?;
     db.execute(
         "INSERT INTO projects (dir, data) VALUES (?1, ?2)
          ON CONFLICT (dir) DO UPDATE SET data = excluded.data",
-        params![key(&owned.dir), owned.to_json().to_string()],
+        params![key(&owned.dir), stored.to_json().to_string()],
     )
     .map_err(store::err)?;
     Ok(())
@@ -160,8 +207,14 @@ mod tests {
         row.name = Some("engineering".into());
         row.claude_mcp = vec!["a".into()];
         row.claude_old = Some(json!([{ "path": ["x"], "had": false, "value": null }]));
-        save(&db, &row).unwrap();
-        assert_eq!(load(&db, Path::new("/p")).unwrap(), Some(row.clone()));
+        let k = [3u8; 32];
+        save(&db, &row, Some(&k)).unwrap();
+        let back = load(&db, Path::new("/p")).unwrap().unwrap();
+        assert!(back.claude_old.as_ref().is_some_and(is_sealed));
+        assert!(back.open(|| None).is_err());
+        assert_eq!(back.open(|| Some(k)).unwrap(), row);
+        save(&db, &back, Some(&k)).unwrap();
+        assert_eq!(load(&db, Path::new("/p")).unwrap().unwrap().open(|| Some(k)).unwrap(), row);
         assert_eq!(all(&db).unwrap().len(), 1);
         remove(&db, Path::new("/p")).unwrap();
         assert_eq!(load(&db, Path::new("/p")).unwrap(), None);
@@ -178,7 +231,7 @@ mod tests {
         let db = store::open_in(&state).unwrap();
         let mut row = Owned::new(&top);
         row.name = Some("design".into());
-        save(&db, &row).unwrap();
+        save(&db, &row, None).unwrap();
         let stop = dir.join("home");
         assert_eq!(applied_in(&state, &top.join("a/b"), &stop), Some((top.clone(), "design".into())));
         std::fs::create_dir_all(top.join("a/.git")).unwrap();

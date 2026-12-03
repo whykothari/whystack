@@ -6,13 +6,14 @@ use write::{Write, put, to_write};
 pub enum Job {
     Mode(mode::ModeAsk),
     Link { dry: bool },
-    Allow { domain: String, dir: PathBuf },
+    Allow { domain: String, dir: PathBuf, yes: bool },
     Forget { quiet: bool },
 }
 
 pub struct Plan {
     pub out: Vec<Line>,
     pub changes: Vec<view::Change>,
+    pub kept: Vec<view::Change>,
     pub acts: Vec<Act>,
     pub sum: String,
     pub approvals: Vec<String>,
@@ -48,7 +49,7 @@ fn kind_of(job: &Job) -> &'static str {
     }
 }
 
-fn allow(ctx: &mut Ctx, domain: &str, dir: &Path) -> Result<bool, String> {
+fn allow(ctx: &mut Ctx, domain: &str, dir: &Path, yes: bool) -> Result<bool, String> {
     if !crate::stack::rules::is_domain(domain) || domain.contains('/') {
         return Err(format!("not a domain: {domain}"));
     }
@@ -75,7 +76,7 @@ fn allow(ctx: &mut Ctx, domain: &str, dir: &Path) -> Result<bool, String> {
         ctx.say(format!("{}/.whystack/config.toml allows {domain} already", short(&dir)));
     }
     if let Some(name) = row.and_then(|r| r.name) {
-        let ask = mode::ModeAsk { name: Some(name), dir: dir.clone(), ..Default::default() };
+        let ask = mode::ModeAsk { name: Some(name), dir: dir.clone(), yes, ..Default::default() };
         mode::run(ctx, &ask, !ctx.dry)?;
     } else if added {
         ctx.say(format!("added {domain} to {}/.whystack/config.toml. Run whystack mode <name> there to apply it.", short(&dir)));
@@ -87,7 +88,7 @@ fn run_job(ctx: &mut Ctx, job: &Job, applying: bool) -> Result<(bool, Vec<String
     match job {
         Job::Mode(ask) => mode::run(ctx, ask, applying).map(|a| (true, a)),
         Job::Link { dry } => link::run(ctx, *dry).map(|ok| (ok, Vec::new())),
-        Job::Allow { domain, dir } => allow(ctx, domain, dir).map(|ok| (ok, Vec::new())),
+        Job::Allow { domain, dir, yes } => allow(ctx, domain, dir, *yes).map(|ok| (ok, Vec::new())),
         Job::Forget { quiet } => forget::run(ctx, *quiet).map(|_| (true, Vec::new())),
     }
 }
@@ -111,14 +112,14 @@ fn sum_of(ctx: &Ctx, changes: &[view::Change]) -> String {
 
 pub fn plan(job: &Job, applying: bool) -> Result<Plan, String> {
     let env = Env::load()?;
-    let mut ctx = Ctx::new(env, kind_of(job))?;
+    let mut ctx = Ctx::new(env, kind_of(job), true)?;
     ctx.dry = !applying;
     Ok(finish_plan(&mut ctx, job, applying))
 }
 
 fn finish_plan(ctx: &mut Ctx, job: &Job, applying: bool) -> Plan {
     let result = run_job(ctx, job, applying);
-    let changes = ctx.view.changes();
+    let (changes, kept): (Vec<_>, Vec<_>) = ctx.view.changes().into_iter().partition(|c| c.new != c.orig);
     let sum = sum_of(ctx, &changes);
     let (ok, approvals, error) = match result {
         Ok((ok, a)) => (ok, a, None),
@@ -132,6 +133,7 @@ fn finish_plan(ctx: &mut Ctx, job: &Job, applying: bool) -> Plan {
         trust: ctx.trust.as_ref().map(|t| t.dir.clone()),
         project: ctx.project.clone(),
         changes,
+        kept,
         error,
         ok,
     }
@@ -208,7 +210,7 @@ fn apply_inner(job: &Job, want: Option<&str>, out: &mut Vec<Line>) -> Result<(bo
     let env = Env::load()?;
     let state = env.state.clone();
     let _lock = lock(&state)?;
-    let mut ctx = Ctx::new(env, kind_of(job))?;
+    let mut ctx = Ctx::new(env, kind_of(job), false)?;
     ctx.dry = false;
     out.extend(undo::rollback_stale(&ctx.db, &state)?.into_iter().map(Line::Say));
     let plan = finish_plan(&mut ctx, job, true);
@@ -227,7 +229,7 @@ fn apply_inner(job: &Job, want: Option<&str>, out: &mut Vec<Line>) -> Result<(bo
         }
     }
     out.extend(said);
-    let mut writes: Vec<Write> = plan.changes.iter().map(to_write).collect();
+    let mut writes: Vec<Write> = plan.changes.iter().chain(&plan.kept).map(to_write).collect::<Result<_, _>>()?;
     let codex_home = ctx.env.codex_home();
     writes.sort_by_key(|w| ctx.trust.is_some() && w.path == codex_home);
     let project = ctx.project.clone();
@@ -250,10 +252,12 @@ fn apply_inner(job: &Job, want: Option<&str>, out: &mut Vec<Line>) -> Result<(bo
     for (n, w) in writes.iter().enumerate() {
         let trust_now = ctx.trust.as_ref().filter(|_| w.path == codex_home);
         let moved = trust_now.and_then(|t| {
-            t.files.iter().find(|(p, s)| record::hash_of(&fs::read_to_string(p).ok()) != *s)
+            let changed = t.files.iter().find(|(p, s)| record::hash_of(&fs::read_to_string(p).ok()) != *s).map(|(p, _)| p.clone());
+            let added = top::codex_files(&t.dir).into_iter().map(|f| t.dir.join(f)).find(|p| !t.files.iter().any(|(q, _)| q == p) && !writes.iter().any(|w| w.path == *p));
+            changed.or(added)
         });
         let done = match moved {
-            Some((p, _)) => Err(format!("{} changed during the apply, so whystack trusted nothing in Codex and rolled back. Run again", short(p))),
+            Some(p) => Err(format!("{} changed during the apply, so whystack trusted nothing in Codex and rolled back. Run again", short(&p))),
             None => put(w),
         };
         if let Err(e) = done {
@@ -270,16 +274,19 @@ fn apply_inner(job: &Job, want: Option<&str>, out: &mut Vec<Line>) -> Result<(bo
     for dir in &ctx.view.rmdirs {
         let _ = fs::remove_dir(dir);
     }
+    let vault_key = record::key(&state);
+    let tx = ctx.db.unchecked_transaction().map_err(crate::store::err)?;
     if let Some(id) = id {
-        record::finish(&ctx.db, id, record::DONE, None)?;
-        record::drop_copies(&ctx.db, &project, Some(id))?;
+        record::finish(&tx, id, record::DONE, None)?;
+        record::drop_copies(&tx, &project, Some(id))?;
     }
     for (dir, row) in &ctx.owned {
         match row {
-            Some(row) => owned::save(&ctx.db, row)?,
-            None => owned::remove(&ctx.db, dir)?,
+            Some(row) => owned::save(&tx, row, vault_key.as_ref())?,
+            None => owned::remove(&tx, dir)?,
         }
     }
+    tx.commit().map_err(crate::store::err)?;
     for (path, text) in &ctx.state_files {
         match text {
             Some(t) => {

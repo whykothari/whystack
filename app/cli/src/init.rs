@@ -78,12 +78,17 @@ fn clone(url: &str, home: &Path, dir: &Path) -> Result<(), String> {
         Spec::new("git")
             .env("GIT_TERMINAL_PROMPT", "0")
             .args(["clone", "--quiet", "--", url])
-            .arg(&into),
-    )
-    .is_ok_and(|o| o.ok);
-    if !cloned {
+            .arg(&into)
+            .limit(setup::CLI_LIMIT),
+    );
+    let failed = match cloned {
+        Ok(out) if out.ok => None,
+        Ok(_) => Some(format!("cannot clone {url}. If the repo is private, sign git in to GitHub first, then try again. Nothing changed.")),
+        Err(e) => Some(format!("cannot clone {url}: {e}. Nothing changed.")),
+    };
+    if let Some(e) = failed {
         let _ = fs::remove_dir_all(&new);
-        return Err(format!("cannot clone {url}. If the repo is private, sign git in to GitHub first, then try again. Nothing changed."));
+        return Err(e);
     }
     if !into.join("roles").is_dir() {
         let _ = fs::remove_dir_all(&new);
@@ -183,17 +188,33 @@ pub fn init(args: &[String]) -> ExitCode {
 }
 
 pub fn ui(args: &[String]) -> ExitCode {
-    let found = runner::find("whystack-ui").or_else(|| {
+    let beside = std::env::current_exe()
+        .ok()
+        .and_then(|e| e.parent().map(|d| d.join("whystack-ui")))
+        .filter(|p| p.is_file());
+    let found = runner::find("whystack-ui").or(beside).or_else(|| {
         let app = share_dirs().into_iter().find(|d| d.join("ui/Cargo.toml").is_file())?;
         runner::find("cargo")?;
         let built = app.join("target/release/whystack-ui");
         if !built.is_file() {
             say("building whystack-ui once, which can take a minute");
             let manifest = app.join("ui/Cargo.toml");
-            let out = runner::run(Spec::new("cargo").args(["build", "--release", "--quiet", "--manifest-path"]).arg(&manifest)).ok()?;
-            if !out.ok {
-                eprint!("{}", out.stderr);
-                return None;
+            let built = runner::run(
+                Spec::new("cargo")
+                    .args(["build", "--release", "--quiet", "--manifest-path"])
+                    .arg(&manifest)
+                    .limit(setup::CLI_LIMIT),
+            );
+            match built {
+                Ok(out) if out.ok => {}
+                Ok(out) => {
+                    eprint!("{}", out.stderr);
+                    return None;
+                }
+                Err(e) => {
+                    say(&format!("cannot build whystack-ui: {e}"));
+                    return None;
+                }
             }
         }
         Some(built)

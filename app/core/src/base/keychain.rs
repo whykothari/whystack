@@ -15,7 +15,7 @@ fn hex(bytes: &[u8]) -> String {
 }
 
 #[cfg(not(test))]
-fn run(args: &[&str], input: &str) -> Option<(bool, String)> {
+fn run(args: &[&str], input: &str) -> Option<(bool, Option<i32>, String)> {
     use crate::runner::{self, Spec};
     const SECURITY: &str = "/usr/bin/security";
     if !(cfg!(target_os = "macos") && std::path::Path::new(SECURITY).is_file()) {
@@ -28,7 +28,7 @@ fn run(args: &[&str], input: &str) -> Option<(bool, String)> {
             .limit(std::time::Duration::from_secs(10)),
     )
     .ok()?;
-    Some((out.ok, out.stdout))
+    Some((out.ok, out.code, out.stdout))
 }
 
 pub fn kill_group(group: u32) {
@@ -84,7 +84,7 @@ pub fn set(service: &str, account: &str, secret: &str) -> Result<(), SetError> {
     }
 
     #[cfg(not(test))]
-    if run(&["-i"], &line).is_some_and(|(ok, _)| ok) {
+    if run(&["-i"], &line).is_some_and(|(ok, _, _)| ok) {
         Ok(())
     } else {
         Err(SetError::Failed)
@@ -92,27 +92,36 @@ pub fn set(service: &str, account: &str, secret: &str) -> Result<(), SetError> {
 }
 
 pub fn get(service: &str, account: &str) -> Option<String> {
-    #[cfg(test)]
-    return test_store(|s| s.get(&(service.into(), account.into())).cloned());
-    #[cfg(not(test))]
-    let (ok, out) = run(
-        &[
-            "find-generic-password",
-            "-s",
-            &word(service),
-            "-a",
-            &word(account),
-            "-w",
-        ],
-        "",
-    )?;
-    #[cfg(not(test))]
-    if !ok {
-        return None;
-    }
+    lookup(service, account).ok().flatten()
+}
 
+const NOT_FOUND: i32 = 44;
+
+pub fn lookup(service: &str, account: &str) -> Result<Option<String>, String> {
+    #[cfg(test)]
+    return Ok(test_store(|s| s.get(&(service.into(), account.into())).cloned()));
     #[cfg(not(test))]
-    unhex(out.trim())
+    {
+        let (ok, code, out) = run(
+            &[
+                "find-generic-password",
+                "-s",
+                &word(service),
+                "-a",
+                &word(account),
+                "-w",
+            ],
+            "",
+        )
+        .ok_or("the Keychain did not answer")?;
+        match (ok, code) {
+            (true, _) => unhex(out.trim())
+                .map(Some)
+                .ok_or_else(|| "the Keychain item is not readable".to_string()),
+            (false, Some(NOT_FOUND)) => Ok(None),
+            _ => Err("the Keychain did not answer".to_string()),
+        }
+    }
 }
 
 fn unhex(text: &str) -> Option<String> {

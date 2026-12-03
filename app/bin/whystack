@@ -2,6 +2,7 @@
 set -euo pipefail
 
 self="${BASH_SOURCE[0]}"
+here="$(cd "$(dirname "$self")" && pwd -P)"
 while [ -L "$self" ]; do
 	link="$(readlink "$self")"
 	case "$link" in
@@ -25,6 +26,10 @@ if [ -f "$app/cli/Cargo.toml" ] && command -v cargo >/dev/null; then
 		cargo build --release --quiet --manifest-path "$app/Cargo.toml" -p whystack-cli
 		touch "$cli"
 	fi
+elif [ -x "$cli" ]; then
+	:
+elif [ -x "$here/whystack-cli" ]; then
+	cli="$here/whystack-cli"
 elif command -v whystack-cli >/dev/null; then
 	cli="$(command -v whystack-cli)"
 else

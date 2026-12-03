@@ -61,7 +61,23 @@ pub fn open_in(dir: &Path) -> Result<Connection, String> {
         use std::os::unix::fs::PermissionsExt;
         let _ = std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700));
     }
+    let held = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(dir.join("store.lock"))
+        .and_then(|f| f.lock().map(|_| f))
+        .map_err(|e| format!("cannot take the store lock: {e}"))?;
     let db = Connection::open(path_in(dir)).map_err(|e| format!("cannot open the store: {e}"))?;
+    setup(&db)?;
+    drop(held);
+    Ok(db)
+}
+
+pub fn open_preview(dir: &Path) -> Result<Connection, String> {
+    if path_in(dir).is_file() {
+        return open_in(dir);
+    }
+    let db = Connection::open_in_memory().map_err(|e| format!("cannot open the store: {e}"))?;
     setup(&db)?;
     Ok(db)
 }
@@ -81,16 +97,17 @@ fn setup(db: &Connection) -> Result<(), String> {
         db.pragma_update(None, "checkpoint_fullfsync", "ON")
             .map_err(|e| e.to_string())?;
     }
-    let version: i64 = db
+    let tx = rusqlite::Transaction::new_unchecked(db, rusqlite::TransactionBehavior::Immediate)
+        .map_err(|e| format!("cannot update the store: {e}"))?;
+    let version: i64 = tx
         .pragma_query_value(None, "user_version", |r| r.get(0))
         .map_err(|e| e.to_string())?;
     for (at, step) in SCHEMA.iter().enumerate().skip(version.max(0) as usize) {
-        let tx = db.unchecked_transaction().map_err(|e| e.to_string())?;
         tx.execute_batch(step)
             .and_then(|_| tx.pragma_update(None, "user_version", at as i64 + 1))
-            .and_then(|_| tx.commit())
             .map_err(|e| format!("cannot update the store: {e}"))?;
     }
+    tx.commit().map_err(|e| format!("cannot update the store: {e}"))?;
     Ok(())
 }
 
@@ -123,6 +140,21 @@ mod tests {
             .pragma_query_value(None, "user_version", |r| r.get(0))
             .unwrap();
         assert_eq!(version, SCHEMA.len() as i64);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn first_opens_at_once_all_work() {
+        let dir = scratch("race");
+        let runs: Vec<_> = (0..8)
+            .map(|_| {
+                let dir = dir.clone();
+                std::thread::spawn(move || open_in(&dir).map(|_| ()))
+            })
+            .collect();
+        for run in runs {
+            assert_eq!(run.join().unwrap(), Ok(()));
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

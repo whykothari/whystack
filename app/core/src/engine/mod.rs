@@ -166,8 +166,12 @@ pub struct Ctx {
 }
 
 impl Ctx {
-    pub fn new(env: Env, kind: &str) -> Result<Ctx, String> {
-        let db = crate::store::open_in(&env.state)?;
+    pub fn new(env: Env, kind: &str, preview: bool) -> Result<Ctx, String> {
+        let db = if preview {
+            crate::store::open_preview(&env.state)?
+        } else {
+            crate::store::open_in(&env.state)?
+        };
         Ok(Ctx {
             env,
             view: View::new()?,
@@ -196,7 +200,9 @@ impl Ctx {
     pub fn owned(&self, dir: &Path) -> Result<Option<Owned>, String> {
         match self.owned.get(dir) {
             Some(found) => Ok(found.clone()),
-            None => owned::load(&self.db, dir),
+            None => owned::load(&self.db, dir)?
+                .map(|row| row.open(|| record::key(&self.env.state)))
+                .transpose(),
         }
     }
 

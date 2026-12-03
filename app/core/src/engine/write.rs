@@ -26,27 +26,44 @@ pub struct Write {
     pub entry: Entry,
 }
 
-pub fn to_write(c: &view::Change) -> Write {
+pub fn to_write(c: &view::Change) -> Result<Write, String> {
     let path = c.real.clone();
     let now = fs::read_to_string(&path).ok();
-    let keyed = c.orig.as_deref().and_then(|o| parse(&path, o)).zip(c.new.as_deref().and_then(|n| parse(&path, n)));
-    let (text, kind, data) = match (&c.orig, &c.new, keyed) {
+    let new_v = c.new.as_deref().and_then(|n| parse(&path, n));
+    let orig = match (&c.orig, &now) {
+        (None, Some(n)) if now != c.new => {
+            if new_v.is_none() || parse(&path, n).is_none() {
+                return Err(format!("{} appeared after the plan, so whystack stopped and wrote no file. Run again", short(&path)));
+            }
+            Some(render(&path, &json!({})))
+        }
+        _ => c.orig.clone(),
+    };
+    let keyed = orig.as_deref().and_then(|o| parse(&path, o)).zip(new_v);
+    let (text, kind, data) = match (&orig, &c.new, keyed) {
         (None, _, _) => (c.new.clone(), "made", json!({})),
-        (Some(old), None, _) => (None, "gone", json!({ "old": old })),
+        (Some(old), None, _) => (None, "gone", json!({ "old": old, "mode": c.mode })),
         (Some(_), Some(new), Some((old_v, new_v))) => {
-            let ops = jsonpath::ops(&old_v, &new_v);
-            let text = match now.as_deref().and_then(|n| parse(&path, n)) {
-                Some(cur) if now != c.orig => {
-                    let merged = jsonpath::apply_ops(&cur, &ops);
-                    if merged == cur { now.clone().unwrap_or_default() } else { render(&path, &merged) }
+            let mut ops = jsonpath::ops(&old_v, &new_v);
+            for key in &c.keep {
+                if !ops.iter().any(|o| o.path == *key) {
+                    ops.push(jsonpath::Op { path: key.clone(), value: jsonpath::get(&new_v, key).cloned() });
+                }
+            }
+            let cur = now.as_deref().and_then(|n| parse(&path, n));
+            let text = match &cur {
+                Some(cur) if now != orig => {
+                    let merged = jsonpath::apply_ops(cur, &ops);
+                    if merged == *cur { now.clone().unwrap_or_default() } else { render(&path, &merged) }
                 }
                 _ => new.clone(),
             };
+            let old_v = cur.unwrap_or(old_v);
             let keys: Vec<Value> = ops
                 .iter()
                 .map(|op| {
-                    let old = jsonpath::get(&old_v, &op.path).cloned().unwrap_or(Value::Null);
-                    json!({ "path": op.path, "had": !old.is_null(), "old": old,
+                    let found = jsonpath::get(&old_v, &op.path).cloned();
+                    json!({ "path": op.path, "had": found.is_some(), "old": found.unwrap_or(Value::Null),
                         "new_had": op.value.is_some(), "new": op.value.clone().unwrap_or(Value::Null) })
                 })
                 .collect();
@@ -61,7 +78,7 @@ pub fn to_write(c: &view::Change) -> Write {
         new_hash: record::hash_of(&text),
         data: Some(data),
     };
-    Write { path, text, mode: c.mode, entry }
+    Ok(Write { path, text, mode: c.mode, entry })
 }
 
 pub fn put(w: &Write) -> Result<(), String> {

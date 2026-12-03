@@ -66,8 +66,9 @@ fn forget(ctx: &mut Ctx, row: &Owned, note: Option<String>) -> Result<(), String
 }
 
 pub fn run(ctx: &mut Ctx, quiet: bool) -> Result<(), String> {
-    ctx.project = String::new();
+    ctx.project = "forget".to_string();
     for row in owned::all(&ctx.db)? {
+        let row = row.open(|| record::key(&ctx.env.state))?;
         let Some(main) = row.worktree.clone() else {
             continue;
         };

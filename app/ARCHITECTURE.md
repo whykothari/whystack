@@ -159,13 +159,14 @@ Undo works per file and checks before it writes:
 - A JSON or TOML file, in a project or in the home, such as `.claude/settings.local.json`, `~/.codex/config.toml`, or `~/.claude.json`: Undo removes or puts back only the keys that the apply changed, if each key still has the value that the apply wrote. The record holds that value, so Undo compares values, not the file hash. An agent also writes some of these files, so Undo never puts back a whole file.
 - A file that the apply made: Undo deletes it if it still has the hash that the apply wrote.
 - Any other file: Undo puts back the old copy if the file still has the hash that the apply wrote.
-- A file or key that changed after the apply: Undo skips it and shows it to the user.
+- A file or key that changed after the apply: Undo skips it and shows it to the user. Inside an object that the apply made, Undo removes only the keys that still have the value that the apply wrote, so keys that an agent added later stay.
+- If the vault cannot read an old copy, Undo stops before it changes a file, and the record keeps its Undo.
 
 Each project shows its own records. Only the newest done record of a project has Undo, and only one time. After an Undo, Engine marks that record "undone", and no older record gets Undo. The next apply makes a new record with Undo. A rolled-back record has nothing to undo, so it never has Undo.
 
 ### Mode ownership
 
-`core/projects` keeps, for each project, the keys that the active mode owns, with the value that each key had before the first apply of that mode. A repeat apply of the same mode keeps these first values, even when it changes no key. A switch to another mode, or `whystack mode none`, first puts back these first values, with the Undo value checks. Then it applies the new mode. Step 5 imports these first values from the old folder.
+`core/projects` keeps, for each project, the keys that the active mode owns, with the value that each key had before the first apply of that mode. A repeat apply of the same mode keeps these first values, even when it changes no key. A switch to another mode, or `whystack mode none`, first puts back these first values, with the Undo value checks. Then it applies the new mode. The vault encrypts these first values in the store, because they can hold a token.
 
 ### Per-project choices
 
@@ -194,7 +195,7 @@ A pick in a project can also change `~/.codex/config.toml` and `~/.claude.json`.
 
 ## State, history, and undo
 
-- Machine state goes in `whystack.db` (SQLite) in the state folder of the setup, as `STATE` in `app/bin/whystack` sets it today: `~/.whystack/state` in a home, and `$XDG_STATE_HOME/whystack` (or `~/.local/state/whystack`) for a clone or a stack repo. Engine records and old file copies go there, per project. This replaces the one-step undo folders of each project (`PROJECTS` in `app/bin/whystack`).
+- Machine state goes in `whystack.db` (SQLite) in the state folder of the setup, as the old bash CLI set it: `~/.whystack/state` in a home, and `$XDG_STATE_HOME/whystack` (or `~/.local/state/whystack`) for a clone or a stack repo. Engine records and old file copies go there, per project. This replaces the one-step undo folders of each project that the old bash CLI kept.
 - whystack keeps its own secrets, such as the MCP server tokens that it syncs, in a vault. This is the way of Claude Desktop, T3 Code, and VS Code:
   - The Keychain holds one random 256-bit key. So the user sees at most one Keychain prompt. T3 Code does the same, and uses one item for all secrets.
   - The name of the Keychain item holds a hash of the state folder. So a copied state folder cannot read or delete the key of the first one, as in T3 Code.
@@ -205,7 +206,7 @@ A pick in a project can also change `~/.codex/config.toml` and `~/.claude.json`.
 - The vault key never leaves the Keychain item, except into the memory of whystack. A copy of the store without the key holds no readable secret.
 - If the Keychain item is lost, the encrypted data is lost. whystack then asks the user to enter the MCP tokens again, and old copies lose Undo.
 - Engine keeps the old copies of the newest record of each project only, because only that record has Undo. When a new record is done, Engine deletes the copies of the older records. After an Undo, it deletes the copies of the undone record. The record rows stay as history.
-- Step 5 of the order of work imports the one-step undo folder of each project as one record with no Undo, because the old files do not hold the written values that a safe Undo needs. The release note tells the user to undo an old switch before the update. Step 5 keeps each old folder until the next switch or `whystack mode none` in that project. That one call reads the old folder to remove the old settings, as today. The pending record lists this cleanup, and Engine deletes the old folder only after the done mark. So a rollback still has the old folder. The record keeps a "cleanup left" mark until the folder is gone. If a crash comes between the done mark and the delete, the next Apply or Undo sees the mark and only deletes the folder.
+- Step 5 does not import the old one-step undo folders. A project that has a mode from the bash CLI shows no mode after the update. The release note tells the user to run `whystack mode none` in each such project before the update.
 - whystack keeps no backup copies of the store, as T3 Code and Codex keep none of their own SQLite files. Each write and each change of the tables runs in one SQLite transaction, so a crash leaves the old state. If the store is lost, the user loses the history and the one Undo, and enters the MCP tokens again.
 - On Linux, the vault keeps its key in Secret Service (GNOME Keyring or KWallet), through the `secret-tool` program. The key goes on stdin, as runner rule 2 says. This is the way of T3 Code on Linux. If no unlocked Secret Service runs, such as on a server, whystack does not keep secrets in a plain file. So a feature that needs a whystack secret stays off there, and old copies with a token are not kept. Today `app/ui/src/keychain.rs` is off on all of Linux.
 

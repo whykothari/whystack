@@ -116,21 +116,20 @@ fn recent_logs(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
-fn texts(dir: &Path) -> Vec<String> {
+fn counts(dir: &Path, needles: &[Vec<String>]) -> Vec<usize> {
     let mut files = Vec::new();
     recent_logs(dir, &mut files);
-    files
-        .iter()
-        .filter_map(|f| fs::read(f).ok())
-        .map(|b| String::from_utf8_lossy(&b).into_owned())
-        .collect()
-}
-
-fn hits(texts: &[String], needles: &[String]) -> usize {
-    texts
-        .iter()
-        .map(|t| needles.iter().map(|n| t.matches(n.as_str()).count()).sum::<usize>())
-        .sum()
+    let mut out = vec![0; needles.len()];
+    for file in files {
+        let Ok(bytes) = fs::read(&file) else {
+            continue;
+        };
+        let text = String::from_utf8_lossy(&bytes);
+        for (n, set) in out.iter_mut().zip(needles) {
+            *n += set.iter().map(|w| text.matches(w.as_str()).count()).sum::<usize>();
+        }
+    }
+    out
 }
 
 pub fn stats() -> ExitCode {
@@ -139,20 +138,26 @@ pub fn stats() -> ExitCode {
         Err(e) => return fail(&e, 1),
     };
     let home = setup::home().unwrap_or_default();
-    let claude = texts(&home.join(".claude/projects"));
-    let codex = texts(&home.join(".codex/sessions"));
-    let mut rows: Vec<(usize, Vec<String>)> = stack
+    let names: Vec<String> = stack
         .all_skills()
         .iter()
         .filter_map(|s| s.file_name().map(|n| n.to_string_lossy().into_owned()))
-        .map(|name| {
-            let c = hits(
-                &claude,
-                &[format!("\"skill\":\"{name}\""), format!("<command-name>/{name}</command-name>")],
-            );
-            let x = hits(&codex, &[format!("skills/{name}/SKILL.md")]);
-            (c, vec![name, c.to_string(), x.to_string()])
-        })
+        .collect();
+    let claude = counts(
+        &home.join(".claude/projects"),
+        &names
+            .iter()
+            .map(|n| vec![format!("\"skill\":\"{n}\""), format!("<command-name>/{n}</command-name>")])
+            .collect::<Vec<_>>(),
+    );
+    let codex = counts(
+        &home.join(".codex/sessions"),
+        &names.iter().map(|n| vec![format!("skills/{n}/SKILL.md")]).collect::<Vec<_>>(),
+    );
+    let mut rows: Vec<(usize, Vec<String>)> = names
+        .into_iter()
+        .zip(claude.into_iter().zip(codex))
+        .map(|(name, (c, x))| (c, vec![name, c.to_string(), x.to_string()]))
         .collect();
     rows.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.join("\t").cmp(&b.1.join("\t"))));
     let mut table = vec![vec!["skill".to_string(), "claude".to_string(), "codex".to_string()]];

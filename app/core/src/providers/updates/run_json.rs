@@ -133,7 +133,8 @@ pub fn install_spec(line: &str) -> Result<(Spec, Option<PathBuf>), String> {
             let body = crate::web::get_text(&url, MAX_SCRIPT, Duration::from_secs(60))?;
             let dir = crate::mac::state_dir()?;
             fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-            let file = dir.join(format!("install-{}.sh", std::process::id()));
+            let tag: String = crate::vault::random(8)?.iter().map(|b| format!("{b:02x}")).collect();
+            let file = dir.join(format!("install-{}-{tag}.sh", std::process::id()));
             crate::atomic::write(&file, body, Some(0o600)).map_err(|e| e.to_string())?;
             let mut spec = Spec::new("/bin/bash");
             spec.arg(&file).env("PATH", search_path());

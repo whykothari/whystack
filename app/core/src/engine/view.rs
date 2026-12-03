@@ -1,6 +1,6 @@
 use crate::setup::short;
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -17,12 +17,14 @@ pub struct Change {
     pub orig: Option<String>,
     pub new: Option<String>,
     pub mode: u32,
+    pub keep: Vec<Vec<String>>,
 }
 
 pub struct View {
     pub root: PathBuf,
     pub seen: Vec<Seen>,
     pub rmdirs: Vec<PathBuf>,
+    pub keep: Vec<(PathBuf, Vec<String>)>,
 }
 
 fn mode_of(path: &Path) -> Option<u32> {
@@ -39,14 +41,17 @@ impl View {
     pub fn new() -> Result<View, String> {
         let n = COUNT.fetch_add(1, Ordering::Relaxed);
         let base = fs::canonicalize(std::env::temp_dir()).unwrap_or_else(|_| std::env::temp_dir());
-        let root = base.join(format!("whystack-plan.{}.{n}", std::process::id()));
-        let _ = fs::remove_dir_all(&root);
-        fs::create_dir_all(&root).map_err(|e| format!("cannot make a plan folder: {e}"))?;
-        let _ = fs::set_permissions(&root, fs::Permissions::from_mode(0o700));
+        let tag: String = crate::vault::random(8)?.iter().map(|b| format!("{b:02x}")).collect();
+        let root = base.join(format!("whystack-plan.{}.{n}.{tag}", std::process::id()));
+        fs::DirBuilder::new()
+            .mode(0o700)
+            .create(&root)
+            .map_err(|e| format!("cannot make a plan folder: {e}"))?;
         Ok(View {
             root,
             seen: Vec::new(),
             rmdirs: Vec::new(),
+            keep: Vec::new(),
         })
     }
 
@@ -131,6 +136,10 @@ impl View {
         Ok(())
     }
 
+    pub fn keep(&mut self, real: &Path, key: Vec<String>) {
+        self.keep.push((real.to_path_buf(), key));
+    }
+
     pub fn rmdir(&mut self, real: &Path) {
         let _ = fs::remove_dir(self.copy_of(real));
         self.rmdirs.push(real.to_path_buf());
@@ -142,7 +151,13 @@ impl View {
             .filter_map(|s| {
                 let copy = self.copy_of(&s.real);
                 let new = fs::read_to_string(&copy).ok();
-                if new == s.orig {
+                let keep: Vec<Vec<String>> = self
+                    .keep
+                    .iter()
+                    .filter(|(p, _)| *p == s.real)
+                    .map(|(_, k)| k.clone())
+                    .collect();
+                if new == s.orig && keep.is_empty() {
                     return None;
                 }
                 Some(Change {
@@ -150,6 +165,7 @@ impl View {
                     orig: s.orig.clone(),
                     mode: mode_of(&copy).or(s.mode).unwrap_or(0o600),
                     new,
+                    keep,
                 })
             })
             .collect()

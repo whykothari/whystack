@@ -135,7 +135,9 @@ pub fn register(ctx: &mut Ctx, only: Option<&[String]>) -> Result<(), String> {
         }
         if !claude_skip {
             for name in &names {
-                jsonpath::set(&mut value, &["enabledPlugins".into(), format!("{name}@{market}")], json!(false));
+                let key = vec!["enabledPlugins".to_string(), format!("{name}@{market}")];
+                jsonpath::set(&mut value, &key, json!(false));
+                ctx.view.keep(&file, key);
             }
             ctx.write_json(&file, &value)?;
         }
@@ -176,7 +178,9 @@ pub fn register(ctx: &mut Ctx, only: Option<&[String]>) -> Result<(), String> {
         if !codex_skip {
             let mut cfg = ctx.read_json(&file)?.unwrap_or(json!({}));
             for name in &names {
-                jsonpath::set(&mut cfg, &["plugins".into(), format!("{name}@{market}")], json!({ "enabled": false }));
+                let key = vec!["plugins".to_string(), format!("{name}@{market}")];
+                jsonpath::set(&mut cfg, &key, json!({ "enabled": false }));
+                ctx.view.keep(&file, key);
             }
             ctx.write_json(&file, &cfg)?;
         }

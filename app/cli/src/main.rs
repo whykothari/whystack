@@ -63,7 +63,10 @@ fn link(args: &[String]) -> ExitCode {
         return match engine::plan(&Job::Link { dry: true }, false) {
             Ok(plan) => {
                 print(&plan.out);
-                ExitCode::SUCCESS
+                match &plan.error {
+                    Some(e) => fail(e, 1),
+                    None => ExitCode::SUCCESS,
+                }
             }
             Err(e) => fail(&e, 1),
         };
@@ -72,6 +75,8 @@ fn link(args: &[String]) -> ExitCode {
 }
 
 fn allow(args: &[String]) -> ExitCode {
+    let yes = args.iter().any(|a| a == "--yes");
+    let args: Vec<String> = args.iter().filter(|a| *a != "--yes").cloned().collect();
     let domain = args.first().cloned().unwrap_or_default();
     if !whystack_core::stack::rules::is_domain(&domain) {
         return fail(&format!("not a domain: {domain}"), 2);
@@ -81,7 +86,7 @@ fn allow(args: &[String]) -> ExitCode {
         Err(e) => return fail(&e, 1),
     };
     forget(false);
-    done(engine::apply(&Job::Allow { domain, dir }, None))
+    done(engine::apply(&Job::Allow { domain, dir, yes }, None))
 }
 
 pub fn forget(quiet: bool) {
@@ -219,7 +224,7 @@ const USAGE: &str = r#"Usage: whystack <command>
                  --check names each file to approve and each file that whystack cannot read, and changes nothing.
                  --only-mode skips the other settings in the project file on this computer, and changes no line of them.
                  --dry-run writes nothing. It prints a JSON line with the new text of each file that the run would change.
-  allow <domain> [folder]  Let agent shell commands in a project reach a domain. It adds the domain to .whystack/config.toml.
+  allow <domain> [folder] [--yes]  Let agent shell commands in a project reach a domain. It adds the domain to .whystack/config.toml.
   stats          Count how often agents loaded each skill in the last 30 days.
   undo [folder | --computer]  Undo the last change that whystack made in a project, or with --computer on this computer.
   init [--default | --empty | --from <git URL or folder>]
