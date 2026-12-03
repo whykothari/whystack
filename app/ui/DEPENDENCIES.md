@@ -106,7 +106,7 @@ The app runs these programs. It does not ship them. A missing program turns off 
 
 | Program | Who provides it | What the app does with it | Found by |
 | --- | --- | --- | --- |
-| git | git project, Xcode tools | Stack and project status, history, file lists | PATH |
+| git | git project, Xcode tools | Stack and project status, history, file lists, and a shallow clone of a GitHub repo when you add a skill from it | PATH |
 | /usr/bin/security | macOS | Keychain: MCP secrets of whystack-ui, and the Claude Code login | Fixed path |
 | plutil | macOS | Read the version of an app in /Applications | PATH |
 | /bin/bash | macOS, Linux | Run an agent installer line, with pipefail | Fixed path |

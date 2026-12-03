@@ -585,6 +585,8 @@ export function skillsArea(model, refresh) {
     skillChanges = checked;
     checkBefore = null;
   }
+  const add = el("button", { type: "button", className: "skill-add", title: "Add a skill" }, icon("plus"), "Add");
+  add.onclick = () => addSkillModal(model, refresh, add);
   const check = el("button", { type: "button", className: "icon-button skill-check", ariaLabel: "Check for skill changes", title: "Check for skill changes" }, icon("sync"));
   check.onclick = async () => {
     check.classList.add("busy");
@@ -680,10 +682,117 @@ export function skillsArea(model, refresh) {
     el("div", { className: "skill-head" },
       el("div", { className: "skill-head-title" },
         el("h1", {}, "Skills", el("span", { className: "skill-total" }, String(skills.length))),
-        el("a", { className: "button skill-add", href: "#/skills/new", title: "Add a skill" }, icon("plus"), "Add"), check),
+        add, check),
       el("div", { className: "button-row" }, search)),
     split,
   ];
+}
+
+const ADD_WAYS = [
+  ["git", "Paste a command", "terminal"],
+  ["files", "Choose files", "file"],
+  ["text", "Write SKILL.md", "pencil"],
+];
+const SKILL_TEMPLATE = "---\nname: my-skill\ndescription: What it does, and when to use it.\n---\n\n# my-skill\n\nWrite the steps of the skill here.\n";
+
+const asBase64 = (file) => new Promise((resolve, reject) => {
+  const reader = new FileReader();
+  reader.onload = () => resolve(String(reader.result).split(",")[1] ?? "");
+  reader.onerror = () => reject(reader.error);
+  reader.readAsDataURL(file);
+});
+
+function addSkillModal(model, refresh, opener) {
+  const owners = [...model.roles.map((r) => `roles/${r.name}`), ...model.tools.map((t) => `tools/${t.name}`)];
+  const owner = el("select", { ariaLabel: "Role or tool" }, ...owners.map((o) => el("option", { value: o, selected: o === "roles/core" }, o)));
+  let way = "git";
+  let chosen = [];
+  const source = el("input", { type: "text", placeholder: "npx skills add vercel-labs/skills --skill find-skills", autocomplete: "off", spellcheck: false, ariaLabel: "Command, owner/repo, or GitHub link" });
+  const pick = el("select", { ariaLabel: "Skill in the repo", hidden: true });
+  const folderInput = el("input", { type: "file", multiple: true, hidden: true });
+  folderInput.webkitdirectory = true;
+  const fileInput = el("input", { type: "file", accept: ".md", hidden: true });
+  const folderButton = el("button", { type: "button" }, icon("file"), "Choose a folder");
+  const fileButton = el("button", { type: "button" }, icon("file"), "Choose a SKILL.md");
+  const picked = el("p", { className: "meta" }, "No files chosen.");
+  const text = el("textarea", { rows: 10, spellcheck: false, ariaLabel: "Text of SKILL.md" });
+  text.value = SKILL_TEMPLATE;
+  const status = message();
+  const panels = {
+    git: el("div", { className: "add-panel" }, source, pick, el("p", { className: "meta" }, "whystack reads the repo from GitHub with git. It does not run npx.")),
+    files: el("div", { className: "add-panel" }, el("div", { className: "button-row" }, folderButton, fileButton), folderInput, fileInput, picked),
+    text: el("div", { className: "add-panel" }, text, el("p", { className: "meta" }, "Only SKILL.md. Add more files later in the file tree.")),
+  };
+  const take = (files, strip) => {
+    chosen = [...files]
+      .map((file) => ({ file, path: strip ? (file.webkitRelativePath || file.name).split("/").slice(1).join("/") : "SKILL.md" }))
+      .filter(({ path }) => path && !path.split("/").some((part) => part.startsWith(".")));
+    picked.textContent = chosen.length ? `${plural(chosen.length, "file")} chosen${chosen.some((c) => c.path === "SKILL.md") ? "." : ". There is no SKILL.md at the top."}` : "No files chosen.";
+  };
+  folderButton.onclick = () => folderInput.click();
+  fileButton.onclick = () => fileInput.click();
+  folderInput.onchange = () => take(folderInput.files, true);
+  fileInput.onchange = () => take(fileInput.files, false);
+  const tabs = el("div", { className: "add-ways", role: "radiogroup", ariaLabel: "How to add the skill" }, ...ADD_WAYS.map(([id, label, glyph]) => {
+    const input = el("input", { type: "radio", name: "add-way", value: id, checked: id === way });
+    input.onchange = () => {
+      way = id;
+      Object.entries(panels).forEach(([key, panel]) => (panel.hidden = key !== id));
+      say(status, "");
+    };
+    return el("label", {}, input, icon(glyph), label);
+  }));
+  Object.entries(panels).forEach(([key, panel]) => (panel.hidden = key !== way));
+  const cancel = el("button", { type: "button" }, "Cancel");
+  const submit = el("button", { type: "submit", className: "primary" }, "Add skill");
+  const dialog = el("dialog", { className: "app-modal ask-modal add-modal", ariaLabelledby: "add-title" },
+    el("form", { method: "dialog", noValidate: true },
+      el("h2", { id: "add-title" }, "Add a skill"),
+      el("label", { className: "add-owner" }, el("span", { className: "muted" }, "Add to"), owner),
+      tabs, ...Object.values(panels), status,
+      el("div", { className: "button-row" }, cancel, submit)));
+  const form = dialog.querySelector("form");
+  cancel.onclick = () => dialog.close();
+  form.onsubmit = async (event) => {
+    event.preventDefault();
+    let body = { owner: owner.value, way };
+    if (way === "git") {
+      if (!source.value.trim()) return say(status, "Paste a command, owner/repo, or a GitHub link.", "warn");
+      body = { ...body, source: source.value.trim(), skill: pick.hidden ? "" : pick.value };
+    } else if (way === "files") {
+      if (!chosen.some((c) => c.path === "SKILL.md")) return say(status, "Choose a skill folder or a SKILL.md.", "warn");
+      body.files = await Promise.all(chosen.map(async ({ file, path }) => ({ path, data: await asBase64(file) })));
+    } else {
+      body.text = text.value;
+    }
+    submit.disabled = true;
+    say(status, way === "git" ? "Reading the repo." : "Adding the skill.");
+    try {
+      const result = await postJson("api/stack/skill/add", body);
+      if (result.choices) {
+        pick.replaceChildren(...result.choices.map((name) => el("option", { value: name }, name)));
+        pick.hidden = false;
+        say(status, `The repo has ${plural(result.choices.length, "skill")}. Pick one, then add it.`);
+        pick.focus();
+        return;
+      }
+      dialog.close();
+      await refresh(`Added the skill ${result.name}.`);
+      location.hash = `#/skills/${result.owner}/${result.name}`;
+    } catch (error) {
+      say(status, error.message, "warn");
+    } finally {
+      submit.disabled = false;
+    }
+  };
+  dialog.addEventListener("close", () => {
+    dialog.remove();
+    opener?.focus();
+  });
+  dialog.addEventListener("keydown", (event) => event.key === "Escape" && event.stopPropagation());
+  document.body.append(dialog);
+  dialog.showModal();
+  source.focus();
 }
 
 export function newSkillPage(model, refresh, preset) {
@@ -770,7 +879,27 @@ function guardLeave(area, path, refresh) {
   document.addEventListener("click", leave, true);
 }
 
-function fileTree(skill, current) {
+function fileSheet(skill, current, opener) {
+  const close = el("button", { type: "button", className: "icon-button", ariaLabel: "Close" }, icon("close"));
+  const dialog = el("dialog", { className: "app-modal file-sheet", ariaLabelledby: "file-sheet-title" },
+    el("div", { className: "skill-detail-head" }, el("h2", { id: "file-sheet-title" }, `Files in ${skill.name}`), close),
+    el("nav", { className: "skill-names", ariaLabel: `Files in ${skill.name}` },
+      el("a", { href: skillHref(skill), className: `tree-row tree-file${current === "SKILL.md" ? " active" : ""}`, ariaCurrent: current === "SKILL.md" ? "page" : null, style: "--depth: 0" }, icon("file"), "SKILL.md"),
+      fileTree(skill, current, 0)));
+  close.onclick = () => dialog.close();
+  dialog.addEventListener("click", (event) => {
+    if (event.target === dialog || event.target.closest("a")) dialog.close();
+  });
+  dialog.addEventListener("close", () => {
+    dialog.remove();
+    if (opener.isConnected) opener.focus();
+  });
+  document.body.append(dialog);
+  dialog.showModal();
+  dialog.querySelector(".active")?.focus();
+}
+
+function fileTree(skill, current, top = 1) {
   const root = { dirs: new Map(), files: [] };
   for (const file of skill.files.filter((f) => f !== "SKILL.md")) {
     const parts = file.split("/");
@@ -802,7 +931,7 @@ function fileTree(skill, current) {
       href: `${skillHref(skill)}/${file}`, className: `tree-row tree-file${file === current ? " active" : ""}`,
       ariaCurrent: file === current ? "page" : null, style: `--depth: ${depth}`,
     }, icon("file"), file.split("/").pop()))));
-  return draw(root, "", 1);
+  return draw(root, "", top);
 }
 
 export function skillPage(owner, name, file, model, refresh) {
@@ -818,8 +947,8 @@ export function skillPage(owner, name, file, model, refresh) {
       el("a", { href: skillHref(s), className: `tree-row open${current === "SKILL.md" ? " active" : ""}`, ariaCurrent: current === "SKILL.md" ? "page" : null }, icon("chevron"), s.name),
       fileTree(skill, current))
     : el("a", { href: skillHref(s), className: "tree-row" }, icon("chevron"), s.name)));
-  const chips = el("div", { className: "chips skill-file-chips" }, ...skill.files.map((f) =>
-    el("a", { className: `chip${f === current ? " active" : ""}`, href: `${skillHref(skill)}/${f}`, ariaCurrent: f === current ? "page" : null }, f)));
+  const filePick = el("button", { type: "button", className: "skill-file-pick", ariaHaspopup: "dialog", ariaLabel: `File: ${current}. Choose another file` }, icon("file"), el("span", {}, current), icon("chevron"));
+  filePick.onclick = () => fileSheet(skill, current, filePick);
   const box = el("div", { className: "skill-edit-body" });
   const tools = [];
   if (text === undefined || text === null) box.append(el("p", { className: "muted" }, "The page cannot show this file. It is binary or too large."));
@@ -845,6 +974,7 @@ export function skillPage(owner, name, file, model, refresh) {
       edit.hidden = on;
     };
     edit.querySelector(".editor-head > button")?.prepend(icon("save"));
+    edit.querySelector(".editor-head")?.prepend(filePick);
     readCounts(() => view.isConnected && !view.hidden && draw());
     if (current === "SKILL.md") tools.push(preview);
     box.append(edit, view);
@@ -861,7 +991,7 @@ export function skillPage(owner, name, file, model, refresh) {
       el("div", { className: "skill-list-col" }, names),
       el("section", { className: "skill-edit-main", ariaLabelledby: "skill-edit-title" },
         el("div", { className: "skill-detail-head" }, el("div", { className: "skill-title" }, el("a", { href: "#/skills", className: "button skill-back", ariaLabel: "Back to Skills", title: "Back to Skills" }, icon("arrowLeft")), el("h1", { id: "skill-edit-title" }, el("span", { className: "skill-crumb" }, "Skills / "), skill.name, current === "SKILL.md" ? null : el("span", { className: "skill-file" }, ` / ${current}`))), el("div", { className: "skill-tools" }, ...tools, current === "SKILL.md" ? remove : null)),
-        status, chips, box)),
+        status, filePick.parentElement ? null : filePick, box)),
   ];
 }
 

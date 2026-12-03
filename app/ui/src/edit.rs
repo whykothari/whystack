@@ -10,17 +10,17 @@ const CLAUDE_MARKETPLACE: &str = ".claude-plugin/marketplace.json";
 const CODEX_MARKETPLACE: &str = ".agents/plugins/marketplace.json";
 pub const TEXT_TYPES: [&str; 8] = ["md", "toml", "json", "yaml", "yml", "py", "sh", "txt"];
 
-fn parse(body: &str) -> Result<Value, String> {
+pub(crate) fn parse(body: &str) -> Result<Value, String> {
     serde_json::from_str(body).map_err(|e| format!("not valid JSON: {e}"))
 }
 
-fn text_of<'a>(value: &'a Value, key: &str) -> Result<&'a str, String> {
+pub(crate) fn text_of<'a>(value: &'a Value, key: &str) -> Result<&'a str, String> {
     value[key]
         .as_str()
         .ok_or_else(|| format!("{key} is missing"))
 }
 
-fn check_name(name: &str) -> Result<(), String> {
+pub(crate) fn check_name(name: &str) -> Result<(), String> {
     let ok = !name.is_empty()
         && name.len() <= 64
         && !name.starts_with('-')
@@ -77,7 +77,7 @@ pub fn no_links(full: &Path) -> Result<(), String> {
     Ok(())
 }
 
-fn make_dir(dir: &Path) -> Result<(), String> {
+pub(crate) fn make_dir(dir: &Path) -> Result<(), String> {
     no_links(dir)?;
     fs::create_dir_all(dir).map_err(|e| format!("cannot make {}: {e}", in_repo(dir)))
 }
@@ -132,7 +132,7 @@ pub fn write_json(body: &str) -> Result<String, String> {
     Ok(json!({ "ok": true, "path": path }).to_string())
 }
 
-fn owner_dir(owner: &str) -> Result<PathBuf, String> {
+pub(crate) fn owner_dir(owner: &str) -> Result<PathBuf, String> {
     let (kind, name) = owner
         .split_once('/')
         .ok_or("owner is not roles/<role> or tools/<tool>")?;
@@ -665,7 +665,7 @@ pub fn new_tool_json(body: &str) -> Result<String, String> {
     Ok(json!({ "ok": true, "path": format!("tools/{name}") }).to_string())
 }
 
-fn stack_lock() -> Result<crate::repo::RunLock, String> {
+pub(crate) fn stack_lock() -> Result<crate::repo::RunLock, String> {
     crate::repo::stack_writer()
 }
 

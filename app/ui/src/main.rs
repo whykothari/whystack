@@ -1,4 +1,5 @@
 mod acp;
+mod addskill;
 mod atomic;
 mod connected;
 mod edit;
@@ -539,6 +540,7 @@ fn post(path: &str, body: &str) -> (&'static str, &'static str, String) {
         "/api/project/delete" => workspace::delete_json(body),
         "/api/stack/write" => edit::write_json(body),
         "/api/stack/skill" => edit::new_skill_json(body),
+        "/api/stack/skill/add" => addskill::add_skill_json(body),
         "/api/stack/skill/delete" => edit::delete_skill_json(body),
         "/api/stack/hooks" => edit::set_hooks_json(body),
         "/api/stack/tool" => edit::new_tool_json(body),
