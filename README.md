@@ -54,7 +54,7 @@ The computer links core only. Roles come per project. Do not also install the co
 | --- | --- |
 | Any session | Ask in plain words, or call a sub-role with a task: `/copywriter headline` in Claude, `$copywriter headline` in Codex. |
 | A project | In the project folder, run `whystack mode software-engineer`, then start a new session there. |
-| A project, from Claude | Run `/mode software-engineer` in a session. The whystack plugin adds `/mode`. It runs `whystack mode` in the folder of the session. `/mode` alone shows the mode. |
+| A project, from Claude | Run `/mode software-engineer` in a session. The whystack-mod plugin adds `/mode`. It runs `whystack mode` in the folder of the session. `/mode` alone shows the mode. |
 | A project, from the page | Open the project in whystack-ui and pick a mode. |
 | Stop | `whystack mode none` |
 
@@ -134,13 +134,15 @@ A `v*` tag builds the release for macOS and Linux. Each push to main of whystack
 
 ## Agent plugin
 
-The whystack plugin lets an agent change whystack only through the whystack MCP tools. The agent plans a change, shows it to you, and applies it after you agree. The harness asks you before each apply. With no MCP tools, the agent runs `whystack ui` and you make the change on the page. The plugin also adds `/whystack` and `/mode` to Claude Code.
+The whystack plugin lets an agent change whystack only through the whystack MCP tools. The agent plans a change, shows it to you, and applies it after you agree. The harness asks you before each apply. With no MCP tools, the agent runs `whystack ui` and you make the change on the page.
 
-`whystack link` installs it in Claude and Codex. To install it by hand:
+The whystack-mod plugin is for Claude Code only. `/whystack-mod` opens a pane with the root, the mode, the plugins, MCP servers and skills of the session, and the whystack MCP tools. Its buttons open whystack-ui and refresh the pane. `/mode` shows or switches the mode of the repo.
+
+`whystack link` installs both plugins in Claude, and the whystack plugin in Codex. To install them by hand:
 
 | Agent | Command |
 | --- | --- |
-| Claude Code | `claude plugin marketplace add whykothari/whystack --sparse .claude-plugin app/plugin`, then `claude plugin install whystack@whystack-plugins` |
+| Claude Code | `claude plugin marketplace add whykothari/whystack --sparse .claude-plugin app/plugin`, then `claude plugin install whystack@whystack-plugins` and `claude plugin install whystack-mod@whystack-plugins` |
 | Codex | `codex plugin marketplace add whykothari/whystack --sparse .agents --sparse app/plugin`, then `codex plugin add whystack@whystack-plugins` |
 | Antigravity | `agy plugin install <clone>/app/plugin` |
 
@@ -166,12 +168,12 @@ whystack/
     core/                       the library that both programs use
     cli/                        whystack-cli, the Rust CLI
     mcp/                        the MCP server for agents, started by whystack mcp
-    plugin/                     the whystack agent plugin: MCP entry, skill, /whystack and /mode
+    plugin/                     the whystack agent plugin: MCP entry and skill. mod/ is whystack-mod
     skeleton/                   the bare stack that whystack init --empty makes
     ui/                         whystack-ui: Rust server in src/, page in web/
     tests/cli.sh                the tests of the whystack command
   assets/brand/                 the brand kit
-  .claude-plugin/ .agents/      whystack-plugins, the marketplace of the whystack plugin
+  .claude-plugin/ .agents/      whystack-plugins, the marketplace of whystack and whystack-mod
   .github/                      checks, hosted page, releases, issue forms
 ```
 

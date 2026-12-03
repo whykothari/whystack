@@ -83,6 +83,8 @@ expect "link passes" "$whystack" link
 has "$work/claude.log" "plugin marketplace add" && pass "link adds the marketplace to Claude" || fail "link adds the marketplace to Claude"
 has "$work/claude.log" "plugin marketplace add whykothari/whystack --sparse .claude-plugin app/plugin" && pass "link adds only the plugin part of whystack to Claude" || fail "link adds only the plugin part of whystack to Claude"
 has "$work/claude.log" "plugin install whystack@whystack-plugins --scope user" && pass "link installs the whystack plugin in Claude" || fail "link installs the whystack plugin in Claude"
+has "$work/claude.log" "plugin install whystack-mod@whystack-plugins --scope user" && pass "link installs the whystack-mod plugin in Claude" || fail "link installs the whystack-mod plugin in Claude"
+! has "$work/codex.log" "whystack-mod" && pass "link adds no whystack-mod to Codex" || fail "link adds no whystack-mod to Codex"
 has "$work/codex.log" "plugin marketplace add whykothari/whystack --sparse .agents --sparse app/plugin" && pass "link adds only the plugin part of whystack to Codex" || fail "link adds only the plugin part of whystack to Codex"
 has "$work/codex.log" "plugin add whystack@whystack-plugins" && pass "link installs the whystack plugin in Codex" || fail "link installs the whystack plugin in Codex"
 has "$HOME/.codex/config.toml" 'default_tools_approval_mode = "writes"' && pass "Codex asks before a whystack write tool" || fail "Codex asks before a whystack write tool"

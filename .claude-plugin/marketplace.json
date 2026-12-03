@@ -1,6 +1,6 @@
 {
   "name": "whystack-plugins",
-  "description": "The whystack plugin: the whystack MCP tools, the whystack skill, and the /whystack and /mode commands",
+  "description": "The whystack plugin, with the whystack MCP tools and skill, and the whystack-mod plugin, with /whystack-mod and /mode for Claude Code",
   "owner": {
     "name": "whykothari",
     "url": "https://github.com/whykothari"
@@ -10,6 +10,11 @@
       "name": "whystack",
       "source": "./app/plugin",
       "description": "Lets an agent change whystack only through the whystack MCP tools, after the user agrees. With no MCP tools, the agent opens whystack-ui in the browser."
+    },
+    {
+      "name": "whystack-mod",
+      "source": "./app/plugin/mod",
+      "description": "Adds /whystack-mod and /mode to Claude Code. /whystack-mod opens a pane with the root, the mode, the plugins, MCP servers and skills of the session, and the whystack MCP tools."
     }
   ]
 }

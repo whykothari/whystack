@@ -3,6 +3,7 @@ use super::*;
 
 pub const MARKET: &str = "whystack-plugins";
 pub const ID: &str = "whystack@whystack-plugins";
+pub const MOD: &str = "whystack-mod@whystack-plugins";
 const REPO: &str = "whykothari/whystack";
 
 fn clone_top(ctx: &Ctx) -> Option<String> {
@@ -43,8 +44,10 @@ pub fn install(ctx: &mut Ctx) -> Result<(), String> {
         }
         let have: Value = serde_json::from_str(&run_text("claude", &["plugin", "list", "--json"]))
             .unwrap_or(json!([]));
-        if !have.as_array().into_iter().flatten().any(|p| p["id"] == ID) {
-            act(ctx, "claude", &["plugin", "install", ID, "--scope", "user"]);
+        for id in [ID, MOD] {
+            if !have.as_array().into_iter().flatten().any(|p| p["id"] == id) {
+                act(ctx, "claude", &["plugin", "install", id, "--scope", "user"]);
+            }
         }
     }
     if runner::find("codex").is_some() {
