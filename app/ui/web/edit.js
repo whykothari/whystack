@@ -573,7 +573,7 @@ function skillTable(list, show, redraw, label, offTags = () => []) {
         else picked.delete(key);
         redraw();
       };
-      const open = el("button", { type: "button", className: "skill-open", ariaExpanded: String(panelKey === key), ariaControls: "skill-detail" }, skill.name);
+      const open = el("button", { type: "button", className: "skill-open", ariaExpanded: String(panelKey === key), ariaControls: "skill-detail" }, icon("chevron"), skill.name);
       open.dataset.focusKey = `skill:${key}`;
       open.onclick = () => show(skill);
       const row = el("tr", { className: panelKey === key ? "open" : "" },
