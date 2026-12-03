@@ -1714,7 +1714,8 @@ button.chip.active { background: var(--active); color: var(--text); border-color
 .skill-split.open .skill-table tbody tr:first-child td { border-top: 0; }
 .skill-split.open .skill-table tbody tr.open > td.col-name { box-shadow: inset 3px 0 0 var(--text); }
 .skill-split.open .skill-external { display: none; }
-.skill-external { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 12px 0 0; }
+.skill-external { margin: 12px 0 0; }
+.skill-external .link-button { display: inline; min-height: 0; padding: 4px 0; color: var(--text); text-decoration-color: currentColor; }
 .skill-tools { display: flex; align-items: center; gap: 4px; }
 .icon-button.danger-icon { color: var(--warn); }
 .skill-title { display: flex; align-items: center; gap: 4px; min-width: 0; }

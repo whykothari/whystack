@@ -1,4 +1,4 @@
-import { el, icon, badge, loadBadge, field, pre, getJson, postJson, focusLost, keepFocus } from "./dom.js";
+import { el, icon, badge, loadBadge, field, pre, getJson, postJson, focusLost, keepFocus, announce } from "./dom.js";
 import { findAll } from "./search.js";
 import { markdown, withoutFrontmatter } from "./md.js";
 import { skillLoad, OFF_TABLES, offLists } from "./model.js";
@@ -348,7 +348,7 @@ function changeSummary(before, after) {
   const changed = new Set([...after.keys()].filter((key) => before.has(key) && before.get(key) !== after.get(key)));
   const removed = [...before.keys()].filter((key) => !after.has(key)).length;
   const parts = [added.size ? `${added.size} new` : "", changed.size ? `${changed.size} changed` : "", removed ? `${removed} removed` : ""].filter(Boolean);
-  return { added, changed, text: parts.length ? `${plural(added.size + changed.size + removed, "skill")}: ${parts.join(", ")}.` : "No skill changes." };
+  return { added, changed, quiet: !parts.length, text: parts.length ? `${plural(added.size + changed.size + removed, "skill")}: ${parts.join(", ")}.` : "No skill changes." };
 }
 const picked = new Set();
 
@@ -614,7 +614,7 @@ export function skillsArea(model, refresh) {
   const offOther = [...new Set(Object.values(lists).flat())]
     .filter((name) => !skills.some((s) => s.name === name))
     .map((name) => [name, lists.skills.includes(name) ? "" : `off in ${OFF_TABLES.filter(([t]) => lists[t].includes(name)).map(([t]) => t[0].toUpperCase() + t.slice(1).split(".")[0]).join(", ")}`]);
-  const count = el("p", { className: "meta search-count", role: "status" });
+  const count = el("p", { className: "visually-hidden", role: "status" });
   const status = message();
   const detail = el("section", { id: "skill-detail", className: "skill-detail", hidden: true, ariaLabelledby: "skill-detail-title" });
   const split = el("div", { className: "skill-split" }, el("div", { className: "skill-list-col" }, count, holder), detail);
@@ -665,12 +665,13 @@ export function skillsArea(model, refresh) {
       picked.clear();
       fill();
     };
-    const sources = el("button", { type: "button", className: "primary small" }, "See plugins");
+    const sources = el("button", { type: "button", className: "link-button", ariaHaspopup: "dialog" }, `${plural(offOther.length, "skill")} from other plugins ${offOther.length === 1 ? "is" : "are"} off`);
     sources.onclick = () => showSources(offOther.map(([name]) => name), sources);
     const external = el("p", { className: "meta skill-external" },
-      `${plural(skills.length, "skill")} in the stack.`,
-      offOther.length ? ` ${offOther.length} more from other plugins ${offOther.length === 1 ? "is" : "are"} off.` : null,
-      offOther.length ? sources : null);
+      q ? `${found.length} of ${plural(skills.length, "skill")} shown.` : `${plural(skills.length, "skill")} in the stack.`,
+      offOther.length ? " " : null,
+      offOther.length ? sources : null,
+      offOther.length ? "." : null);
     keepFocus(holder, () => holder.replaceChildren(...[
       chosen.length ? el("div", { className: "bulk-bar", role: "region", ariaLabel: "Picked skills" },
         el("span", {}, `${plural(chosen.length, "skill")} picked`), delButton, clear) : null,
@@ -684,7 +685,8 @@ export function skillsArea(model, refresh) {
     fill();
   };
   fill();
-  if (checked) say(status, checked.text);
+  if (checked?.quiet) announce(checked.text);
+  else if (checked) say(status, checked.text);
   readCounts(() => holder.isConnected && fill());
   panelKey = null;
   return [
