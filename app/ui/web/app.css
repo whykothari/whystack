@@ -1717,6 +1717,10 @@ button.chip.active { background: var(--active); color: var(--text); border-color
 .skill-split.open .skill-table tbody tr:first-child td { border-top: 0; }
 .skill-split.open .skill-table tbody tr.open > td.col-name { box-shadow: inset 3px 0 0 var(--text); }
 .skill-split.open .skill-external { display: none; }
+.skill-table tr.tree-tr { background: none; }
+.skill-table tr.tree-tr > td { padding: 0 0 6px; border-top: 0; }
+.skill-table tr.tree-tr:hover { background: none; }
+.skill-detail > .skill-file-pick { display: none; }
 .skill-external { margin: 12px 0 0; }
 .skill-external .link-button { display: inline; min-height: 0; padding: 4px 0; color: inherit; text-decoration-color: color-mix(in srgb, currentColor 45%, transparent); }
 .skill-external .link-button .icon { width: 14px; height: 14px; margin-left: 2px; vertical-align: -2px; opacity: 0; transform: translateX(-4px); transition: opacity 120ms, transform 120ms; }
@@ -1788,6 +1792,7 @@ button.chip.active { background: var(--active); color: var(--text); border-color
 .skill-file-pick[aria-expanded="true"] .icon:last-child { transform: rotate(-90deg); }
 @media (max-width: 720px) {
   .skill-edit .editor-head > .skill-file-pick { display: inline-flex; min-width: 0; }
+  .skill-detail > .skill-file-pick { display: inline-flex; min-width: 0; align-self: flex-start; }
   .skill-edit .skill-file { display: none; }
   .skill-title .skill-back { flex: none; }
 }

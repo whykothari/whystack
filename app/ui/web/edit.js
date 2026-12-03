@@ -335,6 +335,8 @@ function skillRow(skill, lists, { kindInHeading = false, usualLoad = null } = {}
 let skillQuery = "";
 let skillSort = null;
 let panelKey = null;
+let panelTree = null;
+const treeRow = () => el("tr", { className: "tree-tr" }, el("td", {}, panelTree));
 const closedFolders = new Set();
 let checkBefore = null;
 let skillChanges = { added: new Set(), changed: new Set() };
@@ -498,22 +500,23 @@ function skillFacts(skill, model, text = model.text.get(`${skill.folder}SKILL.md
 function skillPanel(skill, model, refresh, hide) {
   const lists = offLists(model);
   const status = message();
-  const files = skill.files.filter((f) => model.text.get(`${skill.folder}${f}`) != null);
   const body = el("div", { className: "skill-preview" });
-  const tabs = files.length > 1
-    ? el("div", { className: "chips", role: "group", ariaLabel: "Files" }, ...files.map((f) => {
-      const chip = el("button", { type: "button", className: `chip${f === "SKILL.md" ? " active" : ""}`, ariaPressed: String(f === "SKILL.md") }, f);
-      chip.onclick = () => {
-        tabs.querySelectorAll("button").forEach((b) => {
-          b.classList.toggle("active", b === chip);
-          b.ariaPressed = String(b === chip);
-        });
-        body.replaceChildren(filePreview(skill, f, model));
-      };
-      return chip;
-    }))
-    : null;
-  body.append(filePreview(skill, "SKILL.md", model));
+  const many = skill.files.length > 1;
+  const tree = el("nav", { className: "panel-tree", ariaLabel: `Files in ${skill.name}` });
+  const filePick = many ? el("button", { type: "button", className: "skill-file-pick", ariaHaspopup: "true", ariaExpanded: "false" }) : null;
+  const menuHolder = el("div", { className: "file-menu-holder" });
+  const showFile = (file) => {
+    body.replaceChildren(filePreview(skill, file, model));
+    tree.replaceChildren(fileRow(skill, "SKILL.md", file, 1, showFile), fileTree(skill, file, 1, showFile));
+    if (!filePick) return;
+    filePick.ariaLabel = `File: ${file}. Choose another file`;
+    filePick.replaceChildren(icon("file"), el("span", {}, file), icon("chevron"));
+    const fromMenu = menuHolder.contains(document.activeElement);
+    menuHolder.replaceChildren(fileMenu(skill, file, filePick, showFile));
+    filePick.ariaExpanded = "false";
+    if (fromMenu) filePick.focus();
+  };
+  showFile("SKILL.md");
   const del = deleteSkills([skill], refresh, status, hide);
   const edit = el("a", { className: "icon-button", href: skillHref(skill), ariaLabel: `Edit ${skill.name}`, title: "Edit" }, icon("pencil"));
   const remove = el("button", { type: "button", className: "icon-button danger-icon", ariaLabel: `Delete ${skill.name}`, title: "Delete" }, icon("trash"));
@@ -526,9 +529,11 @@ function skillPanel(skill, model, refresh, hide) {
       el("p", { className: "skill-panel-about" }, skill.description || "No description."),
       skillFacts(skill, model),
       status,
-      tabs,
+      filePick,
+      filePick ? menuHolder : null,
       body,
     ],
+    tree: many ? tree : null,
   };
 }
 
@@ -573,8 +578,8 @@ function skillTable(list, show, redraw, label, offTags = () => []) {
       row.onclick = (event) => {
         if (!event.target.closest("input, button, a, label")) open.click();
       };
-      return row;
-    })));
+      return panelKey === key && panelTree ? [row, treeRow()] : row;
+    }).flat()));
 }
 
 export function skillsArea(model, refresh) {
@@ -621,6 +626,8 @@ export function skillsArea(model, refresh) {
   const hide = () => {
     const key = panelKey;
     panelKey = null;
+    panelTree = null;
+    holder.querySelectorAll(".tree-tr").forEach((tr) => tr.remove());
     detail.hidden = true;
     split.classList.remove("open");
     holder.querySelectorAll("tr.open").forEach((tr) => tr.classList.remove("open"));
@@ -637,6 +644,9 @@ export function skillsArea(model, refresh) {
     close.onclick = hide;
     const panel = skillPanel(skill, model, refresh, hide);
     detail.replaceChildren(el("div", { className: "skill-detail-head" }, el("div", { className: "skill-title" }, back, title), el("div", { className: "skill-tools" }, ...panel.tools, close)), ...panel.body.filter(Boolean));
+    panelTree = panel.tree;
+    holder.querySelectorAll(".tree-tr").forEach((tr) => tr.remove());
+    if (panelTree) holder.querySelector(`tr[data-key="${CSS.escape(panelKey)}"]`)?.after(treeRow());
     detail.onkeydown = (event) => {
       if (event.key === "Escape") {
         event.stopPropagation();
@@ -911,10 +921,10 @@ function guardLeave(area, path, refresh) {
   document.addEventListener("click", leave, true);
 }
 
-function fileMenu(skill, current, opener) {
+function fileMenu(skill, current, opener, pick = null) {
   const menu = el("nav", { className: "file-menu", popover: "auto", ariaLabel: `Files in ${skill.name}` },
-    el("a", { href: skillHref(skill), className: `tree-row tree-file${current === "SKILL.md" ? " active" : ""}`, ariaCurrent: current === "SKILL.md" ? "page" : null, style: "--depth: 0" }, icon("file"), "SKILL.md"),
-    fileTree(skill, current, 0));
+    fileRow(skill, "SKILL.md", current, 0, pick),
+    fileTree(skill, current, 0, pick));
   const place = () => {
     const box = opener.getBoundingClientRect();
     const row = (opener.parentElement || opener).getBoundingClientRect();
@@ -929,7 +939,7 @@ function fileMenu(skill, current, opener) {
     opener.ariaExpanded = String(event.newState === "open");
     if (event.newState === "open") menu.querySelector(".active")?.focus();
   });
-  menu.addEventListener("click", (event) => event.target.closest("a") && menu.hidePopover());
+  menu.addEventListener("click", (event) => event.target.closest("a, .tree-file") && menu.hidePopover());
   menu.addEventListener("keydown", (event) => {
     if (event.key !== "Escape") return;
     event.stopPropagation();
@@ -941,7 +951,15 @@ function fileMenu(skill, current, opener) {
   return menu;
 }
 
-function fileTree(skill, current, top = 1) {
+function fileRow(skill, file, current, depth, pick, label = file) {
+  const attrs = { className: `tree-row tree-file${file === current ? " active" : ""}`, ariaCurrent: file === current ? (pick ? "true" : "page") : null, style: `--depth: ${depth}` };
+  if (!pick) return el("a", { ...attrs, href: file === "SKILL.md" ? skillHref(skill) : `${skillHref(skill)}/${file}` }, icon("file"), label);
+  const row = el("button", { ...attrs, type: "button" }, icon("file"), label);
+  row.onclick = () => pick(file);
+  return row;
+}
+
+function fileTree(skill, current, top = 1, pick = null) {
   const root = { dirs: new Map(), files: [] };
   for (const file of skill.files.filter((f) => f !== "SKILL.md")) {
     const parts = file.split("/");
@@ -969,10 +987,7 @@ function fileTree(skill, current, top = 1) {
       };
       return el("li", {}, row, kids);
     }),
-    ...node.files.sort().map((file) => el("li", {}, el("a", {
-      href: `${skillHref(skill)}/${file}`, className: `tree-row tree-file${file === current ? " active" : ""}`,
-      ariaCurrent: file === current ? "page" : null, style: `--depth: ${depth}`,
-    }, icon("file"), file.split("/").pop()))));
+    ...node.files.sort().map((file) => el("li", {}, fileRow(skill, file, current, depth, pick, file.split("/").pop()))));
   return draw(root, "", top);
 }
 
