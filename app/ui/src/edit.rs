@@ -189,20 +189,6 @@ pub fn new_skill_json(body: &str) -> Result<String, String> {
     Ok(json!({ "ok": true, "path": format!("{owner}/skills/{name}/SKILL.md") }).to_string())
 }
 
-pub fn skill_copy_json(owner: &str, name: &str) -> Result<String, String> {
-    check_name(name)?;
-    let folder = owner_dir(owner)?.join("skills").join(name);
-    let rel = folder
-        .strip_prefix(root()?)
-        .map_err(|_| "the skill is not in the stack".to_string())?
-        .to_string_lossy()
-        .into_owned();
-    let committed = crate::repo::is_git()
-        && crate::repo::git(&["ls-tree", "--name-only", "HEAD", "--", &rel])
-            .is_ok_and(|out| !crate::repo::lines(&out).is_empty());
-    Ok(json!({ "committed": committed }).to_string())
-}
-
 pub fn delete_skill_json(body: &str) -> Result<String, String> {
     let value = parse(body)?;
     let _lock = stack_lock()?;
@@ -214,8 +200,22 @@ pub fn delete_skill_json(body: &str) -> Result<String, String> {
     if !folder.join("SKILL.md").is_file() {
         return Err(format!("{owner} has no skill named {name}"));
     }
-    fs::remove_dir_all(&folder).map_err(|e| format!("cannot delete {name}: {e}"))?;
-    Ok(json!({ "ok": true }).to_string())
+    let id = crate::trash::put_skill(&folder, owner, name)?;
+    Ok(json!({ "ok": true, "id": id, "keepDays": crate::trash::KEEP_DAYS }).to_string())
+}
+
+pub fn restore_skill_json(body: &str) -> Result<String, String> {
+    let value = parse(body)?;
+    let _lock = stack_lock()?;
+    let id = text_of(&value, "id")?;
+    let (owner, name) = crate::trash::restore_skill(id, |owner, name| {
+        check_name(name)?;
+        let skills = owner_dir(owner)?.join("skills");
+        no_links(&skills)?;
+        make_dir(&skills)?;
+        Ok(skills.join(name))
+    })?;
+    Ok(json!({ "ok": true, "owner": owner, "name": name }).to_string())
 }
 
 fn header(line: &str) -> Option<&str> {
@@ -225,24 +225,6 @@ fn header(line: &str) -> Option<&str> {
         .and_then(|l| l.split("]]").next())
         .or_else(|| line.strip_prefix('[').and_then(|l| l.split(']').next()))?;
     Some(inner.trim())
-}
-
-fn table_body(text: &str, table: &str) -> Option<(usize, usize)> {
-    let mut at = 0;
-    let mut start = None;
-    for line in text.split_inclusive('\n') {
-        let end = at + line.len();
-        if let Some(name) = header(line) {
-            if start.is_some() {
-                return start.map(|s| (s, at));
-            }
-            if name == table && !line.trim_start().starts_with("[[") {
-                start = Some(end);
-            }
-        }
-        at = end;
-    }
-    start.map(|s| (s, text.len()))
 }
 
 fn toml_array(items: &[String], one_line: bool) -> String {
@@ -261,33 +243,6 @@ fn toml_array(items: &[String], one_line: bool) -> String {
         .map(|item| format!("  {},\n", Value::String(item.clone())))
         .collect();
     format!("[\n{lines}]")
-}
-
-fn set_off(text: &str, table: &str, off: &[String]) -> Result<String, String> {
-    let new_line = |one_line| format!("off = {}", toml_array(off, one_line));
-    let Some((start, end)) = table_body(text, table) else {
-        let sep = if text.ends_with('\n') { "" } else { "\n" };
-        return Ok(format!("{text}{sep}\n[{table}]\n{}\n", new_line(false)));
-    };
-    let body = &text[start..end];
-    let key = body
-        .match_indices("off")
-        .find(|(i, _)| {
-            let line_start = body[..*i].rfind('\n').map_or(0, |n| n + 1);
-            body[line_start..*i].trim().is_empty() && body[i + 3..].trim_start().starts_with('=')
-        })
-        .map(|(i, _)| i);
-    let new_body = match key {
-        Some(i) => {
-            let rest = &body[i..];
-            let open = rest.find('[').ok_or("off is not a list")?;
-            let close = matching(rest, open).ok_or("the off list has no end")?;
-            let one_line = !rest[open..close].contains('\n');
-            format!("{}{}{}", &body[..i], new_line(one_line), &rest[close + 1..])
-        }
-        None => format!("{}\n{body}", new_line(false)),
-    };
-    Ok(format!("{}{new_body}{}", &text[..start], &text[end..]))
 }
 
 fn matching(text: &str, open: usize) -> Option<usize> {
@@ -337,43 +292,6 @@ fn stack_file() -> Result<(PathBuf, String), String> {
     }
     let text = fs::read_to_string(&full).map_err(|e| format!("cannot read {STACK_FILE}: {e}"))?;
     Ok((full, text))
-}
-
-pub fn skill_off_json(body: &str) -> Result<String, String> {
-    let value = parse(body)?;
-    let _lock = stack_lock()?;
-    let name = text_of(&value, "name")?;
-    let table = text_of(&value, "table")?;
-    let off = value["off"].as_bool().ok_or("off is missing")?;
-    if !["skills", "claude.skills", "codex.skills"].contains(&table) {
-        return Err(format!("{table} is not a skills table"));
-    }
-    if name.is_empty() || name.contains(['"', '\n', '\\']) {
-        return Err("not a skill name".to_string());
-    }
-    let (full, text) = stack_file()?;
-    let parsed: toml::Table = toml::from_str(&text).map_err(|e| e.to_string())?;
-    let mut node = Some(&parsed);
-    for part in table.split('.') {
-        node = node.and_then(|t| t.get(part)).and_then(|v| v.as_table());
-    }
-    let mut list: Vec<String> = node
-        .and_then(|t| t.get("off"))
-        .and_then(|v| v.as_array())
-        .map(|a| {
-            a.iter()
-                .filter_map(|v| v.as_str().map(str::to_string))
-                .collect()
-        })
-        .unwrap_or_default();
-    list.retain(|item| item != name);
-    if off {
-        list.push(name.to_string());
-        list.sort();
-    }
-    let new_text = set_off(&text, table, &list)?;
-    save(&full, STACK_FILE, &new_text)?;
-    Ok(json!({ "ok": true, "off": list }).to_string())
 }
 
 fn block(text: &str, prefix: &str) -> Result<Option<(usize, usize)>, String> {
@@ -1005,29 +923,6 @@ mod tests {
         assert_eq!(first_table("[claude]\nx = 1\n"), 0);
         assert_eq!(first_table("# a\nmcp = []\n  [codex]\n"), 13);
         assert_eq!(first_table("a = 1\n"), 6);
-    }
-
-    #[test]
-    fn sets_off_and_keeps_comments() {
-        let text = "[skills]\n# keep me\noff = [\n  \"a\", # why\n  \"b\",\n]\n\n[claude]\nx = 1\n";
-        let out = set_off(text, "skills", &["a".into(), "c".into()]).unwrap();
-        assert_eq!(
-            out,
-            "[skills]\n# keep me\noff = [\n  \"a\",\n  \"c\",\n]\n\n[claude]\nx = 1\n"
-        );
-        let out = set_off(
-            "[claude.skills]\noff = []\n",
-            "claude.skills",
-            &["z".into()],
-        )
-        .unwrap();
-        assert_eq!(out, "[claude.skills]\noff = [\"z\"]\n");
-        let out = set_off("[ui]\n", "codex.skills", &[]).unwrap();
-        assert_eq!(out, "[ui]\n\n[codex.skills]\noff = []\n");
-        let text = "[codex.skills]\noff = [\"g\"]\n";
-        let on = set_off(text, "codex.skills", &["g".into(), "h".into()]).unwrap();
-        assert_eq!(on, "[codex.skills]\noff = [\"g\", \"h\"]\n");
-        assert_eq!(set_off(&on, "codex.skills", &["g".into()]).unwrap(), text);
     }
 
     #[test]

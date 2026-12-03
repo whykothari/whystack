@@ -1,6 +1,8 @@
-import { el, icon, badge, loadBadge, field, pre, getJson, postJson, focusLost } from "./dom.js";
+import { el, icon, badge, loadBadge, field, pre, getJson, postJson, focusLost, keepFocus } from "./dom.js";
+import { findAll } from "./search.js";
+import { markdown, withoutFrontmatter } from "./md.js";
 import { skillLoad, OFF_TABLES, offLists } from "./model.js";
-import { mcpSection, TOOLS_KEY } from "./manage.js";
+import { mcpSection, TOOLS_KEY, readUsage } from "./manage.js";
 import { pluginSwitches } from "./toolswitch.js";
 
 function allSkills(model) {
@@ -331,48 +333,321 @@ function skillRow(skill, lists, { kindInHeading = false, usualLoad = null } = {}
 }
 
 let skillQuery = "";
+let skillSort = null;
+let showOther = false;
+let showDeleted = false;
+let trashItems = null;
+let panelKey = null;
+const picked = new Set();
 
-export function skillsArea(model) {
+const skillKey = (skill) => `${skill.owner}/${skill.name}`;
+const LOAD_TEXT = { auto: "Auto", call: "Manual", mixed: "Mixed" };
+const LOAD_LONG = { auto: "Auto, starts by itself", call: "Manual, starts when you call it" };
+
+let usageCounts = null;
+let usageFailed = false;
+
+function readCounts(redraw) {
+  if (usageCounts || usageFailed) return;
+  readUsage().then((data) => {
+    usageCounts = new Map(data.skills.map((s) => [`${s.kind}s/${s.owner}/${s.name}`, s]));
+    redraw();
+  }, () => {
+    usageFailed = true;
+    redraw();
+  });
+}
+
+const usesOf = (skill) => usageCounts?.get(skillKey(skill))?.total ?? (usageCounts ? 0 : null);
+const usesBy = (skill) => usageCounts?.get(skillKey(skill))?.by ?? {};
+const tokens = (text) => Math.round((text ?? "").length / 4);
+const tokenText = (n) => (n === 0 ? "0" : n >= 1e6 ? `~${(n / 1e6).toFixed(1)}M` : n >= 1e4 ? `~${Math.round(n / 1e3)}k` : `~${n.toLocaleString()}`);
+
+function readTrash(redraw) {
+  if (trashItems) return;
+  getJson("api/stack/skill/trash").then((data) => {
+    trashItems = data.items;
+    redraw();
+  }, () => {
+    trashItems = [];
+  });
+}
+const usesText = (skill) => (usageCounts ? String(usesOf(skill) ?? 0) : "–");
+
+const SORTS = {
+  name: { label: "Name", value: (s) => s.name, first: 1 },
+  load: { label: "Starts", value: (s) => LOAD_TEXT[skillLoad(s)] ?? "", first: 1 },
+  uses: { label: "Uses", value: (s) => usesOf(s) ?? -1, first: -1 },
+};
+
+function sortSkills(list) {
+  const sort = skillSort ?? (usageCounts ? { key: "uses", dir: -1 } : { key: "name", dir: 1 });
+  const { value } = SORTS[sort.key];
+  return [...list].sort((a, b) => {
+    const [x, y] = [value(a), value(b)];
+    const order = typeof x === "number" ? x - y : x.localeCompare(y);
+    return order * sort.dir || a.name.localeCompare(b.name);
+  });
+}
+
+const itOrThem = (count) => (count === 1 ? "it" : "them");
+
+function trashWarning(names) {
+  return `Move ${names.join(", ")} to the trash? You can restore ${itOrThem(names.length)} for 7 days. After that, whystack deletes ${itOrThem(names.length)} for good.`;
+}
+
+function deleteSkills(skills, refresh, status, done) {
+  const warning = el("p", {});
+  const yes = el("button", { type: "button", className: "danger" }, skills.length === 1 ? `Delete ${skills[0].name}` : `Delete ${plural(skills.length, "skill")}`);
+  const no = el("button", { type: "button" }, `Keep ${itOrThem(skills.length)}`);
+  const confirm = el("div", { className: "confirm", hidden: true }, warning, el("div", { className: "button-row" }, yes, no));
+  const ask = (opener) => {
+    warning.textContent = trashWarning(skills.map((s) => s.name));
+    confirm.hidden = false;
+    no.onclick = () => {
+      confirm.hidden = true;
+      opener.focus();
+    };
+    no.focus();
+  };
+  yes.onclick = async () => {
+    try {
+      for (const s of skills) {
+        await postJson("api/stack/skill/delete", { owner: s.owner, name: s.name });
+        picked.delete(skillKey(s));
+      }
+      done?.();
+      trashItems = null;
+      await refresh(`Moved ${skills.length === 1 ? skills[0].name : plural(skills.length, "skill")} to the trash. Restore ${itOrThem(skills.length)} under Deleted for 7 days.`);
+    } catch (error) {
+      say(status, error.message, "warn");
+    }
+  };
+  return { ask, confirm };
+}
+
+function filePreview(skill, file, model) {
+  const text = model.text.get(`${skill.folder}${file}`);
+  if (text === undefined || text === null) return el("p", { className: "muted small-text" }, "This file has no preview. Open the full page to see it.");
+  if (/\.md$/i.test(file)) return el("div", { className: "md" }, ...markdown(file === "SKILL.md" ? withoutFrontmatter(text) : text));
+  return el("pre", { className: "md-file" }, text);
+}
+
+function skillFacts(skill, model) {
+  const body = withoutFrontmatter(model.text.get(`${skill.folder}SKILL.md`));
+  const each = tokens(body);
+  const auto = skill.claude === "auto" || skill.codex === "auto";
+  const uses = usesOf(skill);
+  const by = Object.entries(usesBy(skill)).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]);
+  const agent = (id) => id[0].toUpperCase() + id.slice(1);
+  const starts = [["Claude", skill.claude], ["Codex", skill.codex]].map(([name, load]) => `${LOAD_TEXT[load] ?? load} in ${name}`).join(", ");
+  return el("dl", { className: "skill-facts" },
+    el("dt", {}, "Always loaded"), el("dd", {}, auto ? `${tokenText(tokens(`${skill.name} ${skill.description}`))} tokens (description)` : "Nothing until called"),
+    el("dt", {}, "Each use"), el("dd", {}, `${tokenText(each)} tokens (SKILL.md)`),
+    el("dt", {}, "Uses, 30 days"), el("dd", {}, uses === null ? "Counting." : [uses.toLocaleString(), ...by.map(([id, n]) => `${agent(id)} ${n.toLocaleString()}`)].join(" · ")),
+    el("dt", {}, "Tokens, 30 days"), el("dd", {}, uses === null ? "Counting." : `${tokenText(uses * each)}`),
+    el("dt", {}, "Starts"), el("dd", {}, starts));
+}
+
+function skillPanel(skill, model, refresh, hide) {
+  const lists = offLists(model);
+  const status = message();
+  const files = skill.files.filter((f) => model.text.get(`${skill.folder}${f}`) != null);
+  const body = el("div", { className: "skill-preview" });
+  const tabs = files.length > 1
+    ? el("div", { className: "chips", role: "group", ariaLabel: "Files" }, ...files.map((f) => {
+      const chip = el("button", { type: "button", className: `chip${f === "SKILL.md" ? " active" : ""}`, ariaPressed: String(f === "SKILL.md") }, f);
+      chip.onclick = () => {
+        tabs.querySelectorAll("button").forEach((b) => {
+          b.classList.toggle("active", b === chip);
+          b.ariaPressed = String(b === chip);
+        });
+        body.replaceChildren(filePreview(skill, f, model));
+      };
+      return chip;
+    }))
+    : null;
+  body.append(filePreview(skill, "SKILL.md", model));
+  const del = deleteSkills([skill], refresh, status, hide);
+  const edit = el("a", { className: "icon-button", href: skillHref(skill), ariaLabel: `Edit ${skill.name}`, title: "Edit" }, icon("pencil"));
+  const remove = el("button", { type: "button", className: "icon-button danger-icon", ariaLabel: `Delete ${skill.name}`, title: "Delete" }, icon("trash"));
+  remove.onclick = () => del.ask(remove);
+  const off = offBadges(skill, lists);
+  return {
+    tools: [edit, remove],
+    body: [
+      off.length ? el("div", { className: "badges" }, ...off) : null,
+      el("p", { className: "skill-panel-about" }, skill.description || "No description."),
+      skillFacts(skill, model),
+      del.confirm,
+      status,
+      tabs,
+      body,
+    ],
+  };
+}
+
+function skillTable(list, show, redraw, label, offTags = () => []) {
+  const most = Math.max(1, ...list.map((s) => usesOf(s) ?? 0));
+  const head = (key) => {
+    const on = skillSort?.key === key;
+    const button = el("button", { type: "button", className: "sort" }, SORTS[key].label, icon(on ? (skillSort.dir > 0 ? "sortUp" : "sortDown") : "sortBoth"));
+    button.title = `Sort by ${SORTS[key].label.toLowerCase()}`;
+    button.onclick = () => {
+      skillSort = on ? { key, dir: -skillSort.dir } : { key, dir: SORTS[key].first };
+      redraw();
+    };
+    return el("th", { scope: "col", className: `col-${key}`, ariaSort: on ? (skillSort.dir > 0 ? "ascending" : "descending") : null }, button);
+  };
+  const all = el("input", { type: "checkbox", ariaLabel: `Pick all ${label}` });
+  all.checked = list.length > 0 && list.every((s) => picked.has(skillKey(s)));
+  all.onchange = () => {
+    list.forEach((s) => (all.checked ? picked.add(skillKey(s)) : picked.delete(skillKey(s))));
+    redraw();
+  };
+  return el("table", { className: "skill-table" },
+    el("caption", { className: "visually-hidden" }, label),
+    el("thead", {}, el("tr", {}, el("th", { scope: "col", className: "col-pick" }, el("label", { className: "pick-hit" }, all)), head("name"), head("load"), head("uses"))),
+    el("tbody", {}, ...list.map((skill) => {
+      const key = skillKey(skill);
+      const box = el("input", { type: "checkbox", checked: picked.has(key), ariaLabel: `Pick ${skill.name}` });
+      box.onchange = () => {
+        if (box.checked) picked.add(key);
+        else picked.delete(key);
+        redraw();
+      };
+      const open = el("button", { type: "button", className: "skill-open", ariaExpanded: String(panelKey === key), ariaControls: "skill-detail" }, skill.name);
+      open.dataset.focusKey = `skill:${key}`;
+      open.onclick = () => show(skill);
+      const row = el("tr", { className: panelKey === key ? "open" : "" },
+        el("td", { className: "col-pick" }, el("label", { className: "pick-hit" }, box)),
+        el("td", { className: "col-name" }, open, ...offTags(skill), el("span", { className: "skill-about" }, firstSentence(skill.description))),
+        el("td", { className: "col-load" }, LOAD_TEXT[skillLoad(skill)] ?? skillLoad(skill)),
+        el("td", { className: "col-uses" }, el("span", { className: "use-bar", ariaHidden: "true", style: `--share: ${((usesOf(skill) ?? 0) / most) * 100}%` }), usesText(skill)));
+      row.dataset.key = key;
+      row.onclick = (event) => {
+        if (!event.target.closest("input, button, a, label")) open.click();
+      };
+      return row;
+    })));
+}
+
+export function skillsArea(model, refresh) {
   const skills = allSkills(model);
   const lists = offLists(model);
-  const search = el("input", { type: "search", value: skillQuery, placeholder: "Find a skill", ariaLabel: "Find a skill", className: "search", spellcheck: false });
-  const rows = el("div", { className: "skill-groups" });
+  const known = new Set(skills.map(skillKey));
+  [...picked].forEach((key) => known.has(key) || picked.delete(key));
+  const search = el("input", { type: "search", value: skillQuery, placeholder: "Find by name or description", ariaLabel: "Find a skill", className: "search", spellcheck: false });
+  const holder = el("div", { className: "skill-list" });
+  const offTags = (skill) => offBadges(skill, lists);
+  const offOther = [...new Set(Object.values(lists).flat())]
+    .filter((name) => !skills.some((s) => s.name === name))
+    .map((name) => [name, lists.skills.includes(name) ? "" : `off in ${OFF_TABLES.filter(([t]) => lists[t].includes(name)).map(([t]) => t[0].toUpperCase() + t.slice(1).split(".")[0]).join(", ")}`]);
   const count = el("p", { className: "meta search-count", role: "status" });
+  const status = message();
+  const detail = el("section", { id: "skill-detail", className: "skill-detail", hidden: true, ariaLabelledby: "skill-detail-title" });
+  const split = el("div", { className: "skill-split" }, el("div", { className: "skill-list-col" }, count, holder), detail);
+  const hide = () => {
+    const key = panelKey;
+    panelKey = null;
+    detail.hidden = true;
+    split.classList.remove("open");
+    holder.querySelectorAll("tr.open").forEach((tr) => tr.classList.remove("open"));
+    holder.querySelectorAll(".skill-open").forEach((b) => b.setAttribute("aria-expanded", "false"));
+    const back = key && holder.querySelector(`[data-focus-key="${CSS.escape(`skill:${key}`)}"]`);
+    (back ?? search).focus();
+  };
+  const show = (skill, focus = true) => {
+    panelKey = skillKey(skill);
+    const title = el("h2", { id: "skill-detail-title", tabIndex: -1 }, skill.name);
+    const close = el("button", { type: "button", className: "icon-button", ariaLabel: `Close ${skill.name}`, title: "Close (Esc)" }, icon("close"));
+    close.onclick = hide;
+    const panel = skillPanel(skill, model, refresh, hide);
+    detail.replaceChildren(el("div", { className: "skill-detail-head" }, title, el("div", { className: "skill-tools" }, ...panel.tools, el("span", { className: "tool-gap", ariaHidden: "true" }), close)), ...panel.body.filter(Boolean));
+    detail.onkeydown = (event) => {
+      if (event.key === "Escape") {
+        event.stopPropagation();
+        hide();
+      }
+    };
+    detail.hidden = false;
+    split.classList.add("open");
+    holder.querySelectorAll("tr[data-key]").forEach((tr) => {
+      tr.classList.toggle("open", tr.dataset.key === panelKey);
+      tr.querySelector(".skill-open")?.setAttribute("aria-expanded", String(tr.dataset.key === panelKey));
+    });
+    detail.scrollTop = 0;
+    if (focus) title.focus({ preventScroll: true });
+  };
   const fill = () => {
-    const q = search.value.trim().toLowerCase();
-    const shown = skills.filter((s) => !q || `${s.name} ${s.ownerName} ${s.description}`.toLowerCase().includes(q));
-    const owners = [...new Set(shown.map((s) => s.owner))];
-    rows.replaceChildren(...(owners.length
-      ? owners.map((owner) => {
-        const group = shown.filter((s) => s.owner === owner);
-        const [kind, name] = owner.split("/");
-        const one = kind === "roles" ? "role" : "tool";
-        const { sameKind, usualLoad, summary } = groupFacts(group);
-        return el("section", { className: "skill-group", ariaLabelledby: `group-${kind}-${name}` },
-          el("div", { className: "group-head" },
-            el("h2", { id: `group-${kind}-${name}` }, name),
-            el("span", { className: "muted small-text" }, `${one} · ${summary}`),
-            el("a", { className: "group-link", href: `#/${owner}` }, `Open ${one}`, el("span", { className: "visually-hidden" }, ` ${name}`), el("span", { ariaHidden: "true" }, "\u00a0›"))),
-          el("div", { className: "rows" }, ...group.map((s) => skillRow(s, lists, { kindInHeading: sameKind, usualLoad }))));
-      })
-      : [el("p", { className: "muted" }, "No skill matches.")]));
-    count.textContent = q ? `${shown.length} of ${skills.length} skills shown.` : count.textContent && `All ${skills.length} skills shown.`;
+    const q = skillQuery.trim();
+    const found = findAll(skills, q, (s) => ({ name: s.name, text: `${s.ownerName} ${s.description}` }));
+    const sorted = q && !skillSort ? found : sortSkills(found);
+    const chosen = skills.filter((s) => picked.has(skillKey(s)));
+    const del = deleteSkills(chosen, refresh, status);
+    const delButton = el("button", { type: "button", className: "danger" }, "Delete");
+    delButton.onclick = () => del.ask(delButton);
+    const clear = el("button", { type: "button", className: "link-button" }, "Clear");
+    clear.onclick = () => {
+      picked.clear();
+      fill();
+    };
+    const hit = (name) => !q || name.toLowerCase().includes(q.toLowerCase());
+    const others = offOther.filter(([name]) => hit(name));
+    const otherFold = el("details", { className: "skill-fold", open: showOther },
+      el("summary", {}, icon("chevron"), `Off, from other plugins (${others.length})`),
+      el("div", { className: "skill-fold-body" },
+        el("div", { className: "chips" }, ...others.map(([name, where]) => el("span", { className: "chip static" }, where ? `${name} (${where})` : name))),
+        el("p", { className: "meta" }, "These skills come from plugins outside the stack. agents/stack.toml turns them off.")));
+    otherFold.ontoggle = () => {
+      showOther = otherFold.open;
+    };
+    const gone = (trashItems ?? []).filter((item) => hit(item.name));
+    const deletedFold = el("details", { className: "skill-fold", open: showDeleted },
+      el("summary", {}, icon("chevron"), `Deleted (${gone.length})`),
+      el("div", { className: "skill-fold-body" },
+        el("p", { className: "meta" }, "Deleted skills stay in ~/.whystack/trash for 7 days. Then whystack deletes them for good."),
+        el("ul", { className: "trash-list" }, ...gone.map((item) => {
+          const back = el("button", { type: "button" }, "Restore");
+          back.setAttribute("aria-label", `Restore ${item.name}`);
+          back.onclick = async () => {
+            try {
+              await postJson("api/stack/skill/restore", { id: item.id });
+              trashItems = null;
+              await refresh(`Restored ${item.name}.`);
+            } catch (error) {
+              say(status, error.message, "warn");
+            }
+          };
+          return el("li", {}, el("span", { className: "trash-name" }, item.name), el("span", { className: "muted" }, item.owner.split("/")[1]),
+            el("span", { className: "muted trash-left" }, item.daysLeft === 1 ? "1 day left" : `${item.daysLeft} days left`), back);
+        }))));
+    deletedFold.ontoggle = () => {
+      showDeleted = deletedFold.open;
+    };
+    keepFocus(holder, () => holder.replaceChildren(...[
+      chosen.length ? el("div", { className: "bulk-bar", role: "region", ariaLabel: "Picked skills" },
+        el("span", {}, `${plural(chosen.length, "skill")} picked`), delButton, clear) : null,
+      chosen.length ? del.confirm : null,
+      status,
+      sorted.length ? skillTable(sorted, show, fill, "Skills", offTags) : el("p", { className: "muted" }, q ? "No skill matches." : "No skills yet."),
+      others.length ? otherFold : null,
+      gone.length ? deletedFold : null].filter(Boolean)));
+    count.textContent = q ? `${found.length} of ${skills.length} skills shown.` : count.textContent && `All ${skills.length} skills shown.`;
   };
   search.oninput = () => {
     skillQuery = search.value;
     fill();
   };
   fill();
-  const offOther = Object.values(lists).flat().filter((name) => !skills.some((s) => s.name === name));
+  readCounts(() => holder.isConnected && fill());
+  readTrash(() => holder.isConnected && fill());
+  panelKey = null;
   return [
-    el("h1", {}, "Skills"),
-    el("p", { className: "muted" }, `${skills.length} skills in roles and tools. Click one to edit its files, turn it off, or delete it.`),
-    el("div", { className: "button-row" }, search, el("a", { className: "button", href: "#/skills/new" }, "New skill")),
-    count,
-    rows,
-    offOther.length ? el("h2", {}, "Off, from other plugins") : null,
-    offOther.length ? el("div", { className: "chips" }, ...[...new Set(offOther)].map((n) => el("span", { className: "chip static" }, n))) : null,
-    offOther.length ? el("p", { className: "meta" }, "stack.toml turns these off too. Edit them in agents/stack.toml.") : null,
+    el("div", { className: "skill-head" },
+      el("h1", {}, "Skills", el("span", { className: "skill-total" }, String(skills.length))),
+      el("div", { className: "button-row" }, search, el("a", { className: "button", href: "#/skills/new" }, "New skill"))),
+    split,
   ];
 }
 
@@ -417,42 +692,15 @@ export function newSkillPage(model, refresh, preset) {
   return [el("h1", {}, "New skill"), el("p", { className: "muted" }, "It gets a folder with a SKILL.md in the Agent Skills format."), form];
 }
 
-function offToggles(skill, model, refresh) {
-  const lists = offLists(model);
-  const status = message();
-  const boxes = OFF_TABLES.map(([table, label]) => {
-    const box = el("input", { type: "checkbox", checked: lists[table].includes(skill.name) });
-    box.dataset.key = `off:${table}`;
-    box.onchange = async () => {
-      say(status, "Saving.");
-      try {
-        await postJson("api/stack/skill/off", { name: skill.name, table, off: box.checked });
-        say(status, "");
-        await refresh("Saved in agents/stack.toml. Apply it with whystack link.");
-      } catch (error) {
-        box.checked = !box.checked;
-        say(status, error.message, "warn");
-      }
-    };
-    return el("label", {}, box, ` ${table === "skills" ? `${label} (wins over the other two)` : label}`);
-  });
-  return [el("div", { className: "checks", role: "group", ariaLabel: `Turn ${skill.name} off` }, ...boxes), status];
-}
-
 function deleteSkill(skill, refresh) {
   const status = message();
-  const warning = el("p", {}, `Delete ${skill.name}? This deletes the folder ${skill.folder} with all its files.`);
+  const warning = el("p", {}, trashWarning([skill.name]));
   const confirm = el("div", { className: "confirm", hidden: true }, warning);
   const yes = el("button", { type: "button", className: "danger" }, `Delete ${skill.name}`);
   const no = el("button", { type: "button" }, "Keep it");
   const ask = el("button", { type: "button" }, "Delete skill");
   confirm.append(el("div", { className: "button-row" }, yes, no));
-  ask.onclick = async () => {
-    const copy = await getJson(`api/stack/skill/copy?owner=${encodeURIComponent(skill.owner)}&name=${encodeURIComponent(skill.name)}`)
-      .then((data) => data.committed).catch(() => false);
-    warning.textContent = `Delete ${skill.name}? This deletes the folder ${skill.folder} with all its files. ${copy
-      ? "git keeps the last committed copy. Changes since that commit are lost."
-      : "No copy of it is kept, so this cannot be undone."}`;
+  ask.onclick = () => {
     confirm.hidden = false;
     no.focus();
   };
@@ -463,7 +711,8 @@ function deleteSkill(skill, refresh) {
   yes.onclick = async () => {
     try {
       await postJson("api/stack/skill/delete", { owner: skill.owner, name: skill.name });
-      await refresh(`Deleted ${skill.name}.`);
+      trashItems = null;
+      await refresh(`Moved ${skill.name} to the trash. Restore it under Deleted for 7 days.`);
       location.hash = "#/skills";
     } catch (error) {
       say(status, error.message, "warn");
@@ -485,7 +734,6 @@ export function skillPage(owner, name, file, model, refresh) {
     field("In", el("a", { href: `#/${skill.owner}` }, skill.owner)),
     field("Claude", skill.claude === "auto" ? "loads by itself" : "loads on call"),
     field("Codex", skill.codex === "auto" ? "loads by itself" : "loads on call"),
-    ...section("On or off", ...offToggles(skill, model, refresh)),
     ...section("Files",
       el("div", { className: "chips" }, ...skill.files.map((f) =>
         el("a", { className: `chip${f === current ? " active" : ""}`, href: `${skillHref(skill)}/${f}`, ariaCurrent: f === current ? "page" : null }, f))),

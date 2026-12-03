@@ -187,7 +187,7 @@ function editRoute(area, parts, model) {
     case "skills":
       if (a === "new") return [newSkillPage(model, refreshModel, b && c ? `${b}/${c}` : null), "New skill"];
       if (a && b && c) return [skillPage(`${a}/${b}`, c, more.join("/"), model, refreshModel), c];
-      return [skillsArea(model)];
+      return [skillsArea(model, refreshModel)];
   }
   return [[]];
 }
