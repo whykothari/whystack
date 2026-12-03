@@ -1724,10 +1724,12 @@ button.chip.active { background: var(--active); color: var(--text); border-color
 @media (max-width: 720px) {
   #view:has(.skill-split.open:not(.skill-edit)) > .skill-head { display: none; }
   .skill-split.open { margin-top: 0; }
-  .skill-title .skill-back { display: inline-grid; place-items: center; width: 32px; height: 32px; min-height: 32px; padding: 0; margin-right: 6px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); color: var(--text); }
-  .skill-back:hover { background: var(--hover); }
+  .skill-title .skill-back { display: inline-flex; align-items: center; gap: 2px; min-height: 0; margin: 0 6px 0 -4px; padding: 0; border: 0; background: none; color: var(--muted); font: 500 17px/1.3 var(--sans); text-decoration: none; cursor: pointer; }
+  .skill-title .skill-back:hover, .skill-title .skill-back:focus-visible { color: var(--text); background: none; }
+  .skill-title .skill-back:hover span { text-decoration: underline; text-underline-offset: 3px; }
   .skill-back .icon { width: 18px; height: 18px; }
-  .skill-crumb { display: inline; }
+  .skill-edit .skill-title .skill-back { font-size: 20px; }
+  .skill-crumb { display: inline; margin-right: 6px; }
   .skill-detail-head .skill-close { display: none; }
   #main:has(.skill-edit) .crumbs, .skill-edit .editor-head code { display: none; }
   .skill-edit .editor-head { justify-content: space-between; }

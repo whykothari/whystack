@@ -623,8 +623,8 @@ export function skillsArea(model, refresh) {
   };
   const show = (skill, focus = true) => {
     panelKey = skillKey(skill);
-    const title = el("h2", { id: "skill-detail-title", tabIndex: -1 }, el("span", { className: "skill-crumb" }, "Skills / "), skill.name);
-    const back = el("button", { type: "button", className: "skill-back", ariaLabel: "Back to Skills", title: "Back to Skills" }, icon("arrowLeft"));
+    const title = el("h2", { id: "skill-detail-title", tabIndex: -1 }, el("span", { className: "skill-crumb", ariaHidden: "true" }, "/ "), skill.name);
+    const back = el("button", { type: "button", className: "skill-back", title: "Back to Skills" }, icon("chevronLeft"), el("span", {}, "Skills"));
     const close = el("button", { type: "button", className: "icon-button skill-close", ariaLabel: `Close ${skill.name}`, title: "Close (Esc)" }, icon("close"));
     back.onclick = hide;
     close.onclick = hide;
@@ -990,7 +990,7 @@ export function skillPage(owner, name, file, model, refresh) {
     el("div", { className: "skill-split open skill-edit" },
       el("div", { className: "skill-list-col" }, names),
       el("section", { className: "skill-edit-main", ariaLabelledby: "skill-edit-title" },
-        el("div", { className: "skill-detail-head" }, el("div", { className: "skill-title" }, el("a", { href: "#/skills", className: "button skill-back", ariaLabel: "Back to Skills", title: "Back to Skills" }, icon("arrowLeft")), el("h1", { id: "skill-edit-title" }, el("span", { className: "skill-crumb" }, "Skills / "), skill.name, current === "SKILL.md" ? null : el("span", { className: "skill-file" }, ` / ${current}`))), el("div", { className: "skill-tools" }, ...tools, current === "SKILL.md" ? remove : null)),
+        el("div", { className: "skill-detail-head" }, el("div", { className: "skill-title" }, el("a", { href: "#/skills", className: "skill-back", title: "Back to Skills" }, icon("chevronLeft"), el("span", {}, "Skills")), el("h1", { id: "skill-edit-title" }, el("span", { className: "skill-crumb", ariaHidden: "true" }, "/ "), skill.name, current === "SKILL.md" ? null : el("span", { className: "skill-file" }, ` / ${current}`))), el("div", { className: "skill-tools" }, ...tools, current === "SKILL.md" ? remove : null)),
         status, filePick.parentElement ? null : filePick, box)),
   ];
 }
