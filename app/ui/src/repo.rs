@@ -242,11 +242,8 @@ fn wanted(path: &str) -> bool {
     match parts.as_slice() {
         ["roles" | "tools", _, "plugin.json" | "mcp.json"] => true,
         ["roles", _, "config", name] => name.ends_with(".toml"),
-        ["roles" | "tools", _, "skills", _, "SKILL.md"] => true,
-        ["roles" | "tools", _, "skills", _, "agents", "openai.yaml"] => true,
-        ["skills-registry", _, "SKILL.md"] | ["skills-registry", _, "agents", "openai.yaml"] => {
-            true
-        }
+        ["roles" | "tools", _, "skills", _, _, ..] => true,
+        ["skills-registry", _, _, ..] => true,
         ["mcp-registry", name] => name.ends_with(".json"),
         [".claude-plugin", "marketplace.json"] | [".agents", "plugins", "marketplace.json"] => true,
         ["mods", _, ".claude-plugin", "plugin.json"] | ["mods", _, "hooks", "hooks.json"] => true,
@@ -284,7 +281,43 @@ pub fn files_json(reference: &str) -> Result<String, String> {
         })
         .collect();
     let files = crate::shelf::with_role_copies(files);
-    Ok(json!({ "ref": reference, "files": files }).to_string())
+    Ok(json!({ "ref": reference, "files": files, "times": file_times(reference) }).to_string())
+}
+
+fn file_times(reference: &str) -> serde_json::Map<String, Value> {
+    if reference == WORKTREE && !is_git() {
+        return serde_json::Map::new();
+    }
+    let rev = if reference == WORKTREE {
+        "HEAD"
+    } else {
+        reference
+    };
+    let log = git(&[
+        "log",
+        "--format=@%ct",
+        "--name-only",
+        rev,
+        "--",
+        "roles",
+        "tools",
+        crate::shelf::SKILLS,
+        "mcp-registry",
+    ]);
+    parse_times(&String::from_utf8_lossy(&log.unwrap_or_default()))
+}
+
+fn parse_times(log: &str) -> serde_json::Map<String, Value> {
+    let mut times = serde_json::Map::new();
+    let mut at = 0_u64;
+    for line in log.lines().filter(|line| !line.is_empty()) {
+        if let Some(stamp) = line.strip_prefix('@') {
+            at = stamp.parse().unwrap_or(0);
+        } else if !times.contains_key(line) {
+            times.insert(line.to_string(), json!(at));
+        }
+    }
+    times
 }
 
 fn cat_files(reference: &str, paths: &[&String]) -> Result<Vec<Option<String>>, String> {
@@ -570,6 +603,14 @@ mod tests {
     fn knows_the_commands_that_write() {
         assert!(WRITERS.contains(&"deps") && WRITERS.contains(&"mode"));
         assert!(!WRITERS.contains(&"check") && !WRITERS.contains(&"status"));
+    }
+
+    #[test]
+    fn keeps_the_newest_time_of_each_file() {
+        let times =
+            parse_times("@200\n\nroles/a/SKILL.md\n@100\n\nroles/a/SKILL.md\nroles/a/LICENSE\n");
+        assert_eq!(times["roles/a/SKILL.md"], 200);
+        assert_eq!(times["roles/a/LICENSE"], 100);
     }
 
     #[test]

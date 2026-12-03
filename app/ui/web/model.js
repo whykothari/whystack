@@ -139,6 +139,41 @@ function toolUsers(marketplace) {
   return users;
 }
 
+function buildSkill(folder, name, kind, paths, text) {
+  const body = text.get(`${folder}SKILL.md`) ?? "";
+  const meta = frontmatter(body);
+  const yaml = text.get(`${folder}agents/openai.yaml`) ?? "";
+  return {
+    name,
+    folder,
+    description: meta.description ?? "",
+    claude: meta["disable-model-invocation"] === "true" ? "call" : "auto",
+    codex: /^\s*allow_implicit_invocation:\s*false\s*$/m.test(yaml) ? "call" : "auto",
+    kind,
+    lines: lineCount(body),
+    files: paths.filter((path) => path.startsWith(folder)).map((path) => path.slice(folder.length)),
+  };
+}
+
+export function listIn(text, key) {
+  const top = (text ?? "").split(/^\s*\[/m)[0];
+  const match = new RegExp(`^\\s*${key}\\s*=\\s*\\[([^\\]]*)\\]`, "m").exec(top);
+  if (!match) return [];
+  return [...match[1].replace(/#.*$/gm, "").matchAll(/"([^"]*)"|'([^']*)'/g)].map((m) => m[1] ?? m[2]);
+}
+
+function buildShelf(paths, text, roles) {
+  const names = paths.map((path) => /^skills-registry\/([^/]+)\/SKILL\.md$/.exec(path)?.[1]).filter(Boolean).sort();
+  return names.map((name) => {
+    const usedBy = roles.flatMap((role) => role.configs
+      .filter((config) => listIn(config.text, "skills").includes(name))
+      .map((config) => ({ role: role.name, mode: config.name })));
+    const kind = roles.some((r) => r.name === name) ? "role"
+      : roles.some((r) => r.configs.some((c) => c.name === name && c.name !== r.name)) ? "sub-role" : "task";
+    return { ...buildSkill(`skills-registry/${name}/`, name, kind, paths, text), usedBy };
+  });
+}
+
 function buildPlugin(base, name, paths, text) {
   const prefix = `${base}/${name}/`;
   const configs = paths
@@ -151,22 +186,9 @@ function buildPlugin(base, name, paths, text) {
     .filter(Boolean)
     .map((match) => match[1]);
   const skills = skillNames.sort().map((skill) => {
-    const folder = `${prefix}skills/${skill}/`;
-    const body = text.get(`${folder}SKILL.md`) ?? "";
-    const meta = frontmatter(body);
-    const yaml = text.get(`${folder}agents/openai.yaml`) ?? "";
     const config = configs.find((c) => c.name === skill) ?? null;
-    return {
-      name: skill,
-      folder,
-      description: meta.description ?? "",
-      claude: meta["disable-model-invocation"] === "true" ? "call" : "auto",
-      codex: /^\s*allow_implicit_invocation:\s*false\s*$/m.test(yaml) ? "call" : "auto",
-      kind: base === "tools" ? "tool" : skill === name ? "role" : config ? "sub-role" : "task",
-      config,
-      lines: lineCount(body),
-      files: paths.filter((path) => path.startsWith(folder)).map((path) => path.slice(folder.length)),
-    };
+    const kind = base === "tools" ? "tool" : skill === name ? "role" : config ? "sub-role" : "task";
+    return { ...buildSkill(`${prefix}skills/${skill}/`, skill, kind, paths, text), config };
   });
   const plugin = text.has(`${prefix}plugin.json`) ? parseJson(text.get(`${prefix}plugin.json`)) : null;
   const mcp = text.has(`${prefix}mcp.json`) ? parseJson(text.get(`${prefix}mcp.json`)) : null;
@@ -197,6 +219,8 @@ export function buildModel(files) {
     })
     .sort((a, b) => (b.name === "core") - (a.name === "core") || (a.configs.length > 0) - (b.configs.length > 0) || a.name.localeCompare(b.name));
 
+  const shelf = paths.some((path) => path.startsWith("skills-registry/"));
+  const shelfSkills = shelf ? buildShelf(paths, text, roles) : [];
   const claudePath = "agents/claude/settings.json";
   const codexPath = "agents/codex/config.toml";
   const stackPath = "agents/stack.toml";
@@ -219,8 +243,11 @@ export function buildModel(files) {
     stack: text.has(stackPath) ? buildStack(stackPath, text.get(stackPath) ?? "") : null,
     docs,
     styles,
-    shelf: paths.some((path) => path.startsWith("skills-registry/")),
-    skillCount: [...roles, ...tools].reduce((sum, owner) => sum + owner.skills.length, 0),
+    shelf,
+    shelfSkills,
+    skillCount: shelf
+      ? shelfSkills.length + tools.reduce((sum, tool) => sum + tool.skills.length, 0)
+      : [...roles, ...tools].reduce((sum, owner) => sum + owner.skills.length, 0),
   };
 }
 

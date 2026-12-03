@@ -128,8 +128,8 @@ function route(parts, area) {
 const EDIT_AREAS = ["roles", "skills", "plugins", "hooks"];
 
 async function refreshModel(note) {
-  const { files } = await getJson(filesUrl);
-  state.model = buildModel(files);
+  const { files, times } = await getJson(filesUrl);
+  state.model = { ...buildModel(files), times: times ?? {} };
   const key = document.activeElement?.dataset?.key;
   const scroll = document.getElementById("main").scrollTop;
   render();
@@ -154,7 +154,9 @@ function paletteEntries() {
     { label: "New skill", hint: "action", href: "#/skills/new" },
     ...model.roles.map((r) => ({ label: r.name, hint: "role", href: `#/roles/${r.name}` })),
     ...model.tools.map((t) => ({ label: t.name, hint: "tool plugin", href: `#/plugins/${encodeURIComponent(t.name)}` })),
-    ...skills("roles", model.roles),
+    ...(model.shelf
+      ? model.shelfSkills.map((s) => ({ label: s.name, hint: "skill in skills-registry", href: `#/skills/${s.name}` }))
+      : skills("roles", model.roles)),
     ...skills("tools", model.tools),
     ...moves,
   ];
@@ -186,8 +188,10 @@ function editRoute(area, parts, model) {
       return [hooksArea(model, refreshModel)];
     case "skills":
       if (a === "new") return [newSkillPage(model, refreshModel, b && c ? `${b}/${c}` : null), "New skill"];
-      if (a && b && c) return [skillPage(`${a}/${b}`, c, more.join("/"), model, refreshModel), c];
-      return [skillsArea(model)];
+      if (a === "roles" && c && model.shelf) return [skillPage("skills-registry", c, more.join("/"), model, refreshModel), c];
+      if ((a === "roles" || a === "tools") && b && c) return [skillPage(`${a}/${b}`, c, more.join("/"), model, refreshModel), c];
+      if (a && a !== "roles" && a !== "tools") return [skillPage("skills-registry", a, [b, c, ...more].filter(Boolean).join("/"), model, refreshModel), a];
+      return [skillsArea(model, refreshModel)];
   }
   return [[]];
 }
@@ -273,7 +277,8 @@ const filesUrl = local ? "api/files" : "files.json";
 async function load() {
   render();
   try {
-    state.model = buildModel((await getJson(filesUrl)).files);
+    const { files, times } = await getJson(filesUrl);
+    state.model = { ...buildModel(files), times: times ?? {} };
   } catch (error) {
     state.error = `Cannot read the repo: ${error.message}`;
   }
@@ -338,6 +343,9 @@ nav.addEventListener("keydown", (event) => {
   event.preventDefault();
   setNavOpen(false);
   navToggle.focus();
+});
+document.addEventListener("pointerdown", (event) => {
+  if (navToggle.ariaExpanded === "true" && !event.target.closest(".sidebar")) setNavOpen(false);
 });
 dragToReorder(nav, { move: () => navMove });
 setupPalette(paletteEntries);

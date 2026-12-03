@@ -1154,6 +1154,7 @@ function askLimits(fresh) {
 export const limitList = () => [...limitEntries.values()];
 
 export const readUsage = () => usage.get();
+export const readUsageAgain = () => usage.refresh();
 
 export function prefetchUsage() {
   usage.get().catch(() => {});

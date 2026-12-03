@@ -87,7 +87,7 @@ st="$HOME/.whystack/stack"
 case "$(readlink "$HOME/.agents/skills/unslop")" in */skills-registry/unslop) pass "a core skill links to skills-registry" ;; *) fail "a core skill links to skills-registry" ;; esac
 [ -f "$st/roles/marketing/skills/cmo/SKILL.md" ] && [ ! -L "$st/roles/marketing/skills/cmo" ] && pass "link copies the skill of a sub-role into its role" || fail "link copies the skill of a sub-role into its role"
 [ ! -e "$st/roles/marketing/skills/unslop" ] && pass "a role gets no skill that it does not list" || fail "a role gets no skill that it does not list"
-[ -z "$(git -C "$st" status --porcelain)" ] && pass "git ignores the copies" || fail "git ignores the copies: $(git -C "$st" status --porcelain)"
+[ -z "$(git -C "$st" status --porcelain)" ] && pass "link makes the same copies that git keeps" || fail "link makes the same copies that git keeps: $(git -C "$st" status --porcelain)"
 expect "refresh --check names no role after link" test -z "$("$whystack" refresh --check)"
 printf '\nmore\n' >>"$st/skills-registry/logo/SKILL.md"
 [ "$("$whystack" refresh --check)" = marketing ] && pass "refresh --check names the role whose copy is old" || fail "refresh --check names the role whose copy is old"
