@@ -295,17 +295,7 @@ pub fn role_tools_json(body: &str) -> Result<String, String> {
         }
     };
     save(&full, &path, &new_text)?;
-    let deps = crate::repo::whystack_held(&lock, &["deps"]).and_then(|out| {
-        let out: Value = serde_json::from_str(&out).map_err(|e| e.to_string())?;
-        if out["ok"] == true {
-            Ok(())
-        } else {
-            Err(out["output"]
-                .as_str()
-                .unwrap_or("whystack deps failed")
-                .to_string())
-        }
-    });
+    let deps = crate::stack::deps::write_deps(&root()?);
     if let Err(e) = deps {
         return Err(match crate::atomic::write(&full, &text, None) {
             Ok(()) => format!("{e}. The page put {path} back as it was"),

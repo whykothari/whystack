@@ -18,6 +18,27 @@ case "${WHYSTACK_HOME:-/}" in
 esac
 
 DEFAULT_STACK="${WHYSTACK_DEFAULT_STACK:-https://github.com/whykothari/whystack-default.git}"
+rust_cli() {
+	local app cli
+	app="$(dirname "$(dirname "$BIN")")"
+	cli="$app/target/release/whystack-cli"
+	if [ -f "$app/cli/Cargo.toml" ] && command -v cargo >/dev/null; then
+		if [ ! -x "$cli" ] || { [ "${2:-}" != --applied ] && [ -n "$(find "$app/core" "$app/cli" "$app/Cargo.lock" \( -name '*.rs' -o -name '*.toml' -o -name Cargo.lock \) -newer "$cli" -print 2>/dev/null | head -n 1)" ]; }; then
+			say "building whystack-cli, which can take a minute" >&2
+			cargo build --release --quiet --manifest-path "$app/Cargo.toml" -p whystack-cli
+			touch "$cli"
+		fi
+	elif command -v whystack-cli >/dev/null; then
+		cli="$(command -v whystack-cli)"
+	else
+		say "no whystack-cli on PATH. Install it: curl -fsSL https://tools.whykothari.com/whystack/install.sh | bash" >&2
+		exit 1
+	fi
+	WHYSTACK_STACK="${REPO:-}" WHYSTACK_BIN="$BIN" exec "$cli" "$@"
+}
+case "${1:-}" in
+	init | ui | "" | help | -h | --help) rust_cli "$@" ;;
+esac
 if [ "${1:-}" = init ]; then
 	shift
 	kind="" from=""
@@ -129,26 +150,8 @@ else
 	WORKSPACES="$HOME/.config/whystack/workspaces" ADDED="$HOME/.config/whystack/projects"
 fi
 CHANGELOG="$STATE/changelog"
-rust_cli() {
-	local app cli
-	app="$(dirname "$(dirname "$BIN")")"
-	cli="$app/target/release/whystack-cli"
-	if [ -f "$app/cli/Cargo.toml" ] && command -v cargo >/dev/null; then
-		if [ ! -x "$cli" ] || { [ "${2:-}" != --applied ] && [ -n "$(find "$app/core" "$app/cli" "$app/Cargo.lock" \( -name '*.rs' -o -name '*.toml' -o -name Cargo.lock \) -newer "$cli" -print 2>/dev/null | head -n 1)" ]; }; then
-			say "building whystack-cli, which can take a minute" >&2
-			cargo build --release --quiet --manifest-path "$app/Cargo.toml" -p whystack-cli
-			touch "$cli"
-		fi
-	elif command -v whystack-cli >/dev/null; then
-		cli="$(command -v whystack-cli)"
-	else
-		say "no whystack-cli on PATH. Install it: curl -fsSL https://tools.whykothari.com/whystack/install.sh | bash" >&2
-		exit 1
-	fi
-	WHYSTACK_STACK="$REPO" WHYSTACK_BIN="$BIN" exec "$cli" "$@"
-}
 case "${1:-}" in
-	mode | link | allow | status | undo) rust_cli "$@" ;;
+	mode | link | allow | status | undo | check | deps | log | stats) rust_cli "$@" ;;
 esac
 DRY_ROOT=""
 DRY_DIR=""

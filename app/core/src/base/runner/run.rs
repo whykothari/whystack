@@ -7,7 +7,7 @@ use std::time::Instant;
 
 pub const PIPE_GRACE: Duration = Duration::from_secs(2);
 
-fn command(spec: &Spec) -> Command {
+fn base(spec: &Spec) -> Command {
     let mut command = Command::new(&spec.program);
     command.args(&spec.args);
     if let Some(dir) = &spec.dir {
@@ -19,6 +19,11 @@ fn command(spec: &Spec) -> Command {
             None => command.env_remove(key),
         };
     }
+    command
+}
+
+fn command(spec: &Spec) -> Command {
+    let mut command = base(spec);
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;
@@ -39,6 +44,13 @@ fn log_start(spec: &Spec) {
         first,
         spec.args.len()
     ));
+}
+
+#[cfg(unix)]
+pub fn exec(spec: &Spec) -> Error {
+    use std::os::unix::process::CommandExt;
+    log_start(spec);
+    Error::Start(format!("{}: {}", spec.name(), base(spec).exec()))
 }
 
 pub fn spawn(spec: &Spec, stdout: Stdio, stderr: Stdio) -> Result<Child, Error> {

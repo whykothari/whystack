@@ -128,21 +128,4 @@ fn stack_rules_match_the_bash_cli() {
             "role_pick {name}"
         );
     }
-    let check = runner::run(
-        Spec::new(app().join("bin/whystack"))
-            .arg("check")
-            .with_stderr(),
-    )
-    .unwrap();
-    let theirs: BTreeSet<String> = check
-        .all()
-        .lines()
-        .filter_map(|l| l.strip_prefix("whystack: "))
-        .map(str::to_string)
-        .collect();
-    let mut ours: BTreeSet<String> = stack.check().into_iter().collect();
-    if ours.is_empty() {
-        ours.insert(whystack_core::stack::rules::PASS.to_string());
-    }
-    assert_eq!(theirs, ours, "check");
 }
