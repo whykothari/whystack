@@ -502,7 +502,7 @@ function skillFacts(skill, model, text = model.text.get(`${skill.folder}SKILL.md
 }
 
 function skillOverview(skill, model, lists, pick) {
-  const files = ["SKILL.md", ...skill.files.filter((f) => f !== "SKILL.md").sort()];
+  const files = [...skill.files].sort((a, b) => b.includes("/") - a.includes("/") || a.localeCompare(b));
   const off = offBadges(skill, lists);
   const row = (file) => {
     const button = el("button", { type: "button", className: "overview-file" }, icon("file"), el("span", {}, file), icon("chevron"));
@@ -530,7 +530,7 @@ function skillPanel(skill, model, refresh, hide) {
   const showFile = (file) => {
     body.classList.toggle("on-file", Boolean(file));
     body.replaceChildren(file ? filePreview(skill, file, model) : skillOverview(skill, model, lists, showFile));
-    tree.replaceChildren(fileRow(skill, "SKILL.md", file, 1, showFile), fileTree(skill, file ?? "", 1, showFile));
+    tree.replaceChildren(fileTree(skill, file ?? "", 1, showFile, true));
     tree.closest(".tree-tr")?.previousElementSibling?.classList.toggle("on-file", Boolean(file));
     filePick.hidden = !file;
     const fromMenu = menuHolder.contains(document.activeElement);
@@ -944,8 +944,7 @@ function fileMenu(skill, current, opener, pick = null) {
   if (overview) overview.onclick = () => pick(null);
   const menu = el("nav", { className: "file-menu", popover: "auto", ariaLabel: `Files in ${skill.name}` },
     overview,
-    fileRow(skill, "SKILL.md", current, 0, pick),
-    fileTree(skill, current, 0, pick));
+    fileTree(skill, current, 0, pick, true));
   const place = () => {
     const box = opener.getBoundingClientRect();
     const row = (opener.parentElement || opener).getBoundingClientRect();
@@ -980,9 +979,9 @@ function fileRow(skill, file, current, depth, pick, label = file) {
   return row;
 }
 
-function fileTree(skill, current, top = 1, pick = null) {
+function fileTree(skill, current, top = 1, pick = null, withSkill = false) {
   const root = { dirs: new Map(), files: [] };
-  for (const file of skill.files.filter((f) => f !== "SKILL.md")) {
+  for (const file of skill.files.filter((f) => withSkill || f !== "SKILL.md")) {
     const parts = file.split("/");
     let node = root;
     for (const dir of parts.slice(0, -1)) {
@@ -1008,7 +1007,7 @@ function fileTree(skill, current, top = 1, pick = null) {
       };
       return el("li", {}, row, kids);
     }),
-    ...node.files.sort().map((file) => el("li", {}, fileRow(skill, file, current, depth, pick, file.split("/").pop()))));
+    ...node.files.sort((a, b) => a.localeCompare(b)).map((file) => el("li", {}, fileRow(skill, file, current, depth, pick, file.split("/").pop()))));
   return draw(root, "", top);
 }
 

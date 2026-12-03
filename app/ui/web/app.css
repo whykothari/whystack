@@ -1800,6 +1800,7 @@ button.chip.active { background: var(--active); color: var(--text); border-color
 .tree-row .icon { width: 14px; height: 14px; color: var(--muted); transition: transform 0.15s; }
 .tree-row.open > .icon { transform: rotate(90deg); }
 .tree-file .icon { width: 13px; height: 13px; }
+.tree-file { padding-left: calc(24px + var(--depth, 0) * 14px); }
 .tree { margin: 0; padding: 0; list-style: none; }
 .skill-file { color: var(--muted); font-weight: 500; }
 .skill-edit { margin-top: 0; }
