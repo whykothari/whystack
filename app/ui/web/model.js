@@ -195,7 +195,7 @@ export function buildModel(files) {
       const role = buildPlugin("roles", name, paths, text);
       return { ...role, tools: tools.filter((tool) => tool.usedBy.includes(name)).map((tool) => tool.name) };
     })
-    .sort((a, b) => (a.configs.length > 0) - (b.configs.length > 0) || a.name.localeCompare(b.name));
+    .sort((a, b) => (b.name === "core") - (a.name === "core") || (a.configs.length > 0) - (b.configs.length > 0) || a.name.localeCompare(b.name));
 
   const claudePath = "agents/claude/settings.json";
   const codexPath = "agents/codex/config.toml";
@@ -219,6 +219,7 @@ export function buildModel(files) {
     stack: text.has(stackPath) ? buildStack(stackPath, text.get(stackPath) ?? "") : null,
     docs,
     styles,
+    shelf: paths.some((path) => path.startsWith("skills-registry/")),
     skillCount: [...roles, ...tools].reduce((sum, owner) => sum + owner.skills.length, 0),
   };
 }

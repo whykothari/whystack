@@ -387,7 +387,13 @@ cmd_link() {
 	fi
 
 	[ ! -d "$ROOT/roles/core" ] || roles=core
-	local want="" skill name style
+	local want="" skill name style role
+	if [ -d "$ROOT/skills-registry" ]; then
+		stack_lock
+		for role in $(ls "$ROOT/roles" | grep -vx core); do
+			copy_role_skills "$role" || exit 1
+		done
+	fi
 	add() { [ -e "$1" ] || return 0; place "$1" "$2"; want="$want|$2|"; }
 
 	add "$ROOT/agents/AGENTS.md" "$HOME/.agents/AGENTS.md"
@@ -563,14 +569,76 @@ md_links() {
 	grep -o '](\([^)]*\))' "$1" | sed 's/^](//; s/)$//; s/#.*//' | grep -v -e '^$' -e '^[a-z]*:' || true
 }
 
+listed() {
+	local key="$1"
+	shift
+	[ $# -gt 0 ] || return 0
+	python3 -c 'import sys, tomllib
+seen = []
+for path in sys.argv[2:]:
+    with open(path, "rb") as f:
+        names = tomllib.load(f).get(sys.argv[1], [])
+    for name in names if isinstance(names, list) else []:
+        if isinstance(name, str) and name not in seen:
+            seen.append(name)
+print("\n".join(seen))' "$key" "$@"
+}
+
+role_listed() {
+	local file files=()
+	for file in "$ROOT/roles/$1/config"/*.toml; do
+		[ -f "$file" ] && files+=("$file")
+	done
+	listed "$2" ${files[@]+"${files[@]}"}
+}
+
+shelf_name() {
+	case "$1" in "" | .* | *[!A-Za-z0-9._-]*) return 1 ;; esac
+}
+
 role_skills() {
 	local role skill
 	for role in $1; do
-		for skill in "$ROOT/roles/$role/skills"/*/; do
-			[ -f "$skill/SKILL.md" ] && echo "${skill%/}"
-		done
+		if [ -d "$ROOT/skills-registry" ]; then
+			for skill in $(role_listed "$role" skills); do
+				shelf_name "$skill" && [ -f "$ROOT/skills-registry/$skill/SKILL.md" ] && echo "$ROOT/skills-registry/$skill"
+			done
+		else
+			for skill in "$ROOT/roles/$role/skills"/*/; do
+				[ -f "$skill/SKILL.md" ] && echo "${skill%/}"
+			done
+		fi
 	done
 	tool_skills "$(role_tools "$1")"
+}
+
+copy_role_skills() {
+	local role="$1" dir skill
+	[ -d "$ROOT/skills-registry" ] && [ "$role" != core ] || return 0
+	dir="$ROOT/roles/$role/skills"
+	rm -rf "$dir" && mkdir -p "$dir" || { say "cannot write $(short "$dir")"; return 1; }
+	for skill in $(role_listed "$role" skills); do
+		shelf_name "$skill" && [ -f "$ROOT/skills-registry/$skill/SKILL.md" ] ||
+			{ say "role $role lists the skill $skill, which is not in skills-registry/"; return 1; }
+		cp -R "$ROOT/skills-registry/$skill" "$dir/" || { say "cannot copy $skill into $(short "$dir")"; return 1; }
+	done
+}
+
+role_stale() {
+	local dir="$ROOT/roles/$1/skills" skill want
+	want="$(role_listed "$1" skills)"
+	for skill in $want; do
+		diff -rq "$ROOT/skills-registry/$skill" "$dir/$skill" >/dev/null 2>&1 || return 0
+	done
+	[ "$(printf '%s\n' "$want" | sed '/^$/d' | LC_ALL=C sort)" != "$(ls "$dir" 2>/dev/null | LC_ALL=C sort)" ]
+}
+
+shelf_servers() {
+	local name files=()
+	for name in $(printf '%s' "$1" | jq -r '.mcp // [] | if type == "array" then .[] else empty end | strings'); do
+		shelf_name "$name" && [ -f "$ROOT/mcp-registry/$name.json" ] && files+=("$ROOT/mcp-registry/$name.json")
+	done
+	if [ ${#files[@]} -eq 0 ]; then echo '{}'; else jq -cs 'map(.mcpServers // {}) | add' "${files[@]}"; fi
 }
 
 tool_skills() {
@@ -583,7 +651,13 @@ tool_skills() {
 }
 
 all_skills() {
-	{ role_skills "$(ls "$ROOT/roles")"; tool_skills "$(ls "$ROOT/tools")"; } | sort -u
+	local skill
+	{
+		for skill in "$ROOT/skills-registry"/*/; do
+			[ -f "$skill/SKILL.md" ] && echo "${skill%/}"
+		done
+		tool_skills "$(ls "$ROOT/tools")"
+	} | sort -u
 }
 
 config_of() {
@@ -781,6 +855,7 @@ cmd_check() {
 	{ read -r probe < <(echo ok); } 2>/dev/null || true
 	[ "$probe" = ok ] || { say "whystack check cannot read its lists here: /dev/fd is blocked. Nothing was checked"; return 1; }
 	fail() { say "$(short "$file"): $1"; bad=1; }
+	[ -d "$ROOT/skills-registry" ] || { say "this stack has the old layout: move the folders in roles/*/skills/ into skills-registry/, and list them in skills in each config"; return 1; }
 	file="$REPO/.agents/plugins/marketplace.json"
 	[ ! -f "$file" ] || [ "$(jq -r .name "$file")" = "$(jq -r .name "$REPO/.claude-plugin/marketplace.json")" ] ||
 		fail "the name differs from the name in .claude-plugin/marketplace.json. Give both marketplaces one name"
@@ -824,7 +899,7 @@ cmd_check() {
 		while IFS= read -r link; do
 			[ -e "$(dirname "$file")/$link" ] || fail "link $link does not exist"
 		done < <(md_links "$file")
-	done < <(md_files | grep -v -e "^roles/" -e "^tools/")
+	done < <(md_files | grep -v -e "^roles/" -e "^tools/" -e "^skills-registry/")
 	local role config cfg_name
 	for role in $(ls "$ROOT/roles" | grep -vx core); do
 		file="$ROOT/roles/$role/config/$role.toml"
@@ -832,27 +907,37 @@ cmd_check() {
 		for config in "$ROOT/roles/$role/config"/*.toml; do
 			file="$config"
 			cfg_name="$(basename "$config" .toml)"
-			[ -d "$ROOT/roles/$role/skills/$cfg_name" ] || fail "no skill $cfg_name in role $role"
+			listed skills "$config" | grep -qxF "$cfg_name" || fail "skills must list $cfg_name, the skill of this mode"
 		done
 	done
 	if ! python3 -c 'import tomllib' 2>/dev/null; then
 		say "whystack check needs Python 3.11 or later to read TOML. python3 here is $(python3 --version 2>&1 || echo missing)."
 		return 1
 	fi
-	local offer_tools offer_servers offer_plugins picked bad_names
+	local offer_tools offer_servers offer_plugins offer_skills picked bad_names
+	offer_skills="$(for name in "$ROOT"/skills-registry/*/SKILL.md; do if [ -f "$name" ]; then basename "$(dirname "$name")"; fi; done | jq -Rcs 'split("\n") | map(select(. != ""))')"
+	offer_servers="$(for name in "$ROOT"/mcp-registry/*.json; do if [ -f "$name" ]; then basename "$name" .json; fi; done | jq -Rcs 'split("\n") | map(select(. != ""))')"
+	file="$ROOT/roles/core/config/core.toml"
+	if [ -f "$file" ]; then
+		bad_names="$(toml_json "$file" 2>/dev/null | jq -r --argjson skills "$offer_skills" --argjson servers "$offer_servers" '
+			def list($k): if has($k) then (if (.[$k] | type) == "array" and all(.[$k][]; type == "string") then .[$k] else ["(not a list of names)"] end) else [] end;
+			[(list("skills") - $skills | map("skill \(.) (not in skills-registry/)")),
+			(list("mcp") - $servers | map("MCP server \(.) (not in mcp-registry/)"))] | flatten | join(", ")')" || bad_names="(not valid TOML)"
+		[ -z "$bad_names" ] || fail "names what the stack does not have: $bad_names"
+	fi
 	for role in $(ls "$ROOT/roles" | grep -vx core); do
 		[ -f "$ROOT/roles/$role/config/$role.toml" ] || continue
 		offer_tools="$(role_tools "$role")"
-		offer_servers="$(role_mcp core "" | jq -c 'keys')"
 		offer_plugins="$(toml_json "$ROOT/roles/$role/config/$role.toml" 2>/dev/null | jq -c '.plugins // []')" || offer_plugins='[]'
 		for config in "$ROOT/roles/$role/config"/*.toml; do
 			file="$config"
 			picked="$(toml_json "$config" 2>/dev/null)" || { fail "is not valid TOML"; continue; }
 			bad_names="$(printf '%s' "$picked" | jq -r --arg tools "$offer_tools" --argjson servers "$offer_servers" \
-				--argjson plugins "$offer_plugins" --arg own "$( [ "$config" = "$ROOT/roles/$role/config/$role.toml" ] && echo yes)" '
+				--argjson skills "$offer_skills" --argjson plugins "$offer_plugins" --arg own "$( [ "$config" = "$ROOT/roles/$role/config/$role.toml" ] && echo yes)" '
 				def list($k): if has($k) then (if (.[$k] | type) == "array" and all(.[$k][]; type == "string") then .[$k] else ["(not a list of names)"] end) else [] end;
 				[(if has("tools") then ["tools (gone: a mode gets each tool in inherit, as the role plugin needs them)"] else [] end),
-				(list("mcp") - $servers | map("MCP server \(.) (mcp picks core servers only)")),
+				(list("mcp") - $servers | map("MCP server \(.) (not in mcp-registry/)")),
+				(list("skills") - $skills | map("skill \(.) (not in skills-registry/)")),
 				(if $own == "yes" then list("plugins") | map(select(test("^[A-Za-z0-9._-]+@[A-Za-z0-9._-]+$") | not)) | map("plugin \(.) (use name@marketplace)")
 					else list("plugins") - $plugins | map("plugin \(.)") end)] | flatten | join(", ")')"
 			[ -z "$bad_names" ] || fail "picks names that role $role does not offer: $bad_names"
@@ -868,13 +953,17 @@ cmd_check() {
 			| @json' | paste -sd ' ' -)"
 		[ -z "$bad_names" ] || fail "these network.allow entries are not domains: $bad_names"
 	done
-	local core_servers
-	core_servers="$(jq -c '.mcpServers | keys' "$ROOT/roles/core/mcp.json" 2>/dev/null || echo '[]')"
-	local plugin
-	for plugin in "$ROOT"/roles/*/ "$ROOT"/tools/*/; do
-		[ -d "$plugin" ] || continue
-		file="${plugin}mcp.json"
-		[ -f "$file" ] || { fail "the plugin has no mcp.json"; continue; }
+	for file in "$ROOT"/roles/*/mcp.json; do
+		if [ -f "$file" ]; then fail "move its servers to mcp-registry/<name>.json, and name them in mcp in the config"; fi
+	done
+	for file in "$ROOT"/tools/*/ "$ROOT"/mcp-registry/*.json; do
+		case "$file" in
+			*/) [ -d "$file" ] || continue; file="${file}mcp.json"
+				[ -f "$file" ] || { fail "the plugin has no mcp.json"; continue; } ;;
+			*) [ -f "$file" ] || continue
+				[ "$(jq -r '.mcpServers | keys | join(" ")' "$file" 2>/dev/null)" = "$(basename "$file" .json)" ] ||
+					fail "must hold one server, named like the file" ;;
+		esac
 		[ "$(jq -s 'length' "$file" 2>/dev/null)" = 1 ] &&
 			jq -e '."$schema" == "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json" and (.mcpServers | type == "object")
 				and (keys - ["$schema", "mcpServers"]) == []' "$file" >/dev/null 2>&1 ||
@@ -900,9 +989,6 @@ cmd_check() {
 			| select((.key | test("\\A[A-Za-z0-9_-]+\\z") and . != "__proto__") and (.value | type == "object" and (tojson | test("\\\\u0000") | not) and (stdio or http)) | not)
 			| .key | @json' "$file" | paste -sd ' ' -)" || { fail "jq cannot read its servers"; continue; }
 		[ -z "$bad_names" ] || fail "these servers break the MCP rules in bin/whystack check: $bad_names"
-		[ "$plugin" = "$ROOT/roles/core/" ] && continue
-		bad_names="$(jq -r --argjson core "$core_servers" '.mcpServers | keys[] | select(IN($core[])) | @json' "$file" | paste -sd ' ' -)"
-		[ -z "$bad_names" ] || fail "these servers are already in roles/core/mcp.json, which every role gets: $bad_names"
 	done
 	file="$REPO/.claude-plugin/marketplace.json"
 	local listed source
@@ -925,8 +1011,8 @@ cmd_check() {
 			*) say "$(short "$config"): plugin-type must be role, tool, or mod"; bad=1 ;;
 		esac
 	done
-	for name in $(jq -r --arg p "./" '.plugins[] | select(.source | startswith($p + "roles/")) | select(.mcpServers != "./mcp.json") | .name' "$file"); do
-		fail "role plugin $name needs mcpServers ./mcp.json"
+	for name in $(jq -r --arg p "./" '.plugins[] | select(.source | startswith($p + "roles/")) | select(has("mcpServers")) | .name' "$file"); do
+		fail "role plugin $name must not set mcpServers. Name its servers in mcp in its config"
 	done
 	local want have
 	if want="$(want_deps 2>&1)"; then
@@ -970,6 +1056,9 @@ cmd_check() {
 		grep -qE 'whystack (use|sync) [a-z<]|link --roles' "$file" && fail "names a command that is gone: whystack use, whystack sync, or link --roles"
 	done
 	IFS="$_ifs"
+	for role in $(ls "$ROOT/roles" | grep -vx core); do
+		if role_stale "$role"; then say "warning: role $role needs Refresh: its copied skills differ from skills-registry/. Run: whystack refresh $role"; fi
+	done
 	[ "$bad" = 0 ] && say "all skills, links, configs, the stack, MCP files, and marketplaces pass"
 	return "$bad"
 }
@@ -990,7 +1079,11 @@ def merge(a, b):
 c = {}
 for path in sys.argv[2:]:
     with open(path, "rb") as f:
-        c = merge(c, tomllib.load(f))
+        new = tomllib.load(f)
+    for k in ("inherit", "skills", "mcp"):
+        if isinstance(c.get(k), list) and isinstance(new.get(k), list):
+            new[k] = c[k] + [n for n in new[k] if n not in c[k]]
+    c = merge(c, new)
 c.pop("mode", None)
 c["role"] = sys.argv[1]
 print(json.dumps(c))
@@ -1022,7 +1115,11 @@ $entry"; fi
 	fi
 	market="$(jq -r .name "$REPO/.claude-plugin/marketplace.json")"
 	local servers
-	servers="$(role_mcp core "")" && [ -n "$servers" ] || { say "cannot read the MCP servers of core"; return 1; }
+	if [ -d "$ROOT/skills-registry" ]; then
+		servers="$(shelf_servers "$cfg")" && [ -n "$servers" ] || { say "cannot read the MCP servers in mcp-registry/"; return 1; }
+	else
+		servers="$(role_mcp core "")" && [ -n "$servers" ] || { say "cannot read the MCP servers of core"; return 1; }
+	fi
 	offer_plugins="$(toml_json "$ROOT/roles/$role/config/$role.toml" | jq -c '.plugins // []')"
 	printf '%s' "$cfg" | jq -c --arg role "$role" --arg list "$plugins" --arg market "$market" --arg p "./" \
 		--slurpfile servers <(printf '%s' "$servers") --argjson offer_plugins "$offer_plugins" \
@@ -1331,17 +1428,18 @@ cmd_mode() {
 	unknown="$(printf '%s' "$pick" | jq -r --slurpfile m "$REPO/.claude-plugin/marketplace.json" --arg mk "$(jq -r .name "$REPO/.claude-plugin/marketplace.json")" \
 		'[.plugins[] | select(endswith("@" + $mk)) | rtrimstr("@" + $mk) | select(IN($m[0].plugins[].name) | not)] | join(" ")')"
 	[ -z "$unknown" ] || say "warning: these names in inherit are no plugin in the stack: $unknown"
-	local market missing="" plugin
+	local market missing="" plugin now
 	market="$(jq -r .name "$REPO/.claude-plugin/marketplace.json")"
 	for plugin in $(printf '%s' "$pick" | jq -r --slurpfile m "$REPO/.claude-plugin/marketplace.json" --arg mk "$market" \
 		'.plugins[] | select(endswith("@" + $mk)) | rtrimstr("@" + $mk) | select(IN($m[0].plugins[].name))'); do
-		{ command -v claude >/dev/null && [ ! -f "$STATE/plugins/claude.$market.$plugin" ]; } ||
-			{ command -v codex >/dev/null && [ ! -f "$STATE/plugins/codex.$market.$plugin" ]; } || continue
+		now="$(plugin_hash "$REPO/$(jq -r --arg n "$plugin" '.plugins[] | select(.name == $n) | .source' "$REPO/.claude-plugin/marketplace.json")")"
+		{ command -v claude >/dev/null && [ "$(cat "$STATE/plugins/claude.$market.$plugin" 2>/dev/null)" != "$now" ]; } ||
+			{ command -v codex >/dev/null && [ "$(cat "$STATE/plugins/codex.$market.$plugin" 2>/dev/null)" != "$now" ]; } || continue
 		missing="$missing $plugin"
 	done
 	if [ -n "$missing" ]; then
-		if [ -n "$DRY_ROOT" ]; then say "would install the plugins of this mode in Claude and Codex, off outside this project:$missing"
-		else say "installs the plugins of this mode in Claude and Codex, off outside this project:$missing"; fi
+		if [ -n "$DRY_ROOT" ]; then say "would install the new or changed plugins of this mode in Claude and Codex, off outside this project:$missing"
+		else say "installs the new or changed plugins of this mode in Claude and Codex, off outside this project:$missing"; fi
 		# shellcheck disable=SC2086
 		register_plugins $missing || say "warning: whystack could not install the plugins of this mode. Run whystack link, then pick the mode again"
 	fi
@@ -1891,11 +1989,41 @@ Usage: whystack <command>
   init [--default | --empty | --from <git URL or folder>]
                  Put a stack in ~/.whystack/stack. --default clones whystack-default from GitHub. --empty makes
                  roles/core, tools/, agents/, and both marketplaces. --from clones your stack, or links to a stack folder.
+  refresh [role...] [--check]  Copy the skills that each role lists from skills-registry/ into its plugin, over the old copies.
+                 No role means every role. --check names each role whose copies differ, and changes nothing.
   ui [options]   Open whystack-ui, the page that shows and edits the stack. In a clone, it builds whystack-ui once.
   link           Link the agent files, the core skills and the skills of the tools that core uses, and unpack agents/stack.toml.
+                 It also copies the skills that each role lists into the role plugin, as refresh does.
                  A role is never linked to the computer. Pick one per project with whystack mode.
                  --dry-run shows what the unpack changes and writes nothing.
 EOF
+}
+
+cmd_refresh() {
+	local roles="" role check=""
+	while [ $# -gt 0 ]; do
+		case "$1" in
+			--check) check=1; shift ;;
+			-*) say "unknown option $1"; exit 2 ;;
+			*) roles="$roles $1"; shift ;;
+		esac
+	done
+	[ -d "$ROOT/skills-registry" ] || { say "this stack has no skills-registry/, so there is nothing to refresh"; exit 1; }
+	[ -n "$roles" ] || roles="$(ls "$ROOT/roles" | grep -vx core | paste -sd ' ' -)"
+	for role in $roles; do
+		shelf_name "$role" && [ "$role" != core ] && [ -d "$ROOT/roles/$role/config" ] || { say "no role named $role"; exit 1; }
+	done
+	if [ -n "$check" ]; then
+		for role in $roles; do
+			if role_stale "$role"; then echo "$role"; fi
+		done
+		return 0
+	fi
+	stack_lock
+	for role in $roles; do
+		copy_role_skills "$role" || exit 1
+	done
+	say "copied the listed skills into the plugin of:$roles. Claude uses them at the next chat. Codex uses them when you pick the mode again"
 }
 
 run_mode() {
@@ -1913,6 +2041,7 @@ case "${1:-}" in
 	allow) shift; cmd_allow "$@" ;;
 	stats) cmd_stats ;;
 	link) shift; cmd_link "$@" ;;
+	refresh) shift; cmd_refresh "$@" ;;
 	"" | help | -h | --help) usage ;;
 	*) say "$1 is no command. Run whystack help"; exit 2 ;;
 esac

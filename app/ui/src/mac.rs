@@ -60,7 +60,9 @@ pub fn linked_roles() -> Result<Vec<String>, String> {
 }
 
 fn linked_in(kind: &str) -> Result<Vec<String>, String> {
-    let base = link_stack()?.join(kind);
+    let stack = link_stack()?;
+    let base = stack.join(kind);
+    let shelf = stack.join(crate::shelf::SKILLS);
     let mut found = BTreeSet::new();
     for entry in fs::read_dir(home_dir()?.join(".agents/skills"))
         .into_iter()
@@ -76,6 +78,8 @@ fn linked_in(kind: &str) -> Result<Vec<String>, String> {
             .and_then(|rest| rest.iter().next())
         {
             found.insert(folder.to_string_lossy().into_owned());
+        } else if kind == "roles" && target.starts_with(&shelf) {
+            found.insert("core".to_string());
         }
     }
     Ok(found.into_iter().collect())
@@ -133,7 +137,12 @@ pub fn mac_json() -> Result<String, String> {
         .chain(linked_in("tools")?.into_iter().map(|tool| ("tools", tool)));
     let mut skills = Vec::new();
     for (kind, owner) in owners {
-        for folder in skill_folders(&stack.join(kind).join(&owner)) {
+        let folders = if kind == "roles" {
+            crate::shelf::skill_dirs(&stack, &owner)
+        } else {
+            skill_folders(&stack.join(kind).join(&owner))
+        };
+        for folder in folders {
             let name = folder.file_name().unwrap_or_default();
             for dir in SKILL_DIRS {
                 let mut row = link_row(&home.join(dir).join(name), &folder);

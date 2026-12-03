@@ -1,4 +1,5 @@
 use crate::setup::{root, stack};
+use crate::shelf::SKILLS;
 use serde_json::{Value, json};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -37,6 +38,8 @@ fn check_name(name: &str) -> Result<(), String> {
 }
 
 fn stack_path(path: &str) -> Result<PathBuf, String> {
+    let stack = stack()?;
+    let path = &crate::shelf::real_path(&stack, path);
     let parts: Vec<&str> = path.split('/').collect();
     let safe = |part: &&str| {
         !part.is_empty()
@@ -48,11 +51,11 @@ fn stack_path(path: &str) -> Result<PathBuf, String> {
     };
     if parts.len() < 2
         || !parts.iter().all(safe)
-        || !["roles", "tools", "agents"].contains(&parts[0])
+        || !["roles", "tools", "agents", SKILLS, "mcp-registry"].contains(&parts[0])
     {
         return Err(format!("{path} is not a stack path"));
     }
-    Ok(stack()?.join(path))
+    Ok(stack.join(path))
 }
 
 pub fn no_links(full: &Path) -> Result<(), String> {
@@ -148,6 +151,25 @@ fn owner_dir(owner: &str) -> Result<PathBuf, String> {
     }
 }
 
+fn skill_folder(owner: &str, name: &str) -> Result<PathBuf, String> {
+    let dir = owner_dir(owner)?;
+    let stack = stack()?;
+    if owner.starts_with("roles/") && crate::shelf::on(&stack) {
+        Ok(stack.join(SKILLS).join(name))
+    } else {
+        Ok(dir.join("skills").join(name))
+    }
+}
+
+fn own_config(owner: &str) -> Option<(String, PathBuf)> {
+    let role = owner.strip_prefix("roles/")?;
+    let stack = stack().ok()?;
+    crate::shelf::on(&stack).then(|| {
+        let path = format!("roles/{role}/config/{role}.toml");
+        (path.clone(), stack.join(path))
+    })
+}
+
 fn yaml_quote(text: &str) -> String {
     format!("\"{}\"", text.replace('\\', "\\\\").replace('"', "\\\""))
 }
@@ -163,10 +185,20 @@ pub fn new_skill_json(body: &str) -> Result<String, String> {
     if description.is_empty() || description.contains('\n') {
         return Err("give a description of one line".to_string());
     }
-    let skills = owner_dir(owner)?.join("skills");
-    let folder = skills.join(name);
+    let folder = skill_folder(owner, name)?;
+    let config = own_config(owner);
     if folder.exists() {
-        return Err(format!("{owner} already has a skill named {name}"));
+        let holder = if config.is_some() {
+            format!("{SKILLS}/")
+        } else {
+            owner.to_string()
+        };
+        return Err(format!("{holder} already has a skill named {name}"));
+    }
+    if let Some((path, full)) = &config
+        && !full.is_file()
+    {
+        return Err(format!("{path} does not exist"));
     }
     let invoke = if call_only {
         "disable-model-invocation: true\n"
@@ -186,12 +218,15 @@ pub fn new_skill_json(body: &str) -> Result<String, String> {
             "policy:\n  allow_implicit_invocation: false\n",
         )?;
     }
+    if let Some((path, full)) = config {
+        add_to_list(&full, &path, "skills", name)?;
+    }
     Ok(json!({ "ok": true, "path": format!("{owner}/skills/{name}/SKILL.md") }).to_string())
 }
 
 pub fn skill_copy_json(owner: &str, name: &str) -> Result<String, String> {
     check_name(name)?;
-    let folder = owner_dir(owner)?.join("skills").join(name);
+    let folder = skill_folder(owner, name)?;
     let rel = folder
         .strip_prefix(root()?)
         .map_err(|_| "the skill is not in the stack".to_string())?
@@ -209,10 +244,27 @@ pub fn delete_skill_json(body: &str) -> Result<String, String> {
     let owner = text_of(&value, "owner")?;
     let name = text_of(&value, "name")?;
     check_name(name)?;
-    let folder = owner_dir(owner)?.join("skills").join(name);
+    let folder = skill_folder(owner, name)?;
     no_links(&folder)?;
     if !folder.join("SKILL.md").is_file() {
         return Err(format!("{owner} has no skill named {name}"));
+    }
+    if let Some(role) = owner.strip_prefix("roles/")
+        && crate::shelf::on(&stack()?)
+    {
+        let stack = stack()?;
+        for full in crate::shelf::config_files(&stack, role) {
+            remove_from_list(&full, &in_repo(&full), "skills", name)?;
+        }
+        let roles = fs::read_dir(stack.join("roles")).map_err(|e| e.to_string())?;
+        let used = roles.flatten().any(|r| {
+            crate::shelf::listed(&stack, &r.file_name().to_string_lossy())
+                .iter()
+                .any(|n| n == name)
+        });
+        if used {
+            return Ok(json!({ "ok": true }).to_string());
+        }
     }
     fs::remove_dir_all(&folder).map_err(|e| format!("cannot delete {name}: {e}"))?;
     Ok(json!({ "ok": true }).to_string())
@@ -602,38 +654,13 @@ pub fn role_tools_json(body: &str) -> Result<String, String> {
     let path = format!("roles/{role}/config/{role}.toml");
     let full = stack_path(&path)?;
     let text = fs::read_to_string(&full).map_err(|e| format!("cannot read {path}: {e}"))?;
-    let (old, span) = inherit_list(&text)?;
+    let (old, _) = key_list(&text, "inherit")?;
     let mut list: Vec<String> = old
         .into_iter()
         .filter(|e| !tool_names.contains(e))
         .collect();
     list.extend(wanted);
-    let new_text = match span {
-        Some((start, end)) => {
-            let one_line = !text[start..end].contains('\n');
-            format!(
-                "{}{}{}",
-                &text[..start],
-                toml_array(&list, one_line),
-                &text[end..]
-            )
-        }
-        None => {
-            let at = first_table(&text);
-            let sep = if at > 0 && !text[..at].ends_with('\n') {
-                "\n"
-            } else {
-                ""
-            };
-            format!(
-                "{}{sep}inherit = {}\n{}",
-                &text[..at],
-                toml_array(&list, true),
-                &text[at..]
-            )
-        }
-    };
-    save(&full, &path, &new_text)?;
+    save(&full, &path, &with_list(&text, "inherit", &list)?)?;
     let deps = crate::repo::whystack_held(&lock, &["deps"]).and_then(|out| {
         let out: Value = serde_json::from_str(&out).map_err(|e| e.to_string())?;
         if out["ok"] == true {
@@ -666,25 +693,24 @@ fn first_table(text: &str) -> usize {
     text.len()
 }
 
-type Inherit = (Vec<String>, Option<(usize, usize)>);
+type KeyList = (Vec<String>, Option<(usize, usize)>);
 
-fn inherit_list(text: &str) -> Result<Inherit, String> {
+fn key_list(text: &str, key: &str) -> Result<KeyList, String> {
     let mut at = 0;
     for line in text.split_inclusive('\n') {
         let trimmed = line.trim_start();
         if trimmed.starts_with('[') {
             break;
         }
-        if let Some(rest) = trimmed.strip_prefix("inherit")
+        if let Some(rest) = trimmed.strip_prefix(key)
             && rest.trim_start().starts_with('=')
         {
-            let open = at + line.find('[').ok_or("inherit is not a list")?;
-            let close = matching(text, open).ok_or("the inherit list has no end")?;
-            let bad = || "inherit must be a list of names".to_string();
+            let open = at + line.find('[').ok_or(format!("{key} is not a list"))?;
+            let close = matching(text, open).ok_or(format!("the {key} list has no end"))?;
+            let bad = || format!("{key} must be a list of names");
             let table: toml::Table =
-                toml::from_str(&format!("inherit = {}\n", &text[open..=close]))
-                    .map_err(|_| bad())?;
-            let items = table["inherit"]
+                toml::from_str(&format!("{key} = {}\n", &text[open..=close])).map_err(|_| bad())?;
+            let items = table[key]
                 .as_array()
                 .ok_or_else(bad)?
                 .iter()
@@ -695,6 +721,55 @@ fn inherit_list(text: &str) -> Result<Inherit, String> {
         at += line.len();
     }
     Ok((Vec::new(), None))
+}
+
+fn with_list(text: &str, key: &str, list: &[String]) -> Result<String, String> {
+    let (_, span) = key_list(text, key)?;
+    Ok(match span {
+        Some((start, end)) => {
+            let one_line = !text[start..end].contains('\n');
+            format!(
+                "{}{}{}",
+                &text[..start],
+                toml_array(list, one_line),
+                &text[end..]
+            )
+        }
+        None => {
+            let at = first_table(text);
+            let sep = if at > 0 && !text[..at].ends_with('\n') {
+                "\n"
+            } else {
+                ""
+            };
+            format!(
+                "{}{sep}{key} = {}\n{}",
+                &text[..at],
+                toml_array(list, true),
+                &text[at..]
+            )
+        }
+    })
+}
+
+fn add_to_list(full: &Path, path: &str, key: &str, name: &str) -> Result<(), String> {
+    let text = fs::read_to_string(full).map_err(|e| format!("cannot read {path}: {e}"))?;
+    let (mut list, _) = key_list(&text, key)?;
+    if list.iter().any(|n| n == name) {
+        return Ok(());
+    }
+    list.push(name.to_string());
+    save(full, path, &with_list(&text, key, &list)?)
+}
+
+fn remove_from_list(full: &Path, path: &str, key: &str, name: &str) -> Result<(), String> {
+    let text = fs::read_to_string(full).map_err(|e| format!("cannot read {path}: {e}"))?;
+    let (list, span) = key_list(&text, key)?;
+    if span.is_none() || !list.iter().any(|n| n == name) {
+        return Ok(());
+    }
+    let list: Vec<String> = list.into_iter().filter(|n| n != name).collect();
+    save(full, path, &with_list(&text, key, &list)?)
 }
 
 fn append_plugin(path: &str, entry: &str) -> Result<(), String> {
@@ -825,13 +900,16 @@ fn write_new(file: &Path, text: &str) -> Result<(), String> {
 fn mode_config(name: &str) -> String {
     format!(
         "# The {name} mode. whystack mode {name} applies it to a project.\n\
-         # A profile in config/<profile>.toml overrides this file. Lists replace, except inherit, which adds up.\n\
+         # A profile in config/<profile>.toml overrides this file. Lists replace, except inherit, skills, and mcp, which add up.\n\
          \n\
          # The plugins that this mode turns on with the role: tools, and other roles or sub-roles.\n\
          # whystack writes them as the dependencies of the role in .claude-plugin/marketplace.json.\n\
          inherit = []\n\
          \n\
-         # mcp = []     # the core MCP servers of this mode, by name. No list: every one. The role and its tools bring their own.\n\
+         # The skills of this mode, by name in skills-registry/. whystack copies them into the role plugin.\n\
+         skills = [\"{name}\"]\n\
+         \n\
+         # mcp = []     # the MCP servers of this mode, by name in mcp-registry/. Tools bring their own.\n\
          # plugins = [] # outside plugins that this mode turns on, such as \"name@marketplace\".\n\
          \n\
          # [network]\n\
@@ -842,9 +920,12 @@ fn mode_config(name: &str) -> String {
 fn profile_config(role: &str, name: &str) -> String {
     format!(
         "# The {name} profile of the {role} mode. whystack mode {name} applies it to a project.\n\
-         # It overrides config/{role}.toml, and lists replace.\n\
+         # It overrides config/{role}.toml. Lists replace, except inherit, skills, and mcp, which add up.\n\
          \n\
-         # mcp = []     # a part of the MCP servers that the {role} mode has, by name\n\
+         # The skills of this mode, by name in skills-registry/. whystack copies them into the role plugin.\n\
+         skills = [\"{name}\"]\n\
+         \n\
+         # mcp = []     # more MCP servers for this profile, by name in mcp-registry/\n\
          # plugins = [] # a part of the plugins in config/{role}.toml\n"
     )
 }
@@ -858,9 +939,19 @@ pub fn new_role_json(body: &str) -> Result<String, String> {
     if description.is_empty() || description.contains('\n') {
         return Err("give a description of one line".to_string());
     }
-    let dir = stack()?.join("roles").join(name);
+    let stack = stack()?;
+    let dir = stack.join("roles").join(name);
     if dir.exists() {
         return Err(format!("a role named {name} already exists"));
+    }
+    let shelf = crate::shelf::on(&stack);
+    let skill = if shelf {
+        stack.join(SKILLS).join(name)
+    } else {
+        dir.join("skills").join(name)
+    };
+    if shelf && skill.exists() {
+        return Err(format!("{SKILLS}/ already has a skill named {name}"));
     }
     mode_name_free(name)?;
     plugin_name_free(name)?;
@@ -872,15 +963,22 @@ pub fn new_role_json(body: &str) -> Result<String, String> {
         "extensions": { "com.whykothari.whystack": { "plugin-type": "role" } },
     });
     let mcp = json!({ "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json", "mcpServers": {} });
-    all_or_nothing(&dir, name, || {
+    let servers = if shelf {
+        ""
+    } else {
+        ",\n      \"mcpServers\": \"./mcp.json\""
+    };
+    let made = all_or_nothing(&dir, name, || {
         write_new(&dir.join("plugin.json"), &pretty(&plugin))?;
-        write_new(&dir.join("mcp.json"), &pretty(&mcp))?;
+        if !shelf {
+            write_new(&dir.join("mcp.json"), &pretty(&mcp))?;
+        }
         write_new(
             &dir.join("config").join(format!("{name}.toml")),
             &mode_config(name),
         )?;
         write_new(
-            &dir.join("skills").join(name).join("SKILL.md"),
+            &skill.join("SKILL.md"),
             &format!(
                 "---\nname: {name}\ndescription: {}\n---\n\n# {name}\n\nWrite the shared rules of this mode here. Name its profiles, and when to use each one.\n",
                 yaml_quote(description)
@@ -888,7 +986,7 @@ pub fn new_role_json(body: &str) -> Result<String, String> {
         )?;
         let quote = |t: &str| Value::String(t.to_string());
         let claude = format!(
-            "    {{\n      \"name\": {},\n      \"source\": {},\n      \"description\": {},\n      \"strict\": false,\n      \"mcpServers\": \"./mcp.json\"\n    }}",
+            "    {{\n      \"name\": {},\n      \"source\": {},\n      \"description\": {},\n      \"strict\": false{servers}\n    }}",
             quote(name),
             quote(&source),
             quote(description)
@@ -900,7 +998,11 @@ pub fn new_role_json(body: &str) -> Result<String, String> {
         );
         append_plugin(CLAUDE_MARKETPLACE, &claude)?;
         append_plugin(CODEX_MARKETPLACE, &codex)
-    })?;
+    });
+    if made.is_err() && shelf && skill.is_dir() && no_links(&skill).is_ok() {
+        let _ = fs::remove_dir_all(&skill);
+    }
+    made?;
     Ok(json!({ "ok": true, "path": format!("roles/{name}") }).to_string())
 }
 
@@ -925,7 +1027,12 @@ pub fn new_profile_json(body: &str) -> Result<String, String> {
     }
     mode_name_free(name)?;
     plugin_name_free(name)?;
-    let skill = dir.join("skills").join(name);
+    let stack = stack()?;
+    let skill = if crate::shelf::on(&stack) {
+        stack.join(SKILLS).join(name)
+    } else {
+        dir.join("skills").join(name)
+    };
     if !skill.join("SKILL.md").is_file() {
         write_new(
             &skill.join("SKILL.md"),
@@ -943,6 +1050,31 @@ pub fn new_profile_json(body: &str) -> Result<String, String> {
     Ok(json!({ "ok": true, "path": format!("roles/{role}/config/{name}.toml") }).to_string())
 }
 
+pub fn refresh_status_json() -> Result<String, String> {
+    if !crate::shelf::on(&stack()?) {
+        return Ok(json!({ "stale": [] }).to_string());
+    }
+    let out: Value = serde_json::from_str(&crate::repo::whystack(&["refresh", "--check"])?)
+        .map_err(|e| e.to_string())?;
+    let output = out["output"].as_str().unwrap_or_default();
+    if out["ok"] != true {
+        return Err(output.to_string());
+    }
+    let stale: Vec<&str> = output
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .collect();
+    Ok(json!({ "stale": stale }).to_string())
+}
+
+pub fn refresh_json(body: &str) -> Result<String, String> {
+    let value = parse(body)?;
+    let role = text_of(&value, "role")?;
+    check_name(role)?;
+    crate::repo::whystack(&["refresh", role])
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -950,12 +1082,15 @@ mod tests {
     #[test]
     fn reads_an_inherit_list_as_toml() {
         let text = "inherit = [\n  'core', # a # note\n  \"a#b\",\n]\n[x]\ninherit = [\"no\"]\n";
-        let (items, span) = inherit_list(text).unwrap();
+        let (items, span) = key_list(text, "inherit").unwrap();
         assert_eq!(items, ["core", "a#b"]);
         let (open, end) = span.unwrap();
         assert_eq!(&text[open..end], "[\n  'core', # a # note\n  \"a#b\",\n]");
-        assert!(inherit_list("inherit = [1]\n").is_err());
-        assert_eq!(inherit_list("[x]\n").unwrap().0, Vec::<String>::new());
+        assert!(key_list("inherit = [1]\n", "inherit").is_err());
+        assert_eq!(
+            key_list("[x]\n", "inherit").unwrap().0,
+            Vec::<String>::new()
+        );
     }
 
     #[test]

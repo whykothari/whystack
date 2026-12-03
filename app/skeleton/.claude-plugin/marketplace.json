@@ -8,8 +8,7 @@
       "name": "core",
       "source": "./roles/core",
       "description": "The skills that every mode gets.",
-      "strict": false,
-      "mcpServers": "./mcp.json"
+      "strict": false
     }
   ]
 }

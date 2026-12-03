@@ -453,6 +453,16 @@ fn skill_names(owner: &Path) -> Vec<String> {
     names
 }
 
+fn dir_names(dirs: Vec<PathBuf>) -> Vec<String> {
+    let mut names: Vec<String> = dirs
+        .iter()
+        .filter_map(|d| d.file_name())
+        .map(|n| n.to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    names
+}
+
 fn owners(dir: &Path) -> Vec<(String, PathBuf)> {
     let mut list: Vec<(String, PathBuf)> = fs::read_dir(dir)
         .into_iter()
@@ -551,7 +561,12 @@ fn count_usage() -> Result<Value, String> {
     let mut stack_loads: ByProvider = BTreeMap::new();
     for (kind, list) in [("role", &roles), ("tool", &tools)] {
         for (owner, dir) in list {
-            for name in skill_names(dir) {
+            let names = if kind == "role" {
+                dir_names(crate::shelf::skill_dirs(&root, owner))
+            } else {
+                skill_names(dir)
+            };
+            for name in names {
                 let by = skill_loads.get(&name).cloned().unwrap_or_default();
                 for (id, n) in &by {
                     *stack_loads.entry(id).or_default() += n;

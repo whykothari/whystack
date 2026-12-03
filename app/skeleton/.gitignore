@@ -3,3 +3,6 @@ state/
 projects/
 # whystack and whystack-ui hold this lock while they write the marketplaces.
 .whystack.lock
+
+# whystack link copies the skills that each role lists from skills-registry/ into its plugin.
+roles/*/skills/

@@ -1,0 +1,4 @@
+# Core: every project gets it. Its lists add to the lists of each role.
+
+# The core skills, by name in skills-registry/. whystack links them for the whole computer.
+skills = []

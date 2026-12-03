@@ -211,20 +211,34 @@ export function rolesArea(model, refresh) {
     done: (name) => [`Made the role ${name}.`, `#/roles/${name}`],
     refresh,
   });
+  const cards = model.roles.map((role) => {
+    const badges = el("div", { className: "badges" },
+      badge(plural(role.skills.length, "skill")),
+      role.name === "core" ? badge("base of every role") : badge(plural(role.configs.length, "config")),
+      role.tools.length ? badge(plural(role.tools.length, "tool")) : null);
+    badges.dataset.role = role.name;
+    return el("a", { className: "card", href: `#/roles/${role.name}` },
+      el("h2", { className: "card-name" }, role.name),
+      el("p", { className: "muted" }, role.description || "No description."),
+      badges);
+  });
+  if (model.shelf) {
+    staleRoles().then((stale) => {
+      for (const card of cards) {
+        const badges = card.querySelector(".badges");
+        if (stale.includes(badges.dataset.role)) badges.append(badge("needs Refresh", "warning"));
+      }
+    });
+  }
   return [
     el("h1", {}, "Roles"),
     el("p", { className: "muted" }, "A role groups skills of one type, and its config is a mode. core holds the skills that every mode gets. Click a role to change it."),
-    el("div", { className: "grid" }, ...model.roles.map((role) =>
-      el("a", { className: "card", href: `#/roles/${role.name}` },
-        el("h2", { className: "card-name" }, role.name),
-        el("p", { className: "muted" }, role.description || "No description."),
-        el("div", { className: "badges" },
-          badge(plural(role.skills.length, "skill")),
-          role.configs.length ? badge(`${role.configs.length} configs`) : badge("base of every role"),
-          role.tools.length ? badge(plural(role.tools.length, "tool")) : null)))),
+    el("div", { className: "grid" }, ...cards),
     el("h2", {}, "New role"),
     form,
-    el("p", { className: "meta" }, "A new role gets a skill and config/<role>.toml of the same name, plugin.json, an empty mcp.json, and an entry in both marketplaces."),
+    el("p", { className: "meta" }, model.shelf
+      ? "A new role gets plugin.json, config/<role>.toml, a skill of the same name in skills-registry/, and an entry in both marketplaces."
+      : "A new role gets a skill and config/<role>.toml of the same name, plugin.json, an empty mcp.json, and an entry in both marketplaces."),
   ];
 }
 
@@ -266,6 +280,40 @@ function toolPicker(role, model, refresh) {
   ];
 }
 
+const staleRoles = () => getJson("api/stack/refresh").then((data) => data.stale ?? []).catch(() => []);
+
+function refreshBar(role, refresh) {
+  const out = el("div");
+  const status = message();
+  const button = el("button", { type: "button" }, icon("sync"), "Refresh");
+  staleRoles().then((stale) => {
+    if (!stale.includes(role.name)) return;
+    say(status, "Needs Refresh: the copies differ from skills-registry/.", "warn");
+    button.classList.add("primary");
+  });
+  button.onclick = whileBusy(button, async () => {
+    say(status, "Running whystack refresh.");
+    out.replaceChildren();
+    try {
+      const result = await postJson("api/stack/refresh", { role: role.name });
+      if (!result.ok) {
+        say(status, "whystack refresh failed.", "warn");
+        out.replaceChildren(pre(result.output || "(no output)"));
+        return;
+      }
+      await refresh(`Refreshed ${role.name}. Claude uses the copies at the next chat. Codex uses them when you pick the mode again.`);
+    } catch (error) {
+      say(status, error.message, "warn");
+    }
+  });
+  return [
+    el("p", { className: "muted" }, `The ${role.name} plugin holds copies of the skills that its config files list. Refresh copies them again from skills-registry/.`),
+    el("div", { className: "button-row" }, button),
+    status,
+    out,
+  ];
+}
+
 export function rolePage(name, model, refresh) {
   const role = model.roles.find((r) => r.name === name);
   if (!role) return [el("h1", {}, name), el("p", {}, "No such role."), el("a", { href: "#/roles" }, "Back to Roles")];
@@ -276,11 +324,14 @@ export function rolePage(name, model, refresh) {
     ...section("Skills",
       ...ownerSkills(role.skills.map((s) => ({ ...s, owner, ownerName: role.name })), offLists(model)),
       el("div", { className: "button-row" }, el("a", { className: "button", href: `#/skills/new/${owner}` }, "New skill in this role"))),
+    ...(model.shelf && role.name !== "core" ? section("Refresh", ...refreshBar(role, refresh)) : []),
     ...section("Tools", ...toolPicker(role, model, refresh)),
     ...(role.name === "core"
       ? section("Mode", el("p", {}, "core is not a mode of its own. Every mode gets its skills and MCP servers."))
       : section("Mode and profiles",
-        el("p", { className: "muted" }, `config/${role.name}.toml is the mode. A profile in config/<profile>.toml overrides it, and lists replace. A profile can pick MCP servers and plugins by name, and add tools through inherit.`),
+        el("p", { className: "muted" }, model.shelf
+          ? `config/${role.name}.toml is the mode. A profile in config/<profile>.toml overrides it. Lists replace, except inherit, skills, and mcp, which add up. A profile can add skills and MCP servers by name, and add tools through inherit.`
+          : `config/${role.name}.toml is the mode. A profile in config/<profile>.toml overrides it, and lists replace. A profile can pick MCP servers and plugins by name, and add tools through inherit.`),
         el("div", {}, ...role.configs.map((c) => editor(c.path, c.text, refresh))),
         el("h3", {}, "New profile"),
         makeForm({
@@ -439,7 +490,7 @@ function offToggles(skill, model, refresh) {
   return [el("div", { className: "checks", role: "group", ariaLabel: `Turn ${skill.name} off` }, ...boxes), status];
 }
 
-function deleteSkill(skill, refresh) {
+function deleteSkill(skill, shelfOn, refresh) {
   const status = message();
   const warning = el("p", {}, `Delete ${skill.name}? This deletes the folder ${skill.folder} with all its files.`);
   const confirm = el("div", { className: "confirm", hidden: true }, warning);
@@ -450,7 +501,11 @@ function deleteSkill(skill, refresh) {
   ask.onclick = async () => {
     const copy = await getJson(`api/stack/skill/copy?owner=${encodeURIComponent(skill.owner)}&name=${encodeURIComponent(skill.name)}`)
       .then((data) => data.committed).catch(() => false);
-    warning.textContent = `Delete ${skill.name}? This deletes the folder ${skill.folder} with all its files. ${copy
+    const shelf = skill.owner.startsWith("roles/") && shelfOn;
+    const what = shelf
+      ? `This takes it off the lists of ${skill.ownerName ?? skill.owner}, and deletes skills-registry/${skill.name}/ when no other role lists it.`
+      : `This deletes the folder ${skill.folder} with all its files.`;
+    warning.textContent = `Delete ${skill.name}? ${what} ${copy
       ? "git keeps the last committed copy. Changes since that commit are lost."
       : "No copy of it is kept, so this cannot be undone."}`;
     confirm.hidden = false;
@@ -493,7 +548,7 @@ export function skillPage(owner, name, file, model, refresh) {
         ? el("p", { className: "muted" }, "The page cannot show this file. It is binary or too large.")
         : editor(path, text, refresh)),
     el("p", { className: "meta" }, "disable-model-invocation in SKILL.md and allow_implicit_invocation in agents/openai.yaml set how each harness loads it. whystack check needs both to agree."),
-    ...section("Delete", ...deleteSkill(skill, refresh)),
+    ...section("Delete", ...deleteSkill(skill, model.shelf, refresh)),
     applyBar(),
   ];
 }
