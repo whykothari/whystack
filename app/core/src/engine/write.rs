@@ -27,6 +27,10 @@ pub struct Write {
 }
 
 pub fn to_write(c: &view::Change) -> Result<Write, String> {
+    to_write_from(c, None)
+}
+
+pub fn to_write_from(c: &view::Change, before: Option<Option<String>>) -> Result<Write, String> {
     let path = c.real.clone();
     let now = fs::read_to_string(&path).ok();
     let new_v = c.new.as_deref().and_then(|n| parse(&path, n));
@@ -39,8 +43,19 @@ pub fn to_write(c: &view::Change) -> Result<Write, String> {
         }
         _ => c.orig.clone(),
     };
+    let made = new_v.clone().filter(|_| orig.is_none());
     let keyed = orig.as_deref().and_then(|o| parse(&path, o)).zip(new_v);
     let (text, kind, data) = match (&orig, &c.new, keyed) {
+        (None, _, _) if made.is_some() => {
+            let keys: Vec<Value> = jsonpath::ops(&json!({}), made.as_ref().unwrap_or(&Value::Null))
+                .iter()
+                .map(|op| {
+                    json!({ "path": op.path, "had": false, "old": Value::Null,
+                        "new_had": op.value.is_some(), "new": op.value.clone().unwrap_or(Value::Null) })
+                })
+                .collect();
+            (c.new.clone(), "keys", json!({ "keys": keys, "made": true }))
+        }
         (None, _, _) => (c.new.clone(), "made", json!({})),
         (Some(old), None, _) => (None, "gone", json!({ "old": old, "mode": c.mode })),
         (Some(_), Some(new), Some((old_v, new_v))) => {
@@ -58,7 +73,11 @@ pub fn to_write(c: &view::Change) -> Result<Write, String> {
                 }
                 _ => new.clone(),
             };
-            let old_v = cur.unwrap_or(old_v);
+            let old_v = match before {
+                Some(Some(text)) => parse(&path, &text).or(cur).unwrap_or(old_v),
+                Some(None) => json!({}),
+                None => cur.unwrap_or(old_v),
+            };
             let keys: Vec<Value> = ops
                 .iter()
                 .map(|op| {

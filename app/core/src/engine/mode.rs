@@ -163,7 +163,7 @@ pub fn run(ctx: &mut Ctx, ask: &ModeAsk, applying: bool) -> Result<Vec<String>, 
         codex_trust.clear();
     }
     let tracked = top::codex_files(&dir);
-    if codex_trust.is_empty() && !tracked.is_empty() && !ask.only {
+    if codex_trust.is_empty() && !tracked.is_empty() && !ask.only && !ask.no_trust {
         approvals.extend(tracked.iter().cloned());
         if !ask.yes {
             ctx.say(format!(

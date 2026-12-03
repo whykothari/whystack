@@ -99,9 +99,7 @@ impl Owned {
         for field in [&mut out.claude_old, &mut out.codex_old] {
             if let Some(v) = field.as_ref().filter(|v| is_sealed(v)) {
                 let part = |i: usize| v["sealed"][i].as_str().and_then(unhex).unwrap_or_default();
-                let plain = vault::open(&key, &part(0), &part(1))
-                    .map_err(|e| format!("cannot read the old settings of {shown}: {e}. Nothing changed"))?;
-                *field = Some(serde_json::from_slice(&plain).map_err(|e| e.to_string())?);
+                *field = vault::open(&key, &part(0), &part(1)).ok().and_then(|plain| serde_json::from_slice(&plain).ok());
             }
         }
         Ok(out)
@@ -128,6 +126,7 @@ fn secret_word(name: &str) -> bool {
     ["token", "secret", "password", "passwd", "auth", "credential", "cookie", "api_key", "apikey", "private_key"]
         .iter()
         .any(|w| name.contains(w))
+        || name.ends_with("key")
 }
 
 fn secret_in(value: &Value) -> Option<String> {

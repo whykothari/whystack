@@ -1,6 +1,6 @@
 use super::*;
 use std::io::Write as _;
-use write::{Write, put, to_write};
+use write::{Write, put, to_write_from};
 
 #[derive(Clone, Debug)]
 pub enum Job {
@@ -75,8 +75,9 @@ fn allow(ctx: &mut Ctx, domain: &str, dir: &Path, yes: bool) -> Result<bool, Str
     } else {
         ctx.say(format!("{}/.whystack/config.toml allows {domain} already", short(&dir)));
     }
+    let no_trust = row.as_ref().is_some_and(|r| r.codex_file && !r.codex_trust);
     if let Some(name) = row.and_then(|r| r.name) {
-        let ask = mode::ModeAsk { name: Some(name), dir: dir.clone(), yes, ..Default::default() };
+        let ask = mode::ModeAsk { name: Some(name), dir: dir.clone(), yes, no_trust, ..Default::default() };
         mode::run(ctx, &ask, !ctx.dry)?;
     } else if added {
         ctx.say(format!("added {domain} to {}/.whystack/config.toml. Run whystack mode <name> there to apply it.", short(&dir)));
@@ -246,6 +247,7 @@ fn apply_inner(job: &Job, want: Option<&str>, out: &mut Vec<Line>) -> Result<(bo
     if want.is_some_and(|w| w != plan.sum) {
         return Ok((false, true));
     }
+    let before: Vec<Option<String>> = plan.changes.iter().chain(&plan.kept).map(|c| fs::read_to_string(&c.real).ok()).collect();
     let mut said = Vec::new();
     for act in &plan.acts {
         if let Err(e) = run_act(act, &state, &mut said) {
@@ -254,7 +256,13 @@ fn apply_inner(job: &Job, want: Option<&str>, out: &mut Vec<Line>) -> Result<(bo
         }
     }
     out.extend(said);
-    let mut writes: Vec<Write> = plan.changes.iter().chain(&plan.kept).map(to_write).collect::<Result<_, _>>()?;
+    let mut writes: Vec<Write> = plan
+        .changes
+        .iter()
+        .chain(&plan.kept)
+        .zip(before)
+        .map(|(c, b)| to_write_from(c, Some(b)))
+        .collect::<Result<_, _>>()?;
     let codex_home = ctx.env.codex_home();
     writes.sort_by_key(|w| ctx.trust.is_some() && w.path == codex_home);
     let project = ctx.project.clone();

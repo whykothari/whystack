@@ -1,5 +1,5 @@
 use super::*;
-use write::{put, to_write};
+use write::{put, to_write, to_write_from};
 
 fn scratch(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("whystack-engine-{name}-{}", std::process::id()));
@@ -167,7 +167,7 @@ fn undo_stops_when_it_cannot_read_a_copy() {
     let id = applied(&db, &state, &[change(&file, Some("old"), Some("new"))], record::DONE);
     assert!(record::entries(&db, id, None).is_err());
     let wrong = [7u8; 32];
-    assert!(record::entries(&db, id, Some(&wrong)).is_err());
+    assert!(record::entries(&db, id, Some(&wrong)).unwrap()[0].data.is_none());
     assert_eq!(fs::read_to_string(&file).unwrap(), "new");
     let _ = fs::remove_dir_all(&dir);
 }
@@ -223,7 +223,61 @@ fn finds_a_secret_in_the_old_settings() {
     assert_eq!(row.secret_old().as_deref(), Some("mcp_servers.github.http_headers.Authorization"));
     row.codex_old = Some(old(json!(["mcp_servers", "github"]), json!({ "env": { "GITHUB_TOKEN": "x" } })));
     assert_eq!(row.secret_old().as_deref(), Some("mcp_servers.github.env.GITHUB_TOKEN"));
+    row.codex_old = Some(old(json!(["mcp_servers", "x", "http_headers", "X-API-Key"]), json!("sk")));
+    assert_eq!(row.secret_old().as_deref(), Some("mcp_servers.x.http_headers.X-API-Key"));
+    row.codex_old = Some(old(json!(["mcp_servers", "x"]), json!({ "env": { "accessKey": "a" } })));
+    assert_eq!(row.secret_old().as_deref(), Some("mcp_servers.x.env.accessKey"));
     row.codex_old = Some(json!([{ "path": ["env", "API_TOKEN"], "had": false, "value": null }]));
     row.claude_old = Some(old(json!(["enabledPlugins", "figma@whystack"]), json!(true)));
     assert_eq!(row.secret_old(), None);
+}
+
+#[test]
+fn undo_of_a_made_file_keeps_what_the_user_added() {
+    let dir = scratch("madekeys");
+    let state = dir.join("state");
+    let db = crate::store::open_in(&state).unwrap();
+    let made = dir.join("settings.local.json");
+    let id = applied(&db, &state, &[change(&made, None, Some("{\"enabledPlugins\": {\"e@w\": true}}"))], record::DONE);
+    let mut value = read(&made);
+    value["permissions"] = json!({ "allow": ["Bash(ls)"] });
+    fs::write(&made, pretty(&value)).unwrap();
+    let skipped = undo::revert_all(&db, &state, id).unwrap();
+    assert!(skipped.is_empty(), "{skipped:?}");
+    assert_eq!(read(&made), json!({ "permissions": { "allow": ["Bash(ls)"] } }));
+    let id = applied(&db, &state, &[change(&dir.join("only.json"), None, Some("{\"a\": 1}"))], record::DONE);
+    undo::revert_all(&db, &state, id).unwrap();
+    assert!(!dir.join("only.json").exists());
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn undo_puts_back_the_value_from_before_an_act() {
+    let dir = scratch("beforeact");
+    let state = dir.join("state");
+    let db = crate::store::open_in(&state).unwrap();
+    let file = dir.join("settings.json");
+    fs::write(&file, "{\"model\": \"x\"}").unwrap();
+    let before = fs::read_to_string(&file).ok();
+    fs::write(&file, "{\"model\": \"x\", \"enabledPlugins\": {\"e@w\": true}}").unwrap();
+    let c = change(&file, Some("{\"model\": \"x\"}"), Some("{\"model\": \"x\", \"enabledPlugins\": {\"e@w\": false}}"));
+    let id = record::begin(&db, "/p", "mode", Some("engineering"), &[], None).unwrap();
+    let w = to_write_from(&c, Some(before)).unwrap();
+    record::add(&db, id, &w.entry, record::key(&state).as_ref()).unwrap();
+    put(&w).unwrap();
+    record::finish(&db, id, record::DONE, None).unwrap();
+    assert_eq!(read(&file)["enabledPlugins"]["e@w"], false);
+    undo::revert_all(&db, &state, id).unwrap();
+    assert_eq!(read(&file), json!({ "model": "x" }));
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn old_settings_sealed_with_a_lost_key_are_dropped() {
+    let mut row = Owned::new(Path::new("/p"));
+    row.claude_old = Some(json!([{ "path": ["a"], "had": true, "value": 1 }]));
+    let sealed = row.seal(Some(&[1u8; 32])).unwrap();
+    assert_eq!(sealed.open(|| Some([1u8; 32])).unwrap().claude_old, row.claude_old);
+    assert_eq!(sealed.open(|| Some([2u8; 32])).unwrap().claude_old, None);
+    assert!(sealed.open(|| None).is_err());
 }

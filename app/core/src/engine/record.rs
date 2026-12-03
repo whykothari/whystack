@@ -153,9 +153,7 @@ pub fn entries(db: &Connection, id: i64, key: Option<&[u8; 32]>) -> Result<Vec<E
                 let key = key.ok_or_else(|| {
                     format!("cannot read the undo copy of {path}: the vault key is not available. Nothing changed")
                 })?;
-                let plain = vault::open(key, &n, &d)
-                    .map_err(|e| format!("cannot read the undo copy of {path}: {e}. Nothing changed"))?;
-                Some(serde_json::from_slice(&plain).map_err(|e| format!("the undo copy of {path} is damaged: {e}"))?)
+                vault::open(key, &n, &d).ok().and_then(|plain| serde_json::from_slice(&plain).ok())
             }
             _ => None,
         };

@@ -10,6 +10,11 @@ const KEY_LEN: usize = 32;
 static KEY: Mutex<Option<(String, [u8; KEY_LEN])>> = Mutex::new(None);
 
 pub fn account_for(state: &Path) -> String {
+    let real = std::fs::canonicalize(state).unwrap_or_else(|_| state.to_path_buf());
+    raw_account(&real)
+}
+
+fn raw_account(state: &Path) -> String {
     let hash = digest(&SHA256, state.to_string_lossy().as_bytes());
     let hex: String = hash.as_ref()[..8]
         .iter()
@@ -132,7 +137,18 @@ pub fn key_for(state: &Path) -> Result<[u8; KEY_LEN], String> {
         text.map(|t| unhex(&t).and_then(|b| to_key(&b)).ok_or("the vault key is damaged".to_string()))
             .transpose()
     };
-    let key = match stored(os_get(&account)?)? {
+    let old = raw_account(state);
+    let found = match stored(os_get(&account)?)? {
+        None if old != account => {
+            let moved = stored(os_get(&old)?)?;
+            if let Some(key) = moved {
+                os_set(&account, &hex(&key))?;
+            }
+            moved
+        }
+        found => found,
+    };
+    let key = match found {
         Some(key) => key,
         None => {
             let _held = creation_lock(state)?;

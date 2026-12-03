@@ -168,10 +168,13 @@ At start, and under the lock at the start of every Apply and Undo, Engine looks 
 Undo works per file and checks before it writes:
 
 - A JSON or TOML file, in a project or in the home, such as `.claude/settings.local.json`, `~/.codex/config.toml`, or `~/.claude.json`: Undo removes or puts back only the keys that the apply changed, if each key still has the value that the apply wrote. The record holds that value, so Undo compares values, not the file hash. An agent also writes some of these files, so Undo never puts back a whole file.
-- A file that the apply made: Undo deletes it if it still has the hash that the apply wrote.
+- The old value of a key is the value from before the apply, read before whystack runs an agent command such as `claude plugin install`. So Undo does not put back a value that such a command wrote.
+- A JSON or TOML file that the apply made: Undo removes only the keys of the mode, so the keys that the user or an agent added stay. It deletes the file when no key is left.
+- Any other file that the apply made: Undo deletes it if it still has the hash that the apply wrote.
 - Any other file: Undo puts back the old copy if the file still has the hash that the apply wrote.
 - A file or key that changed after the apply: Undo skips it and shows it to the user. Inside an object that the apply made, Undo removes only the keys that still have the value that the apply wrote, so keys that an agent added later stay.
-- If the vault cannot read an old copy, Undo stops before it changes a file, and the record keeps its Undo.
+- If the vault key is not available, such as when the user clicks Deny, Undo stops before it changes a file, and the record keeps its Undo.
+- If the vault key changed, such as after the Keychain item was deleted, whystack drops the old copies and old settings that the old key sealed, with no message. A mode change then goes on, and whystack MCP secrets need a new sign-in. The Keychain item name comes from the real path of the state folder, so a symlink to it does not make a new key.
 
 Each project shows its own records. Only the newest done record of a project has Undo, and only one time. After an Undo, Engine marks that record "undone", and no older record gets Undo. The next apply makes a new record with Undo. A rolled-back record has nothing to undo, so it never has Undo.
 

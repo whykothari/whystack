@@ -192,6 +192,7 @@ pub fn ui(args: &[String]) -> ExitCode {
         .ok()
         .and_then(|e| e.parent().map(|d| d.join("whystack-ui")))
         .filter(|p| p.is_file());
+    let mut broken = None;
     let found = runner::find("whystack-ui").or(beside).or_else(|| {
         let app = share_dirs().into_iter().find(|d| d.join("ui/Cargo.toml").is_file())?;
         let top = app.parent().filter(|t| t.join("Cargo.toml").is_file())?.to_path_buf();
@@ -203,22 +204,27 @@ pub fn ui(args: &[String]) -> ExitCode {
                 Spec::new("cargo")
                     .args(["build", "--release", "--quiet", "-p", "whystack-ui"])
                     .current_dir(&top)
+                    .with_stderr()
                     .limit(setup::CLI_LIMIT),
             );
             match built {
                 Ok(out) if out.ok => {}
                 Ok(out) => {
                     eprint!("{}", out.stderr);
+                    broken = Some("cannot build whystack-ui. Fix the error above, then run whystack ui again".to_string());
                     return None;
                 }
                 Err(e) => {
-                    say(&format!("cannot build whystack-ui: {e}"));
+                    broken = Some(format!("cannot build whystack-ui: {e}"));
                     return None;
                 }
             }
         }
         Some(built)
     });
+    if let Some(e) = broken {
+        return fail(&e, 1);
+    }
     let Some(program) = found else {
         return fail("no whystack-ui on PATH. Install it: curl -fsSL https://tools.whykothari.com/whystack/install.sh | bash", 1);
     };

@@ -85,7 +85,9 @@ pub fn revert(entry: &Entry, skipped: &mut Vec<String>) -> Result<(), String> {
                     skipped.push(format!("{} {} changed after the apply", short(path), at.join(".")));
                 }
             }
-            if value != before {
+            if data["made"] == Value::Bool(true) && value.as_object().is_some_and(|m| m.is_empty()) {
+                fs::remove_file(path).map_err(|e| e.to_string())?;
+            } else if value != before {
                 write_text(path, &render(path, &value), None)?;
             }
         }
