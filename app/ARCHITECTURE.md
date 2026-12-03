@@ -1,6 +1,6 @@
 # whystack core architecture
 
-This document is the target design for the code in `app/`. The owner settled it in a design review in November 2026. The code does not have this shape yet. A UI change and a set of moves will bring it there, one PR per step.
+This document is the target design for the code in `app/`. The owner settled it in a design review in November 2026. The 7 steps in the order of work below gave the code this shape, except `core/health`, which is not built yet.
 
 ## Why whystack exists
 
@@ -247,15 +247,15 @@ A vendor install script is no exception to rule 1. Providers downloads the scrip
 
 ## Order of work
 
-Each step is one PR. Each step leaves both faces working.
+All 7 steps are in one PR, with one commit per step. Each step leaves both faces working.
 
 1. Make the Cargo workspace. Move the shared code of `app/ui/src` into `app/core`, with no change in behavior.
 2. Add the runner to base. Move every outside program call to it, and remove `bash -c`.
 3. Add the store and the vault, after the owner approves `rusqlite` and `ring` as a direct crate (it is in the build already, through `rustls`). Move the update jobs and the MCP secrets into it, and delete each old Keychain item after its move. Add the Linux key through `secret-tool`, with its row in `app/ui/DEPENDENCIES.md`.
 4. Move the stack rules into `core/stack`, with a compare test against `app/bin/whystack`.
-5. Add `engine::plan` and `engine::apply` with records and undo, and the Rust CLI in `app/cli` with `mode` and `link`. In the same PR, the page and the bash `mode`, `link`, `allow`, and `migrate` all use them, because these commands read or write the old project state. So no face keeps a second undo state. This step imports the old undo folders and keeps each one until its next switch.
+5. Add `engine::plan` and `engine::apply` with records and undo, and the Rust CLI in `app/cli` with `mode` and `link`. In the same step, the page and the CLI `mode`, `link`, `allow`, `status`, and `undo` all use them, because these commands read or write the project state. So no face keeps a second undo state. The owned rows in the store replace the old state folders. This step does not import the old undo folders, and it has no `migrate`.
 6. Port the other commands and flags to the Rust CLI, `--check` and `--dry-run` included.
-7. Make `app/bin/whystack` a small bash 3.2 script that starts the Rust CLI, and keeps `migrate` for an old clone.
+7. Make `app/bin/whystack` a small bash 3.2 script that builds or finds the Rust CLI and starts it. The compare test goes with the bash rules.
 
 ## Folders
 
@@ -264,7 +264,7 @@ app/
   core/     the library: 5 domains, adapters, agent table, base
   cli/      the whystack program
   ui/       the whystack-ui program and its web files
-  bin/      the bash CLI, until step 7 makes it a small starter
+  bin/      a small bash starter for the CLI
 stack/      roles, tools, agents, mods
 ```
 
@@ -283,5 +283,4 @@ This matches the `crates/` habit of uv and Zed. Pages keep names by what the use
 - Pick a mode cannot start an MCP sign-in.
 - Override saves no `mcp_off` today (`app/ui/web/pickmode.js`, `offPick`).
 - The sum today is made before Settings, so it does not cover Merge, Override, or the unticks. The Full diff preview gives a stamp of the final change, and Apply checks it, but only when the user opened Full diff (`previewStamp` in `app/ui/web/projects.js`).
-- `app/ui/src/updates.rs` runs install strings with `bash -c`.
-- 25 source files in `app/`, tests included, are over 400 lines, after the comments went. The largest are `app/bin/whystack` (1,948), `app/ui/src/mcpsync.rs` (1,890), `app/ui/web/app.css` (1,579), `app/ui/web/manage.js` (1,445), and `app/ui/src/updates.rs` (1,343). The design review named `app/ui/web/pickmode.js` (1,011), `app/ui/web/updaterun.js` (816), `app/ui/src/modediff.rs` (887), and `app/ui/src/providers.rs` (674).
+- 8 source files in `app/`, tests included, are over 400 lines. All are web files or tests. The largest are `app/ui/web/app.css` (1,609), `app/ui/web/manage.js` (1,449), `app/ui/web/pickmode.js` (1,035), and `app/tests/cli.sh` (928).

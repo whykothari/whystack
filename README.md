@@ -17,7 +17,7 @@ The repo holds the programs and the brand. The stack itself is a repo of its own
 flowchart LR
   subgraph repo["whystack repo"]
     subgraph app["app/"]
-      cli["bin/whystack"]
+      cli["cli/ (whystack)"]
       ui["ui/ (whystack-ui)"]
     end
   end
@@ -93,7 +93,7 @@ Agent shell commands run in a sandbox and reach only the listed domains. A role 
 | `whystack init [--default \| --empty \| --from <git URL or folder>]` | Put a stack in `~/.whystack/stack`. See [A stack of your own](#a-stack-of-your-own). |
 | `whystack ui` | Open whystack-ui. In a clone with no whystack-ui on PATH, it builds one with cargo first. |
 
-`whystack link` puts the command in `~/.local/bin/whystack`. The installer puts it there too, in `~/.local/share/whystack`, with the skeleton that `whystack init --empty` copies. The command needs git, jq, python3 3.11 or later (for tomllib), and chezmoi.
+`whystack link` puts the command in `~/.local/bin/whystack`. The installer puts it there too, in `~/.local/share/whystack`, with the skeleton that `whystack init --empty` copies. The command is a small bash starter for whystack-cli, which the installer puts next to it. In a clone, the starter builds whystack-cli with cargo. The command needs git.
 
 ## A stack of your own
 
@@ -137,8 +137,7 @@ Your whystack home, `~/.whystack` (`$WHYSTACK_HOME` overrides it):
 ```
 ~/.whystack/
   stack/                        the stack: a clone of whystack-default or of your own stack, a link to a stack folder, or the bare stack
-  state/                        machine files: plugin hashes, the changelog, whystack-ui data, workspaces
-  projects/<path>/              what whystack mode needs to undo the mode of each project
+  state/                        machine files: whystack.db (the mode and undo records of each project), the changelog, whystack-ui data, workspaces
 ```
 
 This repo:
@@ -147,7 +146,9 @@ This repo:
 whystack/
   stack/                        a clone of whystack-default, ignored by git. Commit stack changes from inside it
   app/
-    bin/whystack                the whystack command, bash 3.2
+    bin/whystack                the whystack command: a bash 3.2 starter for whystack-cli
+    core/                       the library that both programs use
+    cli/                        whystack-cli, the Rust CLI
     skeleton/                   the bare stack that whystack init --empty makes
     ui/                         whystack-ui: Rust server in src/, page in web/
     tests/cli.sh                the tests of the whystack command

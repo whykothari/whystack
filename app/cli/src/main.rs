@@ -149,9 +149,9 @@ fn undo(args: &[String]) -> ExitCode {
 }
 
 fn applied(dir: Option<&str>) -> ExitCode {
-    match std::env::var_os("WHYSTACK_STACK").filter(|d| !d.is_empty()) {
-        Some(stack) => setup::set_root(std::path::Path::new(&stack)),
-        None => setup::forget_own(),
+    match setup::cli_root(&std::env::current_exe().unwrap_or_default()) {
+        Ok(stack) => setup::set_root(&stack),
+        Err(_) => setup::forget_own(),
     }
     if let Some((top, name)) = whystack_core::owned::applied(std::path::Path::new(dir.unwrap_or("."))) {
         println!("{name}\t{}", top.display());

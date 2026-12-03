@@ -109,10 +109,10 @@ pub fn set_root(dir: &Path) {
 }
 
 pub fn cli_root(exe: &Path) -> Result<PathBuf, String> {
-    if let Some(dir) = std::env::var_os("WHYSTACK_STACK").filter(|d| !d.is_empty()) {
-        return Ok(PathBuf::from(dir));
-    }
-    let clone = exe
+    let from = std::env::var_os("WHYSTACK_BIN").map(PathBuf::from);
+    let clone = from
+        .as_deref()
+        .unwrap_or(exe)
         .parent()
         .and_then(|d| {
             crate::runner::run_ok(

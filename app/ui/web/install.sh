@@ -58,11 +58,7 @@ mv "$SHARE.new" "$SHARE"
 chmod +x "$SHARE/bin/whystack"
 ln -sf "$SHARE/bin/whystack" "$BIN/whystack"
 say "installed $BIN/whystack"
-missing=""
-for tool in jq python3 chezmoi; do command -v "$tool" >/dev/null || missing="$missing $tool"; done
-[ -z "$missing" ] || say "the whystack command also needs:$missing. Install them with your package manager."
-! command -v python3 >/dev/null || python3 -c 'import tomllib' 2>/dev/null ||
-	say "the whystack command needs python3 3.11 or later. Install it with your package manager."
+command -v git >/dev/null || say "the whystack command also needs git. Install it with your package manager."
 
 home="${WHYSTACK_HOME:-$HOME/.whystack}"
 if [ -n "$stack" ] && [ -d "$home/stack/roles" ]; then
