@@ -791,7 +791,7 @@ function addSkillModal(refresh, opener) {
   text.value = SKILL_TEMPLATE;
   const status = message();
   const panels = {
-    git: el("div", { className: "add-panel" }, source, pick, el("p", { className: "meta" }, "whystack reads the repo from GitHub with git. It does not run npx.")),
+    git: el("div", { className: "add-panel" }, source, pick, el("p", { className: "meta" }, "whystack reads the repo with git. It does not run npx.")),
     files: el("div", { className: "add-panel" }, el("div", { className: "button-row" }, folderButton), folderInput, picked),
     text: el("div", { className: "add-panel" }, text, el("p", { className: "meta" }, "Only SKILL.md. Add more files later in the file tree.")),
   };
