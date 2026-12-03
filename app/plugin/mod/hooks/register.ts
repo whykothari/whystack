@@ -238,10 +238,11 @@ export const register: Register = (on) => {
           columnGap: 2,
           marginTop: 1,
           children: [
-            Button({ key: 'open', label: 'Open whystack-ui', hotkey: 'o', onPress: async () => $.ui.toast(await openPage($)) }),
+            Button({ key: 'open', label: 'Open whystack-ui', hotkey: 'o', plain: true, onPress: async () => $.ui.toast(await openPage($)) }),
             Button({
               key: 'refresh',
               label: 'Refresh',
+              plain: true,
               hotkey: 'r',
               onPress: async () => {
                 status = await read($)
