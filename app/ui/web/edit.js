@@ -886,24 +886,34 @@ function guardLeave(area, path, refresh) {
   document.addEventListener("click", leave, true);
 }
 
-function fileSheet(skill, current, opener) {
-  const close = el("button", { type: "button", className: "icon-button", ariaLabel: "Close" }, icon("close"));
-  const dialog = el("dialog", { className: "app-modal file-sheet", ariaLabelledby: "file-sheet-title" },
-    el("div", { className: "skill-detail-head" }, el("h2", { id: "file-sheet-title" }, `Files in ${skill.name}`), close),
-    el("nav", { className: "skill-names", ariaLabel: `Files in ${skill.name}` },
-      el("a", { href: skillHref(skill), className: `tree-row tree-file${current === "SKILL.md" ? " active" : ""}`, ariaCurrent: current === "SKILL.md" ? "page" : null, style: "--depth: 0" }, icon("file"), "SKILL.md"),
-      fileTree(skill, current, 0)));
-  close.onclick = () => dialog.close();
-  dialog.addEventListener("click", (event) => {
-    if (event.target === dialog || event.target.closest("a")) dialog.close();
+function fileMenu(skill, current, opener) {
+  const menu = el("nav", { className: "file-menu", popover: "auto", ariaLabel: `Files in ${skill.name}` },
+    el("a", { href: skillHref(skill), className: `tree-row tree-file${current === "SKILL.md" ? " active" : ""}`, ariaCurrent: current === "SKILL.md" ? "page" : null, style: "--depth: 0" }, icon("file"), "SKILL.md"),
+    fileTree(skill, current, 0));
+  const place = () => {
+    const box = opener.getBoundingClientRect();
+    const row = (opener.parentElement || opener).getBoundingClientRect();
+    const top = Math.round(box.bottom + 4);
+    menu.style.setProperty("top", `${top}px`);
+    menu.style.setProperty("left", `${Math.round(row.left)}px`);
+    menu.style.setProperty("width", `${Math.round(row.width)}px`);
+    menu.style.setProperty("max-height", `calc(100dvh - ${top + 12}px)`);
+  };
+  menu.addEventListener("beforetoggle", (event) => event.newState === "open" && place());
+  menu.addEventListener("toggle", (event) => {
+    opener.ariaExpanded = String(event.newState === "open");
+    if (event.newState === "open") menu.querySelector(".active")?.focus();
   });
-  dialog.addEventListener("close", () => {
-    dialog.remove();
-    if (opener.isConnected) opener.focus();
+  menu.addEventListener("click", (event) => event.target.closest("a") && menu.hidePopover());
+  menu.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape") return;
+    event.stopPropagation();
+    event.preventDefault();
+    menu.hidePopover();
+    opener.focus();
   });
-  document.body.append(dialog);
-  dialog.showModal();
-  dialog.querySelector(".active")?.focus();
+  opener.popoverTargetElement = menu;
+  return menu;
 }
 
 function fileTree(skill, current, top = 1) {
@@ -954,8 +964,8 @@ export function skillPage(owner, name, file, model, refresh) {
       el("a", { href: skillHref(s), className: `tree-row open${current === "SKILL.md" ? " active" : ""}`, ariaCurrent: current === "SKILL.md" ? "page" : null }, icon("chevron"), s.name),
       fileTree(skill, current))
     : el("a", { href: skillHref(s), className: "tree-row" }, icon("chevron"), s.name)));
-  const filePick = el("button", { type: "button", className: "skill-file-pick", ariaHaspopup: "dialog", ariaLabel: `File: ${current}. Choose another file` }, icon("file"), el("span", {}, current), icon("chevron"));
-  filePick.onclick = () => fileSheet(skill, current, filePick);
+  const filePick = el("button", { type: "button", className: "skill-file-pick", ariaHaspopup: "true", ariaExpanded: "false", ariaLabel: `File: ${current}. Choose another file` }, icon("file"), el("span", {}, current), icon("chevron"));
+  const fileList = fileMenu(skill, current, filePick);
   const box = el("div", { className: "skill-edit-body" });
   const tools = [];
   if (text === undefined || text === null) box.append(el("p", { className: "muted" }, "The page cannot show this file. It is binary or too large."));
@@ -999,6 +1009,7 @@ export function skillPage(owner, name, file, model, refresh) {
       el("section", { className: "skill-edit-main", ariaLabelledby: "skill-edit-title" },
         el("div", { className: "skill-detail-head" }, el("div", { className: "skill-title" }, el("a", { href: "#/skills", className: "skill-back", title: "Back to Skills" }, icon("chevronLeft"), el("span", {}, "Skills")), el("h1", { id: "skill-edit-title" }, el("span", { className: "skill-crumb", ariaHidden: "true" }, "/ "), skill.name, current === "SKILL.md" ? null : el("span", { className: "skill-file" }, ` / ${current}`))), el("div", { className: "skill-tools" }, ...tools, current === "SKILL.md" ? remove : null)),
         status, filePick.parentElement ? null : filePick, box)),
+    fileList,
   ];
 }
 
