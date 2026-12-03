@@ -122,7 +122,7 @@ export function draftArea(key, text, label, rows, status) {
   return area;
 }
 
-function editor(path, text, refresh) {
+function editor(path, text, refresh, label = path) {
   const status = message();
   const area = draftArea(path, text, `Text of ${path}`, Math.min(32, Math.max(8, (text ?? "").split("\n").length + 1)), status);
   const save = el("button", { type: "button" }, "Save");
@@ -139,7 +139,7 @@ function editor(path, text, refresh) {
     area.dispatchEvent(new Event("input"));
     area.focus();
   };
-  return el("div", { className: "editor" }, el("div", { className: "editor-head" }, el("code", {}, path), el("div", { className: "button-row" }, discard, save)), area, status);
+  return el("div", { className: "editor" }, el("div", { className: "editor-head" }, el("code", { title: path }, label), el("div", { className: "button-row" }, discard, save)), area, status);
 }
 
 const plural = (n, one) => `${n} ${n === 1 ? one : `${one}s`}`;
@@ -1088,7 +1088,7 @@ export function skillPage(owner, name, file, model, refresh) {
   const tools = [];
   if (text === undefined || text === null) box.append(el("p", { className: "muted" }, "The page cannot show this file. It is binary or too large."));
   else {
-    const edit = editor(path, text, refresh);
+    const edit = editor(path, text, refresh, `${skill.name}/${current}`);
     const area = edit.querySelector("textarea");
     guardLeave(area, path, refresh);
     const view = el("div", { className: "skill-edit-preview", hidden: true });
