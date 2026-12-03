@@ -482,6 +482,7 @@ fn route(path: &str, query: &str) -> (&'static str, &'static str, String) {
         "/api/providers" => providers::providers_json(get("fresh").is_some()),
         "/api/connections" => connected::status_json(get("fresh").is_some()),
         "/api/stack/hooks" => edit::hooks_json(),
+        "/api/skills/sources" => toolplugins::skill_sources_json(&get("names").unwrap_or_default()),
         "/api/workspaces" => workspace::workspaces_json(),
         "/api/project/tree" => workspace::tree_json(&get("dir").unwrap_or_default()),
         "/api/project/changes" => modediff::changes_json(&get("dir").unwrap_or_default()),

@@ -235,8 +235,7 @@ fn wanted(path: &str) -> bool {
     match parts.as_slice() {
         ["roles" | "tools", _, "plugin.json" | "mcp.json"] => true,
         ["roles", _, "config", name] => name.ends_with(".toml"),
-        ["roles" | "tools", _, "skills", _, "SKILL.md"] => true,
-        ["roles" | "tools", _, "skills", _, "agents", "openai.yaml"] => true,
+        ["roles" | "tools", _, "skills", _, _, ..] => true,
         [".claude-plugin", "marketplace.json"] | [".agents", "plugins", "marketplace.json"] => true,
         ["mods", _, ".claude-plugin", "plugin.json"] | ["mods", _, "hooks", "hooks.json"] => true,
         ["agents", ..] => true,

@@ -335,6 +335,7 @@ function skillRow(skill, lists, { kindInHeading = false, usualLoad = null } = {}
 let skillQuery = "";
 let skillSort = null;
 let panelKey = null;
+const closedFolders = new Set();
 const picked = new Set();
 
 const skillKey = (skill) => `${skill.owner}/${skill.name}`;
@@ -401,6 +402,28 @@ function askModal(title, body, buttons) {
     dialog.showModal();
     dialog.querySelector("button").focus();
   });
+}
+
+function sourceText(source) {
+  return source.plugin ? `${source.agent} plugin ${source.plugin}, ${source.state}` : `${source.agent} ${source.state}`;
+}
+
+async function showSources(names, opener) {
+  const list = el("ul", { className: "ask-list" }, el("li", {}, el("span", { className: "ask-meta" }, "Reading the plugin folders.")));
+  const asked = askModal("Where external skills come from", [
+    el("p", {}, "Add, turn off, or remove these plugins in Codex or Claude. agents/stack.toml keeps their skills off."), list],
+  [{ label: "Close", value: null }]);
+  try {
+    const data = await getJson(`api/skills/sources?names=${encodeURIComponent(names.join(","))}`);
+    list.replaceChildren(...data.skills.map((skill) => el("li", {}, el("span", { className: "ask-name" }, skill.name),
+      el("span", { className: "ask-meta ask-wrap" }, ...(skill.sources.length
+        ? skill.sources.map((source) => el("span", { title: source.path }, sourceText(source)))
+        : [el("span", {}, "Not found on this computer")])))));
+  } catch (error) {
+    list.replaceChildren(el("li", {}, el("span", { className: "ask-meta" }, `Cannot read the sources: ${error.message}`)));
+  }
+  await asked;
+  opener?.focus();
 }
 
 function deleteSkills(skills, refresh, status, done) {
@@ -566,7 +589,7 @@ export function skillsArea(model, refresh) {
     back.onclick = hide;
     close.onclick = hide;
     const panel = skillPanel(skill, model, refresh, hide);
-    detail.replaceChildren(el("div", { className: "skill-detail-head" }, el("div", { className: "skill-title" }, back, title), el("div", { className: "skill-tools" }, ...panel.tools, el("span", { className: "tool-gap", ariaHidden: "true" }), close)), ...panel.body.filter(Boolean));
+    detail.replaceChildren(el("div", { className: "skill-detail-head" }, el("div", { className: "skill-title" }, back, title), el("div", { className: "skill-tools" }, ...panel.tools, close)), ...panel.body.filter(Boolean));
     detail.onkeydown = (event) => {
       if (event.key === "Escape") {
         event.stopPropagation();
@@ -595,9 +618,10 @@ export function skillsArea(model, refresh) {
       picked.clear();
       fill();
     };
-    const external = offOther.length ? el("p", { className: "meta skill-external", title: offOther.map(([name, where]) => where ? `${name} (${where})` : name).join("\n") },
-      `${plural(offOther.length, "external skill")} ${offOther.length === 1 ? "is" : "are"} off. Plugins that you installed in Codex or Claude add them, not your stack. agents/stack.toml turns them off. See `,
-      el("a", { href: "#/plugins" }, "Plugins"), ".") : null;
+    const sources = el("button", { type: "button", className: "primary small" }, "See sources");
+    sources.onclick = () => showSources(offOther.map(([name]) => name), sources);
+    const external = offOther.length ? el("p", { className: "meta skill-external" },
+      `${plural(offOther.length, "external skill")} ${offOther.length === 1 ? "is" : "are"} off. Codex and Claude plugins add them, not your stack.`, sources) : null;
     keepFocus(holder, () => holder.replaceChildren(...[
       chosen.length ? el("div", { className: "bulk-bar", role: "region", ariaLabel: "Picked skills" },
         el("span", {}, `${plural(chosen.length, "skill")} picked`), delButton, clear) : null,
@@ -615,8 +639,10 @@ export function skillsArea(model, refresh) {
   panelKey = null;
   return [
     el("div", { className: "skill-head" },
-      el("h1", {}, "Skills", el("span", { className: "skill-total" }, String(skills.length))),
-      el("div", { className: "button-row" }, search, el("a", { className: "button", href: "#/skills/new" }, "New skill"))),
+      el("div", { className: "skill-head-title" },
+        el("h1", {}, "Skills", el("span", { className: "skill-total" }, String(skills.length))),
+        el("a", { className: "button skill-add", href: "#/skills/new", title: "Add a skill" }, icon("plus"), "Add")),
+      el("div", { className: "button-row" }, search)),
     split,
   ];
 }
@@ -705,6 +731,41 @@ function guardLeave(area, path, refresh) {
   document.addEventListener("click", leave, true);
 }
 
+function fileTree(skill, current) {
+  const root = { dirs: new Map(), files: [] };
+  for (const file of skill.files.filter((f) => f !== "SKILL.md")) {
+    const parts = file.split("/");
+    let node = root;
+    for (const dir of parts.slice(0, -1)) {
+      if (!node.dirs.has(dir)) node.dirs.set(dir, { dirs: new Map(), files: [] });
+      node = node.dirs.get(dir);
+    }
+    node.files.push(file);
+  }
+  const draw = (node, prefix, depth) => el("ul", { className: "tree", role: "group" },
+    ...[...node.dirs].sort(([a], [b]) => a.localeCompare(b)).map(([dir, child]) => {
+      const key = `${skill.folder}${prefix}${dir}`;
+      const open = !closedFolders.has(key);
+      const kids = draw(child, `${prefix}${dir}/`, depth + 1);
+      const row = el("button", { type: "button", className: `tree-row tree-folder${open ? " open" : ""}`, ariaExpanded: String(open), style: `--depth: ${depth}` }, icon("chevron"), dir);
+      kids.hidden = !open;
+      row.onclick = () => {
+        const now = kids.hidden;
+        kids.hidden = !now;
+        row.classList.toggle("open", now);
+        row.ariaExpanded = String(now);
+        if (now) closedFolders.delete(key);
+        else closedFolders.add(key);
+      };
+      return el("li", {}, row, kids);
+    }),
+    ...node.files.sort().map((file) => el("li", {}, el("a", {
+      href: `${skillHref(skill)}/${file}`, className: `tree-row tree-file${file === current ? " active" : ""}`,
+      ariaCurrent: file === current ? "page" : null, style: `--depth: ${depth}`,
+    }, icon("file"), file.split("/").pop()))));
+  return draw(root, "", 1);
+}
+
 export function skillPage(owner, name, file, model, refresh) {
   const skills = allSkills(model).sort((a, b) => a.name.localeCompare(b.name));
   const skill = skills.find((s) => s.owner === owner && s.name === name);
@@ -713,9 +774,12 @@ export function skillPage(owner, name, file, model, refresh) {
   const path = `${skill.folder}${current}`;
   const text = model.text.get(path);
   const status = message();
-  const names = el("nav", { className: "skill-names", ariaLabel: "Skills" }, ...skills.map((s) =>
-    el("a", { href: skillHref(s), className: s === skill ? "active" : "", ariaCurrent: s === skill ? "page" : null }, s.name)));
-  const chips = el("div", { className: "chips" }, ...skill.files.map((f) =>
+  const names = el("nav", { className: "skill-names", ariaLabel: "Skills" }, ...skills.map((s) => s === skill
+    ? el("div", { className: "tree-skill" },
+      el("a", { href: skillHref(s), className: `tree-row open${current === "SKILL.md" ? " active" : ""}`, ariaCurrent: current === "SKILL.md" ? "page" : null }, icon("chevron"), s.name),
+      fileTree(skill, current))
+    : el("a", { href: skillHref(s), className: "tree-row" }, icon("chevron"), s.name)));
+  const chips = el("div", { className: "chips skill-file-chips" }, ...skill.files.map((f) =>
     el("a", { className: `chip${f === current ? " active" : ""}`, href: `${skillHref(skill)}/${f}`, ariaCurrent: f === current ? "page" : null }, f)));
   const box = el("div", { className: "skill-edit-body" });
   const tools = [];
@@ -743,7 +807,7 @@ export function skillPage(owner, name, file, model, refresh) {
     };
     edit.querySelector(".editor-head > button")?.prepend(icon("save"));
     readCounts(() => view.isConnected && !view.hidden && draw());
-    tools.push(preview);
+    if (current === "SKILL.md") tools.push(preview);
     box.append(edit, view);
   }
   const remove = el("button", { type: "button", className: "icon-button danger-icon", ariaLabel: `Delete ${skill.name}`, title: "Delete" }, icon("trash"));
@@ -757,7 +821,7 @@ export function skillPage(owner, name, file, model, refresh) {
     el("div", { className: "skill-split open skill-edit" },
       el("div", { className: "skill-list-col" }, names),
       el("section", { className: "skill-edit-main", ariaLabelledby: "skill-edit-title" },
-        el("div", { className: "skill-detail-head" }, el("div", { className: "skill-title" }, el("a", { href: "#/skills", className: "button skill-back", ariaLabel: "Back to Skills", title: "Back to Skills" }, icon("arrowLeft")), el("h1", { id: "skill-edit-title" }, el("span", { className: "skill-crumb" }, "Skills / "), skill.name)), el("div", { className: "skill-tools" }, ...tools, remove)),
+        el("div", { className: "skill-detail-head" }, el("div", { className: "skill-title" }, el("a", { href: "#/skills", className: "button skill-back", ariaLabel: "Back to Skills", title: "Back to Skills" }, icon("arrowLeft")), el("h1", { id: "skill-edit-title" }, el("span", { className: "skill-crumb" }, "Skills / "), skill.name, current === "SKILL.md" ? null : el("span", { className: "skill-file" }, ` / ${current}`))), el("div", { className: "skill-tools" }, ...tools, current === "SKILL.md" ? remove : null)),
         status, chips, box)),
   ];
 }
