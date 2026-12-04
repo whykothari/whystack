@@ -1,5 +1,5 @@
 1 app/tests/cli.sh
-2 crates/core/src/providers/mcp/tests.rs
+2 crates/providers/src/mcp/tests.rs
 1 crates/ui/web/app.css
 1 crates/ui/web/auth.js
 42 crates/ui/web/dom.js

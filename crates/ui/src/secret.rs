@@ -40,7 +40,7 @@ pub fn token_name() -> String {
 }
 
 pub fn port() -> u16 {
-    whystack_core::page::port()
+    whystack_base::page::port()
 }
 
 pub fn save_token() -> Result<PathBuf, String> {

@@ -1,0 +1,251 @@
+use ring::aead::{AES_256_GCM, Aad, LessSafeKey, NONCE_LEN, Nonce, UnboundKey};
+use ring::digest::{SHA256, digest};
+use ring::rand::{SecureRandom, SystemRandom};
+use std::path::Path;
+use std::sync::Mutex;
+
+pub const SERVICE: &str = "whystack-vault";
+const KEY_LEN: usize = 32;
+
+static KEY: Mutex<Option<(String, [u8; KEY_LEN])>> = Mutex::new(None);
+
+pub fn account_for(state: &Path) -> String {
+    let hash = digest(&SHA256, state.to_string_lossy().as_bytes());
+    let hex: String = hash.as_ref()[..8]
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    format!("state-{hex}")
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+fn unhex(text: &str) -> Option<Vec<u8>> {
+    let text = text.trim();
+    (0..text.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(text.get(i..i + 2)?, 16).ok())
+        .collect()
+}
+
+pub fn random(len: usize) -> Result<Vec<u8>, String> {
+    let mut bytes = vec![0u8; len];
+    SystemRandom::new()
+        .fill(&mut bytes)
+        .map_err(|_| "the system gave no random bytes".to_string())?;
+    Ok(bytes)
+}
+
+fn to_key(bytes: &[u8]) -> Option<[u8; KEY_LEN]> {
+    bytes.try_into().ok()
+}
+
+#[cfg(any(test, feature = "testing"))]
+fn os_get(_account: &str) -> Result<Option<String>, String> {
+    Ok(TEST_KEY.lock().unwrap().clone())
+}
+
+#[cfg(any(test, feature = "testing"))]
+fn os_set(_account: &str, text: &str) -> Result<(), String> {
+    *TEST_KEY.lock().unwrap() = Some(text.to_string());
+    Ok(())
+}
+
+#[cfg(any(test, feature = "testing"))]
+fn os_forget(_account: &str) {
+    *TEST_KEY.lock().unwrap() = None;
+}
+
+#[cfg(all(not(any(test, feature = "testing")), target_os = "macos"))]
+fn os_forget(account: &str) {
+    crate::keychain::delete(SERVICE, account);
+}
+
+#[cfg(all(not(any(test, feature = "testing")), not(target_os = "macos")))]
+fn os_forget(account: &str) {
+    if let Some(tool) = crate::runner::find("secret-tool") {
+        let _ = crate::runner::run(
+            crate::runner::Spec::new(tool).args(["clear", "service", SERVICE, "account", account]),
+        );
+    }
+}
+
+#[cfg(any(test, feature = "testing"))]
+static TEST_KEY: Mutex<Option<String>> = Mutex::new(None);
+
+#[cfg(all(not(any(test, feature = "testing")), target_os = "macos"))]
+fn os_get(account: &str) -> Result<Option<String>, String> {
+    crate::keychain::lookup(SERVICE, account)
+}
+
+#[cfg(all(not(any(test, feature = "testing")), target_os = "macos"))]
+fn os_set(account: &str, text: &str) -> Result<(), String> {
+    crate::keychain::set(SERVICE, account, text)
+        .map_err(|_| "the Keychain did not save the vault key".to_string())
+}
+
+#[cfg(all(not(any(test, feature = "testing")), not(target_os = "macos")))]
+fn os_get(account: &str) -> Result<Option<String>, String> {
+    let tool = crate::runner::find("secret-tool")
+        .ok_or("secret-tool is not on this computer, so the vault is off")?;
+    let out = crate::runner::run(
+        crate::runner::Spec::new(tool).args(["lookup", "service", SERVICE, "account", account]),
+    )?;
+    match (out.ok, out.code) {
+        (true, _) => Ok(Some(out.stdout)),
+        (false, Some(1)) if out.stdout.is_empty() && out.stderr.trim().is_empty() => Ok(None),
+        _ => Err("Secret Service did not answer".to_string()),
+    }
+}
+
+#[cfg(not(any(test, feature = "testing")))]
+fn creation_lock(state: &Path) -> Result<std::fs::File, String> {
+    std::fs::create_dir_all(state).map_err(|e| format!("cannot make the state folder: {e}"))?;
+    std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(state.join("vault.lock"))
+        .and_then(|f| f.lock().map(|_| f))
+        .map_err(|e| format!("cannot take the vault lock: {e}"))
+}
+
+#[cfg(any(test, feature = "testing"))]
+fn creation_lock(_state: &Path) -> Result<bool, String> {
+    Ok(true)
+}
+
+#[cfg(all(not(any(test, feature = "testing")), not(target_os = "macos")))]
+fn os_set(account: &str, text: &str) -> Result<(), String> {
+    let tool = crate::runner::find("secret-tool")
+        .ok_or("secret-tool is not on this computer, so the vault is off")?;
+    let out = crate::runner::run(
+        crate::runner::Spec::new(tool)
+            .args([
+                "store",
+                "--label=whystack vault",
+                "service",
+                SERVICE,
+                "account",
+                account,
+            ])
+            .input(text),
+    )?;
+    if out.ok {
+        Ok(())
+    } else {
+        Err("Secret Service did not save the vault key".to_string())
+    }
+}
+
+pub fn key_for(state: &Path) -> Result<[u8; KEY_LEN], String> {
+    let account = account_for(state);
+    let mut cached = KEY.lock().unwrap_or_else(|p| p.into_inner());
+    if let Some((held, key)) = cached.as_ref()
+        && *held == account
+    {
+        return Ok(*key);
+    }
+    let stored = |text: Option<String>| -> Result<Option<[u8; KEY_LEN]>, String> {
+        text.map(|t| unhex(&t).and_then(|b| to_key(&b)).ok_or("the vault key is damaged".to_string()))
+            .transpose()
+    };
+    let key = match stored(os_get(&account)?)? {
+        Some(key) => key,
+        None => {
+            let _held = creation_lock(state)?;
+            match stored(os_get(&account)?)? {
+                Some(key) => key,
+                None => {
+                    let key = to_key(&random(KEY_LEN)?).ok_or("bad key length")?;
+                    os_set(&account, &hex(&key))?;
+                    if stored(os_get(&account)?)? != Some(key) {
+                        return Err("the vault key did not save".to_string());
+                    }
+                    key
+                }
+            }
+        }
+    };
+    *cached = Some((account, key));
+    Ok(key)
+}
+
+pub fn off() -> bool {
+    std::env::var("WHYSTACK_VAULT").is_ok_and(|v| v == "off")
+}
+
+pub fn key_exists(state: &Path) -> Result<bool, String> {
+    if off() {
+        return Ok(false);
+    }
+    os_get(&account_for(state)).map(|found| found.is_some())
+}
+
+pub fn forget_key(state: &Path) {
+    if off() {
+        return;
+    }
+    let account = account_for(state);
+    os_forget(&account);
+    let mut cached = KEY.lock().unwrap_or_else(|p| p.into_inner());
+    if cached.as_ref().is_some_and(|(held, _)| *held == account) {
+        *cached = None;
+    }
+}
+
+fn sealer(key: &[u8; KEY_LEN]) -> Result<LessSafeKey, String> {
+    UnboundKey::new(&AES_256_GCM, key)
+        .map(LessSafeKey::new)
+        .map_err(|_| "bad vault key".to_string())
+}
+
+pub fn seal(key: &[u8; KEY_LEN], plain: &[u8]) -> Result<(Vec<u8>, Vec<u8>), String> {
+    let nonce = random(NONCE_LEN)?;
+    let mut data = plain.to_vec();
+    let once = Nonce::try_assume_unique_for_key(&nonce).map_err(|_| "bad nonce")?;
+    sealer(key)?
+        .seal_in_place_append_tag(once, Aad::empty(), &mut data)
+        .map_err(|_| "cannot encrypt".to_string())?;
+    Ok((nonce, data))
+}
+
+pub fn open(key: &[u8; KEY_LEN], nonce: &[u8], data: &[u8]) -> Result<Vec<u8>, String> {
+    let once = Nonce::try_assume_unique_for_key(nonce).map_err(|_| "bad nonce")?;
+    let mut data = data.to_vec();
+    let plain = sealer(key)?
+        .open_in_place(once, Aad::empty(), &mut data)
+        .map_err(|_| "cannot decrypt: the vault key changed".to_string())?;
+    Ok(plain.to_vec())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn seals_and_opens() {
+        let key = to_key(&random(KEY_LEN).unwrap()).unwrap();
+        let (n1, d1) = seal(&key, b"token").unwrap();
+        let (n2, d2) = seal(&key, b"token").unwrap();
+        assert_ne!(n1, n2);
+        assert_ne!(d1, d2);
+        assert_eq!(open(&key, &n1, &d1).unwrap(), b"token");
+        let other = to_key(&random(KEY_LEN).unwrap()).unwrap();
+        assert!(open(&other, &n1, &d1).is_err());
+    }
+
+    #[test]
+    fn account_names_the_state_folder() {
+        assert_ne!(account_for(Path::new("/a")), account_for(Path::new("/b")));
+        assert!(account_for(Path::new("/a")).starts_with("state-"));
+    }
+
+    #[test]
+    fn one_key_per_state() {
+        let a = key_for(Path::new("/vault-test")).unwrap();
+        let b = key_for(Path::new("/vault-test")).unwrap();
+        assert_eq!(a, b);
+    }
+}

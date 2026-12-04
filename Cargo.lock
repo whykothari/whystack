@@ -680,24 +680,50 @@ dependencies = [
 ]
 
 [[package]]
-name = "whystack-cli"
-version = "0.1.0"
-dependencies = [
- "serde_json",
- "whystack-core",
- "whystack-mcp",
-]
-
-[[package]]
-name = "whystack-core"
+name = "whystack-base"
 version = "0.1.0"
 dependencies = [
  "ring",
  "rusqlite",
- "ruzstd",
  "serde_json",
  "toml",
  "ureq",
+]
+
+[[package]]
+name = "whystack-cli"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "whystack-base",
+ "whystack-engine",
+ "whystack-health",
+ "whystack-mcp",
+ "whystack-projects",
+ "whystack-stack",
+]
+
+[[package]]
+name = "whystack-engine"
+version = "0.1.0"
+dependencies = [
+ "rusqlite",
+ "serde_json",
+ "toml",
+ "whystack-base",
+ "whystack-projects",
+ "whystack-providers",
+ "whystack-stack",
+]
+
+[[package]]
+name = "whystack-health"
+version = "0.1.0"
+dependencies = [
+ "whystack-base",
+ "whystack-engine",
+ "whystack-projects",
+ "whystack-stack",
 ]
 
 [[package]]
@@ -705,7 +731,42 @@ name = "whystack-mcp"
 version = "0.1.0"
 dependencies = [
  "serde_json",
- "whystack-core",
+ "whystack-base",
+ "whystack-engine",
+ "whystack-projects",
+ "whystack-stack",
+]
+
+[[package]]
+name = "whystack-projects"
+version = "0.1.0"
+dependencies = [
+ "rusqlite",
+ "serde_json",
+ "whystack-base",
+ "whystack-stack",
+]
+
+[[package]]
+name = "whystack-providers"
+version = "0.1.0"
+dependencies = [
+ "rusqlite",
+ "ruzstd",
+ "serde_json",
+ "toml",
+ "whystack-base",
+ "whystack-projects",
+ "whystack-stack",
+]
+
+[[package]]
+name = "whystack-stack"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "toml",
+ "whystack-base",
 ]
 
 [[package]]
@@ -713,7 +774,12 @@ name = "whystack-ui"
 version = "0.1.0"
 dependencies = [
  "serde_json",
- "whystack-core",
+ "whystack-base",
+ "whystack-engine",
+ "whystack-health",
+ "whystack-projects",
+ "whystack-providers",
+ "whystack-stack",
 ]
 
 [[package]]

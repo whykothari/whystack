@@ -1,8 +1,8 @@
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
-use whystack_core::engine::mode::{ModeAsk, modes};
-use whystack_core::engine::{self, Job};
-use whystack_core::stack::rules::{Stack, is_domain};
+use whystack_engine::mode::{ModeAsk, modes};
+use whystack_engine::{self as engine, Job};
+use whystack_stack::rules::{Stack, is_domain};
 
 #[derive(Clone, Copy, PartialEq)]
 enum Tier {
@@ -183,11 +183,11 @@ fn job(action: &str, args: &Value) -> Result<Job, String> {
 
 fn show(args: &Value) -> Result<String, String> {
     let dir = folder(args)?;
-    let mode = match whystack_core::owned::applied(&dir) {
+    let mode = match whystack_projects::owned::applied(&dir) {
         Some((top, name)) => format!("mode {name} at {}", top.display()),
         None => "no mode".to_string(),
     };
-    let stack = whystack_core::setup::root().and_then(|r| Stack::load(&r))?;
+    let stack = whystack_stack::setup::root().and_then(|r| Stack::load(&r))?;
     Ok(format!("{mode}\nmodes: {}", modes(&stack).join(" ")))
 }
 

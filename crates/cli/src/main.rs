@@ -6,8 +6,9 @@ mod stack_cmds;
 use std::io::IsTerminal;
 use std::path::PathBuf;
 use std::process::ExitCode;
-use whystack_core::engine::{self, Job, Line, Outcome};
-use whystack_core::{setup, top};
+use whystack_engine::{self as engine, Job, Line, Outcome};
+use whystack_projects::top;
+use whystack_stack::setup;
 
 pub fn say(text: &str) {
     println!("whystack: {text}");
@@ -79,7 +80,7 @@ fn allow(args: &[String]) -> ExitCode {
     let yes = args.iter().any(|a| a == "--yes");
     let args: Vec<String> = args.iter().filter(|a| *a != "--yes").cloned().collect();
     let domain = args.first().cloned().unwrap_or_default();
-    if !whystack_core::stack::rules::is_domain(&domain) {
+    if !whystack_stack::rules::is_domain(&domain) {
         return fail(&format!("not a domain: {domain}"), 2);
     }
     let dir = match folder(args.get(1).map(String::as_str)) {
@@ -91,7 +92,7 @@ fn allow(args: &[String]) -> ExitCode {
 }
 
 pub fn forget(quiet: bool) {
-    let gone = whystack_core::store::open().is_ok_and(|db| engine::forget::any_gone(&db));
+    let gone = whystack_base::store::open().is_ok_and(|db| engine::forget::any_gone(&db));
     if gone {
         let outcome = engine::apply(&Job::Forget { quiet }, None);
         print(&outcome.out);
@@ -109,8 +110,8 @@ fn status(args: &[String]) -> ExitCode {
         say(&format!("{shown} is not a git repo, so whystack has no changes to count"));
         return ExitCode::SUCCESS;
     }
-    let count = whystack_core::runner::run_ok(
-        whystack_core::runner::Spec::new("git").arg("-C").arg(&root).args(["status", "--porcelain"]),
+    let count = whystack_base::runner::run_ok(
+        whystack_base::runner::Spec::new("git").arg("-C").arg(&root).args(["status", "--porcelain"]),
     )
     .map_or(0, |t| t.lines().count());
     if count == 0 {
@@ -159,7 +160,7 @@ fn applied(dir: Option<&str>) -> ExitCode {
         Ok(stack) => setup::set_root(&stack),
         Err(_) => setup::forget_own(),
     }
-    if let Some((top, name)) = whystack_core::owned::applied(std::path::Path::new(dir.unwrap_or("."))) {
+    if let Some((top, name)) = whystack_projects::owned::applied(std::path::Path::new(dir.unwrap_or("."))) {
         println!("{name}\t{}", top.display());
     }
     ExitCode::SUCCESS
@@ -180,7 +181,7 @@ fn mcp(args: &[String]) -> ExitCode {
 }
 
 fn state_writable() -> Result<(), String> {
-    let state = whystack_core::paths::state_dir()?;
+    let state = whystack_base::paths::state_dir()?;
     if !state.is_dir() {
         return Ok(());
     }
@@ -202,6 +203,9 @@ fn usage() {
 }
 
 fn main() -> ExitCode {
+    if whystack_base::refuse_test_build("whystack") {
+        return ExitCode::from(1);
+    }
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().is_some_and(|a| a == "mode") && args.get(1).is_some_and(|a| a == "--applied") {
         return applied(args.get(2).map(String::as_str));

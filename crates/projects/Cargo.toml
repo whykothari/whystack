@@ -1,0 +1,16 @@
+[package]
+name = "whystack-projects"
+description = "The projects, workspaces, and worktrees, and the record of what whystack owns in each."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+rusqlite = { workspace = true }
+serde_json = { workspace = true }
+whystack-base = { workspace = true }
+whystack-stack = { workspace = true }
+
+[dev-dependencies]
+whystack-base = { workspace = true, features = ["testing"] }

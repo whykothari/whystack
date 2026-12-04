@@ -2,9 +2,9 @@ use crate::{done, fail, folder, forget, print, say};
 use serde_json::Value;
 use std::io::IsTerminal;
 use std::process::ExitCode;
-use whystack_core::engine::mode::ModeAsk;
-use whystack_core::engine::{self, Job, Plan};
-use whystack_core::setup::short;
+use whystack_engine::mode::ModeAsk;
+use whystack_engine::{self as engine, Job, Plan};
+use whystack_stack::setup::short;
 
 fn parse(args: &[String]) -> Result<(ModeAsk, bool), (String, u8)> {
     let mut ask = ModeAsk::default();
@@ -48,9 +48,9 @@ fn parse(args: &[String]) -> Result<(ModeAsk, bool), (String, u8)> {
     if dir.is_none()
         && let Some(name) = ask.name.clone()
         && std::path::Path::new(&name).is_dir()
-        && whystack_core::setup::root()
+        && whystack_stack::setup::root()
             .ok()
-            .and_then(|r| whystack_core::stack::rules::Stack::load(&r).ok())
+            .and_then(|r| whystack_stack::rules::Stack::load(&r).ok())
             .is_some_and(|s| s.config_of(&name).is_none())
     {
         dir = Some(name);

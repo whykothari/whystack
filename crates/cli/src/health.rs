@@ -1,8 +1,8 @@
 use crate::{fail, say};
 use std::process::ExitCode;
-use whystack_core::health::version::{CLI, UI, VERSION};
-use whystack_core::health::{self, Level};
-use whystack_core::setup;
+use whystack_health::version::{CLI, UI, VERSION};
+use whystack_health::{self as health, Level};
+use whystack_stack::setup;
 
 const OWN: (&str, &str) = (CLI, VERSION);
 

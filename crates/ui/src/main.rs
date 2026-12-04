@@ -11,12 +11,14 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::thread;
 use std::time::{Duration, UNIX_EPOCH};
-use whystack_core::health::version;
-use whystack_core::{
-    acp, addskill, atomic, connected, edit, engine, limits, mcp, modediff, paths, projects,
-    providers, repo,
-    resets, runner, setup, tokens, toolplugins, updates, usage, workspace,
+use whystack_health::version;
+use whystack_base::{atomic, paths, runner};
+use whystack_engine::{self as engine, modediff};
+use whystack_projects::{self as projects, workspace};
+use whystack_providers::{
+    self as providers, acp, connected, limits, mcp, resets, tokens, toolplugins, updates, usage,
 };
+use whystack_stack::{addskill, edit, repo, setup};
 
 static WATCH: OnceLock<bool> = OnceLock::new();
 static TOKEN: OnceLock<String> = OnceLock::new();
@@ -131,7 +133,10 @@ fn fail(message: &str) -> ! {
 }
 
 fn main() {
-    let mut port = whystack_core::page::DEFAULT_PORT;
+    if whystack_base::refuse_test_build("whystack-ui") {
+        std::process::exit(1);
+    }
+    let mut port = whystack_base::page::DEFAULT_PORT;
     let mut open = true;
     let mut watch = false;
     let mut new_secret = false;
@@ -169,8 +174,8 @@ fn main() {
     if let Some(said) = version::check((version::UI, version::VERSION), version::CLI) {
         eprintln!("whystack-ui: warning: {said}");
     }
-    whystack_core::page::set_port(port);
-    whystack_core::page::on_stack_change(save_token);
+    whystack_base::page::set_port(port);
+    whystack_base::page::on_stack_change(save_token);
     WATCH.set(watch).expect("watch is set once");
     if watch {
         runner::set_log(|line| eprintln!("whystack-ui: {line}"));

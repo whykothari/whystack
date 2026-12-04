@@ -5,8 +5,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 const ANSWER_SECONDS: u64 = 120;
-use whystack_core::paths::OSASCRIPT;
-use whystack_core::runner::{self, Spec};
+use whystack_base::paths::OSASCRIPT;
+use whystack_base::runner::{self, Spec};
 const REST_SECONDS: u64 = 30;
 
 enum State {

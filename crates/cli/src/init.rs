@@ -2,9 +2,9 @@ use crate::{fail, say};
 use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use whystack_core::runner::{self, Spec};
-use whystack_core::health::init::Kind;
-use whystack_core::setup;
+use whystack_base::runner::{self, Spec};
+use whystack_health::init::Kind;
+use whystack_stack::setup;
 
 fn clone_top() -> Option<PathBuf> {
     let above = |path: PathBuf| path.ancestors().nth(3).map(Path::to_path_buf);
@@ -48,7 +48,7 @@ pub fn init(args: &[String]) -> ExitCode {
         Ok(None) => return fail("pick a stack: --default, --empty, or --from <git URL or folder>", 2),
         Err(e) => return fail(&e, 2),
     };
-    match whystack_core::health::init::init(kind) {
+    match whystack_health::init::init(kind) {
         Ok(said) => {
             said.iter().for_each(|line| say(line));
             ExitCode::SUCCESS

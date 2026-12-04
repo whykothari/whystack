@@ -3,8 +3,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::{Duration, SystemTime};
-use whystack_core::setup;
-use whystack_core::stack::rules::Stack;
+use whystack_stack::setup;
+use whystack_stack::rules::Stack;
 
 fn stack() -> Result<(PathBuf, Stack), String> {
     let root = setup::root()?;
@@ -60,11 +60,11 @@ pub fn deps() -> ExitCode {
         Ok(root) => root,
         Err(e) => return fail(&e, 1),
     };
-    let _held = match whystack_core::repo::stack_writer() {
+    let _held = match whystack_stack::repo::stack_writer() {
         Ok(lock) => lock,
         Err(e) => return fail(&e, 1),
     };
-    match whystack_core::stack::deps::write_deps(&root) {
+    match whystack_stack::deps::write_deps(&root) {
         Ok(done) => {
             say(&done);
             ExitCode::SUCCESS
@@ -74,7 +74,7 @@ pub fn deps() -> ExitCode {
 }
 
 pub fn log(part: Option<&str>) -> ExitCode {
-    let file = match whystack_core::paths::state_dir() {
+    let file = match whystack_base::paths::state_dir() {
         Ok(state) => state.join("changelog"),
         Err(e) => return fail(&e, 1),
     };

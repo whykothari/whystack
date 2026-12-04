@@ -1,11 +1,19 @@
 [package]
 name = "whystack-ui"
-version = "0.1.0"
-edition = "2024"
 description = "A local page to review and manage the whystack setup."
-license = "MIT"
-publish = false
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
 
 [dependencies]
 serde_json = { workspace = true }
-whystack-core = { workspace = true }
+whystack-base = { workspace = true }
+whystack-engine = { workspace = true }
+whystack-health = { workspace = true }
+whystack-projects = { workspace = true }
+whystack-providers = { workspace = true }
+whystack-stack = { workspace = true }
+
+[dev-dependencies]
+whystack-base = { workspace = true, features = ["testing"] }
