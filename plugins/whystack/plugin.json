@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "whystack",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Lets an agent change whystack only through the whystack MCP tools, after the user agrees. With no MCP tools, the agent opens whystack-ui in the browser.",
   "author": {
     "name": "whykothari",

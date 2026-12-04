@@ -34,7 +34,7 @@ expect "link goes on when the whystack plugin add fails" "$whystack" link
 has "$work/out" "the whystack plugin is not installed there" && pass "link warns that the whystack plugin add failed" || { fail "link warns that the whystack plugin add failed"; cat "$work/out"; }
 rm "$work/fail-add"
 printf '[{"id":"whystack@whystack-plugins","version":"0.0.1"},{"id":"whystack-mod@whystack-plugins","version":"0.1.0"}]' >"$work/claude-list"
-mkdir -p "$HOME/.codex/plugins/cache/whystack-plugins/whystack/0.1.0"
+mkdir -p "$HOME/.codex/plugins/cache/whystack-plugins/whystack/$(jq -r .version "$repo/plugins/whystack/plugin.json")"
 : >"$work/claude.log"
 : >"$work/codex.log"
 expect "link with an old whystack plugin" "$whystack" link

@@ -9,18 +9,18 @@ My agent stack: skills, standards, and config, organized as job roles. It works 
 
 The repo holds the programs and the brand. The stack itself is a repo of its own:
 
-- `app/` manages a stack: the `whystack` command and whystack-ui, a local page. They work with any stack repo of the same shape.
+- `crates/`, `plugins/`, and `app/` manage a stack: the `whystack` command, whystack-ui (a local page), and whystack-mcp (the server for agents). They work with any stack repo of the same shape.
 - `assets/brand/` is the brand kit: the mark, logos, app icons, and colors. whystack-ui and this README take their icons and logos from it.
 - [whystack-default](https://github.com/whykothari/whystack-default) is the default stack: roles, tools, agent config, Claude Code mods, and both marketplaces. A clone of it goes in `stack/` here, which git ignores.
 
 ```mermaid
 flowchart LR
   subgraph repo["whystack repo"]
-    subgraph app["app/"]
-      cli["cli/ (whystack)"]
-      mcp["mcp/ (whystack mcp)"]
-      plugin["plugin/ (whystack plugin)"]
-      ui["ui/ (whystack-ui)"]
+    subgraph app["crates/ and plugins/"]
+      cli["crates/cli (whystack)"]
+      mcp["crates/mcp (whystack-mcp)"]
+      plugin["plugins/whystack (whystack plugin)"]
+      ui["crates/ui (whystack-ui)"]
     end
   end
   subgraph stack["whystack-default repo<br/>cloned into stack/ or ~/.whystack/stack"]
@@ -94,18 +94,18 @@ Agent shell commands run in a sandbox and reach only the listed domains. A role 
 | `whystack stats` | Count how often agents loaded each skill in the last 30 days. |
 | `whystack init [--default \| --empty \| --from <git URL or folder>]` | Put a stack in `~/.whystack/stack`. See [A stack of your own](#a-stack-of-your-own). |
 | `whystack ui` | Open whystack-ui. In a clone with no whystack-ui on PATH, it builds one with cargo first. |
-| `whystack doctor` | Check the home, the stack, the state folder, the records, the vault key, git, and the versions of both programs. It changes nothing. |
+| `whystack doctor` | Check the home, the stack, the state folder, the records, the vault key, git, and the versions of whystack-cli and whystack-ui. It changes nothing. |
 | `whystack cleanup [--dry-run]` | Remove what a stopped run left, and the mode records of worktrees that are gone. |
 | `whystack migrate [--dry-run]` | Move a stack from the old layout, at the top of `~/.whystack`, into `~/.whystack/stack`. |
-| `whystack self-update` | Get the newest whystack-cli and whystack-ui together. In a clone, use `git pull`. |
+| `whystack self-update` | Get the newest whystack-cli, whystack-ui, and whystack-mcp together. In a clone, use `git pull`. |
 | `whystack purge [--yes]` | Take whystack off this computer: the mode of each project, the links to the stack, the records, and the vault key. It keeps the stack and the programs. With no `--yes` it only lists the steps. |
 | `whystack version` | Print the version. |
 
-`whystack link` puts the command in `~/.local/bin/whystack`. The installer puts it there too, in `~/.local/share/whystack`. The command is a small bash starter for whystack-cli, which the installer puts next to it. In a clone, the starter builds whystack-cli with cargo. The command needs git.
+`whystack link` puts the command in `~/.local/bin/whystack`. The installer puts it there too, in `~/.local/share/whystack`. The command is a small bash starter for whystack-cli, which the installer puts next to it. In a clone, the starter builds whystack-cli and whystack-mcp with cargo, and `whystack link` also links `~/.local/bin/whystack-mcp`. The command needs git.
 
 ## A stack of your own
 
-`app/` works with any stack repo that keeps `roles/`, `tools/`, `agents/`, and both marketplaces at its top. `whystack init` puts one in `~/.whystack/stack`, and whystack-ui runs the same command on first run. `--default` clones whystack-default from GitHub, `--empty` clones the `empty` branch of whystack-default, and `--from` clones your stack or links `~/.whystack/stack` to its folder. A clone keeps its `origin`, so `git pull` in `~/.whystack/stack` gets updates. The bare stack holds:
+whystack works with any stack repo that keeps `roles/`, `tools/`, `agents/`, and both marketplaces at its top. `whystack init` puts one in `~/.whystack/stack`, and whystack-ui runs the same command on first run. `--default` clones whystack-default from GitHub, `--empty` clones the `empty` branch of whystack-default, and `--from` clones your stack or links `~/.whystack/stack` to its folder. A clone keeps its `origin`, so `git pull` in `~/.whystack/stack` gets updates. The bare stack holds:
 
 | Path | What it holds |
 | --- | --- |
@@ -140,7 +140,7 @@ A `v*` tag builds the release for macOS and Linux. Each push to main of whystack
 
 ## Agent plugin
 
-The whystack plugin lets an agent change whystack only through the whystack MCP tools. The agent plans a change, shows it to you, and applies it after you agree. The harness asks you before each apply. With no MCP tools, the agent runs `whystack ui` and you make the change on the page.
+The whystack plugin lets an agent change whystack only through the whystack MCP tools. The agent plans a change, shows it to you, and applies it after you agree. The harness asks you before each apply. With no MCP tools, the agent runs `whystack ui` and you make the change on the page. The plugin starts `whystack-mcp --write`, so `whystack-mcp` must be on PATH. `whystack mcp` is gone. After an update from an older version, run `whystack link`, which updates the plugin.
 
 The whystack-mod plugin is for Claude Code only. `/whystack-mod` opens a pane with the root, the mode, the plugins, MCP servers and skills of the session, and the whystack MCP tools. Its buttons open whystack-ui and refresh the pane. `/mode` shows or switches the mode of the repo.
 
@@ -150,7 +150,7 @@ The package of whystack holds both plugins and their marketplace files, in `~/.l
 | --- | --- |
 | Claude Code | `claude plugin marketplace add ~/.local/share/whystack`, then `claude plugin install whystack@whystack-plugins` and `claude plugin install whystack-mod@whystack-plugins` |
 | Codex | `codex plugin marketplace add ~/.local/share/whystack`, then `codex plugin add whystack@whystack-plugins`, then add `default_tools_approval_mode = "writes"` under `[plugins."whystack@whystack-plugins".mcp_servers.whystack]` in `~/.codex/config.toml`, so Codex asks before each write tool |
-| Antigravity | `agy plugin install ~/.local/share/whystack/app/plugin` |
+| Antigravity | `agy plugin install ~/.local/share/whystack/plugins/whystack` |
 
 ## Layout
 
@@ -167,13 +167,17 @@ This repo:
 ```
 whystack/
   stack/                        a clone of whystack-default, ignored by git. Commit stack changes from inside it
+  crates/
+    base/ stack/ projects/      the library crates, one for each domain. A crate uses only the crates before it
+    providers/ engine/ health/
+    cli/                        whystack-cli, the Rust CLI
+    mcp/                        whystack-mcp, the MCP server for agents
+    ui/                         whystack-ui: Rust server in src/, page in web/
+  plugins/
+    whystack/                   the whystack agent plugin: MCP entry and skill
+    whystack-mod/               the whystack-mod plugin for Claude Code
   app/
     bin/whystack                the whystack command: a bash 3.2 starter for whystack-cli
-    core/                       the library that both programs use
-    cli/                        whystack-cli, the Rust CLI
-    mcp/                        the MCP server for agents, started by whystack mcp
-    plugin/                     the whystack agent plugin: MCP entry and skill. mod/ is whystack-mod
-    ui/                         whystack-ui: Rust server in src/, page in web/
     tests/cli.sh                the tests of the whystack command, with its parts in cli-*.sh
   assets/brand/                 the brand kit
   .claude-plugin/ .agents/      whystack-plugins, the marketplace of whystack and whystack-mod

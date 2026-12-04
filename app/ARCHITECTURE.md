@@ -1,6 +1,6 @@
 # whystack core architecture
 
-This document is the target design for the code in `app/`. The owner settled it in a design review in November 2026. The 7 steps in the order of work below gave the code this shape.
+This document is the target design for the code in `crates/`, `plugins/`, and `app/`. The owner settled it in a design review in November 2026. The 7 steps in the order of work below gave the code this shape.
 
 ## Why whystack exists
 
@@ -21,7 +21,8 @@ The user picks a mode and checks limits each day. The user edits the stack and u
 flowchart TD
   cli["whystack (crates/cli)<br/>face, no rules"]
   ui["whystack-ui (crates/ui)<br/>face, no rules"]
-  subgraph core["crates/core: 5 domains"]
+  mcp["whystack-mcp (crates/mcp)<br/>face, no rules"]
+  subgraph core["5 domains, one crate each"]
     stack["stack<br/>load, resolve, check"]
     projects["projects<br/>picks, machine state"]
     engine["engine<br/>plan, apply, undo"]
@@ -29,9 +30,9 @@ flowchart TD
     health["health<br/>install, doctor, migrate"]
   end
   subgraph low["Low level"]
-    adapters["Adapters<br/>per-agent code"]
+    adapters["Adapters<br/>per-agent code, in engine and providers"]
     table["Agent table<br/>one row per agent"]
-    base["Base<br/>runner, writer, store"]
+    base["Base (crates/base)<br/>runner, writer, store"]
   end
   subgraph outside["Outside whystack"]
     stackfiles["stack/<br/>plain files in git"]
@@ -41,22 +42,24 @@ flowchart TD
   end
   cli --> core
   ui --> core
+  mcp --> core
   core --> low
   low --> outside
 ```
 
 ### Faces
 
-There are two programs, `whystack` (the CLI) and `whystack-ui` (the local page). Both are Rust. Both depend on the core library in one Cargo workspace, whose `Cargo.toml` is at the top of the repo, as in uv and Zed. A face has no rules. It shows data, asks the user, and calls the core.
+There are three programs: `whystack` (the CLI), `whystack-ui` (the local page), and `whystack-mcp` (the server for agents). All are Rust. Each depends on the domain crates in one Cargo workspace, whose `Cargo.toml` is at the top of the repo, as in uv and Zed. A face has no rules. It shows data, asks the user, and calls a domain.
 
-A third face is for agents: `whystack mcp`, the MCP server in `crates/mcp`. It works like the servers of Canva, GitHub, and Supabase:
+The face for agents is `whystack-mcp`, the MCP server in `crates/mcp`. It works like the servers of Canva, GitHub, and Supabase:
 
 - Each tool has a tier in one table: read, write, or risky. The tier sets the standard MCP marks (`readOnlyHint`, `destructiveHint`). Write and risky tools also set `anthropic/requiresUserInteraction`, so Claude Code asks the user before each call, also in auto mode. For Codex, `whystack link` writes `default_tools_approval_mode = "writes"` on the whystack server of the plugin, so Codex asks before each tool that is not read-only. Without it, Codex runs an apply tool with no ask.
 - A change takes two calls. `plan` changes nothing and returns the plan and its sum. An apply tool (`mode_apply`, `allow_apply`, `link_apply`) writes only when the files still match that sum.
-- `whystack mcp` offers only the read tools. `whystack mcp --write` adds the apply tools. The plugin starts it with `--write`.
+- `whystack-mcp` offers only the read tools. `whystack-mcp --write` adds the apply tools. The plugin starts it with `--write`.
+- The plugin starts `whystack-mcp` from PATH. The installer puts the program in `~/.local/bin`. In a clone, the starter builds it together with whystack-cli, and `whystack link` links it into `~/.local/bin`.
 - A bypass mode skips every ask. Claude Code still asks for a tool with `anthropic/requiresUserInteraction`. agy with `--dangerously-skip-permissions` and Codex with its bypass flag do not. The sum still stops a write to files that changed after the plan.
 
-The plugin in `app/plugin` brings the server to an agent. It holds `mcp.json` (and `mcp_config.json` for agy) and the `whystack` skill. The skill stays, because only Claude Code has mods. `app/plugin/mod` is a second plugin, `whystack-mod`, for Claude Code only. Its mod in `hooks/` adds `/whystack-mod`, a status pane, and `/mode`. It is a separate plugin, because Claude Code refuses a mod command with the name of a skill of the same plugin, such as `/whystack` next to `/whystack:whystack`. Each part tells the agent to use the MCP tools and never the CLI for a change, and to run `whystack ui` when it has no tools. The marketplace files at the top of this repo list it as `whystack` in the marketplace `whystack-plugins`. The Claude marketplace also lists `whystack-mod`. The stack marketplace has the name `whystack`, and a harness keeps one marketplace per name. The release packs the marketplace files and `app/plugin` next to the whystack command. `whystack link` adds that folder, or the clone, as the marketplace in Claude and Codex, so it downloads nothing. It installs the plugin, and `whystack-mod` in Claude. The release writes its tag as the version of both plugins. When the installed version differs, link runs `claude plugin update`, and `codex plugin add` again. These installs and updates are `Try` acts: a failure prints a warning, and the apply goes on. agy installs it from a folder: `agy plugin install app/plugin`.
+The plugin in `plugins/whystack` brings the server to an agent. It holds `mcp.json` (and `mcp_config.json` for agy) and the `whystack` skill. The skill stays, because only Claude Code has mods. `plugins/whystack-mod` is a second plugin, `whystack-mod`, for Claude Code only. Its mod in `hooks/` adds `/whystack-mod`, a status pane, and `/mode`. It is a separate plugin, because Claude Code refuses a mod command with the name of a skill of the same plugin, such as `/whystack` next to `/whystack:whystack`. Each part tells the agent to use the MCP tools and never the CLI for a change, and to run `whystack ui` when it has no tools. The marketplace files at the top of this repo list it as `whystack` in the marketplace `whystack-plugins`. The Claude marketplace also lists `whystack-mod`. The stack marketplace has the name `whystack`, and a harness keeps one marketplace per name. The release packs the marketplace files and `plugins/` next to the whystack command. `whystack link` adds that folder, or the clone, as the marketplace in Claude and Codex, so it downloads nothing. It installs the plugin, and `whystack-mod` in Claude. The release writes its tag as the version of both plugins. When the installed version differs, link runs `claude plugin update`, and `codex plugin add` again. These installs and updates are `Try` acts: a failure prints a warning, and the apply goes on. agy installs it from a folder: `agy plugin install plugins/whystack`.
 
 An agent shell cannot change whystack around the server. The harness sandbox lets a shell write only in its project and temp folders, so a CLI write fails on `~/.whystack/state` and names the MCP tools. The stack also lists the CLI write commands in `[claude.autoMode] soft_deny`, so in auto mode Claude asks before it runs one outside the sandbox. A change to `.whystack/config.toml` still needs the user's approval, as before.
 
@@ -64,15 +67,16 @@ An agent shell cannot change whystack around the server. The harness sandbox let
 
 | Domain | Owns | In one line |
 | --- | --- | --- |
-| `core/stack` | Roles, tools, modes, and `stack.toml`. It loads, resolves, and checks them. It is the one home for each stack rule. | The stack: roles, tools, and modes, as plain files. |
-| `core/projects` | Projects, sub-projects, workspaces, and the machine as one target. It keeps the picks of each project. | Where a stack goes. |
-| `core/engine` | Every write to an agent folder or a project. It plans, applies, records, and undoes. | The only part that changes a project or the machine. |
-| `core/providers` | Agent acts: detect, install, update, sign-in, and auth state. Usage and prices are a support view here. | The agents on this computer. |
-| `core/health` | `init`, `self_update`, `doctor`, `migrate`, `purge`, and `cleanup`. | whystack's own install, updates, and health. |
+| `crates/stack` | Roles, tools, modes, and `stack.toml`. It loads, resolves, and checks them. It is the one home for each stack rule. | The stack: roles, tools, and modes, as plain files. |
+| `crates/projects` | Projects, sub-projects, workspaces, and the machine as one target. It keeps the picks of each project. | Where a stack goes. |
+| `crates/engine` | Every write to an agent folder or a project. It plans, applies, records, and undoes. | The only part that changes a project or the machine. |
+| `crates/providers` | Agent acts: detect, install, update, sign-in, and auth state. Usage and prices are a support view here. | The agents on this computer. |
+| `crates/health` | `init`, `self_update`, `doctor`, `migrate`, `purge`, and `cleanup`. | whystack's own install, updates, and health. |
 
 Call rules:
 
 - A face calls domains. A domain never calls a face.
+- Each domain is one crate. Its `Cargo.toml` lists only the domains below it, so Cargo refuses a call in the wrong direction. The order is base, stack, projects, providers, engine, health.
 - Engine may call Providers. Providers never calls Engine.
 - Stack is outside Engine. In a cloned stack, git is the undo of the stack. A stack folder with no git, linked with `whystack init --from`, has no undo for a stack edit. The page says so before it saves.
 - Health and Providers write no project file and no agent folder by themselves. `purge` and `cleanup` call `engine::apply` for such a write. `init` and `migrate` write only the whystack home. A sign-in writes only through the agent's own command, so the agent keeps its own token.
@@ -81,7 +85,7 @@ Call rules:
 
 ### Stack layouts
 
-`core/stack` loads a stack from one of 2 roots. Both have the same shape: `roles/`, `tools/`, `agents/`, and both marketplaces at the top.
+`crates/stack` loads a stack from one of 2 roots. Both have the same shape: `roles/`, `tools/`, `agents/`, and both marketplaces at the top.
 
 | Setup | Stack root | Stack undo |
 | --- | --- | --- |
@@ -90,7 +94,7 @@ Call rules:
 
 ### Project rules
 
-`core/projects` finds the target of a pick. These rules come from `AGENTS.md`:
+`crates/projects` finds the target of a pick. These rules come from `AGENTS.md`:
 
 - In a workspace, each folder right inside it is a project, with git or without.
 - In a project that is no git repo, a git repo right inside it is a sub-project. Only that one level counts.
@@ -116,11 +120,11 @@ A worktree is a kind of its own. It is a child of its project, the main checkout
 
 ### Low level
 
-- Adapters: the special code for each agent, in `core/adapters`. Each domain owns a port, and an adapter fills it. No domain names an agent in its rules.
+- Adapters: the special code for each agent, in `crates/engine/src/adapters` and `crates/providers/src/adapters`. An agent has one file for each port. Each domain owns a port, and an adapter fills it. No domain names an agent in its rules.
   - `engine::port::ModeWriter`: the files that whystack writes for an agent in a project, and how to undo them.
   - `providers::port::AgentActs`: the acts of an agent, such as the sign-in check.
   - 6 adapters fill both ports: Claude, Codex, Cursor, Copilot CLI, Antigravity, and one standard adapter. The standard adapter serves each agent that reads only the shared `~/.agents` files, such as VS Code, OpenCode, and Grok.
-  - A new agent with its own files is one new adapter file and one row. Today it also needs one field in the owned row of `core/projects`.
+  - A new agent with its own files is one new adapter file for each port and one row. Today it also needs one field in the owned row of `crates/projects`.
 - Agent table: `adapters::AGENTS`, with one row per agent: company, product, binaries, config folder, and its install as one type, `Install`: none, an npm package, or a script URL.
 - Base: shared parts that name no agent. A test checks this. Base holds:
   - the runner, which starts outside programs
@@ -130,6 +134,7 @@ A worktree is a kind of its own. It is a child of its project, the main checkout
   - toml and a web client
   - lanes: a queue by key, so two jobs on one installer do not run at the same time
   - the script fetch, for a vendor installer and for whystack's own installer
+  - the test doubles: with the feature `testing`, the Keychain, the vault key, and the secret store stay in memory. Each crate above Base turns the feature on for its tests only. A program that has it refuses to start.
 
 ## Engine flow
 
@@ -189,7 +194,7 @@ Each project shows its own records. Only the newest done record of a project has
 
 ### Mode ownership
 
-`core/projects` keeps, for each project, the keys that the active mode owns, with the value that each key had before the first apply of that mode. A repeat apply of the same mode keeps these first values, even when it changes no key. A switch to another mode, or `whystack mode none`, first puts back these first values, with the Undo value checks: whystack keeps the value that the mode wrote, and a key that the user changed after the apply stays. Then it applies the new mode. The vault encrypts each first value in the store, because it can hold a token. The key paths stay plain.
+`crates/projects` keeps, for each project, the keys that the active mode owns, with the value that each key had before the first apply of that mode. A repeat apply of the same mode keeps these first values, even when it changes no key. A switch to another mode, or `whystack mode none`, first puts back these first values, with the Undo value checks: whystack keeps the value that the mode wrote, and a key that the user changed after the apply stays. Then it applies the new mode. The vault encrypts each first value in the store, because it can hold a token. The key paths stay plain.
 
 ### Per-project choices
 
@@ -265,16 +270,16 @@ A vendor install script is no exception to rule 1. Base downloads the script to 
 
 ## Shipping
 
-- One release tag ships both programs. The installer and `self_update` replace both.
-- The release build puts the tag into both programs as their version. `whystack version` and `whystack-ui --version` print it.
-- Each program asks the other for its version at start, and prints a warning when the 2 versions differ. It keeps no cache, so the answer is never old. `doctor` explains a mismatch.
+- One release tag ships the 3 programs: whystack-cli, whystack-ui, and whystack-mcp. The installer and `self_update` replace all 3.
+- The release build puts the tag into each program as its version. `whystack version`, `whystack-ui --version`, and `whystack-mcp --version` print it.
+- At start, whystack-cli and whystack-ui each ask the other for its version, and print a warning when the 2 versions differ. It keeps no cache, so the answer is never old. `doctor` explains a mismatch.
 - A build from a clone has the version `0.1.0-dev`. Nothing compares it, because it is no release.
 - A program that gives no version gets no warning at start. `doctor` names it.
 - `whystack ui` starts `whystack-ui` and opens the page.
 
 ## Health
 
-`core/health` holds the rules. `crates/cli/src/health.rs` only reads the options and prints.
+`crates/health` holds the rules. `crates/cli/src/health.rs` only reads the options and prints.
 
 | Command | What it does | Writes |
 | --- | --- | --- |
@@ -282,7 +287,7 @@ A vendor install script is no exception to rule 1. Base downloads the script to 
 | `doctor` | Checks the home, the stack, the state folder, the records, the vault key, git, and the 2 versions. Each failed check names the command that repairs it. | Nothing |
 | `cleanup` | Removes what a stopped run left, when it is older than 1 day: plan folders, installer scripts, and stack clones. It also removes the mode records of worktrees that are gone. | Temp files, and records through Engine |
 | `migrate` | Moves a stack from the old layout, at the top of `~/.whystack`, into `~/.whystack/stack`. It keeps `state`. | The whystack home only |
-| `self_update` | Runs the installer, which replaces both programs. In a clone it tells the user to use `git pull`. | The programs |
+| `self_update` | Runs the installer, which replaces the 3 programs. In a clone it tells the user to use `git pull`. | The programs |
 | `purge` | Takes whystack off the computer, in this order: mode none in each project, the links to the stack, then the records and the vault key. It stops at the first failure, so the old settings stay available. | Projects and links through Engine, then the state folder |
 
 - `purge` lists its steps and changes nothing. Only `purge --yes` acts, because it has no undo.
@@ -293,36 +298,47 @@ A vendor install script is no exception to rule 1. Base downloads the script to 
 
 All 7 steps are in one PR. Each step leaves both faces working.
 
-1. Make the Cargo workspace. Move the shared code of `crates/ui/src` into `crates/core`, with no change in behavior.
+1. Make the Cargo workspace. Move the shared code of the page into one core library, with no change in behavior.
 2. Add the runner to base. Move every outside program call to it, and remove `bash -c`.
 3. Add the store and the vault, after the owner approves `rusqlite` and `ring` as a direct crate (it is in the build already, through `rustls`). Move the update jobs and the MCP secrets into it, and delete each old Keychain item after its move. Add the Linux key through `secret-tool`, with its row in `crates/ui/DEPENDENCIES.md`.
-4. Move the stack rules into `core/stack`, with a compare test against `app/bin/whystack`.
+4. Move the stack rules into `crates/stack`, with a compare test against `app/bin/whystack`.
 5. Add `engine::plan` and `engine::apply` with records and undo, and the Rust CLI in `crates/cli` with `mode` and `link`. In the same step, the page and the CLI `mode`, `link`, `allow`, `status`, and `undo` all use them, because these commands read or write the project state. So no face keeps a second undo state. The owned rows in the store replace the old state folders. This step does not import the old undo folders, and it has no `migrate`.
 6. Port the other commands and flags to the Rust CLI, `--check` and `--dry-run` included.
 7. Make `app/bin/whystack` a small bash 3.2 script that builds or finds the Rust CLI and starts it. The compare test goes with the bash rules.
 
 ## Folders
 
+After the 7 steps, one more change gave these folders. The 4 crates moved from `app/` to `crates/`. The core library became one crate for each domain. The plugins moved to `plugins/`. The MCP server became its own program.
+
 ```text
-Cargo.toml  the workspace: crates/core, crates/cli, crates/mcp, crates/ui
+Cargo.toml       the workspace, with each crate in its list
+crates/
+  base/          shared parts that name no agent
+  stack/         the stack domain
+  projects/      the projects domain
+  providers/     the providers domain, with its adapters and the agent table
+  engine/        the engine domain, with its adapters
+  health/        the health domain
+  cli/           the whystack-cli program
+  mcp/           the whystack-mcp program
+  ui/            the whystack-ui program and its web files
+plugins/
+  whystack/      the agent plugin: MCP entry and skill
+  whystack-mod/  the Claude Code mod
 app/
-  core/     the library: 5 domains, adapters, agent table, base
-  cli/      the whystack program
-  mcp/      the MCP server for agents
-  plugin/   the agent plugin: MCP entry and skill. mod/ is the Claude Code mod
-  ui/       the whystack-ui program and its web files
-  bin/      a small bash starter for the CLI
-stack/      roles, tools, agents, mods
+  bin/           a small bash starter for the CLI
+  tests/         the tests of the command, and the comment check
+stack/           roles, tools, agents, mods
 ```
 
 This matches the `crates/` habit of uv and Zed. Pages keep names by what the user sees. A page may call more than one domain.
 
 ## Code rules
 
-- A source file in `app/`, tests included, has at most 400 lines. A file that a step moves must meet this rule. Other files meet it when a step touches them.
+- A source file in `crates/`, `plugins/`, or `app/`, tests included, has at most 400 lines. A file that a step moves must meet this rule. Other files meet it when a step touches them.
 - Write no code comments. A hack gets an issue. `app/tests/comments.sh` holds each file to its comment count in `app/tests/comments-baseline.txt`, and the count only goes down. `/delete-comment` repeats the clean-up.
 - Rust std only, with no async. Add a crate only with the owner's yes and a row in `crates/ui/DEPENDENCIES.md`.
-- A stack rule has one home, in `core/stack`. A move from bash to Rust keeps a compare test until the bash code goes.
+- A stack rule has one home, in `crates/stack`. A move from bash to Rust keeps a compare test until the bash code goes.
 
 ## Known gaps
 
@@ -330,10 +346,10 @@ This matches the `crates/` habit of uv and Zed. Pages keep names by what the use
 - Pick a mode cannot start an MCP sign-in.
 - Override saves no `mcp_off` today (`crates/ui/web/pickmode.js`, `offPick`).
 - The sum today is made before Settings, so it does not cover Merge, Override, or the unticks. The Full diff preview gives a stamp of the final change, and Apply checks it, but only when the user opened Full diff (`previewStamp` in `crates/ui/web/projects.js`).
-- The link list of the computer (`engine/link.rs`) and the project file lists (`engine/modediff`, `projects/top.rs`) still name agents. They are not behind a port yet.
-- The owned row of `core/projects` has one set of fields per agent, so a new adapter with its own file needs a new field there.
-- The Codex trust approval is in `engine/mode.rs`, not in the Codex adapter.
+- The link list of the computer (`crates/engine/src/link.rs`) and the project file lists (`crates/engine/src/modediff`, `crates/projects/src/top.rs`) still name agents. They are not behind a port yet.
+- The owned row of `crates/projects` has one set of fields per agent, so a new adapter with its own file needs a new field there.
+- The Codex trust approval is in `crates/engine/src/mode.rs`, not in the Codex adapter.
 - The support views of Providers (usage, tokens, limits, and the MCP list parsers) have code per agent that is not in an adapter.
-- `base/paths.rs` asks `core/stack` where the home is, so Base is not fully below the domains.
 - The page has no button for `doctor`, `cleanup`, `migrate`, `self_update`, or `purge`. They are CLI commands only.
-- 6 source files in `app/`, tests included, are over 400 lines. All are web files. The largest are `crates/ui/web/app.css` (1,867), `crates/ui/web/manage.js` (1,451), `crates/ui/web/edit.js` (1,358), and `crates/ui/web/pickmode.js` (1,035).
+- whystack-mcp is not in the version check at start, and `doctor` does not name it.
+- 6 source files in `crates/`, tests included, are over 400 lines. All are web files. The largest are `crates/ui/web/app.css` (1,867), `crates/ui/web/manage.js` (1,451), `crates/ui/web/edit.js` (1,358), and `crates/ui/web/pickmode.js` (1,035).
