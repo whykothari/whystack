@@ -13,6 +13,7 @@ pub struct Entry {
     pub old_hash: Option<String>,
     pub new_hash: Option<String>,
     pub data: Option<Value>,
+    pub lost: bool,
 }
 
 pub struct Row {
@@ -148,14 +149,16 @@ pub fn entries(db: &Connection, id: i64, key: Option<&[u8; 32]>) -> Result<Vec<E
     let mut out = Vec::new();
     for found in rows.flatten() {
         let (path, kind, old_hash, new_hash, nonce, data) = found;
-        let data = match (nonce, data) {
+        let (data, lost) = match (nonce, data) {
             (Some(n), Some(d)) => {
                 let key = key.ok_or_else(|| {
                     format!("cannot read the undo copy of {path}: the vault key is not available. Nothing changed")
                 })?;
-                vault::open(key, &n, &d).ok().and_then(|plain| serde_json::from_slice(&plain).ok())
+                let data: Option<Value> = vault::open(key, &n, &d).ok().and_then(|plain| serde_json::from_slice(&plain).ok());
+                let lost = data.is_none();
+                (data, lost)
             }
-            _ => None,
+            _ => (None, false),
         };
         out.push(Entry {
             path: PathBuf::from(path),
@@ -163,6 +166,7 @@ pub fn entries(db: &Connection, id: i64, key: Option<&[u8; 32]>) -> Result<Vec<E
             old_hash,
             new_hash,
             data,
+            lost,
         });
     }
     Ok(out)

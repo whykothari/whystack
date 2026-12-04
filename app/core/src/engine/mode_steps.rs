@@ -174,6 +174,7 @@ pub fn apply_mode(
     set_mode(ctx, &project, name, false)?;
     unhide(ctx, &dir);
     let mut row = Owned::new(&dir);
+    row.codex_declined = ask.no_trust;
     row.name = Some(name.to_string());
     row.worktree = seen.main.clone();
     row.id = seen.main.as_ref().and_then(|_| top::worktree_id(&dir));

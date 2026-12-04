@@ -19,6 +19,7 @@ pub struct Owned {
     pub cursor_off: Vec<String>,
     pub codex_trust: bool,
     pub codex_file: bool,
+    pub codex_declined: bool,
 }
 
 fn list(value: &Value) -> Vec<String> {
@@ -50,6 +51,7 @@ impl Owned {
             "claude_mcp": self.claude_mcp, "claude_off": self.claude_off,
             "copilot_off": self.copilot_off, "cursor_off": self.cursor_off,
             "codex_trust": self.codex_trust, "codex_file": self.codex_file,
+            "codex_declined": self.codex_declined,
         })
     }
 
@@ -69,6 +71,7 @@ impl Owned {
             cursor_off: list(&v["cursor_off"]),
             codex_trust: v["codex_trust"] == Value::Bool(true),
             codex_file: v["codex_file"] == Value::Bool(true),
+            codex_declined: v["codex_declined"] == Value::Bool(true),
         }
     }
 
@@ -78,28 +81,59 @@ impl Owned {
 
     pub fn seal(&self, key: Option<&[u8; 32]>) -> Result<Owned, String> {
         let mut out = self.clone();
-        if let Some(key) = key {
-            for field in [&mut out.claude_old, &mut out.codex_old] {
-                if let Some(v) = field.as_ref().filter(|v| !is_sealed(v)) {
-                    let (nonce, data) = vault::seal(key, v.to_string().as_bytes())?;
-                    *field = Some(json!({ "sealed": [hex(&nonce), hex(&data)] }));
+        let Some(key) = key else {
+            return Ok(out);
+        };
+        for field in [&mut out.claude_old, &mut out.codex_old] {
+            for entry in field.iter_mut().filter_map(Value::as_array_mut).flatten() {
+                if entry["had"] == Value::Bool(true) && !is_sealed(&entry["value"]) {
+                    let (nonce, data) = vault::seal(key, entry["value"].to_string().as_bytes())?;
+                    entry["value"] = json!({ "sealed": [hex(&nonce), hex(&data)] });
                 }
             }
         }
         Ok(out)
     }
 
+    pub fn sealed(&self) -> bool {
+        [&self.claude_old, &self.codex_old].into_iter().flatten().any(|f| {
+            is_sealed(f) || f.as_array().into_iter().flatten().any(|e| is_sealed(&e["value"]))
+        })
+    }
+
+    pub fn plain_old(&self) -> bool {
+        [&self.claude_old, &self.codex_old]
+            .into_iter()
+            .flatten()
+            .flat_map(|f| f.as_array().into_iter().flatten())
+            .any(|e| e["had"] == Value::Bool(true) && !is_sealed(&e["value"]))
+    }
+
     pub fn open(&self, key: impl FnOnce() -> Option<[u8; 32]>) -> Result<Owned, String> {
         let mut out = self.clone();
-        if ![&out.claude_old, &out.codex_old].iter().any(|f| f.as_ref().is_some_and(is_sealed)) {
+        if !self.sealed() {
             return Ok(out);
         }
         let shown = crate::setup::short(&self.dir);
         let key = key().ok_or_else(|| format!("cannot read the old settings of {shown}: the vault key is not available. Nothing changed"))?;
+        let plain = |v: &Value| -> Option<Value> {
+            let part = |i: usize| v["sealed"][i].as_str().and_then(unhex).unwrap_or_default();
+            vault::open(&key, &part(0), &part(1)).ok().and_then(|p| serde_json::from_slice(&p).ok())
+        };
         for field in [&mut out.claude_old, &mut out.codex_old] {
             if let Some(v) = field.as_ref().filter(|v| is_sealed(v)) {
-                let part = |i: usize| v["sealed"][i].as_str().and_then(unhex).unwrap_or_default();
-                *field = vault::open(&key, &part(0), &part(1)).ok().and_then(|plain| serde_json::from_slice(&plain).ok());
+                *field = plain(v);
+            }
+            for entry in field.iter_mut().filter_map(Value::as_array_mut).flatten() {
+                if is_sealed(&entry["value"]) {
+                    match plain(&entry["value"]) {
+                        Some(v) => entry["value"] = v,
+                        None => {
+                            entry["had"] = Value::Bool(false);
+                            entry["value"] = Value::Null;
+                        }
+                    }
+                }
             }
         }
         Ok(out)
@@ -111,7 +145,7 @@ impl Owned {
             .flatten()
             .filter_map(Value::as_array)
             .flatten()
-            .filter(|e| e["had"] == Value::Bool(true))
+            .filter(|e| e["had"] == Value::Bool(true) && !is_sealed(&e["value"]))
             .find_map(|e| {
                 let path: Vec<&str> = e["path"].as_array()?.iter().filter_map(Value::as_str).collect();
                 let inner = secret_in(&e["value"]);
@@ -143,7 +177,7 @@ fn secret_in(value: &Value) -> Option<String> {
 }
 
 fn is_sealed(v: &Value) -> bool {
-    v.as_object().is_some_and(|m| m.len() == 1 && m["sealed"].is_array())
+    v.as_object().is_some_and(|m| m.len() == 1 && m.get("sealed").is_some_and(Value::is_array))
 }
 
 fn hex(bytes: &[u8]) -> String {
@@ -240,11 +274,12 @@ mod tests {
         let mut row = Owned::new(Path::new("/p"));
         row.name = Some("engineering".into());
         row.claude_mcp = vec!["a".into()];
-        row.claude_old = Some(json!([{ "path": ["x"], "had": false, "value": null }]));
+        row.claude_old = Some(json!([{ "path": ["x"], "had": false, "value": null }, { "path": ["y"], "had": true, "value": "tok" }]));
         let k = [3u8; 32];
         save(&db, &row, Some(&k)).unwrap();
         let back = load(&db, Path::new("/p")).unwrap().unwrap();
-        assert!(back.claude_old.as_ref().is_some_and(is_sealed));
+        assert!(back.sealed() && !back.plain_old());
+        assert_eq!(back.claude_old.as_ref().unwrap()[0]["path"], json!(["x"]));
         assert!(back.open(|| None).is_err());
         assert_eq!(back.open(|| Some(k)).unwrap(), row);
         save(&db, &back, Some(&k)).unwrap();

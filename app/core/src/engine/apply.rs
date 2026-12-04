@@ -75,7 +75,7 @@ fn allow(ctx: &mut Ctx, domain: &str, dir: &Path, yes: bool) -> Result<bool, Str
     } else {
         ctx.say(format!("{}/.whystack/config.toml allows {domain} already", short(&dir)));
     }
-    let no_trust = row.as_ref().is_some_and(|r| r.codex_file && !r.codex_trust);
+    let no_trust = row.as_ref().is_some_and(|r| r.codex_declined);
     if let Some(name) = row.and_then(|r| r.name) {
         let ask = mode::ModeAsk { name: Some(name), dir: dir.clone(), yes, no_trust, ..Default::default() };
         mode::run(ctx, &ask, !ctx.dry)?;
@@ -228,7 +228,7 @@ fn apply_inner(job: &Job, want: Option<&str>, out: &mut Vec<Line>) -> Result<(bo
     let plan = finish_plan(&mut ctx, job, true);
     let mut notes = Vec::new();
     if plan.error.is_none() && record::key(&state).is_none() {
-        let kept: Vec<&Owned> = ctx.owned.values().flatten().filter(|o| o.claude_old.is_some() || o.codex_old.is_some()).collect();
+        let kept: Vec<&Owned> = ctx.owned.values().flatten().filter(|o| o.plain_old()).collect();
         if let Some((o, at)) = kept.iter().find_map(|o| o.secret_old().map(|at| (o, at))) {
             return Err(format!(
                 "no vault key from the Keychain or secret-tool, and the old settings of {} hold a secret: {at}. Nothing changed. Allow whystack in the Keychain, or install secret-tool on Linux, then run the command again",

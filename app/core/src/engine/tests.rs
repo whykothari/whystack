@@ -167,7 +167,8 @@ fn undo_stops_when_it_cannot_read_a_copy() {
     let id = applied(&db, &state, &[change(&file, Some("old"), Some("new"))], record::DONE);
     assert!(record::entries(&db, id, None).is_err());
     let wrong = [7u8; 32];
-    assert!(record::entries(&db, id, Some(&wrong)).unwrap()[0].data.is_none());
+    let lost = record::entries(&db, id, Some(&wrong)).unwrap();
+    assert!(lost[0].data.is_none() && lost[0].lost);
     assert_eq!(fs::read_to_string(&file).unwrap(), "new");
     let _ = fs::remove_dir_all(&dir);
 }
@@ -278,6 +279,39 @@ fn old_settings_sealed_with_a_lost_key_are_dropped() {
     row.claude_old = Some(json!([{ "path": ["a"], "had": true, "value": 1 }]));
     let sealed = row.seal(Some(&[1u8; 32])).unwrap();
     assert_eq!(sealed.open(|| Some([1u8; 32])).unwrap().claude_old, row.claude_old);
-    assert_eq!(sealed.open(|| Some([2u8; 32])).unwrap().claude_old, None);
+    assert_eq!(sealed.open(|| Some([2u8; 32])).unwrap().claude_old, Some(json!([{ "path": ["a"], "had": false, "value": null }])));
     assert!(sealed.open(|| None).is_err());
+}
+
+#[test]
+fn undo_leaves_a_made_file_that_the_user_emptied_or_removed() {
+    let dir = scratch("emptied");
+    let state = dir.join("state");
+    let db = crate::store::open_in(&state).unwrap();
+    let made = dir.join("config.toml");
+    let id = applied(&db, &state, &[change(&made, None, Some("[a]\nb = 1\n"))], record::DONE);
+    fs::write(&made, "# mine\n").unwrap();
+    assert!(undo::revert_all(&db, &state, id).unwrap().is_empty());
+    assert_eq!(fs::read_to_string(&made).unwrap(), "# mine\n");
+    let gone = dir.join("gone.json");
+    let id = applied(&db, &state, &[change(&gone, None, Some("{\"a\": 1}"))], record::DONE);
+    fs::remove_file(&gone).unwrap();
+    assert!(undo::revert_all(&db, &state, id).unwrap().is_empty());
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn undo_of_a_kept_key_under_a_new_object_reports_nothing() {
+    let dir = scratch("keptnew");
+    let state = dir.join("state");
+    let db = crate::store::open_in(&state).unwrap();
+    let file = dir.join("settings.json");
+    fs::write(&file, "{\"model\": \"x\"}").unwrap();
+    let mut c = change(&file, Some("{\"model\": \"x\"}"), Some("{\"model\": \"x\", \"enabledPlugins\": {\"e@w\": false}}"));
+    c.keep = vec![vec!["enabledPlugins".into(), "e@w".into()]];
+    let id = applied(&db, &state, &[c], record::DONE);
+    let skipped = undo::revert_all(&db, &state, id).unwrap();
+    assert!(skipped.is_empty(), "{skipped:?}");
+    assert_eq!(read(&file), json!({ "model": "x" }));
+    let _ = fs::remove_dir_all(&dir);
 }

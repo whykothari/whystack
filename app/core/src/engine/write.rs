@@ -96,6 +96,7 @@ pub fn to_write_from(c: &view::Change, before: Option<Option<String>>) -> Result
         old_hash: record::hash_of(&now),
         new_hash: record::hash_of(&text),
         data: Some(data),
+        lost: false,
     };
     Ok(Write { path, text, mode: c.mode, entry })
 }

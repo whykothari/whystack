@@ -21,7 +21,7 @@ fn put_back(
     at: &[String],
     left: &mut Vec<Vec<String>>,
 ) -> Option<Option<Value>> {
-    if now == wrote {
+    if now == wrote || now == old {
         return Some(old.cloned());
     }
     let (Some(Value::Object(now)), Some(Value::Object(wrote))) = (now, wrote) else {
@@ -62,7 +62,9 @@ pub fn revert(entry: &Entry, skipped: &mut Vec<String>) -> Result<(), String> {
     match entry.kind.as_str() {
         "keys" => {
             let Some(text) = fs::read_to_string(path).ok() else {
-                skipped.push(format!("{} is gone", short(path)));
+                if data["made"] != Value::Bool(true) {
+                    skipped.push(format!("{} is gone", short(path)));
+                }
                 return Ok(());
             };
             let Some(mut value) = parse(path, &text) else {
@@ -85,7 +87,8 @@ pub fn revert(entry: &Entry, skipped: &mut Vec<String>) -> Result<(), String> {
                     skipped.push(format!("{} {} changed after the apply", short(path), at.join(".")));
                 }
             }
-            if data["made"] == Value::Bool(true) && value.as_object().is_some_and(|m| m.is_empty()) {
+            let wrote_none = data["keys"].as_array().is_none_or(Vec::is_empty);
+            if data["made"] == Value::Bool(true) && (value != before || wrote_none) && value.as_object().is_some_and(|m| m.is_empty()) {
                 fs::remove_file(path).map_err(|e| e.to_string())?;
             } else if value != before {
                 write_text(path, &render(path, &value), None)?;
@@ -146,6 +149,13 @@ pub fn undo(env: Env, project: &Path) -> Result<Vec<Line>, String> {
         .collect();
     let key = project.display().to_string();
     let row = can_undo(&db, &key).ok_or_else(|| format!("{} has no change to undo", short(project)))?;
+    if record::entries(&db, row.id, record::key(&env.state).as_ref())?.iter().any(|e| e.lost) {
+        record::drop_copies(&db, &key, None)?;
+        return Err(format!(
+            "cannot undo the last change of {}: the vault key changed, so its undo copy is gone. Run whystack mode none there to remove the mode",
+            short(project)
+        ));
+    }
     let skipped = revert_all(&db, &env.state, row.id)?;
     let tx = db.unchecked_transaction().map_err(crate::store::err)?;
     match row.before.as_ref().filter(|b| !b.is_null()) {
