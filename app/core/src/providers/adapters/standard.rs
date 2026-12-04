@@ -1,5 +1,4 @@
 use super::table::{Agent, Install};
-use crate::engine::port::ModeWriter;
 use crate::providers::port::AgentActs;
 
 pub const GROK_BOT: Agent = Agent {
@@ -65,9 +64,3 @@ pub const MUSE: Agent = Agent {
 pub struct Standard;
 
 impl AgentActs for Standard {}
-
-impl ModeWriter for Standard {
-    fn id(&self) -> &'static str {
-        "standard"
-    }
-}

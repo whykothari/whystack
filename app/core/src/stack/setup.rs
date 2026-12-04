@@ -1,22 +1,15 @@
 use serde_json::json;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::RwLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 const MAX_PATH: usize = 1024;
 pub const CLI_LIMIT: std::time::Duration = std::time::Duration::from_secs(600);
 
-static ROOT: RwLock<Option<PathBuf>> = RwLock::new(None);
 static SKIP_OWN: AtomicBool = AtomicBool::new(false);
 
-pub fn home() -> Option<PathBuf> {
-    std::env::var_os("HOME").map(PathBuf::from)
-}
-
-fn is_stack(dir: &Path) -> bool {
-    dir.join("roles").is_dir()
-}
+pub use crate::paths::{home, in_home, whystack_home};
+use crate::paths::{home_stack, is_stack};
 
 fn expand(text: &str) -> Option<PathBuf> {
     let text = text.trim();
@@ -80,32 +73,14 @@ pub fn forget_own() {
     load();
 }
 
-pub fn whystack_home() -> Option<PathBuf> {
-    match std::env::var_os("WHYSTACK_HOME") {
-        Some(dir) if Path::new(&dir).is_absolute() => Some(PathBuf::from(dir)),
-        _ => home().map(|h| h.join(".whystack")),
-    }
-}
-
-fn home_stack() -> Option<PathBuf> {
-    whystack_home()
-        .and_then(|dir| fs::canonicalize(dir.join("stack")).ok())
-        .filter(|dir| is_stack(dir))
-}
-
-pub fn in_home() -> bool {
-    let home = home_stack();
-    home.is_some() && root().ok() == home
-}
-
 pub fn load() {
     let own = if SKIP_OWN.load(Ordering::Relaxed) { None } else { own_stack() };
-    *ROOT.write().unwrap_or_else(|p| p.into_inner()) = own.or_else(home_stack);
+    crate::paths::set_stack_root(own.or_else(home_stack));
 }
 
 pub fn set_root(dir: &Path) {
     SKIP_OWN.store(true, Ordering::Relaxed);
-    *ROOT.write().unwrap_or_else(|p| p.into_inner()) = fs::canonicalize(dir).ok();
+    crate::paths::set_stack_root(fs::canonicalize(dir).ok());
 }
 
 pub fn cli_root(exe: &Path) -> Result<PathBuf, String> {
@@ -137,10 +112,7 @@ pub fn cli_root(exe: &Path) -> Result<PathBuf, String> {
 }
 
 pub fn root() -> Result<PathBuf, String> {
-    ROOT.read()
-        .unwrap_or_else(|p| p.into_inner())
-        .clone()
-        .ok_or_else(|| "no stack is set up yet".to_string())
+    crate::paths::stack_root().ok_or_else(|| "no stack is set up yet".to_string())
 }
 
 pub fn stack() -> Result<PathBuf, String> {

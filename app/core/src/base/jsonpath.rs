@@ -115,7 +115,20 @@ pub fn put_back(file: &Value, old: &Value) -> Value {
 }
 
 pub fn merge(left: &Value, right: &Value) -> Value {
-    crate::stack::rules::jq_merge(left, right)
+    match (left, right) {
+        (Value::Object(a), Value::Object(b)) => {
+            let mut out = a.clone();
+            for (k, v) in b {
+                let merged = match out.get(k) {
+                    Some(old) => merge(old, v),
+                    None => v.clone(),
+                };
+                out.insert(k.clone(), merged);
+            }
+            Value::Object(out)
+        }
+        _ => right.clone(),
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]

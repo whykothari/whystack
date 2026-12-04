@@ -39,11 +39,11 @@ pub fn version(bin: &Path) -> Option<String> {
 }
 
 pub fn auth(id: &str, bin: &Path) -> Value {
-    crate::adapters::acts(id).auth(bin)
+    crate::providers::adapters::acts(id).auth(bin)
 }
 
 pub fn checks_login(id: &str) -> bool {
-    crate::adapters::acts(id).checks_login()
+    crate::providers::adapters::acts(id).checks_login()
 }
 
 pub fn install_command(id: &str) -> Option<(&'static str, Install)> {

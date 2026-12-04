@@ -1,33 +1,14 @@
 use super::mcp_file::{McpFile, command_of, url_of};
-use super::table::{Agent, Install};
 use crate::engine::Ctx;
 use crate::engine::port::{self, ModeJob, ModeWriter, OwnedFile, ValueAsk};
 use crate::jsonpath;
 use crate::projects::owned::Owned;
-use crate::providers::port::AgentActs;
 use crate::setup::short;
 use crate::stack::rules::strings;
 use serde_json::{Value, json};
 use std::path::Path;
 
-pub const AGENT: Agent = Agent {
-    id: "copilot",
-    company: "Microsoft",
-    name: "GitHub Copilot CLI",
-    bins: &["copilot"],
-    apps: &[],
-    config: ".copilot",
-    mcp: false,
-    acp: "github-copilot-cli",
-    install: Install::Npm("@github/copilot"),
-    site: "https://github.com/features/copilot/cli",
-    login: &[],
-    logout: &[],
-};
-
 pub struct Copilot;
-
-impl AgentActs for Copilot {}
 
 pub const SETTINGS: &str = crate::modediff::COPILOT;
 

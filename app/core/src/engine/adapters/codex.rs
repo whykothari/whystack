@@ -1,4 +1,3 @@
-use super::Codex;
 use crate::engine::port::{self, ModeJob, ModeWriter, OwnedFile, ValueAsk};
 use crate::engine::{Ctx, Trust, view};
 use crate::jsonpath;
@@ -7,6 +6,8 @@ use crate::projects::top;
 use crate::setup::short;
 use serde_json::{Map, Value, json};
 use std::path::{Path, PathBuf};
+
+pub struct Codex;
 
 const CONFIG: &str = ".codex/config.toml";
 

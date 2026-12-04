@@ -1,32 +1,13 @@
 use super::mcp_file::{McpFile, command_of, url_of};
-use super::table::{Agent, Install};
 use crate::engine::port::{self, ModeJob, ModeWriter, OwnedFile, ValueAsk};
 use crate::engine::{Ctx, pretty};
 use crate::projects::owned::Owned;
-use crate::providers::port::AgentActs;
 use crate::setup::short;
 use crate::stack::rules::strings;
 use serde_json::{Value, json};
 use std::path::Path;
 
-pub const AGENT: Agent = Agent {
-    id: "cursor",
-    company: "xAI",
-    name: "Cursor",
-    bins: &["cursor-agent", "cursor"],
-    apps: &["Cursor.app"],
-    config: ".cursor",
-    mcp: false,
-    acp: "cursor",
-    install: Install::Script("https://cursor.com/install"),
-    site: "https://cursor.com/cli",
-    login: &[],
-    logout: &[],
-};
-
 pub struct Cursor;
-
-impl AgentActs for Cursor {}
 
 const SERVERS: McpFile = McpFile { agent: "Cursor", rel: ".cursor/mcp.json", config: ".cursor", shape };
 

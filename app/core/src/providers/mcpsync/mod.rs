@@ -11,12 +11,10 @@ use std::sync::Mutex;
 #[cfg(not(test))]
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
-mod codex_add;
 mod keychain_save_failed;
 mod match_connectors;
 mod take_secrets;
 mod url_host;
-pub use codex_add::*;
 pub use keychain_save_failed::*;
 pub use match_connectors::*;
 pub use take_secrets::*;

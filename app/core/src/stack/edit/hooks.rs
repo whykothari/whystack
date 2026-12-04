@@ -217,7 +217,7 @@ pub fn role_tools_json(body: &str) -> Result<String, String> {
         .cloned()
         .unwrap_or_default()
         .iter()
-        .filter(|p| crate::toolplugins::plugin_type(&stack_dir, p) == "tool")
+        .filter(|p| crate::stack::rules::plugin_type(&stack_dir, p) == "tool")
         .filter_map(|p| p["name"].as_str().map(str::to_string))
         .collect();
     if let Some(bad) = wanted.iter().find(|t| !tool_names.contains(t)) {

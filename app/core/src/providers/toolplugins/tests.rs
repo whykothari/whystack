@@ -8,25 +8,6 @@ fn edit(file: &Path, table: &str, name: &str, key: &str, value: Option<Value>) -
 }
 
 #[test]
-fn reads_the_type_from_plugin_json_then_the_folder() {
-    let dir = std::env::temp_dir().join(format!("whystack-type-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(dir.join("roles/x")).unwrap();
-    fs::create_dir_all(dir.join("mods/y/.claude-plugin")).unwrap();
-    fs::create_dir_all(dir.join("tools/z")).unwrap();
-    let typed = |t: &str| json!({ "extensions": { "com.whykothari.whystack": { "plugin-type": t } } }).to_string();
-    fs::write(dir.join("roles/x/plugin.json"), typed("tool")).unwrap();
-    fs::write(dir.join("mods/y/.claude-plugin/plugin.json"), typed("mod")).unwrap();
-    fs::write(dir.join("tools/z/plugin.json"), typed("other")).unwrap();
-    assert_eq!(plugin_type(&dir, &json!({ "source": "./roles/x" })), "tool");
-    assert_eq!(plugin_type(&dir, &json!({ "source": { "path": "./mods/y" } })), "mod");
-    assert_eq!(plugin_type(&dir, &json!({ "source": "./tools/z" })), "tool");
-    assert_eq!(plugin_type(&dir, &json!({ "source": "./roles/none" })), "role");
-    assert_eq!(plugin_type(&dir, &json!({ "source": "./other/w" })), "");
-    fs::remove_dir_all(&dir).unwrap();
-}
-
-#[test]
 fn sets_a_line_and_keeps_the_rest() {
     let text = "model = \"x\" # mine\n\n[plugins.\"a@m\"]\nenabled = true\n\n[other]\nk = 1\n";
     let off = set_line(text, "plugins.\"a@m\"", "enabled", Some("false"));

@@ -1,29 +1,10 @@
 use super::mcp_file::{McpFile, command_of, url_of};
-use super::table::{Agent, Install};
 use crate::engine::Ctx;
 use crate::engine::port::{ModeJob, ModeWriter, OwnedFile, ValueAsk};
 use crate::projects::owned::Owned;
-use crate::providers::port::AgentActs;
 use serde_json::{Value, json};
 
-pub const AGENT: Agent = Agent {
-    id: "antigravity",
-    company: "Google",
-    name: "Antigravity",
-    bins: &["agy", "antigravity"],
-    apps: &["Antigravity.app"],
-    config: ".gemini/antigravity",
-    mcp: false,
-    acp: "antigravity-acp",
-    install: Install::None,
-    site: "https://antigravity.google",
-    login: &[],
-    logout: &[],
-};
-
 pub struct Antigravity;
-
-impl AgentActs for Antigravity {}
 
 const SERVERS: McpFile = McpFile { agent: "Antigravity", rel: ".agents/mcp_config.json", config: ".gemini/antigravity", shape };
 

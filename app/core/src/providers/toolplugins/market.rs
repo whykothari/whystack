@@ -23,36 +23,10 @@ pub fn market() -> Result<Market, String> {
         .as_array()
         .into_iter()
         .flatten()
-        .filter(|p| plugin_type(&stack, p) == "tool")
+        .filter(|p| crate::stack::rules::plugin_type(&stack, p) == "tool")
         .filter_map(|p| p["name"].as_str().map(str::to_string))
         .collect();
     Ok(Market { name, tools })
-}
-
-pub const PLUGIN_TYPES: [&str; 3] = ["role", "tool", "mod"];
-
-pub fn plugin_type(stack: &Path, entry: &Value) -> String {
-    let source = entry["source"]
-        .as_str()
-        .or_else(|| entry["source"]["path"].as_str())
-        .unwrap_or("")
-        .trim_start_matches("./");
-    let dir = stack.join(source);
-    for file in ["plugin.json", ".claude-plugin/plugin.json"] {
-        let value = read_json(&dir.join(file));
-        if let Some(kind) = value["extensions"]["com.whykothari.whystack"]["plugin-type"].as_str()
-            && PLUGIN_TYPES.contains(&kind)
-        {
-            return kind.to_string();
-        }
-    }
-    match source.split('/').next() {
-        Some("roles") => "role",
-        Some("tools") => "tool",
-        Some("mods") => "mod",
-        _ => "",
-    }
-    .to_string()
 }
 
 pub fn read_json(path: &Path) -> Value {

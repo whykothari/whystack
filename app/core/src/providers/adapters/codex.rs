@@ -1,5 +1,3 @@
-mod mode;
-
 use super::table::{Agent, Install};
 use crate::providers::port::AgentActs;
 use crate::providers::run_capped_all;

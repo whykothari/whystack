@@ -65,7 +65,7 @@ pub trait ModeWriter: Sync {
 }
 
 pub fn writers() -> &'static [&'static dyn ModeWriter] {
-    crate::adapters::WRITERS
+    super::adapters::WRITERS
 }
 
 pub fn valid(ctx: &mut Ctx, path: &Path) -> bool {

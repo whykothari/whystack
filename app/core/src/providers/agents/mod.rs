@@ -9,7 +9,7 @@ use std::sync::Mutex;
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-pub use crate::adapters::{AGENTS, Agent, Install};
+pub use crate::providers::adapters::{AGENTS, Agent, Install};
 
 mod provider;
 mod status;

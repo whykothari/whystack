@@ -13,7 +13,7 @@ use std::thread;
 use std::time::{Duration, UNIX_EPOCH};
 use whystack_core::health::version;
 use whystack_core::{
-    acp, addskill, atomic, connected, edit, engine, limits, mcp, mcpsync, modediff, paths, projects,
+    acp, addskill, atomic, connected, edit, engine, limits, mcp, modediff, paths, projects,
     providers, repo,
     resets, runner, setup, tokens, toolplugins, updates, usage, workspace,
 };

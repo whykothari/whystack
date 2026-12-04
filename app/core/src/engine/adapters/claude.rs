@@ -1,4 +1,3 @@
-use super::Claude;
 use crate::engine::Ctx;
 use crate::engine::port::{self, ModeJob, ModeWriter, OwnedFile, ValueAsk};
 use crate::jsonpath;
@@ -8,6 +7,8 @@ use crate::setup::short;
 use crate::stack::rules::strings;
 use serde_json::{Value, json};
 use std::path::Path;
+
+pub struct Claude;
 
 const SETTINGS: &str = ".claude/settings.local.json";
 

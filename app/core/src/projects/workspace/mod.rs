@@ -1,4 +1,3 @@
-use crate::engine::edit::Edit;
 use crate::projects::list::project_dir;
 use crate::runner::{self, Spec};
 use crate::setup::{home, short};

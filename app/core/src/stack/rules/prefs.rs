@@ -1,21 +1,6 @@
 use super::*;
 
-pub fn jq_merge(left: &Value, right: &Value) -> Value {
-    match (left, right) {
-        (Value::Object(a), Value::Object(b)) => {
-            let mut out = a.clone();
-            for (k, v) in b {
-                let merged = match out.get(k) {
-                    Some(old) => jq_merge(old, v),
-                    None => v.clone(),
-                };
-                out.insert(k.clone(), merged);
-            }
-            Value::Object(out)
-        }
-        _ => right.clone(),
-    }
-}
+pub use crate::jsonpath::merge as jq_merge;
 
 pub fn strip(value: &Value) -> Value {
     let Value::Object(map) = value else {

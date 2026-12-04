@@ -4,13 +4,11 @@ pub mod codex;
 pub mod copilot;
 pub mod cursor;
 pub mod grok;
-pub mod mcp_file;
 pub mod standard;
 pub mod table;
 
 pub use table::{Agent, Install};
 
-use crate::engine::port::ModeWriter;
 use crate::providers::port::AgentActs;
 
 pub const AGENTS: [Agent; 10] = [
@@ -24,15 +22,6 @@ pub const AGENTS: [Agent; 10] = [
     copilot::AGENT,
     standard::OPENCODE,
     standard::MUSE,
-];
-
-pub const WRITERS: &[&dyn ModeWriter] = &[
-    &claude::Claude,
-    &copilot::Copilot,
-    &cursor::Cursor,
-    &antigravity::Antigravity,
-    &codex::Codex,
-    &standard::Standard,
 ];
 
 pub fn agent(id: &str) -> Option<&'static Agent> {
