@@ -180,7 +180,7 @@ Each project shows its own records. Only the newest done record of a project has
 
 ### Mode ownership
 
-`core/projects` keeps, for each project, the keys that the active mode owns, with the value that each key had before the first apply of that mode. A repeat apply of the same mode keeps these first values, even when it changes no key. A switch to another mode, or `whystack mode none`, first puts back these first values, with the Undo value checks. Then it applies the new mode. The vault encrypts each first value in the store, because it can hold a token. The key paths stay plain.
+`core/projects` keeps, for each project, the keys that the active mode owns, with the value that each key had before the first apply of that mode. A repeat apply of the same mode keeps these first values, even when it changes no key. A switch to another mode, or `whystack mode none`, first puts back these first values, with the Undo value checks: whystack keeps the value that the mode wrote, and a key that the user changed after the apply stays. Then it applies the new mode. The vault encrypts each first value in the store, because it can hold a token. The key paths stay plain.
 
 ### Per-project choices
 

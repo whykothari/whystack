@@ -183,8 +183,10 @@ pub fn apply_mode(
     let settings = dir.join(".claude/settings.local.json");
     let have = ctx.read_json(&settings)?.unwrap_or(json!({}));
     let base = main_claude.unwrap_or_else(|| have.clone());
-    row.claude_old = Some(jsonpath::keep_old(&base, &values::keys_of(&keys)));
+    let mut old = jsonpath::keep_old(&base, &values::keys_of(&keys));
     ctx.write_json(&settings, &jsonpath::merge(&have, &keys))?;
+    jsonpath::note_wrote(&mut old, &ctx.read_json(&settings)?.unwrap_or_default());
+    row.claude_old = Some(old);
     row.claude_keys = Some(json!(keys.as_object().map(|m| m.keys().cloned().collect::<Vec<_>>()).unwrap_or_default()));
     let d = dir.display().to_string();
     for (server, def) in mcp.as_object().cloned().unwrap_or_default() {
@@ -230,8 +232,10 @@ pub fn apply_mode(
     if codex != json!({}) {
         let have = ctx.read_json(&codex_file)?.unwrap_or(json!({}));
         let base = main_codex.unwrap_or_else(|| have.clone());
-        row.codex_old = Some(jsonpath::keep_old(&base, &values::keys_of(&codex)));
+        let mut old = jsonpath::keep_old(&base, &values::keys_of(&codex));
         ctx.write_json(&codex_file, &jsonpath::merge(&have, &codex))?;
+        jsonpath::note_wrote(&mut old, &ctx.read_json(&codex_file)?.unwrap_or_default());
+        row.codex_old = Some(old);
         row.codex_file = true;
         if codex_trust == "untrusted" {
             ctx.say(format!(

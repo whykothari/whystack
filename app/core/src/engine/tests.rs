@@ -54,6 +54,7 @@ fn undo_puts_back_keys_and_removes_made_files() {
     let db = crate::store::open_in(&state).unwrap();
     let file = dir.join("settings.json");
     let made = dir.join("new.json");
+    let list = dir.join("mcp-disabled.json");
     fs::write(&file, "{\"a\": 1}").unwrap();
     let id = applied(
         &db,
@@ -61,6 +62,7 @@ fn undo_puts_back_keys_and_removes_made_files() {
         &[
             change(&file, Some("{\"a\": 1}"), Some("{\"a\": 2, \"b\": 3}")),
             change(&made, None, Some("{}")),
+            change(&list, None, Some("[\"a\"]")),
         ],
         record::DONE,
     );
@@ -71,7 +73,7 @@ fn undo_puts_back_keys_and_removes_made_files() {
     let skipped = undo::revert_all(&db, &state, id).unwrap();
     assert!(skipped.is_empty(), "{skipped:?}");
     assert_eq!(read(&file), json!({ "a": 1, "mine": true }));
-    assert!(!made.exists());
+    assert!(!made.exists() && !list.exists());
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -276,8 +278,9 @@ fn undo_puts_back_the_value_from_before_an_act() {
 #[test]
 fn old_settings_sealed_with_a_lost_key_are_dropped() {
     let mut row = Owned::new(Path::new("/p"));
-    row.claude_old = Some(json!([{ "path": ["a"], "had": true, "value": 1 }]));
+    row.claude_old = Some(json!([{ "path": ["a"], "had": true, "value": 1, "wrote": 2 }]));
     let sealed = row.seal(Some(&[1u8; 32])).unwrap();
+    assert!(!sealed.claude_old.as_ref().unwrap().to_string().contains("\"wrote\":2"));
     assert_eq!(sealed.open(|| Some([1u8; 32])).unwrap().claude_old, row.claude_old);
     assert_eq!(sealed.open(|| Some([2u8; 32])).unwrap().claude_old, Some(json!([{ "path": ["a"], "had": false, "value": null }])));
     assert!(sealed.open(|| None).is_err());

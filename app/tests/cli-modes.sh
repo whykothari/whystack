@@ -36,6 +36,14 @@ rm -f "$HOME/.whystack/state/plugins/codex.whystack.marketing"
 "$whystack" mode marketing "$m" >"$work/out" 2>&1
 has "$work/codex.log" "plugin add marketing@whystack" && pass "mode installs a plugin that only Codex lacks" || { fail "mode installs a plugin that only Codex lacks"; cat "$work/out"; }
 
+e="$work/edited"
+mkdir -p "$e"
+"$whystack" mode engineering "$e" >/dev/null 2>&1
+jq '.enabledPlugins["engineering@whystack"] = false' "$e/.claude/settings.local.json" >"$work/edited.json" && mv "$work/edited.json" "$e/.claude/settings.local.json"
+expect "mode none after a user edit" "$whystack" mode none "$e"
+jq -e '.enabledPlugins["engineering@whystack"] == false' "$e/.claude/settings.local.json" >/dev/null &&
+	pass "mode none keeps a key that the user changed" || fail "mode none keeps a key that the user changed"
+
 w="$work/plain"
 mkdir -p "$w/docs"
 expect "mode in a folder with no git" "$whystack" mode engineering "$w"

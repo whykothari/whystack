@@ -86,9 +86,13 @@ impl Owned {
         };
         for field in [&mut out.claude_old, &mut out.codex_old] {
             for entry in field.iter_mut().filter_map(Value::as_array_mut).flatten() {
-                if entry["had"] == Value::Bool(true) && !is_sealed(&entry["value"]) {
-                    let (nonce, data) = vault::seal(key, entry["value"].to_string().as_bytes())?;
-                    entry["value"] = json!({ "sealed": [hex(&nonce), hex(&data)] });
+                let had = entry["had"] == Value::Bool(true);
+                let wrote = entry.get("wrote").is_some();
+                for (name, keep) in [("value", had), ("wrote", wrote)] {
+                    if keep && !is_sealed(&entry[name]) {
+                        let (nonce, data) = vault::seal(key, entry[name].to_string().as_bytes())?;
+                        entry[name] = json!({ "sealed": [hex(&nonce), hex(&data)] });
+                    }
                 }
             }
         }
@@ -97,7 +101,7 @@ impl Owned {
 
     pub fn sealed(&self) -> bool {
         [&self.claude_old, &self.codex_old].into_iter().flatten().any(|f| {
-            is_sealed(f) || f.as_array().into_iter().flatten().any(|e| is_sealed(&e["value"]))
+            is_sealed(f) || f.as_array().into_iter().flatten().any(|e| is_sealed(&e["value"]) || is_sealed(&e["wrote"]))
         })
     }
 
@@ -131,6 +135,16 @@ impl Owned {
                         None => {
                             entry["had"] = Value::Bool(false);
                             entry["value"] = Value::Null;
+                        }
+                    }
+                }
+                if is_sealed(&entry["wrote"]) {
+                    match plain(&entry["wrote"]) {
+                        Some(v) => entry["wrote"] = v,
+                        None => {
+                            if let Some(m) = entry.as_object_mut() {
+                                m.shift_remove("wrote");
+                            }
                         }
                     }
                 }

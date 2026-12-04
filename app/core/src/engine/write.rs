@@ -43,7 +43,7 @@ pub fn to_write_from(c: &view::Change, before: Option<Option<String>>) -> Result
         }
         _ => c.orig.clone(),
     };
-    let made = new_v.clone().filter(|_| orig.is_none());
+    let made = new_v.clone().filter(|v| orig.is_none() && v.is_object());
     let keyed = orig.as_deref().and_then(|o| parse(&path, o)).zip(new_v);
     let (text, kind, data) = match (&orig, &c.new, keyed) {
         (None, _, _) if made.is_some() => {

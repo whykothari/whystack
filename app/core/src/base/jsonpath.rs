@@ -86,10 +86,20 @@ pub fn path_of(entry: &Value) -> Path {
         .collect()
 }
 
+pub fn note_wrote(old: &mut Value, file: &Value) {
+    for entry in old.as_array_mut().into_iter().flatten() {
+        entry["wrote"] = get(file, &path_of(entry)).cloned().unwrap_or(Value::Null);
+    }
+}
+
 pub fn put_back(file: &Value, old: &Value) -> Value {
     let mut out = file.clone();
     for entry in old.as_array().into_iter().flatten() {
         let path = path_of(entry);
+        let now = get(&out, &path).cloned().unwrap_or(Value::Null);
+        if entry.get("wrote").is_some_and(|w| *w != now) {
+            continue;
+        }
         if entry["had"] == Value::Bool(true) {
             set(&mut out, &path, entry["value"].clone());
         } else {
@@ -180,6 +190,10 @@ mod tests {
         let old = keep_old(&file, &[p(&["a", "b"]), p(&["x", "y"])]);
         let changed = json!({ "a": { "b": 5 }, "x": { "y": 3 }, "keep": 2 });
         assert_eq!(put_back(&changed, &old), file);
+        let mut owned = keep_old(&file, &[p(&["a", "b"]), p(&["x", "y"])]);
+        note_wrote(&mut owned, &changed);
+        let edited = json!({ "a": { "b": 7 }, "x": { "y": 3 }, "keep": 2 });
+        assert_eq!(put_back(&edited, &owned), json!({ "a": { "b": 7 }, "keep": 2 }));
         assert_eq!(
             leaf_paths(&json!({ "a": { "b": [1] }, "c": {} })),
             vec![p(&["a", "b"])]
