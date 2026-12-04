@@ -19,9 +19,9 @@ The user picks a mode and checks limits each day. The user edits the stack and u
 
 ```mermaid
 flowchart TD
-  cli["whystack (app/cli)<br/>face, no rules"]
-  ui["whystack-ui (app/ui)<br/>face, no rules"]
-  subgraph core["app/core: 5 domains"]
+  cli["whystack (crates/cli)<br/>face, no rules"]
+  ui["whystack-ui (crates/ui)<br/>face, no rules"]
+  subgraph core["crates/core: 5 domains"]
     stack["stack<br/>load, resolve, check"]
     projects["projects<br/>picks, machine state"]
     engine["engine<br/>plan, apply, undo"]
@@ -49,7 +49,7 @@ flowchart TD
 
 There are two programs, `whystack` (the CLI) and `whystack-ui` (the local page). Both are Rust. Both depend on the core library in one Cargo workspace, whose `Cargo.toml` is at the top of the repo, as in uv and Zed. A face has no rules. It shows data, asks the user, and calls the core.
 
-A third face is for agents: `whystack mcp`, the MCP server in `app/mcp`. It works like the servers of Canva, GitHub, and Supabase:
+A third face is for agents: `whystack mcp`, the MCP server in `crates/mcp`. It works like the servers of Canva, GitHub, and Supabase:
 
 - Each tool has a tier in one table: read, write, or risky. The tier sets the standard MCP marks (`readOnlyHint`, `destructiveHint`). Write and risky tools also set `anthropic/requiresUserInteraction`, so Claude Code asks the user before each call, also in auto mode. For Codex, `whystack link` writes `default_tools_approval_mode = "writes"` on the whystack server of the plugin, so Codex asks before each tool that is not read-only. Without it, Codex runs an apply tool with no ask.
 - A change takes two calls. `plan` changes nothing and returns the plan and its sum. An apply tool (`mode_apply`, `allow_apply`, `link_apply`) writes only when the files still match that sum.
@@ -231,7 +231,7 @@ A pick in a project can also change `~/.codex/config.toml` and `~/.claude.json`.
 - Engine keeps the old copies of the newest record of each project only, because only that record has Undo. When a new record is done, Engine deletes the copies of the older records. After an Undo, it deletes the copies of the undone record. The record rows stay as history.
 - Step 5 does not import the old one-step undo folders. A project that has a mode from the bash CLI shows no mode after the update. The release note tells the user to run `whystack mode none` in each such project before the update.
 - whystack keeps no backup copies of the store, as T3 Code and Codex keep none of their own SQLite files. Each write and each change of the tables runs in one SQLite transaction, so a crash leaves the old state. If the store is lost, the user loses the history and the one Undo, and enters the MCP tokens again.
-- On Linux, the vault keeps its key in Secret Service (GNOME Keyring or KWallet), through the `secret-tool` program. The key goes on stdin, as runner rule 2 says. This is the way of T3 Code on Linux. If no unlocked Secret Service runs, such as on a server, whystack does not keep secrets in a plain file. So a feature that needs a whystack secret stays off there, and old copies with a token are not kept. When the key is missing and the old values of a project hold a secret, such as a token key or an `Authorization` header, a mode switch stops before it changes a file. Old values with no secret are kept with no seal, and the switch says so. Today `app/ui/src/keychain.rs` is off on all of Linux.
+- On Linux, the vault keeps its key in Secret Service (GNOME Keyring or KWallet), through the `secret-tool` program. The key goes on stdin, as runner rule 2 says. This is the way of T3 Code on Linux. If no unlocked Secret Service runs, such as on a server, whystack does not keep secrets in a plain file. So a feature that needs a whystack secret stays off there, and old copies with a token are not kept. When the key is missing and the old values of a project hold a secret, such as a token key or an `Authorization` header, a mode switch stops before it changes a file. Old values with no secret are kept with no seal, and the switch says so. Today `crates/ui/src/keychain.rs` is off on all of Linux.
 
 History map:
 
@@ -261,7 +261,7 @@ Base has one runner. It has 5 rules:
 
 Free parts: one program lookup, a folder field in the spec, UTF-8 decode, and one test for each rule. Cut until a need comes: an env allow list and an output cap.
 
-A vendor install script is no exception to rule 1. Base downloads the script to a file in the state folder, with mode 600. Then the runner starts the program `/bin/bash` with the file as its one arg. `self_update` gets whystack's own installer the same way. The agent table holds the script URL. This replaces the `bash -c` call in `app/ui/src/updates.rs`. An npm install stays a direct `npm` command, and an agent with no install command still sends the user to its download page.
+A vendor install script is no exception to rule 1. Base downloads the script to a file in the state folder, with mode 600. Then the runner starts the program `/bin/bash` with the file as its one arg. `self_update` gets whystack's own installer the same way. The agent table holds the script URL. This replaces the `bash -c` call in `crates/ui/src/updates.rs`. An npm install stays a direct `npm` command, and an agent with no install command still sends the user to its download page.
 
 ## Shipping
 
@@ -274,7 +274,7 @@ A vendor install script is no exception to rule 1. Base downloads the script to 
 
 ## Health
 
-`core/health` holds the rules. `app/cli/src/health.rs` only reads the options and prints.
+`core/health` holds the rules. `crates/cli/src/health.rs` only reads the options and prints.
 
 | Command | What it does | Writes |
 | --- | --- | --- |
@@ -293,18 +293,18 @@ A vendor install script is no exception to rule 1. Base downloads the script to 
 
 All 7 steps are in one PR. Each step leaves both faces working.
 
-1. Make the Cargo workspace. Move the shared code of `app/ui/src` into `app/core`, with no change in behavior.
+1. Make the Cargo workspace. Move the shared code of `crates/ui/src` into `crates/core`, with no change in behavior.
 2. Add the runner to base. Move every outside program call to it, and remove `bash -c`.
-3. Add the store and the vault, after the owner approves `rusqlite` and `ring` as a direct crate (it is in the build already, through `rustls`). Move the update jobs and the MCP secrets into it, and delete each old Keychain item after its move. Add the Linux key through `secret-tool`, with its row in `app/ui/DEPENDENCIES.md`.
+3. Add the store and the vault, after the owner approves `rusqlite` and `ring` as a direct crate (it is in the build already, through `rustls`). Move the update jobs and the MCP secrets into it, and delete each old Keychain item after its move. Add the Linux key through `secret-tool`, with its row in `crates/ui/DEPENDENCIES.md`.
 4. Move the stack rules into `core/stack`, with a compare test against `app/bin/whystack`.
-5. Add `engine::plan` and `engine::apply` with records and undo, and the Rust CLI in `app/cli` with `mode` and `link`. In the same step, the page and the CLI `mode`, `link`, `allow`, `status`, and `undo` all use them, because these commands read or write the project state. So no face keeps a second undo state. The owned rows in the store replace the old state folders. This step does not import the old undo folders, and it has no `migrate`.
+5. Add `engine::plan` and `engine::apply` with records and undo, and the Rust CLI in `crates/cli` with `mode` and `link`. In the same step, the page and the CLI `mode`, `link`, `allow`, `status`, and `undo` all use them, because these commands read or write the project state. So no face keeps a second undo state. The owned rows in the store replace the old state folders. This step does not import the old undo folders, and it has no `migrate`.
 6. Port the other commands and flags to the Rust CLI, `--check` and `--dry-run` included.
 7. Make `app/bin/whystack` a small bash 3.2 script that builds or finds the Rust CLI and starts it. The compare test goes with the bash rules.
 
 ## Folders
 
 ```text
-Cargo.toml  the workspace: app/core, app/cli, app/mcp, app/ui
+Cargo.toml  the workspace: crates/core, crates/cli, crates/mcp, crates/ui
 app/
   core/     the library: 5 domains, adapters, agent table, base
   cli/      the whystack program
@@ -321,19 +321,19 @@ This matches the `crates/` habit of uv and Zed. Pages keep names by what the use
 
 - A source file in `app/`, tests included, has at most 400 lines. A file that a step moves must meet this rule. Other files meet it when a step touches them.
 - Write no code comments. A hack gets an issue. `app/tests/comments.sh` holds each file to its comment count in `app/tests/comments-baseline.txt`, and the count only goes down. `/delete-comment` repeats the clean-up.
-- Rust std only, with no async. Add a crate only with the owner's yes and a row in `app/ui/DEPENDENCIES.md`.
+- Rust std only, with no async. Add a crate only with the owner's yes and a row in `crates/ui/DEPENDENCIES.md`.
 - A stack rule has one home, in `core/stack`. A move from bash to Rust keeps a compare test until the bash code goes.
 
 ## Known gaps
 
 - Pick a mode has no agent list yet, so the user cannot untick an agent.
 - Pick a mode cannot start an MCP sign-in.
-- Override saves no `mcp_off` today (`app/ui/web/pickmode.js`, `offPick`).
-- The sum today is made before Settings, so it does not cover Merge, Override, or the unticks. The Full diff preview gives a stamp of the final change, and Apply checks it, but only when the user opened Full diff (`previewStamp` in `app/ui/web/projects.js`).
+- Override saves no `mcp_off` today (`crates/ui/web/pickmode.js`, `offPick`).
+- The sum today is made before Settings, so it does not cover Merge, Override, or the unticks. The Full diff preview gives a stamp of the final change, and Apply checks it, but only when the user opened Full diff (`previewStamp` in `crates/ui/web/projects.js`).
 - The link list of the computer (`engine/link.rs`) and the project file lists (`engine/modediff`, `projects/top.rs`) still name agents. They are not behind a port yet.
 - The owned row of `core/projects` has one set of fields per agent, so a new adapter with its own file needs a new field there.
 - The Codex trust approval is in `engine/mode.rs`, not in the Codex adapter.
 - The support views of Providers (usage, tokens, limits, and the MCP list parsers) have code per agent that is not in an adapter.
 - `base/paths.rs` asks `core/stack` where the home is, so Base is not fully below the domains.
 - The page has no button for `doctor`, `cleanup`, `migrate`, `self_update`, or `purge`. They are CLI commands only.
-- 6 source files in `app/`, tests included, are over 400 lines. All are web files. The largest are `app/ui/web/app.css` (1,867), `app/ui/web/manage.js` (1,451), `app/ui/web/edit.js` (1,358), and `app/ui/web/pickmode.js` (1,035).
+- 6 source files in `app/`, tests included, are over 400 lines. All are web files. The largest are `crates/ui/web/app.css` (1,867), `crates/ui/web/manage.js` (1,451), `crates/ui/web/edit.js` (1,358), and `crates/ui/web/pickmode.js` (1,035).

@@ -29,7 +29,7 @@ desktop.ini
 node_modules/
 /target/
 app/target/
-app/ui/target/
+crates/ui/target/
 dist/
 build/
 __pycache__/

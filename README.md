@@ -134,7 +134,7 @@ On first run, whystack-ui asks "Use the default stack?": yes clones whystack-def
 
 The Projects page lists each folder in each workspace as a project, with its sub-projects. You can also add one project folder that is in no workspace, with git or without. Its explorer shows, edits, makes, and deletes only agent setup files, such as `AGENTS.md`, `CLAUDE.md`, `.mcp.json`, and the files in `.claude/` and `.codex/`. It never lists a file that looks like a secret, and it asks before a delete.
 
-To run it from a clone: `cargo run --release -p whystack-ui`. The Cargo workspace is at the top of the repo. To work on the page: `bacon --project app/ui`. It rebuilds after a Rust change, and the page reloads after a change in `app/ui/web/`.
+To run it from a clone: `cargo run --release -p whystack-ui`. The Cargo workspace is at the top of the repo. To work on the page: `bacon --project crates/ui`. It rebuilds after a Rust change, and the page reloads after a change in `crates/ui/web/`.
 
 A `v*` tag builds the release for macOS and Linux. Each push to main of whystack deploys the hosted page. whystack-default has no CI, so after a stack push, run the pages workflow by hand. CI clones whystack-default, so it passes only while that repo is public.
 

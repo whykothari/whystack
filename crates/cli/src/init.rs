@@ -6,22 +6,14 @@ use whystack_core::runner::{self, Spec};
 use whystack_core::health::init::Kind;
 use whystack_core::setup;
 
-pub fn share_dirs() -> Vec<PathBuf> {
-    let mut dirs = Vec::new();
-    if let Some(bin) = std::env::var_os("WHYSTACK_BIN").map(PathBuf::from)
-        && let Some(share) = bin.parent().and_then(Path::parent)
-    {
-        dirs.push(share.to_path_buf());
-    }
-    if let Ok(exe) = std::env::current_exe()
-        && let Some(top) = exe.ancestors().nth(3)
-    {
-        dirs.push(top.join("app"));
-    }
-    if let Some(home) = setup::home() {
-        dirs.push(home.join(".local/share/whystack"));
-    }
-    dirs
+fn clone_top() -> Option<PathBuf> {
+    let above = |path: PathBuf| path.ancestors().nth(3).map(Path::to_path_buf);
+    let from_starter = std::env::var_os("WHYSTACK_BIN").map(PathBuf::from).and_then(above);
+    let from_program = std::env::current_exe().ok().and_then(above);
+    [from_starter, from_program]
+        .into_iter()
+        .flatten()
+        .find(|top| top.join("crates/ui/Cargo.toml").is_file() && top.join("Cargo.toml").is_file())
 }
 
 fn parse(args: &[String]) -> Result<Option<Kind>, String> {
@@ -72,8 +64,7 @@ pub fn ui(args: &[String]) -> ExitCode {
         .filter(|p| p.is_file());
     let mut broken = None;
     let found = runner::find("whystack-ui").or(beside).or_else(|| {
-        let app = share_dirs().into_iter().find(|d| d.join("ui/Cargo.toml").is_file())?;
-        let top = app.parent().filter(|t| t.join("Cargo.toml").is_file())?.to_path_buf();
+        let top = clone_top()?;
         runner::find("cargo")?;
         let built = top.join("target/release/whystack-ui");
         if !built.is_file() {

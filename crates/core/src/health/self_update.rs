@@ -7,7 +7,7 @@ pub const INSTALLER: &str = "https://tools.whykothari.com/whystack/install.sh";
 
 pub fn clone_of(exe: &Path) -> Option<PathBuf> {
     let top = exe.ancestors().nth(3)?;
-    top.join("app/cli/Cargo.toml").is_file().then(|| top.to_path_buf())
+    top.join("crates/cli/Cargo.toml").is_file().then(|| top.to_path_buf())
 }
 
 pub fn self_update(exe: &Path) -> Result<Vec<String>, String> {
@@ -40,8 +40,8 @@ mod tests {
         fs::create_dir_all(top.join("target/release")).unwrap();
         let exe = top.join("target/release/whystack-cli");
         assert_eq!(clone_of(&exe), None);
-        fs::create_dir_all(top.join("app/cli")).unwrap();
-        fs::write(top.join("app/cli/Cargo.toml"), "").unwrap();
+        fs::create_dir_all(top.join("crates/cli")).unwrap();
+        fs::write(top.join("crates/cli/Cargo.toml"), "").unwrap();
         assert_eq!(clone_of(&exe), Some(top.clone()));
         let _ = fs::remove_dir_all(&top);
     }

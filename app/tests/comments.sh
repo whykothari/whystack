@@ -27,7 +27,7 @@ count() {
 }
 
 files() {
-	git ls-files app | grep -E '\.(rs|js|css|html|sh)$|^app/bin/whystack$'
+	git ls-files app crates | grep -E '\.(rs|js|css|html|sh)$|^app/bin/whystack$'
 }
 
 current() {
