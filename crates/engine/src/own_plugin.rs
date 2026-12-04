@@ -6,15 +6,10 @@ pub const ID: &str = "whystack@whystack-plugins";
 pub const MOD: &str = "whystack-mod@whystack-plugins";
 
 fn top(ctx: &Ctx) -> Option<String> {
-    let app = ctx.env.bin.as_deref()?.parent()?.parent()?;
-    [Some(app), app.parent()]
-        .into_iter()
-        .flatten()
-        .find_map(|dir| {
-            let file = dir.join(".claude-plugin/marketplace.json");
-            let name = whystack_stack::rules::read_json(&file).ok()?["name"].clone();
-            (name == MARKET).then(|| dir.display().to_string())
-        })
+    let dir = ctx.env.bin.as_deref()?.parent()?.parent()?;
+    let file = dir.join(".claude-plugin/marketplace.json");
+    let name = whystack_stack::rules::read_json(&file).ok()?["name"].clone();
+    (name == MARKET).then(|| dir.display().to_string())
 }
 
 fn version(top: &str, file: &str) -> Option<String> {

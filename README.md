@@ -9,7 +9,7 @@ My agent stack: skills, standards, and config, organized as job roles. It works 
 
 The repo holds the programs and the brand. The stack itself is a repo of its own:
 
-- `crates/`, `plugins/`, and `app/` manage a stack: the `whystack` command, whystack-ui (a local page), and whystack-mcp (the server for agents). They work with any stack repo of the same shape.
+- `crates/`, `plugins/`, and `bin/` manage a stack: the `whystack` command, whystack-ui (a local page), and whystack-mcp (the server for agents). They work with any stack repo of the same shape.
 - `assets/brand/` is the brand kit: the mark, logos, app icons, and colors. whystack-ui and this README take their icons and logos from it.
 - [whystack-default](https://github.com/whykothari/whystack-default) is the default stack: roles, tools, agent config, Claude Code mods, and both marketplaces. A clone of it goes in `stack/` here, which git ignores.
 
@@ -119,7 +119,7 @@ Then make roles and profiles in whystack-ui, on the Roles page. A role gets a sk
 
 To install both commands and clone your stack into `~/.whystack/stack` in one step: `curl -fsSL https://tools.whykothari.com/whystack/install.sh | bash -s -- --stack <git URL>`.
 
-The installer downloads the release files from GitHub with no sign-in, so it works only while the whystack repo is public. `--default` clones whystack-default the same way, so it works only while that repo is public, or with your GitHub access to it. While it is private, install from a clone: clone the repo with your GitHub access, then run `app/bin/whystack ui`, which builds whystack-ui with cargo.
+The installer downloads the release files from GitHub with no sign-in, so it works only while the whystack repo is public. `--default` clones whystack-default the same way, so it works only while that repo is public, or with your GitHub access to it. While it is private, install from a clone: clone the repo with your GitHub access, then run `bin/whystack ui`, which builds whystack-ui with cargo.
 
 ## whystack-ui
 
@@ -176,9 +176,9 @@ whystack/
   plugins/
     whystack/                   the whystack agent plugin: MCP entry and skill
     whystack-mod/               the whystack-mod plugin for Claude Code
-  app/
-    bin/whystack                the whystack command: a bash 3.2 starter for whystack-cli
-    tests/cli.sh                the tests of the whystack command, with its parts in cli-*.sh
+  bin/whystack                  the whystack command: a bash 3.2 starter for whystack-cli
+  tests/cli.sh                  the tests of the whystack command, with its parts in cli-*.sh
+  ARCHITECTURE.md               the design of the code
   assets/brand/                 the brand kit
   .claude-plugin/ .agents/      whystack-plugins, the marketplace of whystack and whystack-mod
   .github/                      checks, hosted page, releases, issue forms

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-baseline="$root/app/tests/comments-baseline.txt"
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+baseline="$root/tests/comments-baseline.txt"
 cd "$root"
 
 count() {
@@ -27,7 +27,7 @@ count() {
 }
 
 files() {
-	git ls-files app crates plugins | grep -E '\.(rs|js|css|html|sh)$|^app/bin/whystack$'
+	git ls-files bin tests crates plugins | grep -E '\.(rs|js|css|html|sh)$|^bin/whystack$'
 }
 
 current() {
@@ -60,7 +60,7 @@ done <<EOF
 $now
 EOF
 if [ "$fail" = 0 ] && [ "$now" != "$(cat "$baseline")" ]; then
-	echo "comments: fewer comments than the baseline. Run app/tests/comments.sh --update and commit the new baseline." >&2
+	echo "comments: fewer comments than the baseline. Run tests/comments.sh --update and commit the new baseline." >&2
 	fail=1
 fi
 if [ "$fail" = 0 ]; then

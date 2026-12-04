@@ -1,6 +1,6 @@
 # whystack core architecture
 
-This document is the target design for the code in `crates/`, `plugins/`, and `app/`. The owner settled it in a design review in November 2026. The 7 steps in the order of work below gave the code this shape.
+This document is the target design for the code in `crates/`, `plugins/`, `bin/`, and `tests/`. The owner settled it in a design review in November 2026. The 7 steps in the order of work below gave the code this shape.
 
 ## Why whystack exists
 
@@ -301,14 +301,14 @@ All 7 steps are in one PR. Each step leaves both faces working.
 1. Make the Cargo workspace. Move the shared code of the page into one core library, with no change in behavior.
 2. Add the runner to base. Move every outside program call to it, and remove `bash -c`.
 3. Add the store and the vault, after the owner approves `rusqlite` and `ring` as a direct crate (it is in the build already, through `rustls`). Move the update jobs and the MCP secrets into it, and delete each old Keychain item after its move. Add the Linux key through `secret-tool`, with its row in `crates/ui/DEPENDENCIES.md`.
-4. Move the stack rules into `crates/stack`, with a compare test against `app/bin/whystack`.
+4. Move the stack rules into `crates/stack`, with a compare test against `bin/whystack`.
 5. Add `engine::plan` and `engine::apply` with records and undo, and the Rust CLI in `crates/cli` with `mode` and `link`. In the same step, the page and the CLI `mode`, `link`, `allow`, `status`, and `undo` all use them, because these commands read or write the project state. So no face keeps a second undo state. The owned rows in the store replace the old state folders. This step does not import the old undo folders, and it has no `migrate`.
 6. Port the other commands and flags to the Rust CLI, `--check` and `--dry-run` included.
-7. Make `app/bin/whystack` a small bash 3.2 script that builds or finds the Rust CLI and starts it. The compare test goes with the bash rules.
+7. Make `bin/whystack` a small bash 3.2 script that builds or finds the Rust CLI and starts it. The compare test goes with the bash rules.
 
 ## Folders
 
-After the 7 steps, one more change gave these folders. The 4 crates moved from `app/` to `crates/`. The core library became one crate for each domain. The plugins moved to `plugins/`. The MCP server became its own program.
+After the 7 steps, one more change gave these folders. The 4 crates moved from `app/` to `crates/`. The core library became one crate for each domain. The plugins moved to `plugins/`. The MCP server became its own program. The starter and the tests moved to `bin/` and `tests/`, so `app/` is gone.
 
 ```text
 Cargo.toml       the workspace, with each crate in its list
@@ -325,9 +325,8 @@ crates/
 plugins/
   whystack/      the agent plugin: MCP entry and skill
   whystack-mod/  the Claude Code mod
-app/
-  bin/           a small bash starter for the CLI
-  tests/         the tests of the command, and the comment check
+bin/             a small bash starter for the CLI
+tests/           the tests of the command, and the comment check
 stack/           roles, tools, agents, mods
 ```
 
@@ -335,8 +334,8 @@ This matches the `crates/` habit of uv and Zed. Pages keep names by what the use
 
 ## Code rules
 
-- A source file in `crates/`, `plugins/`, or `app/`, tests included, has at most 400 lines. A file that a step moves must meet this rule. Other files meet it when a step touches them.
-- Write no code comments. A hack gets an issue. `app/tests/comments.sh` holds each file to its comment count in `app/tests/comments-baseline.txt`, and the count only goes down. `/delete-comment` repeats the clean-up.
+- A source file in `crates/`, `plugins/`, `bin/`, or `tests/`, tests included, has at most 400 lines. A file that a step moves must meet this rule. Other files meet it when a step touches them.
+- Write no code comments. A hack gets an issue. `tests/comments.sh` holds each file to its comment count in `tests/comments-baseline.txt`, and the count only goes down. `/delete-comment` repeats the clean-up.
 - Rust std only, with no async. Add a crate only with the owner's yes and a row in `crates/ui/DEPENDENCIES.md`.
 - A stack rule has one home, in `crates/stack`. A move from bash to Rust keeps a compare test until the bash code goes.
 

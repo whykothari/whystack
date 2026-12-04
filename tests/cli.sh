@@ -2,13 +2,13 @@
 set -euo pipefail
 exec </dev/null
 
-repo="$(cd "$(dirname "$0")/../.." && pwd -P)"
+repo="$(cd "$(dirname "$0")/.." && pwd -P)"
 real_claude="$(command -v claude || true)"
 work="$(mktemp -d "${TMPDIR:-/tmp}/whystack-test.XXXXXX")"
 trap 'rm -rf "$work"' EXIT
 work="$(cd "$work" && pwd -P)"
 mkdir -p "$work/share/whystack"
-cp -R "$repo/app/bin" "$repo/.claude-plugin" "$repo/.agents" "$repo/plugins" "$work/share/whystack/"
+cp -R "$repo/bin" "$repo/.claude-plugin" "$repo/.agents" "$repo/plugins" "$work/share/whystack/"
 whystack="$work/share/whystack/bin/whystack"
 [ -d "$repo/stack/roles" ] || { echo "cli.sh needs the stack: git clone https://github.com/whykothari/whystack-default.git $repo/stack"; exit 1; }
 export WHYSTACK_DEFAULT_STACK="$repo/stack"
@@ -63,10 +63,10 @@ new_repo() {
 	git -C "$1" config user.name test
 }
 
-. "$repo/app/tests/cli-home.sh"
-. "$repo/app/tests/cli-files.sh"
-. "$repo/app/tests/cli-modes.sh"
-. "$repo/app/tests/cli-health.sh"
+. "$repo/tests/cli-home.sh"
+. "$repo/tests/cli-files.sh"
+. "$repo/tests/cli-modes.sh"
+. "$repo/tests/cli-health.sh"
 
 [ "$fails" -eq 0 ] || { printf '%s checks failed\n' "$fails"; exit 1; }
 echo "all checks pass"

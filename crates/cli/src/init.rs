@@ -7,9 +7,9 @@ use whystack_health::init::Kind;
 use whystack_stack::setup;
 
 fn clone_top() -> Option<PathBuf> {
-    let above = |path: PathBuf| path.ancestors().nth(3).map(Path::to_path_buf);
-    let from_starter = std::env::var_os("WHYSTACK_BIN").map(PathBuf::from).and_then(above);
-    let from_program = std::env::current_exe().ok().and_then(above);
+    let above = |path: PathBuf, levels: usize| path.ancestors().nth(levels).map(Path::to_path_buf);
+    let from_starter = std::env::var_os("WHYSTACK_BIN").map(PathBuf::from).and_then(|path| above(path, 2));
+    let from_program = std::env::current_exe().ok().and_then(|path| above(path, 3));
     [from_starter, from_program]
         .into_iter()
         .flatten()

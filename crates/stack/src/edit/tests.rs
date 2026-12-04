@@ -44,7 +44,7 @@ fn checks_paths_and_names() {
     for bad in [
         "../x/SKILL.md",
         "roles/../../x",
-        "app/bin/whystack",
+        "bin/whystack",
         "roles",
         "roles//x",
         "/roles/x",

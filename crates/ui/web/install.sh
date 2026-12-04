@@ -35,7 +35,7 @@ if command -v shasum >/dev/null; then sum="shasum -a 256"; else sum=sha256sum; f
 work="$(mktemp -d "${TMPDIR:-/tmp}/whystack.XXXXXX")"
 trap 'rm -rf "$work"' EXIT
 curl -fsSL -o "$work/checksums.txt" "$RELEASES/checksums.txt" ||
-	{ say "cannot download the release from $RELEASES. While the repo is private, install from a clone: clone it with your GitHub access, then run app/bin/whystack ui"; exit 1; }
+	{ say "cannot download the release from $RELEASES. While the repo is private, install from a clone: clone it with your GitHub access, then run bin/whystack ui"; exit 1; }
 fetch() {
 	curl -fsSL -o "$work/$1" "$RELEASES/$1"
 	(cd "$work" && grep " $1\$" checksums.txt | $sum -c - >/dev/null) || { say "$1 does not match its checksum"; exit 1; }

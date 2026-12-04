@@ -18,8 +18,7 @@ case "${WHYSTACK_HOME:-/}" in
 	*) say "WHYSTACK_HOME must be a full path, such as $HOME/.whystack"; exit 2 ;;
 esac
 
-app="$(dirname "$(dirname "$BIN")")"
-top="$(dirname "$app")"
+top="$(dirname "$(dirname "$BIN")")"
 cli="$top/target/release/whystack-cli"
 mcp="$top/target/release/whystack-mcp"
 if [ -f "$top/crates/cli/Cargo.toml" ] && [ -f "$top/Cargo.toml" ] && command -v cargo >/dev/null; then

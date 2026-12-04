@@ -45,7 +45,7 @@ jobs:
       # whystack init clones the default or empty stack from GitHub, so the archive has no copy of a stack.
       - run: |
           mkdir -p cli/whystack
-          cp -R src/app/bin src/.claude-plugin src/.agents src/plugins cli/whystack/
+          cp -R src/bin src/.claude-plugin src/.agents src/plugins cli/whystack/
           for file in cli/whystack/plugins/whystack/plugin.json cli/whystack/plugins/whystack/.claude-plugin/plugin.json cli/whystack/plugins/whystack-mod/.claude-plugin/plugin.json; do
             jq --arg v "${GITHUB_REF_NAME#v}" '.version = $v' "$file" >"$file.new" && mv "$file.new" "$file"
           done

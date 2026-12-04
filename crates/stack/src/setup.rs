@@ -56,7 +56,7 @@ pub fn own_cli() -> Option<PathBuf> {
     let repo = ui.ancestors().nth(2)?;
     let manifest = fs::read_to_string(ui.join("Cargo.toml")).ok()?;
     let ours = manifest.contains(&format!("name = \"{}\"", env!("CARGO_PKG_NAME")));
-    let bin = repo.join("app/bin/whystack");
+    let bin = repo.join("bin/whystack");
     (ours && own_stack().is_some() && bin.is_file()).then_some(bin)
 }
 
@@ -89,7 +89,7 @@ pub fn starter() -> Option<PathBuf> {
     }
     let exe = std::env::current_exe().ok()?;
     let beside = exe.parent().map(|dir| dir.join("whystack"));
-    let in_clone = exe.ancestors().nth(3).map(|top| top.join("app/bin/whystack"));
+    let in_clone = exe.ancestors().nth(3).map(|top| top.join("bin/whystack"));
     [beside, in_clone]
         .into_iter()
         .flatten()
@@ -98,7 +98,7 @@ pub fn starter() -> Option<PathBuf> {
 }
 
 pub fn clone_mcp(starter: &Path) -> Option<PathBuf> {
-    let built = starter.ancestors().nth(3)?.join("target/release/whystack-mcp");
+    let built = starter.ancestors().nth(2)?.join("target/release/whystack-mcp");
     built.is_file().then_some(built)
 }
 
