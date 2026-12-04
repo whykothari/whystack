@@ -22,3 +22,5 @@ pub use url_host::*;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_more;

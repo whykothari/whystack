@@ -1,4 +1,11 @@
-use super::*;
+use whystack_base::paths::state_dir;
+use crate::{AGENTS, checks_login, save};
+use serde_json::{Value, json};
+use std::fs;
+use std::sync::Mutex;
+
+#[cfg(test)]
+mod tests;
 
 pub const FILE: &str = "connected.json";
 

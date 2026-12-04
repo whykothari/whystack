@@ -1,3 +1,4 @@
+use super::tests::*;
 use super::*;
 
 #[test]
