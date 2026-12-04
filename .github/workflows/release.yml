@@ -39,12 +39,12 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           merge-multiple: true
-      # The whystack command, the skeleton that whystack init copies, and the whystack plugins with their marketplaces, which whystack link adds from this folder. One archive serves every platform.
+      # The whystack command and the whystack plugins with their marketplaces, which whystack link adds from this folder. One archive serves every platform.
       # The plugins get the tag as their version, so whystack link updates them in Claude and Codex after an upgrade.
-      # whystack init clones the default stack from GitHub, so the archive has no copy of it.
+      # whystack init clones the default or empty stack from GitHub, so the archive has no copy of a stack.
       - run: |
           mkdir -p cli/whystack/app
-          cp -R src/app/bin src/app/skeleton src/.claude-plugin src/.agents cli/whystack/
+          cp -R src/app/bin src/.claude-plugin src/.agents cli/whystack/
           cp -R src/app/plugin cli/whystack/app/
           for file in cli/whystack/app/plugin/plugin.json cli/whystack/app/plugin/.claude-plugin/plugin.json cli/whystack/app/plugin/mod/.claude-plugin/plugin.json; do
             jq --arg v "${GITHUB_REF_NAME#v}" '.version = $v' "$file" >"$file.new" && mv "$file.new" "$file"

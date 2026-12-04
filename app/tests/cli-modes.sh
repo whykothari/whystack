@@ -299,10 +299,19 @@ has "$work/out" "holds the home folder" && pass "mode names the home folder" || 
 refuse "allow in the home folder stops" "$whystack" allow home.example "$HOME"
 
 fresh empty
-expect "init --empty makes the bare stack" "$whystack" init --empty
+fixture="$work/empty-fixture"
+git init -q -b empty "$fixture"
+mkdir -p "$fixture/roles/core" "$fixture/.claude-plugin"
+printf '{"name": "whystack-home"}\n' >"$fixture/.claude-plugin/marketplace.json"
+printf '{"name": "core"}\n' >"$fixture/roles/core/plugin.json"
+git -C "$fixture" add -A
+git -C "$fixture" -c user.name=t -c user.email=t@example.com commit -q -m empty
+git -C "$fixture" checkout -q -b main
+WHYSTACK_DEFAULT_STACK="$fixture" expect "init --empty clones the empty branch" "$whystack" init --empty
 [ -d "$HOME/.whystack/stack/roles/core" ] && pass "the empty stack has roles/core" || fail "the empty stack has roles/core"
 has "$HOME/.whystack/stack/.claude-plugin/marketplace.json" '"whystack-home"' && pass "the empty marketplace is whystack-home" || fail "the empty marketplace is whystack-home"
-refuse "init again into a full stack stops" "$whystack" init --empty
+[ "$(git -C "$HOME/.whystack/stack" branch --show-current)" = empty ] && pass "the empty stack is on the empty branch" || fail "the empty stack is on the empty branch"
+WHYSTACK_DEFAULT_STACK="$fixture" refuse "init again into a full stack stops" "$whystack" init --empty
 fresh linked
 expect "init --from a folder links the stack" "$whystack" init --from "$repo/stack"
 [ -L "$HOME/.whystack/stack" ] && pass "the stack is a link to the folder" || fail "the stack is a link to the folder"

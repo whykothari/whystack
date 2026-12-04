@@ -9,7 +9,7 @@ trap 'rm -rf "$work"' EXIT
 work="$(cd "$work" && pwd -P)"
 mkdir -p "$work/share/whystack"
 mkdir -p "$work/share/whystack/app"
-cp -R "$repo/app/bin" "$repo/app/skeleton" "$repo/.claude-plugin" "$repo/.agents" "$work/share/whystack/"
+cp -R "$repo/app/bin" "$repo/.claude-plugin" "$repo/.agents" "$work/share/whystack/"
 cp -R "$repo/app/plugin" "$work/share/whystack/app/"
 whystack="$work/share/whystack/bin/whystack"
 [ -d "$repo/stack/roles" ] || { echo "cli.sh needs the stack: git clone https://github.com/whykothari/whystack-default.git $repo/stack"; exit 1; }

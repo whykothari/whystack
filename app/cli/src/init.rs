@@ -67,7 +67,7 @@ fn clear(dir: &Path) {
     }
 }
 
-fn clone(url: &str, home: &Path, dir: &Path) -> Result<(), String> {
+fn clone(url: &str, branch: Option<&str>, home: &Path, dir: &Path) -> Result<(), String> {
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_nanos());
@@ -77,7 +77,9 @@ fn clone(url: &str, home: &Path, dir: &Path) -> Result<(), String> {
     let cloned = runner::run(
         Spec::new("git")
             .env("GIT_TERMINAL_PROMPT", "0")
-            .args(["clone", "--quiet", "--", url])
+            .args(["clone", "--quiet"])
+            .args(branch.map(|b| ["--branch", b]).into_iter().flatten())
+            .args(["--", url])
             .arg(&into)
             .limit(setup::CLI_LIMIT),
     );
@@ -97,36 +99,6 @@ fn clone(url: &str, home: &Path, dir: &Path) -> Result<(), String> {
     clear(dir);
     fs::rename(&into, dir).map_err(|e| format!("cannot move the clone to {}: {e}", dir.display()))?;
     let _ = fs::remove_dir(&new);
-    Ok(())
-}
-
-fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
-    fs::create_dir_all(to)?;
-    for entry in fs::read_dir(from)? {
-        let entry = entry?;
-        let target = to.join(entry.file_name());
-        if entry.file_type()?.is_dir() {
-            copy_tree(&entry.path(), &target)?;
-        } else {
-            fs::copy(entry.path(), &target)?;
-        }
-    }
-    Ok(())
-}
-
-fn empty(dir: &Path) -> Result<(), String> {
-    let skeleton = share_dirs()
-        .into_iter()
-        .map(|d| d.join("skeleton"))
-        .find(|d| d.is_dir())
-        .ok_or("no skeleton found; install whystack again")?;
-    copy_tree(&skeleton, dir).map_err(|e| format!("cannot copy the skeleton: {e}"))?;
-    for file in ["README.md", ".claude-plugin/marketplace.json", ".agents/plugins/marketplace.json"] {
-        let path = dir.join(file);
-        let text = fs::read_to_string(&path).map_err(|e| format!("cannot read {file}: {e}"))?;
-        whystack_core::atomic::write(&path, text.replace("__NAME__", "whystack-home"), None)
-            .map_err(|e| format!("cannot write {file}: {e}"))?;
-    }
     Ok(())
 }
 
@@ -173,10 +145,10 @@ pub fn init(args: &[String]) -> ExitCode {
     }
     let default = std::env::var("WHYSTACK_DEFAULT_STACK").unwrap_or_else(|_| DEFAULT_STACK.to_string());
     let done = match kind {
-        Kind::Default => clone(&default, &home, &dir),
-        Kind::Empty => empty(&dir),
+        Kind::Default => clone(&default, None, &home, &dir),
+        Kind::Empty => clone(&default, Some("empty"), &home, &dir),
         Kind::From(from) if ["https://", "ssh://", "git@"].iter().any(|p| from.starts_with(p)) => {
-            clone(&from, &home, &dir)
+            clone(&from, None, &home, &dir)
         }
         Kind::From(from) => link_to(&from, &dir),
     };
