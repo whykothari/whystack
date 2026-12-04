@@ -8,7 +8,7 @@
       "name": "whystack",
       "source": {
         "source": "local",
-        "path": "./app/plugin"
+        "path": "./plugins/whystack"
       },
       "description": "Lets an agent change whystack only through the whystack MCP tools, after the user agrees. With no MCP tools, the agent opens whystack-ui in the browser.",
       "policy": {

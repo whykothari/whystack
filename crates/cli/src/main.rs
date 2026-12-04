@@ -166,20 +166,6 @@ fn applied(dir: Option<&str>) -> ExitCode {
     ExitCode::SUCCESS
 }
 
-fn mcp(args: &[String]) -> ExitCode {
-    let mut write = false;
-    for a in args {
-        match a.as_str() {
-            "--write" => write = true,
-            other => return fail(&format!("unknown option {other}"), 2),
-        }
-    }
-    match whystack_mcp::serve(write) {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(e) => fail(&format!("the MCP server stopped: {e}"), 1),
-    }
-}
-
 fn state_writable() -> Result<(), String> {
     let state = whystack_base::paths::state_dir()?;
     if !state.is_dir() {
@@ -222,9 +208,7 @@ fn main() -> ExitCode {
         Some(command) if health::names(command) => return health::run(command, early),
         _ => {}
     }
-    if args.first().is_some_and(|a| a != "mcp") {
-        health::warn_on_mismatch();
-    }
+    health::warn_on_mismatch();
     let exe = std::env::current_exe().unwrap_or_default();
     match setup::cli_root(&exe) {
         Ok(root) => setup::set_root(&root),
@@ -241,7 +225,6 @@ fn main() -> ExitCode {
         return fail(&e, 1);
     }
     match args.first().map(String::as_str) {
-        Some("mcp") => mcp(rest),
         Some("mode") => mode::run(rest),
         Some("link") => link(rest),
         Some("allow") => allow(rest),
@@ -276,8 +259,6 @@ const USAGE: &str = r#"Usage: whystack <command>
                  --only-mode skips the other settings in the project file on this computer, and changes no line of them.
                  --dry-run writes nothing. It prints a JSON line with the new text of each file that the run would change.
   allow <domain> [folder] [--yes]  Let agent shell commands in a project reach a domain. It adds the domain to .whystack/config.toml.
-  mcp [--write]  Run the MCP server for agents on stdin and stdout. It offers plan and read tools. --write adds the apply
-                 tools, which the agent harness asks the user about before each run.
   stats          Count how often agents loaded each skill in the last 30 days.
   undo [folder | --computer]  Undo the last change that whystack made in a project, or with --computer on this computer.
   doctor         Check the home, the stack, the state folder, the records, the vault key, git, and the versions
@@ -285,7 +266,7 @@ const USAGE: &str = r#"Usage: whystack <command>
   cleanup [--dry-run]  Remove what a stopped run left: plan folders, installer scripts, and stack clones older than
                  1 day, and the mode records of worktrees that are gone.
   migrate [--dry-run]  Move a stack from the old layout, at the top of ~/.whystack, into ~/.whystack/stack.
-  self-update    Get the newest whystack-cli and whystack-ui together. In a clone, use git pull.
+  self-update    Get the newest whystack-cli, whystack-ui, and whystack-mcp together. In a clone, use git pull.
   purge [--yes]  Take whystack off this computer: mode none in each project, the links to the stack, the records,
                  and the vault key. It keeps the stack and the programs. With no --yes it only lists the steps.
   version        Print the version. --version does the same.
@@ -295,4 +276,7 @@ const USAGE: &str = r#"Usage: whystack <command>
   ui [options]   Open whystack-ui, the page that shows and edits the stack. In a clone, it builds whystack-ui once.
   link           Link the agent files, the core skills and the skills of the tools that core uses, and unpack agents/stack.toml.
                  A role is never linked to the computer. Pick one per project with whystack mode.
-                 --dry-run shows what the unpack changes and writes nothing."#;
+                 --dry-run shows what the unpack changes and writes nothing.
+
+The MCP server for agents is its own program: whystack-mcp [--write]. It offers plan and read tools on stdin and
+stdout. --write adds the apply tools, which the agent harness asks the user about before each run."#;

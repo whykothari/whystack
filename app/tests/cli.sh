@@ -8,9 +8,7 @@ work="$(mktemp -d "${TMPDIR:-/tmp}/whystack-test.XXXXXX")"
 trap 'rm -rf "$work"' EXIT
 work="$(cd "$work" && pwd -P)"
 mkdir -p "$work/share/whystack"
-mkdir -p "$work/share/whystack/app"
-cp -R "$repo/app/bin" "$repo/.claude-plugin" "$repo/.agents" "$work/share/whystack/"
-cp -R "$repo/app/plugin" "$work/share/whystack/app/"
+cp -R "$repo/app/bin" "$repo/.claude-plugin" "$repo/.agents" "$repo/plugins" "$work/share/whystack/"
 whystack="$work/share/whystack/bin/whystack"
 [ -d "$repo/stack/roles" ] || { echo "cli.sh needs the stack: git clone https://github.com/whykothari/whystack-default.git $repo/stack"; exit 1; }
 export WHYSTACK_DEFAULT_STACK="$repo/stack"
@@ -34,8 +32,8 @@ has_row() { [ -n "$(sqlite3 "$HOME/.whystack/state/whystack.db" "SELECT 1 FROM p
 row_set() { sqlite3 "$HOME/.whystack/state/whystack.db" "UPDATE projects SET data = json_set(data, '\$.$2', json('$3')) WHERE dir = '$1'"; }
 
 mkdir -p "$work/bin"
-cargo build --quiet --manifest-path "$repo/Cargo.toml" -p whystack-cli
-cp "$repo/target/debug/whystack-cli" "$work/bin/whystack-cli"
+cargo build --quiet --manifest-path "$repo/Cargo.toml" -p whystack-cli -p whystack-mcp
+cp "$repo/target/debug/whystack-cli" "$repo/target/debug/whystack-mcp" "$work/bin/"
 ln -s "$whystack" "$work/bin/whystack"
 export WHYSTACK_VAULT=off
 for tool in claude codex; do

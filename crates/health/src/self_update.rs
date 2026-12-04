@@ -25,7 +25,7 @@ pub fn self_update(exe: &Path) -> Result<Vec<String>, String> {
     if !out.ok {
         return Err(format!("the installer failed, so the programs can be at 2 versions. Run whystack doctor\n{}", said.join("\n")));
     }
-    said.push("updated whystack-cli and whystack-ui together. Run whystack doctor to check".to_string());
+    said.push("updated whystack-cli, whystack-ui, and whystack-mcp together. Run whystack doctor to check".to_string());
     Ok(said)
 }
 

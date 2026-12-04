@@ -103,6 +103,9 @@ pub fn machine_json() -> Result<String, String> {
         .map(|(place, target)| link_row(&home.join(place), &stack.join(target)))
         .collect();
     if let Some(bin) = whystack_stack::setup::own_cli() {
+        if let Some(mcp) = whystack_stack::setup::clone_mcp(&bin) {
+            links.push(link_row(&home.join(".local/bin/whystack-mcp"), &mcp));
+        }
         links.push(link_row(&home.join(".local/bin/whystack"), &bin));
     }
     let mut styles: Vec<PathBuf> = fs::read_dir(stack.join("agents/styles"))

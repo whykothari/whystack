@@ -21,10 +21,11 @@ esac
 app="$(dirname "$(dirname "$BIN")")"
 top="$(dirname "$app")"
 cli="$top/target/release/whystack-cli"
+mcp="$top/target/release/whystack-mcp"
 if [ -f "$top/crates/cli/Cargo.toml" ] && [ -f "$top/Cargo.toml" ] && command -v cargo >/dev/null; then
-	if [ ! -x "$cli" ] || { [ "${2:-}" != --applied ] && [ -n "$(find "$top/crates" "$top/Cargo.toml" "$top/Cargo.lock" -path "$top/crates/ui" -prune -o \( -name '*.rs' -o -name '*.toml' -o -name Cargo.lock \) -newer "$cli" -print 2>/dev/null | head -n 1)" ]; }; then
-		say "building whystack-cli, which can take a minute"
-		(cd "$top" && cargo build --release --quiet -p whystack-cli)
+	if [ ! -x "$cli" ] || [ ! -x "$mcp" ] || { [ "${2:-}" != --applied ] && [ -n "$(find "$top/crates" "$top/Cargo.toml" "$top/Cargo.lock" -path "$top/crates/ui" -prune -o \( -name '*.rs' -o -name '*.toml' -o -name Cargo.lock \) -newer "$cli" -print 2>/dev/null | head -n 1)" ]; }; then
+		say "building whystack-cli and whystack-mcp, which can take a minute"
+		(cd "$top" && cargo build --release --quiet -p whystack-cli -p whystack-mcp)
 		touch "$cli"
 	fi
 elif [ -x "$cli" ]; then

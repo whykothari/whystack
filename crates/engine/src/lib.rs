@@ -65,7 +65,7 @@ impl Env {
             state: whystack_base::paths::state_dir()?,
             workspaces: list(whystack_projects::workspace::WORKSPACES),
             added: list(whystack_projects::workspace::ADDED),
-            bin: std::env::var_os("WHYSTACK_BIN").map(PathBuf::from),
+            bin: whystack_stack::setup::starter(),
         })
     }
 

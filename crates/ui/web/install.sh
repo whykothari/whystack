@@ -48,6 +48,11 @@ mv "$work/whystack-ui" "$BIN/whystack-ui"
 mv "$work/whystack-cli" "$BIN/whystack-cli"
 chmod +x "$BIN/whystack-ui" "$BIN/whystack-cli"
 say "installed $BIN/whystack-ui and $BIN/whystack-cli"
+if [ -f "$work/whystack-mcp" ]; then
+	mv "$work/whystack-mcp" "$BIN/whystack-mcp"
+	chmod +x "$BIN/whystack-mcp"
+	say "installed $BIN/whystack-mcp"
+fi
 
 fetch whystack-cli.tar.gz
 mkdir -p "$(dirname "$SHARE")"

@@ -1,9 +1,8 @@
 {
   "mcpServers": {
     "whystack": {
-      "command": "whystack",
+      "command": "whystack-mcp",
       "args": [
-        "mcp",
         "--write"
       ]
     }

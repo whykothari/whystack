@@ -83,6 +83,25 @@ pub fn set_root(dir: &Path) {
     whystack_base::paths::set_stack_root(fs::canonicalize(dir).ok());
 }
 
+pub fn starter() -> Option<PathBuf> {
+    if let Some(bin) = std::env::var_os("WHYSTACK_BIN") {
+        return Some(PathBuf::from(bin));
+    }
+    let exe = std::env::current_exe().ok()?;
+    let beside = exe.parent().map(|dir| dir.join("whystack"));
+    let in_clone = exe.ancestors().nth(3).map(|top| top.join("app/bin/whystack"));
+    [beside, in_clone]
+        .into_iter()
+        .flatten()
+        .find(|path| path.is_file())
+        .and_then(|path| fs::canonicalize(path).ok())
+}
+
+pub fn clone_mcp(starter: &Path) -> Option<PathBuf> {
+    let built = starter.ancestors().nth(3)?.join("target/release/whystack-mcp");
+    built.is_file().then_some(built)
+}
+
 pub fn cli_root(exe: &Path) -> Result<PathBuf, String> {
     let from = std::env::var_os("WHYSTACK_BIN").map(PathBuf::from);
     let clone = from

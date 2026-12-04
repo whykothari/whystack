@@ -698,7 +698,6 @@ dependencies = [
  "whystack-base",
  "whystack-engine",
  "whystack-health",
- "whystack-mcp",
  "whystack-projects",
  "whystack-stack",
 ]
@@ -733,6 +732,7 @@ dependencies = [
  "serde_json",
  "whystack-base",
  "whystack-engine",
+ "whystack-health",
  "whystack-projects",
  "whystack-stack",
 ]

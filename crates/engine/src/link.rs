@@ -222,6 +222,9 @@ pub fn run(ctx: &mut Ctx, dry: bool) -> Result<bool, String> {
         place(ctx, &mut want, src, dst);
     }
     if let Some(bin) = ctx.env.bin.clone() {
+        if let Some(mcp) = whystack_stack::setup::clone_mcp(&bin) {
+            place(ctx, &mut want, mcp, home.join(".local/bin/whystack-mcp"));
+        }
         place(ctx, &mut want, bin, home.join(".local/bin/whystack"));
     }
     unpack(ctx, "claude", &home.join(".claude/settings.json"), true)?;

@@ -3,9 +3,8 @@
   "mcpServers": {
     "whystack": {
       "type": "stdio",
-      "command": "whystack",
+      "command": "whystack-mcp",
       "args": [
-        "mcp",
         "--write"
       ]
     }

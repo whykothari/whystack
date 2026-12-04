@@ -49,7 +49,7 @@ fn kept(state: &Path, stack: Option<&Path>) -> Vec<String> {
         said.push(format!("keeps {}. It holds your files from before the first link", short(&state.join(KEPT))));
     }
     said.push("keeps ~/.claude/settings.json and ~/.codex/config.toml as they are. whystack link merged settings into them, and whystack holds no old copy".to_string());
-    said.push("keeps the programs whystack-cli and whystack-ui. Remove them from ~/.local/bin, and remove ~/.local/share/whystack".to_string());
+    said.push("keeps the programs whystack-cli, whystack-ui, and whystack-mcp. Remove them from ~/.local/bin, and remove ~/.local/share/whystack".to_string());
     said
 }
 

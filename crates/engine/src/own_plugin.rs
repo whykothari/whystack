@@ -53,8 +53,8 @@ pub fn install(ctx: &mut Ctx) -> Result<(), String> {
         let have: Value = serde_json::from_str(&run_text("claude", &["plugin", "list", "--json"]))
             .unwrap_or(json!([]));
         for (id, file) in [
-            (ID, "app/plugin/.claude-plugin/plugin.json"),
-            (MOD, "app/plugin/mod/.claude-plugin/plugin.json"),
+            (ID, "plugins/whystack/.claude-plugin/plugin.json"),
+            (MOD, "plugins/whystack-mod/.claude-plugin/plugin.json"),
         ] {
             let found = have
                 .as_array()
@@ -86,7 +86,7 @@ pub fn install(ctx: &mut Ctx) -> Result<(), String> {
             .join(MARKET)
             .join("whystack");
         let stale =
-            version(&top, "app/plugin/plugin.json").is_some_and(|v| !cache.join(v).is_dir());
+            version(&top, "plugins/whystack/plugin.json").is_some_and(|v| !cache.join(v).is_dir());
         if ctx.read_json(&file)?.unwrap_or(json!({}))["plugins"][ID].is_null() || stale {
             try_run(ctx, "codex", &["plugin", "add", ID]);
         }

@@ -86,7 +86,7 @@ jq -e '.enabledPlugins // {} | has("design@whystack") | not' "$p/.claude/setting
 	pass "none takes out the plugins" || fail "none takes out the plugins"
 
 rpc() { jq -cn --arg m "$1" --argjson a "$2" '{jsonrpc: "2.0", id: 1, method: "tools/call", params: {name: $m, arguments: $a}}'; }
-mcp_text() { "$whystack" mcp "$@" | jq -r '.result.content[0].text // .error.message'; }
+mcp_text() { "$work/bin/whystack-mcp" "$@" | jq -r '.result.content[0].text // .error.message'; }
 rpc plan "{\"action\": \"mode\", \"folder\": \"$p\", \"mode\": \"design\"}" | mcp_text >"$work/out"
 has "$work/out" "plan for" && has "$work/out" "sum: " && pass "the MCP plan shows the plan and its sum" || fail "the MCP plan shows the plan and its sum"
 has "$p/.whystack/config.toml" 'mode = "design"' && fail "the MCP plan changes nothing" || pass "the MCP plan changes nothing"

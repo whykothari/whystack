@@ -8,12 +8,12 @@
   "plugins": [
     {
       "name": "whystack",
-      "source": "./app/plugin",
+      "source": "./plugins/whystack",
       "description": "Lets an agent change whystack only through the whystack MCP tools, after the user agrees. With no MCP tools, the agent opens whystack-ui in the browser."
     },
     {
       "name": "whystack-mod",
-      "source": "./app/plugin/mod",
+      "source": "./plugins/whystack-mod",
       "description": "Adds /whystack-mod and /mode to Claude Code. /whystack-mod opens a pane with the root, the mode, the plugins, MCP servers and skills of the session, and the whystack MCP tools."
     }
   ]
