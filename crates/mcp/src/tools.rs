@@ -128,7 +128,7 @@ pub fn call(params: &Value, write: bool) -> Value {
     let result = match TOOLS.iter().find(|t| t.name == name) {
         None => Err(format!("no tool {name}")),
         Some(t) if t.tier != Tier::Read && !write => Err(format!(
-            "whystack mcp runs read-only, so {name} is off. Start it with whystack mcp --write"
+            "whystack-mcp runs read-only, so {name} is off. Start it with whystack-mcp --write"
         )),
         Some(t) if t.name == "mode_show" => show(args),
         Some(t) if t.name == "plan" => plan(args),
