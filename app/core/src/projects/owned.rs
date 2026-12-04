@@ -12,6 +12,9 @@ pub struct Owned {
     pub approved: Option<String>,
     pub claude_old: Option<Value>,
     pub codex_old: Option<Value>,
+    pub cursor_old: Option<Value>,
+    pub copilot_old: Option<Value>,
+    pub antigravity_old: Option<Value>,
     pub claude_keys: Option<Value>,
     pub claude_mcp: Vec<String>,
     pub claude_off: Vec<String>,
@@ -51,7 +54,8 @@ impl Owned {
             "claude_mcp": self.claude_mcp, "claude_off": self.claude_off,
             "copilot_off": self.copilot_off, "cursor_off": self.cursor_off,
             "codex_trust": self.codex_trust, "codex_file": self.codex_file,
-            "codex_declined": self.codex_declined,
+            "codex_declined": self.codex_declined, "cursor_old": self.cursor_old,
+            "copilot_old": self.copilot_old, "antigravity_old": self.antigravity_old,
         })
     }
 
@@ -64,6 +68,9 @@ impl Owned {
             approved: text(&v["approved"]),
             claude_old: some(&v["claude_old"]),
             codex_old: some(&v["codex_old"]),
+            cursor_old: some(&v["cursor_old"]),
+            copilot_old: some(&v["copilot_old"]),
+            antigravity_old: some(&v["antigravity_old"]),
             claude_keys: some(&v["claude_keys"]),
             claude_mcp: list(&v["claude_mcp"]),
             claude_off: list(&v["claude_off"]),
@@ -75,6 +82,14 @@ impl Owned {
         }
     }
 
+    fn olds(&self) -> [&Option<Value>; 5] {
+        [&self.claude_old, &self.codex_old, &self.cursor_old, &self.copilot_old, &self.antigravity_old]
+    }
+
+    fn olds_mut(&mut self) -> [&mut Option<Value>; 5] {
+        [&mut self.claude_old, &mut self.codex_old, &mut self.cursor_old, &mut self.copilot_old, &mut self.antigravity_old]
+    }
+
     pub fn has_mode(&self) -> bool {
         self.name.is_some()
     }
@@ -84,7 +99,7 @@ impl Owned {
         let Some(key) = key else {
             return Ok(out);
         };
-        for field in [&mut out.claude_old, &mut out.codex_old] {
+        for field in out.olds_mut() {
             for entry in field.iter_mut().filter_map(Value::as_array_mut).flatten() {
                 let had = entry["had"] == Value::Bool(true);
                 let wrote = entry.get("wrote").is_some();
@@ -100,13 +115,13 @@ impl Owned {
     }
 
     pub fn sealed(&self) -> bool {
-        [&self.claude_old, &self.codex_old].into_iter().flatten().any(|f| {
+        self.olds().into_iter().flatten().any(|f| {
             is_sealed(f) || f.as_array().into_iter().flatten().any(|e| is_sealed(&e["value"]) || is_sealed(&e["wrote"]))
         })
     }
 
     pub fn plain_old(&self) -> bool {
-        [&self.claude_old, &self.codex_old]
+        self.olds()
             .into_iter()
             .flatten()
             .flat_map(|f| f.as_array().into_iter().flatten())
@@ -124,7 +139,7 @@ impl Owned {
             let part = |i: usize| v["sealed"][i].as_str().and_then(unhex).unwrap_or_default();
             vault::open(&key, &part(0), &part(1)).ok().and_then(|p| serde_json::from_slice(&p).ok())
         };
-        for field in [&mut out.claude_old, &mut out.codex_old] {
+        for field in out.olds_mut() {
             if let Some(v) = field.as_ref().filter(|v| is_sealed(v)) {
                 *field = plain(v);
             }
@@ -154,7 +169,7 @@ impl Owned {
     }
 
     pub fn secret_old(&self) -> Option<String> {
-        [&self.claude_old, &self.codex_old]
+        self.olds()
             .into_iter()
             .flatten()
             .filter_map(Value::as_array)
@@ -274,7 +289,7 @@ pub fn applied_in(state: &Path, start: &Path, stop: &Path) -> Option<(PathBuf, S
 pub fn applied(start: &Path) -> Option<(PathBuf, String)> {
     let start = std::fs::canonicalize(start).ok()?;
     let stop = crate::setup::home().and_then(|h| std::fs::canonicalize(h).ok())?;
-    applied_in(&crate::mac::state_dir().ok()?, &start, &stop)
+    applied_in(&crate::paths::state_dir().ok()?, &start, &stop)
 }
 
 #[cfg(test)]

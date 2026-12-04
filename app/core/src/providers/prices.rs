@@ -1,4 +1,4 @@
-use crate::mac::state_dir;
+use crate::paths::state_dir;
 use crate::providers::{save, seconds_now};
 use serde_json::{Map, Value, json};
 use std::collections::HashMap;

@@ -222,7 +222,7 @@ pub fn count_usage() -> Result<Value, String> {
         .collect();
     sort_rows(&mut servers, "server");
 
-    let providers: Vec<Value> = PROVIDERS
+    let providers: Vec<Value> = AGENTS
         .iter()
         .map(|p| {
             let read = has_logs(p.id) && crate::connected::usable(p.id);

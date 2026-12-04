@@ -1,4 +1,4 @@
-use crate::mac::state_dir;
+use crate::paths::state_dir;
 use crate::providers::{find_bin, save, seconds_now};
 use crate::runner::{self, Spec};
 use crate::setup::home;

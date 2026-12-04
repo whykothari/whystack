@@ -97,10 +97,9 @@ pub fn write_json(body: &str) -> Result<String, String> {
         ));
     }
     crate::edit::check_syntax(path, text)?;
-    if let Some(parent) = full.parent() {
-        fs::create_dir_all(parent).map_err(|e| format!("cannot make the folder of {path}: {e}"))?;
-    }
-    crate::atomic::write(&full, text, None).map_err(|e| format!("cannot write {path}: {e}"))?;
+    let verb = if new { "made" } else { "changed" };
+    let edit = Edit::project(&root, &format!("{verb} {path} on the page"));
+    crate::engine::edit::save(edit.write(&full, text, 0o644))?;
     Ok(json!({ "ok": true, "path": path }).to_string())
 }
 
@@ -128,14 +127,8 @@ pub fn delete_json(body: &str) -> Result<String, String> {
     if meta.is_dir() {
         return Err(format!("{path} is a folder"));
     }
-    fs::remove_file(&full).map_err(|e| format!("cannot delete {path}: {e}"))?;
-    let mut dir = full.parent();
-    while let Some(folder) = dir.filter(|d| *d != root && is_empty_dir(d)) {
-        if fs::remove_dir(folder).is_err() {
-            break;
-        }
-        dir = folder.parent();
-    }
+    let edit = Edit::project(&root, &format!("deleted {path} on the page"));
+    crate::engine::edit::save(edit.remove(&full, &root))?;
     Ok(json!({ "ok": true }).to_string())
 }
 

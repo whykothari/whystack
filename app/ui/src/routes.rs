@@ -20,8 +20,11 @@ pub fn route(path: &str, query: &str) -> (&'static str, &'static str, String) {
     let result = match path {
         "/api/mode" => Ok(mode_json()),
         "/api/files" => repo::files_json(repo::WORKTREE),
-        "/api/mac" => mac::mac_json(),
-        "/api/projects" => mac::projects_json(),
+        "/api/mac" => projects::machine::machine_json(),
+        "/api/projects" => {
+            engine::page::forget_gone_worktrees();
+            projects::list::projects_json()
+        }
         "/api/usage" => usage::usage_json(get("fresh").is_some()),
         "/api/tokens" => tokens::tokens_json(get("fresh").is_some()),
         "/api/providers" => providers::providers_json(get("fresh").is_some()),
@@ -55,9 +58,9 @@ pub fn post(path: &str, body: &str) -> (&'static str, &'static str, String) {
         "/pair/start" => pair::start_json(),
         "/pair/status" => pair::status_json(body),
         "/api/check" => repo::check_json(),
-        "/api/use" => mac::use_json(body),
-        "/api/use/preview" => mac::preview_json(body),
-        "/api/run" => mac::run_json(body),
+        "/api/use" => engine::page::use_json(body),
+        "/api/use/preview" => engine::page::preview_json(body),
+        "/api/run" => engine::page::run_json(body),
         "/api/mcp/login" => mcp::login_json(body),
         "/api/mcp/logout" => mcp::logout_json(body),
         "/api/mcp/toggle" => mcpsync::toggle_json(body),

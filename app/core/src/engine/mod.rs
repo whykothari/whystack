@@ -11,15 +11,17 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 pub mod apply;
+pub mod edit;
 pub mod forget;
 pub mod link;
 pub mod mode;
 pub mod mode_steps;
 pub mod modediff;
 pub mod modefile;
-pub mod off;
 pub mod own_plugin;
+pub mod page;
 pub mod plugins;
+pub mod port;
 pub mod record;
 pub mod undo;
 pub mod unuse;
@@ -30,6 +32,8 @@ pub mod write;
 pub use apply::*;
 pub use view::View;
 
+#[cfg(test)]
+mod edit_tests;
 #[cfg(test)]
 mod tests;
 
@@ -54,7 +58,7 @@ impl Env {
         Ok(Env {
             home,
             stack: Stack::load(&root)?,
-            state: crate::mac::state_dir()?,
+            state: crate::paths::state_dir()?,
             workspaces: list(crate::workspace::WORKSPACES),
             added: list(crate::workspace::ADDED),
             bin: std::env::var_os("WHYSTACK_BIN").map(PathBuf::from),

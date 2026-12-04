@@ -1,4 +1,4 @@
-use crate::mac::state_dir;
+use crate::paths::state_dir;
 use crate::providers::{find_bin, run_capped_all};
 use crate::runner::{self, Spec};
 use crate::setup::{home, stack};

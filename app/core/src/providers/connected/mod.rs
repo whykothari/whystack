@@ -1,5 +1,5 @@
-use crate::mac::state_dir;
-use crate::providers::{PROVIDERS, checks_login, save};
+use crate::paths::state_dir;
+use crate::providers::{AGENTS, checks_login, save};
 use serde_json::{Value, json};
 use std::fs;
 use std::sync::Mutex;

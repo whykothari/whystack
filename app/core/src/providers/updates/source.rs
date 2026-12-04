@@ -98,7 +98,7 @@ pub fn site(item: &Item) -> Option<&'static str> {
     {
         return Some(page);
     }
-    PROVIDERS
+    AGENTS
         .iter()
         .find(|p| p.id == id)
         .map(|p| p.site)
@@ -251,7 +251,7 @@ pub fn items(home: &Path, casks: &HashMap<String, (String, bool)>) -> Vec<Item> 
             with_cli: false,
         });
     };
-    for p in &PROVIDERS {
+    for p in &AGENTS {
         if let Some(bin) = p.bins.iter().find_map(|b| find_bin(b)) {
             add(p.id.to_string(), p.name.to_string(), "cli", bin);
         }

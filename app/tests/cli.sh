@@ -68,6 +68,7 @@ new_repo() {
 . "$repo/app/tests/cli-home.sh"
 . "$repo/app/tests/cli-files.sh"
 . "$repo/app/tests/cli-modes.sh"
+. "$repo/app/tests/cli-health.sh"
 
 [ "$fails" -eq 0 ] || { printf '%s checks failed\n' "$fails"; exit 1; }
 echo "all checks pass"

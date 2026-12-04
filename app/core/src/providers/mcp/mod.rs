@@ -1,6 +1,6 @@
 use crate::limits::ask_in;
-use crate::mac::state_dir;
-use crate::providers::{PROVIDERS, find_bin, load, run_capped, save_with, seconds_now};
+use crate::paths::state_dir;
+use crate::providers::{AGENTS, find_bin, load, run_capped, save_with, seconds_now};
 use crate::runner::{self, Spec};
 use crate::setup::home;
 use serde_json::{Value, json};

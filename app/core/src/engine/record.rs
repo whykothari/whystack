@@ -34,7 +34,7 @@ pub fn now() -> i64 {
 }
 
 pub fn key(state: &Path) -> Option<[u8; 32]> {
-    if std::env::var("WHYSTACK_VAULT").is_ok_and(|v| v == "off") {
+    if vault::off() {
         return None;
     }
     vault::key_for(state).ok()

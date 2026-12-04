@@ -95,6 +95,7 @@ pub fn get(service: &str, account: &str) -> Option<String> {
     lookup(service, account).ok().flatten()
 }
 
+#[cfg(not(test))]
 const NOT_FOUND: i32 = 44;
 
 pub fn lookup(service: &str, account: &str) -> Result<Option<String>, String> {
@@ -156,11 +157,11 @@ mod tests {
 
     #[test]
     fn names_are_one_word() {
-        assert_eq!(word("claude/my-server"), "claude/my-server");
-        assert_eq!(word("cursor/a b"), "x-637572736f722f612062");
+        assert_eq!(word("agent/my-server"), "agent/my-server");
+        assert_eq!(word("other/a b"), "x-6f746865722f612062");
         assert_eq!(word("a\"b"), "x-612262");
         assert_eq!(unhex(&hex("é {}".as_bytes())).as_deref(), Some("é {}"));
-        let line = set_line("whystack-ui-mcp-secrets", "claude/a", &"k".repeat(1100)).unwrap();
+        let line = set_line("whystack-ui-mcp-secrets", "agent/a", &"k".repeat(1100)).unwrap();
         assert!(line.len() <= MAX_LINE && line.contains(&"6b".repeat(1100)));
         assert_eq!(
             set_line("s", "a", &"k".repeat(2100)),

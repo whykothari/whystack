@@ -21,10 +21,6 @@ pub fn codex_add(home: &Path, name: &str, server: &Server) -> Result<(), String>
             "the page could not add {name} to ~/.codex/config.toml"
         ));
     }
-    if let Some(dir) = path.parent() {
-        fs::create_dir_all(dir).map_err(|e| format!("cannot make ~/.codex: {e}"))?;
-    }
-    let mode = (!path.exists()).then_some(0o600);
-    crate::atomic::write(&path, &new, mode)
-        .map_err(|e| format!("cannot save ~/.codex/config.toml: {e}"))
+    let note = format!("added the MCP server {name} to Codex");
+    crate::engine::edit::save(crate::engine::edit::Edit::computer(&note).write(&path, &new, 0o600))
 }

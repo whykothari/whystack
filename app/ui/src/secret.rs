@@ -1,7 +1,7 @@
 use super::*;
 
 pub fn saved_token() -> Option<String> {
-    let file = mac::state_dir().ok()?.join(token_name());
+    let file = paths::state_dir().ok()?.join(token_name());
     let text = std::fs::read_to_string(file).ok()?;
     let token = text.trim();
     is_token(token).then(|| token.to_string())
@@ -45,7 +45,7 @@ pub fn port() -> u16 {
 
 pub fn save_token() -> Result<PathBuf, String> {
     let token = TOKEN.get().ok_or("the page secret is not made yet")?;
-    let dir = mac::state_dir()?;
+    let dir = paths::state_dir()?;
     std::fs::create_dir_all(&dir)
         .map_err(|e| format!("cannot make {}: {e}", setup::short(&dir)))?;
     let url = format!("http://{}:{}/#token={token}", page_host(), port());

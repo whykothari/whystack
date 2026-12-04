@@ -7,10 +7,10 @@ pub fn add_to(name: &str, body: &str) -> Result<String, String> {
         return Err(format!("{} is not a folder", short(&path)));
     }
     let path = fs::canonicalize(&path).map_err(|e| e.to_string())?;
-    if name == ADDED {
-        if let Some(refusal) = worktree_refusal(&path) {
-            return Err(refusal);
-        }
+    if name == ADDED
+        && let Some(refusal) = worktree_refusal(&path)
+    {
+        return Err(refusal);
     }
     let home_real = home().and_then(|h| fs::canonicalize(h).ok());
     if name == ADDED && home_real.as_ref().is_some_and(|h| h.starts_with(&path)) {
@@ -65,7 +65,7 @@ pub fn ready_lock() -> std::sync::MutexGuard<'static, Option<std::process::Child
 pub fn spawn_helper() -> Result<std::process::Child, String> {
     use std::process::Stdio;
     runner::spawn_with(
-        Spec::new(crate::mac::OSASCRIPT).args(["-l", "JavaScript", "-e", FOLDER_DIALOG]),
+        Spec::new(crate::paths::OSASCRIPT).args(["-l", "JavaScript", "-e", FOLDER_DIALOG]),
         Stdio::piped(),
         Stdio::piped(),
         Stdio::piped(),

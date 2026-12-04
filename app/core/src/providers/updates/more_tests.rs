@@ -1,20 +1,10 @@
 use super::*;
 
 #[test]
-fn install_lines_need_no_shell() {
-    assert_eq!(
-        install_parts("npm install -g @openai/codex"),
-        Ok(InstallParts::Npm("@openai/codex".into()))
-    );
-    assert_eq!(
-        install_parts("curl -fsSL https://claude.ai/install.sh | bash"),
-        Ok(InstallParts::Script("https://claude.ai/install.sh".into()))
-    );
-    assert_eq!(
-        install_parts("curl https://cursor.com/install -fsS | bash"),
-        Ok(InstallParts::Script("https://cursor.com/install".into()))
-    );
-    assert!(install_parts("rm -rf / ; echo").is_err());
+fn an_agent_with_no_install_gets_no_command() {
+    assert!(install_spec(Install::None).is_err());
+    assert!(install_command("antigravity").is_none());
+    assert_eq!(install_command("codex"), Some(("Codex", Install::Npm("@openai/codex"))));
 }
 
 #[test]

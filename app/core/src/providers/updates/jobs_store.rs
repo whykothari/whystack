@@ -17,7 +17,7 @@ pub fn db() -> Option<Connection> {
 
 #[cfg(not(test))]
 pub fn old_file() -> Option<PathBuf> {
-    crate::mac::state_dir()
+    crate::paths::state_dir()
         .ok()
         .map(|d| d.join(format!("update-jobs-{}.json", crate::page::port())))
 }

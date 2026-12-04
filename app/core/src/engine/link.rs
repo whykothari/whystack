@@ -178,23 +178,19 @@ fn stale_links(ctx: &mut Ctx, want: &[PathBuf]) -> usize {
     removed
 }
 
-pub fn run(ctx: &mut Ctx, dry: bool) -> Result<bool, String> {
-    let home = ctx.env.home.clone();
-    if dry {
-        unpack(ctx, "claude", &home.join(".claude/settings.json"), false)?;
-        unpack(ctx, "codex", &home.join(".codex/config.toml"), false)?;
-        return Ok(true);
-    }
+fn places(ctx: &Ctx) -> Result<Vec<(PathBuf, PathBuf)>, String> {
     let root = ctx.env.repo().to_path_buf();
-    let mut want = Vec::new();
+    let home = ctx.env.home.clone();
     let a = |p: &str| root.join(p);
     let h = |p: &str| home.join(p);
-    place(ctx, &mut want, a("agents/AGENTS.md"), h(".agents/AGENTS.md"));
-    place(ctx, &mut want, a("agents/AGENTS.md"), h(".codex/AGENTS.md"));
-    place(ctx, &mut want, a("agents/claude/CLAUDE.md"), h(".claude/CLAUDE.md"));
-    place(ctx, &mut want, a("agents/styles"), h(".agents/styles"));
+    let mut out = vec![
+        (a("agents/AGENTS.md"), h(".agents/AGENTS.md")),
+        (a("agents/AGENTS.md"), h(".codex/AGENTS.md")),
+        (a("agents/claude/CLAUDE.md"), h(".claude/CLAUDE.md")),
+        (a("agents/styles"), h(".agents/styles")),
+    ];
     for style in crate::stack::rules::names_in(&a("agents/styles")).into_iter().filter(|s| s.ends_with(".md")) {
-        place(ctx, &mut want, a(&format!("agents/styles/{style}")), h(&format!(".claude/output-styles/{style}")));
+        out.push((a(&format!("agents/styles/{style}")), h(&format!(".claude/output-styles/{style}"))));
     }
     let roles: Vec<String> = if root.join("roles/core").is_dir() { vec!["core".into()] } else { vec![] };
     let mut names = Vec::new();
@@ -204,20 +200,35 @@ pub fn run(ctx: &mut Ctx, dry: bool) -> Result<bool, String> {
             return Err(format!("two skills are named {name}"));
         }
         names.push(name.clone());
-        place(ctx, &mut want, skill.clone(), h(&format!(".agents/skills/{name}")));
-        place(ctx, &mut want, skill, h(&format!(".claude/skills/{name}")));
+        out.push((skill.clone(), h(&format!(".agents/skills/{name}"))));
+        out.push((skill, h(&format!(".claude/skills/{name}"))));
     }
-    place(ctx, &mut want, a("agents/claude/statusline.sh"), h(".claude/statusline.sh"));
-    place(ctx, &mut want, a("agents/claude/keybindings.json"), h(".claude/keybindings.json"));
-    place(ctx, &mut want, a("agents/claude/hooks/privacy-guard.py"), h(".claude/hooks/privacy-guard.py"));
+    out.push((a("agents/claude/statusline.sh"), h(".claude/statusline.sh")));
+    out.push((a("agents/claude/keybindings.json"), h(".claude/keybindings.json")));
+    out.push((a("agents/claude/hooks/privacy-guard.py"), h(".claude/hooks/privacy-guard.py")));
+    Ok(out)
+}
+
+pub fn run(ctx: &mut Ctx, dry: bool) -> Result<bool, String> {
+    let home = ctx.env.home.clone();
+    if dry {
+        unpack(ctx, "claude", &home.join(".claude/settings.json"), false)?;
+        unpack(ctx, "codex", &home.join(".codex/config.toml"), false)?;
+        return Ok(true);
+    }
+    let root = ctx.env.repo().to_path_buf();
+    let mut want = Vec::new();
+    for (src, dst) in places(ctx)? {
+        place(ctx, &mut want, src, dst);
+    }
     if let Some(bin) = ctx.env.bin.clone() {
-        place(ctx, &mut want, bin, h(".local/bin/whystack"));
+        place(ctx, &mut want, bin, home.join(".local/bin/whystack"));
     }
-    unpack(ctx, "claude", &h(".claude/settings.json"), true)?;
-    unpack(ctx, "codex", &h(".codex/config.toml"), true)?;
+    unpack(ctx, "claude", &home.join(".claude/settings.json"), true)?;
+    unpack(ctx, "codex", &home.join(".codex/config.toml"), true)?;
     let plugins_ok = plugins::register(ctx, None).is_ok();
     own_plugin::install(ctx)?;
-    if a("agents/claude/hooks/privacy-guard.py").exists() && !h(".claude/hooks/private-terms.txt").is_file() {
+    if root.join("agents/claude/hooks/privacy-guard.py").exists() && !home.join(".claude/hooks/private-terms.txt").is_file() {
         ctx.say("add your private terms to ~/.claude/hooks/private-terms.txt, one per line, so the privacy guard can find them");
     }
     let removed = stale_links(ctx, &want);
@@ -225,6 +236,19 @@ pub fn run(ctx: &mut Ctx, dry: bool) -> Result<bool, String> {
         ctx.say(format!("removed {removed} links that whystack no longer wants, such as role skills. This computer holds core only"));
     }
     Ok(plugins_ok)
+}
+
+pub fn unlink(ctx: &mut Ctx) -> Result<bool, String> {
+    let mut seen = Vec::new();
+    for (src, dst) in places(ctx)? {
+        if fs::read_link(&dst).is_ok_and(|t| t == src) && !seen.contains(&dst) {
+            ctx.act(Act::Unlink { path: dst.clone() });
+            seen.push(dst);
+        }
+    }
+    let removed = seen.len() + stale_links(ctx, &seen);
+    ctx.say(format!("removed {removed} links from the agent folders to the stack"));
+    Ok(true)
 }
 
 pub fn place_now(src: &Path, dst: &Path, state: &Path, say: &mut Vec<Line>) -> Result<(), String> {

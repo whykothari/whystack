@@ -64,6 +64,7 @@ pub fn config_lock() -> std::sync::MutexGuard<'static, ()> {
 }
 
 pub fn edit_toml(
+    project: Option<&Path>,
     path: &Path,
     table: &str,
     name: &str,
@@ -71,16 +72,35 @@ pub fn edit_toml(
     value: Option<Value>,
 ) -> Result<(), String> {
     let _lock = config_lock();
-    edit_toml_locked(path, table, name, key, value)
+    edit_toml_locked(project, path, table, name, key, value)
 }
 
 pub fn edit_toml_locked(
+    project: Option<&Path>,
     path: &Path,
     table: &str,
     name: &str,
     key: &str,
     value: Option<Value>,
 ) -> Result<(), String> {
+    let Some(new) = toml_edit(path, table, name, key, value)? else {
+        return Ok(());
+    };
+    let note = format!("set {key} of {name} in {}", short(path));
+    let edit = match project {
+        Some(dir) => Edit::project(dir, &note),
+        None => Edit::computer(&note),
+    };
+    crate::engine::edit::save(edit.write(path, &new, 0o600))
+}
+
+pub fn toml_edit(
+    path: &Path,
+    table: &str,
+    name: &str,
+    key: &str,
+    value: Option<Value>,
+) -> Result<Option<String>, String> {
     let old = read_config(path)?;
     let bare = format!("{table}.{name}");
     let is_bare = name
@@ -101,13 +121,7 @@ pub fn edit_toml_locked(
     if *got != want {
         return Err(format!("the page could not set {key} in {}", short(path)));
     }
-    if new == old {
-        return Ok(());
-    }
-    let dir = path.parent().ok_or("the file has no folder")?;
-    fs::create_dir_all(dir).map_err(|e| format!("cannot make {}: {e}", short(dir)))?;
-    let mode = (!path.exists()).then_some(0o600);
-    crate::atomic::write(path, &new, mode).map_err(|e| format!("cannot save {}: {e}", short(path)))
+    Ok((new != old).then_some(new))
 }
 
 pub fn clear_claude_project(dir: &Path, id: &str) -> Result<(), String> {
@@ -129,8 +143,8 @@ pub fn clear_claude_project(dir: &Path, id: &str) -> Result<(), String> {
         object.shift_remove("enabledPlugins");
     }
     let text = serde_json::to_string_pretty(&value).map_err(|e| e.to_string())? + "\n";
-    crate::atomic::write(&path, &text, None)
-        .map_err(|e| format!("cannot save {}: {e}", short(&path)))
+    let note = format!("cleared the project setting of {id}");
+    crate::engine::edit::save(Edit::project(dir, &note).write(&path, &text, 0o600))
 }
 
 pub fn trust_codex_project(home: &Path, dir: &Path) -> Result<(), String> {
@@ -139,6 +153,7 @@ pub fn trust_codex_project(home: &Path, dir: &Path) -> Result<(), String> {
     }
     let path = dir.to_string_lossy();
     edit_toml(
+        None,
         &codex_config(home),
         "projects",
         &path,
@@ -191,7 +206,7 @@ pub fn set_json(body: &str) -> Result<String, String> {
                     run(agent, &home, &["plugin", "disable", &id, "--scope", "user"])?;
                 } else {
                     run(agent, &home, &["plugin", "add", &id])?;
-                    edit_toml(&config, "plugins", &id, "enabled", Some(json!(false)))?;
+                    edit_toml(None, &config, "plugins", &id, "enabled", Some(json!(false)))?;
                 }
             } else if agent == "claude" {
                 run(
@@ -212,7 +227,7 @@ pub fn set_json(body: &str) -> Result<String, String> {
                 let verb = if on { "enable" } else { "disable" };
                 run(agent, &home, &["plugin", verb, &id, "--scope", "user"])?;
             } else {
-                edit_toml(&config, "plugins", &id, "enabled", Some(json!(on)))?;
+                edit_toml(None, &config, "plugins", &id, "enabled", Some(json!(on)))?;
             }
         }
         "project" => {
@@ -249,6 +264,7 @@ pub fn set_json(body: &str) -> Result<String, String> {
                     );
                 }
                 edit_toml(
+                    Some(&dir),
                     &dir.join(".codex/config.toml"),
                     "plugins",
                     &id,

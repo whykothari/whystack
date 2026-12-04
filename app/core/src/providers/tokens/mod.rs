@@ -1,4 +1,4 @@
-use crate::mac::state_dir;
+use crate::paths::state_dir;
 use crate::prices::{self, Table};
 use crate::providers::{save, seconds_now};
 use crate::setup::home;

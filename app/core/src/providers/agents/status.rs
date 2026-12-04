@@ -1,21 +1,21 @@
 use super::*;
 
-pub fn status(provider: &Provider, row: &Value) -> (&'static str, Option<String>) {
+pub fn status(agent: &Agent, row: &Value) -> (&'static str, Option<String>) {
     if row["path"].is_null() && row["app"].is_null() {
         return ("missing", None);
     }
-    let bin = provider.bins.first().copied().unwrap_or_default();
+    let bin = agent.bins.first().copied().unwrap_or_default();
     if !row["path"].is_null() && row["version"].is_null() {
         return (
             "warning",
             Some(format!("{bin} --version failed, so the CLI may not work.")),
         );
     }
-    let checked = checks_login(provider.id);
-    match (row["auth"]["state"].as_str(), login_command(provider)) {
+    let checked = checks_login(agent.id);
+    match (row["auth"]["state"].as_str(), agent.login_command()) {
         (Some("signed_out"), Some(login)) => (
             "error",
-            Some(format!("{} is not signed in. Run {login}.", provider.name)),
+            Some(format!("{} is not signed in. Run {login}.", agent.name)),
         ),
         (Some("unknown"), Some(_)) if checked => (
             "warning",
@@ -36,35 +36,35 @@ pub fn app_path(names: &[&str]) -> Option<PathBuf> {
         .find(|path| path.is_dir())
 }
 
-pub fn detect(provider: &Provider, home: &Path) -> Value {
-    let app = app_path(provider.apps);
-    let bin = provider.bins.iter().find_map(|name| {
+pub fn detect(agent: &Agent, home: &Path) -> Value {
+    let app = app_path(agent.apps);
+    let bin = agent.bins.iter().find_map(|name| {
         find_bin(name).or_else(|| {
             let inside = app.as_ref()?.join("Contents/Resources/app/bin").join(name);
             inside.is_file().then_some(inside)
         })
     });
-    let config = (!provider.config.is_empty())
-        .then(|| home.join(provider.config))
+    let config = (!agent.config.is_empty())
+        .then(|| home.join(agent.config))
         .filter(|dir| dir.is_dir());
     json!({
-        "id": provider.id,
-        "company": provider.company,
-        "name": provider.name,
-        "bin": provider.bins.first(),
+        "id": agent.id,
+        "company": agent.company,
+        "name": agent.name,
+        "bin": agent.bins.first(),
         "path": bin.as_deref().map(short),
         "version": bin.as_deref().and_then(version),
-        "auth": bin.as_deref().map(|b| auth(provider.id, b)),
+        "auth": bin.as_deref().map(|b| auth(agent.id, b)),
         "app": app.as_deref().map(short),
         "config": config.as_deref().map(short),
-        "mcp": provider.mcp,
-        "mcpCheck": crate::mcp::check_kind(provider.id),
-        "acp": (!provider.acp.is_empty()).then_some(provider.acp),
-        "install": (!provider.install.is_empty()).then_some(provider.install),
-        "site": (!provider.site.is_empty()).then_some(provider.site),
-        "login": login_command(provider),
-        "logout": logout_args(provider.id).is_some(),
-        "usage": crate::usage::has_logs(provider.id),
+        "mcp": agent.mcp,
+        "mcpCheck": crate::mcp::check_kind(agent.id),
+        "acp": (!agent.acp.is_empty()).then_some(agent.acp),
+        "install": agent.install.line(),
+        "site": (!agent.site.is_empty()).then_some(agent.site),
+        "login": agent.login_command(),
+        "logout": !agent.logout.is_empty(),
+        "usage": crate::usage::has_logs(agent.id),
     })
 }
 
@@ -105,32 +105,33 @@ pub fn login_jobs_json() -> Result<String, String> {
 pub fn login_json(body: &str) -> Result<String, String> {
     let value: Value = serde_json::from_str(body).map_err(|e| format!("not valid JSON: {e}"))?;
     let id = value["id"].as_str().ok_or("id is missing")?;
-    let provider = PROVIDERS
+    let agent = AGENTS
         .iter()
         .find(|p| p.id == id)
         .ok_or_else(|| format!("no provider named {id}"))?;
-    let args = login_args(provider.id)
-        .ok_or_else(|| format!("the page cannot sign in to {}", provider.name))?;
-    let bin = provider
+    if agent.login.is_empty() {
+        return Err(format!("the page cannot sign in to {}", agent.name));
+    }
+    let bin = agent
         .bins
         .iter()
         .find_map(|name| find_bin(name))
-        .ok_or_else(|| format!("cannot find the {} CLI on this computer", provider.name))?;
+        .ok_or_else(|| format!("cannot find the {} CLI on this computer", agent.name))?;
     let mut jobs = LOGINS.lock().unwrap_or_else(|p| p.into_inner());
     if jobs
         .iter()
-        .any(|j| j.id == provider.id && j.state == "waiting")
+        .any(|j| j.id == agent.id && j.state == "waiting")
     {
         return Err(format!(
             "a sign-in to {} already waits for the browser",
-            provider.name
+            agent.name
         ));
     }
-    let child = runner::spawn(Spec::new(bin).args(args), Stdio::null(), Stdio::null())
+    let child = runner::spawn(Spec::new(bin).args(agent.login), Stdio::null(), Stdio::null())
         .map_err(|e| format!("cannot start the sign-in: {e}"))?;
-    jobs.retain(|j| j.id != provider.id);
+    jobs.retain(|j| j.id != agent.id);
     jobs.push(LoginJob {
-        id: provider.id,
+        id: agent.id,
         child,
         started: Instant::now(),
         state: "waiting",
@@ -141,18 +142,19 @@ pub fn login_json(body: &str) -> Result<String, String> {
 pub fn logout_json(body: &str) -> Result<String, String> {
     let value: Value = serde_json::from_str(body).map_err(|e| format!("not valid JSON: {e}"))?;
     let id = value["id"].as_str().ok_or("id is missing")?;
-    let provider = PROVIDERS
+    let agent = AGENTS
         .iter()
         .find(|p| p.id == id)
         .ok_or_else(|| format!("no provider named {id}"))?;
-    let args = logout_args(provider.id)
-        .ok_or_else(|| format!("the page cannot sign out of {}", provider.name))?;
-    let bin = provider
+    if agent.logout.is_empty() {
+        return Err(format!("the page cannot sign out of {}", agent.name));
+    }
+    let bin = agent
         .bins
         .iter()
         .find_map(|name| find_bin(name))
-        .ok_or_else(|| format!("cannot find the {} CLI on this computer", provider.name))?;
-    let (ok, _) = run_capped(Spec::new(bin).args(args), Duration::from_secs(20))?;
+        .ok_or_else(|| format!("cannot find the {} CLI on this computer", agent.name))?;
+    let (ok, _) = run_capped(Spec::new(bin).args(agent.logout), Duration::from_secs(20))?;
     Ok(json!({ "ok": ok }).to_string())
 }
 
@@ -228,7 +230,7 @@ pub fn providers_json(fresh: bool) -> Result<String, String> {
         .collect();
     let home = home().ok_or("cannot find your home folder")?;
     let rows: Vec<Value> = thread::scope(|scope| {
-        let handles: Vec<_> = PROVIDERS
+        let handles: Vec<_> = AGENTS
             .iter()
             .map(|p| {
                 let home = &home;

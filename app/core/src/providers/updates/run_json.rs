@@ -57,9 +57,9 @@ pub fn run_json(body: &str) -> Result<String, String> {
 pub fn install_json(body: &str) -> Result<String, String> {
     let value: Value = serde_json::from_str(body).map_err(|e| format!("not valid JSON: {e}"))?;
     let id = value["id"].as_str().ok_or("id is missing")?;
-    let (name, line) =
+    let (name, install) =
         install_command(id).ok_or_else(|| format!("whystack has no install command for {id}"))?;
-    let provider = PROVIDERS
+    let provider = AGENTS
         .iter()
         .find(|p| p.id == id)
         .ok_or("no such provider")?;
@@ -68,7 +68,7 @@ pub fn install_json(body: &str) -> Result<String, String> {
             "{name} is on this computer already. Update it instead."
         ));
     }
-    if line.starts_with("npm ") && find_bin("npm").is_none() {
+    if matches!(install, Install::Npm(_)) && find_bin("npm").is_none() {
         return Err(format!(
             "{name} installs with npm, and npm is not on this computer. Install Node.js first."
         ));
@@ -76,7 +76,7 @@ pub fn install_json(body: &str) -> Result<String, String> {
     let job = format!("install:{id}");
     let task_id = job.clone();
     let task: Task = Box::new(move || {
-        let ran = install_spec(line).and_then(|(mut spec, script)| {
+        let ran = install_spec(install).and_then(|(mut spec, script)| {
             let out = run_job(&task_id, &mut spec);
             if let Some(script) = script {
                 let _ = fs::remove_file(script);
@@ -92,55 +92,27 @@ pub fn install_json(body: &str) -> Result<String, String> {
     enqueue(
         &job,
         name,
-        install_lane(line, &job),
+        install_lane(install, &job),
         task,
         format!("{name} is installing already"),
     )?;
     Ok(json!({ "ok": true }).to_string())
 }
 
-pub fn install_parts(line: &str) -> Result<InstallParts, String> {
-    let words: Vec<&str> = line.split_whitespace().collect();
-    if let ["npm", "install", "-g", package] = words.as_slice() {
-        return Ok(InstallParts::Npm(package.to_string()));
-    }
-    if words.ends_with(&["|", "bash"]) && words.first() == Some(&"curl") {
-        let url = words
-            .iter()
-            .find(|w| w.starts_with("https://"))
-            .ok_or("the install line has no https URL")?;
-        return Ok(InstallParts::Script(url.to_string()));
-    }
-    Err(format!("whystack cannot run the install line {line}"))
-}
-
-#[derive(Debug, PartialEq)]
-pub enum InstallParts {
-    Npm(String),
-    Script(String),
-}
-
-pub fn install_spec(line: &str) -> Result<(Spec, Option<PathBuf>), String> {
-    match install_parts(line)? {
-        InstallParts::Npm(package) => {
+pub fn install_spec(install: Install) -> Result<(Spec, Option<PathBuf>), String> {
+    match install {
+        Install::None => Err("whystack has no install command for this agent".to_string()),
+        Install::Npm(package) => {
             let npm = find_bin("npm").ok_or("npm is not on this computer")?;
             let mut spec = Spec::new(npm);
-            spec.args(["install", "-g", &package])
+            spec.args(["install", "-g", package])
                 .env("PATH", search_path());
             Ok((spec, None))
         }
-        InstallParts::Script(url) => {
-            let body = crate::web::get_text(&url, MAX_SCRIPT, Duration::from_secs(60))?;
-            let dir = crate::mac::state_dir()?;
-            fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-            let tag: String = crate::vault::random(8)?.iter().map(|b| format!("{b:02x}")).collect();
-            let file = dir.join(format!("install-{}-{tag}.sh", std::process::id()));
-            crate::atomic::write(&file, body, Some(0o600)).map_err(|e| e.to_string())?;
-            let mut spec = Spec::new("/bin/bash");
-            spec.arg(&file).env("PATH", search_path());
+        Install::Script(url) => {
+            let (mut spec, file) = crate::base::script::fetch(url, &crate::paths::state_dir()?)?;
+            spec.env("PATH", search_path());
             Ok((spec, Some(file)))
         }
     }
 }
-
-pub const MAX_SCRIPT: u64 = 1024 * 1024;

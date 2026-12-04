@@ -74,7 +74,7 @@ pub fn deps() -> ExitCode {
 }
 
 pub fn log(part: Option<&str>) -> ExitCode {
-    let file = match whystack_core::mac::state_dir() {
+    let file = match whystack_core::paths::state_dir() {
         Ok(state) => state.join("changelog"),
         Err(e) => return fail(&e, 1),
     };

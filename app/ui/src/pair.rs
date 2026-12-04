@@ -5,7 +5,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 const ANSWER_SECONDS: u64 = 120;
-use whystack_core::mac::OSASCRIPT;
+use whystack_core::paths::OSASCRIPT;
 use whystack_core::runner::{self, Spec};
 const REST_SECONDS: u64 = 30;
 

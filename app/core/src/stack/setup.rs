@@ -131,7 +131,7 @@ pub fn cli_root(exe: &Path) -> Result<PathBuf, String> {
         return Ok(home.join("stack"));
     }
     if is_stack(&home) {
-        return Err(format!("{} holds a stack in the old layout, at its top. Move that folder away, then run whystack init or whystack ui to set up the home again", home.display()));
+        return Err(format!("{} holds a stack in the old layout, at its top. Run whystack migrate, which moves it to {}", home.display(), home.join("stack").display()));
     }
     Err("no stack found. Run whystack init to make ~/.whystack/stack, or whystack ui".to_string())
 }

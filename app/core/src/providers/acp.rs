@@ -1,5 +1,5 @@
-use crate::mac::state_dir;
-use crate::providers::{PROVIDERS, save, seconds_now};
+use crate::paths::state_dir;
+use crate::providers::{AGENTS, save, seconds_now};
 use serde_json::{Value, json};
 use std::fs;
 use std::time::Duration;
@@ -44,7 +44,7 @@ fn slim(registry: &Value) -> Vec<Value> {
         .take(MAX_AGENTS)
         .map(|agent| {
             let id = text(&agent["id"], 128);
-            let provider = PROVIDERS.iter().find(|p| p.acp == id).map(|p| p.id);
+            let provider = AGENTS.iter().find(|p| p.acp == id).map(|p| p.id);
             let ways: Vec<&str> = ["binary", "npx", "uvx"]
                 .into_iter()
                 .filter(|way| !agent["distribution"][way].is_null())

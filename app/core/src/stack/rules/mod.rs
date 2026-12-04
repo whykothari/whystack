@@ -24,6 +24,28 @@ pub struct Stack {
     pub market: Value,
 }
 
+pub fn mode_names(stack: &Path) -> Result<Vec<String>, String> {
+    let mut names = BTreeSet::new();
+    for role in fs::read_dir(stack.join("roles"))
+        .map_err(|e| format!("cannot read roles: {e}"))?
+        .flatten()
+    {
+        let Ok(configs) = fs::read_dir(role.path().join("config")) else {
+            continue;
+        };
+        for config in configs.flatten() {
+            let path = config.path();
+            if let Some(stem) = path
+                .file_stem()
+                .filter(|_| path.extension().is_some_and(|x| x == "toml"))
+            {
+                names.insert(stem.to_string_lossy().into_owned());
+            }
+        }
+    }
+    Ok(names.into_iter().collect())
+}
+
 pub fn names_in(dir: &Path) -> Vec<String> {
     let mut names: Vec<String> = fs::read_dir(dir)
         .into_iter()

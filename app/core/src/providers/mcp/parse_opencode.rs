@@ -210,7 +210,7 @@ pub fn list(agent: &str, dir: &Path) -> Result<Option<Rows>, String> {
             }
         }
     };
-    if PROVIDERS.iter().any(|p| p.id == agent && p.mcp) {
+    if AGENTS.iter().any(|p| p.id == agent && p.mcp) {
         let remote: Vec<String> = rows
             .iter()
             .filter(|(_, r)| r["remote"] == true)
@@ -334,11 +334,11 @@ pub fn read_all(dir: &Path) -> Value {
             }
         }
     }
-    if user {
-        if let Err(e) = crate::mcpsync::add_switches(&mut servers, &agents) {
-            for agent in crate::mcpsync::AGENTS.iter().filter(|a| agents.contains(a)) {
-                errors.entry(agent.to_string()).or_insert_with(|| json!(e));
-            }
+    if user
+        && let Err(e) = crate::mcpsync::add_switches(&mut servers, &agents)
+    {
+        for agent in crate::mcpsync::AGENTS.iter().filter(|a| agents.contains(a)) {
+            errors.entry(agent.to_string()).or_insert_with(|| json!(e));
         }
     }
     servers.sort_by(|a, b| a.0.cmp(&b.0));

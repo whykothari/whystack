@@ -243,7 +243,7 @@ pub fn codex_enable(home: &Path, name: &str, on: bool) -> Result<(), String> {
         ));
     }
     let value = (!on).then_some(json!(false));
-    crate::toolplugins::edit_toml_locked(&path, "mcp_servers", name, "enabled", value)
+    crate::toolplugins::edit_toml_locked(None, &path, "mcp_servers", name, "enabled", value)
 }
 
 pub fn codex_tables(home: &Path) -> toml::Table {

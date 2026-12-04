@@ -24,7 +24,7 @@ pub fn key(agent: &str, dir: &Path) -> String {
 }
 
 pub fn agent_bin(agent: &str) -> Result<PathBuf, String> {
-    if !PROVIDERS.iter().any(|p| p.id == agent && p.mcp) {
+    if !AGENTS.iter().any(|p| p.id == agent && p.mcp) {
         return Err(format!(
             "the page cannot sign in to MCP servers through {agent}"
         ));

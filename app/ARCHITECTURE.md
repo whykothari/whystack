@@ -1,6 +1,6 @@
 # whystack core architecture
 
-This document is the target design for the code in `app/`. The owner settled it in a design review in November 2026. The 7 steps in the order of work below gave the code this shape, except `core/health`, which is not built yet.
+This document is the target design for the code in `app/`. The owner settled it in a design review in November 2026. The 7 steps in the order of work below gave the code this shape.
 
 ## Why whystack exists
 
@@ -75,7 +75,8 @@ Call rules:
 - A face calls domains. A domain never calls a face.
 - Engine may call Providers. Providers never calls Engine.
 - Stack is outside Engine. In a cloned stack, git is the undo of the stack. A stack folder with no git, linked with `whystack init --from`, has no undo for a stack edit. The page says so before it saves.
-- Health and Providers write no project file and no agent folder by themselves. `migrate` and `init` call `engine::plan` and `engine::apply`. A sign-in writes only through the agent's own command, so the agent keeps its own token.
+- Health and Providers write no project file and no agent folder by themselves. `purge` and `cleanup` call `engine::apply` for such a write. `init` and `migrate` write only the whystack home. A sign-in writes only through the agent's own command, so the agent keeps its own token.
+- A page edit outside the stack, such as a workspace list file or an MCP server in `~/.codex/config.toml`, is an Engine job too: `Edit`. It gets a plan, a record, and an Undo, as a mode change does.
 - An MCP server inside an app, such as Pencil, stays app-managed. Engine reads it from the agent config and never writes it.
 
 ### Stack layouts
@@ -115,8 +116,12 @@ A worktree is a kind of its own. It is a child of its project, the main checkout
 
 ### Low level
 
-- Adapters: the special code for each agent. Engine adapters own the files that whystack writes for an agent. Providers adapters own the acts of an agent.
-- Agent table: Rust code with one row per agent: provider, product, binary, and paths.
+- Adapters: the special code for each agent, in `core/adapters`. Each domain owns a port, and an adapter fills it. No domain names an agent in its rules.
+  - `engine::port::ModeWriter`: the files that whystack writes for an agent in a project, and how to undo them.
+  - `providers::port::AgentActs`: the acts of an agent, such as the sign-in check.
+  - 6 adapters fill both ports: Claude, Codex, Cursor, Copilot CLI, Antigravity, and one standard adapter. The standard adapter serves each agent that reads only the shared `~/.agents` files, such as VS Code, OpenCode, and Grok.
+  - A new agent with its own files is one new adapter file and one row. Today it also needs one field in the owned row of `core/projects`.
+- Agent table: `adapters::AGENTS`, with one row per agent: company, product, binaries, config folder, and its install as one type, `Install`: none, an npm package, or a script URL.
 - Base: shared parts that name no agent. A test checks this. Base holds:
   - the runner, which starts outside programs
   - the safe writer: atomic write, backup, record
@@ -124,6 +129,7 @@ A worktree is a kind of its own. It is a child of its project, the main checkout
   - the vault: one key in the Keychain (Secret Service on Linux), and secrets encrypted with it in the store
   - toml and a web client
   - lanes: a queue by key, so two jobs on one installer do not run at the same time
+  - the script fetch, for a vendor installer and for whystack's own installer
 
 ## Engine flow
 
@@ -139,7 +145,10 @@ flowchart TD
 ```
 
 1. Engine asks Providers which agents are installed. The agent set is the installed agents minus `agents_off`.
-2. Each Engine adapter lists what it can write. Claude and Codex get all. Copilot CLI and Cursor CLI get MCP off only. Other agents get only the shared `~/.agents` files, marked "skills only".
+2. Each adapter lists what it can write. Claude and Codex get all. Cursor, Copilot CLI, and Antigravity get the MCP servers of the mode in their project file: `.cursor/mcp.json`, `.github/mcp.json`, and `.agents/mcp_config.json`. Cursor and Copilot CLI also get MCP off. Other agents get only the shared `~/.agents` files, marked "skills only".
+   - An adapter writes its project file only when the folder of its agent is in the home.
+   - A server with an env value or a header stays out of these 3 files, because a project file can go into git. The apply names each server that it left out.
+   - A server name that the file has already stays as the user wrote it.
 3. Engine makes a first check. It shows the files and the existing config. It writes nothing and has no sum.
 4. If the project has a config, the user picks Cancel, Merge, or Override. For every project, the user can untick agents and servers. Then Engine makes the final plan with a sum. The sum covers the new content of every file, every plugin act, and the Codex trust entry. It also covers each `.codex` file in the project, because the trust entry makes Codex load it.
 5. The face shows the final plan and asks the user. The Codex trust entry has its own line and its own tick, because it trusts a folder for Codex. With no tick, the plan has no trust entry. The apply sends the sum back.
@@ -252,17 +261,37 @@ Base has one runner. It has 5 rules:
 
 Free parts: one program lookup, a folder field in the spec, UTF-8 decode, and one test for each rule. Cut until a need comes: an env allow list and an output cap.
 
-A vendor install script is no exception to rule 1. Providers downloads the script to a temp file. Then the runner starts the program `/bin/bash` with the file as its one arg. The agent table holds the script URL. This replaces the `bash -c` call in `app/ui/src/updates.rs`. An npm install stays a direct `npm` command, and an agent with no install command still sends the user to its download page.
+A vendor install script is no exception to rule 1. Base downloads the script to a file in the state folder, with mode 600. Then the runner starts the program `/bin/bash` with the file as its one arg. `self_update` gets whystack's own installer the same way. The agent table holds the script URL. This replaces the `bash -c` call in `app/ui/src/updates.rs`. An npm install stays a direct `npm` command, and an agent with no install command still sends the user to its download page.
 
 ## Shipping
 
 - One release tag ships both programs. The installer and `self_update` replace both.
-- Each program checks the version of the other at start. `doctor` explains a mismatch.
+- The release build puts the tag into both programs as their version. `whystack version` and `whystack-ui --version` print it.
+- Each program asks the other for its version at start, and prints a warning when the 2 versions differ. It keeps no cache, so the answer is never old. `doctor` explains a mismatch.
+- A build from a clone has the version `0.1.0-dev`. Nothing compares it, because it is no release.
+- A program that gives no version gets no warning at start. `doctor` names it.
 - `whystack ui` starts `whystack-ui` and opens the page.
+
+## Health
+
+`core/health` holds the rules. `app/cli/src/health.rs` only reads the options and prints.
+
+| Command | What it does | Writes |
+| --- | --- | --- |
+| `init` | Puts a stack in `~/.whystack/stack`: a clone, or a link to a folder. | The whystack home only |
+| `doctor` | Checks the home, the stack, the state folder, the records, the vault key, git, and the 2 versions. Each failed check names the command that repairs it. | Nothing |
+| `cleanup` | Removes what a stopped run left, when it is older than 1 day: plan folders, installer scripts, and stack clones. It also removes the mode records of worktrees that are gone. | Temp files, and records through Engine |
+| `migrate` | Moves a stack from the old layout, at the top of `~/.whystack`, into `~/.whystack/stack`. It keeps `state`. | The whystack home only |
+| `self_update` | Runs the installer, which replaces both programs. In a clone it tells the user to use `git pull`. | The programs |
+| `purge` | Takes whystack off the computer, in this order: mode none in each project, the links to the stack, then the records and the vault key. It stops at the first failure, so the old settings stay available. | Projects and links through Engine, then the state folder |
+
+- `purge` lists its steps and changes nothing. Only `purge --yes` acts, because it has no undo.
+- `purge` keeps the stack, the programs, `state/backup`, and the settings that `whystack link` merged into `~/.claude/settings.json` and `~/.codex/config.toml`.
+- `cleanup` and `migrate` take `--dry-run`.
 
 ## Order of work
 
-All 7 steps are in one PR, with one commit per step. Each step leaves both faces working.
+All 7 steps are in one PR. Each step leaves both faces working.
 
 1. Make the Cargo workspace. Move the shared code of `app/ui/src` into `app/core`, with no change in behavior.
 2. Add the runner to base. Move every outside program call to it, and remove `bash -c`.
@@ -301,4 +330,10 @@ This matches the `crates/` habit of uv and Zed. Pages keep names by what the use
 - Pick a mode cannot start an MCP sign-in.
 - Override saves no `mcp_off` today (`app/ui/web/pickmode.js`, `offPick`).
 - The sum today is made before Settings, so it does not cover Merge, Override, or the unticks. The Full diff preview gives a stamp of the final change, and Apply checks it, but only when the user opened Full diff (`previewStamp` in `app/ui/web/projects.js`).
+- The link list of the computer (`engine/link.rs`) and the project file lists (`engine/modediff`, `projects/top.rs`) still name agents. They are not behind a port yet.
+- The owned row of `core/projects` has one set of fields per agent, so a new adapter with its own file needs a new field there.
+- The Codex trust approval is in `engine/mode.rs`, not in the Codex adapter.
+- The support views of Providers (usage, tokens, limits, and the MCP list parsers) have code per agent that is not in an adapter.
+- `base/paths.rs` asks `core/stack` where the home is, so Base is not fully below the domains.
+- The page has no button for `doctor`, `cleanup`, `migrate`, `self_update`, or `purge`. They are CLI commands only.
 - 6 source files in `app/`, tests included, are over 400 lines. All are web files. The largest are `app/ui/web/app.css` (1,867), `app/ui/web/manage.js` (1,451), `app/ui/web/edit.js` (1,358), and `app/ui/web/pickmode.js` (1,035).

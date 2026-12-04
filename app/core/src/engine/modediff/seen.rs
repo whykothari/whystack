@@ -1,10 +1,13 @@
 use super::*;
 
-pub const PROJECT_FILES: [&str; 4] = [
+pub const PROJECT_FILES: [&str; 7] = [
     ".whystack/config.toml",
     ".claude/settings.local.json",
     ".codex/config.toml",
     COPILOT,
+    ".github/mcp.json",
+    ".cursor/mcp.json",
+    ".agents/mcp_config.json",
 ];
 pub const SECRET_KEYS: [&str; 4] = ["env", "headers", "http_headers", "env_http_headers"];
 pub const COPILOT: &str = ".github/copilot/settings.local.json";

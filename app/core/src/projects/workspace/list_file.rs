@@ -47,7 +47,7 @@ pub const ADDED: &str = "projects";
 
 pub fn list_file(name: &str) -> Result<PathBuf, String> {
     if crate::setup::in_home() {
-        return Ok(crate::mac::state_dir()?.join(name));
+        return Ok(crate::paths::state_dir()?.join(name));
     }
     Ok(home()
         .ok_or("cannot find your home folder")?
@@ -220,8 +220,8 @@ pub fn worktrees_of(dir: &Path) -> Vec<Value> {
                 "setup": markers(path),
                 "worktree": true,
                 "main": short(dir),
-                "mode": crate::mac::mode_of(path),
-                "picked": crate::mac::picked_mode(path),
+                "mode": crate::projects::list::mode_of(path),
+                "picked": crate::projects::list::picked_mode(path),
             })
         })
         .collect()

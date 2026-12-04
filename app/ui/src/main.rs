@@ -11,8 +11,10 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::thread;
 use std::time::{Duration, UNIX_EPOCH};
+use whystack_core::health::version;
 use whystack_core::{
-    acp, addskill, atomic, connected, edit, limits, mac, mcp, mcpsync, modediff, providers, repo,
+    acp, addskill, atomic, connected, edit, engine, limits, mcp, mcpsync, modediff, paths, projects,
+    providers, repo,
     resets, runner, setup, tokens, toolplugins, updates, usage, workspace,
 };
 
@@ -141,6 +143,10 @@ fn main() {
             "--watch" => watch = true,
             "--new-token" => new_secret = true,
             "--first-run" => setup::forget_own(),
+            "--version" => {
+                println!("{}", version::line(version::UI, version::VERSION));
+                return;
+            }
             "--port" => {
                 port = args
                     .next()
@@ -159,6 +165,9 @@ fn main() {
             }
             other => fail(&format!("unknown option {other}")),
         }
+    }
+    if let Some(said) = version::check((version::UI, version::VERSION), version::CLI) {
+        eprintln!("whystack-ui: warning: {said}");
     }
     whystack_core::page::set_port(port);
     whystack_core::page::on_stack_change(save_token);

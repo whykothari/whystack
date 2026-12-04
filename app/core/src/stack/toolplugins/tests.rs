@@ -1,5 +1,12 @@
 use super::*;
 
+fn edit(file: &Path, table: &str, name: &str, key: &str, value: Option<Value>) -> Result<(), String> {
+    if let Some(text) = toml_edit(file, table, name, key, value)? {
+        fs::write(file, text).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
 #[test]
 fn reads_the_type_from_plugin_json_then_the_folder() {
     let dir = std::env::temp_dir().join(format!("whystack-type-{}", std::process::id()));
@@ -73,7 +80,7 @@ fn refuses_a_file_that_it_cannot_read() {
     let file = dir.join("config.toml");
     assert_eq!(read_config(&file).unwrap(), "");
     fs::write(&file, b"a = \"\xff\"\n").unwrap();
-    assert!(edit_toml(&file, "t", "x", "enabled", Some(json!(true))).is_err());
+    assert!(edit(&file, "t", "x", "enabled", Some(json!(true))).is_err());
     assert_eq!(fs::read(&file).unwrap(), b"a = \"\xff\"\n");
     let _ = fs::remove_dir_all(&dir);
 }
@@ -90,8 +97,8 @@ fn edits_a_toml_file() {
     let _ = fs::create_dir_all(&dir);
     let file = dir.join("config.toml");
     fs::write(&file, "# top\n[plugins.\"a@m\"]\nenabled = true\n").unwrap();
-    edit_toml(&file, "plugins", "a@m", "enabled", Some(json!(false))).unwrap();
-    edit_toml(
+    edit(&file, "plugins", "a@m", "enabled", Some(json!(false))).unwrap();
+    edit(
         &file,
         "projects",
         "/x/y",
@@ -104,18 +111,18 @@ fn edits_a_toml_file() {
         text,
         "# top\n[plugins.\"a@m\"]\nenabled = false\n\n[projects.\"/x/y\"]\ntrust_level = \"trusted\"\n"
     );
-    edit_toml(&file, "plugins", "a@m", "enabled", None).unwrap();
+    edit(&file, "plugins", "a@m", "enabled", None).unwrap();
     assert!(!fs::read_to_string(&file).unwrap().contains("a@m"));
     fs::write(
         &file,
         "[mcp_servers.figma]\nurl = \"https://f\"\nenabled_tools = [\"a\"]\n",
     )
     .unwrap();
-    edit_toml(&file, "mcp_servers", "figma", "enabled", Some(json!(false))).unwrap();
+    edit(&file, "mcp_servers", "figma", "enabled", Some(json!(false))).unwrap();
     let text = fs::read_to_string(&file).unwrap();
     assert!(text.starts_with("[mcp_servers.figma]\nenabled = false\n"));
     assert!(text.contains("enabled_tools"));
-    edit_toml(&file, "mcp_servers", "figma", "enabled", None).unwrap();
+    edit(&file, "mcp_servers", "figma", "enabled", None).unwrap();
     assert!(!fs::read_to_string(&file).unwrap().contains("enabled ="));
     let _ = fs::remove_dir_all(&dir);
 }

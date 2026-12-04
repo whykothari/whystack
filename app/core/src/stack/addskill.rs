@@ -1,8 +1,8 @@
 use crate::edit::{check_name, make_dir, no_links, owner_dir, parse, stack_lock, text_of};
+use crate::runner::{self, Spec};
 use serde_json::{Value, json};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const MAX_FILES: usize = 200;
@@ -204,18 +204,14 @@ fn from_git(owner: &str, source: &str, picked: Option<&str>) -> Result<String, S
         .map_or(0, |d| d.as_nanos());
     let tmp = std::env::temp_dir().join(format!("whystack-add-{}-{at}", std::process::id()));
     let result = (|| {
-        let out = Command::new("git")
-            .args(["clone", "--depth", "1", "--quiet", &url])
+        let mut spec = Spec::new("git");
+        spec.args(["clone", "--depth", "1", "--quiet", &url])
             .arg(&tmp)
             .env("GIT_TERMINAL_PROMPT", "0")
-            .stdin(Stdio::null())
-            .output()
-            .map_err(|e| format!("cannot run git: {e}"))?;
-        if !out.status.success() {
-            return Err(format!(
-                "cannot read {url}: {}",
-                String::from_utf8_lossy(&out.stderr).trim()
-            ));
+            .with_stderr();
+        let out = runner::run(&spec).map_err(|e| format!("cannot run git: {e}"))?;
+        if !out.ok {
+            return Err(format!("cannot read {url}: {}", out.stderr.trim()));
         }
         let found = find_skills(&tmp);
         let chosen = match want {

@@ -1,5 +1,5 @@
-use crate::mac::state_dir;
-use crate::providers::{PROVIDERS, save, seconds_now};
+use crate::paths::state_dir;
+use crate::providers::{AGENTS, save, seconds_now};
 use crate::setup::{home, stack};
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, HashMap};

@@ -23,19 +23,19 @@ fn stops_the_whole_group_after_the_limit() {
 #[test]
 fn reads_grok_models() {
     assert_eq!(
-        grok_signed_in("You are logged in as a@example.com\n* grok-4 (default)"),
+        crate::adapters::grok::signed_in("You are logged in as a@example.com\n* grok-4 (default)"),
         Some(true)
     );
     assert_eq!(
-        grok_signed_in("Not logged in. Run grok login."),
+        crate::adapters::grok::signed_in("Not logged in. Run grok login."),
         Some(false)
     );
-    assert_eq!(grok_signed_in("* grok-4"), None);
+    assert_eq!(crate::adapters::grok::signed_in("* grok-4"), None);
 }
 
 #[test]
 fn says_what_to_do() {
-    let codex = &PROVIDERS[1];
+    let codex = &AGENTS[1];
     let row = json!({ "path": "~/bin/codex", "version": "0.1", "auth": { "state": "signed_out" } });
     assert_eq!(
         status(codex, &row),

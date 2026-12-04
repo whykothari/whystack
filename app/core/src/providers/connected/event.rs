@@ -118,7 +118,7 @@ impl State {
 }
 
 pub fn known(id: &str) -> bool {
-    PROVIDERS.iter().any(|p| p.id == id)
+    AGENTS.iter().any(|p| p.id == id)
 }
 
 pub fn products(read: &Value) -> impl Iterator<Item = &Value> {
@@ -187,7 +187,7 @@ pub fn require(id: &str) -> Result<(), String> {
     if usable(id) {
         return Ok(());
     }
-    let name = PROVIDERS.iter().find(|p| p.id == id).map_or(id, |p| p.name);
+    let name = AGENTS.iter().find(|p| p.id == id).map_or(id, |p| p.name);
     Err(format!(
         "{name} is not connected to whystack, or it is not installed and signed in. Connect it on the Providers page."
     ))
@@ -208,7 +208,7 @@ pub fn shown_state(read: Option<&Value>, id: &str) -> &'static str {
 }
 
 pub fn agent_json(read: Option<&Value>, id: &str) -> Value {
-    let provider = PROVIDERS.iter().find(|p| p.id == id);
+    let provider = AGENTS.iter().find(|p| p.id == id);
     json!({
         "id": id,
         "name": provider.map(|p| p.name),
@@ -294,7 +294,7 @@ pub fn set_json(body: &str) -> Result<String, String> {
     let on = value["on"].as_bool().ok_or("on is missing")?;
     change(|state| {
         if on && let Some(id) = ids.iter().find(|id| !state.seen.contains(id)) {
-            let name = PROVIDERS
+            let name = AGENTS
                 .iter()
                 .find(|p| p.id == id)
                 .map_or("it", |p| p.name);

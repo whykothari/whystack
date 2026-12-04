@@ -28,7 +28,7 @@ fn drop_row(service: &str, account: &str) {
 
 #[cfg(not(test))]
 fn put(service: &str, account: &str, secret: &str) -> Result<(), String> {
-    let state = crate::mac::state_dir()?;
+    let state = crate::paths::state_dir()?;
     let key = crate::vault::key_for(&state)?;
     let (nonce, data) = crate::vault::seal(&key, secret.as_bytes())?;
     let db = crate::store::open_in(&state)?;
@@ -43,7 +43,7 @@ fn put(service: &str, account: &str, secret: &str) -> Result<(), String> {
 
 #[cfg(not(test))]
 fn take(service: &str, account: &str) -> Option<String> {
-    let state = crate::mac::state_dir().ok()?;
+    let state = crate::paths::state_dir().ok()?;
     let db = crate::store::open_in(&state).ok()?;
     let (nonce, data): (Vec<u8>, Vec<u8>) = db
         .query_row(

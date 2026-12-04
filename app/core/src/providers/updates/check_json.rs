@@ -95,6 +95,21 @@ pub struct Job {
     pub orphan: bool,
 }
 
+impl lanes::Slot for Job {
+    fn lane(&self) -> &str {
+        &self.lane
+    }
+
+    fn state(&self) -> lanes::State {
+        match self.state {
+            _ if self.confirm => lanes::State::Blocked,
+            "running" => lanes::State::Running,
+            "queued" => lanes::State::Queued,
+            _ => lanes::State::Done,
+        }
+    }
+}
+
 pub type Task = Box<dyn FnOnce() -> (&'static str, String) + Send>;
 
 pub static JOBS: Mutex<Vec<Job>> = Mutex::new(Vec::new());
@@ -114,14 +129,11 @@ pub fn lane(source: &Source, id: &str) -> String {
     }
 }
 
-pub fn install_lane(line: &str, job: &str) -> String {
-    if line.starts_with("brew ") {
-        return "brew".to_string();
+pub fn install_lane(install: Install, job: &str) -> String {
+    match install {
+        Install::Npm(_) => npm_lane(npm_prefix()),
+        _ => job.to_string(),
     }
-    if line.starts_with("npm ") {
-        return npm_lane(npm_prefix());
-    }
-    job.to_string()
 }
 
 pub fn npm_prefix() -> Option<PathBuf> {
@@ -218,7 +230,7 @@ pub fn enqueue(id: &str, name: &str, lane: String, task: Task, busy: String) -> 
         {
             return Err(busy);
         }
-        if list.iter().any(|j| j.lane == lane && j.confirm) {
+        if lanes::blocked(&list, &lane) {
             return Err(CONFIRM_FIRST.to_string());
         }
         list.retain(|j| j.id != id);
@@ -242,16 +254,7 @@ pub fn enqueue(id: &str, name: &str, lane: String, task: Task, busy: String) -> 
 
 pub fn next(lane: &str) {
     let mut list = job_list();
-    if list
-        .iter()
-        .any(|j| j.lane == lane && (j.state == "running" || j.confirm))
-    {
-        return;
-    }
-    let Some(job) = list
-        .iter_mut()
-        .find(|j| j.lane == lane && j.state == "queued")
-    else {
+    let Some(job) = lanes::next(&list, lane).and_then(|at| list.get_mut(at)) else {
         return;
     };
     let mut queue = tasks();

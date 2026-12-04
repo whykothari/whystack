@@ -1,3 +1,4 @@
+mod health;
 mod init;
 mod mode;
 mod stack_cmds;
@@ -179,7 +180,7 @@ fn mcp(args: &[String]) -> ExitCode {
 }
 
 fn state_writable() -> Result<(), String> {
-    let state = whystack_core::mac::state_dir()?;
+    let state = whystack_core::paths::state_dir()?;
     if !state.is_dir() {
         return Ok(());
     }
@@ -214,7 +215,11 @@ fn main() -> ExitCode {
             usage();
             return ExitCode::SUCCESS;
         }
+        Some(command) if health::names(command) => return health::run(command, early),
         _ => {}
+    }
+    if args.first().is_some_and(|a| a != "mcp") {
+        health::warn_on_mismatch();
     }
     let exe = std::env::current_exe().unwrap_or_default();
     match setup::cli_root(&exe) {
@@ -254,7 +259,7 @@ const USAGE: &str = r#"Usage: whystack <command>
   check          Check skills, links, role configs, agents/stack.toml, MCP files, and both marketplaces.
   deps           Write the dependencies of each role in .claude-plugin/marketplace.json from inherit in its config.
   mode <name> [folder] [--yes] [--only-mode] [--check] [--dry-run]  Pick the mode of a project: a role, or a sub-role such as software-engineer. It writes
-                 .whystack/config.toml at the top of the project and sets up Claude and Codex there. "none" removes it.
+                 .whystack/config.toml at the top of the project and sets up the agents there. "none" removes it.
                  In a workspace, the top is the folder right inside it. A project that you added in
                  whystack-ui is a top too. When a project is no git repo, a git repo right inside it is a
                  project too. Elsewhere, it is the top of the git repo, else the nearest folder with
@@ -271,6 +276,15 @@ const USAGE: &str = r#"Usage: whystack <command>
                  tools, which the agent harness asks the user about before each run.
   stats          Count how often agents loaded each skill in the last 30 days.
   undo [folder | --computer]  Undo the last change that whystack made in a project, or with --computer on this computer.
+  doctor         Check the home, the stack, the state folder, the records, the vault key, git, and the versions
+                 of whystack-cli and whystack-ui. It changes nothing.
+  cleanup [--dry-run]  Remove what a stopped run left: plan folders, installer scripts, and stack clones older than
+                 1 day, and the mode records of worktrees that are gone.
+  migrate [--dry-run]  Move a stack from the old layout, at the top of ~/.whystack, into ~/.whystack/stack.
+  self-update    Get the newest whystack-cli and whystack-ui together. In a clone, use git pull.
+  purge [--yes]  Take whystack off this computer: mode none in each project, the links to the stack, the records,
+                 and the vault key. It keeps the stack and the programs. With no --yes it only lists the steps.
+  version        Print the version. --version does the same.
   init [--default | --empty | --from <git URL or folder>]
                  Put a stack in ~/.whystack/stack. --default clones whystack-default from GitHub. --empty makes
                  roles/core, tools/, agents/, and both marketplaces. --from clones your stack, or links to a stack folder.

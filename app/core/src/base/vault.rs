@@ -54,6 +54,25 @@ fn os_set(_account: &str, text: &str) -> Result<(), String> {
 }
 
 #[cfg(test)]
+fn os_forget(_account: &str) {
+    *TEST_KEY.lock().unwrap() = None;
+}
+
+#[cfg(all(not(test), target_os = "macos"))]
+fn os_forget(account: &str) {
+    crate::keychain::delete(SERVICE, account);
+}
+
+#[cfg(all(not(test), not(target_os = "macos")))]
+fn os_forget(account: &str) {
+    if let Some(tool) = crate::runner::find("secret-tool") {
+        let _ = crate::runner::run(
+            crate::runner::Spec::new(tool).args(["clear", "service", SERVICE, "account", account]),
+        );
+    }
+}
+
+#[cfg(test)]
 static TEST_KEY: Mutex<Option<String>> = Mutex::new(None);
 
 #[cfg(all(not(test), target_os = "macos"))]
@@ -93,8 +112,8 @@ fn creation_lock(state: &Path) -> Result<std::fs::File, String> {
 }
 
 #[cfg(test)]
-fn creation_lock(_state: &Path) -> Result<(), String> {
-    Ok(())
+fn creation_lock(_state: &Path) -> Result<bool, String> {
+    Ok(true)
 }
 
 #[cfg(all(not(test), not(target_os = "macos")))]
@@ -151,6 +170,29 @@ pub fn key_for(state: &Path) -> Result<[u8; KEY_LEN], String> {
     };
     *cached = Some((account, key));
     Ok(key)
+}
+
+pub fn off() -> bool {
+    std::env::var("WHYSTACK_VAULT").is_ok_and(|v| v == "off")
+}
+
+pub fn key_exists(state: &Path) -> Result<bool, String> {
+    if off() {
+        return Ok(false);
+    }
+    os_get(&account_for(state)).map(|found| found.is_some())
+}
+
+pub fn forget_key(state: &Path) {
+    if off() {
+        return;
+    }
+    let account = account_for(state);
+    os_forget(&account);
+    let mut cached = KEY.lock().unwrap_or_else(|p| p.into_inner());
+    if cached.as_ref().is_some_and(|(held, _)| *held == account) {
+        *cached = None;
+    }
 }
 
 fn sealer(key: &[u8; KEY_LEN]) -> Result<LessSafeKey, String> {

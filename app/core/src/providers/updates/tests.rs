@@ -80,7 +80,6 @@ fn picks_a_lane_per_installer() {
         "antigravity"
     );
     assert_eq!(lane(&Source::ClaudeNative, "claude"), "claude");
-    assert_eq!(install_lane("brew install --cask x", "install:x"), "brew");
     let real = std::env::temp_dir().join("whystack-lane-real");
     let link = std::env::temp_dir().join("whystack-lane-link");
     fs::create_dir_all(&real).unwrap();
@@ -94,10 +93,8 @@ fn picks_a_lane_per_installer() {
         )
     );
     assert_eq!(npm_lane(None), "npm");
-    assert_eq!(
-        install_lane("curl -fsSL https://x | bash", "install:x"),
-        "install:x"
-    );
+    assert_eq!(install_lane(Install::Script("https://x"), "install:x"), "install:x");
+    assert_eq!(install_lane(Install::None, "install:x"), "install:x");
 }
 
 fn slow(script: &'static str) -> impl FnOnce() -> Result<String, String> + Send + 'static {

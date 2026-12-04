@@ -1,4 +1,5 @@
-use crate::providers::{PROVIDERS, app_path, find_bin, install_command, run_capped, search_path};
+use crate::providers::{AGENTS, Install, app_path, find_bin, install_command, run_capped, search_path};
+use crate::base::lanes;
 use crate::runner::{self, Spec};
 use crate::setup::{home, short};
 use serde_json::{Value, json};

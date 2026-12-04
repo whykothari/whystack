@@ -3,14 +3,14 @@ use std::time::Instant;
 
 #[test]
 fn args_are_not_a_shell() {
-    let out = run(&Spec::new("/bin/echo").arg("a; echo b")).unwrap();
+    let out = run(Spec::new("/bin/echo").arg("a; echo b")).unwrap();
     assert!(out.ok);
     assert_eq!(out.stdout, "a; echo b\n");
 }
 
 #[test]
 fn input_goes_on_stdin() {
-    let out = run(&Spec::new("/bin/cat").input("secret")).unwrap();
+    let out = run(Spec::new("/bin/cat").input("secret")).unwrap();
     assert_eq!(out.stdout, "secret");
 }
 
@@ -36,7 +36,7 @@ fn one_error_type() {
 fn one_log_line_for_each_act() {
     static LINES: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
     set_log(|line| LINES.lock().unwrap().push(line.to_string()));
-    let _ = run(&Spec::new("/bin/echo").arg("logged-act"));
+    let _ = run(Spec::new("/bin/echo").arg("logged-act"));
     let lines = LINES.lock().unwrap();
     assert_eq!(
         lines
@@ -49,7 +49,7 @@ fn one_log_line_for_each_act() {
 
 #[test]
 fn stderr_and_dir() {
-    let out = run(&Spec::new("/bin/sh")
+    let out = run(Spec::new("/bin/sh")
         .args(["-c", "pwd; echo e >&2"])
         .current_dir("/")
         .with_stderr())

@@ -8,6 +8,8 @@ pub enum Job {
     Link { dry: bool },
     Allow { domain: String, dir: PathBuf, yes: bool },
     Forget { quiet: bool },
+    Edit(edit::Edit),
+    Unlink,
 }
 
 pub struct Plan {
@@ -46,6 +48,8 @@ fn kind_of(job: &Job) -> &'static str {
         Job::Link { .. } => "link",
         Job::Allow { .. } => "allow",
         Job::Forget { .. } => "forget",
+        Job::Edit(_) => "edit",
+        Job::Unlink => "unlink",
     }
 }
 
@@ -91,6 +95,8 @@ fn run_job(ctx: &mut Ctx, job: &Job, applying: bool) -> Result<(bool, Vec<String
         Job::Link { dry } => link::run(ctx, *dry).map(|ok| (ok, Vec::new())),
         Job::Allow { domain, dir, yes } => allow(ctx, domain, dir, *yes).map(|ok| (ok, Vec::new())),
         Job::Forget { quiet } => forget::run(ctx, *quiet).map(|_| (true, Vec::new())),
+        Job::Edit(edit) => edit::run(ctx, edit).map(|_| (true, Vec::new())),
+        Job::Unlink => link::unlink(ctx).map(|ok| (ok, Vec::new())),
     }
 }
 
@@ -208,8 +214,15 @@ pub fn part_of(path: &Path) -> &'static str {
 }
 
 pub fn apply(job: &Job, want: Option<&str>) -> Outcome {
+    match Env::load() {
+        Ok(env) => apply_with(env, job, want),
+        Err(e) => Outcome { out: vec![Line::Say(e)], ok: false, stale: false },
+    }
+}
+
+pub fn apply_with(env: Env, job: &Job, want: Option<&str>) -> Outcome {
     let mut out = Vec::new();
-    match apply_inner(job, want, &mut out) {
+    match apply_inner(env, job, want, &mut out) {
         Ok((ok, stale)) => Outcome { out, ok, stale },
         Err(e) => {
             out.push(Line::Say(e));
@@ -218,8 +231,7 @@ pub fn apply(job: &Job, want: Option<&str>) -> Outcome {
     }
 }
 
-fn apply_inner(job: &Job, want: Option<&str>, out: &mut Vec<Line>) -> Result<(bool, bool), String> {
-    let env = Env::load()?;
+fn apply_inner(env: Env, job: &Job, want: Option<&str>, out: &mut Vec<Line>) -> Result<(bool, bool), String> {
     let state = env.state.clone();
     let _lock = lock(&state)?;
     let mut ctx = Ctx::new(env, kind_of(job), false)?;

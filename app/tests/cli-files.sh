@@ -221,6 +221,7 @@ tree_sum() {
 mode_files() {
 	printf '%s\n' "$1/.whystack/config.toml" "$1/.claude/settings.local.json" "$1/.codex/config.toml" "$1/.git/info/exclude" \
 		"$1/.github/copilot/settings.local.json" "$HOME/.codex/config.toml" "${CLAUDE_CONFIG_DIR:-$HOME}/.claude.json" "$HOME/.claude/settings.json" \
+		"$1/.cursor/mcp.json" "$1/.github/mcp.json" "$1/.agents/mcp_config.json" \
 		"$HOME/.cursor/projects/$(printf '%s' "$1" | LC_ALL=C sed -e 's/[^a-zA-Z0-9]/-/g' -e 's/--*/-/g' -e 's/^-//' -e 's/-$//')/mcp-disabled.json"
 }
 dry_matches() {
@@ -277,6 +278,22 @@ has "$work/dry.err" "Claude did not read the MCP server secret on stdin" && pass
 rm -f "$HOME/refuse-stdin"
 echo '{"mcpServers": {"plain": {"type": "http", "url": "https://mcp.example.com/mcp"}}}' >"$core_mcp"
 "$whystack" mode none "$y" >/dev/null 2>&1
+mkdir -p "$HOME/.copilot" "$HOME/.gemini/antigravity" "$y/.cursor"
+echo '{"mcpServers": {"mine": {"command": "m"}}}' >"$y/.cursor/mcp.json"
+jq '.mcpServers.secret = {command: "x", env: {K: "v"}} | .mcpServers.old = {type: "sse", url: "https://mcp.example.com/sse"}' "$core_mcp" >"$work/t" && cp "$work/t" "$core_mcp"
+expect "a mode with agent MCP files" "$whystack" mode design "$y"
+jq -e '.mcpServers.plain == {url: "https://mcp.example.com/mcp"} and .mcpServers.mine.command == "m" and (.mcpServers | has("secret") | not)' "$y/.cursor/mcp.json" >/dev/null &&
+	pass "Cursor gets the server with no secret and keeps mine" || fail "Cursor gets the server with no secret and keeps mine"
+jq -e '.mcpServers.plain == {type: "http", url: "https://mcp.example.com/mcp", tools: ["*"]} and .mcpServers.old.type == "sse"' "$y/.github/mcp.json" >/dev/null &&
+	pass "Copilot CLI gets the servers in its shape" || fail "Copilot CLI gets the servers in its shape"
+jq -e '.mcpServers.plain == {serverUrl: "https://mcp.example.com/mcp"} and (.mcpServers | has("old") | not)' "$y/.agents/mcp_config.json" >/dev/null &&
+	pass "Antigravity gets serverUrl and no SSE server" || fail "Antigravity gets serverUrl and no SSE server"
+has "$work/out" "Cursor does not get these MCP servers" && pass "the mode names the servers that an agent file leaves out" || fail "the mode names the servers that an agent file leaves out"
+expect "mode none with agent MCP files" "$whystack" mode none "$y"
+[ ! -e "$y/.github/mcp.json" ] && [ ! -e "$y/.agents" ] && jq -e '.mcpServers == {mine: {command: "m"}}' "$y/.cursor/mcp.json" >/dev/null &&
+	pass "mode none takes its servers out of the agent files" || fail "mode none takes its servers out of the agent files"
+rm -rf "$y/.cursor" "$HOME/.copilot" "$HOME/.gemini"
+echo '{"mcpServers": {"plain": {"type": "http", "url": "https://mcp.example.com/mcp"}}}' >"$core_mcp"
 if [ "${WHYSTACK_REAL_CLAUDE:-}" = 1 ]; then
 	if [ -z "$real_claude" ]; then
 		fail "the real claude CLI is on PATH"
