@@ -1,17 +1,14 @@
-pub mod atomic;
-pub mod hash;
-pub mod jsonpath;
-pub mod keychain;
-pub mod lanes;
-pub mod page;
-pub mod paths;
-pub mod runner;
-pub mod script;
-pub mod secrets;
-pub mod store;
-pub mod tomlout;
-pub mod vault;
-pub mod web;
+mod files;
+mod network;
+mod process;
+mod security;
+mod state;
+
+pub use files::{atomic, hash, jsonpath, tomlout};
+pub use network::{script, web};
+pub use process::{lanes, runner};
+pub use security::{keychain, secrets, vault};
+pub use state::{page, paths, store};
 
 pub const TEST_BUILD: bool = cfg!(feature = "testing");
 
