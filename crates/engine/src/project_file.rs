@@ -1,5 +1,6 @@
 use super::edit::{self, Edit};
-use whystack_projects::workspace::{NESTED, SETUP_DIRS, allowed, git_ignored, no_links_between, setup_files, writable};
+use whystack_projects::files::{NESTED, SETUP_DIRS, git_ignored, no_links_between, setup_files, writable};
+use whystack_projects::workspace::allowed;
 use serde_json::{Value, json};
 use std::fs;
 

@@ -20,10 +20,10 @@ pub fn route(path: &str, query: &str) -> (&'static str, &'static str, String) {
     let result = match path {
         "/api/mode" => Ok(mode_json()),
         "/api/files" => repo::files_json(repo::WORKTREE),
-        "/api/mac" => projects::machine::machine_json(),
+        "/api/mac" => projects::this_computer::machine_json(),
         "/api/projects" => {
             engine::page::forget_gone_worktrees();
-            projects::list::projects_json()
+            projects::project::projects_json()
         }
         "/api/usage" => usage::usage_json(get("fresh").is_some()),
         "/api/tokens" => tokens::tokens_json(get("fresh").is_some()),
@@ -32,10 +32,10 @@ pub fn route(path: &str, query: &str) -> (&'static str, &'static str, String) {
         "/api/stack/hooks" => hooks::hooks_json(),
         "/api/skills/sources" => toolplugins::skill_sources_json(&get("names").unwrap_or_default()),
         "/api/workspaces" => workspace::workspaces_json(),
-        "/api/project/tree" => workspace::tree_json(&get("dir").unwrap_or_default()),
+        "/api/project/tree" => files::tree_json(&get("dir").unwrap_or_default()),
         "/api/project/changes" => modediff::changes_json(&get("dir").unwrap_or_default()),
         "/api/use/files" => modediff::files_json(&get("dir").unwrap_or_default()),
-        "/api/project/file" => workspace::file_json(
+        "/api/project/file" => files::file_json(
             &get("dir").unwrap_or_default(),
             &get("path").unwrap_or_default(),
         ),
@@ -77,10 +77,10 @@ pub fn post(path: &str, body: &str) -> (&'static str, &'static str, String) {
         "/api/limits/reset" => resets::reset_json(body),
         "/api/setup" => find_stack::setup_json(body),
         "/api/workspaces/add" => workspace::add_json(body),
-        "/api/workspaces/choose" => workspace::choose_json(),
+        "/api/workspaces/choose" => folder_picker::choose_json(),
         "/api/folders/pick" => workspace::pick_json(),
         "/api/folders/preview" => workspace::preview_json(body),
-        "/api/workspaces/ready" => workspace::ready_json(),
+        "/api/workspaces/ready" => folder_picker::ready_json(),
         "/api/workspaces/remove" => workspace::remove_json(body),
         "/api/workspaces/add-project" => workspace::add_project_json(body),
         "/api/workspaces/remove-project" => workspace::remove_project_json(body),

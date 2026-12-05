@@ -14,7 +14,7 @@ use std::time::{Duration, UNIX_EPOCH};
 use whystack_health::version;
 use whystack_base::{safe_write, whystack_folders, run_program};
 use whystack_engine::{self as engine, modediff};
-use whystack_projects::{self as projects, workspace};
+use whystack_projects::{self as projects, files, folder_picker, workspace};
 use whystack_providers::{
     self as providers, acp, connected, limits, mcp, resets, tokens, toolplugins, updates, usage,
 };

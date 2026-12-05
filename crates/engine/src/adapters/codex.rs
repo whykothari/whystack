@@ -1,8 +1,8 @@
 use crate::port::{self, ModeJob, ModeWriter, OwnedFile, ValueAsk};
 use crate::{Ctx, Trust, view};
 use whystack_base::json_paths;
-use whystack_projects::owned::Owned;
-use whystack_projects::top;
+use whystack_projects::mode_record::Owned;
+use whystack_projects::project;
 use whystack_stack::find_stack::short;
 use serde_json::{Map, Value, json};
 use std::path::{Path, PathBuf};
@@ -40,7 +40,7 @@ fn trust(ctx: &mut Ctx, dir: &Path, row: &mut Owned) -> Result<(), String> {
     ctx.say("Codex reads .codex/config.toml only in a trusted project, so whystack added this to ~/.codex/config.toml:");
     ctx.raw(format!("  [projects.\"{d}\"]"));
     ctx.raw("  trust_level = \"trusted\"");
-    let files: Vec<(PathBuf, Option<String>)> = top::codex_files(dir)
+    let files: Vec<(PathBuf, Option<String>)> = project::codex_files(dir)
         .into_iter()
         .map(|f| {
             let path = dir.join(f);

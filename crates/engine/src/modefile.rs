@@ -254,7 +254,7 @@ pub fn approval_sum(ctx: &mut Ctx, dir: &Path) -> String {
         .ok()
         .flatten()
         .unwrap_or_default();
-    for f in top::codex_files(dir) {
+    for f in project::codex_files(dir) {
         let text = ctx.view.read(&dir.join(&f)).ok().flatten().unwrap_or_default();
         all.push_str(&format!("\n{f}\n{text}"));
     }

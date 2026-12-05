@@ -125,7 +125,7 @@ fn link_roots(ctx: &Ctx) -> Vec<String> {
         .bin
         .as_ref()
         .and_then(|b| b.parent())
-        .and_then(top::git_top)
+        .and_then(project::git_top)
         .map(|p| p.display().to_string())
         .unwrap_or_default();
     let home_dir = whystack_stack::find_stack::whystack_home().map(|p| p.display().to_string()).unwrap_or_default();
@@ -138,7 +138,7 @@ fn link_roots(ctx: &Ctx) -> Vec<String> {
             continue;
         }
         roots.push(format!("{root}/"));
-        if let Some(real) = top::canon(Path::new(&root)) {
+        if let Some(real) = project::canon(Path::new(&root)) {
             roots.push(format!("{}/", real.display()));
         }
     }

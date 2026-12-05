@@ -13,7 +13,7 @@ fn forget(ctx: &mut Ctx, row: &Owned, note: Option<String>) -> Result<(), String
 
 pub fn run(ctx: &mut Ctx, quiet: bool) -> Result<(), String> {
     ctx.project = "forget".to_string();
-    for row in owned::all(&ctx.db)? {
+    for row in mode_record::all(&ctx.db)? {
         let row = row.open(|| record::key(&ctx.env.state)).unwrap_or(row);
         let Some(main) = row.worktree.clone() else {
             continue;
@@ -22,7 +22,7 @@ pub fn run(ctx: &mut Ctx, quiet: bool) -> Result<(), String> {
         if !dir.is_absolute() {
             continue;
         }
-        if top::worktree_gone(&dir, &main) {
+        if git_worktrees::worktree_gone(&dir, &main) {
             let note = (!quiet).then(|| {
                 format!(
                     "the worktree {} is gone, so whystack removed its mode record",
@@ -32,7 +32,7 @@ pub fn run(ctx: &mut Ctx, quiet: bool) -> Result<(), String> {
             let _ = forget(ctx, &row, note);
             continue;
         }
-        let Some(id) = dir.is_dir().then(|| top::worktree_id(&dir)).flatten() else {
+        let Some(id) = dir.is_dir().then(|| git_worktrees::worktree_id(&dir)).flatten() else {
             continue;
         };
         match &row.id {
@@ -57,12 +57,12 @@ pub fn run(ctx: &mut Ctx, quiet: bool) -> Result<(), String> {
 }
 
 pub fn any_gone(db: &Connection) -> bool {
-    owned::all(db).is_ok_and(|rows| {
+    mode_record::all(db).is_ok_and(|rows| {
         rows.iter().any(|r| {
             r.worktree.is_some()
                 && (fs::symlink_metadata(&r.dir).is_err()
                     || r.id.is_none()
-                    || r.id != top::worktree_id(&r.dir))
+                    || r.id != git_worktrees::worktree_id(&r.dir))
         })
     })
 }

@@ -1,6 +1,6 @@
 use whystack_engine::mode::ModeAsk;
 use whystack_engine::{self as engine, Job};
-use whystack_projects::owned::{self, Owned};
+use whystack_projects::mode_record::{self, Owned};
 use whystack_stack::find_stack::{self, short};
 use whystack_base::{database, encryption};
 use std::fs;
@@ -23,7 +23,7 @@ pub struct Purged {
 
 pub fn find(state: &Path) -> Result<Found, String> {
     let mut rows: Vec<Owned> = if state.join(database::FILE).is_file() {
-        owned::all(&database::open_in(state)?)?.into_iter().filter(Owned::has_mode).collect()
+        mode_record::all(&database::open_in(state)?)?.into_iter().filter(Owned::has_mode).collect()
     } else {
         Vec::new()
     };

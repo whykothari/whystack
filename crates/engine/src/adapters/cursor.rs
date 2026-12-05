@@ -1,7 +1,7 @@
 use super::mcp_file::{McpFile, command_of, url_of};
 use crate::port::{self, ModeJob, ModeWriter, OwnedFile, ValueAsk};
 use crate::{Ctx, pretty};
-use whystack_projects::owned::Owned;
+use whystack_projects::mode_record::Owned;
 use whystack_stack::find_stack::short;
 use whystack_stack::stack_files::strings;
 use serde_json::{Value, json};

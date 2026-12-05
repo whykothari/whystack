@@ -1,7 +1,7 @@
 use super::mcp_file::{McpFile, command_of, url_of};
 use crate::Ctx;
 use crate::port::{ModeJob, ModeWriter, OwnedFile, ValueAsk};
-use whystack_projects::owned::Owned;
+use whystack_projects::mode_record::Owned;
 use serde_json::{Value, json};
 
 pub struct Antigravity;

@@ -58,13 +58,13 @@ fn allow(ctx: &mut Ctx, domain: &str, dir: &Path, yes: bool) -> Result<bool, Str
         return Err(format!("not a domain: {domain}"));
     }
     let mut lines = Vec::new();
-    let found = top::project_top(dir, &ctx.env.workspaces, &ctx.env.added, &mut lines);
+    let found = project::project_top(dir, &ctx.env.workspaces, &ctx.env.added, &mut lines);
     for l in lines {
         ctx.say(l);
     }
     let dir = found?;
     ctx.project = dir.display().to_string();
-    top::no_links(&dir)?;
+    project::no_links(&dir)?;
     let file = dir.join(".whystack/config.toml");
     let before = modefile::file_sum(ctx, &file);
     let added = modefile::project_allow(ctx, &dir, &[domain.to_string()])?;
@@ -279,7 +279,7 @@ fn apply_inner(env: Env, job: &Job, want: Option<&str>, out: &mut Vec<Line>) -> 
     writes.sort_by_key(|w| ctx.trust.is_some() && w.path == codex_home);
     let project = ctx.project.clone();
     let before = (!project.is_empty())
-        .then(|| owned::load(&ctx.db, Path::new(&project)).ok().flatten())
+        .then(|| mode_record::load(&ctx.db, Path::new(&project)).ok().flatten())
         .flatten()
         .map(|o| o.to_json());
     let id = if writes.is_empty() && plan.acts.is_empty() {
@@ -298,7 +298,7 @@ fn apply_inner(env: Env, job: &Job, want: Option<&str>, out: &mut Vec<Line>) -> 
         let trust_now = ctx.trust.as_ref().filter(|_| w.path == codex_home);
         let moved = trust_now.and_then(|t| {
             let changed = t.files.iter().find(|(p, s)| record::hash_of(&fs::read_to_string(p).ok()) != *s).map(|(p, _)| p.clone());
-            let added = top::codex_files(&t.dir).into_iter().map(|f| t.dir.join(f)).find(|p| !t.files.iter().any(|(q, _)| q == p) && !writes.iter().any(|w| w.path == *p));
+            let added = project::codex_files(&t.dir).into_iter().map(|f| t.dir.join(f)).find(|p| !t.files.iter().any(|(q, _)| q == p) && !writes.iter().any(|w| w.path == *p));
             changed.or(added)
         });
         let done = match moved {
@@ -327,8 +327,8 @@ fn apply_inner(env: Env, job: &Job, want: Option<&str>, out: &mut Vec<Line>) -> 
     }
     for (dir, row) in &ctx.owned {
         match row {
-            Some(row) => owned::save(&tx, row, vault_key.as_ref())?,
-            None => owned::remove(&tx, dir)?,
+            Some(row) => mode_record::save(&tx, row, vault_key.as_ref())?,
+            None => mode_record::remove(&tx, dir)?,
         }
     }
     tx.commit().map_err(whystack_base::database::err)?;

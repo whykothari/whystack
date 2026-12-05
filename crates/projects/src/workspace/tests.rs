@@ -1,4 +1,7 @@
 use super::*;
+use crate::files::{git_ignored, inside, looks_secret, setup_files, writable};
+use crate::project::markers;
+use whystack_base::run_program::{self, Spec};
 
 #[test]
 fn a_worktree_is_no_project_of_its_own() {

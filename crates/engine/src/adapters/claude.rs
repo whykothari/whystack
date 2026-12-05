@@ -1,7 +1,7 @@
 use crate::Ctx;
 use crate::port::{self, ModeJob, ModeWriter, OwnedFile, ValueAsk};
 use whystack_base::json_paths;
-use whystack_projects::owned::Owned;
+use whystack_projects::mode_record::Owned;
 use whystack_base::run_program;
 use whystack_stack::find_stack::short;
 use whystack_stack::stack_files::strings;

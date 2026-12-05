@@ -184,7 +184,7 @@ fn job(action: &str, args: &Value) -> Result<Job, String> {
 
 fn show(args: &Value) -> Result<String, String> {
     let dir = folder(args)?;
-    let mode = match whystack_projects::owned::applied(&dir) {
+    let mode = match whystack_projects::mode_record::applied(&dir) {
         Some((top, name)) => format!("mode {name} at {}", top.display()),
         None => "no mode".to_string(),
     };

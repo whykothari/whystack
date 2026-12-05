@@ -7,7 +7,7 @@ use std::io::IsTerminal;
 use std::path::PathBuf;
 use std::process::ExitCode;
 use whystack_engine::{self as engine, Job, Line, Outcome};
-use whystack_projects::top;
+use whystack_projects::project;
 use whystack_stack::find_stack;
 
 pub fn say(text: &str) {
@@ -106,7 +106,7 @@ fn status(args: &[String]) -> ExitCode {
         return fail("no stack found", 1);
     };
     let shown = find_stack::short(&root);
-    if top::git_top(&root).as_deref() != Some(root.as_path()) {
+    if project::git_top(&root).as_deref() != Some(root.as_path()) {
         say(&format!("{shown} is not a git repo, so whystack has no changes to count"));
         return ExitCode::SUCCESS;
     }
@@ -137,7 +137,7 @@ fn undo(args: &[String]) -> ExitCode {
             Err(e) => return fail(&e, 1),
         };
         let mut said = Vec::new();
-        match top::project_top(&dir, &env.workspaces, &env.added, &mut said) {
+        match project::project_top(&dir, &env.workspaces, &env.added, &mut said) {
             Ok(t) => t,
             Err(e) => return fail(&e, 1),
         }
@@ -160,7 +160,7 @@ fn applied(dir: Option<&str>) -> ExitCode {
         Ok(stack) => find_stack::set_root(&stack),
         Err(_) => find_stack::forget_own(),
     }
-    if let Some((top, name)) = whystack_projects::owned::applied(std::path::Path::new(dir.unwrap_or("."))) {
+    if let Some((top, name)) = whystack_projects::mode_record::applied(std::path::Path::new(dir.unwrap_or("."))) {
         println!("{name}\t{}", top.display());
     }
     ExitCode::SUCCESS

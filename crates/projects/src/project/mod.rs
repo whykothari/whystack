@@ -1,4 +1,12 @@
-use crate::owned::Owned;
+mod find_top;
+mod refuse_links;
+mod sub_projects;
+
+pub use find_top::*;
+pub use refuse_links::*;
+pub use sub_projects::*;
+
+use crate::mode_record::Owned;
 use whystack_stack::repo;
 use whystack_stack::find_stack::short;
 use serde_json::{Value, json};
@@ -11,6 +19,7 @@ pub struct Project {
     pub row: Owned,
     pub worktree: Option<PathBuf>,
 }
+
 pub fn mode_of(dir: &Path) -> Option<String> {
     projects()
         .ok()?
@@ -21,7 +30,7 @@ pub fn mode_of(dir: &Path) -> Option<String> {
 
 pub fn projects() -> Result<Vec<Project>, String> {
     let db = whystack_base::database::open()?;
-    let mut list: Vec<Project> = crate::owned::all(&db)?
+    let mut list: Vec<Project> = crate::mode_record::all(&db)?
         .into_iter()
         .filter_map(|row| {
             let role = row.name.clone()?;
@@ -40,6 +49,7 @@ pub fn projects() -> Result<Vec<Project>, String> {
     list.sort_by(|a, b| a.dir.cmp(&b.dir));
     Ok(list)
 }
+
 pub fn projects_json() -> Result<String, String> {
     let list: Vec<Value> = projects()?
         .iter()
@@ -61,6 +71,7 @@ pub fn projects_json() -> Result<String, String> {
         .collect();
     Ok(json!({ "projects": list, "roles": whystack_stack::roles::mode_names(&whystack_stack::find_stack::stack()?)? }).to_string())
 }
+
 pub fn picked_mode(dir: &Path) -> String {
     let Ok(text) = fs::read_to_string(dir.join(".whystack/config.toml")) else {
         return String::new();
@@ -88,6 +99,7 @@ pub fn picked_mode(dir: &Path) -> String {
     }
     String::new()
 }
+
 pub fn project_dir(dir: &str) -> Result<PathBuf, String> {
     let project = projects()?
         .into_iter()

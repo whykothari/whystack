@@ -345,7 +345,7 @@ This matches the `crates/` habit of uv and Zed. Pages keep names by what the use
 - Pick a mode cannot start an MCP sign-in.
 - Override saves no `mcp_off` today (`crates/ui/web/pickmode.js`, `offPick`).
 - The sum today is made before Settings, so it does not cover Merge, Override, or the unticks. The Full diff preview gives a stamp of the final change, and Apply checks it, but only when the user opened Full diff (`previewStamp` in `crates/ui/web/projects.js`).
-- The link list of the computer (`crates/engine/src/link.rs`) and the project file lists (`crates/engine/src/modediff`, `crates/projects/src/top.rs`) still name agents. They are not behind a port yet.
+- The link list of the computer (`crates/engine/src/link.rs`) and the project file lists (`crates/engine/src/modediff`, `crates/projects/src/project/refuse_links.rs`) still name agents. They are not behind a port yet.
 - The owned row of `crates/projects` has one set of fields per agent, so a new adapter with its own file needs a new field there.
 - The Codex trust approval is in `crates/engine/src/mode.rs`, not in the Codex adapter.
 - The support views of Providers (usage, tokens, limits, and the MCP list parsers) have code per agent that is not in an adapter.

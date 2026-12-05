@@ -36,7 +36,7 @@ pub fn modes(stack: &Stack) -> Vec<String> {
 
 pub fn find(ctx: &mut Ctx, ask: &ModeAsk) -> Result<Seen, String> {
     let mut lines = Vec::new();
-    let found = top::project_top(&ask.dir, &ctx.env.workspaces, &ctx.env.added, &mut lines);
+    let found = project::project_top(&ask.dir, &ctx.env.workspaces, &ctx.env.added, &mut lines);
     for line in lines {
         ctx.say(line);
     }
@@ -47,7 +47,7 @@ pub fn find(ctx: &mut Ctx, ask: &ModeAsk) -> Result<Seen, String> {
         && row
             .as_ref()
             .and_then(|r| r.id.clone())
-            .is_some_and(|id| Some(id) != top::worktree_id(&dir));
+            .is_some_and(|id| Some(id) != git_worktrees::worktree_id(&dir));
     let had = !stale && row.as_ref().is_some_and(Owned::has_mode);
     Ok(Seen {
         dir,
@@ -101,7 +101,7 @@ pub fn run(ctx: &mut Ctx, ask: &ModeAsk, applying: bool) -> Result<Vec<String>, 
         ));
     }
     let dir = seen.dir.clone();
-    top::no_links(&dir)?;
+    project::no_links(&dir)?;
     let mut ask = ask.clone();
     if ask
         .yes_for
@@ -162,7 +162,7 @@ pub fn run(ctx: &mut Ctx, ask: &ModeAsk, applying: bool) -> Result<Vec<String>, 
     if seen.stale.as_ref().is_some_and(|s| s.codex_trust) && codex_trust == "trusted" {
         codex_trust.clear();
     }
-    let tracked = top::codex_files(&dir);
+    let tracked = project::codex_files(&dir);
     if codex_trust.is_empty() && !tracked.is_empty() && !ask.only && !ask.no_trust {
         approvals.extend(tracked.iter().cloned());
         if !ask.yes {

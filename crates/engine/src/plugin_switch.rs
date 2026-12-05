@@ -150,7 +150,7 @@ pub fn set_json(body: &str) -> Result<String, String> {
             } else {
                 dir.join(".codex/config.toml")
             };
-            whystack_projects::workspace::no_links_between(&dir, &file)?;
+            whystack_projects::files::no_links_between(&dir, &file)?;
             if fs::symlink_metadata(&file).is_ok_and(|m| m.file_type().is_symlink()) {
                 return Err(format!(
                     "{} is a link, so the page does not write through it",

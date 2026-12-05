@@ -159,8 +159,8 @@ pub fn undo(env: Env, project: &Path) -> Result<Vec<Line>, String> {
     let skipped = revert_all(&db, &env.state, row.id)?;
     let tx = db.unchecked_transaction().map_err(whystack_base::database::err)?;
     match row.before.as_ref().filter(|b| !b.is_null()) {
-        Some(before) => owned::save(&tx, &Owned::from_json(before), record::key(&env.state).as_ref())?,
-        None if !key.is_empty() => owned::remove(&tx, project)?,
+        Some(before) => mode_record::save(&tx, &Owned::from_json(before), record::key(&env.state).as_ref())?,
+        None if !key.is_empty() => mode_record::remove(&tx, project)?,
         None => {}
     }
     record::finish(&tx, row.id, record::UNDONE, None)?;

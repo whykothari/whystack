@@ -3,23 +3,6 @@ use whystack_stack::find_stack::{home, short};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-pub const LINK_CHECKS: [&str; 14] = [
-    ".whystack",
-    ".whystack/config.toml",
-    ".whystack/config.toml.new",
-    ".claude",
-    ".claude/settings.local.json",
-    ".claude/settings.local.json.new",
-    ".codex",
-    ".codex/config.toml",
-    ".codex/config.toml.new",
-    ".git/info/exclude",
-    ".github",
-    ".github/copilot",
-    ".github/copilot/settings.local.json",
-    ".github/copilot/settings.local.json.new",
-];
-
 pub fn canon(path: &Path) -> Option<PathBuf> {
     fs::canonicalize(path).ok()
 }
@@ -162,114 +145,6 @@ pub fn is_git(dir: &Path) -> bool {
             .args(["rev-parse", "--git-dir"]),
     )
     .is_some()
-}
-
-pub fn codex_files(dir: &Path) -> Vec<String> {
-    if is_git(dir) {
-        return run_program::run_ok(Spec::new("git").arg("-C").arg(dir).args([
-            "ls-files",
-            "-co",
-            "--",
-            ":(glob)**/.codex/**",
-        ]))
-        .map(|out| out.lines().map(str::to_string).collect())
-        .unwrap_or_default();
-    }
-    let mut found = Vec::new();
-    walk_codex(dir, dir, &mut found);
-    found.retain(|f| {
-        let parts: Vec<&str> = f.split('/').collect();
-        parts.len() < 3 || !dir.join(parts[0]).join(".git").exists()
-    });
-    found.sort();
-    found
-}
-
-fn walk_codex(root: &Path, at: &Path, found: &mut Vec<String>) {
-    let Ok(entries) = fs::read_dir(at) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        let Ok(kind) = entry.file_type() else {
-            continue;
-        };
-        if kind.is_dir() {
-            walk_codex(root, &path, found);
-            continue;
-        }
-        let Ok(rel) = path.strip_prefix(root) else {
-            continue;
-        };
-        let rel = rel.display().to_string();
-        let parts: Vec<&str> = rel.split('/').collect();
-        if parts[..parts.len() - 1].contains(&".codex") {
-            found.push(rel);
-        }
-    }
-}
-
-pub fn no_links(dir: &Path) -> Result<(), String> {
-    for rel in LINK_CHECKS {
-        if fs::symlink_metadata(dir.join(rel)).is_ok_and(|m| m.file_type().is_symlink()) {
-            return Err(format!(
-                "{}/{rel} is a symbolic link, so whystack writes nothing there. Nothing changed",
-                short(dir)
-            ));
-        }
-    }
-    Ok(())
-}
-
-pub fn worktree_id(dir: &Path) -> Option<String> {
-    use std::os::unix::fs::MetadataExt;
-    let git_dir = run_program::run_ok(
-        Spec::new("git")
-            .arg("-C")
-            .arg(dir)
-            .args(["rev-parse", "--absolute-git-dir"]),
-    )?;
-    fs::metadata(git_dir.trim())
-        .ok()
-        .map(|m| m.ino().to_string())
-}
-
-pub fn worktree_gone(dir: &Path, main: &Path) -> bool {
-    use std::os::unix::fs::PermissionsExt;
-    if !main.is_absolute() || !main.is_dir() {
-        return false;
-    }
-    let mut up = dir.parent().map(Path::to_path_buf).unwrap_or_default();
-    while !up.exists() {
-        match up.parent() {
-            Some(p) => up = p.to_path_buf(),
-            None => return false,
-        }
-    }
-    if fs::metadata(&up).map_or(true, |m| m.permissions().mode() & 0o111 == 0) {
-        return false;
-    }
-    let Some(list) = run_program::run_ok(
-        Spec::new("git")
-            .arg("-C")
-            .arg(main)
-            .args(["worktree", "list", "--porcelain"]),
-    ) else {
-        return false;
-    };
-    let want = format!("worktree {}", dir.display());
-    let (mut found, mut here, mut prunable) = (false, false, false);
-    for line in list.lines() {
-        if line == want {
-            found = true;
-            here = true;
-        } else if line.starts_with("worktree ") {
-            here = false;
-        } else if here && line.starts_with("prunable") {
-            prunable = true;
-        }
-    }
-    !found || prunable
 }
 
 #[cfg(test)]

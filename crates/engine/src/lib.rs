@@ -1,6 +1,6 @@
 use whystack_base::json_paths;
-use whystack_projects::owned::{self, Owned};
-use whystack_projects::top;
+use whystack_projects::mode_record::{self, Owned};
+use whystack_projects::{git_worktrees, project};
 use whystack_base::run_program::{self, Spec};
 use whystack_stack::find_stack::short;
 use whystack_stack::Stack;
@@ -56,7 +56,7 @@ impl Env {
         let home = whystack_stack::find_stack::home().ok_or("cannot find your home folder")?;
         let list = |name: &str| {
             whystack_projects::workspace::list_file(name)
-                .map(|f| top::list_paths(&f))
+                .map(|f| project::list_paths(&f))
                 .unwrap_or_default()
         };
         Ok(Env {
@@ -215,7 +215,7 @@ impl Ctx {
     pub fn owned(&self, dir: &Path) -> Result<Option<Owned>, String> {
         match self.owned.get(dir) {
             Some(found) => Ok(found.clone()),
-            None => owned::load(&self.db, dir)?
+            None => mode_record::load(&self.db, dir)?
                 .map(|row| row.open(|| record::key(&self.env.state)))
                 .transpose(),
         }

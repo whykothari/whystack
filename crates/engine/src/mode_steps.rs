@@ -4,7 +4,7 @@ use mode::{ModeAsk, Seen};
 use modefile::{file_sum, set_mode};
 
 pub fn unhide(ctx: &mut Ctx, dir: &Path) {
-    if !top::is_git(dir) {
+    if !project::is_git(dir) {
         return;
     }
     let Some(path) = run_program::run_ok(Spec::new("git").arg("-C").arg(dir).args([
@@ -133,7 +133,7 @@ pub fn apply_mode(
     row.codex_declined = ask.no_trust;
     row.name = Some(name.to_string());
     row.worktree = seen.main.clone();
-    row.id = seen.main.as_ref().and_then(|_| top::worktree_id(&dir));
+    row.id = seen.main.as_ref().and_then(|_| git_worktrees::worktree_id(&dir));
     let values = values::mode_values(ctx, name, &cfg, &pick, settings_from)?;
     let mcp_off = strings(&cfg["mcp_off"]);
     let job = port::ModeJob {
@@ -158,7 +158,7 @@ pub fn apply_mode(
         "{} now uses the mode {name}. Start a new agent session there: Claude and Codex read the mode when a session starts.",
         short(&dir)
     ));
-    if top::is_git(&dir) {
+    if project::is_git(&dir) {
         ctx.say(format!(
             "{} holds the pick. Commit it, or leave it out of git: that is your call.",
             short(&project)
