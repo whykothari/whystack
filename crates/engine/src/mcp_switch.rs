@@ -1,8 +1,8 @@
 use super::edit::{self, Edit};
 use super::plugin_switch::edit_toml_locked;
-use whystack_providers::mcpsync::*;
-use whystack_providers::toolplugins::{config_lock, read_config};
-use whystack_providers::{find_bin, run_capped_all};
+use whystack_providers::mcp_servers::sync::*;
+use whystack_providers::plugins::{config_lock, read_config};
+use whystack_providers::agents::{find_bin, run_capped_all};
 use whystack_base::run_program::Spec;
 use whystack_stack::find_stack::home;
 use serde_json::{Value, json};
@@ -24,7 +24,7 @@ pub fn toggle_json(body: &str) -> Result<String, String> {
             "the page cannot turn servers on and off in {agent}"
         ));
     }
-    whystack_providers::connected::require(&agent)?;
+    whystack_providers::agents::connected_agents::require(&agent)?;
     let listed = SWITCHES
         .lock()
         .unwrap_or_else(|p| p.into_inner())

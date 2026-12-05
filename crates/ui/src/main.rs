@@ -16,7 +16,11 @@ use whystack_base::{safe_write, whystack_folders, run_program};
 use whystack_engine::{self as engine, modediff};
 use whystack_projects::{self as projects, files, folder_picker, workspace};
 use whystack_providers::{
-    self as providers, acp, connected, limits, mcp, resets, tokens, toolplugins, updates, usage,
+    agents::{self, acp_registry, connected_agents},
+    mcp_servers,
+    plugins as agent_plugins,
+    updates,
+    usage::{limit_resets, plan_limits, skill_loads, tokens},
 };
 use whystack_stack::{stack_files, hooks, plugins, repo, roles, find_stack, skills};
 

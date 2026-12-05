@@ -1,6 +1,6 @@
 use super::edit::{self, Edit};
 use whystack_stack::find_stack::{home, root, short};
-use whystack_providers::toolplugins::*;
+use whystack_providers::plugins::*;
 use serde_json::{Value, json};
 use std::fs;
 use std::path::Path;

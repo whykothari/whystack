@@ -1,16 +1,5 @@
-pub mod acp;
-pub mod adapters;
-mod agents;
-pub mod connected;
-pub mod limits;
-pub mod mcp;
-pub mod mcpsync;
-pub mod toolplugins;
-pub mod port;
-pub mod prices;
-pub mod resets;
-pub mod tokens;
+pub mod agents;
+pub mod mcp_servers;
+pub mod plugins;
 pub mod updates;
 pub mod usage;
-
-pub use agents::*;

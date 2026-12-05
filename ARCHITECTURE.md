@@ -120,7 +120,7 @@ A worktree is a kind of its own. It is a child of its project, the main checkout
 
 ### Low level
 
-- Adapters: the special code for each agent, in `crates/engine/src/adapters` and `crates/providers/src/adapters`. An agent has one file for each port. Each domain owns a port, and an adapter fills it. No domain names an agent in its rules.
+- Adapters: the special code for each agent, in `crates/engine/src/adapters` and `crates/providers/src/agents/adapters`. An agent has one file for each port. Each domain owns a port, and an adapter fills it. No domain names an agent in its rules.
   - `engine::port::ModeWriter`: the files that whystack writes for an agent in a project, and how to undo them.
   - `providers::port::AgentActs`: the acts of an agent, such as the sign-in check.
   - 6 adapters fill both ports: Claude, Codex, Cursor, Copilot CLI, Antigravity, and one standard adapter. The standard adapter serves each agent that reads only the shared `~/.agents` files, such as VS Code, OpenCode, and Grok.
