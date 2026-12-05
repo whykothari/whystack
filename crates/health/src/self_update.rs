@@ -1,5 +1,5 @@
 use whystack_base::run_program;
-use whystack_stack::setup::{self, short};
+use whystack_stack::find_stack::{self, short};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -18,7 +18,7 @@ pub fn self_update(exe: &Path) -> Result<Vec<String>, String> {
         )]);
     }
     let (mut spec, script) = whystack_base::install_script::fetch(INSTALLER, &whystack_base::whystack_folders::state_dir()?)?;
-    let ran = run_program::run(spec.with_stderr().limit(setup::CLI_LIMIT));
+    let ran = run_program::run(spec.with_stderr().limit(find_stack::CLI_LIMIT));
     let _ = fs::remove_file(&script);
     let out = ran.map_err(|e| format!("cannot run the installer: {e}"))?;
     let mut said: Vec<String> = out.all().lines().map(str::to_string).collect();

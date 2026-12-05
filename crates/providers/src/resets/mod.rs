@@ -1,7 +1,7 @@
 use crate::limits::{ask, limits_json, saved_entry};
 use crate::{find_bin, run_capped, version};
 use whystack_base::run_program::Spec;
-use whystack_stack::setup::home;
+use whystack_stack::find_stack::home;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::fs::{self, File};

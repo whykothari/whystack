@@ -1,11 +1,11 @@
 use crate::Stack;
-use crate::files::names_in;
-use crate::mcp::check_mcp_files;
+use crate::stack_files::names_in;
+use crate::mcp_servers::check_mcp_files;
 use crate::plugins::{check_market, check_names};
 use crate::roles::{check_configs, check_picks};
-use crate::settings::check_stack_file;
+use crate::agent_settings::check_stack_file;
 use crate::skills::check_skills;
-use crate::text::md_links;
+use crate::text_checks::md_links;
 use std::fs;
 use std::path::{Path, PathBuf};
 

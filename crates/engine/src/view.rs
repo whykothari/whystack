@@ -1,4 +1,4 @@
-use whystack_stack::setup::short;
+use whystack_stack::find_stack::short;
 use std::fs;
 use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::path::{Path, PathBuf};

@@ -1,8 +1,8 @@
 use crate::Stack;
-use crate::check::Report;
-use crate::files::{names_in, strings, toml_json};
-use crate::setup::stack;
-use crate::text::is_domain;
+use crate::check_all::Report;
+use crate::stack_files::{names_in, strings, toml_json};
+use crate::find_stack::stack;
+use crate::text_checks::is_domain;
 use serde_json::{Map, Value, json};
 use std::fs;
 use std::path::PathBuf;

@@ -1,7 +1,7 @@
 use whystack_engine::mode::ModeAsk;
 use whystack_engine::{self as engine, Job};
 use whystack_projects::owned::{self, Owned};
-use whystack_stack::setup::{self, short};
+use whystack_stack::find_stack::{self, short};
 use whystack_base::{database, encryption};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -79,7 +79,7 @@ fn stop(mut done: Purged, why: String) -> Purged {
 pub fn purge(yes: bool) -> Result<Purged, String> {
     let state = whystack_base::whystack_folders::state_dir()?;
     let found = find(&state)?;
-    let stack = setup::root().ok();
+    let stack = find_stack::root().ok();
     if stack.is_none() && !found.projects.is_empty() {
         return Err(format!(
             "no stack found, so whystack cannot put the settings of {} projects back. Run whystack init, then run whystack purge again",

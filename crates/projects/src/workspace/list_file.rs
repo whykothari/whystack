@@ -46,7 +46,7 @@ pub const WORKSPACES: &str = "workspaces";
 pub const ADDED: &str = "projects";
 
 pub fn list_file(name: &str) -> Result<PathBuf, String> {
-    if whystack_stack::setup::in_home() {
+    if whystack_stack::find_stack::in_home() {
         return Ok(whystack_base::whystack_folders::state_dir()?.join(name));
     }
     Ok(home()

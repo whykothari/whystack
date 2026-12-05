@@ -12,7 +12,7 @@ pub fn git(args: &[&str]) -> Result<Vec<u8>, String> {
             .arg("-C")
             .arg(root()?)
             .args(args)
-            .limit(crate::setup::CLI_LIMIT)
+            .limit(crate::find_stack::CLI_LIMIT)
             .with_stderr(),
     )
     .map_err(|e| format!("cannot run git: {e}"))?;

@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 use whystack_engine::{self as engine, Job, Line, Outcome};
 use whystack_projects::top;
-use whystack_stack::setup;
+use whystack_stack::find_stack;
 
 pub fn say(text: &str) {
     println!("whystack: {text}");
@@ -80,7 +80,7 @@ fn allow(args: &[String]) -> ExitCode {
     let yes = args.iter().any(|a| a == "--yes");
     let args: Vec<String> = args.iter().filter(|a| *a != "--yes").cloned().collect();
     let domain = args.first().cloned().unwrap_or_default();
-    if !whystack_stack::text::is_domain(&domain) {
+    if !whystack_stack::text_checks::is_domain(&domain) {
         return fail(&format!("not a domain: {domain}"), 2);
     }
     let dir = match folder(args.get(1).map(String::as_str)) {
@@ -102,10 +102,10 @@ pub fn forget(quiet: bool) {
 fn status(args: &[String]) -> ExitCode {
     let quiet = args.first().is_some_and(|a| a == "--quiet");
     forget(quiet);
-    let Ok(root) = setup::root() else {
+    let Ok(root) = find_stack::root() else {
         return fail("no stack found", 1);
     };
-    let shown = setup::short(&root);
+    let shown = find_stack::short(&root);
     if top::git_top(&root).as_deref() != Some(root.as_path()) {
         say(&format!("{shown} is not a git repo, so whystack has no changes to count"));
         return ExitCode::SUCCESS;
@@ -156,9 +156,9 @@ fn undo(args: &[String]) -> ExitCode {
 }
 
 fn applied(dir: Option<&str>) -> ExitCode {
-    match setup::cli_root(&std::env::current_exe().unwrap_or_default()) {
-        Ok(stack) => setup::set_root(&stack),
-        Err(_) => setup::forget_own(),
+    match find_stack::cli_root(&std::env::current_exe().unwrap_or_default()) {
+        Ok(stack) => find_stack::set_root(&stack),
+        Err(_) => find_stack::forget_own(),
     }
     if let Some((top, name)) = whystack_projects::owned::applied(std::path::Path::new(dir.unwrap_or("."))) {
         println!("{name}\t{}", top.display());
@@ -179,7 +179,7 @@ fn state_writable() -> Result<(), String> {
         }
         Err(_) => Err(format!(
             "cannot write {}. When an agent runs whystack, its sandbox blocks this. Use the whystack MCP tools, or ask the user to run the command in a terminal",
-            setup::short(&state)
+            find_stack::short(&state)
         )),
     }
 }
@@ -210,8 +210,8 @@ fn main() -> ExitCode {
     }
     health::warn_on_mismatch();
     let exe = std::env::current_exe().unwrap_or_default();
-    match setup::cli_root(&exe) {
-        Ok(root) => setup::set_root(&root),
+    match find_stack::cli_root(&exe) {
+        Ok(root) => find_stack::set_root(&root),
         Err(e) => return fail(&e, 1),
     }
     let rest = args.get(1..).unwrap_or_default();

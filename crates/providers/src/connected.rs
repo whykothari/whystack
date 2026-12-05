@@ -169,7 +169,7 @@ pub fn after_read(read: &Value) {
             state.detect(&found);
             state
         }
-        None if whystack_stack::setup::root().is_ok() => State::moved_from(&found),
+        None if whystack_stack::find_stack::root().is_ok() => State::moved_from(&found),
         None => return,
     };
     let _ = store(&state);
@@ -179,7 +179,7 @@ pub fn current() -> Option<State> {
     if let Some(state) = load() {
         return Some(state);
     }
-    if whystack_stack::setup::root().is_err() {
+    if whystack_stack::find_stack::root().is_err() {
         return None;
     }
     let _ = crate::providers_json(false);

@@ -2,7 +2,7 @@ use crate::{fail, say};
 use std::process::ExitCode;
 use whystack_health::version::{CLI, UI, VERSION};
 use whystack_health::{self as health, Level};
-use whystack_stack::setup;
+use whystack_stack::find_stack;
 
 const OWN: (&str, &str) = (CLI, VERSION);
 
@@ -18,9 +18,9 @@ fn flag(args: &[String], name: &str) -> Result<bool, String> {
 }
 
 fn find_stack() {
-    match setup::cli_root(&std::env::current_exe().unwrap_or_default()) {
-        Ok(stack) => setup::set_root(&stack),
-        Err(_) => setup::forget_own(),
+    match find_stack::cli_root(&std::env::current_exe().unwrap_or_default()) {
+        Ok(stack) => find_stack::set_root(&stack),
+        Err(_) => find_stack::forget_own(),
     }
 }
 

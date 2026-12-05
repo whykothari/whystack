@@ -1,6 +1,6 @@
 use crate::Ctx;
 use crate::port::{self, ModeJob, OwnedFile};
-use whystack_stack::setup::short;
+use whystack_stack::find_stack::short;
 use serde_json::{Map, Value, json};
 use std::path::Path;
 

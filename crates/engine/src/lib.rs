@@ -2,7 +2,7 @@ use whystack_base::json_paths;
 use whystack_projects::owned::{self, Owned};
 use whystack_projects::top;
 use whystack_base::run_program::{self, Spec};
-use whystack_stack::setup::short;
+use whystack_stack::find_stack::short;
 use whystack_stack::Stack;
 use rusqlite::Connection;
 use serde_json::{Value, json};
@@ -52,8 +52,8 @@ pub struct Env {
 
 impl Env {
     pub fn load() -> Result<Env, String> {
-        let root = whystack_stack::setup::root()?;
-        let home = whystack_stack::setup::home().ok_or("cannot find your home folder")?;
+        let root = whystack_stack::find_stack::root()?;
+        let home = whystack_stack::find_stack::home().ok_or("cannot find your home folder")?;
         let list = |name: &str| {
             whystack_projects::workspace::list_file(name)
                 .map(|f| top::list_paths(&f))
@@ -65,7 +65,7 @@ impl Env {
             state: whystack_base::whystack_folders::state_dir()?,
             workspaces: list(whystack_projects::workspace::WORKSPACES),
             added: list(whystack_projects::workspace::ADDED),
-            bin: whystack_stack::setup::starter(),
+            bin: whystack_stack::find_stack::starter(),
         })
     }
 

@@ -1,5 +1,5 @@
 use super::edit::{self, Edit};
-use whystack_stack::setup::{home, root, short};
+use whystack_stack::find_stack::{home, root, short};
 use whystack_providers::toolplugins::*;
 use serde_json::{Value, json};
 use std::fs;

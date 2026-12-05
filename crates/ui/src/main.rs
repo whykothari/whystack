@@ -18,7 +18,7 @@ use whystack_projects::{self as projects, workspace};
 use whystack_providers::{
     self as providers, acp, connected, limits, mcp, resets, tokens, toolplugins, updates, usage,
 };
-use whystack_stack::{files, hooks, plugins, repo, roles, setup, skills};
+use whystack_stack::{stack_files, hooks, plugins, repo, roles, find_stack, skills};
 
 static WATCH: OnceLock<bool> = OnceLock::new();
 static TOKEN: OnceLock<String> = OnceLock::new();
@@ -141,13 +141,13 @@ fn main() {
     let mut watch = false;
     let mut new_secret = false;
     let mut args = std::env::args().skip(1);
-    setup::load();
+    find_stack::load();
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--no-open" => open = false,
             "--watch" => watch = true,
             "--new-token" => new_secret = true,
-            "--first-run" => setup::forget_own(),
+            "--first-run" => find_stack::forget_own(),
             "--version" => {
                 println!("{}", version::line(version::UI, version::VERSION));
                 return;
@@ -215,7 +215,7 @@ fn main() {
     println!("whystack-ui: {url}{watching} (Ctrl-C stops it)");
     println!(
         "whystack-ui: to sign the browser in, open {}",
-        setup::short(&opener_file)
+        find_stack::short(&opener_file)
     );
     if open {
         let opener = if cfg!(target_os = "macos") {

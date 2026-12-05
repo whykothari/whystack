@@ -1,4 +1,4 @@
-use whystack_stack::setup::{self, short};
+use whystack_stack::find_stack::{self, short};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -58,7 +58,7 @@ pub fn migrate_in(home: &Path, dry: bool) -> Result<Vec<String>, String> {
 }
 
 pub fn migrate(dry: bool) -> Result<Vec<String>, String> {
-    let home = setup::whystack_home().ok_or("cannot find your home folder")?;
+    let home = find_stack::whystack_home().ok_or("cannot find your home folder")?;
     migrate_in(&home, dry)
 }
 

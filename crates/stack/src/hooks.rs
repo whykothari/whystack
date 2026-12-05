@@ -1,6 +1,6 @@
-use crate::files::{parse, save, stack_lock, text_of};
-use crate::settings::{STACK_FILE, stack_file};
-use crate::text::header;
+use crate::stack_files::{parse, save, stack_lock, text_of};
+use crate::agent_settings::{STACK_FILE, stack_file};
+use crate::text_checks::header;
 use serde_json::{Value, json};
 
 pub const BLOCKS: [&str; 2] = ["claude.hooks", "codex.hooks"];

@@ -47,7 +47,7 @@ pub fn save_token() -> Result<PathBuf, String> {
     let token = TOKEN.get().ok_or("the page secret is not made yet")?;
     let dir = whystack_folders::state_dir()?;
     std::fs::create_dir_all(&dir)
-        .map_err(|e| format!("cannot make {}: {e}", setup::short(&dir)))?;
+        .map_err(|e| format!("cannot make {}: {e}", find_stack::short(&dir)))?;
     let url = format!("http://{}:{}/#token={token}", page_host(), port());
     let page = format!(
         "<!doctype html>\n<meta charset=\"utf-8\">\n<meta http-equiv=\"refresh\" content=\"0;url={url}\">\n\
@@ -59,7 +59,7 @@ pub fn save_token() -> Result<PathBuf, String> {
         (opener.clone(), page),
     ] {
         safe_write::write(&file, text, Some(0o600))
-            .map_err(|e| format!("cannot write {}: {e}", setup::short(&file)))?;
+            .map_err(|e| format!("cannot write {}: {e}", find_stack::short(&file)))?;
     }
     Ok(opener)
 }

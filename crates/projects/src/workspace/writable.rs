@@ -22,7 +22,7 @@ pub fn writable(path: &str) -> Result<(), String> {
             || (SETUP_DIRS
                 .iter()
                 .any(|d| path.starts_with(&format!("{d}/")))
-                && whystack_stack::files::TEXT_TYPES.contains(&kind)));
+                && whystack_stack::stack_files::TEXT_TYPES.contains(&kind)));
     if ok {
         Ok(())
     } else {

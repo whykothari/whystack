@@ -1,5 +1,5 @@
-use crate::check::Report;
-use crate::files::{names_in, read_json, strings};
+use crate::check_all::Report;
+use crate::stack_files::{names_in, read_json, strings};
 use serde_json::{Map, Value, json};
 use std::collections::BTreeSet;
 

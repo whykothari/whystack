@@ -1,5 +1,5 @@
 use whystack_engine::{self as engine, Job, forget};
-use whystack_stack::setup::{self, short};
+use whystack_stack::find_stack::{self, short};
 use whystack_base::database;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -44,7 +44,7 @@ fn remove(path: &Path) -> std::io::Result<()> {
 
 pub fn cleanup(dry: bool) -> Result<Vec<String>, String> {
     let state = whystack_base::whystack_folders::state_dir()?;
-    let home = setup::whystack_home().ok_or("cannot find your home folder")?;
+    let home = find_stack::whystack_home().ok_or("cannot find your home folder")?;
     let temp = fs::canonicalize(std::env::temp_dir()).unwrap_or_else(|_| std::env::temp_dir());
     let mut said = Vec::new();
     for found in leftovers(&temp, &state, &home, SystemTime::now()) {

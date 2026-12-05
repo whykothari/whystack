@@ -1,11 +1,11 @@
-mod check;
+mod check_marketplaces;
 
-pub use check::*;
+pub use check_marketplaces::*;
 
-use crate::files::{check_name, read_json, no_links, parse, save, stack_lock, text_of, top_file, write_new, yaml_quote};
+use crate::stack_files::{check_name, read_json, no_links, parse, save, stack_lock, text_of, top_file, write_new, yaml_quote};
 use crate::roles::mode_name_free;
-use crate::setup::stack;
-use crate::text::json_match;
+use crate::find_stack::stack;
+use crate::text_checks::json_match;
 use serde_json::{Value, json};
 use std::fs;
 use std::path::Path;

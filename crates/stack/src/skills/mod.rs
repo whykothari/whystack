@@ -1,13 +1,13 @@
-mod add;
-mod trash;
+mod add_from_url;
+mod deleted_skills;
 
-pub use add::*;
-pub use trash::*;
+pub use add_from_url::*;
+pub use deleted_skills::*;
 
 use crate::Stack;
-use crate::check::Report;
-use crate::files::{check_name, names_in, make_dir, no_links, owner_dir, parse, stack_lock, text_of, write_file, yaml_quote};
-use crate::text::frontmatter;
+use crate::check_all::Report;
+use crate::stack_files::{check_name, names_in, make_dir, no_links, owner_dir, parse, stack_lock, text_of, write_file, yaml_quote};
+use crate::text_checks::frontmatter;
 use serde_json::json;
 use std::collections::BTreeSet;
 use std::fs;

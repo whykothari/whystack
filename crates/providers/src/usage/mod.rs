@@ -1,6 +1,6 @@
 use whystack_base::whystack_folders::state_dir;
 use crate::{AGENTS, save, seconds_now};
-use whystack_stack::setup::{home, stack};
+use whystack_stack::find_stack::{home, stack};
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, HashMap};
 use std::fs::{self, File};

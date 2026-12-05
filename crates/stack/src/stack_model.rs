@@ -1,4 +1,4 @@
-use crate::files::{names_in, read_json};
+use crate::stack_files::{names_in, read_json};
 use serde_json::{Map, Value, json};
 use std::path::{Path, PathBuf};
 
@@ -38,7 +38,7 @@ impl Stack {
         if let Ok(rest) = path.strip_prefix(&self.root) {
             return rest.display().to_string();
         }
-        crate::setup::short(path)
+        crate::find_stack::short(path)
     }
 
     pub fn summary(&self) -> Value {

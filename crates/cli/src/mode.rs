@@ -4,7 +4,7 @@ use std::io::IsTerminal;
 use std::process::ExitCode;
 use whystack_engine::mode::ModeAsk;
 use whystack_engine::{self as engine, Job, Plan};
-use whystack_stack::setup::short;
+use whystack_stack::find_stack::short;
 
 fn parse(args: &[String]) -> Result<(ModeAsk, bool), (String, u8)> {
     let mut ask = ModeAsk::default();
@@ -48,7 +48,7 @@ fn parse(args: &[String]) -> Result<(ModeAsk, bool), (String, u8)> {
     if dir.is_none()
         && let Some(name) = ask.name.clone()
         && std::path::Path::new(&name).is_dir()
-        && whystack_stack::setup::root()
+        && whystack_stack::find_stack::root()
             .ok()
             .and_then(|r| whystack_stack::Stack::load(&r).ok())
             .is_some_and(|s| s.config_of(&name).is_none())

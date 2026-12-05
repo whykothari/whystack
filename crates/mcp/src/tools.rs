@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use whystack_engine::mode::{ModeAsk, modes};
 use whystack_engine::{self as engine, Job};
 use whystack_stack::Stack;
-use whystack_stack::text::is_domain;
+use whystack_stack::text_checks::is_domain;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Tier {
@@ -188,7 +188,7 @@ fn show(args: &Value) -> Result<String, String> {
         Some((top, name)) => format!("mode {name} at {}", top.display()),
         None => "no mode".to_string(),
     };
-    let stack = whystack_stack::setup::root().and_then(|r| Stack::load(&r))?;
+    let stack = whystack_stack::find_stack::root().and_then(|r| Stack::load(&r))?;
     Ok(format!("{mode}\nmodes: {}", modes(&stack).join(" ")))
 }
 

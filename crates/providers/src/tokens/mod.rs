@@ -1,7 +1,7 @@
 use whystack_base::whystack_folders::state_dir;
 use crate::prices::{self, Table};
 use crate::{save, seconds_now};
-use whystack_stack::setup::home;
+use whystack_stack::find_stack::home;
 use crate::usage::{LogFile, logs, nanos, read_lines};
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, HashMap};

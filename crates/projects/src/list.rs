@@ -1,6 +1,6 @@
 use crate::owned::Owned;
 use whystack_stack::repo;
-use whystack_stack::setup::short;
+use whystack_stack::find_stack::short;
 use serde_json::{Value, json};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -59,7 +59,7 @@ pub fn projects_json() -> Result<String, String> {
             })
         })
         .collect();
-    Ok(json!({ "projects": list, "roles": whystack_stack::roles::mode_names(&whystack_stack::setup::stack()?)? }).to_string())
+    Ok(json!({ "projects": list, "roles": whystack_stack::roles::mode_names(&whystack_stack::find_stack::stack()?)? }).to_string())
 }
 pub fn picked_mode(dir: &Path) -> String {
     let Ok(text) = fs::read_to_string(dir.join(".whystack/config.toml")) else {

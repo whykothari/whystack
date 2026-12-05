@@ -1,16 +1,16 @@
-mod deps;
-mod new;
-mod pick;
+mod dependencies;
+mod merge_configs;
+mod new_role;
 
-pub use deps::*;
-pub use new::*;
-pub use pick::*;
+pub use dependencies::*;
+pub use merge_configs::*;
+pub use new_role::*;
 
 use crate::Stack;
-use crate::check::Report;
-use crate::files::{names_in, strings, toml_json};
-use crate::setup::stack;
-use crate::text::{matching, simple_name};
+use crate::check_all::Report;
+use crate::stack_files::{names_in, strings, toml_json};
+use crate::find_stack::stack;
+use crate::text_checks::{matching, simple_name};
 use serde_json::{Map, Value};
 use std::collections::BTreeSet;
 use std::fs;

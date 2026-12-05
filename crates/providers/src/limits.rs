@@ -1,7 +1,7 @@
 use whystack_base::whystack_folders::state_dir;
 use crate::{find_bin, save, seconds_now};
 use whystack_base::run_program::{self, Spec};
-use whystack_stack::setup::home;
+use whystack_stack::find_stack::home;
 use serde_json::{Map, Value, json};
 use std::fs::{self, File};
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write};

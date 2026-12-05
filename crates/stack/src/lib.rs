@@ -1,14 +1,14 @@
-pub mod check;
-pub mod files;
+pub mod agent_settings;
+pub mod check_all;
+pub mod find_stack;
 pub mod hooks;
-pub mod mcp;
-pub mod model;
+pub mod mcp_servers;
 pub mod plugins;
 pub mod repo;
 pub mod roles;
-pub mod settings;
-pub mod setup;
 pub mod skills;
-pub mod text;
+pub mod stack_files;
+pub mod stack_model;
+pub mod text_checks;
 
-pub use model::Stack;
+pub use stack_model::Stack;

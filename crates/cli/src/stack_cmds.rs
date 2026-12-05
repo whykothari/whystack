@@ -3,11 +3,11 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::{Duration, SystemTime};
-use whystack_stack::setup;
+use whystack_stack::find_stack;
 use whystack_stack::Stack;
 
 fn stack() -> Result<(PathBuf, Stack), String> {
-    let root = setup::root()?;
+    let root = find_stack::root()?;
     let stack = Stack::load(&root)?;
     Ok((root, stack))
 }
@@ -56,7 +56,7 @@ pub fn check() -> ExitCode {
 }
 
 pub fn deps() -> ExitCode {
-    let root = match setup::root() {
+    let root = match find_stack::root() {
         Ok(root) => root,
         Err(e) => return fail(&e, 1),
     };
@@ -137,7 +137,7 @@ pub fn stats() -> ExitCode {
         Ok(found) => found,
         Err(e) => return fail(&e, 1),
     };
-    let home = setup::home().unwrap_or_default();
+    let home = find_stack::home().unwrap_or_default();
     let names: Vec<String> = stack
         .all_skills()
         .iter()

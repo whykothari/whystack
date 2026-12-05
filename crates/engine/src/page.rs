@@ -33,7 +33,7 @@ pub fn mode_ask(value: &Value) -> Result<(PathBuf, ModeAsk), String> {
     let project = project_dir(dir).or_else(|known| {
         whystack_projects::workspace::workspace_project(dir).map_err(|e| format!("{known}, and {e}"))
     })?;
-    if role != "none" && !mode_names(&whystack_stack::setup::stack()?)?.iter().any(|n| n == role) {
+    if role != "none" && !mode_names(&whystack_stack::find_stack::stack()?)?.iter().any(|n| n == role) {
         return Err(format!("no mode named {role}"));
     }
     let mut ask = ModeAsk {

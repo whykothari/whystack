@@ -4,7 +4,7 @@ use whystack_providers::mcpsync::*;
 use whystack_providers::toolplugins::{config_lock, read_config};
 use whystack_providers::{find_bin, run_capped_all};
 use whystack_base::run_program::Spec;
-use whystack_stack::setup::home;
+use whystack_stack::find_stack::home;
 use serde_json::{Value, json};
 use std::path::Path;
 

@@ -1,6 +1,6 @@
 use std::process::ExitCode;
 use whystack_health::version;
-use whystack_stack::setup;
+use whystack_stack::find_stack;
 
 const NAME: &str = "whystack-mcp";
 
@@ -25,8 +25,8 @@ fn main() -> ExitCode {
         }
     }
     let exe = std::env::current_exe().unwrap_or_default();
-    match setup::cli_root(&exe) {
-        Ok(root) => setup::set_root(&root),
+    match find_stack::cli_root(&exe) {
+        Ok(root) => find_stack::set_root(&root),
         Err(e) => return fail(&e, 1),
     }
     match whystack_mcp::serve(write) {

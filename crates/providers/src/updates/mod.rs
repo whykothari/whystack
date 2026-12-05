@@ -1,7 +1,7 @@
 use crate::{AGENTS, Install, app_path, find_bin, install_command, run_capped, search_path};
 use whystack_base::job_queue;
 use whystack_base::run_program::{self, Spec};
-use whystack_stack::setup::{home, short};
+use whystack_stack::find_stack::{home, short};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::fs;

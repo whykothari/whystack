@@ -2,7 +2,7 @@ use crate::limits::ask_in;
 use whystack_base::whystack_folders::state_dir;
 use crate::{AGENTS, find_bin, load, run_capped, save_with, seconds_now};
 use whystack_base::run_program::{self, Spec};
-use whystack_stack::setup::home;
+use whystack_stack::find_stack::home;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};

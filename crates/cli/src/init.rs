@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use whystack_base::run_program::{self, Spec};
 use whystack_health::init::Kind;
-use whystack_stack::setup;
+use whystack_stack::find_stack;
 
 fn clone_top() -> Option<PathBuf> {
     let above = |path: PathBuf, levels: usize| path.ancestors().nth(levels).map(Path::to_path_buf);
@@ -74,7 +74,7 @@ pub fn ui(args: &[String]) -> ExitCode {
                     .args(["build", "--release", "--quiet", "-p", "whystack-ui"])
                     .current_dir(&top)
                     .with_stderr()
-                    .limit(setup::CLI_LIMIT),
+                    .limit(find_stack::CLI_LIMIT),
             );
             match built {
                 Ok(out) if out.ok => {}

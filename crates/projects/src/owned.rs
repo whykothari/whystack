@@ -26,7 +26,7 @@ pub struct Owned {
 }
 
 fn list(value: &Value) -> Vec<String> {
-    whystack_stack::files::strings(value)
+    whystack_stack::stack_files::strings(value)
 }
 
 fn text(value: &Value) -> Option<String> {
@@ -133,7 +133,7 @@ impl Owned {
         if !self.sealed() {
             return Ok(out);
         }
-        let shown = whystack_stack::setup::short(&self.dir);
+        let shown = whystack_stack::find_stack::short(&self.dir);
         let key = key().ok_or_else(|| format!("cannot read the old settings of {shown}: the vault key is not available. Nothing changed"))?;
         let plain = |v: &Value| -> Option<Value> {
             let part = |i: usize| v["sealed"][i].as_str().and_then(unhex).unwrap_or_default();
@@ -288,7 +288,7 @@ pub fn applied_in(state: &Path, start: &Path, stop: &Path) -> Option<(PathBuf, S
 
 pub fn applied(start: &Path) -> Option<(PathBuf, String)> {
     let start = std::fs::canonicalize(start).ok()?;
-    let stop = whystack_stack::setup::home().and_then(|h| std::fs::canonicalize(h).ok())?;
+    let stop = whystack_stack::find_stack::home().and_then(|h| std::fs::canonicalize(h).ok())?;
     applied_in(&whystack_base::whystack_folders::state_dir().ok()?, &start, &stop)
 }
 

@@ -52,7 +52,7 @@ pub fn lock_for(args: &[&str]) -> Result<RunLock, String> {
 }
 
 pub fn whystack_held(held: &RunLock, args: &[&str]) -> Result<String, String> {
-    run_cli(held, &crate::setup::cli(), args)
+    run_cli(held, &crate::find_stack::cli(), args)
 }
 
 pub fn run_cli(held: &RunLock, cli: &Path, args: &[&str]) -> Result<String, String> {
@@ -66,7 +66,7 @@ pub fn whystack_split_held(
     held: &RunLock,
     args: &[&str],
 ) -> Result<(bool, String, String), String> {
-    let out = run_out(held, &crate::setup::cli(), args)?;
+    let out = run_out(held, &crate::find_stack::cli(), args)?;
     Ok((
         out.ok,
         out.stdout.clone(),
@@ -83,7 +83,7 @@ pub fn run_out(held: &RunLock, cli: &Path, args: &[&str]) -> Result<run_program:
     command
         .args(args)
         .current_dir(&root)
-        .limit(crate::setup::CLI_LIMIT)
+        .limit(crate::find_stack::CLI_LIMIT)
         .with_stderr();
     run_program::run(&command).map_err(|e| format!("cannot run whystack: {e}"))
 }
@@ -92,7 +92,7 @@ pub fn check_json() -> Result<String, String> {
     let stack = crate::Stack::load(&root()?)?;
     let found = stack.check();
     let lines: Vec<String> = if found.is_empty() {
-        vec![format!("whystack: {}", crate::check::PASS)]
+        vec![format!("whystack: {}", crate::check_all::PASS)]
     } else {
         found.iter().map(|l| format!("whystack: {l}")).collect()
     };

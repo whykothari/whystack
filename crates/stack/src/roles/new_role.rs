@@ -1,8 +1,8 @@
 use super::{inherit_list, mode_name_free, write_deps};
-use crate::files::{check_name, owner_dir, parse, save, stack_lock, stack_path, text_of, top_file, write_new, yaml_quote};
+use crate::stack_files::{check_name, owner_dir, parse, save, stack_lock, stack_path, text_of, top_file, write_new, yaml_quote};
 use crate::plugins::{CLAUDE_MARKETPLACE, CODEX_MARKETPLACE, all_or_nothing, append_plugin, plugin_name_free, plugin_type, source_of};
-use crate::setup::{root, stack};
-use crate::text::{first_table, toml_array};
+use crate::find_stack::{root, stack};
+use crate::text_checks::{first_table, toml_array};
 use serde_json::{Value, json};
 use std::fs;
 

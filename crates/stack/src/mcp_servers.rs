@@ -1,6 +1,6 @@
-use crate::check::Report;
-use crate::files::{names_in, read_json};
-use crate::text::{is_header_value, is_mcp_url, is_token_name, simple_name};
+use crate::check_all::Report;
+use crate::stack_files::{names_in, read_json};
+use crate::text_checks::{is_header_value, is_mcp_url, is_token_name, simple_name};
 use serde_json::{Map, Value, json};
 
 pub const MCP_SCHEMA: &str = "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json";

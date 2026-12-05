@@ -1,5 +1,5 @@
 use whystack_base::run_program::{self, Spec};
-use whystack_stack::setup::{home, short};
+use whystack_stack::find_stack::{home, short};
 use std::fs;
 use std::path::{Path, PathBuf};
 

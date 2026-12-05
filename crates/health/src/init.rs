@@ -1,5 +1,5 @@
 use whystack_base::run_program::{self, Spec};
-use whystack_stack::setup;
+use whystack_stack::find_stack;
 use std::fs;
 use std::path::Path;
 
@@ -34,7 +34,7 @@ fn clone(url: &str, branch: Option<&str>, home: &Path, dir: &Path) -> Result<(),
             .args(branch.map(|b| ["--branch", b]).into_iter().flatten())
             .args(["--", url])
             .arg(&into)
-            .limit(setup::CLI_LIMIT),
+            .limit(find_stack::CLI_LIMIT),
     );
     let failed = match cloned {
         Ok(out) if out.ok => None,
@@ -56,7 +56,7 @@ fn clone(url: &str, branch: Option<&str>, home: &Path, dir: &Path) -> Result<(),
 }
 
 fn link_to(from: &str, dir: &Path) -> Result<String, String> {
-    let from = match (from.strip_prefix('~'), setup::home()) {
+    let from = match (from.strip_prefix('~'), find_stack::home()) {
         (Some(rest), Some(home)) => format!("{}{rest}", home.display()),
         _ => from.to_string(),
     };
@@ -70,7 +70,7 @@ fn link_to(from: &str, dir: &Path) -> Result<String, String> {
 }
 
 pub fn init(kind: Kind) -> Result<Vec<String>, String> {
-    let home = setup::whystack_home().ok_or("cannot find your home folder")?;
+    let home = find_stack::whystack_home().ok_or("cannot find your home folder")?;
     let dir = home.join("stack");
     if home.join("roles").is_dir() {
         return Err(format!(
@@ -93,6 +93,6 @@ pub fn init(kind: Kind) -> Result<Vec<String>, String> {
         }
         Kind::From(from) => said.push(link_to(&from, &dir)?),
     }
-    said.push(format!("put your stack in {}. Run whystack check", setup::short(&dir)));
+    said.push(format!("put your stack in {}. Run whystack check", find_stack::short(&dir)));
     Ok(said)
 }

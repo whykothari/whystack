@@ -27,7 +27,7 @@ pub fn modes(stack: &Stack) -> Vec<String> {
     let mut names: Vec<String> = stack
         .roles()
         .iter()
-        .flat_map(|r| whystack_stack::files::names_in(&stack.root.join(format!("roles/{r}/config"))))
+        .flat_map(|r| whystack_stack::stack_files::names_in(&stack.root.join(format!("roles/{r}/config"))))
         .filter_map(|n| n.strip_suffix(".toml").map(str::to_string))
         .collect();
     names.sort();

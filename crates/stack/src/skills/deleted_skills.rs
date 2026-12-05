@@ -9,7 +9,7 @@ const META: &str = "meta.json";
 const ITEM: &str = "skill";
 
 fn root() -> Result<PathBuf, String> {
-    crate::setup::whystack_home()
+    crate::find_stack::whystack_home()
         .map(|home| home.join("trash"))
         .ok_or_else(|| "cannot find the whystack home folder".to_string())
 }

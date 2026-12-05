@@ -1,6 +1,6 @@
 use whystack_base::whystack_folders::home_dir;
 use whystack_stack::repo;
-use whystack_stack::setup::{root, short};
+use whystack_stack::find_stack::{root, short};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 use std::fs;
@@ -102,8 +102,8 @@ pub fn machine_json() -> Result<String, String> {
         })
         .map(|(place, target)| link_row(&home.join(place), &stack.join(target)))
         .collect();
-    if let Some(bin) = whystack_stack::setup::own_cli() {
-        if let Some(mcp) = whystack_stack::setup::clone_mcp(&bin) {
+    if let Some(bin) = whystack_stack::find_stack::own_cli() {
+        if let Some(mcp) = whystack_stack::find_stack::clone_mcp(&bin) {
             links.push(link_row(&home.join(".local/bin/whystack-mcp"), &mcp));
         }
         links.push(link_row(&home.join(".local/bin/whystack"), &bin));

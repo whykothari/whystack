@@ -1,6 +1,6 @@
 use super::{Check, version};
 use whystack_engine::{forget, record, view};
-use whystack_stack::setup::{self, short};
+use whystack_stack::find_stack::{self, short};
 use whystack_base::{run_program, database, encryption};
 use std::path::Path;
 
@@ -90,11 +90,11 @@ pub fn versions(own: (&str, &str), other: &str) -> Check {
 
 pub fn doctor(own: (&str, &str), other: &str) -> Vec<Check> {
     let mut out = Vec::new();
-    match setup::whystack_home() {
+    match find_stack::whystack_home() {
         Some(dir) => out.push(home(&dir)),
         None => out.push(Check::fail("home", "cannot find your home folder")),
     }
-    let found = setup::root();
+    let found = find_stack::root();
     out.push(stack(found.as_deref().map_err(|_| "no stack found. Run whystack init to make ~/.whystack/stack, or whystack ui")));
     match whystack_base::whystack_folders::state_dir() {
         Ok(dir) => {

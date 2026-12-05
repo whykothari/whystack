@@ -128,7 +128,7 @@ fn link_roots(ctx: &Ctx) -> Vec<String> {
         .and_then(top::git_top)
         .map(|p| p.display().to_string())
         .unwrap_or_default();
-    let home_dir = whystack_stack::setup::whystack_home().map(|p| p.display().to_string()).unwrap_or_default();
+    let home_dir = whystack_stack::find_stack::whystack_home().map(|p| p.display().to_string()).unwrap_or_default();
     for root in [saved, clone, home_dir] {
         let root = match root.strip_prefix('~') {
             Some(rest) => format!("{}{rest}", ctx.env.home.display()),
@@ -189,7 +189,7 @@ fn places(ctx: &Ctx) -> Result<Vec<(PathBuf, PathBuf)>, String> {
         (a("agents/claude/CLAUDE.md"), h(".claude/CLAUDE.md")),
         (a("agents/styles"), h(".agents/styles")),
     ];
-    for style in whystack_stack::files::names_in(&a("agents/styles")).into_iter().filter(|s| s.ends_with(".md")) {
+    for style in whystack_stack::stack_files::names_in(&a("agents/styles")).into_iter().filter(|s| s.ends_with(".md")) {
         out.push((a(&format!("agents/styles/{style}")), h(&format!(".claude/output-styles/{style}"))));
     }
     let roles: Vec<String> = if root.join("roles/core").is_dir() { vec!["core".into()] } else { vec![] };
@@ -222,7 +222,7 @@ pub fn run(ctx: &mut Ctx, dry: bool) -> Result<bool, String> {
         place(ctx, &mut want, src, dst);
     }
     if let Some(bin) = ctx.env.bin.clone() {
-        if let Some(mcp) = whystack_stack::setup::clone_mcp(&bin) {
+        if let Some(mcp) = whystack_stack::find_stack::clone_mcp(&bin) {
             place(ctx, &mut want, mcp, home.join(".local/bin/whystack-mcp"));
         }
         place(ctx, &mut want, bin, home.join(".local/bin/whystack"));
@@ -265,7 +265,7 @@ pub fn place_now(src: &Path, dst: &Path, state: &Path, say: &mut Vec<Line>) -> R
     if meta.as_ref().is_ok_and(|m| m.file_type().is_symlink()) {
         fs::remove_file(dst).map_err(|e| e.to_string())?;
     } else if meta.is_ok() {
-        let home = whystack_stack::setup::home().unwrap_or_default();
+        let home = whystack_stack::find_stack::home().unwrap_or_default();
         let rel = dst.strip_prefix(&home).unwrap_or(dst);
         let stamp = run_program::run_ok(Spec::new("date").arg("+%Y%m%d-%H%M%S")).unwrap_or_default();
         let backup = state.join("backup").join(stamp.trim()).join(rel);

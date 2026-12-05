@@ -3,7 +3,7 @@ use crate::{Ctx, Trust, view};
 use whystack_base::json_paths;
 use whystack_projects::owned::Owned;
 use whystack_projects::top;
-use whystack_stack::setup::short;
+use whystack_stack::find_stack::short;
 use serde_json::{Map, Value, json};
 use std::path::{Path, PathBuf};
 

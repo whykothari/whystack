@@ -54,7 +54,7 @@ fn kind_of(job: &Job) -> &'static str {
 }
 
 fn allow(ctx: &mut Ctx, domain: &str, dir: &Path, yes: bool) -> Result<bool, String> {
-    if !whystack_stack::text::is_domain(domain) || domain.contains('/') {
+    if !whystack_stack::text_checks::is_domain(domain) || domain.contains('/') {
         return Err(format!("not a domain: {domain}"));
     }
     let mut lines = Vec::new();
@@ -150,7 +150,7 @@ pub fn run_act(act: &Act, state: &Path, out: &mut Vec<Line>) -> Result<(), Strin
     match act {
         Act::Run { program, args, dir, stdin } => {
             let mut spec = Spec::new(program);
-            spec.args(args).limit(whystack_stack::setup::CLI_LIMIT);
+            spec.args(args).limit(whystack_stack::find_stack::CLI_LIMIT);
             if let Some(d) = dir {
                 spec.current_dir(d);
             }
@@ -166,7 +166,7 @@ pub fn run_act(act: &Act, state: &Path, out: &mut Vec<Line>) -> Result<(), Strin
         Act::Unlink { path } => fs::remove_file(path).map_err(|e| format!("cannot remove {}: {e}", short(path))),
         Act::Try { program, args } => {
             let mut spec = Spec::new(program);
-            spec.args(args).limit(whystack_stack::setup::CLI_LIMIT);
+            spec.args(args).limit(whystack_stack::find_stack::CLI_LIMIT);
             if !run_program::run(&spec).is_ok_and(|o| o.ok) {
                 out.push(Line::Say(format!(
                     "{program} {} failed, so the whystack plugin is not installed there. Run whystack link again later",

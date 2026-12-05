@@ -1,6 +1,6 @@
 use whystack_base::whystack_folders::state_dir;
 use whystack_base::run_program::{self, Spec};
-use whystack_stack::setup::{home, short};
+use whystack_stack::find_stack::{home, short};
 use serde_json::{Value, json};
 use std::fs;
 use std::path::{Path, PathBuf};

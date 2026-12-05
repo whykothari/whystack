@@ -1,4 +1,4 @@
-use whystack_stack::setup::{home, short};
+use whystack_stack::find_stack::{home, short};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::fs;

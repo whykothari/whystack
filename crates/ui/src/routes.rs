@@ -75,7 +75,7 @@ pub fn post(path: &str, body: &str) -> (&'static str, &'static str, String) {
         "/api/updates/cancel" => updates::cancel_json(body),
         "/api/updates/confirm" => updates::confirm_json(body),
         "/api/limits/reset" => resets::reset_json(body),
-        "/api/setup" => setup::setup_json(body),
+        "/api/setup" => find_stack::setup_json(body),
         "/api/workspaces/add" => workspace::add_json(body),
         "/api/workspaces/choose" => workspace::choose_json(),
         "/api/folders/pick" => workspace::pick_json(),
@@ -86,7 +86,7 @@ pub fn post(path: &str, body: &str) -> (&'static str, &'static str, String) {
         "/api/workspaces/remove-project" => workspace::remove_project_json(body),
         "/api/project/write" => engine::project_file::write_json(body),
         "/api/project/delete" => engine::project_file::delete_json(body),
-        "/api/stack/write" => files::write_json(body),
+        "/api/stack/write" => stack_files::write_json(body),
         "/api/stack/skill" => skills::new_skill_json(body),
         "/api/stack/skill/add" => skills::add_skill_json(body),
         "/api/stack/skill/delete" => skills::delete_skill_json(body),
@@ -101,7 +101,7 @@ pub fn post(path: &str, body: &str) -> (&'static str, &'static str, String) {
 
 pub fn body_limit(path: &str) -> usize {
     if path.starts_with("/api/stack/") || path == "/api/project/write" {
-        files::MAX_FILE
+        stack_files::MAX_FILE
     } else {
         MAX_BODY
     }
@@ -140,7 +140,7 @@ pub fn content_type(file: &str) -> &'static str {
 }
 
 pub fn mode_json() -> String {
-    let mut answer = serde_json::json!({ "mode": "local", "repo": setup::root().is_ok() });
+    let mut answer = serde_json::json!({ "mode": "local", "repo": find_stack::root().is_ok() });
     if watch() {
         let stamp = PAGES
             .iter()
