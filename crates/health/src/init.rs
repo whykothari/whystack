@@ -1,4 +1,4 @@
-use whystack_base::runner::{self, Spec};
+use whystack_base::run_program::{self, Spec};
 use whystack_stack::setup;
 use std::fs;
 use std::path::Path;
@@ -27,7 +27,7 @@ fn clone(url: &str, branch: Option<&str>, home: &Path, dir: &Path) -> Result<(),
     let new = home.join(format!(".stack-clone.{}{stamp}", std::process::id()));
     fs::create_dir(&new).map_err(|e| format!("cannot make {}: {e}", new.display()))?;
     let into = new.join("stack");
-    let cloned = runner::run(
+    let cloned = run_program::run(
         Spec::new("git")
             .env("GIT_TERMINAL_PROMPT", "0")
             .args(["clone", "--quiet"])

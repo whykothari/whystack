@@ -1,7 +1,7 @@
 use super::*;
 
 pub fn saved_token() -> Option<String> {
-    let file = paths::state_dir().ok()?.join(token_name());
+    let file = whystack_folders::state_dir().ok()?.join(token_name());
     let text = std::fs::read_to_string(file).ok()?;
     let token = text.trim();
     is_token(token).then(|| token.to_string())
@@ -40,12 +40,12 @@ pub fn token_name() -> String {
 }
 
 pub fn port() -> u16 {
-    whystack_base::page::port()
+    whystack_base::page_settings::port()
 }
 
 pub fn save_token() -> Result<PathBuf, String> {
     let token = TOKEN.get().ok_or("the page secret is not made yet")?;
-    let dir = paths::state_dir()?;
+    let dir = whystack_folders::state_dir()?;
     std::fs::create_dir_all(&dir)
         .map_err(|e| format!("cannot make {}: {e}", setup::short(&dir)))?;
     let url = format!("http://{}:{}/#token={token}", page_host(), port());
@@ -58,7 +58,7 @@ pub fn save_token() -> Result<PathBuf, String> {
         (dir.join(token_name()), format!("{token}\n")),
         (opener.clone(), page),
     ] {
-        atomic::write(&file, text, Some(0o600))
+        safe_write::write(&file, text, Some(0o600))
             .map_err(|e| format!("cannot write {}: {e}", setup::short(&file)))?;
     }
     Ok(opener)

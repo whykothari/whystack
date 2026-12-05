@@ -7,7 +7,7 @@ pub const CONFIRM_FIRST: &str =
 
 #[cfg(not(test))]
 pub fn db() -> Option<Connection> {
-    whystack_base::store::open().ok()
+    whystack_base::database::open().ok()
 }
 
 #[cfg(test)]
@@ -17,9 +17,9 @@ pub fn db() -> Option<Connection> {
 
 #[cfg(not(test))]
 pub fn old_file() -> Option<PathBuf> {
-    whystack_base::paths::state_dir()
+    whystack_base::whystack_folders::state_dir()
         .ok()
-        .map(|d| d.join(format!("update-jobs-{}.json", whystack_base::page::port())))
+        .map(|d| d.join(format!("update-jobs-{}.json", whystack_base::page_settings::port())))
 }
 
 #[cfg(test)]
@@ -28,7 +28,7 @@ pub fn old_file() -> Option<PathBuf> {
 }
 
 pub fn group_alive(pgid: u32) -> bool {
-    runner::run(Spec::new("/bin/kill").args(["-0", "--", &format!("-{pgid}")])).is_ok_and(|o| o.ok)
+    run_program::run(Spec::new("/bin/kill").args(["-0", "--", &format!("-{pgid}")])).is_ok_and(|o| o.ok)
 }
 
 pub fn stored_state(job: &Job) -> &'static str {
@@ -40,10 +40,10 @@ pub fn stored_state(job: &Job) -> &'static str {
 }
 
 pub fn write(db: &Connection, list: &[Job]) -> Result<(), String> {
-    let port = whystack_base::page::port();
-    let tx = db.unchecked_transaction().map_err(whystack_base::store::err)?;
+    let port = whystack_base::page_settings::port();
+    let tx = db.unchecked_transaction().map_err(whystack_base::database::err)?;
     tx.execute("DELETE FROM update_jobs WHERE port = ?1", params![port])
-        .map_err(whystack_base::store::err)?;
+        .map_err(whystack_base::database::err)?;
     for (seq, j) in list.iter().enumerate() {
         tx.execute(
             "INSERT INTO update_jobs (port, id, name, lane, state, output, started, pgid, seq)
@@ -60,9 +60,9 @@ pub fn write(db: &Connection, list: &[Job]) -> Result<(), String> {
                 seq as i64
             ],
         )
-        .map_err(whystack_base::store::err)?;
+        .map_err(whystack_base::database::err)?;
     }
-    tx.commit().map_err(whystack_base::store::err)
+    tx.commit().map_err(whystack_base::database::err)
 }
 
 pub fn save(list: &[Job]) {
@@ -118,7 +118,7 @@ pub fn read(db: &Connection) -> Vec<Job> {
     ) else {
         return Vec::new();
     };
-    rows.query_map(params![whystack_base::page::port()], |r| {
+    rows.query_map(params![whystack_base::page_settings::port()], |r| {
         Ok(revive(
             r.get(0)?,
             r.get(1)?,
@@ -192,7 +192,7 @@ pub fn confirm_json(body: &str) -> Result<String, String> {
 }
 
 pub fn run_job(id: &str, spec: &mut Spec) -> Result<(bool, String), String> {
-    let out = runner::run_watched(spec.limit(UPDATE_LIMIT).with_stderr(), &|pid| {
+    let out = run_program::run_watched(spec.limit(UPDATE_LIMIT).with_stderr(), &|pid| {
         set_group(id, pid)
     })?;
     Ok((out.ok, out.all()))

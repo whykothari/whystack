@@ -92,7 +92,7 @@ fn allow(args: &[String]) -> ExitCode {
 }
 
 pub fn forget(quiet: bool) {
-    let gone = whystack_base::store::open().is_ok_and(|db| engine::forget::any_gone(&db));
+    let gone = whystack_base::database::open().is_ok_and(|db| engine::forget::any_gone(&db));
     if gone {
         let outcome = engine::apply(&Job::Forget { quiet }, None);
         print(&outcome.out);
@@ -110,8 +110,8 @@ fn status(args: &[String]) -> ExitCode {
         say(&format!("{shown} is not a git repo, so whystack has no changes to count"));
         return ExitCode::SUCCESS;
     }
-    let count = whystack_base::runner::run_ok(
-        whystack_base::runner::Spec::new("git").arg("-C").arg(&root).args(["status", "--porcelain"]),
+    let count = whystack_base::run_program::run_ok(
+        whystack_base::run_program::Spec::new("git").arg("-C").arg(&root).args(["status", "--porcelain"]),
     )
     .map_or(0, |t| t.lines().count());
     if count == 0 {
@@ -167,7 +167,7 @@ fn applied(dir: Option<&str>) -> ExitCode {
 }
 
 fn state_writable() -> Result<(), String> {
-    let state = whystack_base::paths::state_dir()?;
+    let state = whystack_base::whystack_folders::state_dir()?;
     if !state.is_dir() {
         return Ok(());
     }

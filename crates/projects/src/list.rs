@@ -20,7 +20,7 @@ pub fn mode_of(dir: &Path) -> Option<String> {
 }
 
 pub fn projects() -> Result<Vec<Project>, String> {
-    let db = whystack_base::store::open()?;
+    let db = whystack_base::database::open()?;
     let mut list: Vec<Project> = crate::owned::all(&db)?
         .into_iter()
         .filter_map(|row| {

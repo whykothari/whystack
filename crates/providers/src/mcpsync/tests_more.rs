@@ -25,7 +25,7 @@ pub fn joins_a_new_secret_to_the_saved_item() {
     assert_eq!(joined["env"], json!({ "A": "a1", "K": "${A:-fallback}" }));
 
     let old = json!({ "args": ["--key", "k1"] }).to_string();
-    assert!(whystack_base::secrets::set(SECRETS, "test-agent/joined", &old).is_ok());
+    assert!(whystack_base::secret_store::set(SECRETS, "test-agent/joined", &old).is_ok());
     let copy = server(json!({
         "type": "stdio", "command": "x", "args": [], "env": { "K": "${A:-fallback}" },
         "secrets": { "args": true }, "kept": true
@@ -36,7 +36,7 @@ pub fn joins_a_new_secret_to_the_saved_item() {
     assert_eq!(out["env"]["K"], "");
     assert_eq!(out["kept"], true);
     let item: Value =
-        serde_json::from_str(&whystack_base::secrets::get(SECRETS, "test-agent/joined").unwrap()).unwrap();
+        serde_json::from_str(&whystack_base::secret_store::get(SECRETS, "test-agent/joined").unwrap()).unwrap();
     assert_eq!(item["args"], json!(["--key", "k1"]));
     assert_eq!(item["env"]["K"], "${A:-fallback}");
 

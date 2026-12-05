@@ -122,8 +122,8 @@ pub fn run(ctx: &mut Ctx, ask: &ModeAsk, applying: bool) -> Result<Vec<String>, 
             .map_err(|_| format!("{} is not valid TOML", short(&project)))?
             .unwrap_or(json!({}));
         let mut body = parsed.clone();
-        jsonpath::del(&mut body, &["mode".into()]);
-        let mut keys: Vec<String> = jsonpath::leaf_paths(&body)
+        json_paths::del(&mut body, &["mode".into()]);
+        let mut keys: Vec<String> = json_paths::leaf_paths(&body)
             .iter()
             .map(|p| p.join("."))
             .collect();
@@ -136,8 +136,8 @@ pub fn run(ctx: &mut Ctx, ask: &ModeAsk, applying: bool) -> Result<Vec<String>, 
                 keys.join(", ")
             ));
             if ask.check {
-                for p in jsonpath::leaf_paths(&body) {
-                    let value = jsonpath::get(&body, &p).cloned().unwrap_or(Value::Null);
+                for p in json_paths::leaf_paths(&body) {
+                    let value = json_paths::get(&body, &p).cloned().unwrap_or(Value::Null);
                     ctx.say(format!("setting: {} = {value}", p.join(".")));
                 }
             }

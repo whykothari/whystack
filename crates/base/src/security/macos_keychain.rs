@@ -26,12 +26,12 @@ pub fn is_off() -> bool {
 
 #[cfg(not(any(test, feature = "testing")))]
 fn run(args: &[&str], input: &str) -> Option<(bool, Option<i32>, String)> {
-    use crate::runner::{self, Spec};
+    use crate::run_program::{self, Spec};
     const SECURITY: &str = "/usr/bin/security";
     if is_off() || !(cfg!(target_os = "macos") && std::path::Path::new(SECURITY).is_file()) {
         return None;
     }
-    let out = runner::run(
+    let out = run_program::run(
         Spec::new(SECURITY)
             .args(args)
             .input(input)
@@ -42,7 +42,7 @@ fn run(args: &[&str], input: &str) -> Option<(bool, Option<i32>, String)> {
 }
 
 pub fn kill_group(group: u32) {
-    crate::runner::kill_group(group);
+    crate::run_program::kill_group(group);
 }
 
 #[cfg(any(test, feature = "testing"))]

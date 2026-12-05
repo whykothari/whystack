@@ -101,9 +101,9 @@ pub fn plugin_map(pick: &Value, on: Value, off: Value) -> Option<Value> {
 
 pub fn write_keys(ctx: &mut Ctx, file: &Path, keys: &Value, base: Option<&Value>) -> Result<Value, String> {
     let have = ctx.read_json(file)?.unwrap_or(json!({}));
-    let mut old = jsonpath::keep_old(base.unwrap_or(&have), &jsonpath::leaf_paths(keys));
-    ctx.write_json(file, &jsonpath::merge(&have, keys))?;
-    jsonpath::note_wrote(&mut old, &ctx.read_json(file)?.unwrap_or_default());
+    let mut old = json_paths::keep_old(base.unwrap_or(&have), &json_paths::leaf_paths(keys));
+    ctx.write_json(file, &json_paths::merge(&have, keys))?;
+    json_paths::note_wrote(&mut old, &ctx.read_json(file)?.unwrap_or_default());
     Ok(old)
 }
 
@@ -112,7 +112,7 @@ pub fn put_back(ctx: &mut Ctx, dir: &Path, file: &OwnedFile, old: &Value) -> Res
     let Some(have) = ctx.read_json(&path)? else {
         return Ok(());
     };
-    let left = jsonpath::put_back(&have, old);
+    let left = json_paths::put_back(&have, old);
     if left == json!({}) && file.remove_empty {
         ctx.view.remove(&path)?;
         prune_dirs(ctx, &path, file.prune);
@@ -154,7 +154,7 @@ pub fn main_default(ctx: &Ctx, main: &Path, writer: &dyn ModeWriter) -> Result<O
     let state = ctx.owned(main)?;
     let old = state.as_ref().filter(|s| s.has_mode() && s.dir == main).and_then(|s| writer.old(s));
     Ok(Some(match old {
-        Some(old) => jsonpath::put_back(&have, old),
+        Some(old) => json_paths::put_back(&have, old),
         None => have,
     }))
 }

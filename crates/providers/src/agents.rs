@@ -1,5 +1,5 @@
-use whystack_base::paths::state_dir;
-use whystack_base::runner::{self, Spec};
+use whystack_base::whystack_folders::state_dir;
+use whystack_base::run_program::{self, Spec};
 use whystack_stack::setup::{home, short};
 use serde_json::{Value, json};
 use std::fs;
@@ -15,7 +15,7 @@ pub use crate::adapters::{AGENTS, Agent, Install};
 mod tests;
 
 pub fn search_dirs() -> Vec<PathBuf> {
-    let mut dirs = runner::path_dirs();
+    let mut dirs = run_program::path_dirs();
     if let Some(h) = home() {
         dirs.push(h.join(".local/bin"));
         dirs.push(h.join(".grok/bin"));
@@ -29,16 +29,16 @@ pub fn search_path() -> std::ffi::OsString {
 }
 
 pub fn find_bin(name: &str) -> Option<PathBuf> {
-    runner::find_in(name, &search_dirs())
+    run_program::find_in(name, &search_dirs())
 }
 
 pub fn run_capped(spec: &mut Spec, limit: Duration) -> Result<(bool, String), String> {
-    let out = runner::run(spec.limit(limit))?;
+    let out = run_program::run(spec.limit(limit))?;
     Ok((out.ok, out.stdout))
 }
 
 pub fn run_capped_all(spec: &mut Spec, limit: Duration) -> Result<(bool, String), String> {
-    let out = runner::run(spec.limit(limit).with_stderr())?;
+    let out = run_program::run(spec.limit(limit).with_stderr())?;
     Ok((out.ok, out.all()))
 }
 
@@ -194,7 +194,7 @@ pub fn login_json(body: &str) -> Result<String, String> {
             agent.name
         ));
     }
-    let child = runner::spawn(Spec::new(bin).args(agent.login), Stdio::null(), Stdio::null())
+    let child = run_program::spawn(Spec::new(bin).args(agent.login), Stdio::null(), Stdio::null())
         .map_err(|e| format!("cannot start the sign-in: {e}"))?;
     jobs.retain(|j| j.id != agent.id);
     jobs.push(LoginJob {
@@ -262,7 +262,7 @@ pub fn save(path: &Path, text: &str) -> Result<(), String> {
 pub fn save_with(path: &Path, text: &str, mode: Option<u32>) -> Result<(), String> {
     let dir = path.parent().ok_or("the cache file has no folder")?;
     fs::create_dir_all(dir).map_err(|e| format!("cannot make {}: {e}", short(dir)))?;
-    whystack_base::atomic::write(path, text, mode).map_err(|e| format!("cannot save {}: {e}", short(path)))
+    whystack_base::safe_write::write(path, text, mode).map_err(|e| format!("cannot save {}: {e}", short(path)))
 }
 
 pub fn load(path: &Path) -> Option<Value> {

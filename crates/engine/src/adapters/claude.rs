@@ -1,8 +1,8 @@
 use crate::Ctx;
 use crate::port::{self, ModeJob, ModeWriter, OwnedFile, ValueAsk};
-use whystack_base::jsonpath;
+use whystack_base::json_paths;
 use whystack_projects::owned::Owned;
-use whystack_base::runner;
+use whystack_base::run_program;
 use whystack_stack::setup::short;
 use whystack_stack::files::strings;
 use serde_json::{Value, json};
@@ -108,7 +108,7 @@ fn leave_off(ctx: &mut Ctx, dir: &Path, off: &[String]) -> Vec<String> {
     }
     let mut all = have;
     all.extend(add.iter().cloned());
-    jsonpath::set(&mut value, &off_path(&d), json!(all));
+    json_paths::set(&mut value, &off_path(&d), json!(all));
     if ctx.write_json(&file, &value).is_err() {
         ctx.say(format!("warning: whystack could not write {}", short(&file)));
         return Vec::new();
@@ -167,10 +167,10 @@ impl ModeWriter for Claude {
     fn values(&self, _ctx: &Ctx, ask: &ValueAsk) -> Value {
         let mut keys = ask.cfg.get("claude").cloned().unwrap_or(json!({}));
         if !ask.domains.is_empty() {
-            keys = jsonpath::merge(&keys, &json!({ "sandbox": { "network": { "allowedDomains": ask.domains } } }));
+            keys = json_paths::merge(&keys, &json!({ "sandbox": { "network": { "allowedDomains": ask.domains } } }));
         }
         if let Some(map) = port::plugin_map(ask.pick, json!(true), json!(false)) {
-            keys = jsonpath::merge(&keys, &json!({ "enabledPlugins": map }));
+            keys = json_paths::merge(&keys, &json!({ "enabledPlugins": map }));
         }
         keys
     }
@@ -183,7 +183,7 @@ impl ModeWriter for Claude {
                 short(&file)
             ));
         }
-        if !owned.claude_mcp.is_empty() && runner::find("claude").is_none() {
+        if !owned.claude_mcp.is_empty() && run_program::find("claude").is_none() {
             return Err("whystack added MCP servers to Claude here, and claude is not on PATH, so whystack cannot undo the mode. Nothing changed".into());
         }
         Ok(())
@@ -206,9 +206,9 @@ impl ModeWriter for Claude {
             && let Some(mut value) = ctx.read_json(&file)?
         {
             let path = off_path(&dir.display().to_string());
-            if let Some(list) = jsonpath::get(&value, &path).filter(|v| !v.is_null()) {
+            if let Some(list) = json_paths::get(&value, &path).filter(|v| !v.is_null()) {
                 let rest = port::without(list, &owned.claude_off);
-                jsonpath::set(&mut value, &path, json!(rest));
+                json_paths::set(&mut value, &path, json!(rest));
                 ctx.write_json(&file, &value)?;
             }
         }
@@ -243,7 +243,7 @@ impl ModeWriter for Claude {
             }
         }
         if value["projects"][&d] == json!({}) {
-            jsonpath::del(&mut value, &["projects".into(), d.clone()]);
+            json_paths::del(&mut value, &["projects".into(), d.clone()]);
         }
         if ctx.write_json(&file, &value).is_err() {
             ctx.say(format!(

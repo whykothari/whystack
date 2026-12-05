@@ -105,9 +105,9 @@ pub fn run_with_input(spec: &mut Spec, input: &str) -> Result<bool, String> {
             input.len()
         ));
     }
-    match runner::run(spec.input(input).limit(TOGGLE_LIMIT)) {
+    match run_program::run(spec.input(input).limit(TOGGLE_LIMIT)) {
         Ok(out) => Ok(out.ok),
-        Err(runner::Error::Limit(_)) => Err("the command took too long".into()),
+        Err(run_program::Error::Limit(_)) => Err("the command took too long".into()),
         Err(e) => Err(e.into()),
     }
 }

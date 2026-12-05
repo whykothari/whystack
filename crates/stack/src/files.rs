@@ -141,7 +141,7 @@ pub fn check_syntax(path: &str, text: &str) -> Result<(), String> {
 pub fn save(full: &Path, path: &str, text: &str) -> Result<(), String> {
     check_syntax(path, text)?;
     no_links(full)?;
-    whystack_base::atomic::write(full, text, None).map_err(|e| format!("cannot write {path}: {e}"))
+    whystack_base::safe_write::write(full, text, None).map_err(|e| format!("cannot write {path}: {e}"))
 }
 
 pub fn write_json(body: &str) -> Result<String, String> {

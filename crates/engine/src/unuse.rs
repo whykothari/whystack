@@ -76,7 +76,7 @@ fn seed_old(ctx: &Ctx, main: &Path, writer: &dyn ModeWriter, values: Option<&Val
     match (values, row) {
         (Some(values), _) => {
             let base = port::main_default(ctx, main, writer)?.unwrap_or(json!({}));
-            Ok(Some(jsonpath::keep_old(&base, &values::keys_of(&values[writer.id()]))))
+            Ok(Some(json_paths::keep_old(&base, &values::keys_of(&values[writer.id()]))))
         }
         (None, Some(row)) => Ok(writer.old(row).cloned()),
         (None, None) => Ok(None),

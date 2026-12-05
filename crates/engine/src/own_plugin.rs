@@ -31,7 +31,7 @@ pub fn install(ctx: &mut Ctx) -> Result<(), String> {
         ctx.say("cannot find the whystack plugin next to the whystack command, so link skips it");
         return Ok(());
     };
-    if runner::find("claude").is_some() {
+    if run_program::find("claude").is_some() {
         let markets: Value = serde_json::from_str(&run_text(
             "claude",
             &["plugin", "marketplace", "list", "--json"],
@@ -65,7 +65,7 @@ pub fn install(ctx: &mut Ctx) -> Result<(), String> {
             }
         }
     }
-    if runner::find("codex").is_some() {
+    if run_program::find("codex").is_some() {
         let listed = run_text("codex", &["plugin", "marketplace", "list"]);
         if !listed
             .lines()
@@ -95,7 +95,7 @@ pub fn install(ctx: &mut Ctx) -> Result<(), String> {
         ]
         .map(String::from)
         .to_vec();
-        jsonpath::set(&mut cfg, &key, json!("writes"));
+        json_paths::set(&mut cfg, &key, json!("writes"));
         ctx.view.keep(&file, key);
         ctx.write_json(&file, &cfg)?;
     }

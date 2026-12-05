@@ -1,3 +1,3 @@
-pub mod keychain;
-pub mod secrets;
-pub mod vault;
+pub mod encryption;
+pub mod macos_keychain;
+pub mod secret_store;

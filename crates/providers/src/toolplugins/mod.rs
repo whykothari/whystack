@@ -1,5 +1,5 @@
 use crate::{find_bin, run_capped_all};
-use whystack_base::runner::{self, Spec};
+use whystack_base::run_program::{self, Spec};
 use whystack_stack::setup::{home, root, short};
 use serde_json::{Map, Value, json};
 use std::collections::HashSet;

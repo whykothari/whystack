@@ -5,8 +5,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 const ANSWER_SECONDS: u64 = 120;
-use whystack_base::paths::OSASCRIPT;
-use whystack_base::runner::{self, Spec};
+use whystack_base::whystack_folders::OSASCRIPT;
+use whystack_base::run_program::{self, Spec};
 const REST_SECONDS: u64 = 30;
 
 enum State {
@@ -140,7 +140,7 @@ function run(argv) {
 }"#;
 
 fn dialog(code: &str) -> bool {
-    let Ok(mut child) = runner::spawn(
+    let Ok(mut child) = run_program::spawn(
         Spec::new(OSASCRIPT).args(["-l", "JavaScript", "-e", DIALOG, code]),
         Stdio::piped(),
         Stdio::null(),

@@ -83,7 +83,7 @@ pub fn open_preview(dir: &Path) -> Result<Connection, String> {
 }
 
 pub fn open() -> Result<Connection, String> {
-    open_in(&crate::paths::state_dir()?)
+    open_in(&crate::whystack_folders::state_dir()?)
 }
 
 fn setup(db: &Connection) -> Result<(), String> {

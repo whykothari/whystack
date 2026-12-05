@@ -1,4 +1,4 @@
-use whystack_base::paths::state_dir;
+use whystack_base::whystack_folders::state_dir;
 use crate::{save, seconds_now};
 use serde_json::{Map, Value, json};
 use std::collections::HashMap;
@@ -277,7 +277,7 @@ fn table_of(v: &Value) -> Table {
 }
 
 fn download() -> Result<Table, String> {
-    let body = whystack_base::web::get_text(PRICES_URL, MAX_BYTES, Duration::from_secs(30))
+    let body = whystack_base::web_request::get_text(PRICES_URL, MAX_BYTES, Duration::from_secs(30))
         .map_err(|e| format!("cannot download the LiteLLM price list: {e}"))?;
     let list: Value = serde_json::from_str(&body)
         .map_err(|e| format!("cannot read the LiteLLM price list: {e}"))?;

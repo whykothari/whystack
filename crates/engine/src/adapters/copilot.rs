@@ -1,7 +1,7 @@
 use super::mcp_file::{McpFile, command_of, url_of};
 use crate::Ctx;
 use crate::port::{self, ModeJob, ModeWriter, OwnedFile, ValueAsk};
-use whystack_base::jsonpath;
+use whystack_base::json_paths;
 use whystack_projects::owned::Owned;
 use whystack_stack::setup::short;
 use whystack_stack::files::strings;
@@ -103,7 +103,7 @@ impl ModeWriter for Copilot {
         if let Some(list) = value.get("disabledMcpServers").filter(|v| !v.is_null()) {
             let rest = port::without(list, &owned.copilot_off);
             if rest.is_empty() {
-                jsonpath::del(&mut value, &["disabledMcpServers".into()]);
+                json_paths::del(&mut value, &["disabledMcpServers".into()]);
             } else {
                 value["disabledMcpServers"] = json!(rest);
             }

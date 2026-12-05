@@ -41,7 +41,7 @@ impl View {
     pub fn new() -> Result<View, String> {
         let n = COUNT.fetch_add(1, Ordering::Relaxed);
         let base = fs::canonicalize(std::env::temp_dir()).unwrap_or_else(|_| std::env::temp_dir());
-        let tag: String = whystack_base::vault::random(8)?.iter().map(|b| format!("{b:02x}")).collect();
+        let tag: String = whystack_base::encryption::random(8)?.iter().map(|b| format!("{b:02x}")).collect();
         let root = base.join(format!("whystack-plan.{}.{n}.{tag}", std::process::id()));
         fs::DirBuilder::new()
             .mode(0o700)

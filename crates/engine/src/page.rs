@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use std::path::PathBuf;
 
 pub fn forget_gone_worktrees() {
-    let gone = whystack_base::store::open().is_ok_and(|db| super::forget::any_gone(&db));
+    let gone = whystack_base::database::open().is_ok_and(|db| super::forget::any_gone(&db));
     if gone {
         let _ = super::apply(&Job::Forget { quiet: true }, None);
     }
@@ -107,7 +107,7 @@ pub fn use_json(body: &str) -> Result<String, String> {
         );
     }
     crate::modediff::record(&project, value["stamp"].as_str(), || {
-        if whystack_base::store::open().is_ok_and(|db| super::forget::any_gone(&db)) {
+        if whystack_base::database::open().is_ok_and(|db| super::forget::any_gone(&db)) {
             let _ = super::apply(&Job::Forget { quiet: false }, None);
         }
         let done = super::apply(&Job::Mode(ask), Some(&fresh.sum));

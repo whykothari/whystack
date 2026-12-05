@@ -8,8 +8,8 @@ pub const CLI_LIMIT: std::time::Duration = std::time::Duration::from_secs(600);
 
 static SKIP_OWN: AtomicBool = AtomicBool::new(false);
 
-pub use whystack_base::paths::{home, in_home, whystack_home};
-use whystack_base::paths::{home_stack, is_stack};
+pub use whystack_base::whystack_folders::{home, in_home, whystack_home};
+use whystack_base::whystack_folders::{home_stack, is_stack};
 
 fn expand(text: &str) -> Option<PathBuf> {
     let text = text.trim();
@@ -75,12 +75,12 @@ pub fn forget_own() {
 
 pub fn load() {
     let own = if SKIP_OWN.load(Ordering::Relaxed) { None } else { own_stack() };
-    whystack_base::paths::set_stack_root(own.or_else(home_stack));
+    whystack_base::whystack_folders::set_stack_root(own.or_else(home_stack));
 }
 
 pub fn set_root(dir: &Path) {
     SKIP_OWN.store(true, Ordering::Relaxed);
-    whystack_base::paths::set_stack_root(fs::canonicalize(dir).ok());
+    whystack_base::whystack_folders::set_stack_root(fs::canonicalize(dir).ok());
 }
 
 pub fn starter() -> Option<PathBuf> {
@@ -109,8 +109,8 @@ pub fn cli_root(exe: &Path) -> Result<PathBuf, String> {
         .unwrap_or(exe)
         .parent()
         .and_then(|d| {
-            whystack_base::runner::run_ok(
-                whystack_base::runner::Spec::new("git")
+            whystack_base::run_program::run_ok(
+                whystack_base::run_program::Spec::new("git")
                     .arg("-C")
                     .arg(d)
                     .args(["rev-parse", "--path-format=absolute", "--git-common-dir"]),
@@ -131,7 +131,7 @@ pub fn cli_root(exe: &Path) -> Result<PathBuf, String> {
 }
 
 pub fn root() -> Result<PathBuf, String> {
-    whystack_base::paths::stack_root().ok_or_else(|| "no stack is set up yet".to_string())
+    whystack_base::whystack_folders::stack_root().ok_or_else(|| "no stack is set up yet".to_string())
 }
 
 pub fn stack() -> Result<PathBuf, String> {
@@ -174,8 +174,8 @@ pub fn setup_json(body: &str) -> Result<String, String> {
         }
         other => return Err(format!("unknown kind {other}")),
     };
-    let out = whystack_base::runner::run(
-        whystack_base::runner::Spec::new(cli())
+    let out = whystack_base::run_program::run(
+        whystack_base::run_program::Spec::new(cli())
             .args(&args)
             .env("GIT_TERMINAL_PROMPT", "0")
             .limit(CLI_LIMIT)
@@ -191,7 +191,7 @@ pub fn setup_json(body: &str) -> Result<String, String> {
         return Err(output);
     }
     load();
-    if let Err(e) = whystack_base::page::stack_changed() {
+    if let Err(e) = whystack_base::page_settings::stack_changed() {
         eprintln!("whystack-ui: {e}");
     }
     let dir = root().ok().filter(|_| in_home()).ok_or_else(|| {

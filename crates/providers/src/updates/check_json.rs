@@ -95,17 +95,17 @@ pub struct Job {
     pub orphan: bool,
 }
 
-impl lanes::Slot for Job {
+impl job_queue::Slot for Job {
     fn lane(&self) -> &str {
         &self.lane
     }
 
-    fn state(&self) -> lanes::State {
+    fn state(&self) -> job_queue::State {
         match self.state {
-            _ if self.confirm => lanes::State::Blocked,
-            "running" => lanes::State::Running,
-            "queued" => lanes::State::Queued,
-            _ => lanes::State::Done,
+            _ if self.confirm => job_queue::State::Blocked,
+            "running" => job_queue::State::Running,
+            "queued" => job_queue::State::Queued,
+            _ => job_queue::State::Done,
         }
     }
 }
@@ -230,7 +230,7 @@ pub fn enqueue(id: &str, name: &str, lane: String, task: Task, busy: String) -> 
         {
             return Err(busy);
         }
-        if lanes::blocked(&list, &lane) {
+        if job_queue::blocked(&list, &lane) {
             return Err(CONFIRM_FIRST.to_string());
         }
         list.retain(|j| j.id != id);
@@ -254,7 +254,7 @@ pub fn enqueue(id: &str, name: &str, lane: String, task: Task, busy: String) -> 
 
 pub fn next(lane: &str) {
     let mut list = job_list();
-    let Some(job) = lanes::next(&list, lane).and_then(|at| list.get_mut(at)) else {
+    let Some(job) = job_queue::next(&list, lane).and_then(|at| list.get_mut(at)) else {
         return;
     };
     let mut queue = tasks();

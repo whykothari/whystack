@@ -172,7 +172,7 @@ pub fn project_value(agent: &str, dir: &Path, id: &str) -> Value {
 }
 
 pub fn codex_tracked(dir: &Path) -> bool {
-    runner::run(
+    run_program::run(
         Spec::new("git")
             .args(["ls-files", ".codex/config.toml"])
             .current_dir(dir),

@@ -25,8 +25,8 @@ impl Report<'_> {
 
 impl Stack {
     pub fn md_files(&self) -> Vec<String> {
-        let git = whystack_base::runner::run_ok(
-            whystack_base::runner::Spec::new("git")
+        let git = whystack_base::run_program::run_ok(
+            whystack_base::run_program::Spec::new("git")
                 .arg("-C")
                 .arg(&self.root)
                 .args(["rev-parse", "--show-toplevel"]),
@@ -35,8 +35,8 @@ impl Stack {
         let same =
             top.is_some_and(|t| fs::canonicalize(t).ok() == fs::canonicalize(&self.root).ok());
         if same {
-            let listed = whystack_base::runner::run_ok(
-                whystack_base::runner::Spec::new("git")
+            let listed = whystack_base::run_program::run_ok(
+                whystack_base::run_program::Spec::new("git")
                     .arg("-C")
                     .arg(&self.root)
                     .args(["ls-files", "*.md"]),

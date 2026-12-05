@@ -4,11 +4,11 @@ mod process;
 mod security;
 mod state;
 
-pub use files::{atomic, hash, jsonpath, tomlout};
-pub use network::{script, web};
-pub use process::{lanes, runner};
-pub use security::{keychain, secrets, vault};
-pub use state::{page, paths, store};
+pub use files::{file_hash, json_paths, safe_write, toml_text};
+pub use network::{install_script, web_request};
+pub use process::{job_queue, run_program};
+pub use security::{encryption, macos_keychain, secret_store};
+pub use state::{database, page_settings, whystack_folders};
 
 pub const TEST_BUILD: bool = cfg!(feature = "testing");
 

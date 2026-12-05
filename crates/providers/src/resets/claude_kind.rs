@@ -174,7 +174,7 @@ pub fn claude_resets(block: &Value, now: i64) -> Value {
 }
 
 pub fn claude_token() -> Result<String, String> {
-    let text = if cfg!(target_os = "macos") && !whystack_base::keychain::is_off() {
+    let text = if cfg!(target_os = "macos") && !whystack_base::macos_keychain::is_off() {
         let mut c = Spec::new("/usr/bin/security");
         c.args([
             "find-generic-password",
@@ -236,7 +236,7 @@ pub fn claude_api(
         ("Content-Type", "application/json"),
     ];
     let body = body.map(Value::to_string);
-    let (status, text) = whystack_base::web::call(
+    let (status, text) = whystack_base::web_request::call(
         &format!("{API}{path}"),
         &headers,
         body.as_deref(),

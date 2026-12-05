@@ -28,7 +28,7 @@ fn a_page_edit_gets_a_record_and_an_undo() {
     let edit = Edit::project(&project, "changed AGENTS.md on the page").write(&file, "new\n", 0o644);
     assert!(apply_with(env(&dir), &Job::Edit(edit), None).ok);
     assert_eq!(fs::read_to_string(&file).unwrap(), "new\n");
-    let db = whystack_base::store::open_in(&dir.join("state")).unwrap();
+    let db = whystack_base::database::open_in(&dir.join("state")).unwrap();
     assert!(undo::can_undo(&db, &project.display().to_string()).is_some());
     drop(db);
     undo::undo(env(&dir), &project).unwrap();

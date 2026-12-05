@@ -1,4 +1,4 @@
-use whystack_base::paths::home_dir;
+use whystack_base::whystack_folders::home_dir;
 use whystack_stack::repo;
 use whystack_stack::setup::{root, short};
 use serde_json::{Value, json};

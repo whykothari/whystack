@@ -110,7 +110,7 @@ pub fn install_spec(install: Install) -> Result<(Spec, Option<PathBuf>), String>
             Ok((spec, None))
         }
         Install::Script(url) => {
-            let (mut spec, file) = whystack_base::script::fetch(url, &whystack_base::paths::state_dir()?)?;
+            let (mut spec, file) = whystack_base::install_script::fetch(url, &whystack_base::whystack_folders::state_dir()?)?;
             spec.env("PATH", search_path());
             Ok((spec, Some(file)))
         }

@@ -1,5 +1,5 @@
 use crate::files::{check_name, make_dir, no_links, owner_dir, parse, stack_lock, text_of};
-use whystack_base::runner::{self, Spec};
+use whystack_base::run_program::{self, Spec};
 use serde_json::{Value, json};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -209,7 +209,7 @@ fn from_git(owner: &str, source: &str, picked: Option<&str>) -> Result<String, S
             .arg(&tmp)
             .env("GIT_TERMINAL_PROMPT", "0")
             .with_stderr();
-        let out = runner::run(&spec).map_err(|e| format!("cannot run git: {e}"))?;
+        let out = run_program::run(&spec).map_err(|e| format!("cannot run git: {e}"))?;
         if !out.ok {
             return Err(format!("cannot read {url}: {}", out.stderr.trim()));
         }

@@ -60,14 +60,14 @@ fn os_forget(_account: &str) {
 
 #[cfg(all(not(any(test, feature = "testing")), target_os = "macos"))]
 fn os_forget(account: &str) {
-    crate::keychain::delete(SERVICE, account);
+    crate::macos_keychain::delete(SERVICE, account);
 }
 
 #[cfg(all(not(any(test, feature = "testing")), not(target_os = "macos")))]
 fn os_forget(account: &str) {
-    if let Some(tool) = crate::runner::find("secret-tool") {
-        let _ = crate::runner::run(
-            crate::runner::Spec::new(tool).args(["clear", "service", SERVICE, "account", account]),
+    if let Some(tool) = crate::run_program::find("secret-tool") {
+        let _ = crate::run_program::run(
+            crate::run_program::Spec::new(tool).args(["clear", "service", SERVICE, "account", account]),
         );
     }
 }
@@ -77,21 +77,21 @@ static TEST_KEY: Mutex<Option<String>> = Mutex::new(None);
 
 #[cfg(all(not(any(test, feature = "testing")), target_os = "macos"))]
 fn os_get(account: &str) -> Result<Option<String>, String> {
-    crate::keychain::lookup(SERVICE, account)
+    crate::macos_keychain::lookup(SERVICE, account)
 }
 
 #[cfg(all(not(any(test, feature = "testing")), target_os = "macos"))]
 fn os_set(account: &str, text: &str) -> Result<(), String> {
-    crate::keychain::set(SERVICE, account, text)
+    crate::macos_keychain::set(SERVICE, account, text)
         .map_err(|_| "the Keychain did not save the vault key".to_string())
 }
 
 #[cfg(all(not(any(test, feature = "testing")), not(target_os = "macos")))]
 fn os_get(account: &str) -> Result<Option<String>, String> {
-    let tool = crate::runner::find("secret-tool")
+    let tool = crate::run_program::find("secret-tool")
         .ok_or("secret-tool is not on this computer, so the vault is off")?;
-    let out = crate::runner::run(
-        crate::runner::Spec::new(tool).args(["lookup", "service", SERVICE, "account", account]),
+    let out = crate::run_program::run(
+        crate::run_program::Spec::new(tool).args(["lookup", "service", SERVICE, "account", account]),
     )?;
     match (out.ok, out.code) {
         (true, _) => Ok(Some(out.stdout)),
@@ -118,10 +118,10 @@ fn creation_lock(_state: &Path) -> Result<bool, String> {
 
 #[cfg(all(not(any(test, feature = "testing")), not(target_os = "macos")))]
 fn os_set(account: &str, text: &str) -> Result<(), String> {
-    let tool = crate::runner::find("secret-tool")
+    let tool = crate::run_program::find("secret-tool")
         .ok_or("secret-tool is not on this computer, so the vault is off")?;
-    let out = crate::runner::run(
-        crate::runner::Spec::new(tool)
+    let out = crate::run_program::run(
+        crate::run_program::Spec::new(tool)
             .args([
                 "store",
                 "--label=whystack vault",
@@ -142,7 +142,7 @@ fn os_set(account: &str, text: &str) -> Result<(), String> {
 const KEY_FILE: &str = "vault.key";
 
 fn load(state: &Path, account: &str) -> Result<Option<String>, String> {
-    if !crate::keychain::is_off() {
+    if !crate::macos_keychain::is_off() {
         return os_get(account);
     }
     match std::fs::read_to_string(state.join(KEY_FILE)) {
@@ -153,11 +153,11 @@ fn load(state: &Path, account: &str) -> Result<Option<String>, String> {
 }
 
 fn save(state: &Path, account: &str, text: &str) -> Result<(), String> {
-    if !crate::keychain::is_off() {
+    if !crate::macos_keychain::is_off() {
         return os_set(account, text);
     }
     std::fs::create_dir_all(state).map_err(|e| format!("cannot make the state folder: {e}"))?;
-    crate::atomic::write(&state.join(KEY_FILE), text, Some(0o600))
+    crate::safe_write::write(&state.join(KEY_FILE), text, Some(0o600))
         .map_err(|e| format!("cannot write the vault key file: {e}"))
 }
 
@@ -210,7 +210,7 @@ pub fn forget_key(state: &Path) {
         return;
     }
     let account = account_for(state);
-    if crate::keychain::is_off() {
+    if crate::macos_keychain::is_off() {
         let _ = std::fs::remove_file(state.join(KEY_FILE));
     } else {
         os_forget(&account);

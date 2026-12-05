@@ -1,7 +1,7 @@
-use whystack_base::jsonpath;
+use whystack_base::json_paths;
 use whystack_projects::owned::{self, Owned};
 use whystack_projects::top;
-use whystack_base::runner::{self, Spec};
+use whystack_base::run_program::{self, Spec};
 use whystack_stack::setup::short;
 use whystack_stack::Stack;
 use rusqlite::Connection;
@@ -62,7 +62,7 @@ impl Env {
         Ok(Env {
             home,
             stack: Stack::load(&root)?,
-            state: whystack_base::paths::state_dir()?,
+            state: whystack_base::whystack_folders::state_dir()?,
             workspaces: list(whystack_projects::workspace::WORKSPACES),
             added: list(whystack_projects::workspace::ADDED),
             bin: whystack_stack::setup::starter(),
@@ -183,9 +183,9 @@ pub struct Ctx {
 impl Ctx {
     pub fn new(env: Env, kind: &str, preview: bool) -> Result<Ctx, String> {
         let db = if preview {
-            whystack_base::store::open_preview(&env.state)?
+            whystack_base::database::open_preview(&env.state)?
         } else {
-            whystack_base::store::open_in(&env.state)?
+            whystack_base::database::open_in(&env.state)?
         };
         Ok(Ctx {
             env,
@@ -256,7 +256,7 @@ impl Ctx {
         if let Some(text) = stdin {
             spec.input(text);
         }
-        let ok = runner::run(&spec).is_ok_and(|o| o.ok);
+        let ok = run_program::run(&spec).is_ok_and(|o| o.ok);
         if ok {
             self.acts.push(Act::Run {
                 program: "claude".into(),
@@ -273,7 +273,7 @@ impl Ctx {
             return Ok(None);
         };
         let parsed = if path.extension().is_some_and(|e| e == "toml") {
-            whystack_base::tomlout::parse(&text)
+            whystack_base::toml_text::parse(&text)
         } else {
             serde_json::from_str(&text).map_err(|e| e.to_string())
         };
@@ -282,7 +282,7 @@ impl Ctx {
 
     pub fn write_json(&mut self, path: &Path, value: &Value) -> Result<(), String> {
         let text = if path.extension().is_some_and(|e| e == "toml") {
-            whystack_base::tomlout::to_toml(value)
+            whystack_base::toml_text::to_toml(value)
         } else {
             pretty(value)
         };
@@ -304,6 +304,6 @@ pub fn has(value: &Option<Value>, path: &[&str]) -> bool {
     let path: Vec<String> = path.iter().map(|s| s.to_string()).collect();
     value
         .as_ref()
-        .and_then(|v| jsonpath::get(v, &path))
+        .and_then(|v| json_paths::get(v, &path))
         .is_some_and(|v| !v.is_null())
 }

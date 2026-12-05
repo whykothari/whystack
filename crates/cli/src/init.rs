@@ -2,7 +2,7 @@ use crate::{fail, say};
 use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use whystack_base::runner::{self, Spec};
+use whystack_base::run_program::{self, Spec};
 use whystack_health::init::Kind;
 use whystack_stack::setup;
 
@@ -63,13 +63,13 @@ pub fn ui(args: &[String]) -> ExitCode {
         .and_then(|e| e.parent().map(|d| d.join("whystack-ui")))
         .filter(|p| p.is_file());
     let mut broken = None;
-    let found = runner::find("whystack-ui").or(beside).or_else(|| {
+    let found = run_program::find("whystack-ui").or(beside).or_else(|| {
         let top = clone_top()?;
-        runner::find("cargo")?;
+        run_program::find("cargo")?;
         let built = top.join("target/release/whystack-ui");
         if !built.is_file() {
             say("building whystack-ui once, which can take a minute");
-            let built = runner::run(
+            let built = run_program::run(
                 Spec::new("cargo")
                     .args(["build", "--release", "--quiet", "-p", "whystack-ui"])
                     .current_dir(&top)
@@ -97,6 +97,6 @@ pub fn ui(args: &[String]) -> ExitCode {
     let Some(program) = found else {
         return fail("no whystack-ui on PATH. Install it: curl -fsSL https://tools.whykothari.com/whystack/install.sh | bash", 1);
     };
-    let error = runner::exec(Spec::new(program).args(args));
+    let error = run_program::exec(Spec::new(program).args(args));
     fail(&error.to_string(), 1)
 }

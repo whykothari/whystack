@@ -1,7 +1,7 @@
 use super::{Check, version};
 use whystack_engine::{forget, record, view};
 use whystack_stack::setup::{self, short};
-use whystack_base::{runner, store, vault};
+use whystack_base::{run_program, database, encryption};
 use std::path::Path;
 
 pub fn home(home: &Path) -> Check {
@@ -35,10 +35,10 @@ pub fn state(dir: &Path) -> Check {
 }
 
 pub fn records(dir: &Path) -> Vec<Check> {
-    if !dir.join(store::FILE).is_file() {
+    if !dir.join(database::FILE).is_file() {
         return vec![Check::ok("store", "no change yet")];
     }
-    let db = match store::open_in(dir) {
+    let db = match database::open_in(dir) {
         Ok(db) => db,
         Err(e) => return vec![Check::fail("store", e)],
     };
@@ -55,10 +55,10 @@ pub fn records(dir: &Path) -> Vec<Check> {
 }
 
 pub fn vault_key(dir: &Path) -> Check {
-    if vault::off() {
+    if encryption::off() {
         return Check::warn("vault", "WHYSTACK_VAULT is off, so old settings are saved with no seal");
     }
-    match vault::key_exists(dir) {
+    match encryption::key_exists(dir) {
         Ok(true) => Check::ok("vault", "the vault key is in the Keychain or secret-tool"),
         Ok(false) => Check::ok("vault", "no vault key yet. The first change makes it"),
         Err(e) => Check::fail("vault", format!("cannot read the vault key: {e}")),
@@ -66,7 +66,7 @@ pub fn vault_key(dir: &Path) -> Check {
 }
 
 pub fn git() -> Check {
-    match runner::find("git") {
+    match run_program::find("git") {
         Some(path) => Check::ok("git", short(&path)),
         None => Check::fail("git", "git is not on PATH. whystack needs it for the stack and for project tops"),
     }
@@ -96,7 +96,7 @@ pub fn doctor(own: (&str, &str), other: &str) -> Vec<Check> {
     }
     let found = setup::root();
     out.push(stack(found.as_deref().map_err(|_| "no stack found. Run whystack init to make ~/.whystack/stack, or whystack ui")));
-    match whystack_base::paths::state_dir() {
+    match whystack_base::whystack_folders::state_dir() {
         Ok(dir) => {
             out.push(state(&dir));
             out.extend(records(&dir));

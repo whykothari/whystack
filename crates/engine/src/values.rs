@@ -40,6 +40,6 @@ pub fn mode_values(
     ))
 }
 
-pub fn keys_of(value: &Value) -> Vec<jsonpath::Path> {
-    jsonpath::leaf_paths(value)
+pub fn keys_of(value: &Value) -> Vec<json_paths::Path> {
+    json_paths::leaf_paths(value)
 }

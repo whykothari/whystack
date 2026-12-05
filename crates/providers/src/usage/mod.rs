@@ -1,4 +1,4 @@
-use whystack_base::paths::state_dir;
+use whystack_base::whystack_folders::state_dir;
 use crate::{AGENTS, save, seconds_now};
 use whystack_stack::setup::{home, stack};
 use serde_json::{Map, Value, json};

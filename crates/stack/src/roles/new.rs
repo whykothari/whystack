@@ -189,7 +189,7 @@ pub fn role_tools_json(body: &str) -> Result<String, String> {
     save(&full, &path, &new_text)?;
     let deps = write_deps(&root()?);
     if let Err(e) = deps {
-        return Err(match whystack_base::atomic::write(&full, &text, None) {
+        return Err(match whystack_base::safe_write::write(&full, &text, None) {
             Ok(()) => format!("{e}. The page put {path} back as it was"),
             Err(w) => format!("{e}. The page could not put {path} back: {w}"),
         });

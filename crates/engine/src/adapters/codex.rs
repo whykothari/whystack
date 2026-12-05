@@ -1,6 +1,6 @@
 use crate::port::{self, ModeJob, ModeWriter, OwnedFile, ValueAsk};
 use crate::{Ctx, Trust, view};
-use whystack_base::jsonpath;
+use whystack_base::json_paths;
 use whystack_projects::owned::Owned;
 use whystack_projects::top;
 use whystack_stack::setup::short;
@@ -19,9 +19,9 @@ fn untrust(value: &mut Value, dir: &str) -> bool {
     if value["projects"][dir] != json!({ "trust_level": "trusted" }) {
         return false;
     }
-    jsonpath::del(value, &trust_path(dir));
+    json_paths::del(value, &trust_path(dir));
     if value["projects"] == json!({}) {
-        jsonpath::del(value, &["projects".into()]);
+        json_paths::del(value, &["projects".into()]);
     }
     true
 }
@@ -33,7 +33,7 @@ fn trust(ctx: &mut Ctx, dir: &Path, row: &mut Owned) -> Result<(), String> {
     if cfg["projects"][&d]["trust_level"] == "trusted" {
         return Ok(());
     }
-    jsonpath::set(&mut cfg, &["projects".into(), d.clone(), "trust_level".into()], json!("trusted"));
+    json_paths::set(&mut cfg, &["projects".into(), d.clone(), "trust_level".into()], json!("trusted"));
     ctx.write_json(&home, &cfg)?;
     row.codex_trust = true;
     ctx.log_change(&home, "none", &format!("trusted {} for Codex", short(dir)));
@@ -44,7 +44,7 @@ fn trust(ctx: &mut Ctx, dir: &Path, row: &mut Owned) -> Result<(), String> {
         .into_iter()
         .map(|f| {
             let path = dir.join(f);
-            let sum = ctx.view.read(&path).ok().flatten().map(|t| whystack_base::hash::sha256(t.as_bytes()));
+            let sum = ctx.view.read(&path).ok().flatten().map(|t| whystack_base::file_hash::sha256(t.as_bytes()));
             (path, sum)
         })
         .collect();
@@ -126,10 +126,10 @@ impl ModeWriter for Codex {
             proxy.insert("enabled".into(), json!(true));
             let allow: Map<String, Value> = ask.domains.iter().map(|d| (d.clone(), json!("allow"))).collect();
             proxy.insert("domains".into(), Value::Object(allow));
-            keys = jsonpath::merge(&keys, &json!({ "features": { "network_proxy": Value::Object(proxy) } }));
+            keys = json_paths::merge(&keys, &json!({ "features": { "network_proxy": Value::Object(proxy) } }));
         }
         if let Some(map) = port::plugin_map(ask.pick, json!({ "enabled": true }), json!({ "enabled": false })) {
-            keys = jsonpath::merge(&keys, &json!({ "plugins": map }));
+            keys = json_paths::merge(&keys, &json!({ "plugins": map }));
         }
         keys
     }
@@ -157,7 +157,7 @@ impl ModeWriter for Codex {
         let off = off_map(ctx, &file, job.mcp_off)?;
         let mut keys = job.values["codex"].clone();
         if !off.is_empty() {
-            keys = jsonpath::merge(&keys, &json!({ "mcp_servers": off }));
+            keys = json_paths::merge(&keys, &json!({ "mcp_servers": off }));
         }
         if keys == json!({}) {
             return Ok(());

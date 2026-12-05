@@ -15,7 +15,7 @@ pub fn main_clone(dir: &Path) -> Option<PathBuf> {
         return None;
     }
     let git = |args: &[&str]| -> Option<String> {
-        runner::run_ok(Spec::new("git").arg("-C").arg(dir).args(args))
+        run_program::run_ok(Spec::new("git").arg("-C").arg(dir).args(args))
     };
     let dirs = git(&["rev-parse", "--absolute-git-dir", "--git-common-dir"])?;
     let mut lines = dirs.lines();
@@ -74,7 +74,7 @@ pub fn whystack_split_held(
     ))
 }
 
-pub fn run_out(held: &RunLock, cli: &Path, args: &[&str]) -> Result<runner::Output, String> {
+pub fn run_out(held: &RunLock, cli: &Path, args: &[&str]) -> Result<run_program::Output, String> {
     let root = root()?;
     let mut command = Spec::new(cli);
     if held.holds_file() {
@@ -85,7 +85,7 @@ pub fn run_out(held: &RunLock, cli: &Path, args: &[&str]) -> Result<runner::Outp
         .current_dir(&root)
         .limit(crate::setup::CLI_LIMIT)
         .with_stderr();
-    runner::run(&command).map_err(|e| format!("cannot run whystack: {e}"))
+    run_program::run(&command).map_err(|e| format!("cannot run whystack: {e}"))
 }
 
 pub fn check_json() -> Result<String, String> {

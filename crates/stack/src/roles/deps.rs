@@ -58,7 +58,7 @@ pub fn write_deps(root: &Path) -> Result<String, String> {
     if std::fs::symlink_metadata(&left).is_ok() && std::fs::remove_file(&left).is_err() {
         return Err(format!("cannot remove {}", stack.short(&left)));
     }
-    whystack_base::atomic::write(&file, text, None)
+    whystack_base::safe_write::write(&file, text, None)
         .map_err(|_| format!("cannot write {shown}, so the dependencies did not change"))?;
     Ok(format!(
         "wrote the dependencies of each role in {shown} from its inherit list"

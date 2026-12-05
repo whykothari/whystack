@@ -7,7 +7,7 @@ pub fn unhide(ctx: &mut Ctx, dir: &Path) {
     if !top::is_git(dir) {
         return;
     }
-    let Some(path) = runner::run_ok(Spec::new("git").arg("-C").arg(dir).args([
+    let Some(path) = run_program::run_ok(Spec::new("git").arg("-C").arg(dir).args([
         "rev-parse",
         "--git-path",
         "info/exclude",
@@ -60,7 +60,7 @@ fn install_missing(ctx: &mut Ctx, pick: &Value) -> Result<(), String> {
         .filter(|p| known.contains(p))
         .filter(|p| {
             ["claude", "codex"].iter().any(|tool| {
-                runner::find(tool).is_some()
+                run_program::find(tool).is_some()
                     && ctx
                         .state_file(&hashes.join(format!("{tool}.{market}.{p}")))
                         .is_none()

@@ -20,7 +20,7 @@ pub fn stack_file() -> Result<(PathBuf, String), String> {
     Ok((full, text))
 }
 
-pub use whystack_base::jsonpath::merge as jq_merge;
+pub use whystack_base::json_paths::merge as jq_merge;
 
 pub fn strip(value: &Value) -> Value {
     let Value::Object(map) = value else {

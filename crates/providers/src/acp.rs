@@ -1,4 +1,4 @@
-use whystack_base::paths::state_dir;
+use whystack_base::whystack_folders::state_dir;
 use crate::{AGENTS, save, seconds_now};
 use serde_json::{Value, json};
 use std::fs;
@@ -73,7 +73,7 @@ fn slim(registry: &Value) -> Vec<Value> {
 }
 
 fn fetch() -> Result<Vec<Value>, String> {
-    let body = whystack_base::web::get_text(REGISTRY_URL, MAX_BYTES, Duration::from_secs(20))
+    let body = whystack_base::web_request::get_text(REGISTRY_URL, MAX_BYTES, Duration::from_secs(20))
         .map_err(|e| format!("cannot download the ACP registry: {e}"))?;
     let registry: Value =
         serde_json::from_str(&body).map_err(|e| format!("cannot read the ACP registry: {e}"))?;

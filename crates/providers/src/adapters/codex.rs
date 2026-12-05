@@ -1,7 +1,7 @@
 use super::table::{Agent, Install};
 use crate::port::AgentActs;
 use crate::run_capped_all;
-use whystack_base::runner::Spec;
+use whystack_base::run_program::Spec;
 use serde_json::{Value, json};
 use std::path::Path;
 use std::time::Duration;

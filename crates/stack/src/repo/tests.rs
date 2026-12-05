@@ -1,7 +1,7 @@
 use super::*;
 
 fn git(dir: &Path, args: &[&str]) {
-    let ok = runner::run(
+    let ok = run_program::run(
         Spec::new("git")
             .args(["-c", "user.name=t", "-c", "user.email=t@example.com"])
             .arg("-C")

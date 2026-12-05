@@ -1,6 +1,6 @@
-use whystack_base::paths::state_dir;
+use whystack_base::whystack_folders::state_dir;
 use crate::{find_bin, save, seconds_now};
-use whystack_base::runner::{self, Spec};
+use whystack_base::run_program::{self, Spec};
 use whystack_stack::setup::home;
 use serde_json::{Map, Value, json};
 use std::fs::{self, File};
@@ -46,7 +46,7 @@ pub fn ask_in(
         spec.current_dir(dir);
     }
     spec.args(args);
-    let mut child = runner::spawn_with(&spec, Stdio::piped(), Stdio::piped(), Stdio::null())
+    let mut child = run_program::spawn_with(&spec, Stdio::piped(), Stdio::piped(), Stdio::null())
         .map_err(|e| format!("cannot start the CLI: {e}"))?;
     let stdout = child.stdout.take().expect("stdout is piped");
     let (send, receive) = mpsc::channel();

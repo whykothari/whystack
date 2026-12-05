@@ -98,7 +98,7 @@ pub fn redact(agent: &str, name: &str, mut server: Server, before: Option<&Value
             .as_ref()
             .and_then(|s| s.get(&account).cloned());
         let Some(old) = cached
-            .or_else(|| whystack_base::secrets::get(SECRETS, &account))
+            .or_else(|| whystack_base::secret_store::get(SECRETS, &account))
             .and_then(|text| serde_json::from_str::<Map<String, Value>>(&text).ok())
         else {
             return original;
@@ -106,8 +106,8 @@ pub fn redact(agent: &str, name: &str, mut server: Server, before: Option<&Value
         let new_marks = marks_of(&found);
         let merged = join_secrets(old, std::mem::take(&mut found));
         let text = Value::Object(merged).to_string();
-        if let Err(e) = whystack_base::secrets::set(SECRETS, &account, &text) {
-            if e == whystack_base::secrets::SetError::Failed {
+        if let Err(e) = whystack_base::secret_store::set(SECRETS, &account, &text) {
+            if e == whystack_base::secret_store::SetError::Failed {
                 set_keychain_save_failed(true);
             }
             return original;
@@ -127,7 +127,7 @@ pub fn redact(agent: &str, name: &str, mut server: Server, before: Option<&Value
         if !server.contains_key("secrets")
             && before.is_some_and(|b| b.get("kept") == Some(&json!(true)))
         {
-            whystack_base::secrets::delete(SECRETS, &account);
+            whystack_base::secret_store::delete(SECRETS, &account);
             if let Some(stored) = STORED.lock().unwrap_or_else(|p| p.into_inner()).as_mut() {
                 stored.remove(&account);
             }
@@ -146,16 +146,16 @@ pub fn redact(agent: &str, name: &str, mut server: Server, before: Option<&Value
     let mut too_long = false;
     let kept = stored.get(&account) == Some(&secret)
         || (!keychain_save_failed()
-            && match whystack_base::secrets::set(SECRETS, &account, &secret) {
+            && match whystack_base::secret_store::set(SECRETS, &account, &secret) {
                 Ok(()) => {
                     stored.insert(account, secret);
                     true
                 }
-                Err(whystack_base::secrets::SetError::TooLong) => {
+                Err(whystack_base::secret_store::SetError::TooLong) => {
                     too_long = true;
                     false
                 }
-                Err(whystack_base::secrets::SetError::Failed) => {
+                Err(whystack_base::secret_store::SetError::Failed) => {
                     set_keychain_save_failed(true);
                     false
                 }
@@ -248,7 +248,7 @@ pub fn restore(from: &str, name: &str, mut server: Server) -> Result<Server, Str
     if !kept {
         return Err(lost());
     }
-    let values: Value = whystack_base::secrets::get(SECRETS, &format!("{from}/{name}"))
+    let values: Value = whystack_base::secret_store::get(SECRETS, &format!("{from}/{name}"))
         .and_then(|text| serde_json::from_str(&text).ok())
         .ok_or_else(lost)?;
     let missing = names
@@ -309,7 +309,7 @@ pub fn keychain_holds(agent: &str, name: &str, live: &Server) -> bool {
     }
     let account = format!("{agent}/{name}");
     let read = || {
-        whystack_base::secrets::get(SECRETS, &account)
+        whystack_base::secret_store::get(SECRETS, &account)
             .and_then(|text| serde_json::from_str::<Value>(&text).ok())
     };
     if read().is_some_and(|item| holds(&item, &want)) {
@@ -319,7 +319,7 @@ pub fn keychain_holds(agent: &str, name: &str, live: &Server) -> bool {
         .and_then(|v| v.as_object().cloned())
         .unwrap_or_default();
     item = join_secrets(item, want.clone());
-    whystack_base::secrets::set(SECRETS, &account, &Value::Object(item).to_string()).is_ok()
+    whystack_base::secret_store::set(SECRETS, &account, &Value::Object(item).to_string()).is_ok()
         && read().is_some_and(|item| holds(&item, &want))
 }
 

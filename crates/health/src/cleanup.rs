@@ -1,6 +1,6 @@
 use whystack_engine::{self as engine, Job, forget};
 use whystack_stack::setup::{self, short};
-use whystack_base::store;
+use whystack_base::database;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
@@ -43,7 +43,7 @@ fn remove(path: &Path) -> std::io::Result<()> {
 }
 
 pub fn cleanup(dry: bool) -> Result<Vec<String>, String> {
-    let state = whystack_base::paths::state_dir()?;
+    let state = whystack_base::whystack_folders::state_dir()?;
     let home = setup::whystack_home().ok_or("cannot find your home folder")?;
     let temp = fs::canonicalize(std::env::temp_dir()).unwrap_or_else(|_| std::env::temp_dir());
     let mut said = Vec::new();
@@ -57,7 +57,7 @@ pub fn cleanup(dry: bool) -> Result<Vec<String>, String> {
             Err(e) => said.push(format!("warning: cannot remove {}: {e}", short(&found.path))),
         }
     }
-    let gone = state.join(store::FILE).is_file() && store::open_in(&state).is_ok_and(|db| forget::any_gone(&db));
+    let gone = state.join(database::FILE).is_file() && database::open_in(&state).is_ok_and(|db| forget::any_gone(&db));
     if gone && dry {
         said.push("would remove the mode records of worktrees that are gone".to_string());
     } else if gone {

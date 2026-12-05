@@ -38,7 +38,7 @@ pub fn login_json(body: &str) -> Result<String, String> {
             "a sign-in to {name} in {agent} already waits for the browser"
         ));
     }
-    let child = runner::spawn(
+    let child = run_program::spawn(
         Spec::new(bin)
             .current_dir(&dir)
             .args(["mcp", "login", &name]),

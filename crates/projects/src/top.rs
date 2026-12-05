@@ -1,4 +1,4 @@
-use whystack_base::runner::{self, Spec};
+use whystack_base::run_program::{self, Spec};
 use whystack_stack::setup::{home, short};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -92,7 +92,7 @@ pub fn workspace_top(dir: &Path, workspaces: &[PathBuf], added: &[PathBuf]) -> O
 }
 
 pub fn git_top(dir: &Path) -> Option<PathBuf> {
-    let out = runner::run_ok(
+    let out = run_program::run_ok(
         Spec::new("git")
             .arg("-C")
             .arg(dir)
@@ -155,7 +155,7 @@ pub fn project_top(
 }
 
 pub fn is_git(dir: &Path) -> bool {
-    runner::run_ok(
+    run_program::run_ok(
         Spec::new("git")
             .arg("-C")
             .arg(dir)
@@ -166,7 +166,7 @@ pub fn is_git(dir: &Path) -> bool {
 
 pub fn codex_files(dir: &Path) -> Vec<String> {
     if is_git(dir) {
-        return runner::run_ok(Spec::new("git").arg("-C").arg(dir).args([
+        return run_program::run_ok(Spec::new("git").arg("-C").arg(dir).args([
             "ls-files",
             "-co",
             "--",
@@ -223,7 +223,7 @@ pub fn no_links(dir: &Path) -> Result<(), String> {
 
 pub fn worktree_id(dir: &Path) -> Option<String> {
     use std::os::unix::fs::MetadataExt;
-    let git_dir = runner::run_ok(
+    let git_dir = run_program::run_ok(
         Spec::new("git")
             .arg("-C")
             .arg(dir)
@@ -249,7 +249,7 @@ pub fn worktree_gone(dir: &Path, main: &Path) -> bool {
     if fs::metadata(&up).map_or(true, |m| m.permissions().mode() & 0o111 == 0) {
         return false;
     }
-    let Some(list) = runner::run_ok(
+    let Some(list) = run_program::run_ok(
         Spec::new("git")
             .arg("-C")
             .arg(main)

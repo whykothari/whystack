@@ -3,7 +3,7 @@ use record::Entry;
 
 pub fn parse(path: &Path, text: &str) -> Option<Value> {
     if path.extension().is_some_and(|e| e == "toml") {
-        whystack_base::tomlout::parse(text).ok()
+        whystack_base::toml_text::parse(text).ok()
     } else if path.extension().is_some_and(|e| e == "json") {
         serde_json::from_str(text).ok()
     } else {
@@ -13,7 +13,7 @@ pub fn parse(path: &Path, text: &str) -> Option<Value> {
 
 pub fn render(path: &Path, value: &Value) -> String {
     if path.extension().is_some_and(|e| e == "toml") {
-        whystack_base::tomlout::to_toml(value)
+        whystack_base::toml_text::to_toml(value)
     } else {
         pretty(value)
     }
@@ -47,7 +47,7 @@ pub fn to_write_from(c: &view::Change, before: Option<Option<String>>) -> Result
     let keyed = orig.as_deref().and_then(|o| parse(&path, o)).zip(new_v);
     let (text, kind, data) = match (&orig, &c.new, keyed) {
         (None, _, _) if made.is_some() => {
-            let keys: Vec<Value> = jsonpath::ops(&json!({}), made.as_ref().unwrap_or(&Value::Null))
+            let keys: Vec<Value> = json_paths::ops(&json!({}), made.as_ref().unwrap_or(&Value::Null))
                 .iter()
                 .map(|op| {
                     json!({ "path": op.path, "had": false, "old": Value::Null,
@@ -59,16 +59,16 @@ pub fn to_write_from(c: &view::Change, before: Option<Option<String>>) -> Result
         (None, _, _) => (c.new.clone(), "made", json!({})),
         (Some(old), None, _) => (None, "gone", json!({ "old": old, "mode": c.mode })),
         (Some(_), Some(new), Some((old_v, new_v))) => {
-            let mut ops = jsonpath::ops(&old_v, &new_v);
+            let mut ops = json_paths::ops(&old_v, &new_v);
             for key in &c.keep {
                 if !ops.iter().any(|o| o.path == *key) {
-                    ops.push(jsonpath::Op { path: key.clone(), value: jsonpath::get(&new_v, key).cloned() });
+                    ops.push(json_paths::Op { path: key.clone(), value: json_paths::get(&new_v, key).cloned() });
                 }
             }
             let cur = now.as_deref().and_then(|n| parse(&path, n));
             let text = match &cur {
                 Some(cur) if now != orig => {
-                    let merged = jsonpath::apply_ops(cur, &ops);
+                    let merged = json_paths::apply_ops(cur, &ops);
                     if merged == *cur { now.clone().unwrap_or_default() } else { render(&path, &merged) }
                 }
                 _ => new.clone(),
@@ -81,7 +81,7 @@ pub fn to_write_from(c: &view::Change, before: Option<Option<String>>) -> Result
             let keys: Vec<Value> = ops
                 .iter()
                 .map(|op| {
-                    let found = jsonpath::get(&old_v, &op.path).cloned();
+                    let found = json_paths::get(&old_v, &op.path).cloned();
                     json!({ "path": op.path, "had": found.is_some(), "old": found.unwrap_or(Value::Null),
                         "new_had": op.value.is_some(), "new": op.value.clone().unwrap_or(Value::Null) })
                 })
@@ -109,7 +109,7 @@ pub fn put(w: &Write) -> Result<(), String> {
                 fs::create_dir_all(parent).map_err(|e| format!("cannot make {}: {e}", short(parent)))?;
             }
             let mode = (!w.path.exists()).then_some(w.mode);
-            whystack_base::atomic::write(&w.path, text, mode).map_err(|e| format!("cannot write {}: {e}", short(&w.path)))
+            whystack_base::safe_write::write(&w.path, text, mode).map_err(|e| format!("cannot write {}: {e}", short(&w.path)))
         }
         None => match fs::remove_file(&w.path) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(format!("cannot remove {}: {e}", short(&w.path))),

@@ -47,7 +47,7 @@ pub const ADDED: &str = "projects";
 
 pub fn list_file(name: &str) -> Result<PathBuf, String> {
     if whystack_stack::setup::in_home() {
-        return Ok(whystack_base::paths::state_dir()?.join(name));
+        return Ok(whystack_base::whystack_folders::state_dir()?.join(name));
     }
     Ok(home()
         .ok_or("cannot find your home folder")?
@@ -109,7 +109,7 @@ pub fn store(name: &str, list: &[PathBuf], kept: &[String]) -> Result<(), String
     if let Some(dir) = file.parent() {
         fs::create_dir_all(dir).map_err(|e| format!("cannot make {}: {e}", dir.display()))?;
     }
-    whystack_base::atomic::write(&file, joined(list, kept), None)
+    whystack_base::safe_write::write(&file, joined(list, kept), None)
         .map_err(|e| format!("cannot write {}: {e}", file.display()))
 }
 
@@ -169,7 +169,7 @@ pub fn common_dir(dir: &Path) -> Option<PathBuf> {
     if !dot.is_file() {
         return None;
     }
-    let out = runner::run_ok(
+    let out = run_program::run_ok(
         Spec::new("git")
             .arg("-C")
             .arg(dir)
@@ -185,7 +185,7 @@ pub fn worktree_paths(dir: &Path) -> Vec<PathBuf> {
     if !trees.is_dir() || is_empty_dir(&trees) {
         return Vec::new();
     }
-    let Some(out) = runner::run_ok(Spec::new("git").arg("-C").arg(dir).args([
+    let Some(out) = run_program::run_ok(Spec::new("git").arg("-C").arg(dir).args([
         "worktree",
         "list",
         "--porcelain",

@@ -1,5 +1,5 @@
 use super::*;
-use whystack_base::{store, vault};
+use whystack_base::{database, encryption};
 use rusqlite::{OptionalExtension, params};
 
 pub const PENDING: &str = "pending";
@@ -34,14 +34,14 @@ pub fn now() -> i64 {
 }
 
 pub fn key(state: &Path) -> Option<[u8; 32]> {
-    if vault::off() {
+    if encryption::off() {
         return None;
     }
-    vault::key_for(state).ok()
+    encryption::key_for(state).ok()
 }
 
 pub fn hash_of(text: &Option<String>) -> Option<String> {
-    text.as_ref().map(|t| whystack_base::hash::sha256(t.as_bytes()))
+    text.as_ref().map(|t| whystack_base::file_hash::sha256(t.as_bytes()))
 }
 
 pub fn begin(
@@ -57,13 +57,13 @@ pub fn begin(
         "INSERT INTO records (project, kind, mode, state, started, acts, before) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
         params![project, kind, mode, PENDING, now(), acts.to_string(), before.map(|b| b.to_string())],
     )
-    .map_err(store::err)?;
+    .map_err(database::err)?;
     Ok(db.last_insert_rowid())
 }
 
 pub fn add(db: &Connection, id: i64, entry: &Entry, key: Option<&[u8; 32]>) -> Result<(), String> {
     let sealed = match (key, &entry.data) {
-        (Some(key), Some(data)) => Some(vault::seal(key, data.to_string().as_bytes())?),
+        (Some(key), Some(data)) => Some(encryption::seal(key, data.to_string().as_bytes())?),
         _ => None,
     };
     let (nonce, data) = match sealed {
@@ -74,7 +74,7 @@ pub fn add(db: &Connection, id: i64, entry: &Entry, key: Option<&[u8; 32]>) -> R
         "INSERT OR REPLACE INTO record_files (record, path, kind, old_hash, new_hash, nonce, data) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
         params![id, entry.path.display().to_string(), entry.kind, entry.old_hash, entry.new_hash, nonce, data],
     )
-    .map_err(store::err)?;
+    .map_err(database::err)?;
     Ok(())
 }
 
@@ -83,7 +83,7 @@ pub fn finish(db: &Connection, id: i64, state: &str, note: Option<&str>) -> Resu
         "UPDATE records SET state = ?2, finished = ?3, note = coalesce(?4, note) WHERE id = ?1",
         params![id, state, now(), note],
     )
-    .map_err(store::err)?;
+    .map_err(database::err)?;
     Ok(())
 }
 
@@ -107,8 +107,8 @@ const COLUMNS: &str = "id, project, kind, mode, state, started, acts, before";
 pub fn list(db: &Connection, project: &str) -> Result<Vec<Row>, String> {
     let mut query = db
         .prepare(&format!("SELECT {COLUMNS} FROM records WHERE project = ?1 ORDER BY id DESC LIMIT 50"))
-        .map_err(store::err)?;
-    let rows = query.query_map(params![project], row).map_err(store::err)?;
+        .map_err(database::err)?;
+    let rows = query.query_map(params![project], row).map_err(database::err)?;
     Ok(rows.flatten().collect())
 }
 
@@ -119,21 +119,21 @@ pub fn newest(db: &Connection, project: &str) -> Result<Option<Row>, String> {
         row,
     )
     .optional()
-    .map_err(store::err)
+    .map_err(database::err)
 }
 
 pub fn pending(db: &Connection) -> Result<Vec<i64>, String> {
     let mut query = db
         .prepare("SELECT id FROM records WHERE state = ?1")
-        .map_err(store::err)?;
-    let rows = query.query_map(params![PENDING], |r| r.get(0)).map_err(store::err)?;
+        .map_err(database::err)?;
+    let rows = query.query_map(params![PENDING], |r| r.get(0)).map_err(database::err)?;
     Ok(rows.flatten().collect())
 }
 
 pub fn entries(db: &Connection, id: i64, key: Option<&[u8; 32]>) -> Result<Vec<Entry>, String> {
     let mut query = db
         .prepare("SELECT path, kind, old_hash, new_hash, nonce, data FROM record_files WHERE record = ?1 ORDER BY rowid")
-        .map_err(store::err)?;
+        .map_err(database::err)?;
     let rows = query
         .query_map(params![id], |r| {
             Ok((
@@ -145,7 +145,7 @@ pub fn entries(db: &Connection, id: i64, key: Option<&[u8; 32]>) -> Result<Vec<E
                 r.get::<_, Option<Vec<u8>>>(5)?,
             ))
         })
-        .map_err(store::err)?;
+        .map_err(database::err)?;
     let mut out = Vec::new();
     for found in rows.flatten() {
         let (path, kind, old_hash, new_hash, nonce, data) = found;
@@ -154,7 +154,7 @@ pub fn entries(db: &Connection, id: i64, key: Option<&[u8; 32]>) -> Result<Vec<E
                 let key = key.ok_or_else(|| {
                     format!("cannot read the undo copy of {path}: the vault key is not available. Nothing changed")
                 })?;
-                let data: Option<Value> = vault::open(key, &n, &d).ok().and_then(|plain| serde_json::from_slice(&plain).ok());
+                let data: Option<Value> = encryption::open(key, &n, &d).ok().and_then(|plain| serde_json::from_slice(&plain).ok());
                 let lost = data.is_none();
                 (data, lost)
             }
@@ -186,7 +186,7 @@ pub fn drop_copies(db: &Connection, project: &str, keep: Option<i64>) -> Result<
         "UPDATE record_files SET nonce = NULL, data = NULL WHERE record IN (SELECT id FROM records WHERE project = ?1 AND id != ?2)",
         params![project, keep.unwrap_or(-1)],
     )
-    .map_err(store::err)?;
+    .map_err(database::err)?;
     Ok(())
 }
 

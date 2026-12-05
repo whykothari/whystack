@@ -51,7 +51,7 @@ fn a_write_keeps_a_key_that_changed_after_the_plan() {
 fn undo_puts_back_keys_and_removes_made_files() {
     let dir = scratch("undo");
     let state = dir.join("state");
-    let db = whystack_base::store::open_in(&state).unwrap();
+    let db = whystack_base::database::open_in(&state).unwrap();
     let file = dir.join("settings.json");
     let made = dir.join("new.json");
     let list = dir.join("mcp-disabled.json");
@@ -81,7 +81,7 @@ fn undo_puts_back_keys_and_removes_made_files() {
 fn undo_skips_a_key_that_changed_after_the_apply() {
     let dir = scratch("skip");
     let state = dir.join("state");
-    let db = whystack_base::store::open_in(&state).unwrap();
+    let db = whystack_base::database::open_in(&state).unwrap();
     let file = dir.join("settings.json");
     fs::write(&file, "{\"a\": 1}").unwrap();
     let id = applied(&db, &state, &[change(&file, Some("{\"a\": 1}"), Some("{\"a\": 2}"))], record::DONE);
@@ -96,7 +96,7 @@ fn undo_skips_a_key_that_changed_after_the_apply() {
 fn a_stale_pending_record_rolls_back() {
     let dir = scratch("rollback");
     let state = dir.join("state");
-    let db = whystack_base::store::open_in(&state).unwrap();
+    let db = whystack_base::database::open_in(&state).unwrap();
     let file = dir.join("whole.txt");
     fs::write(&file, "old").unwrap();
     let id = applied(&db, &state, &[change(&file, Some("old"), Some("new"))], record::PENDING);
@@ -114,7 +114,7 @@ fn a_stale_pending_record_rolls_back() {
 fn older_records_lose_their_copies() {
     let dir = scratch("copies");
     let state = dir.join("state");
-    let db = whystack_base::store::open_in(&state).unwrap();
+    let db = whystack_base::database::open_in(&state).unwrap();
     let file = dir.join("a.txt");
     fs::write(&file, "one").unwrap();
     let first = applied(&db, &state, &[change(&file, Some("one"), Some("two"))], record::DONE);
@@ -130,7 +130,7 @@ fn older_records_lose_their_copies() {
 fn undo_keeps_keys_that_an_agent_added_inside_a_new_object() {
     let dir = scratch("inner");
     let state = dir.join("state");
-    let db = whystack_base::store::open_in(&state).unwrap();
+    let db = whystack_base::database::open_in(&state).unwrap();
     let file = dir.join("claude.json");
     fs::write(&file, "{\"projects\": {}}").unwrap();
     let id = applied(
@@ -150,7 +150,7 @@ fn undo_keeps_keys_that_an_agent_added_inside_a_new_object() {
 fn undo_puts_back_a_null_value() {
     let dir = scratch("null");
     let state = dir.join("state");
-    let db = whystack_base::store::open_in(&state).unwrap();
+    let db = whystack_base::database::open_in(&state).unwrap();
     let file = dir.join("settings.json");
     fs::write(&file, "{\"a\": null}").unwrap();
     let id = applied(&db, &state, &[change(&file, Some("{\"a\": null}"), Some("{\"a\": 2}"))], record::DONE);
@@ -163,7 +163,7 @@ fn undo_puts_back_a_null_value() {
 fn undo_stops_when_it_cannot_read_a_copy() {
     let dir = scratch("nokey");
     let state = dir.join("state");
-    let db = whystack_base::store::open_in(&state).unwrap();
+    let db = whystack_base::database::open_in(&state).unwrap();
     let file = dir.join("whole.txt");
     fs::write(&file, "old").unwrap();
     let id = applied(&db, &state, &[change(&file, Some("old"), Some("new"))], record::DONE);
@@ -180,7 +180,7 @@ fn undo_makes_a_removed_file_again_with_its_mode() {
     use std::os::unix::fs::PermissionsExt;
     let dir = scratch("mode");
     let state = dir.join("state");
-    let db = whystack_base::store::open_in(&state).unwrap();
+    let db = whystack_base::database::open_in(&state).unwrap();
     let file = dir.join("secret.json");
     fs::write(&file, "{}").unwrap();
     let mut gone = change(&file, Some("{}"), None);
@@ -239,7 +239,7 @@ fn finds_a_secret_in_the_old_settings() {
 fn undo_of_a_made_file_keeps_what_the_user_added() {
     let dir = scratch("madekeys");
     let state = dir.join("state");
-    let db = whystack_base::store::open_in(&state).unwrap();
+    let db = whystack_base::database::open_in(&state).unwrap();
     let made = dir.join("settings.local.json");
     let id = applied(&db, &state, &[change(&made, None, Some("{\"enabledPlugins\": {\"e@w\": true}}"))], record::DONE);
     let mut value = read(&made);
@@ -258,7 +258,7 @@ fn undo_of_a_made_file_keeps_what_the_user_added() {
 fn undo_puts_back_the_value_from_before_an_act() {
     let dir = scratch("beforeact");
     let state = dir.join("state");
-    let db = whystack_base::store::open_in(&state).unwrap();
+    let db = whystack_base::database::open_in(&state).unwrap();
     let file = dir.join("settings.json");
     fs::write(&file, "{\"model\": \"x\"}").unwrap();
     let before = fs::read_to_string(&file).ok();
@@ -290,7 +290,7 @@ fn old_settings_sealed_with_a_lost_key_are_dropped() {
 fn undo_leaves_a_made_file_that_the_user_emptied_or_removed() {
     let dir = scratch("emptied");
     let state = dir.join("state");
-    let db = whystack_base::store::open_in(&state).unwrap();
+    let db = whystack_base::database::open_in(&state).unwrap();
     let made = dir.join("config.toml");
     let id = applied(&db, &state, &[change(&made, None, Some("[a]\nb = 1\n"))], record::DONE);
     fs::write(&made, "# mine\n").unwrap();
@@ -307,7 +307,7 @@ fn undo_leaves_a_made_file_that_the_user_emptied_or_removed() {
 fn undo_of_a_kept_key_under_a_new_object_reports_nothing() {
     let dir = scratch("keptnew");
     let state = dir.join("state");
-    let db = whystack_base::store::open_in(&state).unwrap();
+    let db = whystack_base::database::open_in(&state).unwrap();
     let file = dir.join("settings.json");
     fs::write(&file, "{\"model\": \"x\"}").unwrap();
     let mut c = change(&file, Some("{\"model\": \"x\"}"), Some("{\"model\": \"x\", \"enabledPlugins\": {\"e@w\": false}}"));

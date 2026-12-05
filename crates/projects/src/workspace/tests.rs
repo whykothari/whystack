@@ -12,7 +12,7 @@ fn a_worktree_is_no_project_of_its_own() {
 }
 
 fn git(dir: &Path, args: &[&str]) {
-    let ok = runner::run(
+    let ok = run_program::run(
         Spec::new("git")
             .arg("-C")
             .arg(dir)
@@ -295,7 +295,7 @@ fn ignored_nested_file_is_found() {
     let root = std::env::temp_dir().join(format!("whystack-ign-{}", std::process::id()));
     let _ = fs::remove_dir_all(&root);
     fs::create_dir_all(&root).unwrap();
-    let init = runner::run(Spec::new("git").arg("-C").arg(&root).args(["init", "-q"]));
+    let init = run_program::run(Spec::new("git").arg("-C").arg(&root).args(["init", "-q"]));
     if !init.is_ok_and(|s| s.ok) {
         return;
     }
@@ -314,7 +314,7 @@ fn leaves_out_a_deleted_tracked_file() {
         fs::write(root.join(dir).join("CLAUDE.md"), "x").unwrap();
     }
     let git = |args: &[&str]| {
-        runner::run(Spec::new("git").arg("-C").arg(&root).args(args)).is_ok_and(|s| s.ok)
+        run_program::run(Spec::new("git").arg("-C").arg(&root).args(args)).is_ok_and(|s| s.ok)
     };
     if !git(&["init", "-q"]) || !git(&["add", "."]) {
         let _ = fs::remove_dir_all(&root);

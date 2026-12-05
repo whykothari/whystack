@@ -26,7 +26,7 @@ pub fn save_catalog(all: &Map<String, Value>) -> bool {
     if let Some(dir) = file.parent() {
         let _ = fs::create_dir_all(dir);
     }
-    whystack_base::atomic::write(&file, Value::Object(all.clone()).to_string(), Some(0o600)).is_ok()
+    whystack_base::safe_write::write(&file, Value::Object(all.clone()).to_string(), Some(0o600)).is_ok()
 }
 
 pub fn off_blocker(agent: &str, name: &str, live: &Server, copy: Option<&Value>) -> Option<String> {

@@ -1,4 +1,4 @@
-use whystack_base::runner::{self, Spec};
+use whystack_base::run_program::{self, Spec};
 use crate::setup::root;
 use serde_json::{Value, json};
 use std::fs;

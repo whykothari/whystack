@@ -2,7 +2,7 @@ use whystack_engine::mode::ModeAsk;
 use whystack_engine::{self as engine, Job};
 use whystack_projects::owned::{self, Owned};
 use whystack_stack::setup::{self, short};
-use whystack_base::{store, vault};
+use whystack_base::{database, encryption};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -22,8 +22,8 @@ pub struct Purged {
 }
 
 pub fn find(state: &Path) -> Result<Found, String> {
-    let mut rows: Vec<Owned> = if state.join(store::FILE).is_file() {
-        owned::all(&store::open_in(state)?)?.into_iter().filter(Owned::has_mode).collect()
+    let mut rows: Vec<Owned> = if state.join(database::FILE).is_file() {
+        owned::all(&database::open_in(state)?)?.into_iter().filter(Owned::has_mode).collect()
     } else {
         Vec::new()
     };
@@ -37,7 +37,7 @@ pub fn find(state: &Path) -> Result<Found, String> {
         .filter(|p| p.file_name().is_none_or(|n| n != KEPT))
         .collect();
     entries.sort();
-    Ok(Found { projects, gone, state: entries, key: vault::key_exists(state).unwrap_or(false) })
+    Ok(Found { projects, gone, state: entries, key: encryption::key_exists(state).unwrap_or(false) })
 }
 
 fn kept(state: &Path, stack: Option<&Path>) -> Vec<String> {
@@ -77,7 +77,7 @@ fn stop(mut done: Purged, why: String) -> Purged {
 }
 
 pub fn purge(yes: bool) -> Result<Purged, String> {
-    let state = whystack_base::paths::state_dir()?;
+    let state = whystack_base::whystack_folders::state_dir()?;
     let found = find(&state)?;
     let stack = setup::root().ok();
     if stack.is_none() && !found.projects.is_empty() {
@@ -115,7 +115,7 @@ pub fn purge(yes: bool) -> Result<Purged, String> {
         }
     }
     let _ = fs::remove_dir(&state);
-    vault::forget_key(&state);
+    encryption::forget_key(&state);
     done.said.push(format!("removed the records, the undo copies, and the vault key of {}", short(&state)));
     done.said.extend(kept(&state, stack.as_deref()));
     Ok(done)

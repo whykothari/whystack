@@ -7,7 +7,7 @@ pub const MAX_TEXT: usize = 256 * 1024;
 pub const MAX_COMMITS: &str = "60";
 
 pub fn git(args: &[&str]) -> Result<Vec<u8>, String> {
-    let out = runner::run(
+    let out = run_program::run(
         Spec::new("git")
             .arg("-C")
             .arg(root()?)
@@ -242,7 +242,7 @@ pub fn parse_times(log: &str) -> serde_json::Map<String, Value> {
 }
 
 pub fn cat_files(reference: &str, paths: &[&String]) -> Result<Vec<Option<String>>, String> {
-    let mut child = runner::spawn_with(
+    let mut child = run_program::spawn_with(
         Spec::new("git")
             .arg("-C")
             .arg(root()?)

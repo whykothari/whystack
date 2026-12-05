@@ -7,7 +7,7 @@ fn write_text(path: &Path, text: &str, mode: Option<u32>) -> Result<(), String> 
         fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
     let mode = mode.filter(|_| !path.exists());
-    whystack_base::atomic::write(path, text, mode).map_err(|e| format!("cannot write {}: {e}", short(path)))
+    whystack_base::safe_write::write(path, text, mode).map_err(|e| format!("cannot write {}: {e}", short(path)))
 }
 
 fn same_hash(path: &Path, hash: &Option<String>) -> bool {
@@ -73,14 +73,14 @@ pub fn revert(entry: &Entry, skipped: &mut Vec<String>) -> Result<(), String> {
             };
             let before = value.clone();
             for key in data["keys"].as_array().into_iter().flatten() {
-                let at = jsonpath::path_of(key);
-                let now = jsonpath::get(&value, &at).cloned();
+                let at = json_paths::path_of(key);
+                let now = json_paths::get(&value, &at).cloned();
                 let wrote = key["new_had"].as_bool().unwrap_or(false).then(|| key["new"].clone());
                 let old = (key["had"] == Value::Bool(true)).then(|| key["old"].clone());
                 let mut left = Vec::new();
                 match put_back(now.as_ref(), wrote.as_ref(), old.as_ref(), &at, &mut left) {
-                    Some(Some(back)) => jsonpath::set(&mut value, &at, back),
-                    Some(None) => jsonpath::del(&mut value, &at),
+                    Some(Some(back)) => json_paths::set(&mut value, &at, back),
+                    Some(None) => json_paths::del(&mut value, &at),
                     None => {}
                 }
                 for at in left {
@@ -142,7 +142,7 @@ pub fn can_undo(db: &Connection, project: &str) -> Option<record::Row> {
 
 pub fn undo(env: Env, project: &Path) -> Result<Vec<Line>, String> {
     let _lock = lock(&env.state)?;
-    let db = whystack_base::store::open_in(&env.state)?;
+    let db = whystack_base::database::open_in(&env.state)?;
     let mut out: Vec<Line> = rollback_stale(&db, &env.state)?
         .into_iter()
         .map(Line::Say)
@@ -157,7 +157,7 @@ pub fn undo(env: Env, project: &Path) -> Result<Vec<Line>, String> {
         ));
     }
     let skipped = revert_all(&db, &env.state, row.id)?;
-    let tx = db.unchecked_transaction().map_err(whystack_base::store::err)?;
+    let tx = db.unchecked_transaction().map_err(whystack_base::database::err)?;
     match row.before.as_ref().filter(|b| !b.is_null()) {
         Some(before) => owned::save(&tx, &Owned::from_json(before), record::key(&env.state).as_ref())?,
         None if !key.is_empty() => owned::remove(&tx, project)?,
@@ -165,7 +165,7 @@ pub fn undo(env: Env, project: &Path) -> Result<Vec<Line>, String> {
     }
     record::finish(&tx, row.id, record::UNDONE, None)?;
     record::drop_copies(&tx, &key, None)?;
-    tx.commit().map_err(whystack_base::store::err)?;
+    tx.commit().map_err(whystack_base::database::err)?;
     for s in &skipped {
         out.push(Line::Say(format!("left as it is: {s}")));
     }

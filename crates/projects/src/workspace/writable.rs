@@ -64,7 +64,7 @@ pub fn inside(root: &Path, full: &Path) -> Result<(), String> {
 }
 
 pub fn git_ignored(root: &Path, path: &str) -> bool {
-    runner::run(
+    run_program::run(
         Spec::new("git")
             .arg("-C")
             .arg(root)
@@ -74,7 +74,7 @@ pub fn git_ignored(root: &Path, path: &str) -> bool {
 }
 
 pub fn tracked(root: &Path, path: &str) -> bool {
-    runner::run(Spec::new("git").arg("-C").arg(root).args([
+    run_program::run(Spec::new("git").arg("-C").arg(root).args([
         "ls-files",
         "--error-unmatch",
         "--",

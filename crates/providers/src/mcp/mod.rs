@@ -1,7 +1,7 @@
 use crate::limits::ask_in;
-use whystack_base::paths::state_dir;
+use whystack_base::whystack_folders::state_dir;
 use crate::{AGENTS, find_bin, load, run_capped, save_with, seconds_now};
-use whystack_base::runner::{self, Spec};
+use whystack_base::run_program::{self, Spec};
 use whystack_stack::setup::home;
 use serde_json::{Value, json};
 use std::collections::HashMap;

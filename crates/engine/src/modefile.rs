@@ -1,5 +1,5 @@
 use super::*;
-use whystack_base::hash;
+use whystack_base::file_hash;
 
 pub const HEAD: &str = "# whystack project config. mode picks the mode of this repo. Other keys change the mode for this repo only.";
 
@@ -24,7 +24,7 @@ fn key_line(line: &str, key: &str) -> bool {
 }
 
 fn parse_table(text: &str, path: &Path) -> Result<Value, String> {
-    whystack_base::tomlout::parse(text).map_err(|e| format!("{} is not valid TOML: {e}", path.display()))
+    whystack_base::toml_text::parse(text).map_err(|e| format!("{} is not valid TOML: {e}", path.display()))
 }
 
 pub fn json_list(names: &[String]) -> String {
@@ -68,7 +68,7 @@ pub fn set_mode(ctx: &mut Ctx, file: &Path, name: &str, check: bool) -> Result<(
     }
     let text = lines.concat();
     let mut want = parse_table(&old, file)?;
-    let got = whystack_base::tomlout::parse(&text).ok();
+    let got = whystack_base::toml_text::parse(&text).ok();
     if let Value::Object(map) = &mut want {
         map.remove("mode");
         if new.is_some() {
@@ -103,7 +103,7 @@ pub fn set_mcp_off(ctx: &mut Ctx, file: &Path, names: &[String]) -> Result<(), S
     let new = (!names.is_empty()).then(|| format!("mcp_off = {}\n", json_list(names)));
     if let Some(at) = at {
         let mut end = at + 1;
-        while end < top && whystack_base::tomlout::parse(&lines[at..end].concat()).is_err() {
+        while end < top && whystack_base::toml_text::parse(&lines[at..end].concat()).is_err() {
             end += 1;
         }
         let with: Vec<String> = new.clone().into_iter().collect();
@@ -125,7 +125,7 @@ pub fn set_mcp_off(ctx: &mut Ctx, file: &Path, names: &[String]) -> Result<(), S
             map.insert("mcp_off".into(), json!(names));
         }
     }
-    if whystack_base::tomlout::parse(&text).ok().as_ref() != Some(&want) {
+    if whystack_base::toml_text::parse(&text).ok().as_ref() != Some(&want) {
         return Err(format!(
             "whystack cannot set mcp_off in {} safely. Set mcp_off = {} at its top yourself.",
             file.display(),
@@ -228,8 +228,8 @@ pub fn project_allow(ctx: &mut Ctx, dir: &Path, domains: &[String]) -> Result<bo
         }
     };
     let mut want = parsed;
-    whystack_base::jsonpath::set(&mut want, &["network".into(), "allow".into()], json!(both));
-    if whystack_base::tomlout::parse(&out).ok() != Some(want) {
+    whystack_base::json_paths::set(&mut want, &["network".into(), "allow".into()], json!(both));
+    if whystack_base::toml_text::parse(&out).ok() != Some(want) {
         return Err(format!(
             "whystack cannot add the domain to {} safely. Add it to [network] allow yourself.",
             file.display()
@@ -244,7 +244,7 @@ pub fn file_sum(ctx: &mut Ctx, file: &Path) -> Option<String> {
         .read(file)
         .ok()
         .flatten()
-        .map(|t| hash::sha1(t.as_bytes()))
+        .map(|t| file_hash::sha1(t.as_bytes()))
 }
 
 pub fn approval_sum(ctx: &mut Ctx, dir: &Path) -> String {
@@ -258,5 +258,5 @@ pub fn approval_sum(ctx: &mut Ctx, dir: &Path) -> String {
         let text = ctx.view.read(&dir.join(&f)).ok().flatten().unwrap_or_default();
         all.push_str(&format!("\n{f}\n{text}"));
     }
-    hash::sha1(all.as_bytes())
+    file_hash::sha1(all.as_bytes())
 }

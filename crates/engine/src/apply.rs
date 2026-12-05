@@ -114,7 +114,7 @@ fn sum_of(ctx: &Ctx, changes: &[view::Change]) -> String {
             all.push_str(&format!("{}={}", p.display(), s.as_deref().unwrap_or("")));
         }
     }
-    whystack_base::hash::sha256(all.as_bytes())
+    whystack_base::file_hash::sha256(all.as_bytes())
 }
 
 pub fn plan(job: &Job, applying: bool) -> Result<Plan, String> {
@@ -157,7 +157,7 @@ pub fn run_act(act: &Act, state: &Path, out: &mut Vec<Line>) -> Result<(), Strin
             if let Some(s) = stdin {
                 spec.input(s.clone());
             }
-            match runner::run(&spec) {
+            match run_program::run(&spec) {
                 Ok(o) if o.ok => Ok(()),
                 _ => Err(format!("{program} {} failed", args.first().map(String::as_str).unwrap_or(""))),
             }
@@ -167,7 +167,7 @@ pub fn run_act(act: &Act, state: &Path, out: &mut Vec<Line>) -> Result<(), Strin
         Act::Try { program, args } => {
             let mut spec = Spec::new(program);
             spec.args(args).limit(whystack_stack::setup::CLI_LIMIT);
-            if !runner::run(&spec).is_ok_and(|o| o.ok) {
+            if !run_program::run(&spec).is_ok_and(|o| o.ok) {
                 out.push(Line::Say(format!(
                     "{program} {} failed, so the whystack plugin is not installed there. Run whystack link again later",
                     args.join(" ")
@@ -182,7 +182,7 @@ fn changelog(state: &Path, log: &[(PathBuf, String, String)]) {
     if log.is_empty() {
         return;
     }
-    let stamp = runner::run_ok(Spec::new("date").arg("+%Y-%m-%d %H:%M")).unwrap_or_default();
+    let stamp = run_program::run_ok(Spec::new("date").arg("+%Y-%m-%d %H:%M")).unwrap_or_default();
     let Ok(mut file) = fs::OpenOptions::new().create(true).append(true).open(state.join("changelog")) else {
         return;
     };
@@ -286,12 +286,12 @@ fn apply_inner(env: Env, job: &Job, want: Option<&str>, out: &mut Vec<Line>) -> 
         None
     } else {
         let key = record::key(&state);
-        let tx = ctx.db.unchecked_transaction().map_err(whystack_base::store::err)?;
+        let tx = ctx.db.unchecked_transaction().map_err(whystack_base::database::err)?;
         let id = record::begin(&tx, &project, &ctx.kind, ctx.mode.as_deref(), &plan.acts, before)?;
         for w in &writes {
             record::add(&tx, id, &w.entry, key.as_ref())?;
         }
-        tx.commit().map_err(whystack_base::store::err)?;
+        tx.commit().map_err(whystack_base::database::err)?;
         Some(id)
     };
     for (n, w) in writes.iter().enumerate() {
@@ -320,7 +320,7 @@ fn apply_inner(env: Env, job: &Job, want: Option<&str>, out: &mut Vec<Line>) -> 
         let _ = fs::remove_dir(dir);
     }
     let vault_key = record::key(&state);
-    let tx = ctx.db.unchecked_transaction().map_err(whystack_base::store::err)?;
+    let tx = ctx.db.unchecked_transaction().map_err(whystack_base::database::err)?;
     if let Some(id) = id {
         record::finish(&tx, id, record::DONE, None)?;
         record::drop_copies(&tx, &project, Some(id))?;
@@ -331,7 +331,7 @@ fn apply_inner(env: Env, job: &Job, want: Option<&str>, out: &mut Vec<Line>) -> 
             None => owned::remove(&tx, dir)?,
         }
     }
-    tx.commit().map_err(whystack_base::store::err)?;
+    tx.commit().map_err(whystack_base::database::err)?;
     for (path, text) in &ctx.state_files {
         match text {
             Some(t) => {

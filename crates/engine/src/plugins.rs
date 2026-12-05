@@ -30,14 +30,14 @@ pub fn plugin_hash(dir: &Path) -> String {
     for f in files {
         let path = dir.join(&f[2..]);
         let exec = fs::metadata(&path).is_ok_and(|m| m.permissions().mode() & 0o111 != 0);
-        let sum = fs::read(&path).map(|b| whystack_base::hash::sha1(&b)).unwrap_or_default();
+        let sum = fs::read(&path).map(|b| whystack_base::file_hash::sha1(&b)).unwrap_or_default();
         all.push_str(&format!("{} {sum}  {f}\n", if exec { "x" } else { "-" }));
     }
-    whystack_base::hash::sha1(all.as_bytes())
+    whystack_base::file_hash::sha1(all.as_bytes())
 }
 
 pub(super) fn run_text(program: &str, args: &[&str]) -> String {
-    runner::run(Spec::new(program).args(args))
+    run_program::run(Spec::new(program).args(args))
         .ok()
         .filter(|o| o.ok)
         .map(|o| o.stdout)
@@ -98,7 +98,7 @@ pub fn register(ctx: &mut Ctx, only: Option<&[String]>) -> Result<(), String> {
         now.insert(name.clone(), sum);
     }
     let (mut claude_skip, mut codex_skip, mut ran_claude, mut ran_codex) = (false, false, false, false);
-    if runner::find("claude").is_some() {
+    if run_program::find("claude").is_some() {
         let markets: Value = serde_json::from_str(&run_text("claude", &["plugin", "marketplace", "list", "--json"])).unwrap_or(json!([]));
         let source = markets
             .as_array()
@@ -136,13 +136,13 @@ pub fn register(ctx: &mut Ctx, only: Option<&[String]>) -> Result<(), String> {
         if !claude_skip {
             for name in &names {
                 let key = vec!["enabledPlugins".to_string(), format!("{name}@{market}")];
-                jsonpath::set(&mut value, &key, json!(false));
+                json_paths::set(&mut value, &key, json!(false));
                 ctx.view.keep(&file, key);
             }
             ctx.write_json(&file, &value)?;
         }
     }
-    if runner::find("codex").is_some() {
+    if run_program::find("codex").is_some() {
         let agents = repo.join(".agents/plugins/marketplace.json");
         if agents.is_file() && whystack_stack::files::read_json(&agents).ok().and_then(|v| v["name"].as_str().map(str::to_string)) != Some(market.clone()) {
             ctx.say(format!("the Codex marketplace of the stack has another name than the Claude one, {market}, so whystack installs no plugins in Codex. Give both one name"));
@@ -179,7 +179,7 @@ pub fn register(ctx: &mut Ctx, only: Option<&[String]>) -> Result<(), String> {
             let mut cfg = ctx.read_json(&file)?.unwrap_or(json!({}));
             for name in &names {
                 let key = vec!["plugins".to_string(), format!("{name}@{market}")];
-                jsonpath::set(&mut cfg, &key, json!({ "enabled": false }));
+                json_paths::set(&mut cfg, &key, json!({ "enabled": false }));
                 ctx.view.keep(&file, key);
             }
             ctx.write_json(&file, &cfg)?;

@@ -35,16 +35,16 @@ fn union(a: &Value, b: &Value) -> Value {
 }
 
 pub fn merged(have: &Value, prefs: &Value, harness: &str) -> Value {
-    let mut out = jsonpath::merge(have, prefs);
+    let mut out = json_paths::merge(have, prefs);
     for k in owned_keys(harness) {
-        if let Some(v) = jsonpath::get(prefs, &k).filter(|v| !v.is_null()) {
-            jsonpath::set(&mut out, &k, v.clone());
+        if let Some(v) = json_paths::get(prefs, &k).filter(|v| !v.is_null()) {
+            json_paths::set(&mut out, &k, v.clone());
         }
     }
     for k in union_keys(harness, prefs) {
-        if let Some(v) = jsonpath::get(prefs, &k).filter(|v| !v.is_null()) {
-            let old = jsonpath::get(have, &k).cloned().unwrap_or(json!([]));
-            jsonpath::set(&mut out, &k, union(&old, v));
+        if let Some(v) = json_paths::get(prefs, &k).filter(|v| !v.is_null()) {
+            let old = json_paths::get(have, &k).cloned().unwrap_or(json!([]));
+            json_paths::set(&mut out, &k, union(&old, v));
         }
     }
     out
@@ -65,8 +65,8 @@ fn pick(value: &Value, by: &Value) -> Value {
 fn view_of(src: &Value, prefs: &Value, harness: &str) -> Value {
     let mut out = pick(src, prefs);
     for k in owned_keys(harness) {
-        if jsonpath::get(prefs, &k).is_some_and(|v| !v.is_null()) {
-            jsonpath::set(&mut out, &k, jsonpath::get(src, &k).cloned().unwrap_or(Value::Null));
+        if json_paths::get(prefs, &k).is_some_and(|v| !v.is_null()) {
+            json_paths::set(&mut out, &k, json_paths::get(src, &k).cloned().unwrap_or(Value::Null));
         }
     }
     out
@@ -267,7 +267,7 @@ pub fn place_now(src: &Path, dst: &Path, state: &Path, say: &mut Vec<Line>) -> R
     } else if meta.is_ok() {
         let home = whystack_stack::setup::home().unwrap_or_default();
         let rel = dst.strip_prefix(&home).unwrap_or(dst);
-        let stamp = runner::run_ok(Spec::new("date").arg("+%Y%m%d-%H%M%S")).unwrap_or_default();
+        let stamp = run_program::run_ok(Spec::new("date").arg("+%Y%m%d-%H%M%S")).unwrap_or_default();
         let backup = state.join("backup").join(stamp.trim()).join(rel);
         if let Some(parent) = backup.parent() {
             fs::create_dir_all(parent).map_err(|e| e.to_string())?;

@@ -1,4 +1,4 @@
-use whystack_base::{store, vault};
+use whystack_base::{database, encryption};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
@@ -105,7 +105,7 @@ impl Owned {
                 let wrote = entry.get("wrote").is_some();
                 for (name, keep) in [("value", had), ("wrote", wrote)] {
                     if keep && !is_sealed(&entry[name]) {
-                        let (nonce, data) = vault::seal(key, entry[name].to_string().as_bytes())?;
+                        let (nonce, data) = encryption::seal(key, entry[name].to_string().as_bytes())?;
                         entry[name] = json!({ "sealed": [hex(&nonce), hex(&data)] });
                     }
                 }
@@ -137,7 +137,7 @@ impl Owned {
         let key = key().ok_or_else(|| format!("cannot read the old settings of {shown}: the vault key is not available. Nothing changed"))?;
         let plain = |v: &Value| -> Option<Value> {
             let part = |i: usize| v["sealed"][i].as_str().and_then(unhex).unwrap_or_default();
-            vault::open(&key, &part(0), &part(1)).ok().and_then(|p| serde_json::from_slice(&p).ok())
+            encryption::open(&key, &part(0), &part(1)).ok().and_then(|p| serde_json::from_slice(&p).ok())
         };
         for field in out.olds_mut() {
             if let Some(v) = field.as_ref().filter(|v| is_sealed(v)) {
@@ -232,7 +232,7 @@ pub fn load(db: &Connection, dir: &Path) -> Result<Option<Owned>, String> {
             |r| r.get(0),
         )
         .optional()
-        .map_err(store::err)?;
+        .map_err(database::err)?;
     Ok(found
         .and_then(|t| serde_json::from_str(&t).ok())
         .map(|v| Owned::from_json(&v)))
@@ -245,23 +245,23 @@ pub fn save(db: &Connection, owned: &Owned, vault_key: Option<&[u8; 32]>) -> Res
          ON CONFLICT (dir) DO UPDATE SET data = excluded.data",
         params![key(&owned.dir), stored.to_json().to_string()],
     )
-    .map_err(store::err)?;
+    .map_err(database::err)?;
     Ok(())
 }
 
 pub fn remove(db: &Connection, dir: &Path) -> Result<(), String> {
     db.execute("DELETE FROM projects WHERE dir = ?1", params![key(dir)])
-        .map_err(store::err)?;
+        .map_err(database::err)?;
     Ok(())
 }
 
 pub fn all(db: &Connection) -> Result<Vec<Owned>, String> {
     let mut query = db
         .prepare("SELECT data FROM projects ORDER BY dir")
-        .map_err(store::err)?;
+        .map_err(database::err)?;
     let rows = query
         .query_map([], |r| r.get::<_, String>(0))
-        .map_err(store::err)?;
+        .map_err(database::err)?;
     Ok(rows
         .flatten()
         .filter_map(|t| serde_json::from_str::<Value>(&t).ok())
@@ -270,7 +270,7 @@ pub fn all(db: &Connection) -> Result<Vec<Owned>, String> {
 }
 
 pub fn applied_in(state: &Path, start: &Path, stop: &Path) -> Option<(PathBuf, String)> {
-    let file = state.join(store::FILE);
+    let file = state.join(database::FILE);
     let db = Connection::open_with_flags(&file, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).ok()?;
     let mut dir = Some(start);
     while let Some(d) = dir.filter(|d| *d != Path::new("/") && *d != stop) {
@@ -289,7 +289,7 @@ pub fn applied_in(state: &Path, start: &Path, stop: &Path) -> Option<(PathBuf, S
 pub fn applied(start: &Path) -> Option<(PathBuf, String)> {
     let start = std::fs::canonicalize(start).ok()?;
     let stop = whystack_stack::setup::home().and_then(|h| std::fs::canonicalize(h).ok())?;
-    applied_in(&whystack_base::paths::state_dir().ok()?, &start, &stop)
+    applied_in(&whystack_base::whystack_folders::state_dir().ok()?, &start, &stop)
 }
 
 #[cfg(test)]
@@ -299,7 +299,7 @@ mod tests {
     #[test]
     fn keeps_a_row_per_project() {
         let dir = std::env::temp_dir().join(format!("whystack-owned-{}", std::process::id()));
-        let db = store::open_in(&dir).unwrap();
+        let db = database::open_in(&dir).unwrap();
         let mut row = Owned::new(Path::new("/p"));
         row.name = Some("engineering".into());
         row.claude_mcp = vec!["a".into()];
@@ -326,7 +326,7 @@ mod tests {
         let top = dir.join("home/p");
         std::fs::create_dir_all(top.join("a/b")).unwrap();
         let state = dir.join("state");
-        let db = store::open_in(&state).unwrap();
+        let db = database::open_in(&state).unwrap();
         let mut row = Owned::new(&top);
         row.name = Some("design".into());
         save(&db, &row, None).unwrap();

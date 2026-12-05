@@ -204,7 +204,7 @@ pub fn muse_installed(path: &Path) -> Option<String> {
 }
 
 pub fn muse_latest() -> Option<String> {
-    let body = whystack_base::web::get_text(MUSE_CHANNEL, 65_536, Duration::from_secs(10)).ok()?;
+    let body = whystack_base::web_request::get_text(MUSE_CHANNEL, 65_536, Duration::from_secs(10)).ok()?;
     let manifest: Value = serde_json::from_str(&body).ok()?;
     muse_version(manifest["version"].as_str()?)
 }

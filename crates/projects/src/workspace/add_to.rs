@@ -64,8 +64,8 @@ pub fn ready_lock() -> std::sync::MutexGuard<'static, Option<std::process::Child
 
 pub fn spawn_helper() -> Result<std::process::Child, String> {
     use std::process::Stdio;
-    runner::spawn_with(
-        Spec::new(whystack_base::paths::OSASCRIPT).args(["-l", "JavaScript", "-e", FOLDER_DIALOG]),
+    run_program::spawn_with(
+        Spec::new(whystack_base::whystack_folders::OSASCRIPT).args(["-l", "JavaScript", "-e", FOLDER_DIALOG]),
         Stdio::piped(),
         Stdio::piped(),
         Stdio::piped(),
@@ -297,7 +297,7 @@ pub fn setup_files(root: &Path) -> Vec<String> {
         }
     }
     let ls_files = |kind: &[&str]| {
-        runner::run_ok(
+        run_program::run_ok(
             Spec::new("git")
                 .arg("-C")
                 .arg(root)

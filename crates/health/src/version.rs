@@ -1,4 +1,4 @@
-use whystack_base::runner::{self, Spec};
+use whystack_base::run_program::{self, Spec};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -25,11 +25,11 @@ pub fn sibling(name: &str) -> Option<PathBuf> {
         .ok()
         .and_then(|exe| exe.parent().map(|dir| dir.join(name)))
         .filter(|path| path.is_file());
-    beside.or_else(|| runner::find(name))
+    beside.or_else(|| run_program::find(name))
 }
 
 pub fn version_of(program: &Path) -> Option<String> {
-    let out = runner::run(Spec::new(program).arg("--version").limit(LIMIT)).ok()?;
+    let out = run_program::run(Spec::new(program).arg("--version").limit(LIMIT)).ok()?;
     out.ok.then(|| parse(&out.stdout)).flatten()
 }
 

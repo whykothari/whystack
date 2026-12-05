@@ -1,3 +1,3 @@
-pub mod page;
-pub mod paths;
-pub mod store;
+pub mod database;
+pub mod page_settings;
+pub mod whystack_folders;

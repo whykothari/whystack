@@ -12,7 +12,7 @@ use std::sync::OnceLock;
 use std::thread;
 use std::time::{Duration, UNIX_EPOCH};
 use whystack_health::version;
-use whystack_base::{atomic, paths, runner};
+use whystack_base::{safe_write, whystack_folders, run_program};
 use whystack_engine::{self as engine, modediff};
 use whystack_projects::{self as projects, workspace};
 use whystack_providers::{
@@ -136,7 +136,7 @@ fn main() {
     if whystack_base::refuse_test_build("whystack-ui") {
         std::process::exit(1);
     }
-    let mut port = whystack_base::page::DEFAULT_PORT;
+    let mut port = whystack_base::page_settings::DEFAULT_PORT;
     let mut open = true;
     let mut watch = false;
     let mut new_secret = false;
@@ -174,12 +174,12 @@ fn main() {
     if let Some(said) = version::check((version::UI, version::VERSION), version::CLI) {
         eprintln!("whystack-ui: warning: {said}");
     }
-    whystack_base::page::set_port(port);
-    whystack_base::page::on_stack_change(save_token);
+    whystack_base::page_settings::set_port(port);
+    whystack_base::page_settings::on_stack_change(save_token);
     WATCH.set(watch).expect("watch is set once");
     if watch {
-        whystack_base::keychain::turn_off();
-        runner::set_log(|line| eprintln!("whystack-ui: {line}"));
+        whystack_base::macos_keychain::turn_off();
+        run_program::set_log(|line| eprintln!("whystack-ui: {line}"));
     }
     let kept = if watch && !new_secret {
         saved_token()
@@ -223,7 +223,7 @@ fn main() {
         } else {
             "xdg-open"
         };
-        let _ = runner::run(runner::Spec::new(opener).arg(&opener_file));
+        let _ = run_program::run(run_program::Spec::new(opener).arg(&opener_file));
     }
     serve(ipv4);
 }
