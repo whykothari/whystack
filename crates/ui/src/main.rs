@@ -178,6 +178,7 @@ fn main() {
     whystack_base::page::on_stack_change(save_token);
     WATCH.set(watch).expect("watch is set once");
     if watch {
+        whystack_base::keychain::turn_off();
         runner::set_log(|line| eprintln!("whystack-ui: {line}"));
     }
     let kept = if watch && !new_secret {

@@ -14,11 +14,21 @@ fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
+static OFF: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn turn_off() {
+    OFF.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn is_off() -> bool {
+    OFF.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 #[cfg(not(any(test, feature = "testing")))]
 fn run(args: &[&str], input: &str) -> Option<(bool, Option<i32>, String)> {
     use crate::runner::{self, Spec};
     const SECURITY: &str = "/usr/bin/security";
-    if !(cfg!(target_os = "macos") && std::path::Path::new(SECURITY).is_file()) {
+    if is_off() || !(cfg!(target_os = "macos") && std::path::Path::new(SECURITY).is_file()) {
         return None;
     }
     let out = runner::run(

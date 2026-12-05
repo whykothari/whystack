@@ -139,6 +139,28 @@ fn os_set(account: &str, text: &str) -> Result<(), String> {
     }
 }
 
+const KEY_FILE: &str = "vault.key";
+
+fn load(state: &Path, account: &str) -> Result<Option<String>, String> {
+    if !crate::keychain::is_off() {
+        return os_get(account);
+    }
+    match std::fs::read_to_string(state.join(KEY_FILE)) {
+        Ok(text) => Ok(Some(text)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(format!("cannot read the vault key file: {e}")),
+    }
+}
+
+fn save(state: &Path, account: &str, text: &str) -> Result<(), String> {
+    if !crate::keychain::is_off() {
+        return os_set(account, text);
+    }
+    std::fs::create_dir_all(state).map_err(|e| format!("cannot make the state folder: {e}"))?;
+    crate::atomic::write(&state.join(KEY_FILE), text, Some(0o600))
+        .map_err(|e| format!("cannot write the vault key file: {e}"))
+}
+
 pub fn key_for(state: &Path) -> Result<[u8; KEY_LEN], String> {
     let account = account_for(state);
     let mut cached = KEY.lock().unwrap_or_else(|p| p.into_inner());
@@ -151,16 +173,16 @@ pub fn key_for(state: &Path) -> Result<[u8; KEY_LEN], String> {
         text.map(|t| unhex(&t).and_then(|b| to_key(&b)).ok_or("the vault key is damaged".to_string()))
             .transpose()
     };
-    let key = match stored(os_get(&account)?)? {
+    let key = match stored(load(state, &account)?)? {
         Some(key) => key,
         None => {
             let _held = creation_lock(state)?;
-            match stored(os_get(&account)?)? {
+            match stored(load(state, &account)?)? {
                 Some(key) => key,
                 None => {
                     let key = to_key(&random(KEY_LEN)?).ok_or("bad key length")?;
-                    os_set(&account, &hex(&key))?;
-                    if stored(os_get(&account)?)? != Some(key) {
+                    save(state, &account, &hex(&key))?;
+                    if stored(load(state, &account)?)? != Some(key) {
                         return Err("the vault key did not save".to_string());
                     }
                     key
@@ -180,7 +202,7 @@ pub fn key_exists(state: &Path) -> Result<bool, String> {
     if off() {
         return Ok(false);
     }
-    os_get(&account_for(state)).map(|found| found.is_some())
+    load(state, &account_for(state)).map(|found| found.is_some())
 }
 
 pub fn forget_key(state: &Path) {
@@ -188,7 +210,11 @@ pub fn forget_key(state: &Path) {
         return;
     }
     let account = account_for(state);
-    os_forget(&account);
+    if crate::keychain::is_off() {
+        let _ = std::fs::remove_file(state.join(KEY_FILE));
+    } else {
+        os_forget(&account);
+    }
     let mut cached = KEY.lock().unwrap_or_else(|p| p.into_inner());
     if cached.as_ref().is_some_and(|(held, _)| *held == account) {
         *cached = None;

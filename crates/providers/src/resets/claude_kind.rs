@@ -174,7 +174,7 @@ pub fn claude_resets(block: &Value, now: i64) -> Value {
 }
 
 pub fn claude_token() -> Result<String, String> {
-    let text = if cfg!(target_os = "macos") {
+    let text = if cfg!(target_os = "macos") && !whystack_base::keychain::is_off() {
         let mut c = Spec::new("/usr/bin/security");
         c.args([
             "find-generic-password",
