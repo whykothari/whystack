@@ -189,7 +189,7 @@ fn places(ctx: &Ctx) -> Result<Vec<(PathBuf, PathBuf)>, String> {
         (a("agents/claude/CLAUDE.md"), h(".claude/CLAUDE.md")),
         (a("agents/styles"), h(".agents/styles")),
     ];
-    for style in whystack_stack::rules::names_in(&a("agents/styles")).into_iter().filter(|s| s.ends_with(".md")) {
+    for style in whystack_stack::files::names_in(&a("agents/styles")).into_iter().filter(|s| s.ends_with(".md")) {
         out.push((a(&format!("agents/styles/{style}")), h(&format!(".claude/output-styles/{style}"))));
     }
     let roles: Vec<String> = if root.join("roles/core").is_dir() { vec!["core".into()] } else { vec![] };

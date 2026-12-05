@@ -29,7 +29,7 @@ pub fn route(path: &str, query: &str) -> (&'static str, &'static str, String) {
         "/api/tokens" => tokens::tokens_json(get("fresh").is_some()),
         "/api/providers" => providers::providers_json(get("fresh").is_some()),
         "/api/connections" => connected::status_json(get("fresh").is_some()),
-        "/api/stack/hooks" => edit::hooks_json(),
+        "/api/stack/hooks" => hooks::hooks_json(),
         "/api/skills/sources" => toolplugins::skill_sources_json(&get("names").unwrap_or_default()),
         "/api/workspaces" => workspace::workspaces_json(),
         "/api/project/tree" => workspace::tree_json(&get("dir").unwrap_or_default()),
@@ -86,22 +86,22 @@ pub fn post(path: &str, body: &str) -> (&'static str, &'static str, String) {
         "/api/workspaces/remove-project" => workspace::remove_project_json(body),
         "/api/project/write" => engine::project_file::write_json(body),
         "/api/project/delete" => engine::project_file::delete_json(body),
-        "/api/stack/write" => edit::write_json(body),
-        "/api/stack/skill" => edit::new_skill_json(body),
-        "/api/stack/skill/add" => addskill::add_skill_json(body),
-        "/api/stack/skill/delete" => edit::delete_skill_json(body),
-        "/api/stack/hooks" => edit::set_hooks_json(body),
-        "/api/stack/tool" => edit::new_tool_json(body),
-        "/api/stack/role" => edit::new_role_json(body),
-        "/api/stack/profile" => edit::new_profile_json(body),
-        "/api/stack/role/tools" => edit::role_tools_json(body),
+        "/api/stack/write" => files::write_json(body),
+        "/api/stack/skill" => skills::new_skill_json(body),
+        "/api/stack/skill/add" => skills::add_skill_json(body),
+        "/api/stack/skill/delete" => skills::delete_skill_json(body),
+        "/api/stack/hooks" => hooks::set_hooks_json(body),
+        "/api/stack/tool" => plugins::new_tool_json(body),
+        "/api/stack/role" => roles::new_role_json(body),
+        "/api/stack/profile" => roles::new_profile_json(body),
+        "/api/stack/role/tools" => roles::role_tools_json(body),
         _ => return ("404 Not Found", TEXT, "Not found.\n".to_string()),
     })
 }
 
 pub fn body_limit(path: &str) -> usize {
     if path.starts_with("/api/stack/") || path == "/api/project/write" {
-        edit::MAX_FILE
+        files::MAX_FILE
     } else {
         MAX_BODY
     }

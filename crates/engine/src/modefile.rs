@@ -182,7 +182,7 @@ pub fn project_allow(ctx: &mut Ctx, dir: &Path, domains: &[String]) -> Result<bo
     project_file(ctx, &file)?;
     let text = ctx.view.read(&file)?.unwrap_or_default();
     let parsed = parse_table(&text, &file)?;
-    let have = whystack_stack::rules::strings(&parsed["network"]["allow"]);
+    let have = whystack_stack::files::strings(&parsed["network"]["allow"]);
     let dotted = text.lines().any(|l| {
         l.trim_start()
             .strip_prefix("network")

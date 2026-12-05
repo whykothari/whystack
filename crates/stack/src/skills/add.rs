@@ -1,4 +1,4 @@
-use crate::edit::{check_name, make_dir, no_links, owner_dir, parse, stack_lock, text_of};
+use crate::files::{check_name, make_dir, no_links, owner_dir, parse, stack_lock, text_of};
 use whystack_base::runner::{self, Spec};
 use serde_json::{Value, json};
 use std::fs;

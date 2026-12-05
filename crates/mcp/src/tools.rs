@@ -2,7 +2,8 @@ use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use whystack_engine::mode::{ModeAsk, modes};
 use whystack_engine::{self as engine, Job};
-use whystack_stack::rules::{Stack, is_domain};
+use whystack_stack::Stack;
+use whystack_stack::text::is_domain;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Tier {

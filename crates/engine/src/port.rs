@@ -1,5 +1,5 @@
 use super::*;
-use whystack_stack::rules::strings;
+use whystack_stack::files::strings;
 use mode::ModeAsk;
 
 pub struct OwnedFile {

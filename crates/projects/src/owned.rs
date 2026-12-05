@@ -26,7 +26,7 @@ pub struct Owned {
 }
 
 fn list(value: &Value) -> Vec<String> {
-    whystack_stack::rules::strings(value)
+    whystack_stack::files::strings(value)
 }
 
 fn text(value: &Value) -> Option<String> {

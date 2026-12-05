@@ -1,5 +1,5 @@
 use super::*;
-use whystack_stack::rules::{strings, toml_json};
+use whystack_stack::files::{strings, toml_json};
 
 pub fn domains(ctx: &Ctx, name: &str, cfg: &Value, settings_from: Option<&Path>) -> Vec<String> {
     let stack = &ctx.env.stack;

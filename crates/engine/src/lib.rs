@@ -3,7 +3,7 @@ use whystack_projects::owned::{self, Owned};
 use whystack_projects::top;
 use whystack_base::runner::{self, Spec};
 use whystack_stack::setup::short;
-use whystack_stack::rules::Stack;
+use whystack_stack::Stack;
 use rusqlite::Connection;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;

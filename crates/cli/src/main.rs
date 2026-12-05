@@ -80,7 +80,7 @@ fn allow(args: &[String]) -> ExitCode {
     let yes = args.iter().any(|a| a == "--yes");
     let args: Vec<String> = args.iter().filter(|a| *a != "--yes").cloned().collect();
     let domain = args.first().cloned().unwrap_or_default();
-    if !whystack_stack::rules::is_domain(&domain) {
+    if !whystack_stack::text::is_domain(&domain) {
         return fail(&format!("not a domain: {domain}"), 2);
     }
     let dir = match folder(args.get(1).map(String::as_str)) {

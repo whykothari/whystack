@@ -59,7 +59,7 @@ pub fn projects_json() -> Result<String, String> {
             })
         })
         .collect();
-    Ok(json!({ "projects": list, "roles": whystack_stack::rules::mode_names(&whystack_stack::setup::stack()?)? }).to_string())
+    Ok(json!({ "projects": list, "roles": whystack_stack::roles::mode_names(&whystack_stack::setup::stack()?)? }).to_string())
 }
 pub fn picked_mode(dir: &Path) -> String {
     let Ok(text) = fs::read_to_string(dir.join(".whystack/config.toml")) else {

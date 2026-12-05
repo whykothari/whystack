@@ -1,4 +1,24 @@
-use super::*;
+use crate::Stack;
+use crate::check::Report;
+use crate::files::{names_in, strings, toml_json};
+use crate::setup::stack;
+use crate::text::is_domain;
+use serde_json::{Map, Value, json};
+use std::fs;
+use std::path::PathBuf;
+
+pub const STACK_FILE: &str = "agents/stack.toml";
+
+pub fn stack_file() -> Result<(PathBuf, String), String> {
+    let full = stack()?.join(STACK_FILE);
+    if !crate::repo::is_plain_file(&stack()?, &full) {
+        return Err(format!(
+            "{STACK_FILE} is not a plain file in the stack, so the page does not read it"
+        ));
+    }
+    let text = fs::read_to_string(&full).map_err(|e| format!("cannot read {STACK_FILE}: {e}"))?;
+    Ok((full, text))
+}
 
 pub use whystack_base::jsonpath::merge as jq_merge;
 
@@ -151,5 +171,92 @@ impl Stack {
 
     pub fn stack_prefs(&self, harness: &str) -> Result<Value, String> {
         Ok(prefs_from(&toml_json(&self.stack_file())?, harness))
+    }
+}
+
+pub fn check_stack_file(r: &mut Report) {
+    let file = r.stack.stack_file();
+    if toml_json(&file).is_err() {
+        r.fail(&file, "is not valid TOML");
+    }
+    let text = fs::read_to_string(&file).unwrap_or_default();
+    if text.contains("/Users/") || text.contains("/home/") {
+        r.fail(&file, "holds a device path; use ~/ instead");
+    }
+    let mut files = vec![file];
+    for role in r.stack.roles() {
+        let dir = r.stack.root.join(format!("roles/{role}/config"));
+        files.extend(
+            names_in(&dir)
+                .into_iter()
+                .filter(|n| n.ends_with(".toml"))
+                .map(|n| dir.join(n)),
+        );
+    }
+    for file in files.into_iter().filter(|f| f.is_file()) {
+        let Ok(value) = toml_json(&file) else {
+            continue;
+        };
+        let bad: Vec<String> = value["network"]["allow"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|v| !v.as_str().is_some_and(is_domain))
+            .map(Value::to_string)
+            .collect();
+        if !bad.is_empty() {
+            r.fail(
+                &file,
+                format!(
+                    "these network.allow entries are not domains: {}",
+                    bad.join(" ")
+                ),
+            );
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn merges_like_jq() {
+        let a = json!({ "a": { "b": 1, "c": 2 }, "d": 1 });
+        let b = json!({ "a": { "b": null }, "d": { "e": 1 } });
+        assert_eq!(
+            jq_merge(&a, &b),
+            json!({ "a": { "b": null, "c": 2 }, "d": { "e": 1 } })
+        );
+        assert_eq!(
+            strip(&json!({ "a": null, "b": {}, "c": { "d": null }, "e": 1 })),
+            json!({ "b": {}, "e": 1 })
+        );
+    }
+
+    #[test]
+    fn turns_stack_toml_into_prefs() {
+        let stack = json!({ "ui": { "theme": "auto", "reduced_motion": true }, "privacy": { "share": false },
+            "skills": { "off": ["x"] }, "network": { "allow": ["a.com"], "local": true } });
+        let claude = prefs_from(&stack, "claude");
+        assert_eq!(claude["theme"], "auto");
+        assert_eq!(claude["skillOverrides"], json!({ "x": "off" }));
+        assert_eq!(
+            claude["sandbox"]["network"]["allowedDomains"],
+            json!(["a.com"])
+        );
+        assert_eq!(claude["env"]["DISABLE_TELEMETRY"], "1");
+        let codex = prefs_from(&stack, "codex");
+        assert_eq!(codex["desktop"]["appearanceTheme"], "system");
+        assert_eq!(codex["desktop"]["reduced-motion-preference"], "on");
+        assert_eq!(
+            codex["features"]["network_proxy"]["domains"],
+            json!({ "a.com": "allow" })
+        );
+        assert_eq!(
+            codex["skills"]["config"],
+            json!([{ "name": "x", "enabled": false }])
+        );
+        assert_eq!(codex["analytics"]["enabled"], false);
     }
 }

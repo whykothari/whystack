@@ -2,7 +2,7 @@ use super::mode::ModeAsk;
 use super::{Job, Plan};
 use whystack_projects::list::project_dir;
 use whystack_stack::repo;
-use whystack_stack::rules::mode_names;
+use whystack_stack::roles::mode_names;
 use serde_json::{Value, json};
 use std::path::PathBuf;
 

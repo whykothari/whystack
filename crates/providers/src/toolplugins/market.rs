@@ -23,7 +23,7 @@ pub fn market() -> Result<Market, String> {
         .as_array()
         .into_iter()
         .flatten()
-        .filter(|p| whystack_stack::rules::plugin_type(&stack, p) == "tool")
+        .filter(|p| whystack_stack::plugins::plugin_type(&stack, p) == "tool")
         .filter_map(|p| p["name"].as_str().map(str::to_string))
         .collect();
     Ok(Market { name, tools })

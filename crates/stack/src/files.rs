@@ -1,10 +1,45 @@
-use super::*;
+use crate::setup::{root, stack};
+use serde_json::{Value, json};
+use std::fs;
+use std::path::{Path, PathBuf};
+
+pub fn names_in(dir: &Path) -> Vec<String> {
+    let mut names: Vec<String> = fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| e.file_name().into_string().ok())
+        .filter(|n| !n.starts_with('.'))
+        .collect();
+    names.sort();
+    names
+}
+
+pub fn read_json(path: &Path) -> Result<Value, String> {
+    let text =
+        fs::read_to_string(path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+    serde_json::from_str(&text).map_err(|e| format!("{} is not valid JSON: {e}", path.display()))
+}
+
+pub fn toml_json(path: &Path) -> Result<Value, String> {
+    let text =
+        fs::read_to_string(path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+    let value: toml::Value =
+        toml::from_str(&text).map_err(|e| format!("{} is not valid TOML: {e}", path.display()))?;
+    serde_json::to_value(value).map_err(|e| e.to_string())
+}
+
+pub fn strings(value: &Value) -> Vec<String> {
+    value
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|v| v.as_str().map(str::to_string))
+        .collect()
+}
 
 pub const MAX_FILE: usize = 512 * 1024;
 
-pub const STACK_FILE: &str = "agents/stack.toml";
-pub const CLAUDE_MARKETPLACE: &str = ".claude-plugin/marketplace.json";
-pub const CODEX_MARKETPLACE: &str = ".agents/plugins/marketplace.json";
 pub const TEXT_TYPES: [&str; 8] = ["md", "toml", "json", "yaml", "yml", "py", "sh", "txt"];
 
 pub fn parse(body: &str) -> Result<Value, String> {
@@ -149,130 +184,41 @@ pub fn yaml_quote(text: &str) -> String {
     format!("\"{}\"", text.replace('\\', "\\\\").replace('"', "\\\""))
 }
 
-pub fn new_skill_json(body: &str) -> Result<String, String> {
-    let value = parse(body)?;
-    let _lock = stack_lock()?;
-    let owner = text_of(&value, "owner")?;
-    let name = text_of(&value, "name")?;
-    let description = text_of(&value, "description")?.trim();
-    let call_only = value["call_only"].as_bool().unwrap_or(true);
-    check_name(name)?;
-    if description.is_empty() || description.contains('\n') {
-        return Err("give a description of one line".to_string());
-    }
-    let skills = owner_dir(owner)?.join("skills");
-    let folder = skills.join(name);
-    if folder.exists() {
-        return Err(format!("{owner} already has a skill named {name}"));
-    }
-    let invoke = if call_only {
-        "disable-model-invocation: true\n"
-    } else {
-        ""
-    };
-    let text = format!(
-        "---\nname: {name}\ndescription: {}\n{invoke}---\n\n# {name}\n\nWrite the steps of the skill here.\n",
-        yaml_quote(description)
-    );
-    make_dir(&folder)?;
-    write_file(&folder.join("SKILL.md"), &text)?;
-    if call_only {
-        make_dir(&folder.join("agents"))?;
-        write_file(
-            &folder.join("agents/openai.yaml"),
-            "policy:\n  allow_implicit_invocation: false\n",
-        )?;
-    }
-    Ok(json!({ "ok": true, "path": format!("{owner}/skills/{name}/SKILL.md") }).to_string())
+pub fn stack_lock() -> Result<crate::repo::RunLock, String> {
+    crate::repo::stack_writer()
 }
 
-pub fn delete_skill_json(body: &str) -> Result<String, String> {
-    let value = parse(body)?;
-    let _lock = stack_lock()?;
-    let owner = text_of(&value, "owner")?;
-    let name = text_of(&value, "name")?;
-    check_name(name)?;
-    let folder = owner_dir(owner)?.join("skills").join(name);
-    no_links(&folder)?;
-    if !folder.join("SKILL.md").is_file() {
-        return Err(format!("{owner} has no skill named {name}"));
+pub fn write_new(file: &Path, text: &str) -> Result<(), String> {
+    if let Some(parent) = file.parent() {
+        make_dir(parent)?;
     }
-    crate::trash::put_skill(&folder, owner, name)?;
-    Ok(json!({ "ok": true }).to_string())
+    write_file(file, text)
 }
 
-pub fn header(line: &str) -> Option<&str> {
-    let line = line.trim();
-    let inner = line
-        .strip_prefix("[[")
-        .and_then(|l| l.split("]]").next())
-        .or_else(|| line.strip_prefix('[').and_then(|l| l.split(']').next()))?;
-    Some(inner.trim())
-}
-
-pub fn toml_array(items: &[String], one_line: bool) -> String {
-    if items.is_empty() {
-        return "[]".to_string();
-    }
-    if one_line {
-        let quoted: Vec<String> = items
-            .iter()
-            .map(|item| Value::String(item.clone()).to_string())
-            .collect();
-        return format!("[{}]", quoted.join(", "));
-    }
-    let lines: String = items
-        .iter()
-        .map(|item| format!("  {},\n", Value::String(item.clone())))
-        .collect();
-    format!("[\n{lines}]")
-}
-
-pub fn matching(text: &str, open: usize) -> Option<usize> {
-    let bytes = text.as_bytes();
-    let (opener, closer) = match bytes[open] {
-        b'[' => (b'[', b']'),
-        b'{' => (b'{', b'}'),
-        _ => return None,
-    };
-    let mut depth = 0;
-    let mut quote: Option<u8> = None;
-    let mut comment = false;
-    let mut i = open;
-    while i < bytes.len() {
-        let b = bytes[i];
-        if comment {
-            comment = b != b'\n';
-        } else if let Some(q) = quote {
-            if b == b'\\' && q == b'"' {
-                i += 1;
-            } else if b == q {
-                quote = None;
-            }
-        } else if b == b'"' || b == b'\'' {
-            quote = Some(b);
-        } else if b == b'#' && opener == b'[' {
-            comment = true;
-        } else if b == opener {
-            depth += 1;
-        } else if b == closer {
-            depth -= 1;
-            if depth == 0 {
-                return Some(i);
-            }
-        }
-        i += 1;
-    }
-    None
-}
-
-pub fn stack_file() -> Result<(PathBuf, String), String> {
-    let full = stack()?.join(STACK_FILE);
-    if !crate::repo::is_plain_file(&stack()?, &full) {
-        return Err(format!(
-            "{STACK_FILE} is not a plain file in the stack, so the page does not read it"
-        ));
-    }
-    let text = fs::read_to_string(&full).map_err(|e| format!("cannot read {STACK_FILE}: {e}"))?;
+pub fn top_file(path: &str) -> Result<(PathBuf, String), String> {
+    let full = root()?.join(path);
+    let text = fs::read_to_string(&full).map_err(|e| format!("cannot read {path}: {e}"))?;
     Ok((full, text))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn checks_paths_and_names() {
+        assert!(check_name("pen-design").is_ok());
+        assert!(check_name("Pen").is_err());
+        assert!(check_name("../x").is_err());
+        for bad in [
+            "../x/SKILL.md",
+            "roles/../../x",
+            "bin/whystack",
+            "roles",
+            "roles//x",
+            "/roles/x",
+        ] {
+            assert!(stack_path(bad).is_err(), "{bad}");
+        }
+    }
 }

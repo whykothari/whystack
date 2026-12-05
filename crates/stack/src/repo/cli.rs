@@ -89,10 +89,10 @@ pub fn run_out(held: &RunLock, cli: &Path, args: &[&str]) -> Result<runner::Outp
 }
 
 pub fn check_json() -> Result<String, String> {
-    let stack = crate::rules::Stack::load(&root()?)?;
+    let stack = crate::Stack::load(&root()?)?;
     let found = stack.check();
     let lines: Vec<String> = if found.is_empty() {
-        vec![format!("whystack: {}", crate::rules::PASS)]
+        vec![format!("whystack: {}", crate::check::PASS)]
     } else {
         found.iter().map(|l| format!("whystack: {l}")).collect()
     };

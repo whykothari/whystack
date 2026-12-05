@@ -50,7 +50,7 @@ fn parse(args: &[String]) -> Result<(ModeAsk, bool), (String, u8)> {
         && std::path::Path::new(&name).is_dir()
         && whystack_stack::setup::root()
             .ok()
-            .and_then(|r| whystack_stack::rules::Stack::load(&r).ok())
+            .and_then(|r| whystack_stack::Stack::load(&r).ok())
             .is_some_and(|s| s.config_of(&name).is_none())
     {
         dir = Some(name);

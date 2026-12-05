@@ -1,4 +1,13 @@
-use super::*;
+use crate::Stack;
+use crate::files::names_in;
+use crate::mcp::check_mcp_files;
+use crate::plugins::{check_market, check_names};
+use crate::roles::{check_configs, check_picks};
+use crate::settings::check_stack_file;
+use crate::skills::check_skills;
+use crate::text::md_links;
+use std::fs;
+use std::path::{Path, PathBuf};
 
 pub const PASS: &str = "all skills, links, configs, the stack, MCP files, and marketplaces pass";
 
@@ -74,64 +83,6 @@ fn walk_md(root: &Path, dir: &Path, out: &mut Vec<String>) {
     }
 }
 
-fn check_names(r: &mut Report) {
-    let file = r.stack.root.join(".agents/plugins/marketplace.json");
-    if !file.is_file() {
-        return;
-    }
-    let other = read_json(&file).unwrap_or(Value::Null);
-    if other["name"] != r.stack.market["name"] {
-        r.fail(&file, "the name differs from the name in .claude-plugin/marketplace.json. Give both marketplaces one name");
-    }
-}
-
-fn check_skills(r: &mut Report) {
-    let mut seen = BTreeSet::new();
-    for skill in r.stack.all_skills() {
-        let file = skill.join("SKILL.md");
-        let text = fs::read_to_string(&file).unwrap_or_default();
-        let name = frontmatter(&text, "name");
-        let desc = frontmatter(&text, "description");
-        let folder = skill
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        if name != folder {
-            r.fail(&file, format!("name '{name}' must match the folder name"));
-        }
-        if desc.is_empty() {
-            r.fail(&file, "description is missing");
-        }
-        if desc.chars().count() > 1024 {
-            r.fail(&file, "description is longer than 1024 characters");
-        }
-        if text.lines().count() > 500 {
-            r.fail(
-                &file,
-                "SKILL.md is longer than 500 lines; move detail to references/",
-            );
-        }
-        if !seen.insert(name.clone()) {
-            r.fail(&file, format!("another skill is named {name}"));
-        }
-        let claude = if frontmatter(&text, "disable-model-invocation") == "true" {
-            "invoke-only"
-        } else {
-            "auto"
-        };
-        let yaml = fs::read_to_string(skill.join("agents/openai.yaml")).unwrap_or_default();
-        let off = yaml.lines().any(|l| {
-            l.trim_start_matches(' ')
-                .strip_prefix("allow_implicit_invocation:")
-                .is_some_and(|v| v.trim_start_matches(' ').starts_with("false"))
-        });
-        let codex = if off { "invoke-only" } else { "auto" };
-        if claude != codex {
-            r.fail(&file, format!("Claude loads it {claude}, Codex {codex}; set both disable-model-invocation and agents/openai.yaml"));
-        }
-    }
-}
-
 fn md_in(dir: &Path, out: &mut Vec<PathBuf>) {
     for entry in fs::read_dir(dir).into_iter().flatten().flatten() {
         let path = entry.path();
@@ -184,23 +135,50 @@ fn check_links(r: &mut Report) {
     }
 }
 
-fn check_configs(r: &mut Report) {
-    for role in r.stack.roles().into_iter().filter(|r| r != "core") {
-        let dir = r.stack.root.join(format!("roles/{role}/config"));
-        let own = dir.join(format!("{role}.toml"));
-        if !own.is_file() {
-            r.fail(&own, format!("role {role} has no config/{role}.toml"));
+pub fn check_docs(r: &mut Report) {
+    for doc in r.stack.md_files() {
+        if doc.starts_with("reports/")
+            || doc.starts_with("research_notes/")
+            || doc.contains("node_modules")
+        {
+            continue;
         }
-        for name in names_in(&dir).into_iter().filter(|n| n.ends_with(".toml")) {
-            let cfg = name.trim_end_matches(".toml").to_string();
-            if !r
-                .stack
-                .root
-                .join(format!("roles/{role}/skills/{cfg}"))
-                .is_dir()
-            {
-                r.fail(&dir.join(&name), format!("no skill {cfg} in role {role}"));
-            }
+        let file = r.stack.root.join(&doc);
+        let Ok(text) = fs::read_to_string(&file) else {
+            continue;
+        };
+        if names_gone_command(&text) {
+            r.fail(
+                &file,
+                "names a command that is gone: whystack use, whystack sync, or link --roles",
+            );
         }
+    }
+}
+
+pub fn names_gone_command(text: &str) -> bool {
+    if text.contains("link --roles") {
+        return true;
+    }
+    ["whystack use ", "whystack sync "].iter().any(|cmd| {
+        text.match_indices(cmd).any(|(at, _)| {
+            text[at + cmd.len()..]
+                .chars()
+                .next()
+                .is_some_and(|c| c.is_ascii_lowercase() || c == '<')
+        })
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn spots_a_gone_command() {
+        assert!(names_gone_command("run whystack use engineering"));
+        assert!(names_gone_command("whystack sync <x>"));
+        assert!(!names_gone_command("whystack use"));
+        assert!(!names_gone_command("whystack mode engineering"));
     }
 }

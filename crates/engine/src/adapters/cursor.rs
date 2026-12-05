@@ -3,7 +3,7 @@ use crate::port::{self, ModeJob, ModeWriter, OwnedFile, ValueAsk};
 use crate::{Ctx, pretty};
 use whystack_projects::owned::Owned;
 use whystack_stack::setup::short;
-use whystack_stack::rules::strings;
+use whystack_stack::files::strings;
 use serde_json::{Value, json};
 use std::path::Path;
 

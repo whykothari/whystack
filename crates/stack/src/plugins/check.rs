@@ -1,4 +1,18 @@
-use super::*;
+use crate::check::Report;
+use crate::files::{names_in, read_json, strings};
+use serde_json::{Map, Value, json};
+use std::collections::BTreeSet;
+
+pub(crate) fn check_names(r: &mut Report) {
+    let file = r.stack.root.join(".agents/plugins/marketplace.json");
+    if !file.is_file() {
+        return;
+    }
+    let other = read_json(&file).unwrap_or(Value::Null);
+    if other["name"] != r.stack.market["name"] {
+        r.fail(&file, "the name differs from the name in .claude-plugin/marketplace.json. Give both marketplaces one name");
+    }
+}
 
 fn source_of(p: &Map<String, Value>) -> String {
     match p.get("source") {
@@ -180,65 +194,4 @@ pub fn check_market(r: &mut Report) {
             "list only role and tool plugins; Codex cannot run the mods",
         );
     }
-}
-
-pub fn check_docs(r: &mut Report) {
-    for doc in r.stack.md_files() {
-        if doc.starts_with("reports/")
-            || doc.starts_with("research_notes/")
-            || doc.contains("node_modules")
-        {
-            continue;
-        }
-        let file = r.stack.root.join(&doc);
-        let Ok(text) = fs::read_to_string(&file) else {
-            continue;
-        };
-        if names_gone_command(&text) {
-            r.fail(
-                &file,
-                "names a command that is gone: whystack use, whystack sync, or link --roles",
-            );
-        }
-    }
-}
-
-pub fn names_gone_command(text: &str) -> bool {
-    if text.contains("link --roles") {
-        return true;
-    }
-    ["whystack use ", "whystack sync "].iter().any(|cmd| {
-        text.match_indices(cmd).any(|(at, _)| {
-            text[at + cmd.len()..]
-                .chars()
-                .next()
-                .is_some_and(|c| c.is_ascii_lowercase() || c == '<')
-        })
-    })
-}
-
-pub const PLUGIN_TYPES: [&str; 3] = ["role", "tool", "mod"];
-
-pub fn plugin_type(stack: &Path, entry: &Value) -> String {
-    let source = entry["source"]
-        .as_str()
-        .or_else(|| entry["source"]["path"].as_str())
-        .unwrap_or("")
-        .trim_start_matches("./");
-    let dir = stack.join(source);
-    for file in ["plugin.json", ".claude-plugin/plugin.json"] {
-        let value = read_json(&dir.join(file)).unwrap_or(Value::Null);
-        if let Some(kind) = value["extensions"]["com.whykothari.whystack"]["plugin-type"].as_str()
-            && PLUGIN_TYPES.contains(&kind)
-        {
-            return kind.to_string();
-        }
-    }
-    match source.split('/').next() {
-        Some("roles") => "role",
-        Some("tools") => "tool",
-        Some("mods") => "mod",
-        _ => "",
-    }
-    .to_string()
 }

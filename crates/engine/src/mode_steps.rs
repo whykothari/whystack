@@ -1,5 +1,5 @@
 use super::*;
-use whystack_stack::rules::strings;
+use whystack_stack::files::strings;
 use mode::{ModeAsk, Seen};
 use modefile::{file_sum, set_mode};
 

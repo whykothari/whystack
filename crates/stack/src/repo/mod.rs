@@ -8,10 +8,12 @@ use std::process::Stdio;
 use std::sync::{Mutex, MutexGuard};
 use std::thread;
 
-mod part_of;
-mod run_lock;
-pub use part_of::*;
-pub use run_lock::*;
+mod cli;
+mod git;
+mod lock;
+pub use cli::*;
+pub use git::*;
+pub use lock::*;
 
 #[cfg(test)]
 mod tests;

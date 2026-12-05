@@ -1,122 +1,9 @@
-use super::*;
+use crate::check::Report;
+use crate::files::{names_in, read_json};
+use crate::text::{is_header_value, is_mcp_url, is_token_name, simple_name};
+use serde_json::{Map, Value, json};
 
 pub const MCP_SCHEMA: &str = "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json";
-
-fn list(picked: &Value, key: &str) -> Vec<String> {
-    match picked.get(key) {
-        None => Vec::new(),
-        Some(Value::Array(items)) if items.iter().all(Value::is_string) => strings(&picked[key]),
-        Some(_) => vec!["(not a list of names)".to_string()],
-    }
-}
-
-fn is_plugin_ref(text: &str) -> bool {
-    let ok = |s: &str| simple_name(s, "._-");
-    text.split_once('@').is_some_and(|(a, b)| ok(a) && ok(b))
-}
-
-pub fn check_picks(r: &mut Report) {
-    let core_servers: Vec<String> = r
-        .stack
-        .role_mcp("core", Some(&[]))
-        .ok()
-        .and_then(|v| v.as_object().map(|m| m.keys().cloned().collect()))
-        .unwrap_or_default();
-    for role in r.stack.roles().into_iter().filter(|r| r != "core") {
-        let own = r
-            .stack
-            .root
-            .join(format!("roles/{role}/config/{role}.toml"));
-        if !own.is_file() {
-            continue;
-        }
-        let offer = toml_json(&own)
-            .map(|v| strings(&v["plugins"]))
-            .unwrap_or_default();
-        let dir = r.stack.root.join(format!("roles/{role}/config"));
-        for name in names_in(&dir).into_iter().filter(|n| n.ends_with(".toml")) {
-            let file = dir.join(&name);
-            let Ok(picked) = toml_json(&file) else {
-                r.fail(&file, "is not valid TOML");
-                continue;
-            };
-            let mut bad = Vec::new();
-            if picked.get("tools").is_some() {
-                bad.push(
-                    "tools (gone: a mode gets each tool in inherit, as the role plugin needs them)"
-                        .to_string(),
-                );
-            }
-            for s in list(&picked, "mcp")
-                .into_iter()
-                .filter(|s| !core_servers.contains(s))
-            {
-                bad.push(format!("MCP server {s} (mcp picks core servers only)"));
-            }
-            let plugins = list(&picked, "plugins");
-            if file == own {
-                for p in plugins.into_iter().filter(|p| !is_plugin_ref(p)) {
-                    bad.push(format!("plugin {p} (use name@marketplace)"));
-                }
-            } else {
-                for p in plugins.into_iter().filter(|p| !offer.contains(p)) {
-                    bad.push(format!("plugin {p}"));
-                }
-            }
-            if !bad.is_empty() {
-                r.fail(
-                    &file,
-                    format!(
-                        "picks names that role {role} does not offer: {}",
-                        bad.join(", ")
-                    ),
-                );
-            }
-        }
-    }
-}
-
-pub fn check_stack_file(r: &mut Report) {
-    let file = r.stack.stack_file();
-    if toml_json(&file).is_err() {
-        r.fail(&file, "is not valid TOML");
-    }
-    let text = fs::read_to_string(&file).unwrap_or_default();
-    if text.contains("/Users/") || text.contains("/home/") {
-        r.fail(&file, "holds a device path; use ~/ instead");
-    }
-    let mut files = vec![file];
-    for role in r.stack.roles() {
-        let dir = r.stack.root.join(format!("roles/{role}/config"));
-        files.extend(
-            names_in(&dir)
-                .into_iter()
-                .filter(|n| n.ends_with(".toml"))
-                .map(|n| dir.join(n)),
-        );
-    }
-    for file in files.into_iter().filter(|f| f.is_file()) {
-        let Ok(value) = toml_json(&file) else {
-            continue;
-        };
-        let bad: Vec<String> = value["network"]["allow"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter(|v| !v.as_str().is_some_and(is_domain))
-            .map(Value::to_string)
-            .collect();
-        if !bad.is_empty() {
-            r.fail(
-                &file,
-                format!(
-                    "these network.allow entries are not domains: {}",
-                    bad.join(" ")
-                ),
-            );
-        }
-    }
-}
 
 fn strings_only(v: &Value) -> bool {
     v.as_object()
@@ -239,5 +126,34 @@ pub fn check_mcp_files(r: &mut Report) {
                 ),
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn checks_servers() {
+        assert!(server_ok(
+            "a",
+            &json!({ "type": "stdio", "command": "npx", "args": ["x"] })
+        ));
+        assert!(!server_ok(
+            "a",
+            &json!({ "type": "stdio", "command": "/bin/x" })
+        ));
+        assert!(!server_ok(
+            "a",
+            &json!({ "type": "stdio", "command": "x", "args": ["${PLUGIN_ROOT}/a"] })
+        ));
+        assert!(server_ok(
+            "a",
+            &json!({ "type": "streamable-http", "url": "https://a.com/mcp" })
+        ));
+        assert!(!server_ok(
+            "__proto__",
+            &json!({ "type": "streamable-http", "url": "https://a.com" })
+        ));
     }
 }

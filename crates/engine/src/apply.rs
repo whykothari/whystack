@@ -54,7 +54,7 @@ fn kind_of(job: &Job) -> &'static str {
 }
 
 fn allow(ctx: &mut Ctx, domain: &str, dir: &Path, yes: bool) -> Result<bool, String> {
-    if !whystack_stack::rules::is_domain(domain) || domain.contains('/') {
+    if !whystack_stack::text::is_domain(domain) || domain.contains('/') {
         return Err(format!("not a domain: {domain}"));
     }
     let mut lines = Vec::new();

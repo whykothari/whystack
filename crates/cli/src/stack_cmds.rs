@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::{Duration, SystemTime};
 use whystack_stack::setup;
-use whystack_stack::rules::Stack;
+use whystack_stack::Stack;
 
 fn stack() -> Result<(PathBuf, Stack), String> {
     let root = setup::root()?;
@@ -64,7 +64,7 @@ pub fn deps() -> ExitCode {
         Ok(lock) => lock,
         Err(e) => return fail(&e, 1),
     };
-    match whystack_stack::deps::write_deps(&root) {
+    match whystack_stack::roles::write_deps(&root) {
         Ok(done) => {
             say(&done);
             ExitCode::SUCCESS

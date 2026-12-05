@@ -144,7 +144,7 @@ pub fn register(ctx: &mut Ctx, only: Option<&[String]>) -> Result<(), String> {
     }
     if runner::find("codex").is_some() {
         let agents = repo.join(".agents/plugins/marketplace.json");
-        if agents.is_file() && whystack_stack::rules::read_json(&agents).ok().and_then(|v| v["name"].as_str().map(str::to_string)) != Some(market.clone()) {
+        if agents.is_file() && whystack_stack::files::read_json(&agents).ok().and_then(|v| v["name"].as_str().map(str::to_string)) != Some(market.clone()) {
             ctx.say(format!("the Codex marketplace of the stack has another name than the Claude one, {market}, so whystack installs no plugins in Codex. Give both one name"));
             codex_skip = true;
         }

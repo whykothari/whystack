@@ -18,7 +18,7 @@ use whystack_projects::{self as projects, workspace};
 use whystack_providers::{
     self as providers, acp, connected, limits, mcp, resets, tokens, toolplugins, updates, usage,
 };
-use whystack_stack::{addskill, edit, repo, setup};
+use whystack_stack::{files, hooks, plugins, repo, roles, setup, skills};
 
 static WATCH: OnceLock<bool> = OnceLock::new();
 static TOKEN: OnceLock<String> = OnceLock::new();

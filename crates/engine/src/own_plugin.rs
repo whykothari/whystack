@@ -8,13 +8,13 @@ pub const MOD: &str = "whystack-mod@whystack-plugins";
 fn top(ctx: &Ctx) -> Option<String> {
     let dir = ctx.env.bin.as_deref()?.parent()?.parent()?;
     let file = dir.join(".claude-plugin/marketplace.json");
-    let name = whystack_stack::rules::read_json(&file).ok()?["name"].clone();
+    let name = whystack_stack::files::read_json(&file).ok()?["name"].clone();
     (name == MARKET).then(|| dir.display().to_string())
 }
 
 fn version(top: &str, file: &str) -> Option<String> {
     let path = Path::new(top).join(file);
-    whystack_stack::rules::read_json(&path).ok()?["version"]
+    whystack_stack::files::read_json(&path).ok()?["version"]
         .as_str()
         .map(String::from)
 }

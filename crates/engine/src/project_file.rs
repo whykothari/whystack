@@ -11,7 +11,7 @@ pub fn write_json(body: &str) -> Result<String, String> {
     let new = value["new"].as_bool().unwrap_or(false);
     let root = allowed(dir)?;
     writable(path)?;
-    if text.len() > whystack_stack::edit::MAX_FILE {
+    if text.len() > whystack_stack::files::MAX_FILE {
         return Err("the text is too large".to_string());
     }
     let full = root.join(path);
@@ -36,7 +36,7 @@ pub fn write_json(body: &str) -> Result<String, String> {
             "{path} is in a folder that git ignores, so the list cannot show it. Make it in a folder that git keeps."
         ));
     }
-    whystack_stack::edit::check_syntax(path, text)?;
+    whystack_stack::files::check_syntax(path, text)?;
     let verb = if new { "made" } else { "changed" };
     let edit = Edit::project(&root, &format!("{verb} {path} on the page"));
     edit::save(edit.write(&full, text, 0o644))?;

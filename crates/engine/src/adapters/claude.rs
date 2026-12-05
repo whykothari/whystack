@@ -4,7 +4,7 @@ use whystack_base::jsonpath;
 use whystack_projects::owned::Owned;
 use whystack_base::runner;
 use whystack_stack::setup::short;
-use whystack_stack::rules::strings;
+use whystack_stack::files::strings;
 use serde_json::{Value, json};
 use std::path::Path;
 

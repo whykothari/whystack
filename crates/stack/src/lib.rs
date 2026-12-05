@@ -1,7 +1,14 @@
-pub mod deps;
-pub mod addskill;
-pub mod edit;
+pub mod check;
+pub mod files;
+pub mod hooks;
+pub mod mcp;
+pub mod model;
+pub mod plugins;
 pub mod repo;
-pub mod rules;
+pub mod roles;
+pub mod settings;
 pub mod setup;
-pub mod trash;
+pub mod skills;
+pub mod text;
+
+pub use model::Stack;
