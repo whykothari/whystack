@@ -1,4 +1,5 @@
-use super::{Check, version};
+use super::Check;
+use crate::programs::program_versions;
 use whystack_engine::mode::forget_worktrees;
 use whystack_engine::utils::{change_history, staged_files};
 use whystack_stack::find_stack::{self, short};
@@ -74,16 +75,16 @@ pub fn git() -> Check {
 }
 
 pub fn versions(own: (&str, &str), other: &str) -> Check {
-    if version::from_clone(own.1) {
+    if program_versions::from_clone(own.1) {
         return Check::ok("versions", format!("{} {} is a build from a clone, so whystack does not compare it with {other}", own.0, own.1));
     }
-    let Some(program) = version::sibling(other) else {
+    let Some(program) = program_versions::sibling(other) else {
         return Check::warn("versions", format!("{} is {}. {other} is not on this computer", own.0, own.1));
     };
-    let Some(found) = version::version_of(&program) else {
+    let Some(found) = program_versions::version_of(&program) else {
         return Check::warn("versions", format!("{} does not tell its version, so it can be older than {} {}. Run whystack self-update", short(&program), own.0, own.1));
     };
-    match version::mismatch(own, (other, &found)) {
+    match program_versions::mismatch(own, (other, &found)) {
         Some(said) => Check::fail("versions", said),
         None => Check::ok("versions", format!("{} and {other} are both {found}", own.0)),
     }

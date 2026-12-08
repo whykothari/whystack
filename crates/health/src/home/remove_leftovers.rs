@@ -39,10 +39,6 @@ pub fn leftovers(temp: &Path, state: &Path, home: &Path, now: SystemTime) -> Vec
     out
 }
 
-fn remove(path: &Path) -> std::io::Result<()> {
-    if path.is_dir() { fs::remove_dir_all(path) } else { fs::remove_file(path) }
-}
-
 pub fn cleanup(dry: bool) -> Result<Vec<String>, String> {
     let state = whystack_base::whystack_folders::state_dir()?;
     let home = find_stack::whystack_home().ok_or("cannot find your home folder")?;
@@ -53,7 +49,7 @@ pub fn cleanup(dry: bool) -> Result<Vec<String>, String> {
             said.push(format!("would remove {}: {}", short(&found.path), found.what));
             continue;
         }
-        match remove(&found.path) {
+        match super::remove_path(&found.path) {
             Ok(()) => said.push(format!("removed {}: {}", short(&found.path), found.what)),
             Err(e) => said.push(format!("warning: cannot remove {}: {e}", short(&found.path))),
         }
@@ -63,7 +59,7 @@ pub fn cleanup(dry: bool) -> Result<Vec<String>, String> {
         said.push("would remove the mode records of worktrees that are gone".to_string());
     } else if gone {
         let outcome = engine::apply(&Forget { quiet: false }, None);
-        said.extend(super::texts(&outcome.out));
+        said.extend(crate::texts(&outcome.out));
     }
     if said.is_empty() {
         said.push("nothing to clean up".to_string());

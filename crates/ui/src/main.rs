@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::thread;
 use std::time::{Duration, UNIX_EPOCH};
-use whystack_health::version;
+use whystack_health::programs::program_versions;
 use whystack_base::{safe_write, whystack_folders, run_program};
 use whystack_engine::{self as engine, mode::mode_diff};
 use whystack_projects::{self as projects, files, folder_picker, workspace};
@@ -154,7 +154,7 @@ fn main() {
             "--new-token" => new_secret = true,
             "--first-run" => find_stack::forget_own(),
             "--version" => {
-                println!("{}", version::line(version::UI, version::VERSION));
+                println!("{}", program_versions::line(program_versions::UI, program_versions::VERSION));
                 return;
             }
             "--port" => {
@@ -176,7 +176,7 @@ fn main() {
             other => fail(&format!("unknown option {other}")),
         }
     }
-    if let Some(said) = version::check((version::UI, version::VERSION), version::CLI) {
+    if let Some(said) = program_versions::check((program_versions::UI, program_versions::VERSION), program_versions::CLI) {
         eprintln!("whystack-ui: warning: {said}");
     }
     whystack_base::page_settings::set_port(port);

@@ -3,7 +3,7 @@ use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use whystack_base::run_program::{self, Spec};
-use whystack_health::init::Kind;
+use whystack_health::home::make_home::Kind;
 use whystack_stack::find_stack;
 
 fn clone_top() -> Option<PathBuf> {
@@ -48,7 +48,7 @@ pub fn init(args: &[String]) -> ExitCode {
         Ok(None) => return fail("pick a stack: --default, --empty, or --from <git URL or folder>", 2),
         Err(e) => return fail(&e, 2),
     };
-    match whystack_health::init::init(kind) {
+    match whystack_health::home::make_home::init(kind) {
         Ok(said) => {
             said.iter().for_each(|line| say(line));
             ExitCode::SUCCESS

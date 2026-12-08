@@ -1,4 +1,5 @@
 use whystack_engine::mode::ModeAsk;
+use whystack_engine::device::adapters;
 use whystack_engine::{self as engine, device::Unlink};
 use whystack_engine::mode::project_modes::{self, ProjectMode};
 use whystack_stack::find_stack::{self, short};
@@ -48,7 +49,12 @@ fn kept(state: &Path, stack: Option<&Path>) -> Vec<String> {
     if state.join(KEPT).is_dir() {
         said.push(format!("keeps {}. It holds your files from before the first link", short(&state.join(KEPT))));
     }
-    said.push("keeps ~/.claude/settings.json and ~/.codex/config.toml as they are. whystack link merged settings into them, and whystack holds no old copy".to_string());
+    let files: Vec<String> = find_stack::home()
+        .map(|home| adapters::all().iter().map(|a| short(&a.settings(&home))).collect())
+        .unwrap_or_default();
+    if !files.is_empty() {
+        said.push(format!("keeps {} as they are. whystack link merged settings into them, and whystack holds no old copy", files.join(" and ")));
+    }
     said.push("keeps the programs whystack-cli, whystack-ui, and whystack-mcp. Remove them from ~/.local/bin, and remove ~/.local/share/whystack".to_string());
     said
 }
@@ -93,7 +99,7 @@ pub fn purge(yes: bool) -> Result<Purged, String> {
     for dir in &found.projects {
         let ask = ModeAsk { name: Some("none".to_string()), dir: dir.clone(), ..Default::default() };
         let outcome = engine::apply(&ask, None);
-        done.said.extend(super::texts(&outcome.out));
+        done.said.extend(crate::texts(&outcome.out));
         if !outcome.ok {
             return Ok(stop(done, format!("cannot take the mode out of {}", short(dir))));
         }
@@ -103,14 +109,13 @@ pub fn purge(yes: bool) -> Result<Purged, String> {
     }
     if stack.is_some() {
         let outcome = engine::apply(&Unlink, None);
-        done.said.extend(super::texts(&outcome.out));
+        done.said.extend(crate::texts(&outcome.out));
         if !outcome.ok {
             return Ok(stop(done, "cannot remove the links to the stack".to_string()));
         }
     }
     for path in &found.state {
-        let removed = if path.is_dir() { fs::remove_dir_all(path) } else { fs::remove_file(path) };
-        if let Err(e) = removed {
+        if let Err(e) = super::remove_path(path) {
             done.said.push(format!("warning: cannot remove {}: {e}", short(path)));
         }
     }

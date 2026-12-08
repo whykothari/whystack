@@ -1,6 +1,6 @@
 use crate::{fail, say};
 use std::process::ExitCode;
-use whystack_health::version::{CLI, UI, VERSION};
+use whystack_health::programs::program_versions::{self, CLI, UI, VERSION};
 use whystack_health::{self as health, Level};
 use whystack_stack::find_stack;
 
@@ -35,7 +35,7 @@ fn told(done: Result<Vec<String>, String>) -> ExitCode {
 }
 
 fn doctor() -> ExitCode {
-    let checks = health::doctor::doctor(OWN, UI);
+    let checks = health::doctor::run_doctor::doctor(OWN, UI);
     for check in &checks {
         println!("{}", check.line());
     }
@@ -49,7 +49,7 @@ fn doctor() -> ExitCode {
 }
 
 fn purge(yes: bool) -> ExitCode {
-    match health::purge::purge(yes) {
+    match health::home::remove_whystack::purge(yes) {
         Ok(done) => {
             done.said.iter().for_each(|line| say(line));
             done.error.map_or(ExitCode::SUCCESS, |e| fail(&e, 1))
@@ -69,21 +69,21 @@ pub fn run(command: &str, args: &[String]) -> ExitCode {
         Err(e) => return fail(&e, 2),
     };
     if matches!(command, "version" | "--version") {
-        println!("{}", health::version::line(CLI, VERSION));
+        println!("{}", program_versions::line(CLI, VERSION));
         return ExitCode::SUCCESS;
     }
     find_stack();
     match command {
         "doctor" => doctor(),
-        "cleanup" => told(health::cleanup::cleanup(on)),
+        "cleanup" => told(health::home::remove_leftovers::cleanup(on)),
         "purge" => purge(on),
-        "migrate" => told(health::migrate::migrate(on)),
-        _ => told(health::self_update::self_update(&std::env::current_exe().unwrap_or_default())),
+        "migrate" => told(health::home::move_old_layout::migrate(on)),
+        _ => told(health::programs::update_programs::self_update(&std::env::current_exe().unwrap_or_default())),
     }
 }
 
 pub fn warn_on_mismatch() {
-    if let Some(said) = health::version::check(OWN, UI) {
+    if let Some(said) = program_versions::check(OWN, UI) {
         eprintln!("whystack: warning: {said}");
     }
 }

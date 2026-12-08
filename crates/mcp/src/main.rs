@@ -1,5 +1,5 @@
 use std::process::ExitCode;
-use whystack_health::version;
+use whystack_health::programs::program_versions;
 use whystack_stack::find_stack;
 
 const NAME: &str = "whystack-mcp";
@@ -19,7 +19,7 @@ fn main() -> ExitCode {
         match arg.as_str() {
             "--write" => write = true,
             "--version" => {
-                println!("{}", version::line(NAME, version::VERSION));
+                println!("{}", program_versions::line(NAME, program_versions::VERSION));
                 return ExitCode::SUCCESS;
             }
             other => return fail(&format!("unknown option {other}"), 2),
