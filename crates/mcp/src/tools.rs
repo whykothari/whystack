@@ -1,7 +1,7 @@
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use whystack_engine::mode::{ModeAsk, modes};
-use whystack_engine::link::Link;
+use whystack_engine::device::Link;
 use whystack_engine::mode::Allow;
 use whystack_engine::{self as engine, Outcome, Plan};
 use whystack_stack::Stack;

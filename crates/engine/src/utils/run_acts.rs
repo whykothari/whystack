@@ -102,3 +102,11 @@ pub fn place_now(src: &Path, dst: &Path, state: &Path, say: &mut Vec<Line>) -> R
     }
     std::os::unix::fs::symlink(src, dst).map_err(|e| format!("cannot link {}: {e}", dst.display()))
 }
+
+pub fn run_text(program: &str, args: &[&str]) -> String {
+    run_program::run(Spec::new(program).args(args))
+        .ok()
+        .filter(|o| o.ok)
+        .map(|o| o.stdout)
+        .unwrap_or_default()
+}

@@ -1,23 +1,14 @@
+use super::adapters::{self, DeviceAdapter};
 use super::*;
 
-fn owned_keys(harness: &str) -> Vec<Vec<String>> {
-    let list: &[&[&str]] = match harness {
-        "claude" => &[&["skillOverrides"]],
-        _ => &[
-            &["features", "network_proxy", "domains"],
-            &["desktop", "open-in-target-preferences"],
-        ],
-    };
+fn keys(list: &[&[&str]]) -> Vec<Vec<String>> {
     list.iter()
         .map(|p| p.iter().map(|s| s.to_string()).collect())
         .collect()
 }
 
-fn union_keys(harness: &str, prefs: &Value) -> Vec<Vec<String>> {
-    let mut list = Vec::new();
-    if harness == "claude" {
-        list.push(vec!["autoMode".to_string(), "soft_deny".to_string()]);
-    }
+fn union_keys(agent: &dyn DeviceAdapter, prefs: &Value) -> Vec<Vec<String>> {
+    let mut list = keys(agent.union_keys());
     for k in prefs["hooks"].as_object().into_iter().flatten().map(|(k, _)| k) {
         list.push(vec!["hooks".to_string(), k.clone()]);
     }
@@ -34,14 +25,14 @@ fn union(a: &Value, b: &Value) -> Value {
     Value::Array(out)
 }
 
-pub fn merged(have: &Value, prefs: &Value, harness: &str) -> Value {
+pub fn merged(have: &Value, prefs: &Value, agent: &dyn DeviceAdapter) -> Value {
     let mut out = json_paths::merge(have, prefs);
-    for k in owned_keys(harness) {
+    for k in keys(agent.owned_keys()) {
         if let Some(v) = json_paths::get(prefs, &k).filter(|v| !v.is_null()) {
             json_paths::set(&mut out, &k, v.clone());
         }
     }
-    for k in union_keys(harness, prefs) {
+    for k in union_keys(agent, prefs) {
         if let Some(v) = json_paths::get(prefs, &k).filter(|v| !v.is_null()) {
             let old = json_paths::get(have, &k).cloned().unwrap_or(json!([]));
             json_paths::set(&mut out, &k, union(&old, v));
@@ -62,9 +53,9 @@ fn pick(value: &Value, by: &Value) -> Value {
     }
 }
 
-fn view_of(src: &Value, prefs: &Value, harness: &str) -> Value {
+fn view_of(src: &Value, prefs: &Value, agent: &dyn DeviceAdapter) -> Value {
     let mut out = pick(src, prefs);
-    for k in owned_keys(harness) {
+    for k in keys(agent.owned_keys()) {
         if json_paths::get(prefs, &k).is_some_and(|v| !v.is_null()) {
             json_paths::set(&mut out, &k, json_paths::get(src, &k).cloned().unwrap_or(Value::Null));
         }
@@ -72,10 +63,12 @@ fn view_of(src: &Value, prefs: &Value, harness: &str) -> Value {
     out
 }
 
-pub fn unpack(ctx: &mut Ctx, harness: &str, device: &Path, write: bool) -> Result<(), String> {
-    let prefs = ctx.env.stack.stack_prefs(harness)?;
+pub fn unpack(ctx: &mut Ctx, agent: &dyn DeviceAdapter, write: bool) -> Result<(), String> {
+    let file = agent.settings(&ctx.env.home);
+    let device = file.as_path();
+    let prefs = ctx.env.stack.stack_prefs(agent.id())?;
     let have = ctx.read_json(device)?.unwrap_or(json!({}));
-    let want = merged(&have, &prefs, harness);
+    let want = merged(&have, &prefs, agent);
     if have == want {
         return Ok(());
     }
@@ -88,8 +81,8 @@ pub fn unpack(ctx: &mut Ctx, harness: &str, device: &Path, write: bool) -> Resul
         text: None,
         context: 3,
     };
-    let a = pretty(&view_of(&have, &prefs, harness));
-    let b = pretty(&view_of(&want, &prefs, harness));
+    let a = pretty(&view_of(&have, &prefs, agent));
+    let b = pretty(&view_of(&want, &prefs, agent));
     let (diff, _, _) = mode::mode_diff::unified(&seen, Some(&a), Some(&b));
     for line in diff.lines().skip(2) {
         ctx.raw(line);
@@ -212,8 +205,9 @@ fn places(ctx: &Ctx) -> Result<Vec<(PathBuf, PathBuf)>, String> {
 pub fn run(ctx: &mut Ctx, dry: bool) -> Result<bool, String> {
     let home = ctx.env.home.clone();
     if dry {
-        unpack(ctx, "claude", &home.join(".claude/settings.json"), false)?;
-        unpack(ctx, "codex", &home.join(".codex/config.toml"), false)?;
+        for agent in adapters::all() {
+            unpack(ctx, *agent, false)?;
+        }
         return Ok(true);
     }
     let root = ctx.env.repo().to_path_buf();
@@ -227,8 +221,9 @@ pub fn run(ctx: &mut Ctx, dry: bool) -> Result<bool, String> {
         }
         place(ctx, &mut want, bin, home.join(".local/bin/whystack"));
     }
-    unpack(ctx, "claude", &home.join(".claude/settings.json"), true)?;
-    unpack(ctx, "codex", &home.join(".codex/config.toml"), true)?;
+    for agent in adapters::all() {
+        unpack(ctx, *agent, true)?;
+    }
     let plugins_ok = plugins::register(ctx, None).is_ok();
     own_plugin::install(ctx)?;
     if root.join("agents/claude/hooks/privacy-guard.py").exists() && !home.join(".claude/hooks/private-terms.txt").is_file() {
@@ -253,8 +248,6 @@ pub fn unlink(ctx: &mut Ctx) -> Result<bool, String> {
     ctx.say(format!("removed {removed} links from the agent folders to the stack"));
     Ok(true)
 }
-
-pub const HISTORY: &str = "device_history";
 
 #[derive(Clone, Debug)]
 pub struct Link {

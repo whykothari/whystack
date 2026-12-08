@@ -6,7 +6,7 @@ mod stack_cmds;
 use std::io::IsTerminal;
 use std::path::PathBuf;
 use std::process::ExitCode;
-use whystack_engine::link::Link;
+use whystack_engine::device::Link;
 use whystack_engine::mode::{Allow, Forget};
 use whystack_engine::{self as engine, Line, Outcome};
 use whystack_projects::project;

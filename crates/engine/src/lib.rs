@@ -10,10 +10,9 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-pub mod link;
+pub mod device;
 pub mod mode;
 pub mod mcp_switch;
-pub mod own_plugin;
 pub mod plugin_switch;
 pub mod plugins;
 pub mod utils;

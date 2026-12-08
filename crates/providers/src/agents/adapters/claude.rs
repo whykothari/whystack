@@ -40,6 +40,10 @@ impl AgentActs for Claude {
     }
 }
 
+pub fn claude_settings(home: &Path) -> PathBuf {
+    home.join(AGENT.config).join("settings.json")
+}
+
 pub fn claude_json(home: &Path) -> PathBuf {
     std::env::var_os("CLAUDE_CONFIG_DIR")
         .map_or_else(|| home.to_path_buf(), PathBuf::from)

@@ -77,7 +77,7 @@ pub fn run_json(body: &str) -> Result<String, String> {
         Some("log") => repo::whystack(&["log"]),
         Some("link") => {
             let _held = repo::stack_writer()?;
-            let done = apply(&crate::link::Link { dry: false }, None);
+            let done = apply(&crate::device::Link { dry: false }, None);
             Ok(json!({ "ok": done.ok, "output": super::lines(&done.out) }).to_string())
         }
         _ => Err("unknown command".to_string()),

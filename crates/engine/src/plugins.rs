@@ -1,4 +1,5 @@
 use super::*;
+use crate::utils::run_acts::run_text;
 use std::os::unix::fs::PermissionsExt;
 
 fn files_in(root: &Path, at: &Path, out: &mut Vec<String>) {
@@ -34,14 +35,6 @@ pub fn plugin_hash(dir: &Path) -> String {
         all.push_str(&format!("{} {sum}  {f}\n", if exec { "x" } else { "-" }));
     }
     whystack_base::file_hash::sha1(all.as_bytes())
-}
-
-pub(super) fn run_text(program: &str, args: &[&str]) -> String {
-    run_program::run(Spec::new(program).args(args))
-        .ok()
-        .filter(|o| o.ok)
-        .map(|o| o.stdout)
-        .unwrap_or_default()
 }
 
 pub(super) fn act<X: Default>(ctx: &mut Ctx<X>, program: &str, args: &[&str]) -> bool {
