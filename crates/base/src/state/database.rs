@@ -21,12 +21,12 @@ const SCHEMA: &[&str] = &["CREATE TABLE secrets (
         pgid INTEGER,
         seq INTEGER NOT NULL,
         PRIMARY KEY (port, id)
-    );",
-    "CREATE TABLE projects (
-        dir TEXT PRIMARY KEY,
-        data TEXT NOT NULL
     );
-    CREATE TABLE records (
+    CREATE TABLE project_modes (
+        dir TEXT PRIMARY KEY,
+        data BLOB NOT NULL
+    );
+    CREATE TABLE mode_history (
         id INTEGER PRIMARY KEY,
         project TEXT NOT NULL,
         kind TEXT NOT NULL,
@@ -34,21 +34,54 @@ const SCHEMA: &[&str] = &["CREATE TABLE secrets (
         state TEXT NOT NULL,
         started INTEGER NOT NULL,
         finished INTEGER,
-        acts TEXT NOT NULL,
-        before TEXT,
-        note TEXT
+        acts BLOB NOT NULL,
+        before BLOB,
+        note TEXT,
+        files BLOB NOT NULL
     );
-    CREATE INDEX records_project ON records (project, id);
-    CREATE TABLE record_files (
-        record INTEGER NOT NULL,
-        path TEXT NOT NULL,
+    CREATE INDEX mode_history_project ON mode_history (project, id);
+    CREATE TABLE device_history (
+        id INTEGER PRIMARY KEY,
+        project TEXT NOT NULL,
         kind TEXT NOT NULL,
-        old_hash TEXT,
-        new_hash TEXT,
-        nonce BLOB,
-        data BLOB,
-        PRIMARY KEY (record, path)
-    );"];
+        mode TEXT,
+        state TEXT NOT NULL,
+        started INTEGER NOT NULL,
+        finished INTEGER,
+        acts BLOB NOT NULL,
+        before BLOB,
+        note TEXT,
+        files BLOB NOT NULL
+    );
+    CREATE INDEX device_history_project ON device_history (project, id);
+    CREATE TABLE plugin_history (
+        id INTEGER PRIMARY KEY,
+        project TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        mode TEXT,
+        state TEXT NOT NULL,
+        started INTEGER NOT NULL,
+        finished INTEGER,
+        acts BLOB NOT NULL,
+        before BLOB,
+        note TEXT,
+        files BLOB NOT NULL
+    );
+    CREATE INDEX plugin_history_project ON plugin_history (project, id);
+    CREATE TABLE server_history (
+        id INTEGER PRIMARY KEY,
+        project TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        mode TEXT,
+        state TEXT NOT NULL,
+        started INTEGER NOT NULL,
+        finished INTEGER,
+        acts BLOB NOT NULL,
+        before BLOB,
+        note TEXT,
+        files BLOB NOT NULL
+    );
+    CREATE INDEX server_history_project ON server_history (project, id);"];
 
 pub fn path_in(dir: &Path) -> PathBuf {
     dir.join(FILE)

@@ -104,9 +104,8 @@ impl Owned {
                 let had = entry["had"] == Value::Bool(true);
                 let wrote = entry.get("wrote").is_some();
                 for (name, keep) in [("value", had), ("wrote", wrote)] {
-                    if keep && !is_sealed(&entry[name]) {
-                        let (nonce, data) = encryption::seal(key, entry[name].to_string().as_bytes())?;
-                        entry[name] = json!({ "sealed": [hex(&nonce), hex(&data)] });
+                    if keep && !encryption::is_sealed(&entry[name]) {
+                        entry[name] = encryption::seal_value(key, &entry[name])?;
                     }
                 }
             }
@@ -116,7 +115,7 @@ impl Owned {
 
     pub fn sealed(&self) -> bool {
         self.olds().into_iter().flatten().any(|f| {
-            is_sealed(f) || f.as_array().into_iter().flatten().any(|e| is_sealed(&e["value"]) || is_sealed(&e["wrote"]))
+            encryption::is_sealed(f) || f.as_array().into_iter().flatten().any(|e| encryption::is_sealed(&e["value"]) || encryption::is_sealed(&e["wrote"]))
         })
     }
 
@@ -125,7 +124,7 @@ impl Owned {
             .into_iter()
             .flatten()
             .flat_map(|f| f.as_array().into_iter().flatten())
-            .any(|e| e["had"] == Value::Bool(true) && !is_sealed(&e["value"]))
+            .any(|e| e["had"] == Value::Bool(true) && !encryption::is_sealed(&e["value"]))
     }
 
     pub fn open(&self, key: impl FnOnce() -> Option<[u8; 32]>) -> Result<Owned, String> {
@@ -135,16 +134,13 @@ impl Owned {
         }
         let shown = whystack_stack::find_stack::short(&self.dir);
         let key = key().ok_or_else(|| format!("cannot read the old settings of {shown}: the vault key is not available. Nothing changed"))?;
-        let plain = |v: &Value| -> Option<Value> {
-            let part = |i: usize| v["sealed"][i].as_str().and_then(unhex).unwrap_or_default();
-            encryption::open(&key, &part(0), &part(1)).ok().and_then(|p| serde_json::from_slice(&p).ok())
-        };
+        let plain = |v: &Value| encryption::open_value(&key, v);
         for field in out.olds_mut() {
-            if let Some(v) = field.as_ref().filter(|v| is_sealed(v)) {
+            if let Some(v) = field.as_ref().filter(|v| encryption::is_sealed(v)) {
                 *field = plain(v);
             }
             for entry in field.iter_mut().filter_map(Value::as_array_mut).flatten() {
-                if is_sealed(&entry["value"]) {
+                if encryption::is_sealed(&entry["value"]) {
                     match plain(&entry["value"]) {
                         Some(v) => entry["value"] = v,
                         None => {
@@ -153,7 +149,7 @@ impl Owned {
                         }
                     }
                 }
-                if is_sealed(&entry["wrote"]) {
+                if encryption::is_sealed(&entry["wrote"]) {
                     match plain(&entry["wrote"]) {
                         Some(v) => entry["wrote"] = v,
                         None => {
@@ -174,7 +170,7 @@ impl Owned {
             .flatten()
             .filter_map(Value::as_array)
             .flatten()
-            .filter(|e| e["had"] == Value::Bool(true) && !is_sealed(&e["value"]))
+            .filter(|e| e["had"] == Value::Bool(true) && !encryption::is_sealed(&e["value"]))
             .find_map(|e| {
                 let path: Vec<&str> = e["path"].as_array()?.iter().filter_map(Value::as_str).collect();
                 let inner = secret_in(&e["value"]);
@@ -205,21 +201,6 @@ fn secret_in(value: &Value) -> Option<String> {
     }
 }
 
-fn is_sealed(v: &Value) -> bool {
-    v.as_object().is_some_and(|m| m.len() == 1 && m.get("sealed").is_some_and(Value::is_array))
-}
-
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
-}
-
-fn unhex(text: &str) -> Option<Vec<u8>> {
-    (0..text.len())
-        .step_by(2)
-        .map(|i| u8::from_str_radix(text.get(i..i + 2)?, 16).ok())
-        .collect()
-}
-
 pub fn key(dir: &Path) -> String {
     dir.display().to_string()
 }
@@ -227,7 +208,7 @@ pub fn key(dir: &Path) -> String {
 pub fn load(db: &Connection, dir: &Path) -> Result<Option<Owned>, String> {
     let found: Option<String> = db
         .query_row(
-            "SELECT data FROM projects WHERE dir = ?1",
+            "SELECT json(data) FROM project_modes WHERE dir = ?1",
             params![key(dir)],
             |r| r.get(0),
         )
@@ -241,7 +222,7 @@ pub fn load(db: &Connection, dir: &Path) -> Result<Option<Owned>, String> {
 pub fn save(db: &Connection, owned: &Owned, vault_key: Option<&[u8; 32]>) -> Result<(), String> {
     let stored = owned.seal(vault_key)?;
     db.execute(
-        "INSERT INTO projects (dir, data) VALUES (?1, ?2)
+        "INSERT INTO project_modes (dir, data) VALUES (?1, jsonb(?2))
          ON CONFLICT (dir) DO UPDATE SET data = excluded.data",
         params![key(&owned.dir), stored.to_json().to_string()],
     )
@@ -250,14 +231,14 @@ pub fn save(db: &Connection, owned: &Owned, vault_key: Option<&[u8; 32]>) -> Res
 }
 
 pub fn remove(db: &Connection, dir: &Path) -> Result<(), String> {
-    db.execute("DELETE FROM projects WHERE dir = ?1", params![key(dir)])
+    db.execute("DELETE FROM project_modes WHERE dir = ?1", params![key(dir)])
         .map_err(database::err)?;
     Ok(())
 }
 
 pub fn all(db: &Connection) -> Result<Vec<Owned>, String> {
     let mut query = db
-        .prepare("SELECT data FROM projects ORDER BY dir")
+        .prepare("SELECT json(data) FROM project_modes ORDER BY dir")
         .map_err(database::err)?;
     let rows = query
         .query_map([], |r| r.get::<_, String>(0))

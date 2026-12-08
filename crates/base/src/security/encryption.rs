@@ -246,6 +246,20 @@ pub fn open(key: &[u8; KEY_LEN], nonce: &[u8], data: &[u8]) -> Result<Vec<u8>, S
     Ok(plain.to_vec())
 }
 
+pub fn is_sealed(value: &serde_json::Value) -> bool {
+    value.as_object().is_some_and(|m| m.len() == 1 && m.get("sealed").is_some_and(serde_json::Value::is_array))
+}
+
+pub fn seal_value(key: &[u8; KEY_LEN], value: &serde_json::Value) -> Result<serde_json::Value, String> {
+    let (nonce, data) = seal(key, value.to_string().as_bytes())?;
+    Ok(serde_json::json!({ "sealed": [hex(&nonce), hex(&data)] }))
+}
+
+pub fn open_value(key: &[u8; KEY_LEN], sealed: &serde_json::Value) -> Option<serde_json::Value> {
+    let part = |i: usize| sealed["sealed"][i].as_str().and_then(unhex).unwrap_or_default();
+    open(key, &part(0), &part(1)).ok().and_then(|plain| serde_json::from_slice(&plain).ok())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -58,6 +58,13 @@ fn allow(ctx: &mut Ctx, domain: &str, dir: &Path, yes: bool) -> Result<bool, Str
     Ok(true)
 }
 
+fn history_of(kind: &str) -> &'static str {
+    match kind {
+        "link" | "unlink" => "device_history",
+        _ => "mode_history",
+    }
+}
+
 fn run_job(ctx: &mut Ctx, job: &Job, applying: bool) -> Result<(bool, Vec<String>), String> {
     match job {
         Job::Mode(ask) => mode::run(ctx, ask, applying).map(|a| (true, a)),
@@ -172,7 +179,7 @@ fn apply_inner(env: Env, job: &Job, want: Option<&str>, out: &mut Vec<Line>) -> 
     } else {
         let key = change_history::key(&state);
         let tx = ctx.db.unchecked_transaction().map_err(whystack_base::database::err)?;
-        let id = change_history::begin(&tx, &project, &ctx.kind, ctx.mode.as_deref(), &plan.acts, before)?;
+        let id = change_history::begin(&tx, history_of(&ctx.kind), &project, &ctx.kind, ctx.mode.as_deref(), &plan.acts, before)?;
         for w in &writes {
             change_history::add(&tx, id, &w.entry, key.as_ref())?;
         }

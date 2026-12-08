@@ -19,7 +19,7 @@ fn change(path: &Path, orig: Option<&str>, new: Option<&str>) -> staged_files::C
 }
 
 fn applied(db: &Connection, state: &Path, changes: &[staged_files::Change], status: &str) -> i64 {
-    let id = change_history::begin(db, "/p", "mode", Some("engineering"), &[], None).unwrap();
+    let id = change_history::begin(db, "mode_history", "/p", "mode", Some("engineering"), &[], None).unwrap();
     let key = change_history::key(state);
     for c in changes {
         let w = to_write(c).unwrap();
@@ -264,7 +264,7 @@ fn undo_puts_back_the_value_from_before_an_act() {
     let before = fs::read_to_string(&file).ok();
     fs::write(&file, "{\"model\": \"x\", \"enabledPlugins\": {\"e@w\": true}}").unwrap();
     let c = change(&file, Some("{\"model\": \"x\"}"), Some("{\"model\": \"x\", \"enabledPlugins\": {\"e@w\": false}}"));
-    let id = change_history::begin(&db, "/p", "mode", Some("engineering"), &[], None).unwrap();
+    let id = change_history::begin(&db, "mode_history", "/p", "mode", Some("engineering"), &[], None).unwrap();
     let w = to_write_from(&c, Some(before)).unwrap();
     change_history::add(&db, id, &w.entry, change_history::key(&state).as_ref()).unwrap();
     put(&w).unwrap();
