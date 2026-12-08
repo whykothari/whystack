@@ -64,3 +64,15 @@ fn lookup() {
     assert!(find("sh").is_some() || find_in("sh", &[PathBuf::from("/bin")]).is_some());
     assert!(find_in("no-such-program-x", &[PathBuf::from("/bin")]).is_none());
 }
+
+#[test]
+fn a_piped_stdin_stays_with_the_caller() {
+    let mut child = spawn_with(&Spec::new("/bin/cat"), Stdio::piped(), Stdio::piped(), Stdio::null()).unwrap();
+    let mut pipe = child.stdin.take().expect("the caller keeps the stdin pipe");
+    pipe.write_all(b"mine").unwrap();
+    drop(pipe);
+    let mut out = String::new();
+    child.stdout.take().unwrap().read_to_string(&mut out).unwrap();
+    assert_eq!(out, "mine");
+    let _ = child.wait();
+}

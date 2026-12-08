@@ -241,7 +241,9 @@ pub fn spawn_with(spec: &Spec, stdin: Stdio, stdout: Stdio, stderr: Stdio) -> Re
     let mut child = command
         .spawn()
         .map_err(|e| Error::Start(format!("{}: {e}", spec.name())))?;
-    if let (Some(input), Some(mut pipe)) = (spec.stdin.clone(), child.stdin.take()) {
+    if let Some(input) = spec.stdin.clone()
+        && let Some(mut pipe) = child.stdin.take()
+    {
         thread::spawn(move || {
             let _ = pipe.write_all(input.as_bytes());
         });
