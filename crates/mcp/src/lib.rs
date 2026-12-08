@@ -5,7 +5,7 @@ use std::io::{BufRead, Write};
 
 const VERSIONS: [&str; 4] = ["2026-07-28", "2025-11-25", "2025-06-18", "2025-03-26"];
 
-const INSTRUCTIONS: &str = "whystack picks the mode of a project and links the stack. To change anything, call plan first, show the plan to the user, and call the matching apply tool with its sum only after the user agrees. The harness asks the user before each apply tool runs. Never run whystack mode, allow, link, undo, or deps in a shell: use these tools. With no whystack tools, run whystack ui and tell the user to open the page in the browser.";
+const INSTRUCTIONS: &str = "whystack picks the mode of a project and links the stack. To change anything, call plan first, show the plan to the user, and call the matching apply tool with its sum only after the user agrees. The harness asks the user before each apply tool runs. Never run whystack mode, allow, or link in a shell: use these tools. For whystack undo or deps, ask the user to run the command in a terminal. With no whystack tools, run whystack ui and tell the user to open the page in the browser.";
 
 pub fn serve(write: bool) -> std::io::Result<()> {
     let stdin = std::io::stdin();

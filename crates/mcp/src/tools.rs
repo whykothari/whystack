@@ -194,7 +194,7 @@ fn job(action: &str, args: &Value) -> Result<Change, String> {
         })),
         "allow" => {
             let domain = text(args, "domain")?;
-            if !is_domain(&domain) || domain.contains('/') {
+            if !is_domain(&domain) {
                 return Err(format!("not a domain: {domain}"));
             }
             Ok(Change::Allow(Allow {

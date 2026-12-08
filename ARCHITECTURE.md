@@ -330,7 +330,8 @@ crates/
   health/        the health domain
   cli/           the whystack-cli program: main.rs routes, terminal.rs prints,
                  and commands/ has one file per command, as in cargo
-  mcp/           the whystack-mcp program
+  mcp/           the whystack-mcp program: main.rs starts, lib.rs speaks MCP,
+                 and tools.rs has the 5 tools, as small MCP servers do
   ui/            the whystack-ui program and its web files
 plugins/
   whystack/      the agent plugin: MCP entry and skill

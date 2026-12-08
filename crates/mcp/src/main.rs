@@ -1,16 +1,14 @@
 use std::process::ExitCode;
-use whystack_health::programs::program_versions;
+use whystack_health::programs::program_versions::{self, MCP};
 use whystack_stack::find_stack;
 
-const NAME: &str = "whystack-mcp";
-
 fn fail(text: &str, code: u8) -> ExitCode {
-    eprintln!("{NAME}: {text}");
+    eprintln!("{MCP}: {text}");
     ExitCode::from(code)
 }
 
 fn main() -> ExitCode {
-    if whystack_base::refuse_test_build(NAME) {
+    if whystack_base::refuse_test_build(MCP) {
         return ExitCode::from(1);
     }
     whystack_projects::project::use_mode_source(whystack_engine::mode::project_list::projects);
@@ -19,7 +17,7 @@ fn main() -> ExitCode {
         match arg.as_str() {
             "--write" => write = true,
             "--version" => {
-                println!("{}", program_versions::line(NAME, program_versions::VERSION));
+                println!("{}", program_versions::line(MCP, program_versions::VERSION));
                 return ExitCode::SUCCESS;
             }
             other => return fail(&format!("unknown option {other}"), 2),

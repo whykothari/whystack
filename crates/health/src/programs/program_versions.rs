@@ -4,6 +4,7 @@ use std::time::Duration;
 
 pub const CLI: &str = "whystack-cli";
 pub const UI: &str = "whystack-ui";
+pub const MCP: &str = "whystack-mcp";
 pub const STAMP: Option<&str> = option_env!("WHYSTACK_VERSION");
 pub const VERSION: &str = match STAMP {
     Some(version) => version,
