@@ -40,10 +40,6 @@ pub fn key(state: &Path) -> Option<[u8; 32]> {
     encryption::key_for(state).ok()
 }
 
-pub fn hash_of(text: &Option<String>) -> Option<String> {
-    text.as_ref().map(|t| whystack_base::file_hash::sha256(t.as_bytes()))
-}
-
 pub fn begin(
     db: &Connection,
     project: &str,

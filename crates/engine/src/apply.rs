@@ -297,7 +297,7 @@ fn apply_inner(env: Env, job: &Job, want: Option<&str>, out: &mut Vec<Line>) -> 
     for (n, w) in writes.iter().enumerate() {
         let trust_now = ctx.trust.as_ref().filter(|_| w.path == codex_home);
         let moved = trust_now.and_then(|t| {
-            let changed = t.files.iter().find(|(p, s)| record::hash_of(&fs::read_to_string(p).ok()) != *s).map(|(p, _)| p.clone());
+            let changed = t.files.iter().find(|(p, s)| whystack_base::file_hash::hash_of(&fs::read_to_string(p).ok()) != *s).map(|(p, _)| p.clone());
             let added = project::codex_files(&t.dir).into_iter().map(|f| t.dir.join(f)).find(|p| !t.files.iter().any(|(q, _)| q == p) && !writes.iter().any(|w| w.path == *p));
             changed.or(added)
         });

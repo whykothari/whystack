@@ -1,4 +1,5 @@
-use whystack_base::json_paths;
+use whystack_base::json_paths::{self, pretty};
+use whystack_base::config_text;
 use whystack_projects::mode_record::{self, Owned};
 use whystack_projects::{git_worktrees, project};
 use whystack_base::run_program::{self, Spec};
@@ -272,38 +273,14 @@ impl Ctx {
         let Some(text) = self.view.read(path)? else {
             return Ok(None);
         };
-        let parsed = if path.extension().is_some_and(|e| e == "toml") {
-            whystack_base::toml_text::parse(&text)
-        } else {
-            serde_json::from_str(&text).map_err(|e| e.to_string())
-        };
-        parsed.map(Some)
+        config_text::read(path, &text).map(Some)
     }
 
     pub fn write_json(&mut self, path: &Path, value: &Value) -> Result<(), String> {
-        let text = if path.extension().is_some_and(|e| e == "toml") {
-            whystack_base::toml_text::to_toml(value)
-        } else {
-            pretty(value)
-        };
-        self.view.write(path, &text)
+        self.view.write(path, &config_text::render(path, value))
     }
 
     pub fn short(&self, path: &Path) -> String {
         self.env.stack.short(path)
     }
-}
-
-pub fn pretty(value: &Value) -> String {
-    let mut text = serde_json::to_string_pretty(value).unwrap_or_default();
-    text.push('\n');
-    text
-}
-
-pub fn has(value: &Option<Value>, path: &[&str]) -> bool {
-    let path: Vec<String> = path.iter().map(|s| s.to_string()).collect();
-    value
-        .as_ref()
-        .and_then(|v| json_paths::get(v, &path))
-        .is_some_and(|v| !v.is_null())
 }

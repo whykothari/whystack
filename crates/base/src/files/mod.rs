@@ -1,3 +1,4 @@
+pub mod config_text;
 pub mod file_hash;
 pub mod json_paths;
 pub mod safe_write;

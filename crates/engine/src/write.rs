@@ -1,23 +1,7 @@
 use super::*;
 use record::Entry;
-
-pub fn parse(path: &Path, text: &str) -> Option<Value> {
-    if path.extension().is_some_and(|e| e == "toml") {
-        whystack_base::toml_text::parse(text).ok()
-    } else if path.extension().is_some_and(|e| e == "json") {
-        serde_json::from_str(text).ok()
-    } else {
-        None
-    }
-}
-
-pub fn render(path: &Path, value: &Value) -> String {
-    if path.extension().is_some_and(|e| e == "toml") {
-        whystack_base::toml_text::to_toml(value)
-    } else {
-        pretty(value)
-    }
-}
+use whystack_base::config_text::{parse, render};
+use whystack_base::file_hash::hash_of;
 
 pub struct Write {
     pub path: PathBuf,
@@ -93,8 +77,8 @@ pub fn to_write_from(c: &view::Change, before: Option<Option<String>>) -> Result
     let entry = Entry {
         path: path.clone(),
         kind: kind.to_string(),
-        old_hash: record::hash_of(&now),
-        new_hash: record::hash_of(&text),
+        old_hash: hash_of(&now),
+        new_hash: hash_of(&text),
         data: Some(data),
         lost: false,
     };

@@ -12,6 +12,10 @@ pub fn sha256(bytes: &[u8]) -> String {
     hex(digest(&SHA256, bytes).as_ref())
 }
 
+pub fn hash_of(text: &Option<String>) -> Option<String> {
+    text.as_ref().map(|t| sha256(t.as_bytes()))
+}
+
 pub fn file_sha1(path: &std::path::Path) -> Option<String> {
     std::fs::read(path).ok().map(|b| sha1(&b))
 }

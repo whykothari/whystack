@@ -141,7 +141,7 @@ pub fn main_default(ctx: &Ctx, main: &Path, writer: &dyn ModeWriter) -> Result<O
     let file = main.join(owned_file.rel);
     let have = if file.is_file() {
         let raw = fs::read_to_string(&file).unwrap_or_default();
-        write::parse(&file, &raw).ok_or_else(|| {
+        config_text::parse(&file, &raw).ok_or_else(|| {
             format!(
                 "{} is not valid {}, so whystack cannot read the default of the project. Nothing changed",
                 short(&file),

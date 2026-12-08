@@ -1,6 +1,7 @@
 use super::*;
 use record::Entry;
-use write::{parse, render};
+use whystack_base::config_text::{parse, render};
+use whystack_base::file_hash::hash_of;
 
 fn write_text(path: &Path, text: &str, mode: Option<u32>) -> Result<(), String> {
     if let Some(parent) = path.parent() {
@@ -11,7 +12,7 @@ fn write_text(path: &Path, text: &str, mode: Option<u32>) -> Result<(), String> 
 }
 
 fn same_hash(path: &Path, hash: &Option<String>) -> bool {
-    record::hash_of(&fs::read_to_string(path).ok()) == *hash
+    hash_of(&fs::read_to_string(path).ok()) == *hash
 }
 
 fn put_back(

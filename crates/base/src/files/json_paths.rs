@@ -2,6 +2,12 @@ use serde_json::{Map, Value, json};
 
 pub type Path = Vec<String>;
 
+pub fn pretty(value: &Value) -> String {
+    let mut text = serde_json::to_string_pretty(value).unwrap_or_default();
+    text.push('\n');
+    text
+}
+
 pub fn get<'a>(value: &'a Value, path: &[String]) -> Option<&'a Value> {
     path.iter().try_fold(value, |v, k| v.as_object()?.get(k))
 }
