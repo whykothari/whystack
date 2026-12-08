@@ -2,7 +2,6 @@ use std::fs;
 use std::path::Path;
 
 pub mod make_home;
-pub mod move_old_layout;
 pub mod remove_leftovers;
 pub mod remove_whystack;
 

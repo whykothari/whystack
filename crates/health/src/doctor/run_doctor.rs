@@ -7,9 +7,6 @@ use whystack_base::{run_program, database, encryption};
 use std::path::Path;
 
 pub fn home(home: &Path) -> Check {
-    if home.join("roles").is_dir() {
-        return Check::fail("home", format!("{} holds a stack in the old layout. Run whystack migrate", short(home)));
-    }
     if home.is_dir() {
         Check::ok("home", short(home))
     } else {
@@ -51,7 +48,7 @@ pub fn records(dir: &Path) -> Vec<Check> {
         Check::warn("store", format!("{cut} applies were cut short. The next change rolls them back"))
     }];
     if forget_worktrees::any_gone(&db) {
-        out.push(Check::warn("worktrees", "a worktree with a mode is gone. Run whystack cleanup"));
+        out.push(Check::warn("worktrees", "a worktree with a mode is gone. Run whystack status"));
     }
     out
 }
@@ -117,7 +114,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn names_the_old_layout_and_a_missing_home() {
+    fn names_a_missing_home_and_stack() {
         let dir = std::env::temp_dir().join(format!("whystack-doctor-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(home(&dir).level, Level::Warn);
@@ -125,9 +122,6 @@ mod tests {
         assert_eq!(home(&dir).level, Level::Ok);
         assert_eq!(stack(Ok(&dir.join("stack"))).level, Level::Ok);
         assert_eq!(stack(Ok(&dir)).level, Level::Fail);
-        std::fs::create_dir_all(dir.join("roles")).unwrap();
-        let old = home(&dir);
-        assert!(old.level == Level::Fail && old.detail.contains("whystack migrate"));
         assert_eq!(records(&dir.join("state"))[0].detail, "no change yet");
         let _ = std::fs::remove_dir_all(&dir);
     }

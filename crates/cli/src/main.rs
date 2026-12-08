@@ -267,8 +267,7 @@ const USAGE: &str = r#"Usage: whystack <command>
   doctor         Check the home, the stack, the state folder, the records, the vault key, git, and the versions
                  of whystack-cli and whystack-ui. It changes nothing.
   cleanup [--dry-run]  Remove what a stopped run left: plan folders, installer scripts, and stack clones older than
-                 1 day, and the mode records of worktrees that are gone.
-  migrate [--dry-run]  Move a stack from the old layout, at the top of ~/.whystack, into ~/.whystack/stack.
+                 1 day.
   self-update    Get the newest whystack-cli, whystack-ui, and whystack-mcp together. In a clone, use git pull.
   purge [--yes]  Take whystack off this computer: mode none in each project, the links to the stack, the records,
                  and the vault key. It keeps the stack and the programs. With no --yes it only lists the steps.

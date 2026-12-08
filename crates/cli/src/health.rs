@@ -7,7 +7,7 @@ use whystack_stack::find_stack;
 const OWN: (&str, &str) = (CLI, VERSION);
 
 pub fn names(command: &str) -> bool {
-    matches!(command, "doctor" | "cleanup" | "purge" | "migrate" | "self-update" | "version" | "--version")
+    matches!(command, "doctor" | "cleanup" | "purge" | "self-update" | "version" | "--version")
 }
 
 fn flag(args: &[String], name: &str) -> Result<bool, String> {
@@ -60,7 +60,7 @@ fn purge(yes: bool) -> ExitCode {
 
 pub fn run(command: &str, args: &[String]) -> ExitCode {
     let option = match command {
-        "cleanup" | "migrate" => "--dry-run",
+        "cleanup" => "--dry-run",
         "purge" => "--yes",
         _ => "",
     };
@@ -77,7 +77,6 @@ pub fn run(command: &str, args: &[String]) -> ExitCode {
         "doctor" => doctor(),
         "cleanup" => told(health::home::remove_leftovers::cleanup(on)),
         "purge" => purge(on),
-        "migrate" => told(health::home::move_old_layout::migrate(on)),
         _ => told(health::programs::update_programs::self_update(&std::env::current_exe().unwrap_or_default())),
     }
 }

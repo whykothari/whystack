@@ -27,7 +27,7 @@ flowchart TD
     projects["projects<br/>picks, machine state"]
     engine["engine<br/>plan, apply, undo"]
     providers["providers<br/>installs, sign-in, updates"]
-    health["health<br/>install, doctor, migrate"]
+    health["health<br/>install, doctor, purge"]
   end
   subgraph low["Low level"]
     adapters["Adapters<br/>per-agent code, in engine and providers"]
@@ -71,7 +71,7 @@ An agent shell cannot change whystack around the server. The harness sandbox let
 | `crates/projects` | Projects, sub-projects, workspaces, and the machine as one target. It reads the mode of each project from the `project_modes` table of Engine, through a reader that each program sets at start. | Where a stack goes. |
 | `crates/engine` | Every write to an agent folder or a project. It plans, applies, records, and undoes. It keeps the picks of each project in `project_modes`. | The only part that changes a project or the machine. |
 | `crates/providers` | Agent acts: detect, install, update, sign-in, and auth state. Usage and prices are a support view here. | The agents on this computer. |
-| `crates/health` | `init`, `self_update`, `doctor`, `migrate`, `purge`, and `cleanup`. | whystack's own install, updates, and health. |
+| `crates/health` | `init`, `self_update`, `doctor`, `purge`, and `cleanup`. | whystack's own install, updates, and health. |
 
 Call rules:
 
@@ -79,7 +79,7 @@ Call rules:
 - Each domain is one crate. Its `Cargo.toml` lists only the domains below it, so Cargo refuses a call in the wrong direction. The order is base, stack, projects, providers, engine, health.
 - Engine may call Providers. Providers never calls Engine.
 - Stack is outside Engine. In a cloned stack, git is the undo of the stack. A stack folder with no git, linked with `whystack init --from`, has no undo for a stack edit. The page says so before it saves.
-- Health and Providers write no project file and no agent folder by themselves. `purge` and `cleanup` call `engine::apply` for such a write. `init` and `migrate` write only the whystack home. A sign-in writes only through the agent's own command, so the agent keeps its own token.
+- Health and Providers write no project file and no agent folder by themselves. `purge` calls `engine::apply` for such a write. `init` writes only the whystack home. A sign-in writes only through the agent's own command, so the agent keeps its own token.
 - A page edit outside the stack, such as a workspace list file or an MCP server in `~/.codex/config.toml`, is an Engine job too: `Edit`. It gets a plan, a record, and an Undo, as a mode change does.
 - An MCP server inside an app, such as Pencil, stays app-managed. Engine reads it from the agent config and never writes it.
 
@@ -295,14 +295,13 @@ A vendor install script is no exception to rule 1. Base downloads the script to 
 | --- | --- | --- |
 | `init` | Puts a stack in `~/.whystack/stack`: a clone, or a link to a folder. | The whystack home only |
 | `doctor` | Checks the home, the stack, the state folder, the records, the vault key, git, and the 2 versions. Each failed check names the command that repairs it. | Nothing |
-| `cleanup` | Removes what a stopped run left, when it is older than 1 day: plan folders, installer scripts, and stack clones. It also removes the mode records of worktrees that are gone. | Temp files, and records through Engine |
-| `migrate` | Moves a stack from the old layout, at the top of `~/.whystack`, into `~/.whystack/stack`. It keeps `state`. | The whystack home only |
+| `cleanup` | Removes what a stopped run left, when it is older than 1 day: plan folders, installer scripts, and stack clones. `whystack mode`, `allow`, `status`, and the page already remove the records of worktrees that are gone. | Temp files only |
 | `self_update` | Runs the installer, which replaces the 3 programs. In a clone it tells the user to use `git pull`. | The programs |
 | `purge` | Takes whystack off the computer, in this order: mode none in each project, the links to the stack, then the records and the vault key. It stops at the first failure, so the old settings stay available. | Projects and links through Engine, then the state folder |
 
 - `purge` lists its steps and changes nothing. Only `purge --yes` acts, because it has no undo.
 - `purge` keeps the stack, the programs, `state/backup`, and the settings that `whystack link` merged into `~/.claude/settings.json` and `~/.codex/config.toml`.
-- `cleanup` and `migrate` take `--dry-run`.
+- `cleanup` takes `--dry-run`.
 
 ## Order of work
 
@@ -358,6 +357,6 @@ This matches the `crates/` habit of uv and Zed. Pages keep names by what the use
 - The link list of the computer (`crates/engine/src/device/link_stack.rs`) and the project file lists (`crates/engine/src/mode/mode_diff`, `crates/projects/src/project/refuse_links.rs`) still name agents. They are not behind a port yet.
 - The Codex trust approval is in `crates/engine/src/mode/use_mode.rs`, not in the Codex adapter. The plan summary in `crates/engine/src/utils/plan_outcome.rs` and the file kinds in `crates/engine/src/utils/change_history.rs` also name Codex or Claude.
 - The support views of Providers (usage, tokens, limits, and the MCP list parsers) have code per agent that is not in an adapter.
-- The page has no button for `doctor`, `cleanup`, `migrate`, `self_update`, or `purge`. They are CLI commands only.
+- The page has no button for `doctor`, `cleanup`, `self_update`, or `purge`. They are CLI commands only.
 - whystack-mcp is not in the version check at start, and `doctor` does not name it.
 - 6 source files in `crates/`, tests included, are over 400 lines. All are web files. The largest are `crates/ui/web/app.css` (1,867), `crates/ui/web/manage.js` (1,451), `crates/ui/web/edit.js` (1,358), and `crates/ui/web/pickmode.js` (1,035).

@@ -43,20 +43,3 @@ expect "purge --yes takes whystack off" "$whystack" purge --yes
 [ -d "$HOME/.whystack/stack/roles" ] && pass "purge keeps the stack" || fail "purge keeps the stack"
 expect "doctor passes after purge" "$whystack" doctor
 expect "link works again after purge" "$whystack" link
-
-fresh health-old
-mkdir -p "$HOME/.whystack/state"
-cp -R "$repo/stack/." "$HOME/.whystack/"
-refuse "check stops on the old layout" "$whystack" check
-has "$work/out" "whystack migrate" && pass "check names the migrate command" || fail "check names the migrate command"
-refuse "doctor fails on the old layout" "$whystack" doctor
-has "$work/out" "whystack migrate" && pass "doctor names the migrate command" || fail "doctor names the migrate command"
-expect "migrate --dry-run" "$whystack" migrate --dry-run
-[ -d "$HOME/.whystack/roles" ] && pass "migrate --dry-run moves nothing" || fail "migrate --dry-run moves nothing"
-expect "migrate moves the stack" "$whystack" migrate
-[ -d "$HOME/.whystack/stack/roles/core" ] && [ ! -e "$HOME/.whystack/roles" ] && [ -d "$HOME/.whystack/state" ] &&
-	pass "the stack is in ~/.whystack/stack" || fail "the stack is in ~/.whystack/stack"
-[ -d "$HOME/.whystack/stack/.git" ] && pass "migrate moves the git folder with the stack" || fail "migrate moves the git folder with the stack"
-expect "check passes after migrate" "$whystack" check
-expect "migrate with nothing to do" "$whystack" migrate
-has "$work/out" "nothing to migrate" && pass "migrate says that it found nothing" || fail "migrate says that it found nothing"

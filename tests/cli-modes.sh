@@ -315,10 +315,4 @@ WHYSTACK_DEFAULT_STACK="$fixture" refuse "init again into a full stack stops" "$
 fresh linked
 expect "init --from a folder links the stack" "$whystack" init --from "$repo/stack"
 [ -L "$HOME/.whystack/stack" ] && pass "the stack is a link to the folder" || fail "the stack is a link to the folder"
-fresh oldlayout
-mkdir -p "$HOME/.whystack/roles/core"
-refuse "init stops on a home in the old layout" "$whystack" init --default
-has "$work/out" "old layout" && pass "init names the old layout" || fail "init names the old layout"
-refuse "a command stops on a home in the old layout" "$whystack" check
-has "$work/out" "old layout" && pass "check names the old layout" || fail "check names the old layout"
 

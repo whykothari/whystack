@@ -72,13 +72,6 @@ fn link_to(from: &str, dir: &Path) -> Result<String, String> {
 pub fn init(kind: Kind) -> Result<Vec<String>, String> {
     let home = find_stack::whystack_home().ok_or("cannot find your home folder")?;
     let dir = home.join("stack");
-    if home.join("roles").is_dir() {
-        return Err(format!(
-            "{} holds a stack in the old layout, at its top. Run whystack migrate, which moves it to {}",
-            home.display(),
-            dir.display()
-        ));
-    }
     if fs::read_dir(&dir).is_ok_and(|mut d| d.next().is_some()) {
         return Err(format!("{} is not empty", dir.display()));
     }

@@ -1,6 +1,6 @@
 [package]
 name = "whystack-health"
-description = "The commands that check and repair a whystack home: doctor, cleanup, migrate, purge, and self-update."
+description = "The commands that check and repair a whystack home: doctor, cleanup, purge, and self-update."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
