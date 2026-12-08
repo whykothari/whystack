@@ -1,6 +1,6 @@
 use super::*;
 
-pub fn allow(ctx: &mut Ctx, domain: &str, dir: &Path, yes: bool) -> Result<bool, String> {
+pub fn allow(ctx: &mut Ctx, domain: &str, dir: &Path, yes: bool) -> Result<Vec<String>, String> {
     if !whystack_stack::text_checks::is_domain(domain) || domain.contains('/') {
         return Err(format!("not a domain: {domain}"));
     }
@@ -29,11 +29,12 @@ pub fn allow(ctx: &mut Ctx, domain: &str, dir: &Path, yes: bool) -> Result<bool,
     let no_trust = row.as_ref().is_some_and(|r| r.flag("codex", "declined"));
     if let Some(name) = row.and_then(|r| r.name) {
         let ask = mode::ModeAsk { name: Some(name), dir: dir.clone(), yes, no_trust, ..Default::default() };
-        mode::run(ctx, &ask, !ctx.dry)?;
-    } else if added {
+        return mode::run(ctx, &ask, !ctx.dry);
+    }
+    if added {
         ctx.say(format!("added {domain} to {}/.whystack/config.toml. Run whystack mode <name> there to apply it.", short(&dir)));
     }
-    Ok(true)
+    Ok(Vec::new())
 }
 
 #[derive(Clone, Debug)]
@@ -55,6 +56,6 @@ impl Job for Allow {
     }
 
     fn run(&self, ctx: &mut Ctx, _applying: bool) -> Result<(bool, Vec<String>), String> {
-        allow(ctx, &self.domain, &self.dir, self.yes).map(|ok| (ok, Vec::new()))
+        allow(ctx, &self.domain, &self.dir, self.yes).map(|asks| (true, asks))
     }
 }

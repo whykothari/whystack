@@ -114,9 +114,16 @@ pub fn purge(yes: bool) -> Result<Purged, String> {
             return Ok(stop(done, "cannot remove the links to the stack".to_string()));
         }
     }
-    for path in &find(&state)?.state {
-        if let Err(e) = super::remove_path(path) {
-            return Ok(stop(done, format!("cannot remove {}: {e}", short(path))));
+    let left = match find(&state) {
+        Ok(found) => found.state,
+        Err(e) => return Ok(stop(done, e)),
+    };
+    for path in &left {
+        match super::remove_path(path) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                return Ok(stop(done, format!("cannot remove {}: {e}", short(path))));
+            }
+            _ => {}
         }
     }
     let _ = fs::remove_dir(&state);

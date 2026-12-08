@@ -175,7 +175,7 @@ fn apply_inner<J: Job>(env: Env, job: &J, want: Option<&str>, out: &mut Vec<Line
     for act in &plan.acts {
         if let Err(e) = run_acts::run_act(act, &state, &mut said) {
             out.extend(said);
-            return Err(format!("{e}, so whystack stopped and wrote no file"));
+            return Err(format!("{e}, so whystack stopped before it wrote the planned files. Run again to finish"));
         }
     }
     out.extend(said);

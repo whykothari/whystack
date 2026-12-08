@@ -2,7 +2,7 @@
 
 whystack-ui uses Rust std, the crates below, and the outside programs below. Each new crate needs the owner's approval before it goes in `Cargo.toml`. Add its row here first, and ask. Update this sheet when you update `Cargo.lock`, or when the app starts to call a new program.
 
-Data from crates.io, `cargo tree`, `cargo deny check advisories`, the RustSec advisory database, and the source in the cargo registry, on 2026-11-21. The ureq rows are from 2026-11-23. The ruzstd row and the past advisories are from 2026-11-24.
+Data from crates.io, `cargo tree`, `cargo deny check advisories`, the RustSec advisory database, and the source in the cargo registry, on 2026-11-21. The ureq rows are from 2026-11-23. The ruzstd row and the past advisories are from 2026-11-24. The serde_json row is from 2026-12-08, after RUSTSEC-2026-0649, RUSTSEC-2026-0650, and RUSTSEC-2026-0659.
 
 ## Crates
 
@@ -40,7 +40,7 @@ The owner approved serde_json and toml on 2026-11-21, ureq on 2026-11-23, and ru
 | security-framework | rustls-platform-verifier: macOS trust checks (macOS only) | 3.7.0 | same | MIT OR Apache-2.0 | 2015-11-27 | 2026-02-20 | 466,617,271 | 220 | kornelski, djc | 405 unsafe uses | 1, fixed |
 | security-framework-sys | security-framework: macOS bindings (macOS only) | 2.17.0 | same | MIT OR Apache-2.0 | 2015-11-27 | 2026-02-20 | 387,974,458 | 63 | kornelski, djc | 4 unsafe uses | none |
 | serde_core | serde_json, toml: data traits | 1.0.229 | same | MIT OR Apache-2.0 | 2025-09-13 | 2026-07-18 | 905,667,330 | 250 | dtolnay, github:serde-rs:publish | 2 unsafe uses | none |
-| serde_json | Direct: JSON | 1.0.154 | same | MIT OR Apache-2.0 | 2015-08-07 | 2026-10-11 | 1,665,218,904 | 124,243 | dtolnay, github:serde-rs:publish | 14 unsafe uses | none |
+| serde_json | Direct: JSON | 1.0.157 | same | MIT OR Apache-2.0 | 2015-08-07 | 2026-12-07 | 1,665,218,904 | 124,243 | dtolnay, github:serde-rs:publish | 14 unsafe uses | 3, fixed |
 | serde_spanned | toml: positions | 1.1.3 | same | MIT OR Apache-2.0 | 2023-01-20 | 2026-11-06 | 785,471,445 | 17 | epage, github:toml-rs:maintainers | forbids unsafe | none |
 | subtle | rustls: constant-time compare | 2.6.1 | same | BSD-3-Clause | 2017-05-31 | 2024-06-24 | 909,719,920 | 2,689 | isislovecruft, github:dalek-cryptography:subtle-maintainers | 2 unsafe uses | none |
 | toml | Direct: TOML | 1.2.1+spec-1.1.0 | 1.2.2+spec-1.1.0 | MIT OR Apache-2.0 | 2014-11-11 | 2026-11-21 | 1,176,806,279 | 22,556 | epage, github:toml-rs:maintainers | forbids unsafe | none |

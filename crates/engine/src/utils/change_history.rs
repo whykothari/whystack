@@ -46,7 +46,11 @@ pub fn found_key(state: &Path) -> Option<[u8; 32]> {
     if encryption::off() {
         return None;
     }
-    encryption::find_key(state).ok().flatten()
+    match encryption::find_key(state) {
+        Ok(Some(key)) => Some(key),
+        Ok(None) => encryption::random(32).ok().and_then(|b| b.try_into().ok()),
+        Err(_) => None,
+    }
 }
 
 fn tables(db: &Connection) -> Vec<String> {

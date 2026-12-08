@@ -52,7 +52,7 @@ fn take(service: &str, account: &str) -> Option<String> {
             |r| Ok((r.get(0)?, r.get(1)?)),
         )
         .ok()?;
-    let key = crate::encryption::key_for(&state).ok()?;
+    let key = crate::encryption::find_key(&state).ok()??;
     String::from_utf8(crate::encryption::open(&key, &nonce, &data).ok()?).ok()
 }
 

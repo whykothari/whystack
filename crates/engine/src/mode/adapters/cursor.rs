@@ -90,18 +90,27 @@ impl ModeAdapter for Cursor {
     }
 
     fn unuse(&self, ctx: &mut Ctx, dir: &Path, owned: &ProjectMode, _keep: Option<&Value>) -> Result<Vec<String>, String> {
-        let file = cursor_file(&ctx.env.home, dir);
-        if !owned.list("cursor", "off").is_empty()
-            && let Some(value) = ctx.read_json(&file)?
-        {
-            let rest = adapters::without(&value, &owned.list("cursor", "off"));
-            if rest.is_empty() {
-                ctx.view.remove(&file)?;
-                adapters::prune_dirs(ctx, &file, 1);
-            } else {
-                ctx.write_json(&file, &json!(rest))?;
-            }
-        }
+        turn_on(ctx, dir, owned)?;
         Ok(Vec::new())
     }
+
+    fn forget(&self, ctx: &mut Ctx, row: &ProjectMode) -> Result<(), String> {
+        turn_on(ctx, &row.dir, row)
+    }
+}
+
+fn turn_on(ctx: &mut Ctx, dir: &Path, owned: &ProjectMode) -> Result<(), String> {
+    let file = cursor_file(&ctx.env.home, dir);
+    if !owned.list("cursor", "off").is_empty()
+        && let Some(value) = ctx.read_json(&file)?
+    {
+        let rest = adapters::without(&value, &owned.list("cursor", "off"));
+        if rest.is_empty() {
+            ctx.view.remove(&file)?;
+            adapters::prune_dirs(ctx, &file, 1);
+        } else {
+            ctx.write_json(&file, &json!(rest))?;
+        }
+    }
+    Ok(())
 }

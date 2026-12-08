@@ -99,6 +99,9 @@ pub fn use_json(body: &str) -> Result<String, String> {
     }
     let mut ask = ask;
     ask.check = false;
+    if whystack_base::database::open().is_ok_and(|db| super::forget_worktrees::any_gone(&db)) {
+        let _ = apply(&Forget { quiet: false }, None);
+    }
     let fresh = plan(&job, true)?;
     if let Some(seen) = value["stamp"].as_str()
         && !crate::mode::mode_diff::same_as_preview(&project, seen, || plan_lines(&fresh))?
@@ -108,9 +111,6 @@ pub fn use_json(body: &str) -> Result<String, String> {
         );
     }
     crate::mode::mode_diff::record(&project, value["stamp"].as_str(), || {
-        if whystack_base::database::open().is_ok_and(|db| super::forget_worktrees::any_gone(&db)) {
-            let _ = apply(&Forget { quiet: false }, None);
-        }
         let done = apply(&ask, Some(&fresh.sum));
         let output = if done.stale {
             crate::mode::mode_diff::STALE.to_string()
