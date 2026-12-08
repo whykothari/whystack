@@ -253,27 +253,3 @@ pub fn unlink(ctx: &mut Ctx) -> Result<bool, String> {
     ctx.say(format!("removed {removed} links from the agent folders to the stack"));
     Ok(true)
 }
-
-pub fn place_now(src: &Path, dst: &Path, state: &Path, say: &mut Vec<Line>) -> Result<(), String> {
-    if fs::read_link(dst).is_ok_and(|t| t == src) {
-        return Ok(());
-    }
-    if let Some(parent) = dst.parent() {
-        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-    }
-    let meta = fs::symlink_metadata(dst);
-    if meta.as_ref().is_ok_and(|m| m.file_type().is_symlink()) {
-        fs::remove_file(dst).map_err(|e| e.to_string())?;
-    } else if meta.is_ok() {
-        let home = whystack_stack::find_stack::home().unwrap_or_default();
-        let rel = dst.strip_prefix(&home).unwrap_or(dst);
-        let stamp = run_program::run_ok(Spec::new("date").arg("+%Y%m%d-%H%M%S")).unwrap_or_default();
-        let backup = state.join("backup").join(stamp.trim()).join(rel);
-        if let Some(parent) = backup.parent() {
-            fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-        }
-        fs::rename(dst, &backup).map_err(|e| e.to_string())?;
-        say.push(Line::Say(format!("moved {} to {}", dst.display(), backup.display())));
-    }
-    std::os::unix::fs::symlink(src, dst).map_err(|e| format!("cannot link {}: {e}", dst.display()))
-}

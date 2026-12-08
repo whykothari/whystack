@@ -1,4 +1,5 @@
 use super::*;
+use std::io::Write as _;
 use whystack_base::{database, encryption};
 use rusqlite::{OptionalExtension, params};
 
@@ -202,4 +203,39 @@ pub fn to_json(db: &Connection, r: &Row, undo: bool) -> Value {
         .unwrap_or_default();
     json!({ "id": r.id, "kind": r.kind, "mode": r.mode, "state": r.state, "at": r.started,
         "files": files, "acts": r.acts, "undo": undo })
+}
+
+pub fn changelog(state: &Path, log: &[(PathBuf, String, String)]) {
+    if log.is_empty() {
+        return;
+    }
+    let stamp = run_program::run_ok(Spec::new("date").arg("+%Y-%m-%d %H:%M")).unwrap_or_default();
+    let Ok(mut file) = fs::OpenOptions::new().create(true).append(true).open(state.join("changelog")) else {
+        return;
+    };
+    for (path, from, text) in log {
+        let _ = writeln!(file, "{}\t{}\t{}\t{from}\t{text}", stamp.trim(), part_of(path), short(path));
+    }
+}
+
+pub fn part_of(path: &Path) -> &'static str {
+    let p = path.display().to_string();
+    let has = |s: &str| p.contains(s);
+    if has("roles/") || has("tools/") || has("/.agents/skills/") || has("/.claude/skills/") {
+        "skills"
+    } else if p.ends_with("agents/stack.toml") {
+        "stack"
+    } else if has("agents/styles/") || has("/output-styles/") {
+        "styles"
+    } else if has("agents/claude/") || has("/.claude/") {
+        "claude"
+    } else if has("/.codex/") {
+        "codex"
+    } else if p.ends_with("agents/AGENTS.md") {
+        "agents"
+    } else if has("mods/") || has(".claude-plugin/") {
+        "mods"
+    } else {
+        "repo"
+    }
 }

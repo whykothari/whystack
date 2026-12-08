@@ -29,9 +29,9 @@ fn a_page_edit_gets_a_record_and_an_undo() {
     assert!(apply_with(env(&dir), &Job::Edit(edit), None).ok);
     assert_eq!(fs::read_to_string(&file).unwrap(), "new\n");
     let db = whystack_base::database::open_in(&dir.join("state")).unwrap();
-    assert!(undo::can_undo(&db, &project.display().to_string()).is_some());
+    assert!(undo_files::can_undo(&db, &project.display().to_string()).is_some());
     drop(db);
-    undo::undo(env(&dir), &project).unwrap();
+    undo_files::undo(env(&dir), &project).unwrap();
     assert_eq!(fs::read_to_string(&file).unwrap(), "old\n");
     let _ = fs::remove_dir_all(&dir);
 }
@@ -47,7 +47,7 @@ fn a_page_delete_removes_empty_folders_and_undo_makes_the_file_again() {
     assert_eq!(edit.prune, vec![project.join(".claude/rules"), project.join(".claude")]);
     assert!(apply_with(env(&dir), &Job::Edit(edit), None).ok);
     assert!(!project.join(".claude").exists() && project.is_dir());
-    undo::undo(env(&dir), &project).unwrap();
+    undo_files::undo(env(&dir), &project).unwrap();
     assert_eq!(fs::read_to_string(&file).unwrap(), "rule\n");
     let _ = fs::remove_dir_all(&dir);
 }
@@ -59,7 +59,7 @@ fn a_computer_edit_uses_the_computer_undo() {
     let edit = Edit::computer("added the MCP server x to Codex").write(&file, "[mcp_servers.x]\ncommand = \"x\"\n", 0o600);
     assert!(apply_with(env(&dir), &Job::Edit(edit), None).ok);
     assert!(file.is_file());
-    undo::undo(env(&dir), Path::new("")).unwrap();
+    undo_files::undo(env(&dir), Path::new("")).unwrap();
     assert!(!file.exists());
     let _ = fs::remove_dir_all(&dir);
 }

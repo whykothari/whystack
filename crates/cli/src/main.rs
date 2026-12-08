@@ -146,7 +146,7 @@ fn undo(args: &[String]) -> ExitCode {
         Ok(env) => env,
         Err(e) => return fail(&e, 1),
     };
-    match engine::undo::undo(env, &target) {
+    match engine::utils::undo_files::undo(env, &target) {
         Ok(out) => {
             print(&out);
             ExitCode::SUCCESS

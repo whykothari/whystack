@@ -1,5 +1,5 @@
 use crate::port::{self, ModeJob, ModeWriter, OwnedFile, ValueAsk};
-use crate::{Ctx, Trust, view};
+use crate::{Ctx, Trust, staged_files};
 use whystack_base::json_paths;
 use whystack_projects::mode_record::Owned;
 use whystack_projects::project;
@@ -146,7 +146,7 @@ impl ModeWriter for Codex {
         if new.exists() && !new.is_file() {
             return Err("~/.codex/config.toml.new is in the way, so whystack cannot undo the mode. Remove it, then run again".into());
         }
-        if !view::writable(&ctx.env.home.join(".codex")) {
+        if !staged_files::writable(&ctx.env.home.join(".codex")) {
             return Err("~/.codex is read-only, so whystack cannot undo the mode. Nothing changed".into());
         }
         Ok(())

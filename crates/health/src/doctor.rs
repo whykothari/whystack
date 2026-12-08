@@ -1,5 +1,6 @@
 use super::{Check, version};
-use whystack_engine::{forget, record, view};
+use whystack_engine::forget;
+use whystack_engine::utils::{change_history, staged_files};
 use whystack_stack::find_stack::{self, short};
 use whystack_base::{run_program, database, encryption};
 use std::path::Path;
@@ -27,7 +28,7 @@ pub fn state(dir: &Path) -> Check {
     if !dir.exists() {
         return Check::ok("state", format!("{} is not made yet. The first change makes it", short(dir)));
     }
-    if view::writable(dir) {
+    if staged_files::writable(dir) {
         Check::ok("state", short(dir))
     } else {
         Check::fail("state", format!("{} is read-only, so whystack cannot keep a record or an undo", short(dir)))
@@ -42,7 +43,7 @@ pub fn records(dir: &Path) -> Vec<Check> {
         Ok(db) => db,
         Err(e) => return vec![Check::fail("store", e)],
     };
-    let cut = record::pending(&db).map(|p| p.len()).unwrap_or(0);
+    let cut = change_history::pending(&db).map(|p| p.len()).unwrap_or(0);
     let mut out = vec![if cut == 0 {
         Check::ok("store", "opens, and no apply is cut short")
     } else {

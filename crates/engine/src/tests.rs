@@ -1,5 +1,5 @@
 use super::*;
-use write::{put, to_write, to_write_from};
+use staged_files::{put, to_write, to_write_from};
 
 fn scratch(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("whystack-engine-{name}-{}", std::process::id()));
@@ -8,8 +8,8 @@ fn scratch(name: &str) -> PathBuf {
     dir
 }
 
-fn change(path: &Path, orig: Option<&str>, new: Option<&str>) -> view::Change {
-    view::Change {
+fn change(path: &Path, orig: Option<&str>, new: Option<&str>) -> staged_files::Change {
+    staged_files::Change {
         real: path.to_path_buf(),
         orig: orig.map(str::to_string),
         new: new.map(str::to_string),
@@ -18,16 +18,16 @@ fn change(path: &Path, orig: Option<&str>, new: Option<&str>) -> view::Change {
     }
 }
 
-fn applied(db: &Connection, state: &Path, changes: &[view::Change], status: &str) -> i64 {
-    let id = record::begin(db, "/p", "mode", Some("engineering"), &[], None).unwrap();
-    let key = record::key(state);
+fn applied(db: &Connection, state: &Path, changes: &[staged_files::Change], status: &str) -> i64 {
+    let id = change_history::begin(db, "/p", "mode", Some("engineering"), &[], None).unwrap();
+    let key = change_history::key(state);
     for c in changes {
         let w = to_write(c).unwrap();
-        record::add(db, id, &w.entry, key.as_ref()).unwrap();
+        change_history::add(db, id, &w.entry, key.as_ref()).unwrap();
         put(&w).unwrap();
     }
-    if status != record::PENDING {
-        record::finish(db, id, status, None).unwrap();
+    if status != change_history::PENDING {
+        change_history::finish(db, id, status, None).unwrap();
     }
     id
 }
@@ -64,13 +64,13 @@ fn undo_puts_back_keys_and_removes_made_files() {
             change(&made, None, Some("{}")),
             change(&list, None, Some("[\"a\"]")),
         ],
-        record::DONE,
+        change_history::DONE,
     );
-    assert!(undo::can_undo(&db, "/p").is_some());
+    assert!(undo_files::can_undo(&db, "/p").is_some());
     let mut value = read(&file);
     value["mine"] = json!(true);
     fs::write(&file, pretty(&value)).unwrap();
-    let skipped = undo::revert_all(&db, &state, id).unwrap();
+    let skipped = undo_files::revert_all(&db, &state, id).unwrap();
     assert!(skipped.is_empty(), "{skipped:?}");
     assert_eq!(read(&file), json!({ "a": 1, "mine": true }));
     assert!(!made.exists() && !list.exists());
@@ -84,9 +84,9 @@ fn undo_skips_a_key_that_changed_after_the_apply() {
     let db = whystack_base::database::open_in(&state).unwrap();
     let file = dir.join("settings.json");
     fs::write(&file, "{\"a\": 1}").unwrap();
-    let id = applied(&db, &state, &[change(&file, Some("{\"a\": 1}"), Some("{\"a\": 2}"))], record::DONE);
+    let id = applied(&db, &state, &[change(&file, Some("{\"a\": 1}"), Some("{\"a\": 2}"))], change_history::DONE);
     fs::write(&file, "{\"a\": 5}").unwrap();
-    let skipped = undo::revert_all(&db, &state, id).unwrap();
+    let skipped = undo_files::revert_all(&db, &state, id).unwrap();
     assert_eq!(skipped.len(), 1);
     assert_eq!(read(&file), json!({ "a": 5 }));
     let _ = fs::remove_dir_all(&dir);
@@ -99,14 +99,14 @@ fn a_stale_pending_record_rolls_back() {
     let db = whystack_base::database::open_in(&state).unwrap();
     let file = dir.join("whole.txt");
     fs::write(&file, "old").unwrap();
-    let id = applied(&db, &state, &[change(&file, Some("old"), Some("new"))], record::PENDING);
+    let id = applied(&db, &state, &[change(&file, Some("old"), Some("new"))], change_history::PENDING);
     assert_eq!(fs::read_to_string(&file).unwrap(), "new");
-    let said = undo::rollback_stale(&db, &state).unwrap();
+    let said = undo_files::rollback_stale(&db, &state).unwrap();
     assert_eq!(said.len(), 1);
     assert_eq!(fs::read_to_string(&file).unwrap(), "old");
-    assert!(record::pending(&db).unwrap().is_empty());
-    let row = record::list(&db, "/p").unwrap().into_iter().find(|r| r.id == id).unwrap();
-    assert_eq!(row.state, record::ROLLED_BACK);
+    assert!(change_history::pending(&db).unwrap().is_empty());
+    let row = change_history::list(&db, "/p").unwrap().into_iter().find(|r| r.id == id).unwrap();
+    assert_eq!(row.state, change_history::ROLLED_BACK);
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -117,12 +117,12 @@ fn older_records_lose_their_copies() {
     let db = whystack_base::database::open_in(&state).unwrap();
     let file = dir.join("a.txt");
     fs::write(&file, "one").unwrap();
-    let first = applied(&db, &state, &[change(&file, Some("one"), Some("two"))], record::DONE);
-    let second = applied(&db, &state, &[change(&file, Some("two"), Some("three"))], record::DONE);
-    record::drop_copies(&db, "/p", Some(second)).unwrap();
-    assert!(!record::has_copies(&db, first));
-    assert!(record::has_copies(&db, second));
-    assert_eq!(undo::can_undo(&db, "/p").map(|r| r.id), Some(second));
+    let first = applied(&db, &state, &[change(&file, Some("one"), Some("two"))], change_history::DONE);
+    let second = applied(&db, &state, &[change(&file, Some("two"), Some("three"))], change_history::DONE);
+    change_history::drop_copies(&db, "/p", Some(second)).unwrap();
+    assert!(!change_history::has_copies(&db, first));
+    assert!(change_history::has_copies(&db, second));
+    assert_eq!(undo_files::can_undo(&db, "/p").map(|r| r.id), Some(second));
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -137,10 +137,10 @@ fn undo_keeps_keys_that_an_agent_added_inside_a_new_object() {
         &db,
         &state,
         &[change(&file, Some("{\"projects\": {}}"), Some("{\"projects\": {\"/p\": {\"mcp\": {\"a\": 1}}}}"))],
-        record::DONE,
+        change_history::DONE,
     );
     fs::write(&file, "{\"projects\": {\"/p\": {\"mcp\": {\"a\": 1}, \"cost\": 3}}}").unwrap();
-    let skipped = undo::revert_all(&db, &state, id).unwrap();
+    let skipped = undo_files::revert_all(&db, &state, id).unwrap();
     assert!(skipped.is_empty(), "{skipped:?}");
     assert_eq!(read(&file), json!({ "projects": { "/p": { "cost": 3 } } }));
     let _ = fs::remove_dir_all(&dir);
@@ -153,8 +153,8 @@ fn undo_puts_back_a_null_value() {
     let db = whystack_base::database::open_in(&state).unwrap();
     let file = dir.join("settings.json");
     fs::write(&file, "{\"a\": null}").unwrap();
-    let id = applied(&db, &state, &[change(&file, Some("{\"a\": null}"), Some("{\"a\": 2}"))], record::DONE);
-    undo::revert_all(&db, &state, id).unwrap();
+    let id = applied(&db, &state, &[change(&file, Some("{\"a\": null}"), Some("{\"a\": 2}"))], change_history::DONE);
+    undo_files::revert_all(&db, &state, id).unwrap();
     assert_eq!(read(&file), json!({ "a": null }));
     let _ = fs::remove_dir_all(&dir);
 }
@@ -166,10 +166,10 @@ fn undo_stops_when_it_cannot_read_a_copy() {
     let db = whystack_base::database::open_in(&state).unwrap();
     let file = dir.join("whole.txt");
     fs::write(&file, "old").unwrap();
-    let id = applied(&db, &state, &[change(&file, Some("old"), Some("new"))], record::DONE);
-    assert!(record::entries(&db, id, None).is_err());
+    let id = applied(&db, &state, &[change(&file, Some("old"), Some("new"))], change_history::DONE);
+    assert!(change_history::entries(&db, id, None).is_err());
     let wrong = [7u8; 32];
-    let lost = record::entries(&db, id, Some(&wrong)).unwrap();
+    let lost = change_history::entries(&db, id, Some(&wrong)).unwrap();
     assert!(lost[0].data.is_none() && lost[0].lost);
     assert_eq!(fs::read_to_string(&file).unwrap(), "new");
     let _ = fs::remove_dir_all(&dir);
@@ -185,9 +185,9 @@ fn undo_makes_a_removed_file_again_with_its_mode() {
     fs::write(&file, "{}").unwrap();
     let mut gone = change(&file, Some("{}"), None);
     gone.mode = 0o600;
-    let id = applied(&db, &state, &[gone], record::DONE);
+    let id = applied(&db, &state, &[gone], change_history::DONE);
     assert!(!file.exists());
-    undo::revert_all(&db, &state, id).unwrap();
+    undo_files::revert_all(&db, &state, id).unwrap();
     assert_eq!(fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o600);
     let _ = fs::remove_dir_all(&dir);
 }
@@ -241,15 +241,15 @@ fn undo_of_a_made_file_keeps_what_the_user_added() {
     let state = dir.join("state");
     let db = whystack_base::database::open_in(&state).unwrap();
     let made = dir.join("settings.local.json");
-    let id = applied(&db, &state, &[change(&made, None, Some("{\"enabledPlugins\": {\"e@w\": true}}"))], record::DONE);
+    let id = applied(&db, &state, &[change(&made, None, Some("{\"enabledPlugins\": {\"e@w\": true}}"))], change_history::DONE);
     let mut value = read(&made);
     value["permissions"] = json!({ "allow": ["Bash(ls)"] });
     fs::write(&made, pretty(&value)).unwrap();
-    let skipped = undo::revert_all(&db, &state, id).unwrap();
+    let skipped = undo_files::revert_all(&db, &state, id).unwrap();
     assert!(skipped.is_empty(), "{skipped:?}");
     assert_eq!(read(&made), json!({ "permissions": { "allow": ["Bash(ls)"] } }));
-    let id = applied(&db, &state, &[change(&dir.join("only.json"), None, Some("{\"a\": 1}"))], record::DONE);
-    undo::revert_all(&db, &state, id).unwrap();
+    let id = applied(&db, &state, &[change(&dir.join("only.json"), None, Some("{\"a\": 1}"))], change_history::DONE);
+    undo_files::revert_all(&db, &state, id).unwrap();
     assert!(!dir.join("only.json").exists());
     let _ = fs::remove_dir_all(&dir);
 }
@@ -264,13 +264,13 @@ fn undo_puts_back_the_value_from_before_an_act() {
     let before = fs::read_to_string(&file).ok();
     fs::write(&file, "{\"model\": \"x\", \"enabledPlugins\": {\"e@w\": true}}").unwrap();
     let c = change(&file, Some("{\"model\": \"x\"}"), Some("{\"model\": \"x\", \"enabledPlugins\": {\"e@w\": false}}"));
-    let id = record::begin(&db, "/p", "mode", Some("engineering"), &[], None).unwrap();
+    let id = change_history::begin(&db, "/p", "mode", Some("engineering"), &[], None).unwrap();
     let w = to_write_from(&c, Some(before)).unwrap();
-    record::add(&db, id, &w.entry, record::key(&state).as_ref()).unwrap();
+    change_history::add(&db, id, &w.entry, change_history::key(&state).as_ref()).unwrap();
     put(&w).unwrap();
-    record::finish(&db, id, record::DONE, None).unwrap();
+    change_history::finish(&db, id, change_history::DONE, None).unwrap();
     assert_eq!(read(&file)["enabledPlugins"]["e@w"], false);
-    undo::revert_all(&db, &state, id).unwrap();
+    undo_files::revert_all(&db, &state, id).unwrap();
     assert_eq!(read(&file), json!({ "model": "x" }));
     let _ = fs::remove_dir_all(&dir);
 }
@@ -292,14 +292,14 @@ fn undo_leaves_a_made_file_that_the_user_emptied_or_removed() {
     let state = dir.join("state");
     let db = whystack_base::database::open_in(&state).unwrap();
     let made = dir.join("config.toml");
-    let id = applied(&db, &state, &[change(&made, None, Some("[a]\nb = 1\n"))], record::DONE);
+    let id = applied(&db, &state, &[change(&made, None, Some("[a]\nb = 1\n"))], change_history::DONE);
     fs::write(&made, "# mine\n").unwrap();
-    assert!(undo::revert_all(&db, &state, id).unwrap().is_empty());
+    assert!(undo_files::revert_all(&db, &state, id).unwrap().is_empty());
     assert_eq!(fs::read_to_string(&made).unwrap(), "# mine\n");
     let gone = dir.join("gone.json");
-    let id = applied(&db, &state, &[change(&gone, None, Some("{\"a\": 1}"))], record::DONE);
+    let id = applied(&db, &state, &[change(&gone, None, Some("{\"a\": 1}"))], change_history::DONE);
     fs::remove_file(&gone).unwrap();
-    assert!(undo::revert_all(&db, &state, id).unwrap().is_empty());
+    assert!(undo_files::revert_all(&db, &state, id).unwrap().is_empty());
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -312,8 +312,8 @@ fn undo_of_a_kept_key_under_a_new_object_reports_nothing() {
     fs::write(&file, "{\"model\": \"x\"}").unwrap();
     let mut c = change(&file, Some("{\"model\": \"x\"}"), Some("{\"model\": \"x\", \"enabledPlugins\": {\"e@w\": false}}"));
     c.keep = vec![vec!["enabledPlugins".into(), "e@w".into()]];
-    let id = applied(&db, &state, &[c], record::DONE);
-    let skipped = undo::revert_all(&db, &state, id).unwrap();
+    let id = applied(&db, &state, &[c], change_history::DONE);
+    let skipped = undo_files::revert_all(&db, &state, id).unwrap();
     assert!(skipped.is_empty(), "{skipped:?}");
     assert_eq!(read(&file), json!({ "model": "x" }));
     let _ = fs::remove_dir_all(&dir);

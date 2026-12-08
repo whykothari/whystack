@@ -13,7 +13,7 @@ fn files_ready(ctx: &mut Ctx, dir: &Path, owned: &Owned) -> Result<(), String> {
     for f in &files {
         if let Some(parent) = f.parent()
             && f.is_file()
-            && !view::writable(parent)
+            && !staged_files::writable(parent)
         {
             return Err(format!("{} is read-only, so whystack cannot undo the mode. Nothing changed", short(parent)));
         }

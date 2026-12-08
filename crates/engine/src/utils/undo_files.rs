@@ -1,5 +1,5 @@
 use super::*;
-use record::Entry;
+use change_history::Entry;
 use whystack_base::config_text::{parse, render};
 use whystack_base::file_hash::hash_of;
 
@@ -116,9 +116,9 @@ pub fn revert(entry: &Entry, skipped: &mut Vec<String>) -> Result<(), String> {
 }
 
 pub fn revert_all(db: &Connection, state: &Path, id: i64) -> Result<Vec<String>, String> {
-    let key = record::key(state);
+    let key = change_history::key(state);
     let mut skipped = Vec::new();
-    for entry in record::entries(db, id, key.as_ref())?.iter().rev() {
+    for entry in change_history::entries(db, id, key.as_ref())?.iter().rev() {
         revert(entry, &mut skipped)?;
     }
     Ok(skipped)
@@ -126,23 +126,23 @@ pub fn revert_all(db: &Connection, state: &Path, id: i64) -> Result<Vec<String>,
 
 pub fn rollback_stale(db: &Connection, state: &Path) -> Result<Vec<String>, String> {
     let mut said = Vec::new();
-    for id in record::pending(db)? {
+    for id in change_history::pending(db)? {
         let skipped = revert_all(db, state, id)?;
-        record::finish(db, id, record::ROLLED_BACK, Some("a crash left it pending"))?;
+        change_history::finish(db, id, change_history::ROLLED_BACK, Some("a crash left it pending"))?;
         said.push(format!("whystack rolled back an apply that a crash cut short ({} files left as they are)", skipped.len()));
     }
     Ok(said)
 }
 
-pub fn can_undo(db: &Connection, project: &str) -> Option<record::Row> {
-    record::newest(db, project)
+pub fn can_undo(db: &Connection, project: &str) -> Option<change_history::Row> {
+    change_history::newest(db, project)
         .ok()
         .flatten()
-        .filter(|r| r.state == record::DONE && record::has_copies(db, r.id))
+        .filter(|r| r.state == change_history::DONE && change_history::has_copies(db, r.id))
 }
 
 pub fn undo(env: Env, project: &Path) -> Result<Vec<Line>, String> {
-    let _lock = lock(&env.state)?;
+    let _lock = change_lock::lock(&env.state)?;
     let db = whystack_base::database::open_in(&env.state)?;
     let mut out: Vec<Line> = rollback_stale(&db, &env.state)?
         .into_iter()
@@ -150,8 +150,8 @@ pub fn undo(env: Env, project: &Path) -> Result<Vec<Line>, String> {
         .collect();
     let key = project.display().to_string();
     let row = can_undo(&db, &key).ok_or_else(|| format!("{} has no change to undo", short(project)))?;
-    if record::entries(&db, row.id, record::key(&env.state).as_ref())?.iter().any(|e| e.lost) {
-        record::drop_copies(&db, &key, None)?;
+    if change_history::entries(&db, row.id, change_history::key(&env.state).as_ref())?.iter().any(|e| e.lost) {
+        change_history::drop_copies(&db, &key, None)?;
         return Err(format!(
             "cannot undo the last change of {}: the vault key changed, so its undo copy is gone. Run whystack mode none there to remove the mode",
             short(project)
@@ -160,12 +160,12 @@ pub fn undo(env: Env, project: &Path) -> Result<Vec<Line>, String> {
     let skipped = revert_all(&db, &env.state, row.id)?;
     let tx = db.unchecked_transaction().map_err(whystack_base::database::err)?;
     match row.before.as_ref().filter(|b| !b.is_null()) {
-        Some(before) => mode_record::save(&tx, &Owned::from_json(before), record::key(&env.state).as_ref())?,
+        Some(before) => mode_record::save(&tx, &Owned::from_json(before), change_history::key(&env.state).as_ref())?,
         None if !key.is_empty() => mode_record::remove(&tx, project)?,
         None => {}
     }
-    record::finish(&tx, row.id, record::UNDONE, None)?;
-    record::drop_copies(&tx, &key, None)?;
+    change_history::finish(&tx, row.id, change_history::UNDONE, None)?;
+    change_history::drop_copies(&tx, &key, None)?;
     tx.commit().map_err(whystack_base::database::err)?;
     for s in &skipped {
         out.push(Line::Say(format!("left as it is: {s}")));
