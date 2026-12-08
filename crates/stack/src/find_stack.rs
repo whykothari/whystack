@@ -104,9 +104,10 @@ pub fn clone_mcp(starter: &Path) -> Option<PathBuf> {
 
 pub fn cli_root(exe: &Path) -> Result<PathBuf, String> {
     let from = std::env::var_os("WHYSTACK_BIN").map(PathBuf::from);
+    let real = std::fs::canonicalize(exe).unwrap_or_else(|_| exe.to_path_buf());
     let clone = from
         .as_deref()
-        .unwrap_or(exe)
+        .unwrap_or(&real)
         .parent()
         .and_then(|d| {
             whystack_base::run_program::run_ok(
@@ -210,5 +211,22 @@ mod tests {
         assert!(git_url("--upload-pack=x").is_err());
         assert!(git_url("/local/path").is_err());
         assert!(git_url("https://a b").is_err());
+    }
+
+    #[test]
+    fn a_linked_program_finds_its_clone() {
+        let top = std::env::temp_dir().join(format!("whystack-clone-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&top);
+        let (clone, bin) = (top.join("clone"), top.join("bin"));
+        std::fs::create_dir_all(clone.join("stack/roles")).unwrap();
+        std::fs::create_dir_all(clone.join("target/release")).unwrap();
+        std::fs::create_dir_all(&bin).unwrap();
+        whystack_base::run_program::run_ok(whystack_base::run_program::Spec::new("git").arg("init").arg("-q").arg(&clone)).unwrap();
+        let program = clone.join("target/release/whystack-mcp");
+        std::fs::write(&program, "").unwrap();
+        std::os::unix::fs::symlink(&program, bin.join("whystack-mcp")).unwrap();
+        let found = cli_root(&bin.join("whystack-mcp")).unwrap();
+        assert_eq!(std::fs::canonicalize(found).unwrap(), std::fs::canonicalize(clone.join("stack")).unwrap());
+        let _ = std::fs::remove_dir_all(&top);
     }
 }

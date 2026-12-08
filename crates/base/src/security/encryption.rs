@@ -161,36 +161,44 @@ fn save(state: &Path, account: &str, text: &str) -> Result<(), String> {
         .map_err(|e| format!("cannot write the vault key file: {e}"))
 }
 
-pub fn key_for(state: &Path) -> Result<[u8; KEY_LEN], String> {
+fn stored(text: Option<String>) -> Result<Option<[u8; KEY_LEN]>, String> {
+    text.map(|t| unhex(&t).and_then(|b| to_key(&b)).ok_or("the vault key is damaged".to_string()))
+        .transpose()
+}
+
+pub fn find_key(state: &Path) -> Result<Option<[u8; KEY_LEN]>, String> {
     let account = account_for(state);
     let mut cached = KEY.lock().unwrap_or_else(|p| p.into_inner());
     if let Some((held, key)) = cached.as_ref()
         && *held == account
     {
-        return Ok(*key);
+        return Ok(Some(*key));
     }
-    let stored = |text: Option<String>| -> Result<Option<[u8; KEY_LEN]>, String> {
-        text.map(|t| unhex(&t).and_then(|b| to_key(&b)).ok_or("the vault key is damaged".to_string()))
-            .transpose()
-    };
+    let found = stored(load(state, &account)?)?;
+    if let Some(key) = found {
+        *cached = Some((account, key));
+    }
+    Ok(found)
+}
+
+pub fn key_for(state: &Path) -> Result<[u8; KEY_LEN], String> {
+    if let Some(key) = find_key(state)? {
+        return Ok(key);
+    }
+    let account = account_for(state);
+    let _held = creation_lock(state)?;
     let key = match stored(load(state, &account)?)? {
         Some(key) => key,
         None => {
-            let _held = creation_lock(state)?;
-            match stored(load(state, &account)?)? {
-                Some(key) => key,
-                None => {
-                    let key = to_key(&random(KEY_LEN)?).ok_or("bad key length")?;
-                    save(state, &account, &hex(&key))?;
-                    if stored(load(state, &account)?)? != Some(key) {
-                        return Err("the vault key did not save".to_string());
-                    }
-                    key
-                }
+            let key = to_key(&random(KEY_LEN)?).ok_or("bad key length")?;
+            save(state, &account, &hex(&key))?;
+            if stored(load(state, &account)?)? != Some(key) {
+                return Err("the vault key did not save".to_string());
             }
+            key
         }
     };
-    *cached = Some((account, key));
+    *KEY.lock().unwrap_or_else(|p| p.into_inner()) = Some((account, key));
     Ok(key)
 }
 

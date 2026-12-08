@@ -203,7 +203,7 @@ Each project shows its own records. Only the newest done record of a project has
 
 ### Mode ownership
 
-`crates/projects` keeps, for each project, the keys that the active mode owns, with the value that each key had before the first apply of that mode. A repeat apply of the same mode keeps these first values, even when it changes no key. A switch to another mode, or `whystack mode none`, first puts back these first values, with the Undo value checks: whystack keeps the value that the mode wrote, and a key that the user changed after the apply stays. Then it applies the new mode. The vault encrypts each first value in the store, because it can hold a token. The key paths stay plain.
+The Engine mode domain keeps, in `project_modes`, for each project, the keys that the active mode owns, with the value that each key had before the first apply of that mode. A repeat apply of the same mode keeps these first values, even when it changes no key. A switch to another mode, or `whystack mode none`, first puts back these first values, with the Undo value checks: whystack keeps the value that the mode wrote, and a key that the user changed after the apply stays. Then it applies the new mode. The vault encrypts each first value in the store, because it can hold a token. The key paths stay plain.
 
 ### Per-project choices
 
@@ -276,7 +276,7 @@ Base has one runner. It has 5 rules:
 
 Free parts: one program lookup, a folder field in the spec, UTF-8 decode, and one test for each rule. Cut until a need comes: an env allow list and an output cap.
 
-A vendor install script is no exception to rule 1. Base downloads the script to a file in the state folder, with mode 600. Then the runner starts the program `/bin/bash` with the file as its one arg. `self_update` gets whystack's own installer the same way. The agent table holds the script URL. This replaces the `bash -c` call in `crates/ui/src/updates.rs`. An npm install stays a direct `npm` command, and an agent with no install command still sends the user to its download page.
+A vendor install script is no exception to rule 1. Base downloads the script to a file in the state folder, with mode 600. Then the runner starts the program `/bin/bash` with the file as its one arg. `self_update` gets whystack's own installer the same way. The agent table holds the script URL. An npm install stays a direct `npm` command, and an agent with no install command still sends the user to its download page.
 
 ## Shipping
 

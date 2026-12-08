@@ -20,7 +20,7 @@ impl Ctx {
         match self.domain.owned.get(dir) {
             Some(found) => Ok(found.clone()),
             None => project_modes::load(&self.db, dir)?
-                .map(|row| row.open(|| change_history::key(&self.env.state)))
+                .map(|row| row.open(|| change_history::found_key(&self.env.state)))
                 .transpose(),
         }
     }

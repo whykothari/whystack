@@ -114,9 +114,9 @@ pub fn purge(yes: bool) -> Result<Purged, String> {
             return Ok(stop(done, "cannot remove the links to the stack".to_string()));
         }
     }
-    for path in &found.state {
+    for path in &find(&state)?.state {
         if let Err(e) = super::remove_path(path) {
-            done.said.push(format!("warning: cannot remove {}: {e}", short(path)));
+            return Ok(stop(done, format!("cannot remove {}: {e}", short(path))));
         }
     }
     let _ = fs::remove_dir(&state);

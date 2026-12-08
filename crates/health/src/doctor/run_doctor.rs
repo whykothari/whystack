@@ -41,7 +41,10 @@ pub fn records(dir: &Path) -> Vec<Check> {
         Ok(db) => db,
         Err(e) => return vec![Check::fail("store", e)],
     };
-    let cut = change_history::pending(&db).map(|p| p.len()).unwrap_or(0);
+    let cut = match change_history::pending(&db) {
+        Ok(pending) => pending.len(),
+        Err(e) => return vec![Check::fail("store", e)],
+    };
     let mut out = vec![if cut == 0 {
         Check::ok("store", "opens, and no apply is cut short")
     } else {

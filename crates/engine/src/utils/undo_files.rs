@@ -116,7 +116,7 @@ pub fn revert(entry: &Entry, skipped: &mut Vec<String>) -> Result<(), String> {
 }
 
 pub fn revert_all(db: &Connection, state: &Path, id: i64) -> Result<Vec<String>, String> {
-    let key = change_history::key(state);
+    let key = change_history::found_key(state);
     let mut skipped = Vec::new();
     for entry in change_history::entries(db, id, key.as_ref())?.iter().rev() {
         revert(entry, &mut skipped)?;
@@ -152,7 +152,7 @@ pub fn undo(env: Env, project: &Path, restore: Restore) -> Result<Vec<Line>, Str
         .collect();
     let key = project.display().to_string();
     let row = can_undo(&db, &key).ok_or_else(|| format!("{} has no change to undo", short(project)))?;
-    if change_history::entries(&db, row.id, change_history::key(&env.state).as_ref())?.iter().any(|e| e.lost) {
+    if change_history::entries(&db, row.id, change_history::found_key(&env.state).as_ref())?.iter().any(|e| e.lost) {
         change_history::drop_copies(&db, &key, None)?;
         return Err(format!(
             "cannot undo the last change of {}: the vault key changed, so its undo copy is gone. Run whystack mode none there to remove the mode",
@@ -161,7 +161,7 @@ pub fn undo(env: Env, project: &Path, restore: Restore) -> Result<Vec<Line>, Str
     }
     let skipped = revert_all(&db, &env.state, row.id)?;
     let tx = db.unchecked_transaction().map_err(whystack_base::database::err)?;
-    restore(&tx, &row, project, change_history::key(&env.state).as_ref())?;
+    restore(&tx, &row, project, change_history::found_key(&env.state).as_ref())?;
     change_history::finish(&tx, row.id, change_history::UNDONE, None)?;
     change_history::drop_copies(&tx, &key, None)?;
     tx.commit().map_err(whystack_base::database::err)?;

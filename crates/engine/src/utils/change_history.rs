@@ -42,6 +42,13 @@ pub fn key(state: &Path) -> Option<[u8; 32]> {
     encryption::key_for(state).ok()
 }
 
+pub fn found_key(state: &Path) -> Option<[u8; 32]> {
+    if encryption::off() {
+        return None;
+    }
+    encryption::find_key(state).ok().flatten()
+}
+
 fn tables(db: &Connection) -> Vec<String> {
     let found = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name GLOB '*_history' ORDER BY name");
     found

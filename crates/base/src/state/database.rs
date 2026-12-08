@@ -3,14 +3,14 @@ use std::path::{Path, PathBuf};
 
 pub const FILE: &str = "whystack.db";
 
-const SCHEMA: &[&str] = &["CREATE TABLE secrets (
+const SCHEMA: &[&str] = &["CREATE TABLE IF NOT EXISTS secrets (
         service TEXT NOT NULL,
         account TEXT NOT NULL,
         nonce BLOB NOT NULL,
         data BLOB NOT NULL,
         PRIMARY KEY (service, account)
     );
-    CREATE TABLE update_jobs (
+    CREATE TABLE IF NOT EXISTS update_jobs (
         port INTEGER NOT NULL,
         id TEXT NOT NULL,
         name TEXT NOT NULL,
@@ -87,6 +87,10 @@ pub fn path_in(dir: &Path) -> PathBuf {
     dir.join(FILE)
 }
 
+const OLD_TABLES: &str = "DROP TABLE IF EXISTS record_files;
+    DROP TABLE IF EXISTS records;
+    DROP TABLE IF EXISTS projects;";
+
 pub fn open_in(dir: &Path) -> Result<Connection, String> {
     std::fs::create_dir_all(dir).map_err(|e| format!("cannot make the state folder: {e}"))?;
     #[cfg(unix)]
@@ -132,9 +136,16 @@ fn setup(db: &Connection) -> Result<(), String> {
     }
     let tx = rusqlite::Transaction::new_unchecked(db, rusqlite::TransactionBehavior::Immediate)
         .map_err(|e| format!("cannot update the store: {e}"))?;
-    let version: i64 = tx
+    let mut version: i64 = tx
         .pragma_query_value(None, "user_version", |r| r.get(0))
         .map_err(|e| e.to_string())?;
+    let modes: i64 = tx
+        .query_row("SELECT count(*) FROM sqlite_master WHERE name = 'project_modes'", [], |r| r.get(0))
+        .map_err(|e| e.to_string())?;
+    if version > 0 && modes == 0 {
+        tx.execute_batch(OLD_TABLES).map_err(|e| format!("cannot update the store: {e}"))?;
+        version = 0;
+    }
     for (at, step) in SCHEMA.iter().enumerate().skip(version.max(0) as usize) {
         tx.execute_batch(step)
             .and_then(|_| tx.pragma_update(None, "user_version", at as i64 + 1))
@@ -157,6 +168,22 @@ mod tests {
             std::env::temp_dir().join(format!("whystack-store-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         dir
+    }
+
+    #[test]
+    fn an_older_store_starts_the_tables_again() {
+        let dir = scratch("older");
+        let db = open_in(&dir).unwrap();
+        db.execute_batch("DROP TABLE project_modes; DROP TABLE mode_history; DROP TABLE device_history; DROP TABLE plugin_history; DROP TABLE server_history; CREATE TABLE records (id INTEGER); INSERT INTO secrets VALUES ('s', 'a', x'00', x'00');")
+            .unwrap();
+        drop(db);
+        let db = open_in(&dir).unwrap();
+        let count = |sql: &str| db.query_row(sql, [], |r| r.get::<_, i64>(0)).unwrap();
+        assert_eq!(count("SELECT count(*) FROM sqlite_master WHERE name = 'project_modes'"), 1);
+        assert_eq!(count("SELECT count(*) FROM sqlite_master WHERE name = 'records'"), 0);
+        assert_eq!(count("SELECT count(*) FROM secrets"), 1);
+        drop(db);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

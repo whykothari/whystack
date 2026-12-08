@@ -14,7 +14,7 @@ fn forget(ctx: &mut Ctx, row: &ProjectMode, note: Option<String>) -> Result<(), 
 pub fn run(ctx: &mut Ctx, quiet: bool) -> Result<(), String> {
     ctx.project = "forget".to_string();
     for row in project_modes::all(&ctx.db)? {
-        let row = row.open(|| change_history::key(&ctx.env.state)).unwrap_or(row);
+        let row = row.open(|| change_history::found_key(&ctx.env.state)).unwrap_or(row);
         let Some(main) = row.worktree.clone() else {
             continue;
         };
