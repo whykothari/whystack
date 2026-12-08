@@ -1,4 +1,19 @@
-use super::*;
+use crate::pairing;
+use crate::transport::{JSON, TEXT, param};
+use crate::web_files::{PAGES, content_type, watch, web_dir};
+use std::time::UNIX_EPOCH;
+use whystack_engine::{self as engine, mode::mode_diff};
+use whystack_projects::{self as projects, files, folder_picker, workspace};
+use whystack_providers::{
+    agents::{self, acp_registry, connected_agents},
+    mcp_servers,
+    plugins as agent_plugins,
+    updates,
+    usage::{limit_resets, plan_limits, skill_loads, tokens},
+};
+use whystack_stack::{find_stack, hooks, plugins, repo, roles, skills, stack_files};
+
+const MAX_BODY: usize = 4 * 1024;
 
 pub fn route(path: &str, query: &str) -> (&'static str, &'static str, String) {
     if let Some((_, file, built_in)) = PAGES.iter().find(|(p, _, _)| *p == path) {
@@ -55,8 +70,8 @@ pub fn route(path: &str, query: &str) -> (&'static str, &'static str, String) {
 
 pub fn post(path: &str, body: &str) -> (&'static str, &'static str, String) {
     json_result(match path {
-        "/pair/start" => pair::start_json(),
-        "/pair/status" => pair::status_json(body),
+        "/pair/start" => pairing::start_json(),
+        "/pair/status" => pairing::status_json(body),
         "/api/check" => repo::check_json(),
         "/api/use" => engine::mode::mode_page::use_json(body),
         "/api/use/preview" => engine::mode::mode_page::preview_json(body),
@@ -114,31 +129,6 @@ pub fn json_result(result: Result<String, String>) -> (&'static str, &'static st
     }
 }
 
-pub fn watch() -> bool {
-    WATCH.get().copied().unwrap_or(false)
-}
-
-pub fn crate_dir() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-}
-
-pub fn web_dir() -> PathBuf {
-    crate_dir().join("web")
-}
-
-pub fn content_type(file: &str) -> &'static str {
-    match file.rsplit('.').next() {
-        Some("html") => "text/html; charset=utf-8",
-        Some("css") => "text/css; charset=utf-8",
-        Some("woff2") => "font/woff2",
-        Some("svg") => "image/svg+xml",
-        Some("png") => "image/png",
-        Some("ico") => "image/x-icon",
-        Some("webmanifest") => "application/manifest+json",
-        _ => "text/javascript; charset=utf-8",
-    }
-}
-
 pub fn mode_json() -> String {
     let mut answer = serde_json::json!({ "mode": "local", "repo": find_stack::root().is_ok() });
     if watch() {
@@ -161,68 +151,4 @@ pub fn mode_json() -> String {
 
 pub fn error_json(message: &str) -> String {
     serde_json::json!({ "error": message }).to_string()
-}
-
-pub fn param(query: &str, key: &str) -> Option<String> {
-    query
-        .split('&')
-        .filter_map(|pair| pair.split_once('='))
-        .find(|(k, _)| *k == key)
-        .map(|(_, v)| percent_decode(v))
-}
-
-pub fn percent_decode(s: &str) -> String {
-    let bytes = s.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        let hex = bytes
-            .get(i + 1..i + 3)
-            .and_then(|h| std::str::from_utf8(h).ok())
-            .and_then(|h| u8::from_str_radix(h, 16).ok());
-        match (bytes[i], hex) {
-            (b'%', Some(b)) => {
-                out.push(b);
-                i += 3;
-            }
-            (b'+', _) => {
-                out.push(b' ');
-                i += 1;
-            }
-            (b, _) => {
-                out.push(b);
-                i += 1;
-            }
-        }
-    }
-    String::from_utf8_lossy(&out).into_owned()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn each_file_has_its_own_type() {
-        for (path, source, built_in) in FILES {
-            assert!(
-                !content_type(source).starts_with("text/javascript"),
-                "{path}"
-            );
-            assert!(!built_in.is_empty(), "{path}");
-        }
-    }
-
-    #[test]
-    fn the_link_card_is_in_the_kit() {
-        assert!(crate_dir().join(LINK_CARD).is_file());
-    }
-
-    #[test]
-    fn a_kept_secret_is_64_hex() {
-        assert!(is_token(&new_token().unwrap()));
-        assert!(!is_token(""));
-        assert!(!is_token(&"a".repeat(63)));
-        assert!(!is_token(&"g".repeat(64)));
-    }
 }

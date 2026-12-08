@@ -11,14 +11,10 @@ static KEY: Mutex<Option<(String, [u8; KEY_LEN])>> = Mutex::new(None);
 
 pub fn account_for(state: &Path) -> String {
     let hash = digest(&SHA256, state.to_string_lossy().as_bytes());
-    let hex: String = hash.as_ref()[..8]
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect();
-    format!("state-{hex}")
+    format!("state-{}", hex(&hash.as_ref()[..8]))
 }
 
-fn hex(bytes: &[u8]) -> String {
+pub fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
@@ -36,6 +32,10 @@ pub fn random(len: usize) -> Result<Vec<u8>, String> {
         .fill(&mut bytes)
         .map_err(|_| "the system gave no random bytes".to_string())?;
     Ok(bytes)
+}
+
+pub fn random_hex(len: usize) -> Result<String, String> {
+    random(len).map(|bytes| hex(&bytes))
 }
 
 fn to_key(bytes: &[u8]) -> Option<[u8; KEY_LEN]> {

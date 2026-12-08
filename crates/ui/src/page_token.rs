@@ -1,4 +1,11 @@
-use super::*;
+use crate::transport::{LOOPBACK, PAGE_NAME};
+use std::path::PathBuf;
+use std::sync::OnceLock;
+use whystack_base::{encryption, safe_write, whystack_folders};
+use whystack_stack::find_stack;
+
+pub static TOKEN: OnceLock<String> = OnceLock::new();
+pub static IPV6: OnceLock<bool> = OnceLock::new();
 
 pub fn saved_token() -> Option<String> {
     let file = whystack_folders::state_dir().ok()?.join(token_name());
@@ -12,15 +19,7 @@ pub fn is_token(text: &str) -> bool {
 }
 
 pub fn new_token() -> Result<String, String> {
-    random_hex(32)
-}
-
-pub fn random_hex(n: usize) -> Result<String, String> {
-    let mut bytes = vec![0u8; n];
-    std::fs::File::open("/dev/urandom")
-        .and_then(|mut f| f.read_exact(&mut bytes))
-        .map_err(|e| format!("cannot read /dev/urandom: {e}"))?;
-    Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
+    encryption::random_hex(32)
 }
 
 pub fn token() -> &'static str {
@@ -71,4 +70,17 @@ pub fn same_secret(given: &str, token: &str) -> bool {
             .zip(token.bytes())
             .fold(0u8, |acc, (a, b)| acc | (a ^ b))
             == 0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_kept_secret_is_64_hex() {
+        assert!(is_token(&new_token().unwrap()));
+        assert!(!is_token(""));
+        assert!(!is_token(&"a".repeat(63)));
+        assert!(!is_token(&"g".repeat(64)));
+    }
 }

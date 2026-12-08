@@ -332,7 +332,9 @@ crates/
                  and commands/ has one file per command, as in cargo
   mcp/           the whystack-mcp program: main.rs starts, lib.rs speaks MCP,
                  and tools.rs has the 5 tools, as small MCP servers do
-  ui/            the whystack-ui program and its web files
+  ui/            the whystack-ui program: src/ is flat with one file per job, as in
+                 codex-rs/app-server (main, transport, routes, web_files, page_token,
+                 pairing), and web/ holds the page
 plugins/
   whystack/      the agent plugin: MCP entry and skill
   whystack-mod/  the Claude Code mod

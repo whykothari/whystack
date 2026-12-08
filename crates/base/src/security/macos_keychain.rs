@@ -1,3 +1,5 @@
+use super::encryption::hex;
+
 fn word(text: &str) -> String {
     let safe = !text.is_empty()
         && text
@@ -8,10 +10,6 @@ fn word(text: &str) -> String {
     } else {
         format!("x-{}", hex(text.as_bytes()))
     }
-}
-
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
 static OFF: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);

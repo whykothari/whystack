@@ -44,8 +44,8 @@ pub fn start_json() -> Result<String, String> {
     {
         return Err("Another sign-in dialog is open on your Mac.".into());
     }
-    let id = crate::random_hex(16)?;
-    let code = code(&crate::random_hex(2)?);
+    let id = whystack_base::encryption::random_hex(16)?;
+    let code = code(&whystack_base::encryption::random_hex(2)?);
     *request = Some(Request {
         id: id.clone(),
         state: State::Waiting,
@@ -75,14 +75,14 @@ pub fn status_json(id: &str) -> Result<String, String> {
     let mut request = REQUEST.lock().map_err(|_| "the sign-in state is broken")?;
     let ours = request
         .as_ref()
-        .is_some_and(|r| !id.is_empty() && crate::same_secret(id, &r.id));
+        .is_some_and(|r| !id.is_empty() && crate::page_token::same_secret(id, &r.id));
     if !ours {
         return Ok(serde_json::json!({ "state": "gone" }).to_string());
     }
     let answer = match request.as_ref().map(|r| &r.state) {
         Some(State::Allowed) => serde_json::json!({
             "state": "allowed",
-            "token": crate::token(),
+            "token": crate::page_token::token(),
         }),
         Some(State::Denied) => serde_json::json!({ "state": "denied" }),
         _ => return Ok(serde_json::json!({ "state": "waiting" }).to_string()),
