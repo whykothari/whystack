@@ -1,4 +1,5 @@
-use crate::{done, fail, folder, forget, print, say};
+use super::{forget, own_stack};
+use crate::terminal::{confirm, done, fail, folder, print, say};
 use serde_json::Value;
 use std::io::IsTerminal;
 use std::process::ExitCode;
@@ -99,19 +100,19 @@ fn interactive(mut ask: ModeAsk) -> ExitCode {
         return fail(e, 1);
     }
     show_plan(&plan);
-    if !crate::ask("Apply this plan?") {
+    if !confirm("Apply this plan?") {
         say("stopped. Nothing changed");
         return ExitCode::from(1);
     }
     let mut sum = plan.sum.clone();
     if let Some(dir) = &plan.trust
-        && !crate::ask(&format!("Trust {} in Codex, so Codex reads its .codex files?", short(dir)))
+        && !confirm(&format!("Trust {} in Codex, so Codex reads its .codex files?", short(dir)))
     {
         ask.no_trust = true;
         match engine::plan(&ask.clone(), true) {
             Ok(p) if p.error.is_none() => {
                 show_plan(&p);
-                if !crate::ask("Apply this plan, with no trust in Codex?") {
+                if !confirm("Apply this plan, with no trust in Codex?") {
                     say("stopped. Nothing changed");
                     return ExitCode::from(1);
                 }
@@ -151,4 +152,12 @@ pub fn run(args: &[String]) -> ExitCode {
         return interactive(ask);
     }
     done(engine::apply(&ask, None))
+}
+
+pub fn applied(dir: Option<&str>) -> ExitCode {
+    own_stack();
+    if let Some((top, name)) = engine::mode::project_modes::applied(std::path::Path::new(dir.unwrap_or("."))) {
+        println!("{name}\t{}", top.display());
+    }
+    ExitCode::SUCCESS
 }

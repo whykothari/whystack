@@ -87,11 +87,11 @@ Agent shell commands run in a sandbox and reach only the listed domains. A role 
 | Command | What it does |
 | --- | --- |
 | `whystack link` | Link the agent files, and the core skills and their tools, into this computer. A role is never linked to the computer. Unpack `stack.toml`. `--dry-run` writes nothing. |
-| `whystack mode <name> [folder]` | Pick the mode of a project, with git or without. `none` removes it. No name shows the mode. `whystack use` is the old name, for one release. |
+| `whystack mode <name> [folder]` | Pick the mode of a project, with git or without. `none` removes it. No name shows the mode. |
 | `whystack allow <domain> [dir]` | Let agent shell commands in a project reach a domain. |
 | `whystack check` | Check every skill, config, link, and marketplace. |
 | `whystack status`, `whystack log` | Count local changes. Show the changelog of this computer. |
-| `whystack stats` | Count how often agents loaded each skill in the last 30 days. |
+| `whystack stats` | Count how often each connected agent loaded each skill in the last 30 days. |
 | `whystack init [--default \| --empty \| --from <git URL or folder>]` | Put a stack in `~/.whystack/stack`. See [A stack of your own](#a-stack-of-your-own). |
 | `whystack ui` | Open whystack-ui. In a clone with no whystack-ui on PATH, it builds one with cargo first. |
 | `whystack doctor` | Check the home, the stack, the state folder, the records, the vault key, git, and the versions of whystack-cli and whystack-ui. It changes nothing. |

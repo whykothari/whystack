@@ -699,6 +699,7 @@ dependencies = [
  "whystack-engine",
  "whystack-health",
  "whystack-projects",
+ "whystack-providers",
  "whystack-stack",
 ]
 

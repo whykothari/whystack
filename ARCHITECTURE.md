@@ -289,7 +289,7 @@ A vendor install script is no exception to rule 1. Base downloads the script to 
 
 ## Health
 
-`crates/health` holds the rules. `crates/cli/src/health.rs` only reads the options and prints.
+`crates/health` holds the rules. Each health command has a file in `crates/cli/src/commands/` that only reads the options and prints.
 
 | Command | What it does | Writes |
 | --- | --- | --- |
@@ -328,7 +328,8 @@ crates/
   providers/     the providers domain, with its adapters and the agent table
   engine/        the engine domain, with its adapters
   health/        the health domain
-  cli/           the whystack-cli program
+  cli/           the whystack-cli program: main.rs routes, terminal.rs prints,
+                 and commands/ has one file per command, as in cargo
   mcp/           the whystack-mcp program
   ui/            the whystack-ui program and its web files
 plugins/

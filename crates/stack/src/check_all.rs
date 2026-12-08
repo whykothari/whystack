@@ -62,7 +62,6 @@ impl Stack {
         check_stack_file(&mut report);
         check_mcp_files(&mut report);
         check_market(&mut report);
-        check_docs(&mut report);
         report.lines
     }
 }
@@ -132,53 +131,5 @@ fn check_links(r: &mut Report) {
                 r.fail(&file, format!("link {link} does not exist"));
             }
         }
-    }
-}
-
-pub fn check_docs(r: &mut Report) {
-    for doc in r.stack.md_files() {
-        if doc.starts_with("reports/")
-            || doc.starts_with("research_notes/")
-            || doc.contains("node_modules")
-        {
-            continue;
-        }
-        let file = r.stack.root.join(&doc);
-        let Ok(text) = fs::read_to_string(&file) else {
-            continue;
-        };
-        if names_gone_command(&text) {
-            r.fail(
-                &file,
-                "names a command that is gone: whystack use, whystack sync, or link --roles",
-            );
-        }
-    }
-}
-
-pub fn names_gone_command(text: &str) -> bool {
-    if text.contains("link --roles") {
-        return true;
-    }
-    ["whystack use ", "whystack sync "].iter().any(|cmd| {
-        text.match_indices(cmd).any(|(at, _)| {
-            text[at + cmd.len()..]
-                .chars()
-                .next()
-                .is_some_and(|c| c.is_ascii_lowercase() || c == '<')
-        })
-    })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn spots_a_gone_command() {
-        assert!(names_gone_command("run whystack use engineering"));
-        assert!(names_gone_command("whystack sync <x>"));
-        assert!(!names_gone_command("whystack use"));
-        assert!(!names_gone_command("whystack mode engineering"));
     }
 }

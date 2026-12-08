@@ -16,6 +16,7 @@ whystack-base = { workspace = true }
 whystack-engine = { workspace = true }
 whystack-health = { workspace = true }
 whystack-projects = { workspace = true }
+whystack-providers = { workspace = true }
 whystack-stack = { workspace = true }
 
 [dev-dependencies]
