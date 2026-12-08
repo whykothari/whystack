@@ -14,6 +14,8 @@ pub mod project_list;
 pub mod project_modes;
 pub mod stop_mode;
 pub mod use_mode;
+#[cfg(test)]
+mod tests;
 
 pub use allow_domain::{Allow, allow};
 pub use forget_worktrees::Forget;

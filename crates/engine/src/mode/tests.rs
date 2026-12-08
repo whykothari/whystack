@@ -1,6 +1,6 @@
 use super::*;
-use mode::project_files::ProjectEdit;
-use staged_files::Edit;
+use crate::staged_files::Edit;
+use project_files::ProjectEdit;
 
 fn env(dir: &Path) -> Env {
     Env {
@@ -63,4 +63,32 @@ fn a_computer_edit_uses_the_computer_undo() {
     crate::undo(env(&dir), Path::new("")).unwrap();
     assert!(!file.exists());
     let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn finds_a_secret_in_the_old_settings() {
+    let mut row = ProjectMode::new(Path::new("/p"));
+    let old = |path: Value, value: Value| json!([{ "path": path, "had": true, "value": value }]);
+    row.set("codex", "old", old(json!(["mcp_servers", "github", "http_headers", "Authorization"]), json!("Bearer x")));
+    assert_eq!(row.secret_old().as_deref(), Some("mcp_servers.github.http_headers.Authorization"));
+    row.set("codex", "old", old(json!(["mcp_servers", "github"]), json!({ "env": { "GITHUB_TOKEN": "x" } })));
+    assert_eq!(row.secret_old().as_deref(), Some("mcp_servers.github.env.GITHUB_TOKEN"));
+    row.set("codex", "old", old(json!(["mcp_servers", "x", "http_headers", "X-API-Key"]), json!("sk")));
+    assert_eq!(row.secret_old().as_deref(), Some("mcp_servers.x.http_headers.X-API-Key"));
+    row.set("codex", "old", old(json!(["mcp_servers", "x"]), json!({ "env": { "accessKey": "a" } })));
+    assert_eq!(row.secret_old().as_deref(), Some("mcp_servers.x.env.accessKey"));
+    row.set("codex", "old", json!([{ "path": ["env", "API_TOKEN"], "had": false, "value": null }]));
+    row.set("claude", "old", old(json!(["enabledPlugins", "figma@whystack"]), json!(true)));
+    assert_eq!(row.secret_old(), None);
+}
+
+#[test]
+fn old_settings_sealed_with_a_lost_key_are_dropped() {
+    let mut row = ProjectMode::new(Path::new("/p"));
+    row.set("claude", "old", json!([{ "path": ["a"], "had": true, "value": 1, "wrote": 2 }]));
+    let sealed = row.seal(Some(&[1u8; 32])).unwrap();
+    assert!(!sealed.old("claude").unwrap().to_string().contains("\"wrote\":2"));
+    assert_eq!(sealed.open(|| Some([1u8; 32])).unwrap().old("claude"), row.old("claude"));
+    assert_eq!(sealed.open(|| Some([2u8; 32])).unwrap().old("claude").cloned(), Some(json!([{ "path": ["a"], "had": false, "value": null }])));
+    assert!(sealed.open(|| None).is_err());
 }

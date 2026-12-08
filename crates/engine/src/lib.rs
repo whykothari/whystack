@@ -17,15 +17,10 @@ pub mod plugins;
 pub mod utils;
 
 pub use utils::plan_outcome::*;
-pub use utils::run_acts::Act;
+use utils::run_acts::Act;
 pub use utils::run_context::*;
-pub use utils::staged_files::View;
+use utils::staged_files::View;
 use utils::{change_history, staged_files, undo_files};
-
-#[cfg(test)]
-mod edit_tests;
-#[cfg(test)]
-mod tests;
 
 pub fn undo(env: Env, project: &Path) -> Result<Vec<Line>, String> {
     undo_files::undo(env, project, mode::mode_state::restore_before)

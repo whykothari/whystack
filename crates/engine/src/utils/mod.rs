@@ -7,3 +7,5 @@ pub mod run_acts;
 pub mod run_context;
 pub mod staged_files;
 pub mod undo_files;
+#[cfg(test)]
+mod tests;
