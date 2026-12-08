@@ -13,7 +13,6 @@ use std::path::{Path, PathBuf};
 pub mod device;
 pub mod mode;
 pub mod mcp_switch;
-pub mod plugin_switch;
 pub mod plugins;
 pub mod utils;
 

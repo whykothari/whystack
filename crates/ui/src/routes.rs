@@ -64,7 +64,7 @@ pub fn post(path: &str, body: &str) -> (&'static str, &'static str, String) {
         "/api/mcp/login" => mcp_servers::login_json(body),
         "/api/mcp/logout" => mcp_servers::logout_json(body),
         "/api/mcp/toggle" => engine::mcp_switch::toggle_json(body),
-        "/api/plugins/set" => engine::plugin_switch::set_json(body),
+        "/api/plugins/set" => engine::plugins::switch_plugins::set_json(body),
         "/api/connections/set" => connected_agents::set_json(body),
         "/api/connections/dismiss" => connected_agents::dismiss_json(body),
         "/api/connections/setup" => connected_agents::setup_json(body),

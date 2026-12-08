@@ -365,3 +365,22 @@ pub fn outcome_result(outcome: Outcome) -> Result<(), String> {
 pub fn save(edit: Edit) -> Result<(), String> {
     outcome_result(apply(&edit, None))
 }
+
+pub fn set_toml_key(
+    history: &'static str,
+    project: Option<&Path>,
+    path: &Path,
+    at: [&str; 3],
+    value: Option<Value>,
+) -> Result<(), String> {
+    let [table, name, key] = at;
+    let Some(new) = whystack_providers::plugins::toml_edit(path, table, name, key, value)? else {
+        return Ok(());
+    };
+    let note = format!("set {key} of {name} in {}", short(path));
+    let edit = match project {
+        Some(dir) => Edit::project(history, dir, &note),
+        None => Edit::computer(history, &note),
+    };
+    save(edit.write(path, &new, 0o600))
+}
