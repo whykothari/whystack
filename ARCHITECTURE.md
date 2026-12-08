@@ -68,8 +68,8 @@ An agent shell cannot change whystack around the server. The harness sandbox let
 | Domain | Owns | In one line |
 | --- | --- | --- |
 | `crates/stack` | Roles, tools, modes, and `stack.toml`. It loads, resolves, and checks them. It is the one home for each stack rule. | The stack: roles, tools, and modes, as plain files. |
-| `crates/projects` | Projects, sub-projects, workspaces, and the machine as one target. It keeps the picks of each project. | Where a stack goes. |
-| `crates/engine` | Every write to an agent folder or a project. It plans, applies, records, and undoes. | The only part that changes a project or the machine. |
+| `crates/projects` | Projects, sub-projects, workspaces, and the machine as one target. It reads the mode of each project from the `project_modes` table of Engine, through a reader that each program sets at start. | Where a stack goes. |
+| `crates/engine` | Every write to an agent folder or a project. It plans, applies, records, and undoes. It keeps the picks of each project in `project_modes`. | The only part that changes a project or the machine. |
 | `crates/providers` | Agent acts: detect, install, update, sign-in, and auth state. Usage and prices are a support view here. | The agents on this computer. |
 | `crates/health` | `init`, `self_update`, `doctor`, `migrate`, `purge`, and `cleanup`. | whystack's own install, updates, and health. |
 
@@ -120,11 +120,20 @@ A worktree is a kind of its own. It is a child of its project, the main checkout
 
 ### Low level
 
-- Adapters: the special code for each agent, in `crates/engine/src/adapters` and `crates/providers/src/agents/adapters`. An agent has one file for each port. Each domain owns a port, and an adapter fills it. No domain names an agent in its rules.
-  - `engine::port::ModeWriter`: the files that whystack writes for an agent in a project, and how to undo them.
+- Engine domains: `crates/engine/src` has one folder per domain, and `utils/` for the tools that two or more domains use. Each domain has its jobs, its own history table, and its own `adapters/` folder. Each job is a `Job`, so `engine::plan` and `engine::apply` run every domain the same way, and `engine::undo` undoes the newest record of a project in any domain.
+  - `mode/`: the mode of a project or a worktree, `allow`, and the forget of gone worktrees. It keeps `project_modes`.
+  - `device/`: the links from the agent folders to the stack, the unpack of `agents/stack.toml`, and the whystack plugin.
+  - `plugins/`: the role and tool plugins in each agent, and the plugin switches of the page.
+  - `mcp_servers/`: the MCP server switches of the page.
+  - `utils/`: the runner of a job, the staged files, the history store, the lock, and the undo.
+- Adapters: the special code for each agent, in the `adapters/` folder of each Engine domain and in `crates/providers/src/agents/adapters`. An agent has one file for each port that it fills. Each domain owns a port, and an adapter fills it. No domain names an agent in its rules. The agent paths come from the Providers adapters.
+  - `engine::mode::adapters::ModeAdapter`: the files that whystack writes for an agent in a project, and how to undo them.
+  - `engine::device::adapters::DeviceAdapter`: the settings file that `whystack link` unpacks into, the keys that whystack owns there, and the install of the whystack plugin.
+  - `engine::plugins::adapters::PluginAdapter`: the plugin installs of `whystack link` and a mode, and the plugin switches of the page.
+  - `engine::mcp_servers::adapters::ServerAdapter`: the on and off switch of an MCP server.
   - `providers::port::AgentActs`: the acts of an agent, such as the sign-in check.
-  - 6 adapters fill both ports: Claude, Codex, Cursor, Copilot CLI, Antigravity, and one standard adapter. The standard adapter serves each agent that reads only the shared `~/.agents` files, such as VS Code, OpenCode, and Grok.
-  - A new agent with its own files is one new adapter file for each port and one row. Today it also needs one field in the owned row of `crates/projects`.
+  - 6 adapters fill the mode port and the agent port: Claude, Codex, Cursor, Copilot CLI, Antigravity, and one standard adapter. The standard adapter serves each agent that reads only the shared `~/.agents` files, such as VS Code, OpenCode, and Grok. Claude and Codex also fill the device, plugin, and server ports.
+  - A new agent with its own files is one new adapter file for each port that it needs, and one row. The `project_modes` row keeps the data of each agent under its own JSON key, so it needs no new field.
 - Agent table: `adapters::AGENTS`, with one row per agent: company, product, binaries, config folder, and its install as one type, `Install`: none, an npm package, or a script URL.
 - Base: shared parts that name no agent. A test checks this. Base holds:
   - the runner, which starts outside programs
@@ -233,6 +242,7 @@ A pick in a project can also change `~/.codex/config.toml` and `~/.claude.json`.
 - An old file copy can hold an agent's token, because an agent config holds tokens. The vault encrypts each old copy too. The state folder also keeps today's guard: mode 700, and agents get deny rules on it.
 - The vault key never leaves the Keychain item, except into the memory of whystack. A copy of the store without the key holds no readable secret.
 - If the Keychain item is lost, the encrypted data is lost. whystack then asks the user to enter the MCP tokens again, and old copies lose Undo.
+- The store has one history table per Engine domain: `mode_history`, `device_history`, `plugin_history`, and `server_history`. A record id is unique across the tables. A record keeps its files in one JSONB column, with the path, the kind, the old and new hash, and the sealed old copy of each file. `project_modes` keeps one row per project, with one JSONB key per agent. The tables start again from empty at this version, with no import of an older store.
 - Engine keeps the old copies of the newest record of each project only, because only that record has Undo. When a new record is done, Engine deletes the copies of the older records. After an Undo, it deletes the copies of the undone record. The record rows stay as history.
 - Step 5 does not import the old one-step undo folders. A project that has a mode from the bash CLI shows no mode after the update. The release note tells the user to run `whystack mode none` in each such project before the update.
 - whystack keeps no backup copies of the store, as T3 Code and Codex keep none of their own SQLite files. Each write and each change of the tables runs in one SQLite transaction, so a crash leaves the old state. If the store is lost, the user loses the history and the one Undo, and enters the MCP tokens again.
@@ -345,9 +355,8 @@ This matches the `crates/` habit of uv and Zed. Pages keep names by what the use
 - Pick a mode cannot start an MCP sign-in.
 - Override saves no `mcp_off` today (`crates/ui/web/pickmode.js`, `offPick`).
 - The sum today is made before Settings, so it does not cover Merge, Override, or the unticks. The Full diff preview gives a stamp of the final change, and Apply checks it, but only when the user opened Full diff (`previewStamp` in `crates/ui/web/projects.js`).
-- The link list of the computer (`crates/engine/src/link.rs`) and the project file lists (`crates/engine/src/modediff`, `crates/projects/src/project/refuse_links.rs`) still name agents. They are not behind a port yet.
-- The owned row of `crates/projects` has one set of fields per agent, so a new adapter with its own file needs a new field there.
-- The Codex trust approval is in `crates/engine/src/mode.rs`, not in the Codex adapter.
+- The link list of the computer (`crates/engine/src/device/link_stack.rs`) and the project file lists (`crates/engine/src/mode/mode_diff`, `crates/projects/src/project/refuse_links.rs`) still name agents. They are not behind a port yet.
+- The Codex trust approval is in `crates/engine/src/mode/use_mode.rs`, not in the Codex adapter. The plan summary in `crates/engine/src/utils/plan_outcome.rs` and the file kinds in `crates/engine/src/utils/change_history.rs` also name Codex or Claude.
 - The support views of Providers (usage, tokens, limits, and the MCP list parsers) have code per agent that is not in an adapter.
 - The page has no button for `doctor`, `cleanup`, `migrate`, `self_update`, or `purge`. They are CLI commands only.
 - whystack-mcp is not in the version check at start, and `doctor` does not name it.
