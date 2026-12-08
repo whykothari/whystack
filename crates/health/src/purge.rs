@@ -1,6 +1,6 @@
 use whystack_engine::mode::ModeAsk;
-use whystack_engine::{self as engine, Job};
-use whystack_projects::mode_record::{self, Owned};
+use whystack_engine::{self as engine, link::Unlink};
+use whystack_engine::mode::project_modes::{self, ProjectMode};
 use whystack_stack::find_stack::{self, short};
 use whystack_base::{database, encryption};
 use std::fs;
@@ -22,8 +22,8 @@ pub struct Purged {
 }
 
 pub fn find(state: &Path) -> Result<Found, String> {
-    let mut rows: Vec<Owned> = if state.join(database::FILE).is_file() {
-        mode_record::all(&database::open_in(state)?)?.into_iter().filter(Owned::has_mode).collect()
+    let mut rows: Vec<ProjectMode> = if state.join(database::FILE).is_file() {
+        project_modes::all(&database::open_in(state)?)?.into_iter().filter(ProjectMode::has_mode).collect()
     } else {
         Vec::new()
     };
@@ -55,7 +55,7 @@ fn kept(state: &Path, stack: Option<&Path>) -> Vec<String> {
 
 fn plan(found: &Found, state: &Path, stack: Option<&Path>) -> Vec<String> {
     let mut said: Vec<String> = found.projects.iter().map(|dir| format!("would take the mode out of {}", short(dir))).collect();
-    match stack.map(|_| engine::plan(&Job::Unlink, false)) {
+    match stack.map(|_| engine::plan(&Unlink, false)) {
         Some(Ok(plan)) => said.push(format!("would remove {} links from the agent folders to the stack", plan.acts.len())),
         Some(Err(e)) => said.push(format!("cannot look for links to the stack: {e}")),
         None => said.push("no stack found, so whystack does not look for links to it".to_string()),
@@ -92,7 +92,7 @@ pub fn purge(yes: bool) -> Result<Purged, String> {
     let mut done = Purged::default();
     for dir in &found.projects {
         let ask = ModeAsk { name: Some("none".to_string()), dir: dir.clone(), ..Default::default() };
-        let outcome = engine::apply(&Job::Mode(ask), None);
+        let outcome = engine::apply(&ask, None);
         done.said.extend(super::texts(&outcome.out));
         if !outcome.ok {
             return Ok(stop(done, format!("cannot take the mode out of {}", short(dir))));
@@ -102,7 +102,7 @@ pub fn purge(yes: bool) -> Result<Purged, String> {
         done.said.push(format!("{} is gone, so whystack has no settings to put back there", short(dir)));
     }
     if stack.is_some() {
-        let outcome = engine::apply(&Job::Unlink, None);
+        let outcome = engine::apply(&Unlink, None);
         done.said.extend(super::texts(&outcome.out));
         if !outcome.ok {
             return Ok(stop(done, "cannot remove the links to the stack".to_string()));

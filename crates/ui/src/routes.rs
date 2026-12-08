@@ -22,8 +22,8 @@ pub fn route(path: &str, query: &str) -> (&'static str, &'static str, String) {
         "/api/files" => repo::files_json(repo::WORKTREE),
         "/api/mac" => projects::this_computer::machine_json(),
         "/api/projects" => {
-            engine::page::forget_gone_worktrees();
-            projects::project::projects_json()
+            engine::mode::mode_page::forget_gone_worktrees();
+            engine::mode::project_list::projects_json()
         }
         "/api/usage" => skill_loads::usage_json(get("fresh").is_some()),
         "/api/tokens" => tokens::tokens_json(get("fresh").is_some()),
@@ -33,8 +33,8 @@ pub fn route(path: &str, query: &str) -> (&'static str, &'static str, String) {
         "/api/skills/sources" => agent_plugins::skill_sources_json(&get("names").unwrap_or_default()),
         "/api/workspaces" => workspace::workspaces_json(),
         "/api/project/tree" => files::tree_json(&get("dir").unwrap_or_default()),
-        "/api/project/changes" => modediff::changes_json(&get("dir").unwrap_or_default()),
-        "/api/use/files" => modediff::files_json(&get("dir").unwrap_or_default()),
+        "/api/project/changes" => mode_diff::changes_json(&get("dir").unwrap_or_default()),
+        "/api/use/files" => mode_diff::files_json(&get("dir").unwrap_or_default()),
         "/api/project/file" => files::file_json(
             &get("dir").unwrap_or_default(),
             &get("path").unwrap_or_default(),
@@ -58,9 +58,9 @@ pub fn post(path: &str, body: &str) -> (&'static str, &'static str, String) {
         "/pair/start" => pair::start_json(),
         "/pair/status" => pair::status_json(body),
         "/api/check" => repo::check_json(),
-        "/api/use" => engine::page::use_json(body),
-        "/api/use/preview" => engine::page::preview_json(body),
-        "/api/run" => engine::page::run_json(body),
+        "/api/use" => engine::mode::mode_page::use_json(body),
+        "/api/use/preview" => engine::mode::mode_page::preview_json(body),
+        "/api/run" => engine::mode::mode_page::run_json(body),
         "/api/mcp/login" => mcp_servers::login_json(body),
         "/api/mcp/logout" => mcp_servers::logout_json(body),
         "/api/mcp/toggle" => engine::mcp_switch::toggle_json(body),
@@ -84,8 +84,8 @@ pub fn post(path: &str, body: &str) -> (&'static str, &'static str, String) {
         "/api/workspaces/remove" => workspace::remove_json(body),
         "/api/workspaces/add-project" => workspace::add_project_json(body),
         "/api/workspaces/remove-project" => workspace::remove_project_json(body),
-        "/api/project/write" => engine::project_file::write_json(body),
-        "/api/project/delete" => engine::project_file::delete_json(body),
+        "/api/project/write" => engine::mode::project_files::write_json(body),
+        "/api/project/delete" => engine::mode::project_files::delete_json(body),
         "/api/stack/write" => stack_files::write_json(body),
         "/api/stack/skill" => skills::new_skill_json(body),
         "/api/stack/skill/add" => skills::add_skill_json(body),

@@ -44,7 +44,7 @@ pub(super) fn run_text(program: &str, args: &[&str]) -> String {
         .unwrap_or_default()
 }
 
-pub(super) fn act(ctx: &mut Ctx, program: &str, args: &[&str]) -> bool {
+pub(super) fn act<X: Default>(ctx: &mut Ctx<X>, program: &str, args: &[&str]) -> bool {
     ctx.act(Act::Run {
         program: program.into(),
         args: args.iter().map(|a| a.to_string()).collect(),
@@ -57,7 +57,7 @@ fn same_dir(a: &str, b: &Path) -> bool {
     fs::canonicalize(a).is_ok_and(|p| p == b)
 }
 
-pub fn register(ctx: &mut Ctx, only: Option<&[String]>) -> Result<(), String> {
+pub fn register<X: Default>(ctx: &mut Ctx<X>, only: Option<&[String]>) -> Result<(), String> {
     let market = ctx.env.market();
     let repo = ctx.env.repo().to_path_buf();
     let repo_text = repo.display().to_string();
@@ -162,7 +162,7 @@ pub fn register(ctx: &mut Ctx, only: Option<&[String]>) -> Result<(), String> {
             ctx.say(format!("codex has a marketplace named {market} from {source}, not from {repo_text}, so whystack leaves it and installs no plugins in Codex. Remove it with: codex plugin marketplace remove {market}"));
             codex_skip = true;
         }
-        let file = ctx.env.codex_home();
+        let file = whystack_providers::agents::adapters::codex::codex_config(&ctx.env.home);
         let have = ctx.read_json(&file)?.unwrap_or(json!({}));
         ran_codex = !codex_skip;
         for name in names.iter().filter(|_| !codex_skip) {

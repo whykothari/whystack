@@ -1,7 +1,7 @@
 use super::*;
 use whystack_stack::stack_files::strings;
 use mode::{ModeAsk, Seen};
-use modefile::{file_sum, set_mode};
+use mode_file::{file_sum, set_mode};
 
 pub fn unhide(ctx: &mut Ctx, dir: &Path) {
     if !project::is_git(dir) {
@@ -100,10 +100,10 @@ pub fn apply_mode(
     }
     let pick = stack.role_pick(name, &cfg, settings_from)?;
     install_missing(ctx, &pick)?;
-    let defaults = port::main_defaults(ctx, seen.main.as_deref())?;
+    let defaults = adapters::main_defaults(ctx, seen.main.as_deref())?;
     let mcp = pick["mcp"].clone();
     if let Some(row) = seen.owned.as_ref().filter(|o| o.has_mode()) {
-        unuse::undo_ready(ctx, &dir, row)?;
+        stop_mode::undo_ready(ctx, &dir, row)?;
     }
     set_mode(ctx, &project, name, true)?;
     mode::set_off(ctx, ask, &project)?;
@@ -121,22 +121,24 @@ pub fn apply_mode(
             .map(|(k, v)| (k.clone(), http(v)))
             .collect(),
     );
-    let kept = unuse::unuse(ctx, &dir, seen.owned.as_ref(), Some(&keep))?;
+    let kept = stop_mode::unuse(ctx, &dir, seen.owned.as_ref(), Some(&keep))?;
     if let Some(main) = &seen.main
         && !seen.had
     {
-        unuse::worktree_seed(ctx, &dir, main)?;
+        stop_mode::worktree_seed(ctx, &dir, main)?;
     }
     set_mode(ctx, &project, name, false)?;
     unhide(ctx, &dir);
-    let mut row = Owned::new(&dir);
-    row.codex_declined = ask.no_trust;
+    let mut row = ProjectMode::new(&dir);
+    if ask.no_trust {
+        row.set("codex", "declined", true);
+    }
     row.name = Some(name.to_string());
     row.worktree = seen.main.clone();
     row.id = seen.main.as_ref().and_then(|_| git_worktrees::worktree_id(&dir));
-    let values = values::mode_values(ctx, name, &cfg, &pick, settings_from)?;
+    let values = mode_values::mode_values(ctx, name, &cfg, &pick, settings_from)?;
     let mcp_off = strings(&cfg["mcp_off"]);
-    let job = port::ModeJob {
+    let job = adapters::ModeJob {
         dir: &dir,
         ask,
         values: &values,
@@ -147,7 +149,7 @@ pub fn apply_mode(
         codex_trust: &codex_trust,
         tracked: &tracked,
     };
-    for writer in port::writers() {
+    for writer in adapters::all() {
         writer.apply(ctx, &job, &mut row)?;
     }
     if !ask.only && ctx.view.exists(&project) {

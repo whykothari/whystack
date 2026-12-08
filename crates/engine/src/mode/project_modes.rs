@@ -1,47 +1,27 @@
 use whystack_base::{database, encryption};
 use rusqlite::{Connection, OptionalExtension, params};
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use std::path::{Path, PathBuf};
 
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct Owned {
+pub struct ProjectMode {
     pub dir: PathBuf,
     pub name: Option<String>,
     pub worktree: Option<PathBuf>,
     pub id: Option<String>,
     pub approved: Option<String>,
-    pub claude_old: Option<Value>,
-    pub codex_old: Option<Value>,
-    pub cursor_old: Option<Value>,
-    pub copilot_old: Option<Value>,
-    pub antigravity_old: Option<Value>,
-    pub claude_keys: Option<Value>,
-    pub claude_mcp: Vec<String>,
-    pub claude_off: Vec<String>,
-    pub copilot_off: Vec<String>,
-    pub cursor_off: Vec<String>,
-    pub codex_trust: bool,
-    pub codex_file: bool,
-    pub codex_declined: bool,
-}
-
-fn list(value: &Value) -> Vec<String> {
-    whystack_stack::stack_files::strings(value)
+    pub agents: Map<String, Value>,
 }
 
 fn text(value: &Value) -> Option<String> {
     value.as_str().map(str::to_string)
 }
 
-fn some(value: &Value) -> Option<Value> {
-    (!value.is_null()).then(|| value.clone())
-}
-
-impl Owned {
-    pub fn new(dir: &Path) -> Owned {
-        Owned {
+impl ProjectMode {
+    pub fn new(dir: &Path) -> ProjectMode {
+        ProjectMode {
             dir: dir.to_path_buf(),
-            ..Owned::default()
+            ..ProjectMode::default()
         }
     }
 
@@ -49,58 +29,73 @@ impl Owned {
         json!({
             "dir": self.dir.display().to_string(), "name": self.name,
             "worktree": self.worktree.as_ref().map(|w| w.display().to_string()),
-            "id": self.id, "approved": self.approved, "claude_old": self.claude_old,
-            "codex_old": self.codex_old, "claude_keys": self.claude_keys,
-            "claude_mcp": self.claude_mcp, "claude_off": self.claude_off,
-            "copilot_off": self.copilot_off, "cursor_off": self.cursor_off,
-            "codex_trust": self.codex_trust, "codex_file": self.codex_file,
-            "codex_declined": self.codex_declined, "cursor_old": self.cursor_old,
-            "copilot_old": self.copilot_old, "antigravity_old": self.antigravity_old,
+            "id": self.id, "approved": self.approved, "agents": self.agents,
         })
     }
 
-    pub fn from_json(v: &Value) -> Owned {
-        Owned {
+    pub fn from_json(v: &Value) -> ProjectMode {
+        ProjectMode {
             dir: PathBuf::from(v["dir"].as_str().unwrap_or_default()),
             name: text(&v["name"]),
             worktree: text(&v["worktree"]).map(PathBuf::from),
             id: text(&v["id"]),
             approved: text(&v["approved"]),
-            claude_old: some(&v["claude_old"]),
-            codex_old: some(&v["codex_old"]),
-            cursor_old: some(&v["cursor_old"]),
-            copilot_old: some(&v["copilot_old"]),
-            antigravity_old: some(&v["antigravity_old"]),
-            claude_keys: some(&v["claude_keys"]),
-            claude_mcp: list(&v["claude_mcp"]),
-            claude_off: list(&v["claude_off"]),
-            copilot_off: list(&v["copilot_off"]),
-            cursor_off: list(&v["cursor_off"]),
-            codex_trust: v["codex_trust"] == Value::Bool(true),
-            codex_file: v["codex_file"] == Value::Bool(true),
-            codex_declined: v["codex_declined"] == Value::Bool(true),
+            agents: v["agents"].as_object().cloned().unwrap_or_default(),
         }
     }
 
-    fn olds(&self) -> [&Option<Value>; 5] {
-        [&self.claude_old, &self.codex_old, &self.cursor_old, &self.copilot_old, &self.antigravity_old]
+    pub fn agent(&self, id: &str) -> &Value {
+        self.agents.get(id).unwrap_or(&Value::Null)
     }
 
-    fn olds_mut(&mut self) -> [&mut Option<Value>; 5] {
-        [&mut self.claude_old, &mut self.codex_old, &mut self.cursor_old, &mut self.copilot_old, &mut self.antigravity_old]
+    pub fn old(&self, id: &str) -> Option<&Value> {
+        Some(&self.agent(id)["old"]).filter(|v| !v.is_null())
+    }
+
+    pub fn list(&self, id: &str, key: &str) -> Vec<String> {
+        whystack_stack::stack_files::strings(&self.agent(id)[key])
+    }
+
+    pub fn flag(&self, id: &str, key: &str) -> bool {
+        self.agent(id)[key] == Value::Bool(true)
+    }
+
+    pub fn set(&mut self, id: &str, key: &str, value: impl Into<Value>) {
+        let agent = self.agents.entry(id).or_insert_with(|| json!({}));
+        if let Some(map) = agent.as_object_mut() {
+            map.insert(key.to_string(), value.into());
+        }
+    }
+
+    pub fn push(&mut self, id: &str, key: &str, item: String) {
+        let mut list = self.list(id, key);
+        list.push(item);
+        self.set(id, key, list);
+    }
+
+    fn olds(&self) -> Vec<&Value> {
+        self.agents.values().map(|a| &a["old"]).filter(|v| !v.is_null()).collect()
+    }
+
+    fn olds_mut(&mut self) -> Vec<&mut Value> {
+        self.agents
+            .values_mut()
+            .filter_map(|a| a.get_mut("old"))
+            .filter(|v| !v.is_null())
+            .collect()
     }
 
     pub fn has_mode(&self) -> bool {
         self.name.is_some()
     }
 
-    pub fn seal(&self, key: Option<&[u8; 32]>) -> Result<Owned, String> {
+    pub fn seal(&self, key: Option<&[u8; 32]>) -> Result<ProjectMode, String> {
         let mut out = self.clone();
         let Some(key) = key else {
             return Ok(out);
         };
         for field in out.olds_mut() {
-            for entry in field.iter_mut().filter_map(Value::as_array_mut).flatten() {
+            for entry in field.as_array_mut().into_iter().flatten() {
                 let had = entry["had"] == Value::Bool(true);
                 let wrote = entry.get("wrote").is_some();
                 for (name, keep) in [("value", had), ("wrote", wrote)] {
@@ -114,7 +109,7 @@ impl Owned {
     }
 
     pub fn sealed(&self) -> bool {
-        self.olds().into_iter().flatten().any(|f| {
+        self.olds().into_iter().any(|f| {
             encryption::is_sealed(f) || f.as_array().into_iter().flatten().any(|e| encryption::is_sealed(&e["value"]) || encryption::is_sealed(&e["wrote"]))
         })
     }
@@ -122,12 +117,11 @@ impl Owned {
     pub fn plain_old(&self) -> bool {
         self.olds()
             .into_iter()
-            .flatten()
             .flat_map(|f| f.as_array().into_iter().flatten())
             .any(|e| e["had"] == Value::Bool(true) && !encryption::is_sealed(&e["value"]))
     }
 
-    pub fn open(&self, key: impl FnOnce() -> Option<[u8; 32]>) -> Result<Owned, String> {
+    pub fn open(&self, key: impl FnOnce() -> Option<[u8; 32]>) -> Result<ProjectMode, String> {
         let mut out = self.clone();
         if !self.sealed() {
             return Ok(out);
@@ -136,10 +130,10 @@ impl Owned {
         let key = key().ok_or_else(|| format!("cannot read the old settings of {shown}: the vault key is not available. Nothing changed"))?;
         let plain = |v: &Value| encryption::open_value(&key, v);
         for field in out.olds_mut() {
-            if let Some(v) = field.as_ref().filter(|v| encryption::is_sealed(v)) {
-                *field = plain(v);
+            if encryption::is_sealed(field) {
+                *field = plain(field).unwrap_or(Value::Null);
             }
-            for entry in field.iter_mut().filter_map(Value::as_array_mut).flatten() {
+            for entry in field.as_array_mut().into_iter().flatten() {
                 if encryption::is_sealed(&entry["value"]) {
                     match plain(&entry["value"]) {
                         Some(v) => entry["value"] = v,
@@ -167,7 +161,6 @@ impl Owned {
     pub fn secret_old(&self) -> Option<String> {
         self.olds()
             .into_iter()
-            .flatten()
             .filter_map(Value::as_array)
             .flatten()
             .filter(|e| e["had"] == Value::Bool(true) && !encryption::is_sealed(&e["value"]))
@@ -205,7 +198,7 @@ pub fn key(dir: &Path) -> String {
     dir.display().to_string()
 }
 
-pub fn load(db: &Connection, dir: &Path) -> Result<Option<Owned>, String> {
+pub fn load(db: &Connection, dir: &Path) -> Result<Option<ProjectMode>, String> {
     let found: Option<String> = db
         .query_row(
             "SELECT json(data) FROM project_modes WHERE dir = ?1",
@@ -216,10 +209,10 @@ pub fn load(db: &Connection, dir: &Path) -> Result<Option<Owned>, String> {
         .map_err(database::err)?;
     Ok(found
         .and_then(|t| serde_json::from_str(&t).ok())
-        .map(|v| Owned::from_json(&v)))
+        .map(|v| ProjectMode::from_json(&v)))
 }
 
-pub fn save(db: &Connection, owned: &Owned, vault_key: Option<&[u8; 32]>) -> Result<(), String> {
+pub fn save(db: &Connection, owned: &ProjectMode, vault_key: Option<&[u8; 32]>) -> Result<(), String> {
     let stored = owned.seal(vault_key)?;
     db.execute(
         "INSERT INTO project_modes (dir, data) VALUES (?1, jsonb(?2))
@@ -236,7 +229,7 @@ pub fn remove(db: &Connection, dir: &Path) -> Result<(), String> {
     Ok(())
 }
 
-pub fn all(db: &Connection) -> Result<Vec<Owned>, String> {
+pub fn all(db: &Connection) -> Result<Vec<ProjectMode>, String> {
     let mut query = db
         .prepare("SELECT json(data) FROM project_modes ORDER BY dir")
         .map_err(database::err)?;
@@ -246,7 +239,7 @@ pub fn all(db: &Connection) -> Result<Vec<Owned>, String> {
     Ok(rows
         .flatten()
         .filter_map(|t| serde_json::from_str::<Value>(&t).ok())
-        .map(|v| Owned::from_json(&v))
+        .map(|v| ProjectMode::from_json(&v))
         .collect())
 }
 
@@ -281,15 +274,15 @@ mod tests {
     fn keeps_a_row_per_project() {
         let dir = std::env::temp_dir().join(format!("whystack-owned-{}", std::process::id()));
         let db = database::open_in(&dir).unwrap();
-        let mut row = Owned::new(Path::new("/p"));
+        let mut row = ProjectMode::new(Path::new("/p"));
         row.name = Some("engineering".into());
-        row.claude_mcp = vec!["a".into()];
-        row.claude_old = Some(json!([{ "path": ["x"], "had": false, "value": null }, { "path": ["y"], "had": true, "value": "tok" }]));
+        row.set("claude", "mcp", vec!["a"]);
+        row.set("claude", "old", json!([{ "path": ["x"], "had": false, "value": null }, { "path": ["y"], "had": true, "value": "tok" }]));
         let k = [3u8; 32];
         save(&db, &row, Some(&k)).unwrap();
         let back = load(&db, Path::new("/p")).unwrap().unwrap();
         assert!(back.sealed() && !back.plain_old());
-        assert_eq!(back.claude_old.as_ref().unwrap()[0]["path"], json!(["x"]));
+        assert_eq!(back.old("claude").unwrap()[0]["path"], json!(["x"]));
         assert!(back.open(|| None).is_err());
         assert_eq!(back.open(|| Some(k)).unwrap(), row);
         save(&db, &back, Some(&k)).unwrap();
@@ -308,7 +301,7 @@ mod tests {
         std::fs::create_dir_all(top.join("a/b")).unwrap();
         let state = dir.join("state");
         let db = database::open_in(&state).unwrap();
-        let mut row = Owned::new(&top);
+        let mut row = ProjectMode::new(&top);
         row.name = Some("design".into());
         save(&db, &row, None).unwrap();
         let stop = dir.join("home");

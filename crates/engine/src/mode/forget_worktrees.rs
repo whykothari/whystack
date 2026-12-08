@@ -1,7 +1,7 @@
 use super::*;
 
-fn forget(ctx: &mut Ctx, row: &Owned, note: Option<String>) -> Result<(), String> {
-    for writer in port::writers() {
+fn forget(ctx: &mut Ctx, row: &ProjectMode, note: Option<String>) -> Result<(), String> {
+    for writer in adapters::all() {
         writer.forget(ctx, row)?;
     }
     ctx.set_owned(&row.dir, None);
@@ -13,7 +13,7 @@ fn forget(ctx: &mut Ctx, row: &Owned, note: Option<String>) -> Result<(), String
 
 pub fn run(ctx: &mut Ctx, quiet: bool) -> Result<(), String> {
     ctx.project = "forget".to_string();
-    for row in mode_record::all(&ctx.db)? {
+    for row in project_modes::all(&ctx.db)? {
         let row = row.open(|| change_history::key(&ctx.env.state)).unwrap_or(row);
         let Some(main) = row.worktree.clone() else {
             continue;
@@ -57,7 +57,7 @@ pub fn run(ctx: &mut Ctx, quiet: bool) -> Result<(), String> {
 }
 
 pub fn any_gone(db: &Connection) -> bool {
-    mode_record::all(db).is_ok_and(|rows| {
+    project_modes::all(db).is_ok_and(|rows| {
         rows.iter().any(|r| {
             r.worktree.is_some()
                 && (fs::symlink_metadata(&r.dir).is_err()
@@ -65,4 +65,25 @@ pub fn any_gone(db: &Connection) -> bool {
                     || r.id != git_worktrees::worktree_id(&r.dir))
         })
     })
+}
+
+#[derive(Clone, Debug)]
+pub struct Forget {
+    pub quiet: bool,
+}
+
+impl Job for Forget {
+    type State = ModeState;
+
+    fn kind(&self) -> &'static str {
+        "forget"
+    }
+
+    fn history(&self) -> &'static str {
+        HISTORY
+    }
+
+    fn run(&self, ctx: &mut Ctx, _applying: bool) -> Result<(bool, Vec<String>), String> {
+        run(ctx, self.quiet).map(|_| (true, Vec::new()))
+    }
 }

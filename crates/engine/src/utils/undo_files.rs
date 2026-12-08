@@ -141,7 +141,9 @@ pub fn can_undo(db: &Connection, project: &str) -> Option<change_history::Row> {
         .filter(|r| r.state == change_history::DONE && change_history::has_copies(db, r.id))
 }
 
-pub fn undo(env: Env, project: &Path) -> Result<Vec<Line>, String> {
+pub type Restore = fn(&Connection, &change_history::Row, &Path, Option<&[u8; 32]>) -> Result<(), String>;
+
+pub fn undo(env: Env, project: &Path, restore: Restore) -> Result<Vec<Line>, String> {
     let _lock = change_lock::lock(&env.state)?;
     let db = whystack_base::database::open_in(&env.state)?;
     let mut out: Vec<Line> = rollback_stale(&db, &env.state)?
@@ -159,11 +161,7 @@ pub fn undo(env: Env, project: &Path) -> Result<Vec<Line>, String> {
     }
     let skipped = revert_all(&db, &env.state, row.id)?;
     let tx = db.unchecked_transaction().map_err(whystack_base::database::err)?;
-    match row.before.as_ref().filter(|b| !b.is_null()) {
-        Some(before) => mode_record::save(&tx, &Owned::from_json(before), change_history::key(&env.state).as_ref())?,
-        None if !key.is_empty() => mode_record::remove(&tx, project)?,
-        None => {}
-    }
+    restore(&tx, &row, project, change_history::key(&env.state).as_ref())?;
     change_history::finish(&tx, row.id, change_history::UNDONE, None)?;
     change_history::drop_copies(&tx, &key, None)?;
     tx.commit().map_err(whystack_base::database::err)?;

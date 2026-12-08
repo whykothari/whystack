@@ -1,5 +1,5 @@
-use crate::Ctx;
-use crate::port::{self, ModeJob, OwnedFile};
+use crate::mode::Ctx;
+use crate::mode::adapters::{self, ModeJob, OwnedFile};
 use whystack_stack::find_stack::short;
 use serde_json::{Map, Value, json};
 use std::path::Path;
@@ -69,7 +69,7 @@ impl McpFile {
             ctx.say(format!(
                 "{} does not get these MCP servers in {shown}: {}. Each has an env or a header value, or a type that {} cannot read",
                 self.agent,
-                port::names(&left_out),
+                adapters::names(&left_out),
                 self.agent
             ));
         }
@@ -90,8 +90,8 @@ impl McpFile {
             return Ok(None);
         }
         let added: Vec<String> = new.keys().cloned().collect();
-        let old = port::write_keys(ctx, &file, &json!({ "mcpServers": new }), None)?;
-        ctx.say(format!("{} gets these MCP servers in {shown}: {}", self.agent, port::names(&added)));
+        let old = adapters::write_keys(ctx, &file, &json!({ "mcpServers": new }), None)?;
+        ctx.say(format!("{} gets these MCP servers in {shown}: {}", self.agent, adapters::names(&added)));
         Ok(Some(old))
     }
 }

@@ -1,4 +1,4 @@
-use super::edit::{self, Edit};
+use crate::staged_files::{self, Edit};
 use super::plugin_switch::edit_toml_locked;
 use whystack_providers::mcp_servers::sync::*;
 use whystack_providers::plugins::{config_lock, read_config};
@@ -160,5 +160,7 @@ pub fn codex_add(home: &Path, name: &str, server: &Server) -> Result<(), String>
         ));
     }
     let note = format!("added the MCP server {name} to Codex");
-    edit::save(Edit::computer(&note).write(&path, &new, 0o600))
+    staged_files::save(Edit::computer(HISTORY, &note).write(&path, &new, 0o600))
 }
+
+pub const HISTORY: &str = "server_history";

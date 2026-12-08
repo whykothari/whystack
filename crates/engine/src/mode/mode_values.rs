@@ -31,9 +31,9 @@ pub fn mode_values(
     settings_from: Option<&Path>,
 ) -> Result<Value, String> {
     let found = domains(ctx, name, cfg, settings_from);
-    let ask = port::ValueAsk { cfg, pick, domains: &found };
+    let ask = adapters::ValueAsk { cfg, pick, domains: &found };
     Ok(Value::Object(
-        port::writers()
+        adapters::all()
             .iter()
             .map(|w| (w.id().to_string(), w.values(ctx, &ask)))
             .collect(),

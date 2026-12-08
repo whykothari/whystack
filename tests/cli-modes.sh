@@ -178,7 +178,7 @@ git -C "$work/lone" worktree add -q "$g" 2>/dev/null
 g="$(cd "$g" && pwd -P)"
 expect "mode in a worktree that goes away" "$whystack" mode engineering "$g"
 [ -n "$(row "$g" worktree)" ] && pass "whystack records a worktree" || fail "whystack records a worktree"
-row_set "$g" claude_mcp "$(row "$g" claude_mcp | jq -c '. + ["one"]')"
+row_set "$g" agents.claude.mcp "$(row "$g" agents.claude.mcp | jq -sc '(.[0] // []) + ["one"]')"
 printf '{"projects": {"%s": {"mcpServers": {"one": {}}}, "%s": {"keep": true}}}\n' "$g" "$work/lone" >"$HOME/.claude.json"
 has "$HOME/.codex/config.toml" "$g" && pass "Codex trusts the worktree" || fail "Codex trusts the worktree"
 git -C "$work/lone" worktree remove --force "$g"
@@ -191,8 +191,8 @@ g="$work/lone/.claude/worktrees/mine"
 git -C "$work/lone" worktree add -q "$g" 2>/dev/null
 g="$(cd "$g" && pwd -P)"
 expect "mode in a worktree with a hand-added server" "$whystack" mode engineering "$g"
-row_set "$g" claude_mcp "$(row "$g" claude_mcp | jq -c '. + ["one"]')"
-row_set "$g" claude_off '["off"]'
+row_set "$g" agents.claude.mcp "$(row "$g" agents.claude.mcp | jq -sc '(.[0] // []) + ["one"]')"
+row_set "$g" agents.claude.off '["off"]'
 printf '{"projects": {"%s": {"mcpServers": {"one": {}, "mine": {}}, "disabledMcpServers": ["off", "own"]}}}\n' "$g" >"$HOME/.claude.json"
 git -C "$work/lone" worktree remove --force "$g"
 expect "status after a worktree with a hand-added server is gone" "$whystack" status
@@ -215,12 +215,12 @@ g="$work/lone/.claude/worktrees/bad-toml"
 git -C "$work/lone" worktree add -q "$g" 2>/dev/null
 g="$(cd "$g" && pwd -P)"
 expect "mode in a worktree before a TOML error" "$whystack" mode engineering "$g"
-[ "$(row "$g" codex_trust)" = 1 ] && pass "whystack records the Codex trust of the worktree" || fail "whystack records the Codex trust of the worktree"
+[ "$(row "$g" agents.codex.trust)" = 1 ] && pass "whystack records the Codex trust of the worktree" || fail "whystack records the Codex trust of the worktree"
 cp "$HOME/.codex/config.toml" "$work/codex-good.toml"
 printf 'broken = [\n' >>"$HOME/.codex/config.toml"
 git -C "$work/lone" worktree remove --force "$g"
 "$whystack" status >"$work/out" 2>&1 || true
-[ "$(row "$g" codex_trust)" = 1 ] && has "$work/out" "is not valid TOML" &&
+[ "$(row "$g" agents.codex.trust)" = 1 ] && has "$work/out" "is not valid TOML" &&
 	pass "a TOML error keeps the record of a gone worktree" || { fail "a TOML error keeps the record of a gone worktree"; cat "$work/out"; }
 cp "$work/codex-good.toml" "$HOME/.codex/config.toml"
 expect "status after the TOML is fixed" "$whystack" status

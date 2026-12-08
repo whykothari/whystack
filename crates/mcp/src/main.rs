@@ -13,6 +13,7 @@ fn main() -> ExitCode {
     if whystack_base::refuse_test_build(NAME) {
         return ExitCode::from(1);
     }
+    whystack_projects::project::use_mode_source(whystack_engine::mode::project_list::projects);
     let mut write = false;
     for arg in std::env::args().skip(1) {
         match arg.as_str() {

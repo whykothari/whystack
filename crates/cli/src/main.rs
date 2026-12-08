@@ -6,7 +6,9 @@ mod stack_cmds;
 use std::io::IsTerminal;
 use std::path::PathBuf;
 use std::process::ExitCode;
-use whystack_engine::{self as engine, Job, Line, Outcome};
+use whystack_engine::link::Link;
+use whystack_engine::mode::{Allow, Forget};
+use whystack_engine::{self as engine, Line, Outcome};
 use whystack_projects::project;
 use whystack_stack::find_stack;
 
@@ -62,7 +64,7 @@ fn link(args: &[String]) -> ExitCode {
         }
     }
     if dry {
-        return match engine::plan(&Job::Link { dry: true }, false) {
+        return match engine::plan(&Link { dry: true }, false) {
             Ok(plan) => {
                 print(&plan.out);
                 match &plan.error {
@@ -73,7 +75,7 @@ fn link(args: &[String]) -> ExitCode {
             Err(e) => fail(&e, 1),
         };
     }
-    done(engine::apply(&Job::Link { dry: false }, None))
+    done(engine::apply(&Link { dry: false }, None))
 }
 
 fn allow(args: &[String]) -> ExitCode {
@@ -88,13 +90,13 @@ fn allow(args: &[String]) -> ExitCode {
         Err(e) => return fail(&e, 1),
     };
     forget(false);
-    done(engine::apply(&Job::Allow { domain, dir, yes }, None))
+    done(engine::apply(&Allow { domain, dir, yes }, None))
 }
 
 pub fn forget(quiet: bool) {
-    let gone = whystack_base::database::open().is_ok_and(|db| engine::forget::any_gone(&db));
+    let gone = whystack_base::database::open().is_ok_and(|db| engine::mode::forget_worktrees::any_gone(&db));
     if gone {
-        let outcome = engine::apply(&Job::Forget { quiet }, None);
+        let outcome = engine::apply(&Forget { quiet }, None);
         print(&outcome.out);
     }
 }
@@ -146,7 +148,7 @@ fn undo(args: &[String]) -> ExitCode {
         Ok(env) => env,
         Err(e) => return fail(&e, 1),
     };
-    match engine::utils::undo_files::undo(env, &target) {
+    match engine::undo(env, &target) {
         Ok(out) => {
             print(&out);
             ExitCode::SUCCESS
@@ -160,7 +162,7 @@ fn applied(dir: Option<&str>) -> ExitCode {
         Ok(stack) => find_stack::set_root(&stack),
         Err(_) => find_stack::forget_own(),
     }
-    if let Some((top, name)) = whystack_projects::mode_record::applied(std::path::Path::new(dir.unwrap_or("."))) {
+    if let Some((top, name)) = whystack_engine::mode::project_modes::applied(std::path::Path::new(dir.unwrap_or("."))) {
         println!("{name}\t{}", top.display());
     }
     ExitCode::SUCCESS
@@ -192,6 +194,7 @@ fn main() -> ExitCode {
     if whystack_base::refuse_test_build("whystack") {
         return ExitCode::from(1);
     }
+    whystack_projects::project::use_mode_source(whystack_engine::mode::project_list::projects);
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().is_some_and(|a| a == "mode") && args.get(1).is_some_and(|a| a == "--applied") {
         return applied(args.get(2).map(String::as_str));

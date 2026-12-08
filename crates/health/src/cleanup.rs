@@ -1,4 +1,5 @@
-use whystack_engine::{self as engine, Job, forget};
+use whystack_engine::mode::forget_worktrees;
+use whystack_engine::{self as engine, mode::Forget};
 use whystack_stack::find_stack::{self, short};
 use whystack_base::database;
 use std::fs;
@@ -57,11 +58,11 @@ pub fn cleanup(dry: bool) -> Result<Vec<String>, String> {
             Err(e) => said.push(format!("warning: cannot remove {}: {e}", short(&found.path))),
         }
     }
-    let gone = state.join(database::FILE).is_file() && database::open_in(&state).is_ok_and(|db| forget::any_gone(&db));
+    let gone = state.join(database::FILE).is_file() && database::open_in(&state).is_ok_and(|db| forget_worktrees::any_gone(&db));
     if gone && dry {
         said.push("would remove the mode records of worktrees that are gone".to_string());
     } else if gone {
-        let outcome = engine::apply(&Job::Forget { quiet: false }, None);
+        let outcome = engine::apply(&Forget { quiet: false }, None);
         said.extend(super::texts(&outcome.out));
     }
     if said.is_empty() {

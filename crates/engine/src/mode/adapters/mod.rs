@@ -1,6 +1,14 @@
+pub mod antigravity;
+pub mod claude;
+pub mod codex;
+pub mod copilot;
+pub mod cursor;
+pub mod mcp_file;
+pub mod standard;
+
 use super::*;
 use whystack_stack::stack_files::strings;
-use mode::ModeAsk;
+use crate::mode::ModeAsk;
 
 pub struct OwnedFile {
     pub rel: &'static str,
@@ -32,40 +40,44 @@ impl ModeJob<'_> {
     }
 }
 
-pub trait ModeWriter: Sync {
+pub trait ModeAdapter: Sync {
     fn id(&self) -> &'static str;
 
     fn settings(&self) -> Option<OwnedFile> {
         None
     }
 
-    fn old<'a>(&self, _row: &'a Owned) -> Option<&'a Value> {
-        None
+    fn old<'a>(&self, row: &'a ProjectMode) -> Option<&'a Value> {
+        row.old(self.id())
+    }
+
+    fn page_fields(&self, _row: &ProjectMode) -> Vec<(&'static str, Value)> {
+        Vec::new()
     }
 
     fn values(&self, _ctx: &Ctx, _ask: &ValueAsk) -> Value {
         json!({})
     }
 
-    fn ready(&self, _ctx: &mut Ctx, _dir: &Path, _owned: &Owned) -> Result<(), String> {
+    fn ready(&self, _ctx: &mut Ctx, _dir: &Path, _owned: &ProjectMode) -> Result<(), String> {
         Ok(())
     }
 
-    fn apply(&self, _ctx: &mut Ctx, _job: &ModeJob, _row: &mut Owned) -> Result<(), String> {
+    fn apply(&self, _ctx: &mut Ctx, _job: &ModeJob, _row: &mut ProjectMode) -> Result<(), String> {
         Ok(())
     }
 
-    fn unuse(&self, _ctx: &mut Ctx, _dir: &Path, _owned: &Owned, _keep: Option<&Value>) -> Result<Vec<String>, String> {
+    fn unuse(&self, _ctx: &mut Ctx, _dir: &Path, _owned: &ProjectMode, _keep: Option<&Value>) -> Result<Vec<String>, String> {
         Ok(Vec::new())
     }
 
-    fn forget(&self, _ctx: &mut Ctx, _row: &Owned) -> Result<(), String> {
+    fn forget(&self, _ctx: &mut Ctx, _row: &ProjectMode) -> Result<(), String> {
         Ok(())
     }
 }
 
-pub fn writers() -> &'static [&'static dyn ModeWriter] {
-    super::adapters::WRITERS
+pub fn all() -> &'static [&'static dyn ModeAdapter] {
+    ALL
 }
 
 pub fn valid(ctx: &mut Ctx, path: &Path) -> bool {
@@ -134,7 +146,7 @@ pub fn prune_dirs(ctx: &mut Ctx, file: &Path, count: usize) {
     }
 }
 
-pub fn main_default(ctx: &Ctx, main: &Path, writer: &dyn ModeWriter) -> Result<Option<Value>, String> {
+pub fn main_default(ctx: &Ctx, main: &Path, writer: &dyn ModeAdapter) -> Result<Option<Value>, String> {
     let Some(owned_file) = writer.settings() else {
         return Ok(None);
     };
@@ -161,10 +173,19 @@ pub fn main_default(ctx: &Ctx, main: &Path, writer: &dyn ModeWriter) -> Result<O
 
 pub fn main_defaults(ctx: &Ctx, main: Option<&Path>) -> Result<Value, String> {
     let mut out = serde_json::Map::new();
-    for writer in main.iter().flat_map(|_| writers()) {
+    for writer in main.iter().flat_map(|_| all()) {
         if let Some(value) = main_default(ctx, main.unwrap_or(Path::new("")), *writer)? {
             out.insert(writer.id().to_string(), value);
         }
     }
     Ok(Value::Object(out))
 }
+
+const ALL: &[&dyn ModeAdapter] = &[
+    &claude::Claude,
+    &copilot::Copilot,
+    &cursor::Cursor,
+    &antigravity::Antigravity,
+    &codex::Codex,
+    &standard::Standard,
+];

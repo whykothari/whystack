@@ -1,7 +1,9 @@
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use whystack_engine::mode::{ModeAsk, modes};
-use whystack_engine::{self as engine, Job};
+use whystack_engine::link::Link;
+use whystack_engine::mode::Allow;
+use whystack_engine::{self as engine, Outcome, Plan};
 use whystack_stack::Stack;
 use whystack_stack::text_checks::is_domain;
 
@@ -157,9 +159,33 @@ fn folder(args: &Value) -> Result<PathBuf, String> {
     std::fs::canonicalize(&dir).map_err(|_| format!("{dir} is no folder"))
 }
 
-fn job(action: &str, args: &Value) -> Result<Job, String> {
+enum Change {
+    Mode(ModeAsk),
+    Allow(Allow),
+    Link(Link),
+}
+
+impl Change {
+    fn plan(&self) -> Result<Plan, String> {
+        match self {
+            Change::Mode(job) => engine::plan(job, true),
+            Change::Allow(job) => engine::plan(job, true),
+            Change::Link(job) => engine::plan(job, true),
+        }
+    }
+
+    fn apply(&self, sum: &str) -> Outcome {
+        match self {
+            Change::Mode(job) => engine::apply(job, Some(sum)),
+            Change::Allow(job) => engine::apply(job, Some(sum)),
+            Change::Link(job) => engine::apply(job, Some(sum)),
+        }
+    }
+}
+
+fn job(action: &str, args: &Value) -> Result<Change, String> {
     match action {
-        "mode" => Ok(Job::Mode(ModeAsk {
+        "mode" => Ok(Change::Mode(ModeAsk {
             name: Some(text(args, "mode")?),
             dir: folder(args)?,
             yes: true,
@@ -171,20 +197,20 @@ fn job(action: &str, args: &Value) -> Result<Job, String> {
             if !is_domain(&domain) || domain.contains('/') {
                 return Err(format!("not a domain: {domain}"));
             }
-            Ok(Job::Allow {
+            Ok(Change::Allow(Allow {
                 domain,
                 dir: folder(args)?,
                 yes: true,
-            })
+            }))
         }
-        "link" => Ok(Job::Link { dry: false }),
+        "link" => Ok(Change::Link(Link { dry: false })),
         other => Err(format!("no action {other}. Use mode, allow, or link")),
     }
 }
 
 fn show(args: &Value) -> Result<String, String> {
     let dir = folder(args)?;
-    let mode = match whystack_projects::mode_record::applied(&dir) {
+    let mode = match whystack_engine::mode::project_modes::applied(&dir) {
         Some((top, name)) => format!("mode {name} at {}", top.display()),
         None => "no mode".to_string(),
     };
@@ -194,7 +220,7 @@ fn show(args: &Value) -> Result<String, String> {
 
 fn plan(args: &Value) -> Result<String, String> {
     let action = text(args, "action")?;
-    let plan = engine::plan(&job(&action, args)?, true)?;
+    let plan = job(&action, args)?.plan()?;
     if let Some(e) = &plan.error {
         return Err(format!("{}\n{e}", engine::lines(&plan.out)));
     }
@@ -209,7 +235,7 @@ fn plan(args: &Value) -> Result<String, String> {
 fn apply(name: &str, args: &Value) -> Result<String, String> {
     let sum = text(args, "sum")?;
     let action = name.trim_end_matches("_apply");
-    let outcome = engine::apply(&job(action, args)?, Some(&sum));
+    let outcome = job(action, args)?.apply(&sum);
     let said = engine::lines(&outcome.out);
     if outcome.stale {
         return Err(format!(

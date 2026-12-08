@@ -73,7 +73,7 @@ pub fn install(ctx: &mut Ctx) -> Result<(), String> {
         {
             try_run(ctx, "codex", &["plugin", "marketplace", "add", &top]);
         }
-        let file = ctx.env.codex_home();
+        let file = whystack_providers::agents::adapters::codex::codex_config(&ctx.env.home);
         let cache = ctx
             .env
             .home

@@ -3,7 +3,7 @@ use serde_json::Value;
 use std::io::IsTerminal;
 use std::process::ExitCode;
 use whystack_engine::mode::ModeAsk;
-use whystack_engine::{self as engine, Job, Plan};
+use whystack_engine::{self as engine, Plan};
 use whystack_stack::find_stack::short;
 
 fn parse(args: &[String]) -> Result<(ModeAsk, bool), (String, u8)> {
@@ -71,7 +71,7 @@ fn show_plan(plan: &Plan) {
 }
 
 fn dry_run(ask: ModeAsk) -> ExitCode {
-    let plan = match engine::plan(&Job::Mode(ask), false) {
+    let plan = match engine::plan(&ask, false) {
         Ok(p) => p,
         Err(e) => return fail(&e, 1),
     };
@@ -81,7 +81,7 @@ fn dry_run(ask: ModeAsk) -> ExitCode {
     if let Some(e) = &plan.error {
         return fail(e, 1);
     }
-    for line in engine::report(&plan) {
+    for line in engine::mode::report(&plan) {
         println!("{line}");
     }
     eprintln!("whystack: a dry run: nothing changed");
@@ -90,7 +90,7 @@ fn dry_run(ask: ModeAsk) -> ExitCode {
 
 fn interactive(mut ask: ModeAsk) -> ExitCode {
     ask.yes = true;
-    let plan = match engine::plan(&Job::Mode(ask.clone()), true) {
+    let plan = match engine::plan(&ask.clone(), true) {
         Ok(p) => p,
         Err(e) => return fail(&e, 1),
     };
@@ -108,7 +108,7 @@ fn interactive(mut ask: ModeAsk) -> ExitCode {
         && !crate::ask(&format!("Trust {} in Codex, so Codex reads its .codex files?", short(dir)))
     {
         ask.no_trust = true;
-        match engine::plan(&Job::Mode(ask.clone()), true) {
+        match engine::plan(&ask.clone(), true) {
             Ok(p) if p.error.is_none() => {
                 show_plan(&p);
                 if !crate::ask("Apply this plan, with no trust in Codex?") {
@@ -121,7 +121,7 @@ fn interactive(mut ask: ModeAsk) -> ExitCode {
             Err(e) => return fail(&e, 1),
         }
     }
-    done(engine::apply(&Job::Mode(ask), Some(&sum)))
+    done(engine::apply(&ask, Some(&sum)))
 }
 
 pub fn run(args: &[String]) -> ExitCode {
@@ -136,7 +136,7 @@ pub fn run(args: &[String]) -> ExitCode {
         forget(false);
     }
     if ask.name.is_none() || ask.check {
-        return match engine::plan(&Job::Mode(ask), false) {
+        return match engine::plan(&ask, false) {
             Ok(plan) => {
                 print(&plan.out);
                 match &plan.error {
@@ -150,5 +150,5 @@ pub fn run(args: &[String]) -> ExitCode {
     if std::io::stdin().is_terminal() && !ask.yes {
         return interactive(ask);
     }
-    done(engine::apply(&Job::Mode(ask), None))
+    done(engine::apply(&ask, None))
 }

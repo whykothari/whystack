@@ -1,4 +1,4 @@
-use super::edit::{self, Edit};
+use crate::staged_files::{self, Edit};
 use whystack_stack::find_stack::{home, root, short};
 use whystack_providers::plugins::*;
 use serde_json::{Value, json};
@@ -30,10 +30,10 @@ pub fn edit_toml_locked(
     };
     let note = format!("set {key} of {name} in {}", short(path));
     let edit = match project {
-        Some(dir) => Edit::project(dir, &note),
-        None => Edit::computer(&note),
+        Some(dir) => Edit::project(HISTORY, dir, &note),
+        None => Edit::computer(HISTORY, &note),
     };
-    edit::save(edit.write(path, &new, 0o600))
+    staged_files::save(edit.write(path, &new, 0o600))
 }
 
 pub fn clear_claude_project(dir: &Path, id: &str) -> Result<(), String> {
@@ -56,7 +56,7 @@ pub fn clear_claude_project(dir: &Path, id: &str) -> Result<(), String> {
     }
     let text = serde_json::to_string_pretty(&value).map_err(|e| e.to_string())? + "\n";
     let note = format!("cleared the project setting of {id}");
-    edit::save(Edit::project(dir, &note).write(&path, &text, 0o600))
+    staged_files::save(Edit::project(HISTORY, dir, &note).write(&path, &text, 0o600))
 }
 
 pub fn trust_codex_project(home: &Path, dir: &Path) -> Result<(), String> {
@@ -189,3 +189,5 @@ pub fn set_json(body: &str) -> Result<String, String> {
     }
     Ok(json!({ "ok": true }).to_string())
 }
+
+pub const HISTORY: &str = "plugin_history";

@@ -3,7 +3,7 @@ use crate::agents::agent_port::AgentActs;
 use crate::agents::run_capped_all;
 use whystack_base::run_program::Spec;
 use serde_json::{Value, json};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 pub const AGENT: Agent = Agent {
@@ -41,4 +41,8 @@ impl AgentActs for Codex {
             Err(_) => json!({ "state": "unknown" }),
         }
     }
+}
+
+pub fn codex_config(home: &Path) -> PathBuf {
+    home.join(AGENT.config).join("config.toml")
 }

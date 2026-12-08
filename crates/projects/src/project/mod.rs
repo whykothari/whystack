@@ -6,18 +6,22 @@ pub use find_top::*;
 pub use refuse_links::*;
 pub use sub_projects::*;
 
-use crate::mode_record::Owned;
-use whystack_stack::repo;
 use whystack_stack::find_stack::short;
-use serde_json::{Value, json};
 use std::fs;
 use std::path::{Path, PathBuf};
 
 pub struct Project {
     pub dir: PathBuf,
     pub role: String,
-    pub row: Owned,
     pub worktree: Option<PathBuf>,
+}
+
+type ModeSource = fn() -> Result<Vec<Project>, String>;
+
+static MODE_SOURCE: std::sync::OnceLock<ModeSource> = std::sync::OnceLock::new();
+
+pub fn use_mode_source(source: ModeSource) {
+    let _ = MODE_SOURCE.set(source);
 }
 
 pub fn mode_of(dir: &Path) -> Option<String> {
@@ -29,47 +33,7 @@ pub fn mode_of(dir: &Path) -> Option<String> {
 }
 
 pub fn projects() -> Result<Vec<Project>, String> {
-    let db = whystack_base::database::open()?;
-    let mut list: Vec<Project> = crate::mode_record::all(&db)?
-        .into_iter()
-        .filter_map(|row| {
-            let role = row.name.clone()?;
-            let worktree = row
-                .worktree
-                .clone()
-                .or_else(|| repo::main_clone(&row.dir));
-            Some(Project {
-                dir: row.dir.clone(),
-                role,
-                worktree,
-                row,
-            })
-        })
-        .collect();
-    list.sort_by(|a, b| a.dir.cmp(&b.dir));
-    Ok(list)
-}
-
-pub fn projects_json() -> Result<String, String> {
-    let list: Vec<Value> = projects()?
-        .iter()
-        .map(|p| {
-            let keys = p.row.claude_keys.clone().unwrap_or(json!([]));
-            let mcp = p.row.claude_mcp.clone();
-            json!({
-                "dir": short(&p.dir),
-                "name": p.dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
-                "exists": p.dir.is_dir(),
-                "role": p.role,
-                "claudeKeys": keys,
-                "mcp": mcp,
-                "codex": p.row.codex_file,
-                "picked": picked_mode(&p.dir),
-                "worktree": p.worktree.as_deref().map(short),
-            })
-        })
-        .collect();
-    Ok(json!({ "projects": list, "roles": whystack_stack::roles::mode_names(&whystack_stack::find_stack::stack()?)? }).to_string())
+    MODE_SOURCE.get().map_or(Ok(Vec::new()), |source| source())
 }
 
 pub fn picked_mode(dir: &Path) -> String {

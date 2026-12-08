@@ -13,7 +13,7 @@ use std::thread;
 use std::time::{Duration, UNIX_EPOCH};
 use whystack_health::version;
 use whystack_base::{safe_write, whystack_folders, run_program};
-use whystack_engine::{self as engine, modediff};
+use whystack_engine::{self as engine, mode::mode_diff};
 use whystack_projects::{self as projects, files, folder_picker, workspace};
 use whystack_providers::{
     agents::{self, acp_registry, connected_agents},
@@ -140,6 +140,7 @@ fn main() {
     if whystack_base::refuse_test_build("whystack-ui") {
         std::process::exit(1);
     }
+    whystack_projects::project::use_mode_source(whystack_engine::mode::project_list::projects);
     let mut port = whystack_base::page_settings::DEFAULT_PORT;
     let mut open = true;
     let mut watch = false;

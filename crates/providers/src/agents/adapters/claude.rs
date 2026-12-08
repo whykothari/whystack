@@ -3,7 +3,7 @@ use crate::agents::agent_port::{AgentActs, signed};
 use crate::agents::run_capped;
 use whystack_base::run_program::Spec;
 use serde_json::{Value, json};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 pub const AGENT: Agent = Agent {
@@ -38,4 +38,10 @@ impl AgentActs for Claude {
         };
         signed(status["loggedIn"].as_bool(), status["authMethod"].clone())
     }
+}
+
+pub fn claude_json(home: &Path) -> PathBuf {
+    std::env::var_os("CLAUDE_CONFIG_DIR")
+        .map_or_else(|| home.to_path_buf(), PathBuf::from)
+        .join(".claude.json")
 }

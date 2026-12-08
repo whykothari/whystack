@@ -1,7 +1,7 @@
 use super::mcp_file::{McpFile, command_of, url_of};
-use crate::Ctx;
-use crate::port::{ModeJob, ModeWriter, OwnedFile, ValueAsk};
-use whystack_projects::mode_record::Owned;
+use crate::mode::Ctx;
+use crate::mode::adapters::{ModeJob, ModeAdapter, OwnedFile, ValueAsk};
+use crate::mode::project_modes::ProjectMode;
 use serde_json::{Value, json};
 
 pub struct Antigravity;
@@ -18,7 +18,7 @@ fn shape(def: &Value) -> Option<Value> {
     }
 }
 
-impl ModeWriter for Antigravity {
+impl ModeAdapter for Antigravity {
     fn id(&self) -> &'static str {
         "antigravity"
     }
@@ -27,16 +27,12 @@ impl ModeWriter for Antigravity {
         Some(SERVERS.owned_file())
     }
 
-    fn old<'a>(&self, row: &'a Owned) -> Option<&'a Value> {
-        row.antigravity_old.as_ref()
-    }
-
     fn values(&self, ctx: &Ctx, ask: &ValueAsk) -> Value {
         SERVERS.values(ctx, &ask.pick["mcp"])
     }
 
-    fn apply(&self, ctx: &mut Ctx, job: &ModeJob, row: &mut Owned) -> Result<(), String> {
-        row.antigravity_old = SERVERS.apply(ctx, job, &job.values["antigravity"])?;
+    fn apply(&self, ctx: &mut Ctx, job: &ModeJob, row: &mut ProjectMode) -> Result<(), String> {
+        row.set("antigravity", "old", SERVERS.apply(ctx, job, &job.values["antigravity"])?);
         Ok(())
     }
 }

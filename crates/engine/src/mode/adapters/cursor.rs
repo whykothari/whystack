@@ -1,13 +1,22 @@
 use super::mcp_file::{McpFile, command_of, url_of};
-use crate::port::{self, ModeJob, ModeWriter, OwnedFile, ValueAsk};
-use crate::{Ctx, pretty};
-use whystack_projects::mode_record::Owned;
+use crate::mode::adapters::{self, ModeJob, ModeAdapter, OwnedFile, ValueAsk};
+use crate::mode::Ctx;
+use crate::pretty;
+use whystack_providers::agents::adapters::cursor::cursor_data;
+use crate::mode::project_modes::ProjectMode;
 use whystack_stack::find_stack::short;
 use whystack_stack::stack_files::strings;
 use serde_json::{Value, json};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 pub struct Cursor;
+
+pub fn cursor_file(home: &Path, dir: &Path) -> PathBuf {
+    cursor_data(home).join(format!(
+        "projects/{}/mcp-disabled.json",
+        crate::mode::mode_diff::cursor_slug(&dir.display().to_string())
+    ))
+}
 
 const SERVERS: McpFile = McpFile { agent: "Cursor", rel: ".cursor/mcp.json", config: ".cursor", shape };
 
@@ -19,10 +28,10 @@ fn shape(def: &Value) -> Option<Value> {
 }
 
 fn leave_off(ctx: &mut Ctx, dir: &Path, off: &[String]) -> Vec<String> {
-    if off.is_empty() || !ctx.env.cursor_base().is_dir() {
+    if off.is_empty() || !cursor_data(&ctx.env.home).is_dir() {
         return Vec::new();
     }
-    let file = ctx.env.cursor_file(dir);
+    let file = cursor_file(&ctx.env.home, dir);
     let value = match ctx.read_json(&file) {
         Ok(Some(v)) if v.is_array() => Some(v),
         Ok(None) => None,
@@ -35,7 +44,7 @@ fn leave_off(ctx: &mut Ctx, dir: &Path, off: &[String]) -> Vec<String> {
         }
     };
     let have = value.as_ref().map(strings).unwrap_or_default();
-    let add = port::minus(off, &have);
+    let add = adapters::minus(off, &have);
     if add.is_empty() {
         return Vec::new();
     }
@@ -46,11 +55,11 @@ fn leave_off(ctx: &mut Ctx, dir: &Path, off: &[String]) -> Vec<String> {
         ctx.say(format!("warning: whystack could not write {}", short(&file)));
         return Vec::new();
     }
-    ctx.say(format!("The Cursor CLI leaves these MCP servers off in {}: {}", short(dir), port::names(&add)));
+    ctx.say(format!("The Cursor CLI leaves these MCP servers off in {}: {}", short(dir), adapters::names(&add)));
     add
 }
 
-impl ModeWriter for Cursor {
+impl ModeAdapter for Cursor {
     fn id(&self) -> &'static str {
         "cursor"
     }
@@ -59,17 +68,13 @@ impl ModeWriter for Cursor {
         Some(SERVERS.owned_file())
     }
 
-    fn old<'a>(&self, row: &'a Owned) -> Option<&'a Value> {
-        row.cursor_old.as_ref()
-    }
-
     fn values(&self, ctx: &Ctx, ask: &ValueAsk) -> Value {
         SERVERS.values(ctx, &ask.pick["mcp"])
     }
 
-    fn ready(&self, ctx: &mut Ctx, dir: &Path, owned: &Owned) -> Result<(), String> {
-        let file = ctx.env.cursor_file(dir);
-        if !owned.cursor_off.is_empty() && ctx.view.exists(&file) && !matches!(ctx.read_json(&file), Ok(Some(Value::Array(_)))) {
+    fn ready(&self, ctx: &mut Ctx, dir: &Path, owned: &ProjectMode) -> Result<(), String> {
+        let file = cursor_file(&ctx.env.home, dir);
+        if !owned.list("cursor", "off").is_empty() && ctx.view.exists(&file) && !matches!(ctx.read_json(&file), Ok(Some(Value::Array(_)))) {
             return Err(format!(
                 "{} is not a JSON list, so whystack cannot undo the mode. Fix the file, then run again",
                 short(&file)
@@ -78,21 +83,21 @@ impl ModeWriter for Cursor {
         Ok(())
     }
 
-    fn apply(&self, ctx: &mut Ctx, job: &ModeJob, row: &mut Owned) -> Result<(), String> {
-        row.cursor_off = leave_off(ctx, job.dir, job.mcp_off);
-        row.cursor_old = SERVERS.apply(ctx, job, &job.values["cursor"])?;
+    fn apply(&self, ctx: &mut Ctx, job: &ModeJob, row: &mut ProjectMode) -> Result<(), String> {
+        row.set("cursor", "off", leave_off(ctx, job.dir, job.mcp_off));
+        row.set("cursor", "old", SERVERS.apply(ctx, job, &job.values["cursor"])?);
         Ok(())
     }
 
-    fn unuse(&self, ctx: &mut Ctx, dir: &Path, owned: &Owned, _keep: Option<&Value>) -> Result<Vec<String>, String> {
-        let file = ctx.env.cursor_file(dir);
-        if !owned.cursor_off.is_empty()
+    fn unuse(&self, ctx: &mut Ctx, dir: &Path, owned: &ProjectMode, _keep: Option<&Value>) -> Result<Vec<String>, String> {
+        let file = cursor_file(&ctx.env.home, dir);
+        if !owned.list("cursor", "off").is_empty()
             && let Some(value) = ctx.read_json(&file)?
         {
-            let rest = port::without(&value, &owned.cursor_off);
+            let rest = adapters::without(&value, &owned.list("cursor", "off"));
             if rest.is_empty() {
                 ctx.view.remove(&file)?;
-                port::prune_dirs(ctx, &file, 1);
+                adapters::prune_dirs(ctx, &file, 1);
             } else {
                 ctx.write_json(&file, &json!(rest))?;
             }

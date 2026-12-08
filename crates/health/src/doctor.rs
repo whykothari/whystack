@@ -1,5 +1,5 @@
 use super::{Check, version};
-use whystack_engine::forget;
+use whystack_engine::mode::forget_worktrees;
 use whystack_engine::utils::{change_history, staged_files};
 use whystack_stack::find_stack::{self, short};
 use whystack_base::{run_program, database, encryption};
@@ -49,7 +49,7 @@ pub fn records(dir: &Path) -> Vec<Check> {
     } else {
         Check::warn("store", format!("{cut} applies were cut short. The next change rolls them back"))
     }];
-    if forget::any_gone(&db) {
+    if forget_worktrees::any_gone(&db) {
         out.push(Check::warn("worktrees", "a worktree with a mode is gone. Run whystack cleanup"));
     }
     out

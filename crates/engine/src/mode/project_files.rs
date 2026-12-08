@@ -1,8 +1,7 @@
-use super::edit::{self, Edit};
+use super::*;
+use staged_files::{Edit, outcome_result, run_edit};
 use whystack_projects::files::{NESTED, SETUP_DIRS, git_ignored, no_links_between, setup_files, writable};
 use whystack_projects::workspace::allowed;
-use serde_json::{Value, json};
-use std::fs;
 
 pub fn write_json(body: &str) -> Result<String, String> {
     let value: Value = serde_json::from_str(body).map_err(|e| format!("not valid JSON: {e}"))?;
@@ -39,8 +38,8 @@ pub fn write_json(body: &str) -> Result<String, String> {
     }
     whystack_stack::stack_files::check_syntax(path, text)?;
     let verb = if new { "made" } else { "changed" };
-    let edit = Edit::project(&root, &format!("{verb} {path} on the page"));
-    edit::save(edit.write(&full, text, 0o644))?;
+    let edit = Edit::project(HISTORY, &root, &format!("{verb} {path} on the page"));
+    save(edit.write(&full, text, 0o644))?;
     Ok(json!({ "ok": true, "path": path }).to_string())
 }
 
@@ -58,7 +57,29 @@ pub fn delete_json(body: &str) -> Result<String, String> {
     if meta.is_dir() {
         return Err(format!("{path} is a folder"));
     }
-    let edit = Edit::project(&root, &format!("deleted {path} on the page"));
-    edit::save(edit.remove(&full, &root))?;
+    let edit = Edit::project(HISTORY, &root, &format!("deleted {path} on the page"));
+    save(edit.remove(&full, &root))?;
     Ok(json!({ "ok": true }).to_string())
+}
+
+pub struct ProjectEdit(pub Edit);
+
+impl Job for ProjectEdit {
+    type State = ModeState;
+
+    fn kind(&self) -> &'static str {
+        "edit"
+    }
+
+    fn history(&self) -> &'static str {
+        HISTORY
+    }
+
+    fn run(&self, ctx: &mut Ctx, _applying: bool) -> Result<(bool, Vec<String>), String> {
+        run_edit(ctx, &self.0).map(|_| (true, Vec::new()))
+    }
+}
+
+fn save(edit: Edit) -> Result<(), String> {
+    outcome_result(apply(&ProjectEdit(edit), None))
 }

@@ -1,8 +1,8 @@
-use crate::port::ModeWriter;
+use crate::mode::adapters::ModeAdapter;
 
 pub struct Standard;
 
-impl ModeWriter for Standard {
+impl ModeAdapter for Standard {
     fn id(&self) -> &'static str {
         "standard"
     }

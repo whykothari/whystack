@@ -1,5 +1,6 @@
 use super::*;
-use modefile::{approval_sum, file_sum, set_mcp_off, set_mode};
+use whystack_providers::agents::adapters::claude::claude_json;
+use mode_file::{approval_sum, file_sum, set_mcp_off, set_mode};
 
 #[derive(Clone, Debug, Default)]
 pub struct ModeAsk {
@@ -16,8 +17,8 @@ pub struct ModeAsk {
 pub struct Seen {
     pub dir: PathBuf,
     pub main: Option<PathBuf>,
-    pub owned: Option<Owned>,
-    pub stale: Option<Owned>,
+    pub owned: Option<ProjectMode>,
+    pub stale: Option<ProjectMode>,
     pub had: bool,
 }
 
@@ -48,7 +49,7 @@ pub fn find(ctx: &mut Ctx, ask: &ModeAsk) -> Result<Seen, String> {
             .as_ref()
             .and_then(|r| r.id.clone())
             .is_some_and(|id| Some(id) != git_worktrees::worktree_id(&dir));
-    let had = !stale && row.as_ref().is_some_and(Owned::has_mode);
+    let had = !stale && row.as_ref().is_some_and(ProjectMode::has_mode);
     Ok(Seen {
         dir,
         main,
@@ -153,13 +154,13 @@ pub fn run(ctx: &mut Ctx, ask: &ModeAsk, applying: bool) -> Result<Vec<String>, 
             }
         }
     }
-    let codex_cfg = ctx.env.codex_home();
+    let codex_cfg = whystack_providers::agents::adapters::codex::codex_config(&ctx.env.home);
     let mut codex_trust = ctx
         .read_json(&codex_cfg)
         .map_err(|_| "~/.codex/config.toml is not valid TOML, so nothing changed".to_string())?
         .and_then(|v| v["projects"][dir.display().to_string()]["trust_level"].as_str().map(str::to_string))
         .unwrap_or_default();
-    if seen.stale.as_ref().is_some_and(|s| s.codex_trust) && codex_trust == "trusted" {
+    if seen.stale.as_ref().is_some_and(|s| s.flag("codex", "trust")) && codex_trust == "trusted" {
         codex_trust.clear();
     }
     let tracked = project::codex_files(&dir);
@@ -205,7 +206,7 @@ fn none(ctx: &mut Ctx, ask: &ModeAsk, seen: &Seen) -> Result<(), String> {
     let dir = &seen.dir;
     let project = dir.join(".whystack/config.toml");
     if let Some(row) = seen.owned.as_ref().filter(|o| o.has_mode()) {
-        unuse::undo_ready(ctx, dir, row)?;
+        stop_mode::undo_ready(ctx, dir, row)?;
     }
     set_mode(ctx, &project, "none", true)?;
     if ask.check {
@@ -213,15 +214,15 @@ fn none(ctx: &mut Ctx, ask: &ModeAsk, seen: &Seen) -> Result<(), String> {
     }
     let approved = ctx.view.exists(&project)
         && seen.owned.as_ref().and_then(|o| o.approved.clone()) == file_sum(ctx, &project);
-    unuse::unuse(ctx, dir, seen.owned.as_ref(), None)?;
+    stop_mode::unuse(ctx, dir, seen.owned.as_ref(), None)?;
     if let Some(main) = &seen.main
         && !seen.had
     {
-        unuse::worktree_seed(ctx, dir, main)?;
+        stop_mode::worktree_seed(ctx, dir, main)?;
     }
     set_mode(ctx, &project, "none", false)?;
     if approved && ctx.view.exists(&project) {
-        let mut row = ctx.owned(dir)?.unwrap_or_else(|| Owned::new(dir));
+        let mut row = ctx.owned(dir)?.unwrap_or_else(|| ProjectMode::new(dir));
         row.approved = file_sum(ctx, &project);
         ctx.set_owned(dir, Some(row));
     }
@@ -247,4 +248,37 @@ pub fn set_off(ctx: &mut Ctx, ask: &ModeAsk, project: &Path) -> Result<(), Strin
         set_mcp_off(ctx, project, off)?;
     }
     Ok(())
+}
+
+impl Job for ModeAsk {
+    type State = ModeState;
+
+    fn kind(&self) -> &'static str {
+        "mode"
+    }
+
+    fn history(&self) -> &'static str {
+        HISTORY
+    }
+
+    fn run(&self, ctx: &mut Ctx, applying: bool) -> Result<(bool, Vec<String>), String> {
+        run(ctx, self, applying).map(|a| (true, a))
+    }
+}
+
+pub fn report(plan: &Plan) -> Vec<String> {
+    let claude = Env::load().map(|e| claude_json(&e.home)).ok();
+    plan.changes
+        .iter()
+        .map(|c| {
+            let text = match (&c.new, Some(&c.real) == claude.as_ref()) {
+                (Some(t), true) => serde_json::from_str::<Value>(t)
+                    .map(|v| json!({ "projects": { &plan.project: v["projects"][&plan.project] } }).to_string())
+                    .unwrap_or_else(|_| t.clone()),
+                (t, _) => t.clone().unwrap_or_default(),
+            };
+            let text = if c.new.is_none() { Value::Null } else { json!(text) };
+            json!({ "path": c.real.display().to_string(), "text": text }).to_string()
+        })
+        .collect()
 }

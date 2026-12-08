@@ -39,27 +39,6 @@ impl Env {
             .to_string()
     }
 
-    pub fn claude_json(&self) -> PathBuf {
-        std::env::var_os("CLAUDE_CONFIG_DIR")
-            .map_or_else(|| self.home.clone(), PathBuf::from)
-            .join(".claude.json")
-    }
-
-    pub fn codex_home(&self) -> PathBuf {
-        self.home.join(".codex/config.toml")
-    }
-
-    pub fn cursor_base(&self) -> PathBuf {
-        std::env::var_os("CURSOR_DATA_DIR").map_or_else(|| self.home.join(".cursor"), PathBuf::from)
-    }
-
-    pub fn cursor_file(&self, dir: &Path) -> PathBuf {
-        self.cursor_base().join(format!(
-            "projects/{}/mcp-disabled.json",
-            modediff::cursor_slug(&dir.display().to_string())
-        ))
-    }
-
     pub fn plugin_hashes(&self) -> PathBuf {
         self.state.join("plugins")
     }
@@ -71,29 +50,23 @@ pub enum Line {
     Raw(String),
 }
 
-pub struct Trust {
-    pub dir: PathBuf,
-    pub files: Vec<(PathBuf, Option<String>)>,
-}
-
-pub struct Ctx {
+pub struct Ctx<X = ()> {
     pub env: Env,
     pub view: View,
     pub db: Connection,
     pub acts: Vec<Act>,
     pub out: Vec<Line>,
-    pub owned: BTreeMap<PathBuf, Option<Owned>>,
     pub state_files: BTreeMap<PathBuf, Option<String>>,
     pub log: Vec<(PathBuf, String, String)>,
-    pub trust: Option<Trust>,
     pub project: String,
     pub kind: String,
     pub mode: Option<String>,
     pub dry: bool,
+    pub domain: X,
 }
 
-impl Ctx {
-    pub fn new(env: Env, kind: &str, preview: bool) -> Result<Ctx, String> {
+impl<X: Default> Ctx<X> {
+    pub fn new(env: Env, kind: &str, preview: bool) -> Result<Ctx<X>, String> {
         let db = if preview {
             whystack_base::database::open_preview(&env.state)?
         } else {
@@ -105,14 +78,13 @@ impl Ctx {
             db,
             acts: Vec::new(),
             out: Vec::new(),
-            owned: BTreeMap::new(),
             state_files: BTreeMap::new(),
             log: Vec::new(),
-            trust: None,
             project: String::new(),
             kind: kind.to_string(),
             mode: None,
             dry: true,
+            domain: X::default(),
         })
     }
 
@@ -122,19 +94,6 @@ impl Ctx {
 
     pub fn raw(&mut self, text: impl Into<String>) {
         self.out.push(Line::Raw(text.into()));
-    }
-
-    pub fn owned(&self, dir: &Path) -> Result<Option<Owned>, String> {
-        match self.owned.get(dir) {
-            Some(found) => Ok(found.clone()),
-            None => mode_record::load(&self.db, dir)?
-                .map(|row| row.open(|| change_history::key(&self.env.state)))
-                .transpose(),
-        }
-    }
-
-    pub fn set_owned(&mut self, dir: &Path, row: Option<Owned>) {
-        self.owned.insert(dir.to_path_buf(), row);
     }
 
     pub fn state_file(&self, path: &Path) -> Option<String> {
@@ -152,32 +111,6 @@ impl Ctx {
     pub fn act(&mut self, act: Act) -> bool {
         self.acts.push(act);
         true
-    }
-
-    pub fn claude(&mut self, dir: Option<&Path>, args: &[&str], stdin: Option<&str>) -> bool {
-        let file = self.env.claude_json();
-        let Ok(copy) = self.view.at(&file) else {
-            return false;
-        };
-        let config = copy.parent().map(Path::to_path_buf).unwrap_or_default();
-        let mut spec = Spec::new("claude");
-        spec.args(args).env("CLAUDE_CONFIG_DIR", &config);
-        if let Some(dir) = dir {
-            spec.current_dir(dir);
-        }
-        if let Some(text) = stdin {
-            spec.input(text);
-        }
-        let ok = run_program::run(&spec).is_ok_and(|o| o.ok);
-        if ok {
-            self.acts.push(Act::Run {
-                program: "claude".into(),
-                args: args.iter().map(|a| a.to_string()).collect(),
-                dir: dir.map(Path::to_path_buf),
-                stdin: stdin.map(str::to_string),
-            });
-        }
-        ok
     }
 
     pub fn read_json(&mut self, path: &Path) -> Result<Option<Value>, String> {

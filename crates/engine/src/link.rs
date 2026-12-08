@@ -81,7 +81,7 @@ pub fn unpack(ctx: &mut Ctx, harness: &str, device: &Path, write: bool) -> Resul
     }
     ctx.raw("");
     ctx.say(format!("{} differs from agents/stack.toml:", short(device)));
-    let seen = modediff::Seen {
+    let seen = mode::mode_diff::Seen {
         old_name: String::new(),
         new_name: String::new(),
         path: String::new(),
@@ -90,7 +90,7 @@ pub fn unpack(ctx: &mut Ctx, harness: &str, device: &Path, write: bool) -> Resul
     };
     let a = pretty(&view_of(&have, &prefs, harness));
     let b = pretty(&view_of(&want, &prefs, harness));
-    let (diff, _, _) = modediff::unified(&seen, Some(&a), Some(&b));
+    let (diff, _, _) = mode::mode_diff::unified(&seen, Some(&a), Some(&b));
     for line in diff.lines().skip(2) {
         ctx.raw(line);
     }
@@ -252,4 +252,46 @@ pub fn unlink(ctx: &mut Ctx) -> Result<bool, String> {
     let removed = seen.len() + stale_links(ctx, &seen);
     ctx.say(format!("removed {removed} links from the agent folders to the stack"));
     Ok(true)
+}
+
+pub const HISTORY: &str = "device_history";
+
+#[derive(Clone, Debug)]
+pub struct Link {
+    pub dry: bool,
+}
+
+impl Job for Link {
+    type State = ();
+
+    fn kind(&self) -> &'static str {
+        "link"
+    }
+
+    fn history(&self) -> &'static str {
+        HISTORY
+    }
+
+    fn run(&self, ctx: &mut Ctx, _applying: bool) -> Result<(bool, Vec<String>), String> {
+        run(ctx, self.dry).map(|ok| (ok, Vec::new()))
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct Unlink;
+
+impl Job for Unlink {
+    type State = ();
+
+    fn kind(&self) -> &'static str {
+        "unlink"
+    }
+
+    fn history(&self) -> &'static str {
+        HISTORY
+    }
+
+    fn run(&self, ctx: &mut Ctx, _applying: bool) -> Result<(bool, Vec<String>), String> {
+        unlink(ctx).map(|ok| (ok, Vec::new()))
+    }
 }

@@ -1,5 +1,6 @@
 use super::mode::ModeAsk;
-use super::{Job, Plan};
+use super::Forget;
+use crate::{Plan, apply, plan};
 use whystack_projects::project::project_dir;
 use whystack_stack::repo;
 use whystack_stack::roles::mode_names;
@@ -7,16 +8,16 @@ use serde_json::{Value, json};
 use std::path::PathBuf;
 
 pub fn forget_gone_worktrees() {
-    let gone = whystack_base::database::open().is_ok_and(|db| super::forget::any_gone(&db));
+    let gone = whystack_base::database::open().is_ok_and(|db| super::forget_worktrees::any_gone(&db));
     if gone {
-        let _ = super::apply(&Job::Forget { quiet: true }, None);
+        let _ = apply(&Forget { quiet: true }, None);
     }
 }
 pub fn preview_json(body: &str) -> Result<String, String> {
     let value: Value = serde_json::from_str(body).map_err(|e| format!("not valid JSON: {e}"))?;
     let (project, ask) = mode_ask(&value)?;
-    let plan = super::plan(&Job::Mode(ask), true)?;
-    crate::modediff::preview(&project, || plan_lines(&plan))
+    let plan = plan(&ask, true)?;
+    crate::mode::mode_diff::preview(&project, || plan_lines(&plan))
 }
 
 pub fn plan_lines(plan: &Plan) -> Result<(String, String), String> {
@@ -76,7 +77,7 @@ pub fn run_json(body: &str) -> Result<String, String> {
         Some("log") => repo::whystack(&["log"]),
         Some("link") => {
             let _held = repo::stack_writer()?;
-            let done = super::apply(&Job::Link { dry: false }, None);
+            let done = apply(&crate::link::Link { dry: false }, None);
             Ok(json!({ "ok": done.ok, "output": super::lines(&done.out) }).to_string())
         }
         _ => Err("unknown command".to_string()),
@@ -87,9 +88,9 @@ pub fn use_json(body: &str) -> Result<String, String> {
     let value: Value = serde_json::from_str(body).map_err(|e| format!("not valid JSON: {e}"))?;
     let (project, ask) = mode_ask(&value)?;
     let _held = repo::stack_writer()?;
-    let job = Job::Mode(ask.clone());
+    let job = ask.clone();
     if ask.check {
-        let plan = super::plan(&job, false)?;
+        let plan = plan(&job, false)?;
         let mut output = super::lines(&plan.out);
         if let Some(e) = &plan.error {
             output.push_str(&format!("\nwhystack: {e}"));
@@ -98,21 +99,21 @@ pub fn use_json(body: &str) -> Result<String, String> {
     }
     let mut ask = ask;
     ask.check = false;
-    let fresh = super::plan(&job, true)?;
+    let fresh = plan(&job, true)?;
     if let Some(seen) = value["stamp"].as_str()
-        && !crate::modediff::same_as_preview(&project, seen, || plan_lines(&fresh))?
+        && !crate::mode::mode_diff::same_as_preview(&project, seen, || plan_lines(&fresh))?
     {
         return Ok(
-            json!({ "ok": false, "stale": true, "output": crate::modediff::STALE }).to_string(),
+            json!({ "ok": false, "stale": true, "output": crate::mode::mode_diff::STALE }).to_string(),
         );
     }
-    crate::modediff::record(&project, value["stamp"].as_str(), || {
-        if whystack_base::database::open().is_ok_and(|db| super::forget::any_gone(&db)) {
-            let _ = super::apply(&Job::Forget { quiet: false }, None);
+    crate::mode::mode_diff::record(&project, value["stamp"].as_str(), || {
+        if whystack_base::database::open().is_ok_and(|db| super::forget_worktrees::any_gone(&db)) {
+            let _ = apply(&Forget { quiet: false }, None);
         }
-        let done = super::apply(&Job::Mode(ask), Some(&fresh.sum));
+        let done = apply(&ask, Some(&fresh.sum));
         let output = if done.stale {
-            crate::modediff::STALE.to_string()
+            crate::mode::mode_diff::STALE.to_string()
         } else {
             super::lines(&done.out)
         };

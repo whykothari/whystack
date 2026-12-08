@@ -1,7 +1,9 @@
-use crate::port::{self, ModeJob, ModeWriter, OwnedFile, ValueAsk};
-use crate::{Ctx, Trust, staged_files};
+use crate::mode::adapters::{self, ModeJob, ModeAdapter, OwnedFile, ValueAsk};
+use crate::mode::{Ctx, Trust};
+use crate::staged_files;
+use whystack_providers::agents::adapters::codex::codex_config;
 use whystack_base::json_paths;
-use whystack_projects::mode_record::Owned;
+use crate::mode::project_modes::ProjectMode;
 use whystack_projects::project;
 use whystack_stack::find_stack::short;
 use serde_json::{Map, Value, json};
@@ -26,8 +28,8 @@ fn untrust(value: &mut Value, dir: &str) -> bool {
     true
 }
 
-fn trust(ctx: &mut Ctx, dir: &Path, row: &mut Owned) -> Result<(), String> {
-    let home = ctx.env.codex_home();
+fn trust(ctx: &mut Ctx, dir: &Path, row: &mut ProjectMode) -> Result<(), String> {
+    let home = codex_config(&ctx.env.home);
     let mut cfg = ctx.read_json(&home)?.unwrap_or(json!({}));
     let d = dir.display().to_string();
     if cfg["projects"][&d]["trust_level"] == "trusted" {
@@ -35,7 +37,7 @@ fn trust(ctx: &mut Ctx, dir: &Path, row: &mut Owned) -> Result<(), String> {
     }
     json_paths::set(&mut cfg, &["projects".into(), d.clone(), "trust_level".into()], json!("trusted"));
     ctx.write_json(&home, &cfg)?;
-    row.codex_trust = true;
+    row.set("codex", "trust", true);
     ctx.log_change(&home, "none", &format!("trusted {} for Codex", short(dir)));
     ctx.say("Codex reads .codex/config.toml only in a trusted project, so whystack added this to ~/.codex/config.toml:");
     ctx.raw(format!("  [projects.\"{d}\"]"));
@@ -48,7 +50,7 @@ fn trust(ctx: &mut Ctx, dir: &Path, row: &mut Owned) -> Result<(), String> {
             (path, sum)
         })
         .collect();
-    ctx.trust = Some(Trust { dir: dir.to_path_buf(), files });
+    ctx.domain.trust = Some(Trust { agent: "Codex", config: home.clone(), dir: dir.to_path_buf(), files, listed: project::codex_files });
     Ok(())
 }
 
@@ -72,7 +74,7 @@ fn servers(pick: &Value) -> Map<String, Value> {
 
 fn off_map(ctx: &mut Ctx, file: &Path, off: &[String]) -> Result<Map<String, Value>, String> {
     let mut have: Vec<String> = Vec::new();
-    for src in [ctx.env.codex_home(), file.to_path_buf()] {
+    for src in [codex_config(&ctx.env.home), file.to_path_buf()] {
         if let Some(v) = ctx.read_json(&src)? {
             have.extend(v["mcp_servers"].as_object().into_iter().flatten().map(|(k, _)| k.clone()));
         }
@@ -80,7 +82,7 @@ fn off_map(ctx: &mut Ctx, file: &Path, off: &[String]) -> Result<Map<String, Val
     Ok(off.iter().filter(|s| have.contains(s)).map(|s| (s.clone(), json!({ "enabled": false }))).collect())
 }
 
-fn trust_or_say(ctx: &mut Ctx, job: &ModeJob, row: &mut Owned) -> Result<(), String> {
+fn trust_or_say(ctx: &mut Ctx, job: &ModeJob, row: &mut ProjectMode) -> Result<(), String> {
     let shown = short(job.dir);
     if job.codex_trust == "untrusted" {
         ctx.say(format!(
@@ -99,17 +101,13 @@ fn trust_or_say(ctx: &mut Ctx, job: &ModeJob, row: &mut Owned) -> Result<(), Str
     Ok(())
 }
 
-impl ModeWriter for Codex {
+impl ModeAdapter for Codex {
     fn id(&self) -> &'static str {
         "codex"
     }
 
     fn settings(&self) -> Option<OwnedFile> {
         Some(OwnedFile { rel: CONFIG, remove_empty: true, prune: 1 })
-    }
-
-    fn old<'a>(&self, row: &'a Owned) -> Option<&'a Value> {
-        row.codex_old.as_ref()
     }
 
     fn values(&self, ctx: &Ctx, ask: &ValueAsk) -> Value {
@@ -128,15 +126,19 @@ impl ModeWriter for Codex {
             proxy.insert("domains".into(), Value::Object(allow));
             keys = json_paths::merge(&keys, &json!({ "features": { "network_proxy": Value::Object(proxy) } }));
         }
-        if let Some(map) = port::plugin_map(ask.pick, json!({ "enabled": true }), json!({ "enabled": false })) {
+        if let Some(map) = adapters::plugin_map(ask.pick, json!({ "enabled": true }), json!({ "enabled": false })) {
             keys = json_paths::merge(&keys, &json!({ "plugins": map }));
         }
         keys
     }
 
-    fn ready(&self, ctx: &mut Ctx, _dir: &Path, owned: &Owned) -> Result<(), String> {
-        let home_cfg = ctx.env.codex_home();
-        if !owned.codex_trust || !ctx.view.exists(&home_cfg) {
+    fn page_fields(&self, row: &ProjectMode) -> Vec<(&'static str, Value)> {
+        vec![("codex", json!(row.flag("codex", "file")))]
+    }
+
+    fn ready(&self, ctx: &mut Ctx, _dir: &Path, owned: &ProjectMode) -> Result<(), String> {
+        let home_cfg = codex_config(&ctx.env.home);
+        if !owned.flag("codex", "trust") || !ctx.view.exists(&home_cfg) {
             return Ok(());
         }
         if ctx.read_json(&home_cfg).is_err() {
@@ -152,7 +154,7 @@ impl ModeWriter for Codex {
         Ok(())
     }
 
-    fn apply(&self, ctx: &mut Ctx, job: &ModeJob, row: &mut Owned) -> Result<(), String> {
+    fn apply(&self, ctx: &mut Ctx, job: &ModeJob, row: &mut ProjectMode) -> Result<(), String> {
         let file = job.dir.join(CONFIG);
         let off = off_map(ctx, &file, job.mcp_off)?;
         let mut keys = job.values["codex"].clone();
@@ -162,14 +164,14 @@ impl ModeWriter for Codex {
         if keys == json!({}) {
             return Ok(());
         }
-        row.codex_old = Some(port::write_keys(ctx, &file, &keys, job.default_of("codex"))?);
-        row.codex_file = true;
+        row.set("codex", "old", Some(adapters::write_keys(ctx, &file, &keys, job.default_of("codex"))?));
+        row.set("codex", "file", true);
         trust_or_say(ctx, job, row)
     }
 
-    fn unuse(&self, ctx: &mut Ctx, dir: &Path, owned: &Owned, _keep: Option<&Value>) -> Result<Vec<String>, String> {
-        let home_cfg = ctx.env.codex_home();
-        if owned.codex_trust
+    fn unuse(&self, ctx: &mut Ctx, dir: &Path, owned: &ProjectMode, _keep: Option<&Value>) -> Result<Vec<String>, String> {
+        let home_cfg = codex_config(&ctx.env.home);
+        if owned.flag("codex", "trust")
             && let Some(mut value) = ctx.read_json(&home_cfg)?
             && untrust(&mut value, &dir.display().to_string())
         {
@@ -178,9 +180,9 @@ impl ModeWriter for Codex {
         Ok(Vec::new())
     }
 
-    fn forget(&self, ctx: &mut Ctx, row: &Owned) -> Result<(), String> {
-        let home_cfg = ctx.env.codex_home();
-        if !row.codex_trust || !ctx.view.exists(&home_cfg) {
+    fn forget(&self, ctx: &mut Ctx, row: &ProjectMode) -> Result<(), String> {
+        let home_cfg = codex_config(&ctx.env.home);
+        if !row.flag("codex", "trust") || !ctx.view.exists(&home_cfg) {
             return Ok(());
         }
         let Ok(Some(mut value)) = ctx.read_json(&home_cfg) else {
