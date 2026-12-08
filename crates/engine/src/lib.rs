@@ -11,8 +11,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 pub mod device;
+pub mod mcp_servers;
 pub mod mode;
-pub mod mcp_switch;
 pub mod plugins;
 pub mod utils;
 

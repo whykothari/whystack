@@ -57,7 +57,7 @@ fn a_page_delete_removes_empty_folders_and_undo_makes_the_file_again() {
 fn a_computer_edit_uses_the_computer_undo() {
     let dir = scratch("computer");
     let file = dir.join("home/.codex/config.toml");
-    let edit = Edit::computer(mcp_switch::HISTORY, "added the MCP server x to Codex").write(&file, "[mcp_servers.x]\ncommand = \"x\"\n", 0o600);
+    let edit = Edit::computer(mcp_servers::HISTORY, "added the MCP server x to Codex").write(&file, "[mcp_servers.x]\ncommand = \"x\"\n", 0o600);
     assert!(apply_with(env(&dir), &edit, None).ok);
     assert!(file.is_file());
     crate::undo(env(&dir), Path::new("")).unwrap();
