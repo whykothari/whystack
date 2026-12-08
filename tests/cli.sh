@@ -27,9 +27,9 @@ refuse() {
 	if "$@" >"$work/out" 2>&1; then fail "$name"; sed 's/^/     /' "$work/out"; else pass "$name"; fi
 }
 has() { grep -qF -- "$2" "$1"; }
-row() { sqlite3 "$HOME/.whystack/state/whystack.db" "SELECT json_extract(data, '\$.$2') FROM projects WHERE dir = '$1'" 2>/dev/null || true; }
-has_row() { [ -n "$(sqlite3 "$HOME/.whystack/state/whystack.db" "SELECT 1 FROM projects WHERE dir = '$1'" 2>/dev/null)" ]; }
-row_set() { sqlite3 "$HOME/.whystack/state/whystack.db" "UPDATE projects SET data = json_set(data, '\$.$2', json('$3')) WHERE dir = '$1'"; }
+row() { sqlite3 "$HOME/.whystack/state/whystack.db" "SELECT json_extract(data, '\$.$2') FROM project_modes WHERE dir = '$1'" 2>/dev/null || true; }
+has_row() { [ -n "$(sqlite3 "$HOME/.whystack/state/whystack.db" "SELECT 1 FROM project_modes WHERE dir = '$1'" 2>/dev/null)" ]; }
+row_set() { sqlite3 "$HOME/.whystack/state/whystack.db" "UPDATE project_modes SET data = jsonb_set(data, '\$.$2', json('$3')) WHERE dir = '$1'"; }
 
 mkdir -p "$work/bin"
 cargo build --quiet --manifest-path "$repo/Cargo.toml" -p whystack-cli -p whystack-mcp
