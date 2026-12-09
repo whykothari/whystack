@@ -9,6 +9,18 @@ pub struct Env {
     pub bin: Option<PathBuf>,
 }
 
+pub struct Agents(Option<whystack_providers::agents::connected_agents::State>);
+
+impl Agents {
+    pub fn on(&self, id: &str) -> bool {
+        !whystack_providers::agents::connected_agents::known(id) || self.0.as_ref().is_some_and(|s| s.usable(id))
+    }
+
+    pub fn waiting(&self, id: &str) -> bool {
+        self.0.as_ref().is_some_and(|s| s.seen.iter().any(|x| x == id) && !s.connected.iter().any(|x| x == id))
+    }
+}
+
 impl Env {
     pub fn load() -> Result<Env, String> {
         let root = whystack_stack::find_stack::root()?;
@@ -26,6 +38,10 @@ impl Env {
             added: list(whystack_projects::workspace::ADDED),
             bin: whystack_stack::find_stack::starter(),
         })
+    }
+
+    pub fn agents(&self) -> Agents {
+        Agents(whystack_providers::agents::connected_agents::current_in(&self.state))
     }
 
     pub fn repo(&self) -> &Path {

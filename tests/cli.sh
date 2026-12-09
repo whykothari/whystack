@@ -55,6 +55,14 @@ fresh() {
 	unset WHYSTACK_HOME
 	mkdir -p "$HOME"
 	export PATH="$work/bin:$PATH"
+	connect "$XDG_STATE_HOME/whystack" "$HOME/.whystack/state"
+}
+connect() {
+	local all='["claude","codex","cursor","copilot","antigravity"]' dir
+	for dir in "$@"; do
+		mkdir -p "$dir"
+		printf '{"connected":%s,"seen":%s,"events":[],"moved":[]}\n' "${CONNECTED:-$all}" "$all" >"$dir/connected.json"
+	done
 }
 new_repo() {
 	mkdir -p "$1"

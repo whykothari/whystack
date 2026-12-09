@@ -82,7 +82,11 @@ const SCHEMA: &[&str] = &["CREATE TABLE IF NOT EXISTS secrets (
         files BLOB NOT NULL
     );
     CREATE INDEX server_history_project ON server_history (project, id);",
-    "ALTER TABLE update_jobs ADD COLUMN spawned INTEGER;"];
+    "ALTER TABLE update_jobs ADD COLUMN spawned INTEGER;",
+    "CREATE TABLE IF NOT EXISTS device_links (
+        path TEXT PRIMARY KEY,
+        target TEXT NOT NULL
+    );"];
 
 pub fn path_in(dir: &Path) -> PathBuf {
     dir.join(FILE)

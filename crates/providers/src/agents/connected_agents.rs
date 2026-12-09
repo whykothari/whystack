@@ -151,10 +151,22 @@ pub fn found_ids(read: &Value) -> Vec<String> {
 }
 
 pub fn load() -> Option<State> {
-    let text = fs::read_to_string(state_dir().ok()?.join(FILE)).ok()?;
+    load_in(&state_dir().ok()?)
+}
+
+pub fn load_in(state: &std::path::Path) -> Option<State> {
+    let text = fs::read_to_string(state.join(FILE)).ok()?;
     serde_json::from_str::<Value>(&text)
         .ok()
         .map(|v| State::from_json(&v))
+}
+
+pub fn current_in(state: &std::path::Path) -> Option<State> {
+    load_in(state).or_else(|| (state_dir().ok().as_deref() == Some(state)).then(current).flatten())
+}
+
+pub fn name_of(id: &str) -> &str {
+    AGENTS.iter().find(|p| p.id == id).map_or(id, |p| p.name)
 }
 
 pub fn store(state: &State) -> Result<(), String> {
@@ -194,7 +206,7 @@ pub fn require(id: &str) -> Result<(), String> {
     if usable(id) {
         return Ok(());
     }
-    let name = AGENTS.iter().find(|p| p.id == id).map_or(id, |p| p.name);
+    let name = name_of(id);
     Err(format!(
         "{name} is not connected to whystack, or it is not installed and signed in. Connect it on the Providers page."
     ))

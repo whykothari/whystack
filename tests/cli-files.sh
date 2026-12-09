@@ -165,6 +165,12 @@ expect "a pick after mode none does not ask about the file that whystack wrote" 
 expect "mode none for the Copilot cleanup" "$whystack" mode none "$o"
 [ ! -e "$o/.github" ] && pass "mode none takes out a Copilot file that whystack made" || fail "mode none takes out a Copilot file that whystack made"
 [ ! -e "$(dirname "$cur")" ] && pass "mode none takes out a Cursor list that whystack made" || fail "mode none takes out a Cursor list that whystack made"
+CONNECTED='["claude","codex","cursor","antigravity"]' connect "$XDG_STATE_HOME/whystack" "$HOME/.whystack/state"
+expect "a pick with Copilot CLI not connected" "$whystack" mode design "$o" --mcp-off '["pencil"]'
+[ ! -e "$o/.github" ] && pass "whystack makes no Copilot file when Copilot CLI is not connected" || fail "whystack makes no Copilot file when Copilot CLI is not connected"
+has "$work/out" "not connected to whystack, so the mode leaves it out" && pass "the mode names the agent that is not connected" || { fail "the mode names the agent that is not connected"; cat "$work/out"; }
+expect "mode none with Copilot CLI not connected" "$whystack" mode none "$o"
+connect "$XDG_STATE_HOME/whystack" "$HOME/.whystack/state"
 rm -rf "$HOME/.cursor"
 { [ ! -f "$o/.codex/config.toml" ] || ! has "$o/.codex/config.toml" pencil; } && pass "mode none turns the Codex server on again" || fail "mode none turns the Codex server on again"
 perl -0pi -e 's/\n\[mcp_servers\.pencil\]\ncommand = "pencil-mcp"\n//' "$HOME/.codex/config.toml"

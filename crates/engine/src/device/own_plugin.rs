@@ -31,8 +31,9 @@ pub fn install(ctx: &mut Ctx) -> Result<(), String> {
         ctx.say("cannot find the whystack plugin next to the whystack command, so link skips it");
         return Ok(());
     };
+    let agents = ctx.env.agents();
     for agent in adapters::all() {
-        if run_program::find(agent.id()).is_some() {
+        if agents.on(agent.id()) && run_program::find(agent.id()).is_some() {
             agent.install_plugin(ctx, &top)?;
         }
     }

@@ -71,7 +71,8 @@ pub fn register<X: Default>(ctx: &mut Ctx<X>, only: Option<&[String]>) -> Result
     }
     let names: Vec<String> = list.iter().map(|(n, _)| n.clone()).collect();
     let hashes = ctx.env.plugin_hashes();
-    let agents = registrars::<X>();
+    let on = ctx.env.agents();
+    let agents: Vec<_> = registrars::<X>().into_iter().filter(|(id, _)| on.on(id)).collect();
     let mut now = BTreeMap::new();
     let mut changed_in: BTreeMap<&str, Vec<String>> = BTreeMap::new();
     let mut changed = Vec::new();

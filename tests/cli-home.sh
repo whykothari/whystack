@@ -48,6 +48,27 @@ printf -- '---\nname: mine\ndescription: x\n---\n' >"$work/collection/roles/mine
 ln -s "$work/collection/roles/mine/skills/mine" "$HOME/.agents/skills/mine"
 expect "link again" "$whystack" link
 [ -L "$HOME/.agents/skills/mine" ] && pass "link keeps a skill link of your own" || fail "link keeps a skill link of your own"
+ln -s "$work/unmounted-drive/skills/drive" "$HOME/.claude/skills/drive"
+expect "link with a broken link of another tool" "$whystack" link
+[ -L "$HOME/.claude/skills/drive" ] && pass "link keeps a broken skill link that it did not make" || fail "link keeps a broken skill link that it did not make"
+rm "$HOME/.claude/skills/drive"
+CONNECTED='["codex"]' connect "$XDG_STATE_HOME/whystack" "$HOME/.whystack/state"
+: >"$work/claude.log"
+expect "link with Claude not connected" "$whystack" link
+[ ! -s "$work/claude.log" ] && pass "link leaves Claude alone when it is not connected" || fail "link leaves Claude alone when it is not connected"
+[ -L "$HOME/.claude/CLAUDE.md" ] && [ -L "$HOME/.claude/skills/unslop" ] && pass "link keeps its Claude links when Claude is not connected" || fail "link keeps its Claude links when Claude is not connected"
+connect "$XDG_STATE_HOME/whystack" "$HOME/.whystack/state"
+line="$HOME/.whystack/stack/agents/claude/statusline.sh"
+if [ -f "$line" ] && [ -L "$HOME/.claude/statusline.sh" ]; then
+	mv "$line" "$work/statusline.sh"
+	expect "link after the stack drops a file" "$whystack" link
+	[ ! -L "$HOME/.claude/statusline.sh" ] && pass "link removes a link that it made when the stack drops its file" || fail "link removes a link that it made when the stack drops its file"
+	mv "$work/statusline.sh" "$line"
+	expect "link after the stack gets the file back" "$whystack" link
+	[ -L "$HOME/.claude/statusline.sh" ] && pass "link makes the link again" || fail "link makes the link again"
+else
+	fail "the stack has agents/claude/statusline.sh and link made its link"
+fi
 
 p="$work/project"
 new_repo "$p"

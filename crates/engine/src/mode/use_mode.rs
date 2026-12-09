@@ -162,7 +162,7 @@ pub fn run(ctx: &mut Ctx, ask: &ModeAsk, applying: bool) -> Result<Vec<String>, 
     if seen.stale.as_ref().is_some_and(|s| s.flag("codex", "trust")) && codex_trust == "trusted" {
         codex_trust.clear();
     }
-    let tracked = project::codex_files(&dir);
+    let tracked = if ctx.env.agents().on("codex") { project::codex_files(&dir) } else { Vec::new() };
     if codex_trust.is_empty() && !tracked.is_empty() && !ask.only && !ask.no_trust {
         approvals.extend(tracked.iter().cloned());
         if !ask.yes {

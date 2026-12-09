@@ -32,10 +32,11 @@ pub fn mode_values(
 ) -> Result<Value, String> {
     let found = domains(ctx, name, cfg, settings_from);
     let ask = adapters::ValueAsk { cfg, pick, domains: &found };
+    let agents = ctx.env.agents();
     Ok(Value::Object(
         adapters::all()
             .iter()
-            .map(|w| (w.id().to_string(), w.values(ctx, &ask)))
+            .map(|w| (w.id().to_string(), if agents.on(w.id()) { w.values(ctx, &ask) } else { json!({}) }))
             .collect(),
     ))
 }

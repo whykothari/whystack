@@ -149,8 +149,22 @@ pub fn apply_mode(
         codex_trust: &codex_trust,
         tracked: &tracked,
     };
+    let agents = ctx.env.agents();
+    let mut waiting = Vec::new();
     for writer in adapters::all() {
-        writer.apply(ctx, &job, &mut row)?;
+        if agents.on(writer.id()) {
+            writer.apply(ctx, &job, &mut row)?;
+        } else if agents.waiting(writer.id()) {
+            waiting.push(whystack_providers::agents::connected_agents::name_of(writer.id()).to_string());
+        }
+    }
+    if !waiting.is_empty() {
+        ctx.say(format!(
+            "{} {} not connected to whystack, so the mode leaves {} out. Connect on the Providers page, then pick the mode again",
+            waiting.join(", "),
+            if waiting.len() > 1 { "are" } else { "is" },
+            if waiting.len() > 1 { "them" } else { "it" }
+        ));
     }
     if !ask.only && ctx.view.exists(&project) {
         row.approved = file_sum(ctx, &project);

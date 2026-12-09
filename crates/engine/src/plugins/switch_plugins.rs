@@ -14,6 +14,7 @@ pub fn set_json(body: &str) -> Result<String, String> {
     let agent = value["agent"].as_str().ok_or("agent is missing")?;
     let what = value["what"].as_str().ok_or("what is missing")?;
     let adapter = adapters::find(agent).ok_or_else(|| format!("the page cannot change plugins in {agent}"))?;
+    whystack_providers::agents::connected_agents::require(agent)?;
     if what == "trust" {
         if !adapter.has_trust() {
             return Err("only Codex has project trust on this page".into());

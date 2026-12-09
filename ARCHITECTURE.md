@@ -123,7 +123,7 @@ A worktree is a kind of its own. It is a child of its project, the main checkout
 
 - Engine domains: `crates/engine/src` has one folder per domain, and `utils/` for the tools that two or more domains use. Each domain has its jobs, its own history table, and its own `adapters/` folder. Each job is a `Job`, so `engine::plan` and `engine::apply` run every domain the same way, and `engine::undo` undoes the newest record of a project in any domain.
   - `mode/`: the mode of a project or a worktree, `allow`, and the forget of gone worktrees. It keeps `project_modes`.
-  - `device/`: the links from the agent folders to the stack, the unpack of `agents/stack.toml`, and the whystack plugin.
+  - `device/`: the links from the agent folders to the stack, the unpack of `agents/stack.toml`, and the whystack plugin. The `device_links` table lists each link that whystack made, with its target. link and purge remove only a link on that list that still points to its target, or a link into a known stack folder. They never remove a broken link of another tool.
   - `plugins/`: the role and tool plugins in each agent, and the plugin switches of the page.
   - `mcp_servers/`: the MCP server switches of the page.
   - `utils/`: the runner of a job, the staged files, the history store, the lock, and the undo.
@@ -161,7 +161,7 @@ flowchart TD
 
 1. Engine asks Providers which agents are installed. The agent set is the installed agents minus `agents_off`.
 2. Each adapter lists what it can write. Claude and Codex get all. Cursor, Copilot CLI, and Antigravity get the MCP servers of the mode in their project file: `.cursor/mcp.json`, `.github/mcp.json`, and `.agents/mcp_config.json`. Cursor and Copilot CLI also get MCP off. Other agents get only the shared `~/.agents` files, marked "skills only".
-   - An adapter writes its project file only when the folder of its agent is in the home.
+   - An adapter writes only for an agent that is connected: you turned it on on the Providers page, and whystack found it installed (`connected_agents::usable`). Claude and Codex connect on their own when they are signed in. The mode tells you which installed agents it leaves out. mode none and undo still take out the files that a mode wrote before. `whystack link` and the plugin installs follow the same rule.
    - A server with an env value or a header stays out of these 3 files, because a project file can go into git. The apply names each server that it left out.
    - A server name that the file has already stays as the user wrote it.
 3. Engine makes a first check. It shows the files and the existing config. It writes nothing and has no sum.

@@ -95,15 +95,15 @@ pub fn unpack(ctx: &mut Ctx, agent: &dyn DeviceAdapter, write: bool) -> Result<(
     Ok(())
 }
 
-fn place(ctx: &mut Ctx, want: &mut Vec<PathBuf>, src: PathBuf, dst: PathBuf) {
+fn place(ctx: &mut Ctx, want: &mut Vec<PathBuf>, src: PathBuf, dst: PathBuf) -> bool {
     if !src.exists() {
-        return;
+        return false;
     }
     want.push(dst.clone());
-    if fs::read_link(&dst).is_ok_and(|t| t == src) {
-        return;
+    if !fs::read_link(&dst).is_ok_and(|t| t == src) {
+        ctx.act(Act::Link { src, dst });
     }
-    ctx.act(Act::Link { src, dst });
+    true
 }
 
 fn link_roots(ctx: &Ctx) -> Vec<String> {
@@ -138,10 +138,15 @@ fn link_roots(ctx: &Ctx) -> Vec<String> {
     roots
 }
 
-fn stale_links(ctx: &mut Ctx, want: &[PathBuf]) -> usize {
+fn stale_links(ctx: &mut Ctx, want: &[PathBuf], off: &[PathBuf]) -> Result<usize, String> {
     let roots = link_roots(ctx);
     let repo = format!("{}/", ctx.env.repo().display());
-    let mut removed = 0;
+    let kept = |p: &Path| want.iter().any(|w| w == p) || off.iter().any(|o| p.starts_with(o));
+    let mut gone: Vec<PathBuf> = device_state::owned_links(&ctx.db)?
+        .into_iter()
+        .filter(|(path, target)| !kept(path) && fs::read_link(path).is_ok_and(|t| &t == target))
+        .map(|(path, _)| path)
+        .collect();
     for dir in [".agents/skills", ".claude/skills", ".claude/output-styles", ".codex/skills"] {
         let Ok(entries) = fs::read_dir(ctx.env.home.join(dir)) else {
             continue;
@@ -152,7 +157,7 @@ fn stale_links(ctx: &mut Ctx, want: &[PathBuf]) -> usize {
             let Ok(target) = fs::read_link(&entry) else {
                 continue;
             };
-            if want.contains(&entry) {
+            if kept(&entry) || gone.contains(&entry) {
                 continue;
             }
             let t = target.display().to_string();
@@ -161,14 +166,23 @@ fn stale_links(ctx: &mut Ctx, want: &[PathBuf]) -> usize {
                 .find_map(|cut| t.find(cut).map(|i| t[..i].to_string()))
                 .unwrap_or_default();
             if (!root.is_empty() && roots.contains(&format!("{root}/"))) || t.starts_with(&repo) {
-                ctx.act(Act::Unlink { path: entry });
-                removed += 1;
-            } else if !entry.exists() {
-                ctx.act(Act::Unlink { path: entry });
+                gone.push(entry);
             }
         }
     }
-    removed
+    for path in &gone {
+        ctx.act(Act::Unlink { path: path.clone() });
+    }
+    Ok(gone.len())
+}
+
+fn off_dirs(ctx: &Ctx) -> Vec<PathBuf> {
+    let agents = ctx.env.agents();
+    adapters::all()
+        .iter()
+        .filter(|a| !agents.on(a.id()))
+        .filter_map(|a| a.settings(&ctx.env.home).parent().map(Path::to_path_buf))
+        .collect()
 }
 
 fn places(ctx: &Ctx) -> Result<Vec<(PathBuf, PathBuf)>, String> {
@@ -204,16 +218,22 @@ fn places(ctx: &Ctx) -> Result<Vec<(PathBuf, PathBuf)>, String> {
 
 pub fn run(ctx: &mut Ctx, dry: bool) -> Result<bool, String> {
     let home = ctx.env.home.clone();
+    let agents = ctx.env.agents();
+    let on: Vec<&dyn DeviceAdapter> = adapters::all().iter().copied().filter(|a| agents.on(a.id())).collect();
     if dry {
-        for agent in adapters::all() {
+        for agent in &on {
             unpack(ctx, *agent, false)?;
         }
         return Ok(true);
     }
     let root = ctx.env.repo().to_path_buf();
+    let off = off_dirs(ctx);
     let mut want = Vec::new();
-    for (src, dst) in places(ctx)? {
-        place(ctx, &mut want, src, dst);
+    let mut owned = BTreeMap::new();
+    for (src, dst) in places(ctx)?.into_iter().filter(|(_, dst)| !off.iter().any(|o| dst.starts_with(o))) {
+        if place(ctx, &mut want, src.clone(), dst.clone()) {
+            owned.insert(dst, src);
+        }
     }
     if let Some(bin) = ctx.env.bin.clone() {
         if let Some(mcp) = whystack_stack::find_stack::clone_mcp(&bin) {
@@ -221,7 +241,7 @@ pub fn run(ctx: &mut Ctx, dry: bool) -> Result<bool, String> {
         }
         place(ctx, &mut want, bin, home.join(".local/bin/whystack"));
     }
-    for agent in adapters::all() {
+    for agent in &on {
         unpack(ctx, *agent, true)?;
     }
     let plugins_ok = plugins::register(ctx, None).is_ok();
@@ -229,10 +249,16 @@ pub fn run(ctx: &mut Ctx, dry: bool) -> Result<bool, String> {
     if root.join("agents/claude/hooks/privacy-guard.py").exists() && !home.join(".claude/hooks/private-terms.txt").is_file() {
         ctx.say("add your private terms to ~/.claude/hooks/private-terms.txt, one per line, so the privacy guard can find them");
     }
-    let removed = stale_links(ctx, &want);
+    let removed = stale_links(ctx, &want, &off)?;
     if removed > 0 {
         ctx.say(format!("removed {removed} links that whystack no longer wants, such as role skills. This computer holds core only"));
     }
+    let kept: Vec<(PathBuf, PathBuf)> = device_state::owned_links(&ctx.db)?
+        .into_iter()
+        .filter(|(path, target)| off.iter().any(|o| path.starts_with(o)) && fs::read_link(path).is_ok_and(|t| &t == target))
+        .collect();
+    owned.extend(kept);
+    ctx.domain.links = Some(owned);
     Ok(plugins_ok)
 }
 
@@ -244,8 +270,9 @@ pub fn unlink(ctx: &mut Ctx) -> Result<bool, String> {
             seen.push(dst);
         }
     }
-    let removed = seen.len() + stale_links(ctx, &seen);
+    let removed = seen.len() + stale_links(ctx, &seen, &[])?;
     ctx.say(format!("removed {removed} links from the agent folders to the stack"));
+    ctx.domain.links = Some(BTreeMap::new());
     Ok(true)
 }
 
@@ -255,7 +282,7 @@ pub struct Link {
 }
 
 impl Job for Link {
-    type State = ();
+    type State = DeviceState;
 
     fn kind(&self) -> &'static str {
         "link"
@@ -274,7 +301,7 @@ impl Job for Link {
 pub struct Unlink;
 
 impl Job for Unlink {
-    type State = ();
+    type State = DeviceState;
 
     fn kind(&self) -> &'static str {
         "unlink"
