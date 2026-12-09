@@ -1,7 +1,7 @@
 use super::*;
 
 pub const DAYS: u64 = 30;
-pub const COUNT_VERSION: u64 = 7;
+pub const COUNT_VERSION: u64 = 8;
 pub const DAY_NANOS: u64 = 24 * 60 * 60 * 1_000_000_000;
 pub const SKIP_FOLDERS: [&str; 2] = ["memory", "tool-results"];
 
@@ -326,8 +326,8 @@ pub fn count_record(text: &str, kind: Kind) -> DayCounts {
         }
         Kind::Copilot => {
             let home = home();
-            for path in skill_paths(text) {
-                add(&mut counts.skills, &skill_key(path, home.as_deref(), None));
+            for path in text.lines().flat_map(copilot_reads) {
+                add(&mut counts.skills, &skill_key(&path, home.as_deref(), None));
             }
         }
     }

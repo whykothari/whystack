@@ -4,8 +4,7 @@ pub fn skill_paths(text: &str) -> impl Iterator<Item = &str> {
     text.match_indices("/SKILL.md").filter_map(|(at, _)| {
         let before = &text[..at];
         let quote = text[at + "/SKILL.md".len()..].chars().next().filter(|c| "\"'".contains(*c));
-        let absolute = |i: usize| before[i + 1..].starts_with('/') || before[i + 1..].starts_with("~/");
-        let opens = |i: usize| absolute(i) || before[..i].chars().next_back().is_none_or(|c| c.is_whitespace() || "=(".contains(c));
+        let opens = |i: usize| before[..i].chars().next_back().is_none_or(|c| c.is_whitespace() || "=(".contains(c));
         let quoted = quote.and_then(|q| before.rfind(q)).filter(|i| opens(*i)).map(|i| i + 1);
         let from = quoted.unwrap_or_else(|| {
             before
@@ -18,6 +17,30 @@ pub fn skill_paths(text: &str) -> impl Iterator<Item = &str> {
         let name = &before[skills + "skills/".len()..];
         (skills >= from && !name.is_empty() && !name.contains('/')).then_some(&before[from..])
     })
+}
+
+pub fn copilot_reads(line: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    match serde_json::from_str::<Value>(line) {
+        Ok(value) => json_paths(&value, "", &mut out),
+        Err(_) => out.extend(skill_paths(line).map(str::to_string)),
+    }
+    out
+}
+
+fn json_paths(value: &Value, key: &str, out: &mut Vec<String>) {
+    match value {
+        Value::Object(map) => map.iter().for_each(|(k, v)| json_paths(v, k, out)),
+        Value::Array(list) => list.iter().for_each(|v| json_paths(v, key, out)),
+        Value::String(text) => match serde_json::from_str::<Value>(text).ok().filter(|v| v.is_object() || v.is_array()) {
+            Some(inner) => json_paths(&inner, key, out),
+            None => match text.strip_suffix("/SKILL.md").filter(|_| key.to_ascii_lowercase().contains("path")) {
+                Some(path) => out.push(path.to_string()),
+                None => out.extend(skill_paths(text).map(str::to_string)),
+            },
+        },
+        _ => {}
+    }
 }
 
 pub fn file_url_path(url: &str) -> PathBuf {

@@ -53,15 +53,19 @@ fn shell_words(text: &str) -> Vec<String> {
     out
 }
 
-const CURL_SWITCHES: &str = "#0123456IJLMRSZfgijklnpqsv";
+const CURL_VALUES: &str = "AbcCdDeEFHKmoPQrTtUuwxXYyz";
 
 fn curl_before(args: &[String], i: usize) -> bool {
-    args[..i].iter().any(|a| a.rsplit('/').next() == Some("curl"))
+    args[..i]
+        .iter()
+        .rev()
+        .take_while(|a| !["&&", "||", "|", "&", ";"].contains(&a.as_str()) && !a.ends_with(';'))
+        .any(|a| a.rsplit(['/', '(', '`']).next() == Some("curl"))
 }
 
 fn short_value<'a>(word: &'a str, next: &'a str) -> Option<(char, &'a str)> {
     let body = word.strip_prefix('-').filter(|b| !b.starts_with('-'))?;
-    let at = body.find(|c| !CURL_SWITCHES.contains(c))?;
+    let at = body.find(|c| CURL_VALUES.contains(c))?;
     let flag = body[at..].chars().next()?;
     let rest = &body[at + flag.len_utf8()..];
     Some((flag, if rest.is_empty() { next } else { rest }))
@@ -73,12 +77,12 @@ fn user_flag(args: &[String]) -> bool {
         let curl = curl_before(args, i);
         if curl && let Some((flag, value)) = short_value(w, next) {
             return match flag {
-                'u' | 'H' => value.contains(':'),
+                'u' | 'U' | 'H' => value.contains(':'),
                 'b' => value.contains('='),
                 _ => false,
             };
         }
-        let flags = [("--user", ':'), ("--header", ':'), ("--cookie", '='), ("-u", ':'), ("-H", ':')];
+        let flags = [("--user", ':'), ("--proxy-user", ':'), ("--header", ':'), ("--cookie", '='), ("-u", ':'), ("-H", ':')];
         let Some((flag, mark)) = flags.into_iter().filter(|(f, _)| curl || *f != "--cookie").find(|(f, _)| w.starts_with(f)) else {
             return false;
         };
@@ -281,6 +285,10 @@ mod tests {
         assert!(old(json!(["hooks"]), json!({ "command": "/usr/bin/curl --cookie sid=abc https://example.com" })).is_some());
         assert_eq!(old(json!(["hooks"]), json!({ "command": "git checkout -b release=next" })), None);
         assert_eq!(old(json!(["hooks"]), json!({ "command": "curl -sSo out=1 https://example.com" })), None);
+        assert!(old(json!(["hooks"]), json!({ "command": "reply=$(curl -b sid=abc https://example.com)" })).is_some());
+        assert!(old(json!(["hooks"]), json!({ "command": "curl -sNb sid=abc https://example.com" })).is_some());
+        assert!(old(json!(["hooks"]), json!({ "command": "curl -U proxy:pw https://example.com" })).is_some());
+        assert_eq!(old(json!(["hooks"]), json!({ "command": "command -v curl && git checkout -b release=next" })), None);
         assert!(old(json!(["env"]), json!({ "ANTHROPIC_CUSTOM_HEADERS": "X-Team: a\nX-API-Key: k" })).is_some());
         assert_eq!(old(json!(["env"]), json!({ "ANTHROPIC_CUSTOM_HEADERS": "X-Team: a" })), None);
         assert_eq!(old(json!(["notify"]), json!(["say", "done"])), None);
