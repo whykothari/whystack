@@ -1,4 +1,8 @@
-use crate::edit::{check_name, make_dir, no_links, owner_dir, parse, stack_lock, text_of};
+use crate::edit::{
+    add_to_list, check_name, make_dir, no_links, own_config, parse, skill_folder, stack_lock,
+    text_of,
+};
+use crate::shelf::SKILLS;
 use serde_json::{Value, json};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -82,9 +86,21 @@ fn place(owner: &str, name: &str, files: &Files) -> Result<String, String> {
         safe_path(path)?;
     }
     let _lock = stack_lock()?;
-    let folder = owner_dir(owner)?.join("skills").join(name);
+    let folder = skill_folder(owner, name)?;
+    let config = own_config(owner);
+    let shelf = owner == SKILLS || config.is_some();
     if folder.exists() {
-        return Err(format!("{owner} already has a skill named {name}"));
+        let holder = if shelf {
+            format!("{SKILLS}/")
+        } else {
+            owner.to_string()
+        };
+        return Err(format!("{holder} already has a skill named {name}"));
+    }
+    if let Some((path, full)) = &config
+        && !full.is_file()
+    {
+        return Err(format!("{path} does not exist"));
     }
     make_dir(&folder)?;
     let written = files.iter().try_for_each(|(path, bytes)| {
@@ -95,10 +111,15 @@ fn place(owner: &str, name: &str, files: &Files) -> Result<String, String> {
         no_links(&full)?;
         fs::write(&full, bytes).map_err(|e| format!("cannot write {path}: {e}"))
     });
+    let written = written.and_then(|()| match &config {
+        Some((path, full)) => add_to_list(full, path, "skills", name),
+        None => Ok(()),
+    });
     if let Err(error) = written {
         let _ = fs::remove_dir_all(&folder);
         return Err(error);
     }
+    let owner = if shelf { SKILLS } else { owner };
     Ok(json!({ "ok": true, "owner": owner, "name": name }).to_string())
 }
 

@@ -15,6 +15,7 @@ mod providers;
 mod repo;
 mod resets;
 mod setup;
+mod shelf;
 mod tokens;
 mod toolplugins;
 mod trash;
@@ -483,6 +484,11 @@ fn route(path: &str, query: &str) -> (&'static str, &'static str, String) {
         "/api/providers" => providers::providers_json(get("fresh").is_some()),
         "/api/connections" => connected::status_json(get("fresh").is_some()),
         "/api/stack/hooks" => edit::hooks_json(),
+        "/api/stack/refresh" => edit::refresh_status_json(),
+        "/api/stack/skill/copy" => edit::skill_copy_json(
+            &get("owner").unwrap_or_default(),
+            &get("name").unwrap_or_default(),
+        ),
         "/api/skills/sources" => toolplugins::skill_sources_json(&get("names").unwrap_or_default()),
         "/api/workspaces" => workspace::workspaces_json(),
         "/api/project/tree" => workspace::tree_json(&get("dir").unwrap_or_default()),
@@ -547,6 +553,7 @@ fn post(path: &str, body: &str) -> (&'static str, &'static str, String) {
         "/api/stack/role" => edit::new_role_json(body),
         "/api/stack/profile" => edit::new_profile_json(body),
         "/api/stack/role/tools" => edit::role_tools_json(body),
+        "/api/stack/refresh" => edit::refresh_json(body),
         _ => return ("404 Not Found", TEXT, "Not found.\n".to_string()),
     })
 }

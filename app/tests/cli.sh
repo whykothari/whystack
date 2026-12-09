@@ -83,6 +83,43 @@ ln -s "$work/collection/roles/mine/skills/mine" "$HOME/.agents/skills/mine"
 expect "link again" "$whystack" link
 [ -L "$HOME/.agents/skills/mine" ] && pass "link keeps a skill link of your own" || fail "link keeps a skill link of your own"
 
+st="$HOME/.whystack/stack"
+case "$(readlink "$HOME/.agents/skills/unslop")" in */skills-registry/unslop) pass "a core skill links to skills-registry" ;; *) fail "a core skill links to skills-registry" ;; esac
+[ -f "$st/roles/marketing/skills/cmo/SKILL.md" ] && [ ! -L "$st/roles/marketing/skills/cmo" ] && pass "link copies the skill of a sub-role into its role" || fail "link copies the skill of a sub-role into its role"
+[ ! -e "$st/roles/marketing/skills/unslop" ] && pass "a role gets no skill that it does not list" || fail "a role gets no skill that it does not list"
+[ -z "$(git -C "$st" status --porcelain)" ] && pass "link makes the same copies that git keeps" || fail "link makes the same copies that git keeps: $(git -C "$st" status --porcelain)"
+expect "refresh --check names no role after link" test -z "$("$whystack" refresh --check)"
+printf '\nmore\n' >>"$st/skills-registry/logo/SKILL.md"
+[ "$("$whystack" refresh --check)" = marketing ] && pass "refresh --check names the role whose copy is old" || fail "refresh --check names the role whose copy is old"
+expect "check warns about an old copy" "$whystack" check
+has "$work/out" "role marketing needs Refresh" && pass "the warning names the role" || fail "the warning names the role"
+echo edit >>"$st/roles/marketing/skills/cmo/SKILL.md"
+expect "refresh copies a role" "$whystack" refresh marketing
+cmp -s "$st/skills-registry/logo/SKILL.md" "$st/roles/marketing/skills/logo/SKILL.md" && pass "refresh copies the new text" || fail "refresh copies the new text"
+! has "$st/roles/marketing/skills/cmo/SKILL.md" edit && pass "refresh overwrites an edited copy" || fail "refresh overwrites an edited copy"
+refuse "refresh stops on an unknown role" "$whystack" refresh nope
+refuse "refresh stops on core" "$whystack" refresh core
+git -C "$st" checkout -q -- skills-registry
+cp "$st/roles/marketing/config/cmo.toml" "$work/cmo.toml"
+printf 'skills = ["cmo", "gone"]\n' >"$st/roles/marketing/config/cmo.toml"
+refuse "check stops on a skill that is not on the shelf" "$whystack" check
+has "$work/out" "skill gone (not in skills-registry/)" && pass "check names the missing skill" || fail "check names the missing skill"
+refuse "refresh stops on a skill that is not on the shelf" "$whystack" refresh marketing
+printf 'skills = ["logo"]\n' >"$st/roles/marketing/config/cmo.toml"
+refuse "check stops when a mode does not list its own skill" "$whystack" check
+has "$work/out" "skills must list cmo" && pass "check names the own skill" || fail "check names the own skill"
+cp "$work/cmo.toml" "$st/roles/marketing/config/cmo.toml"
+mkdir -p "$st/mcp-registry"
+echo '{"$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json", "mcpServers": {"other": {"type": "streamable-http", "url": "https://mcp.example.com/mcp"}}}' >"$st/mcp-registry/srv.json"
+refuse "check stops on a shelf server named unlike its file" "$whystack" check
+has "$work/out" "must hold one server, named like the file" && pass "check names the shelf file" || fail "check names the shelf file"
+rm -rf "$st/mcp-registry"
+printf '\nmcp = ["nope"]\n' >>"$st/roles/marketing/config/cmo.toml"
+refuse "check stops on a server that is not on the shelf" "$whystack" check
+has "$work/out" "MCP server nope (not in mcp-registry/)" && pass "check names the missing server" || fail "check names the missing server"
+cp "$work/cmo.toml" "$st/roles/marketing/config/cmo.toml"
+expect "link copies the roles again" "$whystack" link
+
 p="$work/project"
 new_repo "$p"
 mkdir -p "$p/sub"
@@ -368,12 +405,30 @@ exit 0
 EOF2
 chmod +x "$work/bin/claude"
 cp "$work/bin/claude" "$work/claude.stateful"
-core_mcp="$HOME/.whystack/stack/roles/core/mcp.json"
-cp "$core_mcp" "$work/core-mcp.json"
+core_mcp="$work/core-mcp-now.json"
+core_toml="$HOME/.whystack/stack/roles/core/config/core.toml"
+shelf="$HOME/.whystack/stack/mcp-registry"
+cp "$core_toml" "$work/core.toml"
+echo '{"mcpServers": {}}' >"$work/core-mcp.json"
+sync_core() {
+	local name
+	rm -rf "$shelf"
+	cp "$work/core.toml" "$core_toml"
+	mkdir -p "$shelf"
+	if ! jq -e . "$core_mcp" >/dev/null 2>&1; then
+		cp "$core_mcp" "$shelf/bad.json"
+		printf 'mcp = ["bad"]\n' >>"$core_toml"
+		return 0
+	fi
+	for name in $(jq -r '.mcpServers | keys[]' "$core_mcp"); do
+		jq --arg n "$name" '{"$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json", mcpServers: {($n): .mcpServers[$n]}}' "$core_mcp" >"$shelf/$name.json"
+	done
+	printf 'mcp = %s\n' "$(jq -c '.mcpServers | keys' "$core_mcp")" >>"$core_toml"
+}
 k="$work/mcp-keep"
 new_repo "$k"
 kst="$HOME/.whystack/projects/$(printf '%s' "$k" | tr '/' '-')-$(printf '%s' "$k" | cksum | cut -d ' ' -f 1)"
-echo '{"mcpServers": {"plain": {"type": "http", "url": "https://mcp.example.com/mcp"}}}' >"$core_mcp"
+echo '{"mcpServers": {"plain": {"type": "http", "url": "https://mcp.example.com/mcp"}}}' >"$core_mcp" && sync_core
 expect "mode adds the core server" "$whystack" mode engineering "$k"
 expect "the same mode again" "$whystack" mode engineering "$k"
 has "$kst/claude-mcp" plain && pass "a kept server stays whystack's" || fail "a kept server stays whystack's"
@@ -387,15 +442,15 @@ expect "mode with a plain URL and no stdin" "$whystack" mode engineering "$k"
 jq -e --arg d "$k" '.projects[$d].mcpServers.plain != null' "$HOME/.claude.json" >/dev/null &&
 	pass "a plain URL goes as an argument" || fail "a plain URL goes as an argument"
 expect "mode none for the token test" "$whystack" mode none "$k"
-echo '{"mcpServers": {"plain": {"type": "http", "url": "https://mcp.example.com/s/tok3n/mcp"}}}' >"$core_mcp"
+echo '{"mcpServers": {"plain": {"type": "http", "url": "https://mcp.example.com/s/tok3n/mcp"}}}' >"$core_mcp" && sync_core
 expect "mode with a token in the URL path and no stdin" "$whystack" mode engineering "$k"
 ! has "$HOME/claude.log" tok3n && pass "a token in the URL path never goes as an argument" || fail "a token in the URL path never goes as an argument"
 expect "mode none after the token test" "$whystack" mode none "$k"
 rm -f "$HOME/refuse-stdin" "$HOME/.claude.json"
 
-echo '{' >"$core_mcp"
+echo '{' >"$core_mcp" && sync_core
 refuse "mode stops on a bad core mcp.json" "$whystack" mode engineering "$k"
-cp "$work/core-mcp.json" "$core_mcp"
+cp "$work/core-mcp.json" "$core_mcp" && sync_core
 cp "$work/claude.ok" "$work/bin/claude"
 
 o="$work/mcp-off"
@@ -535,7 +590,7 @@ dry_matches() {
 }
 cp "$work/claude.stateful" "$work/bin/claude"
 mkdir -p "$HOME/.cursor"
-echo '{"mcpServers": {"plain": {"type": "http", "url": "https://mcp.example.com/mcp"}}}' >"$core_mcp"
+echo '{"mcpServers": {"plain": {"type": "http", "url": "https://mcp.example.com/mcp"}}}' >"$core_mcp" && sync_core
 has "$HOME/.codex/config.toml" '[mcp_servers.pencil]' || printf '\n[mcp_servers.pencil]\ncommand = "pencil-mcp"\n' >>"$HOME/.codex/config.toml"
 jq -n '{own: 1, projects: {"/elsewhere": {mcpServers: {other: {command: "x"}}}}}' >"$HOME/.claude.json"
 y="$work/dry-pick"
@@ -545,7 +600,7 @@ dry_matches "a plain switch" "$y" design "$y"
 dry_matches "a switch with --mcp-off" "$y" engineering "$y" --mcp-off '["pencil", "claude.ai Gmail"]'
 dry_matches "mode none" "$y" none "$y"
 touch "$HOME/refuse-stdin"
-jq '.mcpServers.secret = {command: "x", env: {K: "v"}}' "$core_mcp" >"$work/t" && cp "$work/t" "$core_mcp"
+jq '.mcpServers.secret = {command: "x", env: {K: "v"}}' "$core_mcp" >"$work/t" && cp "$work/t" "$core_mcp" && sync_core
 dry_matches "Claude refuses stdin" "$y" design "$y"
 jq -r 'select(.path | endswith("/.claude.json")) | .text' "$work/dry.json" | jq -e --arg d "$y" 'keys == ["projects"] and (.projects | keys) == [$d]' >/dev/null &&
 	pass "the dry run shows only this project in .claude.json" || fail "the dry run shows only this project in .claude.json"
@@ -553,7 +608,7 @@ jq -r 'select(.path | endswith("/.claude.json")) | .text' "$work/dry.json" | jq 
 	pass "the dry run shows no server that Claude refuses" || fail "the dry run shows no server that Claude refuses"
 has "$work/dry.err" "Claude did not read the MCP server secret on stdin" && pass "the dry run says that Claude refused" || fail "the dry run says that Claude refused"
 rm -f "$HOME/refuse-stdin"
-echo '{"mcpServers": {"plain": {"type": "http", "url": "https://mcp.example.com/mcp"}}}' >"$core_mcp"
+echo '{"mcpServers": {"plain": {"type": "http", "url": "https://mcp.example.com/mcp"}}}' >"$core_mcp" && sync_core
 "$whystack" mode none "$y" >/dev/null 2>&1
 if [ "${WHYSTACK_REAL_CLAUDE:-}" = 1 ]; then
 	if [ -z "$real_claude" ]; then
@@ -563,7 +618,7 @@ if [ "${WHYSTACK_REAL_CLAUDE:-}" = 1 ]; then
 		rm -f "$work/bin/claude" && ln -s "$real_claude" "$work/bin/claude"
 		export CLAUDE_CONFIG_DIR="$HOME/claude-config"
 		mkdir -p "$CLAUDE_CONFIG_DIR"
-		jq '.mcpServers.secret = {command: "x", env: {K: "v"}}' "$core_mcp" >"$work/t" && cp "$work/t" "$core_mcp"
+		jq '.mcpServers.secret = {command: "x", env: {K: "v"}}' "$core_mcp" >"$work/t" && cp "$work/t" "$core_mcp" && sync_core
 		dry_matches "the real claude CLI" "$y" design "$y"
 		if jq -r 'select(.path | endswith("/.claude.json")) | .text' "$work/dry.json" |
 			jq -e '[.projects[].mcpServers // {} | keys[]] | index("secret") != null' >/dev/null; then
@@ -574,7 +629,7 @@ if [ "${WHYSTACK_REAL_CLAUDE:-}" = 1 ]; then
 			fail "the real claude CLI adds or refuses the server with a secret"
 		fi
 		"$whystack" mode none "$y" >/dev/null 2>&1
-		echo '{"mcpServers": {"plain": {"type": "http", "url": "https://mcp.example.com/mcp"}}}' >"$core_mcp"
+		echo '{"mcpServers": {"plain": {"type": "http", "url": "https://mcp.example.com/mcp"}}}' >"$core_mcp" && sync_core
 		unset CLAUDE_CONFIG_DIR
 		rm -f "$work/bin/claude" && cp "$work/claude.before-real" "$work/bin/claude"
 	fi
@@ -611,7 +666,7 @@ expect "mode none after the dry runs" "$whystack" mode none "$y"
 "$whystack" mode none "$work/dry-pick" >/dev/null 2>&1
 rm -rf "$HOME/.cursor" "$HOME/.claude.json"
 perl -0pi -e 's/\n\[mcp_servers\.pencil\]\ncommand = "pencil-mcp"\n//' "$HOME/.codex/config.toml"
-cp "$work/core-mcp.json" "$core_mcp"
+cp "$work/core-mcp.json" "$core_mcp" && sync_core
 cp "$work/claude.ok" "$work/bin/claude"
 
 rm -f "$HOME/.whystack/state/plugins/"*marketing*
@@ -624,7 +679,7 @@ cp "$HOME/.codex/config.toml" "$work/kept-.codex"
 before="$(tree_sum "$HOME"; tree_sum "$m")"
 "$whystack" mode --dry-run marketing "$m" >"$work/dry.json" 2>"$work/dry.err" && pass "a dry run with plugins to install passes" || { fail "a dry run with plugins to install passes"; cat "$work/dry.err"; }
 [ "$before" = "$(tree_sum "$HOME"; tree_sum "$m")" ] && pass "a dry run with plugins to install writes nothing" || fail "a dry run with plugins to install writes nothing"
-has "$work/dry.err" "would install the plugins of this mode" && pass "the dry run says which plugins it would install" || fail "the dry run says which plugins it would install"
+has "$work/dry.err" "would install the new or changed plugins of this mode" && pass "the dry run says which plugins it would install" || fail "the dry run says which plugins it would install"
 ! grep -qE "plugin (install|add) " "$work/claude.log" "$work/codex.log" && pass "the dry run installs no plugin" || fail "the dry run installs no plugin"
 : >"$work/claude.log"
 "$whystack" mode marketing "$m" >"$work/out" 2>&1
@@ -634,7 +689,7 @@ for f in "$HOME/.claude/settings.json" "$HOME/.codex/config.toml"; do
 	[ "$shown" = "$(cat "$f")" ] &&
 		pass "the dry run shows the plugin settings in $(basename "$(dirname "$f")")" || fail "the dry run shows the plugin settings in $(basename "$(dirname "$f")")"
 done
-has "$work/out" "installs the plugins of this mode" && pass "mode says it installs the missing plugins" || { fail "mode says it installs the missing plugins"; cat "$work/out"; }
+has "$work/out" "installs the new or changed plugins of this mode" && pass "mode says it installs the missing plugins" || { fail "mode says it installs the missing plugins"; cat "$work/out"; }
 has "$work/claude.log" "plugin install marketing@whystack --scope user" && pass "mode installs the marketing plugin in Claude" || fail "mode installs the marketing plugin in Claude"
 ! grep -qE "plugin install (engineering|design)@" "$work/claude.log" && pass "mode installs no plugin of another mode" || fail "mode installs no plugin of another mode"
 jq -e '.enabledPlugins["marketing@whystack"] == false' "$HOME/.claude/settings.json" >/dev/null &&

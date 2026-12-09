@@ -5,7 +5,20 @@ import { skillLoad, OFF_TABLES, offLists } from "./model.js";
 import { mcpSection, TOOLS_KEY, readUsage, readUsageAgain } from "./manage.js";
 import { pluginSwitches } from "./toolswitch.js";
 
+const SHELF = "skills-registry";
+
+function usedText(skill) {
+  if (!skill.usedBy.length) return "no mode";
+  return [...new Set(skill.usedBy.map((u) => (u.role === "core" ? "core, every mode" : u.mode)))].join(", ");
+}
+
 function allSkills(model) {
+  if (model.shelf) {
+    return [
+      ...model.shelfSkills.map((s) => ({ ...s, owner: SHELF, ownerName: usedText(s) })),
+      ...model.tools.flatMap((tool) => tool.skills.map((s) => ({ ...s, owner: `tools/${tool.name}`, ownerName: tool.name }))),
+    ];
+  }
   return [
     ...model.roles.flatMap((role) => role.skills.map((s) => ({ ...s, owner: `roles/${role.name}`, ownerName: role.name }))),
     ...model.tools.flatMap((tool) => tool.skills.map((s) => ({ ...s, owner: `tools/${tool.name}`, ownerName: tool.name }))),
@@ -13,7 +26,7 @@ function allSkills(model) {
 }
 
 function skillHref(skill) {
-  return `#/skills/${skill.owner}/${skill.name}`;
+  return skill.owner === SHELF ? `#/skills/${skill.name}` : `#/skills/${skill.owner}/${skill.name}`;
 }
 
 export function message() {
@@ -219,20 +232,34 @@ export function rolesArea(model, refresh) {
     done: (name) => [`Made the role ${name}.`, `#/roles/${name}`],
     refresh,
   });
+  const cards = model.roles.map((role) => {
+    const badges = el("div", { className: "badges" },
+      badge(plural(role.skills.length, "skill")),
+      role.name === "core" ? badge("base of every role") : badge(plural(role.configs.length, "config")),
+      role.tools.length ? badge(plural(role.tools.length, "tool")) : null);
+    badges.dataset.role = role.name;
+    return el("a", { className: "card", href: `#/roles/${role.name}` },
+      el("h2", { className: "card-name" }, role.name),
+      el("p", { className: "muted" }, role.description || "No description."),
+      badges);
+  });
+  if (model.shelf) {
+    staleRoles().then((stale) => {
+      for (const card of cards) {
+        const badges = card.querySelector(".badges");
+        if (stale.includes(badges.dataset.role)) badges.append(badge("needs Refresh", "warning"));
+      }
+    });
+  }
   return [
     el("h1", {}, "Roles"),
     el("p", { className: "muted" }, "A role groups skills of one type, and its config is a mode. core holds the skills that every mode gets. Click a role to change it."),
-    el("div", { className: "grid" }, ...model.roles.map((role) =>
-      el("a", { className: "card", href: `#/roles/${role.name}` },
-        el("h2", { className: "card-name" }, role.name),
-        el("p", { className: "muted" }, role.description || "No description."),
-        el("div", { className: "badges" },
-          badge(plural(role.skills.length, "skill")),
-          role.configs.length ? badge(`${role.configs.length} configs`) : badge("base of every role"),
-          role.tools.length ? badge(plural(role.tools.length, "tool")) : null)))),
+    el("div", { className: "grid" }, ...cards),
     el("h2", {}, "New role"),
     form,
-    el("p", { className: "meta" }, "A new role gets a skill and config/<role>.toml of the same name, plugin.json, an empty mcp.json, and an entry in both marketplaces."),
+    el("p", { className: "meta" }, model.shelf
+      ? "A new role gets plugin.json, config/<role>.toml, a skill of the same name in skills-registry/, and an entry in both marketplaces."
+      : "A new role gets a skill and config/<role>.toml of the same name, plugin.json, an empty mcp.json, and an entry in both marketplaces."),
   ];
 }
 
@@ -274,6 +301,40 @@ function toolPicker(role, model, refresh) {
   ];
 }
 
+const staleRoles = () => getJson("api/stack/refresh").then((data) => data.stale ?? []).catch(() => []);
+
+function refreshBar(role, refresh) {
+  const out = el("div");
+  const status = message();
+  const button = el("button", { type: "button" }, icon("sync"), "Refresh");
+  staleRoles().then((stale) => {
+    if (!stale.includes(role.name)) return;
+    say(status, "Needs Refresh: the copies differ from skills-registry/.", "warn");
+    button.classList.add("primary");
+  });
+  button.onclick = whileBusy(button, async () => {
+    say(status, "Running whystack refresh.");
+    out.replaceChildren();
+    try {
+      const result = await postJson("api/stack/refresh", { role: role.name });
+      if (!result.ok) {
+        say(status, "whystack refresh failed.", "warn");
+        out.replaceChildren(pre(result.output || "(no output)"));
+        return;
+      }
+      await refresh(`Refreshed ${role.name}. Claude uses the copies at the next chat. Codex uses them when you pick the mode again.`);
+    } catch (error) {
+      say(status, error.message, "warn");
+    }
+  });
+  return [
+    el("p", { className: "muted" }, `The ${role.name} plugin holds copies of the skills that its config files list. Refresh copies them again from skills-registry/.`),
+    el("div", { className: "button-row" }, button),
+    status,
+    out,
+  ];
+}
+
 export function rolePage(name, model, refresh) {
   const role = model.roles.find((r) => r.name === name);
   if (!role) return [el("h1", {}, name), el("p", {}, "No such role."), el("a", { href: "#/roles" }, "Back to Roles")];
@@ -284,11 +345,14 @@ export function rolePage(name, model, refresh) {
     ...section("Skills",
       ...ownerSkills(role.skills.map((s) => ({ ...s, owner, ownerName: role.name })), offLists(model)),
       el("div", { className: "button-row" }, el("a", { className: "button", href: `#/skills/new/${owner}` }, "New skill in this role"))),
+    ...(model.shelf && role.name !== "core" ? section("Refresh", ...refreshBar(role, refresh)) : []),
     ...section("Tools", ...toolPicker(role, model, refresh)),
     ...(role.name === "core"
       ? section("Mode", el("p", {}, "core is not a mode of its own. Every mode gets its skills and MCP servers."))
       : section("Mode and profiles",
-        el("p", { className: "muted" }, `config/${role.name}.toml is the mode. A profile in config/<profile>.toml overrides it, and lists replace. A profile can pick MCP servers and plugins by name, and add tools through inherit.`),
+        el("p", { className: "muted" }, model.shelf
+          ? `config/${role.name}.toml is the mode. A profile in config/<profile>.toml overrides it. Lists replace, except inherit, skills, and mcp, which add up. A profile can add skills and MCP servers by name, and add tools through inherit.`
+          : `config/${role.name}.toml is the mode. A profile in config/<profile>.toml overrides it, and lists replace. A profile can pick MCP servers and plugins by name, and add tools through inherit.`),
         el("div", {}, ...role.configs.map((c) => editor(c.path, c.text, refresh))),
         el("h3", {}, "New profile"),
         makeForm({
@@ -368,10 +432,16 @@ const LOAD_LONG = { auto: "Auto, starts by itself", call: "Manual, starts when y
 let usageCounts = null;
 let usageFailed = false;
 
+function countsOf(data) {
+  const counts = new Map(data.skills.map((s) => [`${s.kind}s/${s.owner}/${s.name}`, s]));
+  for (const s of data.skills) if (s.kind === "role") counts.set(`${SHELF}/${s.name}`, s);
+  return counts;
+}
+
 function readCounts(redraw) {
   if (usageCounts || usageFailed) return;
   readUsage().then((data) => {
-    usageCounts = new Map(data.skills.map((s) => [`${s.kind}s/${s.owner}/${s.name}`, s]));
+    usageCounts = countsOf(data);
     redraw();
   }, () => {
     usageFailed = true;
@@ -462,6 +532,7 @@ function deleteSkills(skills, refresh, status, done) {
     const one = skills.length === 1;
     const sure = await askModal(one ? `Delete ${skills[0].name}?` : `Delete ${plural(skills.length, "skill")}?`,
       [el("p", {}, one ? "Are you sure you want to delete this skill?" : "Are you sure you want to delete these skills?"),
+        skills.some((s) => s.owner === SHELF) ? el("p", { className: "meta" }, "Each mode that lists it loses it too.") : null,
         el("ul", { className: "ask-list" }, ...sortSkills(skills).map((s) => el("li", {}, el("span", { className: "ask-name" }, s.name),
           el("span", { className: "ask-meta" }, usageCounts ? `${s.ownerName} · ${plural(usesOf(s) ?? 0, "use")}` : s.ownerName))))],
       [{ label: "Cancel", value: false }, { label: "Delete", value: true, tone: "danger" }]);
@@ -562,7 +633,7 @@ function skillDetails(skill, model) {
     ["Updated", updated ? new Date(updated * 1000).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" }) : null],
     ["Model", text(fm.model)],
     ["Arguments", text(fm["argument-hint"])],
-    ["Source", skill.owner],
+    skill.owner === SHELF ? ["Used by", usedText(skill)] : ["Source", skill.owner],
   ].filter(([, v]) => v);
   return el("dl", { className: "overview-source" }, ...rows.map(([k, v]) => el("div", {}, el("dt", {}, k), el("dd", {}, v))));
 }
@@ -670,14 +741,14 @@ export function skillsArea(model, refresh) {
     checkBefore = null;
   }
   const add = el("button", { type: "button", className: "skill-add", title: "Add a skill" }, icon("plus"), "Add");
-  add.onclick = () => addSkillModal(refresh, add);
+  add.onclick = () => addSkillModal(model, refresh, add);
   const check = el("button", { type: "button", className: "icon-button skill-check", ariaLabel: "Check for skill changes", title: "Check for skill changes" }, icon("sync"));
   check.onclick = async () => {
     check.classList.add("busy");
     check.disabled = true;
     checkBefore = skillPrints(model);
     await readUsageAgain().then((data) => {
-      usageCounts = new Map(data.skills.map((s) => [`${s.kind}s/${s.owner}/${s.name}`, s]));
+      usageCounts = countsOf(data);
     }, () => {});
     try {
       await refresh();
@@ -810,7 +881,7 @@ const asBase64 = (file) => new Promise((resolve, reject) => {
   reader.readAsDataURL(file);
 });
 
-function addSkillModal(refresh, opener) {
+function addSkillModal(model, refresh, opener) {
   let way = "git";
   let chosen = [];
   const source = el("input", { type: "text", placeholder: "npx skills add owner/repo --skill name", autocomplete: "off", spellcheck: false, ariaLabel: "Command, owner/repo, or GitHub link" });
@@ -862,19 +933,24 @@ function addSkillModal(refresh, opener) {
     return el("label", {}, input, label);
   }));
   Object.entries(panels).forEach(([key, panel]) => (panel.hidden = key !== way));
+  const where = el("select", {},
+    ...model.roles.map((role) => el("option", { value: `roles/${role.name}` }, role.name === "core" ? "core, every mode" : role.name)),
+    el("option", { value: SHELF }, `No mode, only ${SHELF}/`));
   const cancel = el("button", { type: "button" }, "Cancel");
   const submit = el("button", { type: "submit", className: "primary" }, "Add skill");
   const dialog = el("dialog", { className: "app-modal ask-modal add-modal", ariaLabelledby: "add-title" },
     el("form", { method: "dialog", noValidate: true },
       el("h2", { id: "add-title" }, "Add a skill"),
-      el("p", { className: "meta add-where" }, "It goes to roles/core."),
+      model.shelf
+        ? el("label", { className: "add-where" }, el("span", { className: "muted" }, "List it in"), where)
+        : el("p", { className: "meta add-where" }, "It goes to roles/core."),
       tabs, ...Object.values(panels), status,
       el("div", { className: "button-row add-foot" }, cancel, submit)));
   const form = dialog.querySelector("form");
   cancel.onclick = () => dialog.close();
   form.onsubmit = async (event) => {
     event.preventDefault();
-    let body = { owner: "roles/core", way };
+    let body = { owner: model.shelf ? where.value : "roles/core", way };
     if (way === "git") {
       if (!source.value.trim()) return say(status, "Paste a command, owner/repo, or a GitHub link.", "warn");
       body = { ...body, source: source.value.trim(), skill: pick.hidden ? "" : pick.value };
@@ -897,7 +973,7 @@ function addSkillModal(refresh, opener) {
       }
       dialog.close();
       await refresh(`Added the skill ${result.name}.`);
-      location.hash = `#/skills/${result.owner}/${result.name}`;
+      location.hash = skillHref(result);
     } catch (error) {
       say(status, error.message, "warn");
     } finally {

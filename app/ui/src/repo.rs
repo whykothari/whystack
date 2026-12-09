@@ -16,7 +16,7 @@ static RUN: Mutex<()> = Mutex::new(());
 const LOCK_FILE: &str = ".whystack.lock";
 const LOCK_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
 
-const WRITERS: [&str; 5] = ["link", "deps", "mode", "init", "allow"];
+const WRITERS: [&str; 6] = ["link", "deps", "mode", "init", "allow", "refresh"];
 
 pub struct RunLock {
     _run: MutexGuard<'static, ()>,
@@ -128,7 +128,14 @@ fn is_top(path: &str) -> bool {
     path.starts_with(".claude-plugin/") || path.starts_with(".agents/plugins/")
 }
 
-const STACK_FOLDERS: [&str; 4] = ["roles", "tools", "agents", "mods"];
+const STACK_FOLDERS: [&str; 6] = [
+    "roles",
+    "tools",
+    "agents",
+    "mods",
+    "skills-registry",
+    "mcp-registry",
+];
 
 fn to_page(path: &str) -> Option<String> {
     let first = path.split('/').next().unwrap_or("");
@@ -236,6 +243,8 @@ fn wanted(path: &str) -> bool {
         ["roles" | "tools", _, "plugin.json" | "mcp.json"] => true,
         ["roles", _, "config", name] => name.ends_with(".toml"),
         ["roles" | "tools", _, "skills", _, _, ..] => true,
+        ["skills-registry", _, _, ..] => true,
+        ["mcp-registry", name] => name.ends_with(".json"),
         [".claude-plugin", "marketplace.json"] | [".agents", "plugins", "marketplace.json"] => true,
         ["mods", _, ".claude-plugin", "plugin.json"] | ["mods", _, "hooks", "hooks.json"] => true,
         ["agents", ..] => true,
@@ -249,6 +258,8 @@ pub fn files_json(reference: &str) -> Result<String, String> {
         "tools",
         "agents",
         "mods",
+        "skills-registry",
+        "mcp-registry",
         ".claude-plugin/marketplace.json",
         ".agents/plugins/marketplace.json",
     ];
@@ -269,6 +280,7 @@ pub fn files_json(reference: &str) -> Result<String, String> {
             json!({ "path": path, "text": text })
         })
         .collect();
+    let files = crate::shelf::with_role_copies(files);
     Ok(json!({ "ref": reference, "files": files, "times": file_times(reference) }).to_string())
 }
 
@@ -289,6 +301,8 @@ fn file_times(reference: &str) -> serde_json::Map<String, Value> {
         "--",
         "roles",
         "tools",
+        crate::shelf::SKILLS,
+        "mcp-registry",
     ]);
     parse_times(&String::from_utf8_lossy(&log.unwrap_or_default()))
 }
@@ -373,6 +387,8 @@ pub fn changes_json(reference: &str) -> Result<String, String> {
         "--",
         "roles",
         "agents",
+        "skills-registry",
+        "mcp-registry",
     ])?;
     let text = String::from_utf8_lossy(&out);
     let commits: Vec<Value> = text
