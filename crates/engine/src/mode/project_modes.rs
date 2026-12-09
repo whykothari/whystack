@@ -133,6 +133,7 @@ impl ProjectMode {
             let Some(list) = field.as_array_mut() else {
                 continue;
             };
+            let mut keep = Vec::with_capacity(list.len());
             for entry in list.iter_mut() {
                 if encryption::is_sealed(&entry["value"]) {
                     match plain(&entry["value"]) {
@@ -143,17 +144,14 @@ impl ProjectMode {
                         }
                     }
                 }
-                if encryption::is_sealed(&entry["wrote"]) {
-                    match plain(&entry["wrote"]) {
-                        Some(v) => entry["wrote"] = v,
-                        None => {
-                            if let Some(m) = entry.as_object_mut() {
-                                m.shift_remove("wrote");
-                            }
-                        }
-                    }
+                let wrote = encryption::is_sealed(&entry["wrote"]).then(|| plain(&entry["wrote"]));
+                keep.push(!matches!(wrote, Some(None)));
+                if let Some(Some(v)) = wrote {
+                    entry["wrote"] = v;
                 }
             }
+            let mut flags = keep.into_iter();
+            list.retain(|_| flags.next().unwrap_or(true));
         }
         Ok(out)
     }

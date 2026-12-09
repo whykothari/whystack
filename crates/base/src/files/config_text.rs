@@ -3,7 +3,7 @@ use crate::toml_text;
 use serde_json::Value;
 use std::path::Path;
 
-fn is_toml(path: &Path) -> bool {
+pub fn is_toml(path: &Path) -> bool {
     path.extension().is_some_and(|e| e == "toml")
 }
 

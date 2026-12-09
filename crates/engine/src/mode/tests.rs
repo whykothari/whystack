@@ -101,6 +101,16 @@ fn a_lost_key_drops_only_the_secret_old_values() {
 }
 
 #[test]
+fn a_lost_written_seal_skips_the_whole_entry() {
+    let mut row = ProjectMode::new(Path::new("/p"));
+    let wrote = whystack_base::encryption::seal_value(&[1u8; 32], &json!("u")).unwrap();
+    let plain = json!({ "path": ["a"], "had": true, "value": 1, "wrote": 2 });
+    row.set("claude", "old", json!([plain, { "path": ["b"], "had": false, "value": null, "wrote": wrote }]));
+    assert_eq!(row.open(|| Some([1u8; 32])).unwrap().old("claude").unwrap()[1]["wrote"], json!("u"));
+    assert_eq!(row.open(|| Some([2u8; 32])).unwrap().old("claude").cloned(), Some(json!([plain])));
+}
+
+#[test]
 fn a_written_value_is_no_old_secret() {
     let mut row = ProjectMode::new(Path::new("/p"));
     row.set("codex", "old", json!([{ "path": ["mcp_servers", "x"], "had": false, "value": null, "wrote": { "env": { "API_TOKEN": "t" } } }]));

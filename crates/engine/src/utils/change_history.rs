@@ -246,13 +246,12 @@ pub fn drop_copies(db: &Connection, project: &str, keep: Option<i64>) -> Result<
             continue;
         }
         let (table, mut files) = files_of(db, r.id)?;
-        if files.iter().all(|f| f["data"].is_null()) {
-            continue;
+        if files.iter().any(|f| !f["data"].is_null()) {
+            for f in &mut files {
+                f["data"] = Value::Null;
+            }
+            set_files(db, &table, r.id, &files)?;
         }
-        for f in &mut files {
-            f["data"] = Value::Null;
-        }
-        set_files(db, &table, r.id, &files)?;
         db.execute(&format!("UPDATE {table} SET before = NULL WHERE id = ?1"), params![r.id]).map_err(database::err)?;
     }
     Ok(())

@@ -39,7 +39,34 @@ fn secret_url(url: &str) -> bool {
 }
 
 fn user_flag(text: &str) -> bool {
-    text.split_whitespace().any(|w| ["-u", "--user", "-H", "--header"].contains(&w) || w.starts_with("--user=") || w.starts_with("--header="))
+    let list: Vec<&str> = text.split_whitespace().collect();
+    list.iter().enumerate().any(|(i, w)| {
+        let Some(flag) = ["--user", "--header", "-u", "-H"].into_iter().find(|f| w.starts_with(f)) else {
+            return false;
+        };
+        let rest = w[flag.len()..].trim_start_matches('=');
+        let value = if rest.is_empty() { list.get(i + 1).copied().unwrap_or("") } else { rest };
+        value.contains(':')
+    })
+}
+
+fn comment(line: &str) -> Option<&str> {
+    let mut quote = None;
+    let mut escaped = false;
+    for (i, c) in line.char_indices() {
+        match (quote, c) {
+            (Some('"'), '\\') if !escaped => {
+                escaped = true;
+                continue;
+            }
+            (Some(q), _) if c == q && !escaped => quote = None,
+            (None, '"' | '\'') => quote = Some(c),
+            (None, '#') => return Some(&line[i..]),
+            _ => {}
+        }
+        escaped = false;
+    }
+    None
 }
 
 fn secret_string(text: &str, parent: &str) -> bool {
@@ -47,7 +74,7 @@ fn secret_string(text: &str, parent: &str) -> bool {
     text.to_ascii_lowercase().contains("bearer ")
         || urls(&text).any(has_user)
         || (parent == "url" && secret_url(&text))
-        || (COMMANDS.contains(&parent) && (words(&text).any(secret_word) || user_flag(&text)))
+        || (COMMANDS.contains(&parent) && (words(&text).any(secret_word) || user_flag(&text) || urls(&text).any(secret_url)))
 }
 
 fn secret_in(value: &Value, parent: &str) -> Option<Vec<String>> {
@@ -83,7 +110,7 @@ fn raw_secret(text: &str) -> bool {
 
 pub fn secret_text(file: &Path, text: &str) -> bool {
     match whystack_base::config_text::parse(file, text) {
-        Some(value) => secret_in(&value, "").is_some() || text.lines().filter_map(|l| l.find('#').map(|i| &l[i..])).any(raw_secret),
+        Some(value) => secret_in(&value, "").is_some() || (whystack_base::config_text::is_toml(file) && text.lines().filter_map(comment).any(raw_secret)),
         None => raw_secret(text),
     }
 }
@@ -154,6 +181,7 @@ mod tests {
         assert!(!copy("a.json", json!({ "old": "{\"enabledPlugins\": {\"auth0@x\": true}}" })));
         assert!(!copy("config.toml", json!({ "old": "url = \"https://example.com\"\n[plugins.\"figma@whystack\"]\n" })));
         assert!(!copy("config.toml", json!({ "old": "model = \"o\"\n" })));
+        assert!(!copy("config.toml", json!({ "old": "[projects.\"/work/#auth-service\"]\ntrust_level = \"trusted\"\n" })));
         assert!(!copy("exclude", json!({ "old": ".claude/settings.local.json\n" })));
         let header = json!({ "path": ["x", "http_headers"], "had": true, "old": { "Authorization": "Bearer t" }, "new_had": false, "new": null });
         assert!(copy("config.toml", json!({ "keys": [header] })));
@@ -168,6 +196,10 @@ mod tests {
     fn finds_credentials_in_commands() {
         assert!(old(json!(["hooks"]), json!({ "command": "curl --user me:pw https://x" })).is_some());
         assert!(old(json!(["hooks"]), json!({ "command": "curl -u me:pw https://x" })).is_some());
+        assert!(old(json!(["hooks"]), json!({ "command": "curl -ume:pw https://x" })).is_some());
+        assert!(old(json!(["hooks"]), json!({ "command": "curl -d x https://hooks.example/services/T0/B0/XYZ" })).is_some());
         assert_eq!(old(json!(["hooks"]), json!({ "command": "bin/whystack check" })), None);
+        assert_eq!(old(json!(["hooks"]), json!({ "command": "python3 -u hook.py && sort -u x && git push -u origin" })), None);
+        assert_eq!(old(json!(["hooks"]), json!({ "command": "curl -s https://mcp.example.com/mcp" })), None);
     }
 }
