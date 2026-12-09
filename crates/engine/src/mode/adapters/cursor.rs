@@ -101,9 +101,13 @@ impl ModeAdapter for Cursor {
 
 fn turn_on(ctx: &mut Ctx, dir: &Path, owned: &ProjectMode) -> Result<(), String> {
     let file = cursor_file(&ctx.env.home, dir);
-    if !owned.list("cursor", "off").is_empty()
-        && let Some(value) = ctx.read_json(&file)?.filter(Value::is_array)
-    {
+    if owned.list("cursor", "off").is_empty() {
+        return Ok(());
+    }
+    if let Some(value) = ctx.read_json(&file)? {
+        if !value.is_array() {
+            return Err(format!("{} is not a JSON list, so whystack kept it. Fix the file, then run again", short(&file)));
+        }
         let rest = adapters::without(&value, &owned.list("cursor", "off"));
         if rest.is_empty() {
             ctx.view.remove(&file)?;

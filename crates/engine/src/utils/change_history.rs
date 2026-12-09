@@ -233,8 +233,12 @@ pub fn entries(db: &Connection, id: i64, key: Option<&[u8; 32]>) -> Result<Vec<E
     Ok(out)
 }
 
+pub fn missing_copy(db: &Connection, id: i64) -> bool {
+    files_of(db, id).is_ok_and(|(_, files)| files.iter().any(|f| f["data"].is_null()))
+}
+
 pub fn has_copies(db: &Connection, id: i64) -> bool {
-    files_of(db, id).is_ok_and(|(_, files)| !files.is_empty() && files.iter().all(|f| !f["data"].is_null()))
+    files_of(db, id).is_ok_and(|(_, files)| !files.is_empty()) && !missing_copy(db, id)
 }
 
 pub fn drop_copies(db: &Connection, project: &str, keep: Option<i64>) -> Result<(), String> {

@@ -216,6 +216,28 @@ fn a_secret_copy_with_no_key_blocks_the_whole_undo() {
 }
 
 #[test]
+fn a_crash_with_a_missing_copy_changes_no_file() {
+    let dir = scratch("crashkey");
+    let state = dir.join("state");
+    let db = whystack_base::database::open_in(&state).unwrap();
+    let plain = dir.join("plain.txt");
+    let secret = dir.join("secret.txt");
+    fs::write(&plain, "old").unwrap();
+    fs::write(&secret, "password=old").unwrap();
+    let id = change_history::begin(&db, "mode_history", "/p", "mode", Some("engineering"), &[], None).unwrap();
+    for (file, old) in [(&plain, "old"), (&secret, "password=old")] {
+        let w = to_write(&change(file, Some(old), Some("new"))).unwrap();
+        change_history::add(&db, id, &w.entry, None).unwrap();
+        put(&w).unwrap();
+    }
+    let said = undo_files::rollback_stale(&db, &state).unwrap();
+    assert!(said[0].contains("changed no file"));
+    assert_eq!(fs::read_to_string(&plain).unwrap(), "new");
+    assert!(change_history::pending(&db).unwrap().is_empty());
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn undo_makes_a_removed_file_again_with_its_mode() {
     use std::os::unix::fs::PermissionsExt;
     let dir = scratch("mode");

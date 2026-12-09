@@ -35,14 +35,14 @@ impl DomainState for ModeState {
         if change_history::key(&ctx.env.state).is_some() {
             return Ok(());
         }
-        let kept: Vec<&ProjectMode> = ctx.domain.owned.values().flatten().filter(|o| o.plain_old()).collect();
-        if let Some((o, at)) = kept.iter().find_map(|o| o.secret_old().map(|at| (o, at))) {
+        let rows: Vec<&ProjectMode> = ctx.domain.owned.values().flatten().collect();
+        if let Some((o, at)) = rows.iter().find_map(|o| o.secret_old().map(|at| (o, at))) {
             return Err(format!(
                 "no vault key from the Keychain or secret-tool, and the old settings of {} hold a secret: {at}. Nothing changed. Allow whystack in the Keychain, or install secret-tool on Linux, then run the command again",
                 short(&o.dir)
             ));
         }
-        for o in kept {
+        for o in rows.into_iter().filter(|o| o.plain_old()) {
             notes.push(Line::Say(format!("no vault key from the Keychain or secret-tool, so whystack saves the old settings of {} with no seal. They hold no secret", short(&o.dir))));
         }
         Ok(())

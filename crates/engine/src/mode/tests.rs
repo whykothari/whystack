@@ -95,7 +95,16 @@ fn a_lost_key_drops_only_the_secret_old_values() {
     assert_eq!(sealed.open(|| Some([1u8; 32])).unwrap().old("claude"), row.old("claude"));
     assert_eq!(
         sealed.open(|| Some([2u8; 32])).unwrap().old("claude").cloned(),
-        Some(json!([plain, { "path": ["env", "API_TOKEN"], "had": false, "value": null }]))
+        Some(json!([plain]))
     );
     assert!(sealed.open(|| None).is_err());
+}
+
+#[test]
+fn a_written_value_is_no_old_secret() {
+    let mut row = ProjectMode::new(Path::new("/p"));
+    row.set("codex", "old", json!([{ "path": ["mcp_servers", "x"], "had": false, "value": null, "wrote": { "env": { "API_TOKEN": "t" } } }]));
+    assert_eq!(row.secret_old(), None);
+    let sealed = row.seal(Some(&[1u8; 32])).unwrap();
+    assert!(sealed.sealed());
 }
