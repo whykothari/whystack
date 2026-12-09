@@ -185,7 +185,7 @@ pub fn list(agent: &str, dir: &Path) -> Result<Option<Rows>, String> {
             }
             let status = codex_status(&bin, dir);
             if let Ok(status) = &status {
-                keep_sizes(status);
+                keep_sizes(status, &serde_json::from_str::<Vec<Value>>(&text).unwrap_or_default());
             }
             codex_rows(&config, status.as_deref().map_err(String::as_str))
         }

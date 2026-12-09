@@ -97,6 +97,40 @@ pub fn owners(dir: &Path) -> Vec<(String, PathBuf)> {
     list
 }
 
+pub struct StackSkill {
+    pub plugin: String,
+    pub name: String,
+    pub dir: PathBuf,
+    pub core: bool,
+}
+
+pub fn plugin_of(market: &Value, kind: &str, owner: &str) -> String {
+    let source = format!("./{kind}s/{owner}");
+    market["plugins"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|p| p["source"] == source.as_str())
+        .and_then(|p| p["name"].as_str())
+        .unwrap_or(owner)
+        .to_string()
+}
+
+pub fn is_skill(key: &str, s: &StackSkill, market: &str, home: &Path) -> bool {
+    let path = Path::new(key);
+    let cache = home.join(".codex/plugins/cache").join(market).join(&s.plugin);
+    let tail = Path::new("skills").join(&s.name);
+    let linked = [".agents/skills", ".claude/skills"].iter().any(|d| path == home.join(d).join(&s.name));
+    key == format!("{}:{}", s.plugin, s.name)
+        || (s.core && (key == s.name || linked))
+        || fs::canonicalize(&s.dir).is_ok_and(|d| d == path)
+        || (path.starts_with(&cache) && path.ends_with(&tail))
+}
+
+pub fn is_server(key: &str, plugin: &str, server: &str) -> bool {
+    key == server || key == format!("plugin_{plugin}_{server}")
+}
+
 pub fn tool_servers(tool: &Path) -> Vec<String> {
     let text = fs::read_to_string(tool.join("mcp.json")).unwrap_or_default();
     let parsed: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
@@ -179,12 +213,30 @@ pub fn count_usage() -> Result<Value, String> {
 
     let roles = owners(&root.join("roles"));
     let tools = owners(&root.join("tools"));
+    let market: Value = fs::read_to_string(root.join(".claude-plugin/marketplace.json"))
+        .ok()
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .unwrap_or(Value::Null);
+    let market_name = market["name"].as_str().unwrap_or_default().to_string();
+    let loads_of = |s: &StackSkill| {
+        let mut by: ByProvider = BTreeMap::new();
+        for (key, counts) in &skill_loads {
+            if is_skill(key, s, &market_name, &home) {
+                for (id, n) in counts {
+                    *by.entry(id).or_default() += n;
+                }
+            }
+        }
+        by
+    };
     let mut skills = Vec::new();
     let mut stack_loads: ByProvider = BTreeMap::new();
     for (kind, list) in [("role", &roles), ("tool", &tools)] {
         for (owner, dir) in list {
+            let plugin = plugin_of(&market, kind, owner);
             for name in skill_names(dir) {
-                let by = skill_loads.get(&name).cloned().unwrap_or_default();
+                let skill = StackSkill { plugin: plugin.clone(), dir: dir.join("skills").join(&name), core: kind == "role" && owner == "core", name: name.clone() };
+                let by = loads_of(&skill);
                 for (id, n) in &by {
                     *stack_loads.entry(id).or_default() += n;
                 }
@@ -199,18 +251,21 @@ pub fn count_usage() -> Result<Value, String> {
     for (name, dir) in &tools {
         let names = skill_names(dir);
         let servers = tool_servers(dir);
+        let plugin = plugin_of(&market, "tool", name);
         let mut by: ByProvider = BTreeMap::new();
-        for counts in names
-            .iter()
-            .filter_map(|n| skill_loads.get(n))
-            .chain(servers.iter().filter_map(|s| mcp_calls.get(s)))
-        {
-            for (id, n) in counts {
-                *by.entry(id).or_default() += n;
+        for n in &names {
+            let skill = StackSkill { plugin: plugin.clone(), name: n.clone(), dir: dir.join("skills").join(n), core: false };
+            for (id, count) in loads_of(&skill) {
+                *by.entry(id).or_default() += count;
             }
         }
-        for server in &servers {
-            server_tool.insert(server.clone(), name.clone());
+        for (key, counts) in &mcp_calls {
+            if servers.iter().any(|s| is_server(key, &plugin, s)) {
+                server_tool.insert(key.clone(), name.clone());
+                for (id, n) in counts {
+                    *by.entry(id).or_default() += n;
+                }
+            }
         }
         tool_rows.push(json!({ "name": name, "skills": names, "servers": servers, "by": by_json(&by), "total": sum(&by) }));
     }

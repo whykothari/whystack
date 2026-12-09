@@ -44,11 +44,10 @@ pub fn find(ctx: &mut Ctx, ask: &ModeAsk) -> Result<Seen, String> {
     let dir = found?;
     let main = whystack_stack::repo::main_clone(&dir);
     let row = ctx.owned(&dir)?;
-    let stale = main.is_some()
-        && row
-            .as_ref()
-            .and_then(|r| r.id.clone())
-            .is_some_and(|id| Some(id) != git_worktrees::worktree_id(&dir));
+    let stale = row
+        .as_ref()
+        .and_then(|r| r.id.clone())
+        .is_some_and(|id| Some(id) != git_worktrees::project_id(&dir));
     let had = !stale && row.as_ref().is_some_and(ProjectMode::has_mode);
     Ok(Seen {
         dir,

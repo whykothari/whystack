@@ -117,6 +117,7 @@ A worktree is a kind of its own. It is a child of its project, the main checkout
 - A switch in the main checkout does not change its worktrees.
 - When a worktree folder is gone, the next `whystack mode`, `whystack status`, and page load remove its state record, its entry in `~/.claude.json`, and its Codex trust entry. They do this only for a record that whystack made for a worktree.
 - whystack-ui lists the worktrees of each git project with `git worktree list --porcelain`, under their project, with a worktree tag and their mode.
+- Each state record also keeps an id of its folder: the inode of the git dir, or of the folder when it has no `.git`. A new clone or worktree at the path of a gone one has a new id, so whystack removes the old record and changes no file of the new folder.
 
 ### Low level
 
@@ -261,7 +262,7 @@ One restart rule for Engine and Providers: nothing starts again by itself after 
 Update jobs:
 
 - Cancel works only on a queued job.
-- The store keeps the process group of each running job. At start, Providers checks if that group still runs. If it runs, the job shows "still running" and its lane stays busy. Retry stays off until the group stops.
+- The store keeps the process group of each running job and the time it started. At start, Providers checks if that group still runs, and that its first process started at that time, so a new process that took the old number does not count. If it runs, the job shows "still running" and its lane stays busy. Retry stays off until the group stops.
 - At the first start with the store, Providers reads each `update-jobs-<port>.json` once, adds its jobs to the store, and deletes the file. An old job has no process group. A queued old job stays "not started". A running old job becomes "cut short", as today. Its lane stays busy until the user confirms that the installer stopped. So a Retry and a new job in that lane both wait for that answer.
 
 ## Runner rules
@@ -295,7 +296,7 @@ A vendor install script is no exception to rule 1. Base downloads the script to 
 | --- | --- | --- |
 | `init` | Puts a stack in `~/.whystack/stack`: a clone, or a link to a folder. | The whystack home only |
 | `doctor` | Checks the home, the stack, the state folder, the records, the vault key, git, and the 2 versions. Each failed check names the command that repairs it. | Nothing |
-| `cleanup` | Removes what a stopped run left, when it is older than 1 day: plan folders, installer scripts, and stack clones. `whystack mode`, `allow`, `status`, and the page already remove the records of worktrees that are gone. | Temp files only |
+| `cleanup` | Removes what a stopped run left: plan folders, installer scripts, and stack clones. A run holds a file lock in its plan folder and its stack clone, and the system frees the lock when the run stops, so cleanup removes such a folder as soon as its lock is free. An installer script, and a folder with no lock, wait 1 day. `whystack mode`, `allow`, `status`, and the page already remove the records of worktrees that are gone. | Temp files only |
 | `self_update` | Runs the installer, which replaces the 3 programs. In a clone it tells the user to use `git pull`. | The programs |
 | `purge` | Takes whystack off the computer, in this order: mode none in each project, the links to the stack, then the records and the vault key. It stops at the first failure, so the old settings stay available. | Projects and links through Engine, then the state folder |
 

@@ -110,7 +110,8 @@ The app runs these programs. It does not ship them. A missing program turns off 
 | --- | --- | --- | --- |
 | git | git project, Xcode tools | Stack and project status, history, file lists, and a shallow clone of a GitHub repo when you add a skill from it | PATH |
 | /usr/bin/security | macOS | Keychain: the one vault key, the move of old MCP secret items, and the Claude Code login | Fixed path |
-| plutil | macOS | Read the version of an app in /Applications | PATH |
+| plutil | macOS | Read the version and the bundle id of an app in /Applications | PATH |
+| /bin/ps | macOS, Linux | Read the start time of the first process of an update that whystack-ui started before a restart | Fixed path |
 | /bin/bash | macOS, Linux | Run a downloaded agent install script, as a file, with no `-c` string | Fixed path |
 | /usr/bin/osascript | macOS | Show the dialog that lets one more browser sign in, and the folder dialog that adds a workspace | Fixed path |
 | open | macOS | Open the page in the browser | PATH |

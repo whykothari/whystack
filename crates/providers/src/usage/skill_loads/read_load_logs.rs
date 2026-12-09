@@ -1,7 +1,7 @@
 use super::*;
 
 pub const DAYS: u64 = 30;
-pub const COUNT_VERSION: u64 = 3;
+pub const COUNT_VERSION: u64 = 4;
 pub const DAY_NANOS: u64 = 24 * 60 * 60 * 1_000_000_000;
 pub const SKIP_FOLDERS: [&str; 2] = ["memory", "tool-results"];
 
@@ -226,18 +226,26 @@ pub fn logs(dir: &Path, since: SystemTime, source: usize, out: &mut Vec<LogFile>
 pub fn names_between<'a>(text: &'a str, start: &str, end: char) -> impl Iterator<Item = &'a str> {
     text.match_indices(start).filter_map(move |(at, _)| {
         let rest = &text[at + start.len()..];
-        let name = &rest[..rest.find(end)?];
-        Some(name.rsplit(':').next().unwrap_or(name))
+        Some(&rest[..rest.find(end)?])
     })
 }
 
-pub fn codex_names(text: &str) -> impl Iterator<Item = &str> {
+pub fn skill_paths(text: &str) -> impl Iterator<Item = &str> {
     text.match_indices("/SKILL.md").filter_map(|(at, _)| {
         let before = &text[..at];
-        let start = before.rfind("skills/")? + "skills/".len();
-        let name = &before[start..];
-        (!name.is_empty() && !name.contains('/')).then_some(name)
+        let from = before.rfind(|c: char| c.is_whitespace() || "\"'`=(".contains(c)).map_or(0, |i| i + 1);
+        let skills = before.rfind("skills/")?;
+        let name = &before[skills + "skills/".len()..];
+        (skills >= from && !name.is_empty() && !name.contains('/')).then_some(&before[from..])
     })
+}
+
+pub fn skill_key(path: &str, home: Option<&Path>) -> String {
+    let full = match (path.strip_prefix("~/"), home) {
+        (Some(rest), Some(home)) => home.join(rest),
+        _ => PathBuf::from(path),
+    };
+    fs::canonicalize(&full).unwrap_or(full).to_string_lossy().into_owned()
 }
 
 pub fn codex_reads(line: &str) -> Vec<String> {
@@ -260,7 +268,8 @@ pub fn codex_reads(line: &str) -> Vec<String> {
         .filter_map(|part| part.as_str())
         .collect();
     let command = command.join(" ");
-    let mut names: Vec<String> = codex_names(&command).map(str::to_string).collect();
+    let home = home();
+    let mut names: Vec<String> = skill_paths(&command).map(|p| skill_key(p, home.as_deref())).collect();
     names.sort();
     names.dedup();
     names
@@ -361,8 +370,9 @@ pub fn count_record(text: &str, kind: Kind) -> DayCounts {
             }
         }
         Kind::Copilot => {
-            for name in codex_names(text) {
-                add(&mut counts.skills, name);
+            let home = home();
+            for path in skill_paths(text) {
+                add(&mut counts.skills, &skill_key(path, home.as_deref()));
             }
         }
     }

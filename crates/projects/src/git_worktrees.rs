@@ -18,6 +18,15 @@ pub fn worktree_id(dir: &Path) -> Option<String> {
         .map(|m| m.ino().to_string())
 }
 
+pub fn project_id(dir: &Path) -> Option<String> {
+    use std::os::unix::fs::MetadataExt;
+    match fs::symlink_metadata(dir.join(".git")) {
+        Ok(git) if git.is_dir() => Some(git.ino().to_string()),
+        Ok(_) => worktree_id(dir),
+        Err(_) => fs::metadata(dir).ok().map(|m| m.ino().to_string()),
+    }
+}
+
 pub fn worktree_gone(dir: &Path, main: &Path) -> bool {
     use std::os::unix::fs::PermissionsExt;
     if !main.is_absolute() || !main.is_dir() {

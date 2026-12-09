@@ -56,22 +56,49 @@ pub fn at_least(latest: Option<String>, installed: &Option<String>) -> Option<St
     }
 }
 
-pub fn cask_apps(info: &Value) -> HashMap<String, (String, bool)> {
-    let mut map = HashMap::new();
+pub struct CaskApp {
+    pub token: String,
+    pub installed: bool,
+    pub artifacts: String,
+}
+
+pub type CaskApps = HashMap<String, Vec<CaskApp>>;
+
+pub fn cask_apps(info: &Value) -> CaskApps {
+    let mut map: CaskApps = HashMap::new();
     for cask in info["casks"].as_array().into_iter().flatten() {
         let Some(token) = cask["token"].as_str() else {
             continue;
         };
-        let installed = !cask["installed"].is_null();
         for artifact in cask["artifacts"].as_array().into_iter().flatten() {
-            for app in artifact["app"].as_array().into_iter().flatten() {
-                if let Some(app) = app.as_str() {
-                    map.insert(app.to_string(), (token.to_string(), installed));
-                }
+            for app in artifact["app"].as_array().into_iter().flatten().filter_map(Value::as_str) {
+                map.entry(app.to_string()).or_default().push(CaskApp {
+                    token: token.to_string(),
+                    installed: !cask["installed"].is_null(),
+                    artifacts: cask["artifacts"].to_string(),
+                });
             }
         }
     }
     map
+}
+
+pub fn names_bundle(text: &str, id: &str) -> bool {
+    let part = |c: Option<char>| c.is_some_and(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
+    !id.is_empty()
+        && text.match_indices(id).any(|(at, _)| {
+            let before = &text[..at];
+            !part(before.chars().next_back()) && !before.ends_with('.') && !part(text[at + id.len()..].chars().next())
+        })
+}
+
+pub fn cask_source(apps: &[CaskApp], bundle: Option<&str>) -> Source {
+    if let Some(c) = apps.iter().find(|c| c.installed) {
+        return Source::Cask(c.token.clone());
+    }
+    bundle
+        .and_then(|id| apps.iter().find(|c| names_bundle(&c.artifacts, id)))
+        .map_or(Source::SelfApp, |c| Source::SiteCask(c.token.clone()))
 }
 
 pub fn self_updating_cask(info: &Value, source: &Source) -> bool {
@@ -159,9 +186,17 @@ pub fn npm_installed(prefix: &Path, package: &str) -> Option<String> {
 }
 
 pub fn app_version(app: &Path) -> Option<String> {
+    plist_value(app, "CFBundleShortVersionString")
+}
+
+pub fn bundle_id(app: &Path) -> Option<String> {
+    plist_value(app, "CFBundleIdentifier")
+}
+
+pub fn plist_value(app: &Path, key: &str) -> Option<String> {
     let plist = app.join("Contents/Info.plist");
     let mut command = Spec::new("plutil");
-    command.args(["-extract", "CFBundleShortVersionString", "raw", "-o", "-"]);
+    command.args(["-extract", key, "raw", "-o", "-"]);
     command.arg(plist);
     let (ok, text) = run_capped(&mut command, Duration::from_secs(5)).ok()?;
     let line = text.trim().to_string();

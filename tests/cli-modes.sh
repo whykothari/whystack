@@ -245,6 +245,17 @@ refuse "a new worktree at the same path needs approval again" "$whystack" mode e
 has "$work/out" "approve: .codex/config.toml" && ! has "$HOME/.codex/config.toml" "$rt" && [ -z "$(row "$rt" name)" ] &&
 	pass "a new worktree at the same path loses the old record and trust" || { fail "a new worktree at the same path loses the old record and trust"; cat "$work/out"; }
 
+p="$work/replaced"
+new_repo "$p"
+p="$(cd "$p" && pwd -P)"
+expect "mode in a project before a new clone replaces it" "$whystack" mode engineering "$p"
+[ -n "$(row "$p" id)" ] && pass "whystack records the id of a main checkout" || fail "whystack records the id of a main checkout"
+rm -rf "$p"
+new_repo "$p"
+expect "status after a new clone replaces the project" "$whystack" status
+! has_row "$p" && has "$work/out" "is a new project at the path of a gone one" &&
+	pass "a new project at the path of a gone one loses the old record" || { fail "a new project at the path of a gone one loses the old record"; cat "$work/out"; }
+
 mkdir -p "$work/sub"
 new_repo "$work/sub/lib"
 git -C "$work/sub/lib" commit -q --allow-empty -m first

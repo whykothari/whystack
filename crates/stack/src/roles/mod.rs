@@ -184,7 +184,11 @@ pub fn mode_name_free(name: &str) -> Result<(), String> {
             "{name} is a word of whystack mode, so a mode cannot have that name"
         ));
     }
-    let roles = stack()?.join("roles");
+    let root = stack()?;
+    if crate::Stack::load(&root)?.plugins().iter().any(|p| p["name"] == name) {
+        return Err(format!("a plugin named {name} already exists"));
+    }
+    let roles = root.join("roles");
     for entry in fs::read_dir(&roles).into_iter().flatten().flatten() {
         let role = entry.file_name().to_string_lossy().into_owned();
         if role == name {

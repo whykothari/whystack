@@ -26,6 +26,7 @@ fn clone(url: &str, branch: Option<&str>, home: &Path, dir: &Path) -> Result<(),
         .map_or(0, |d| d.as_nanos());
     let new = home.join(format!(".stack-clone.{}{stamp}", std::process::id()));
     fs::create_dir(&new).map_err(|e| format!("cannot make {}: {e}", new.display()))?;
+    let lock = whystack_base::run_lock::hold(&whystack_base::run_lock::lock_in(&new))?;
     let into = new.join("stack");
     let cloned = run_program::run(
         Spec::new("git")
@@ -51,7 +52,8 @@ fn clone(url: &str, branch: Option<&str>, home: &Path, dir: &Path) -> Result<(),
     }
     clear(dir);
     fs::rename(&into, dir).map_err(|e| format!("cannot move the clone to {}: {e}", dir.display()))?;
-    let _ = fs::remove_dir(&new);
+    drop(lock);
+    let _ = fs::remove_dir_all(&new);
     Ok(())
 }
 

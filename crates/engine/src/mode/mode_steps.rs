@@ -135,7 +135,7 @@ pub fn apply_mode(
     }
     row.name = Some(name.to_string());
     row.worktree = seen.main.clone();
-    row.id = seen.main.as_ref().and_then(|_| git_worktrees::worktree_id(&dir));
+    row.id = git_worktrees::project_id(&dir);
     let values = mode_values::mode_values(ctx, name, &cfg, &pick, settings_from)?;
     let mcp_off = strings(&cfg["mcp_off"]);
     let job = adapters::ModeJob {

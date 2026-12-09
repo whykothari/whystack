@@ -278,7 +278,7 @@ impl ModeAdapter for Claude {
         }
         if ctx.write_json(&file, &value).is_err() {
             ctx.say(format!(
-                "warning: whystack could not take the gone worktree {} out of {}",
+                "warning: whystack could not take the gone folder {} out of {}",
                 short(&row.dir),
                 short(&file)
             ));

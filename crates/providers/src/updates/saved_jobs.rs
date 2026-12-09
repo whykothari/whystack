@@ -27,8 +27,30 @@ pub fn old_file() -> Option<PathBuf> {
     None
 }
 
-pub fn group_alive(pgid: u32) -> bool {
+pub const START_SLACK: u64 = 5;
+
+pub fn elapsed_secs(etime: &str) -> Option<u64> {
+    let (days, clock) = etime.trim().split_once('-').map_or((Ok(0), etime.trim()), |(d, c)| (d.parse::<u64>(), c));
+    let mut secs = 0;
+    for part in clock.split(':') {
+        secs = secs * 60 + part.parse::<u64>().ok()?;
+    }
+    Some(days.ok()? * 86_400 + secs)
+}
+
+pub fn leader_started(pid: u32) -> Option<u64> {
+    let out = run_program::run(Spec::new("/bin/ps").args(["-o", "etime=", "-p", &pid.to_string()])).ok()?;
+    let elapsed = out.ok.then(|| elapsed_secs(&out.all())).flatten()?;
+    Some((now_ms() / 1000).saturating_sub(elapsed))
+}
+
+pub fn same_start(leader: Option<u64>, started_ms: u64) -> bool {
+    leader.is_none_or(|s| s.abs_diff(started_ms / 1000) <= START_SLACK)
+}
+
+pub fn group_alive(pgid: u32, started_ms: u64) -> bool {
     run_program::run(Spec::new("/bin/kill").args(["-0", "--", &format!("-{pgid}")])).is_ok_and(|o| o.ok)
+        && same_start(leader_started(pgid), started_ms)
 }
 
 pub fn stored_state(job: &Job) -> &'static str {
@@ -98,7 +120,7 @@ pub fn revive(
         ("failed", _) => {}
         ("cancelled", _) => job.state = "cancelled",
         ("queued", _) => job.output = NOT_STARTED.to_string(),
-        ("running", Some(group)) if group_alive(group) => {
+        ("running", Some(group)) if group_alive(group, started) => {
             job.state = "running";
             job.orphan = true;
             job.output = STILL_RUNNING.to_string();
@@ -152,6 +174,7 @@ pub fn set_group(id: &str, pgid: u32) {
     let mut list = job_list();
     if let Some(job) = list.iter_mut().find(|j| j.id == id) {
         job.pgid = Some(pgid);
+        job.started = now_ms();
     }
     save(&list);
 }
@@ -160,7 +183,7 @@ pub fn settle_orphans() -> Vec<String> {
     let mut list = job_list();
     let mut freed = Vec::new();
     for job in list.iter_mut().filter(|j| j.orphan && j.state == "running") {
-        if !job.pgid.is_some_and(group_alive) {
+        if !job.pgid.is_some_and(|g| group_alive(g, job.started)) {
             job.state = "failed";
             job.output = CUT_SHORT.to_string();
             job.orphan = false;

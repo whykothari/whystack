@@ -6,9 +6,30 @@ fn finds_skill_names() {
     let found: Vec<&str> = names_between(claude, "\"skill\":\"", '"')
         .chain(names_between(claude, "<command-name>/", '<'))
         .collect();
-    assert_eq!(found, ["grilling", "rescue", "unslop"]);
-    let codex = "cat /x/.agents/skills/bro/SKILL.md and skills/a/b/SKILL.md";
-    assert_eq!(codex_names(codex).collect::<Vec<_>>(), ["bro"]);
+    assert_eq!(found, ["grilling", "codex:rescue", "unslop"]);
+    let codex = "cat /x/.agents/skills/bro/SKILL.md and skills/a/b/SKILL.md \"~/p/skills/c/SKILL.md\"";
+    assert_eq!(skill_paths(codex).collect::<Vec<_>>(), ["/x/.agents/skills/bro", "~/p/skills/c"]);
+    assert_eq!(skill_key("~/p/skills/c", Some(Path::new("/h"))), "/h/p/skills/c");
+}
+
+#[test]
+fn matches_stack_skills_and_servers_by_full_id() {
+    let home = Path::new("/h");
+    let market = json!({ "name": "whystack", "plugins": [{ "name": "whystack", "source": "./roles/core" }] });
+    assert_eq!(plugin_of(&market, "role", "core"), "whystack");
+    assert_eq!(plugin_of(&market, "tool", "figma"), "figma");
+    let core = StackSkill { plugin: "whystack".into(), name: "grilling".into(), dir: "/none/grilling".into(), core: true };
+    let role = StackSkill { plugin: "engineering".into(), name: "brainstorming".into(), dir: "/none/brainstorming".into(), core: false };
+    assert!(is_skill("grilling", &core, "whystack", home));
+    assert!(is_skill("/h/.agents/skills/grilling", &core, "whystack", home));
+    assert!(is_skill("engineering:brainstorming", &role, "whystack", home));
+    assert!(is_skill("/h/.codex/plugins/cache/whystack/engineering/1.0.0/skills/brainstorming", &role, "whystack", home));
+    assert!(!is_skill("brainstorming", &role, "whystack", home));
+    assert!(!is_skill("superpowers:brainstorming", &role, "whystack", home));
+    assert!(!is_skill("/p/.claude/skills/brainstorming", &role, "whystack", home));
+    assert!(is_server("plugin_figma_figma", "figma", "figma"));
+    assert!(is_server("figma", "figma", "figma"));
+    assert!(!is_server("plugin_other_figma", "figma", "figma"));
 }
 
 #[test]
@@ -93,7 +114,8 @@ fn counts_a_codex_read_once() {
     let said = r#"{"type":"response_item","payload":{"type":"message","role":"assistant","content":"I read skills/unslop/SKILL.md"}}"#;
     let text = [read, call, said, "{\"type\":\"world_state\",\"skills/unslop/SKILL.md\"}"].join("\n");
     let counts = count_record(&text, Kind::Codex);
-    assert_eq!(counts.skills.get("unslop"), Some(&1));
-    assert_eq!(counts.skills.get("bro"), Some(&1));
-    assert_eq!(counts.skills.get("grilling"), None);
+    let key = |name: &str| skill_key(&format!("~/.agents/skills/{name}"), home().as_deref());
+    assert_eq!(counts.skills.get(&key("unslop")), Some(&1));
+    assert_eq!(counts.skills.get(&key("bro")), Some(&1));
+    assert_eq!(counts.skills.len(), 2);
 }

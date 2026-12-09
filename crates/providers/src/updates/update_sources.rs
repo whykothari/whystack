@@ -162,11 +162,35 @@ pub const MUSE_UPDATE_ENV: [(&str, &str); 3] = [
     ("MUSE_SYNC_UPDATE", "1"),
     ("MUSE_UPDATE_INTERVAL_SECONDS", "0"),
 ];
-pub const SELF_UPDATE: [(&str, &str); 3] = [
-    ("antigravity", "update"),
-    ("grok", "update"),
-    ("opencode", "upgrade"),
+pub const SELF_UPDATE: [(&str, &str, &str); 3] = [
+    ("antigravity", "update", "antigravity.google"),
+    ("grok", "update", "x.ai"),
+    ("opencode", "upgrade", "opencode.ai"),
 ];
+
+pub fn has_marker(path: &Path, marker: &str) -> bool {
+    let Ok(file) = fs::File::open(path) else {
+        return false;
+    };
+    let mut input = std::io::BufReader::with_capacity(1 << 20, file);
+    let mut tail: Vec<u8> = Vec::new();
+    loop {
+        let Ok(chunk) = std::io::BufRead::fill_buf(&mut input) else {
+            return false;
+        };
+        if chunk.is_empty() {
+            return false;
+        }
+        let read = chunk.len();
+        tail.extend_from_slice(chunk);
+        std::io::BufRead::consume(&mut input, read);
+        if tail.windows(marker.len()).any(|w| w == marker.as_bytes()) {
+            return true;
+        }
+        let keep = tail.len().saturating_sub(marker.len());
+        tail.drain(..keep);
+    }
+}
 
 pub const CLI_CASKS: [(&str, &str); 2] =
     [("antigravity", "antigravity-cli"), ("cursor", "cursor-cli")];
@@ -209,7 +233,7 @@ pub fn muse_latest() -> Option<String> {
     muse_version(manifest["version"].as_str()?)
 }
 
-pub fn items(home: &Path, casks: &HashMap<String, (String, bool)>) -> Vec<Item> {
+pub fn items(home: &Path, casks: &CaskApps) -> Vec<Item> {
     let mut list: Vec<Item> = Vec::new();
     let mut add = |id: String, name: String, kind: &'static str, path: PathBuf| {
         let real = fs::canonicalize(&path).unwrap_or(path);
@@ -223,22 +247,15 @@ pub fn items(home: &Path, casks: &HashMap<String, (String, bool)>) -> Vec<Item> 
                 .unwrap_or_default();
             casks
                 .get(&file)
-                .map(|(token, installed)| {
-                    if *installed {
-                        Source::Cask(token.clone())
-                    } else {
-                        Source::SiteCask(token.clone())
-                    }
-                })
-                .unwrap_or(Source::SelfApp)
+                .map_or(Source::SelfApp, |apps| cask_source(apps, bundle_id(&real).as_deref()))
         } else if id == "muse" && muse_launcher(&real) {
             Source::MuseLauncher
         } else {
             match source_of(&real, home) {
                 Source::Unknown => SELF_UPDATE
                     .iter()
-                    .find(|(p, _)| *p == id)
-                    .map_or(Source::Unknown, |(_, arg)| Source::SelfCli(arg)),
+                    .find(|(p, _, marker)| *p == id && has_marker(&real, marker))
+                    .map_or(Source::Unknown, |(_, arg, _)| Source::SelfCli(arg)),
                 source => source,
             }
         };

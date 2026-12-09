@@ -187,7 +187,7 @@ impl ModeAdapter for Codex {
         }
         let Ok(Some(mut value)) = ctx.read_json(&home_cfg) else {
             ctx.say(format!(
-                "warning: {} is not valid TOML, so whystack kept the record of the gone worktree {}",
+                "warning: {} is not valid TOML, so whystack kept the mode record of the gone folder {}",
                 short(&home_cfg),
                 short(&row.dir)
             ));

@@ -129,10 +129,19 @@ pub fn check_market(r: &mut Report) {
         Err(e) => r.fail(&file, e),
     }
     let names: Vec<String> = stack.plugins().into_iter().map(name_of).collect();
+    let mut modes: Vec<(String, String)> = Vec::new();
     for role in stack.roles() {
         let dir = stack.root.join(format!("roles/{role}/config"));
         for config in names_in(&dir).into_iter().filter(|n| n.ends_with(".toml")) {
             let path = dir.join(&config);
+            let mode = config.trim_end_matches(".toml").to_string();
+            if let Some((_, other)) = modes.iter().find(|(m, _)| *m == mode) {
+                r.fail(&path, format!("the mode {mode} is also in roles/{other}/config. Give each mode its own name"));
+            }
+            if mode != role && names.contains(&mode) {
+                r.fail(&path, format!("the mode {mode} has the name of a plugin, so inherit cannot tell them apart. Give the mode another name"));
+            }
+            modes.push((mode, role.clone()));
             match stack.mode_plugins(config.trim_end_matches(".toml")) {
                 Err(e) => r.fail(&path, e),
                 Ok(list) => {

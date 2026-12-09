@@ -14,9 +14,11 @@ use std::time::{Duration, Instant};
 mod read_servers;
 mod server_jobs;
 mod config_files;
+mod server_sizes;
 pub use read_servers::*;
 pub use server_jobs::*;
 pub use config_files::*;
+pub use server_sizes::*;
 
 pub mod sync;
 

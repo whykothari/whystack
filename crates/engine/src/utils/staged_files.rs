@@ -24,6 +24,7 @@ pub struct View {
     pub seen: Vec<Seen>,
     pub rmdirs: Vec<PathBuf>,
     pub keep: Vec<(PathBuf, Vec<String>)>,
+    _lock: fs::File,
 }
 
 fn mode_of(path: &Path) -> Option<u32> {
@@ -46,7 +47,9 @@ impl View {
             .mode(0o700)
             .create(&root)
             .map_err(|e| format!("cannot make a plan folder: {e}"))?;
+        let lock = whystack_base::run_lock::hold(&whystack_base::run_lock::lock_in(&root))?;
         Ok(View {
+            _lock: lock,
             root,
             seen: Vec::new(),
             rmdirs: Vec::new(),

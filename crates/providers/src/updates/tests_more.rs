@@ -51,3 +51,42 @@ fn a_restart_reads_the_process_group() {
     );
     assert_eq!(queued.output, NOT_STARTED);
 }
+
+#[test]
+fn picks_a_cask_only_when_it_names_the_app_bundle() {
+    let cask = |token: &str, installed: bool, artifacts: &str| CaskApp { token: token.into(), installed, artifacts: artifacts.into() };
+    let claude = r#"[{"uninstall":[{"quit":["com.anthropic.claudefordesktop"]}]},{"app":["Claude.app"]}]"#;
+    let other = r#"[{"app":["Claude.app"]},{"zap":[{"trash":["~/Library/Caches/com.anthropic.claudefordesktopx"]}]}]"#;
+    let id = Some("com.anthropic.claudefordesktop");
+    assert_eq!(cask_source(&[cask("other", false, other), cask("claude", false, claude)], id), Source::SiteCask("claude".into()));
+    assert_eq!(cask_source(&[cask("other", false, other)], id), Source::SelfApp);
+    assert_eq!(cask_source(&[cask("claude", false, claude)], None), Source::SelfApp);
+    assert_eq!(cask_source(&[cask("other", true, other)], id), Source::Cask("other".into()));
+    assert!(names_bundle("~/Library/Caches/com.todesktop.230313mzl4w4u92.ShipIt", "com.todesktop.230313mzl4w4u92"));
+    assert!(!names_bundle("x.com.todesktop.230313mzl4w4u92", "com.todesktop.230313mzl4w4u92"));
+}
+
+#[test]
+fn runs_a_self_update_only_for_a_marked_binary() {
+    let dir = std::env::temp_dir().join(format!("whystack-marker-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let real = dir.join("agy");
+    let mut bytes = vec![0u8; (1 << 20) - 5];
+    bytes.extend_from_slice(b"https://antigravity.google/docs");
+    std::fs::write(&real, &bytes).unwrap();
+    assert!(has_marker(&real, "antigravity.google"));
+    std::fs::write(&real, b"#!/bin/sh\necho grok\n").unwrap();
+    assert!(!has_marker(&real, "x.ai"));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn trusts_a_saved_group_only_with_its_own_leader() {
+    assert_eq!(elapsed_secs("05:07"), Some(307));
+    assert_eq!(elapsed_secs("  02:00:01\n"), Some(7201));
+    assert_eq!(elapsed_secs("1-00:00:10"), Some(86_410));
+    assert_eq!(elapsed_secs("x"), None);
+    assert!(same_start(Some(1_000), 1_002_000));
+    assert!(!same_start(Some(1_000), 1_600_000), "a new process with the old group id is not the job");
+    assert!(same_start(None, 1_600_000), "a group with no leader keeps its id while it lives");
+}
