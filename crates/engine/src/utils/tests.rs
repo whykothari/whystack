@@ -165,13 +165,28 @@ fn undo_stops_when_it_cannot_read_a_copy() {
     let state = dir.join("state");
     let db = whystack_base::database::open_in(&state).unwrap();
     let file = dir.join("whole.txt");
-    fs::write(&file, "old").unwrap();
-    let id = applied(&db, &state, &[change(&file, Some("old"), Some("new"))], change_history::DONE);
+    fs::write(&file, "password=old").unwrap();
+    let id = applied(&db, &state, &[change(&file, Some("password=old"), Some("new"))], change_history::DONE);
     assert!(change_history::entries(&db, id, None).is_err());
     let wrong = [7u8; 32];
     let lost = change_history::entries(&db, id, Some(&wrong)).unwrap();
     assert!(lost[0].data.is_none() && lost[0].lost);
     assert_eq!(fs::read_to_string(&file).unwrap(), "new");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_plain_copy_needs_no_key() {
+    let dir = scratch("plain");
+    let state = dir.join("state");
+    let db = whystack_base::database::open_in(&state).unwrap();
+    let file = dir.join("whole.txt");
+    fs::write(&file, "old").unwrap();
+    let id = applied(&db, &state, &[change(&file, Some("old"), Some("new"))], change_history::DONE);
+    let found = change_history::entries(&db, id, None).unwrap();
+    assert!(!found[0].lost && found[0].data == Some(json!({ "old": "old" })));
+    undo_files::revert_all(&db, &state, id).unwrap();
+    assert_eq!(fs::read_to_string(&file).unwrap(), "old");
     let _ = fs::remove_dir_all(&dir);
 }
 

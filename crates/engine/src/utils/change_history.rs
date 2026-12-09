@@ -1,5 +1,6 @@
 use super::*;
 use std::io::Write as _;
+use super::secret_values;
 use whystack_base::{database, encryption};
 use rusqlite::{OptionalExtension, params};
 
@@ -126,8 +127,12 @@ pub fn begin(
 
 pub fn add(db: &Connection, id: i64, entry: &Entry, key: Option<&[u8; 32]>) -> Result<(), String> {
     let data = match (key, &entry.data) {
-        (Some(key), Some(data)) => encryption::seal_value(key, data)?,
-        _ => Value::Null,
+        (_, None) => Value::Null,
+        (key, Some(data)) if secret_values::secret_copy(&entry.path, data) => match key {
+            Some(key) => encryption::seal_value(key, data)?,
+            None => Value::Null,
+        },
+        (_, Some(data)) => data.clone(),
     };
     let path = entry.path.display().to_string();
     let (table, mut files) = files_of(db, id)?;
@@ -213,7 +218,7 @@ pub fn entries(db: &Connection, id: i64, key: Option<&[u8; 32]>) -> Result<Vec<E
             let lost = data.is_none();
             (data, lost)
         } else {
-            (None, false)
+            (Some(f["data"].clone()).filter(|d| !d.is_null()), false)
         };
         let text = |name: &str| f[name].as_str().map(str::to_string);
         out.push(Entry {

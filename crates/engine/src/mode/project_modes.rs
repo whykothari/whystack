@@ -2,6 +2,7 @@ use whystack_base::{database, encryption};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Map, Value, json};
 use std::path::{Path, PathBuf};
+use crate::utils::secret_values::secret_at;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ProjectMode {
@@ -99,7 +100,7 @@ impl ProjectMode {
                 let had = entry["had"] == Value::Bool(true);
                 let wrote = entry.get("wrote").is_some();
                 for (name, keep) in [("value", had), ("wrote", wrote)] {
-                    if keep && !encryption::is_sealed(&entry[name]) {
+                    if keep && !encryption::is_sealed(&entry[name]) && secret_at(&entry["path"], &entry[name]).is_some() {
                         entry[name] = encryption::seal_value(key, &entry[name])?;
                     }
                 }
@@ -164,33 +165,7 @@ impl ProjectMode {
             .filter_map(Value::as_array)
             .flatten()
             .filter(|e| e["had"] == Value::Bool(true) && !encryption::is_sealed(&e["value"]))
-            .find_map(|e| {
-                let path: Vec<&str> = e["path"].as_array()?.iter().filter_map(Value::as_str).collect();
-                let inner = secret_in(&e["value"]);
-                (path.iter().any(|p| secret_word(p)) || inner.is_some())
-                    .then(|| path.iter().map(|p| p.to_string()).chain(inner).collect::<Vec<_>>().join("."))
-            })
-    }
-}
-
-fn secret_word(name: &str) -> bool {
-    let name = name.to_ascii_lowercase();
-    ["token", "secret", "password", "passwd", "auth", "credential", "cookie", "api_key", "apikey", "private_key"]
-        .iter()
-        .any(|w| name.contains(w))
-        || name.ends_with("key")
-}
-
-fn secret_in(value: &Value) -> Option<String> {
-    match value {
-        Value::Object(map) => map.iter().find_map(|(k, v)| {
-            if secret_word(k) {
-                Some(k.clone())
-            } else {
-                secret_in(v).map(|inner| format!("{k}.{inner}"))
-            }
-        }),
-        _ => None,
+            .find_map(|e| secret_at(&e["path"], &e["value"]))
     }
 }
 
@@ -277,7 +252,7 @@ mod tests {
         let mut row = ProjectMode::new(Path::new("/p"));
         row.name = Some("engineering".into());
         row.set("claude", "mcp", vec!["a"]);
-        row.set("claude", "old", json!([{ "path": ["x"], "had": false, "value": null }, { "path": ["y"], "had": true, "value": "tok" }]));
+        row.set("claude", "old", json!([{ "path": ["x"], "had": false, "value": null }, { "path": ["api_token"], "had": true, "value": "tok" }]));
         let k = [3u8; 32];
         save(&db, &row, Some(&k)).unwrap();
         let back = load(&db, Path::new("/p")).unwrap().unwrap();

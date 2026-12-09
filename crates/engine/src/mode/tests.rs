@@ -83,12 +83,19 @@ fn finds_a_secret_in_the_old_settings() {
 }
 
 #[test]
-fn old_settings_sealed_with_a_lost_key_are_dropped() {
+fn a_lost_key_drops_only_the_secret_old_values() {
     let mut row = ProjectMode::new(Path::new("/p"));
-    row.set("claude", "old", json!([{ "path": ["a"], "had": true, "value": 1, "wrote": 2 }]));
+    let plain = json!({ "path": ["a"], "had": true, "value": 1, "wrote": 2 });
+    let secret = json!({ "path": ["env", "API_TOKEN"], "had": true, "value": "t", "wrote": "u" });
+    row.set("claude", "old", json!([plain, secret]));
     let sealed = row.seal(Some(&[1u8; 32])).unwrap();
-    assert!(!sealed.old("claude").unwrap().to_string().contains("\"wrote\":2"));
+    let kept = sealed.old("claude").unwrap();
+    assert_eq!(kept[0], plain);
+    assert!(!kept.to_string().contains("\"u\""));
     assert_eq!(sealed.open(|| Some([1u8; 32])).unwrap().old("claude"), row.old("claude"));
-    assert_eq!(sealed.open(|| Some([2u8; 32])).unwrap().old("claude").cloned(), Some(json!([{ "path": ["a"], "had": false, "value": null }])));
+    assert_eq!(
+        sealed.open(|| Some([2u8; 32])).unwrap().old("claude").cloned(),
+        Some(json!([plain, { "path": ["env", "API_TOKEN"], "had": false, "value": null }]))
+    );
     assert!(sealed.open(|| None).is_err());
 }
