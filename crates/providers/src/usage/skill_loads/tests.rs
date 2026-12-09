@@ -23,6 +23,9 @@ fn finds_skill_names() {
     let wc = r#"{"payload":{"type":"item_completed","item":{"type":"CommandExecution","command":["wc","-c","/nowhere/My Stack/skills/r/SKILL.md"]}}}"#;
     assert_eq!(codex_reads(wc), ["/nowhere/My Stack/skills/r"]);
     assert_eq!(skill_paths("cat 'My Stack/skills/r/SKILL.md'").collect::<Vec<_>>(), ["My Stack/skills/r"]);
+    assert_eq!(skill_paths(r#"{"path":"/work/My Stack/skills/r/SKILL.md"}"#).collect::<Vec<_>>(), ["/work/My Stack/skills/r"]);
+    let options = r#"{"payload":{"type":"item_completed","item":{"type":"CommandExecution","command":["bash","--noprofile","-o","pipefail","-lc","cat /nowhere/skills/r/SKILL.md"]}}}"#;
+    assert_eq!(codex_reads(options), ["/nowhere/skills/r"]);
 }
 
 #[test]
