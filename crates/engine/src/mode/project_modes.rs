@@ -2,7 +2,7 @@ use whystack_base::{database, encryption};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Map, Value, json};
 use std::path::{Path, PathBuf};
-use crate::utils::secret_values::{Scope, secret_at};
+use crate::utils::secret_values::secret_at;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ProjectMode {
@@ -97,12 +97,8 @@ impl ProjectMode {
         };
         for field in out.olds_mut() {
             for entry in field.as_array_mut().into_iter().flatten() {
-                let had = entry["had"] == Value::Bool(true);
-                let wrote = entry.get("wrote").is_some();
-                for (name, keep, scope) in [("value", had, Scope::Old), ("wrote", wrote, Scope::Wrote)] {
-                    if keep && !encryption::is_sealed(&entry[name]) && secret_at(&entry["path"], &entry[name], scope).is_some() {
-                        entry[name] = encryption::seal_value(key, &entry[name])?;
-                    }
+                if entry["had"] == Value::Bool(true) && !encryption::is_sealed(&entry["value"]) && secret_at(&entry["path"], &entry["value"]).is_some() {
+                    entry["value"] = encryption::seal_value(key, &entry["value"])?;
                 }
             }
         }
@@ -148,10 +144,16 @@ impl ProjectMode {
                     }
                 }
                 if encryption::is_sealed(&entry["wrote"]) {
-                    entry["wrote"] = plain(&entry["wrote"]).unwrap_or_else(|| json!({ "lost": true }));
+                    match plain(&entry["wrote"]) {
+                        Some(v) => entry["wrote"] = v,
+                        None => {
+                            if let Some(m) = entry.as_object_mut() {
+                                m.shift_remove("wrote");
+                            }
+                        }
+                    }
                 }
             }
-            list.retain(|e| e["wrote"] != json!({ "lost": true }));
         }
         Ok(out)
     }
@@ -162,7 +164,7 @@ impl ProjectMode {
             .filter_map(Value::as_array)
             .flatten()
             .filter(|e| e["had"] == Value::Bool(true) && !encryption::is_sealed(&e["value"]))
-            .find_map(|e| secret_at(&e["path"], &e["value"], Scope::Old))
+            .find_map(|e| secret_at(&e["path"], &e["value"]))
     }
 }
 

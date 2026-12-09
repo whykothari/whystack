@@ -128,11 +128,14 @@ pub fn begin(
 pub fn add(db: &Connection, id: i64, entry: &Entry, key: Option<&[u8; 32]>) -> Result<(), String> {
     let data = match (key, &entry.data) {
         (_, None) => Value::Null,
-        (key, Some(data)) if secret_values::secret_copy(data) => match key {
-            Some(key) => encryption::seal_value(key, data)?,
-            None => Value::Null,
-        },
-        (_, Some(data)) => data.clone(),
+        (key, Some(data)) => {
+            let found = secret_values::secret_copy(&entry.path, data);
+            match key {
+                Some(key) if found.old || found.new => encryption::seal_value(key, data)?,
+                None if found.old => Value::Null,
+                _ => data.clone(),
+            }
+        }
     };
     let path = entry.path.display().to_string();
     let (table, mut files) = files_of(db, id)?;
@@ -233,12 +236,8 @@ pub fn entries(db: &Connection, id: i64, key: Option<&[u8; 32]>) -> Result<Vec<E
     Ok(out)
 }
 
-pub fn missing_copy(db: &Connection, id: i64) -> bool {
-    files_of(db, id).is_ok_and(|(_, files)| files.iter().any(|f| f["data"].is_null()))
-}
-
 pub fn has_copies(db: &Connection, id: i64) -> bool {
-    files_of(db, id).is_ok_and(|(_, files)| !files.is_empty()) && !missing_copy(db, id)
+    files_of(db, id).is_ok_and(|(_, files)| !files.is_empty() && files.iter().all(|f| !f["data"].is_null()))
 }
 
 pub fn drop_copies(db: &Connection, project: &str, keep: Option<i64>) -> Result<(), String> {
@@ -254,6 +253,7 @@ pub fn drop_copies(db: &Connection, project: &str, keep: Option<i64>) -> Result<
             f["data"] = Value::Null;
         }
         set_files(db, &table, r.id, &files)?;
+        db.execute(&format!("UPDATE {table} SET before = NULL WHERE id = ?1"), params![r.id]).map_err(database::err)?;
     }
     Ok(())
 }

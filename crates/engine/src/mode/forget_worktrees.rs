@@ -2,7 +2,10 @@ use super::*;
 
 fn forget(ctx: &mut Ctx, row: &ProjectMode, note: Option<String>) -> Result<(), String> {
     for writer in adapters::all() {
-        writer.forget(ctx, row)?;
+        if let Err(e) = writer.forget(ctx, row) {
+            ctx.say(format!("warning: whystack kept the mode record of the gone worktree {}: {e}", short(&row.dir)));
+            return Err(e);
+        }
     }
     ctx.set_owned(&row.dir, None);
     if let Some(note) = note {

@@ -91,11 +91,11 @@ fn a_lost_key_drops_only_the_secret_old_values() {
     let sealed = row.seal(Some(&[1u8; 32])).unwrap();
     let kept = sealed.old("claude").unwrap();
     assert_eq!(kept[0], plain);
-    assert!(!kept.to_string().contains("\"u\""));
+    assert!(!kept.to_string().contains("\"t\"") && kept[1]["wrote"] == json!("u"));
     assert_eq!(sealed.open(|| Some([1u8; 32])).unwrap().old("claude"), row.old("claude"));
     assert_eq!(
         sealed.open(|| Some([2u8; 32])).unwrap().old("claude").cloned(),
-        Some(json!([plain]))
+        Some(json!([plain, { "path": ["env", "API_TOKEN"], "had": false, "value": null, "wrote": "u" }]))
     );
     assert!(sealed.open(|| None).is_err());
 }
@@ -106,5 +106,5 @@ fn a_written_value_is_no_old_secret() {
     row.set("codex", "old", json!([{ "path": ["mcp_servers", "x"], "had": false, "value": null, "wrote": { "env": { "API_TOKEN": "t" } } }]));
     assert_eq!(row.secret_old(), None);
     let sealed = row.seal(Some(&[1u8; 32])).unwrap();
-    assert!(sealed.sealed());
+    assert!(!sealed.sealed());
 }

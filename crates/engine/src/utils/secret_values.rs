@@ -1,4 +1,5 @@
 use serde_json::Value;
+use std::path::Path;
 
 const WORDS: [&str; 10] = ["token", "secret", "password", "passwd", "auth", "credential", "cookie", "api_key", "apikey", "private_key"];
 
@@ -10,19 +11,13 @@ const COMMANDS: [&str; 3] = ["command", "args", "headers"];
 
 const PLAIN_PATHS: [&str; 7] = ["", "/mcp", "/sse", "/mcp/sse", "/v1/mcp", "/v1/sse", "/mcp/v1"];
 
-#[derive(Clone, Copy, PartialEq)]
-pub enum Scope {
-    Old,
-    Wrote,
-}
-
 pub fn secret_word(name: &str) -> bool {
     let lower = name.to_ascii_lowercase();
     WORDS.iter().any(|w| lower.contains(w)) || lower.ends_with("key")
 }
 
-fn named(name: &str, scope: Scope) -> bool {
-    secret_word(name) || (scope == Scope::Old && SERVERS.contains(&name))
+fn named(name: &str) -> bool {
+    secret_word(name) || SERVERS.contains(&name)
 }
 
 fn words(text: &str) -> impl Iterator<Item = &str> {
@@ -43,49 +38,65 @@ fn secret_url(url: &str) -> bool {
     url.contains(['?', '#']) || has_user(rest) || !PLAIN_PATHS.contains(&path.trim_end_matches('/'))
 }
 
+fn user_flag(text: &str) -> bool {
+    text.split_whitespace().any(|w| ["-u", "--user", "-H", "--header"].contains(&w) || w.starts_with("--user=") || w.starts_with("--header="))
+}
+
 fn secret_string(text: &str, parent: &str) -> bool {
     let text = text.replace("\\/", "/");
     text.to_ascii_lowercase().contains("bearer ")
         || urls(&text).any(has_user)
         || (parent == "url" && secret_url(&text))
-        || (COMMANDS.contains(&parent) && words(&text).any(secret_word))
+        || (COMMANDS.contains(&parent) && (words(&text).any(secret_word) || user_flag(&text)))
 }
 
-fn secret_in(value: &Value, parent: &str, scope: Scope) -> Option<Vec<String>> {
+fn secret_in(value: &Value, parent: &str) -> Option<Vec<String>> {
     match value {
         Value::Object(map) => map.iter().find_map(|(k, v)| {
-            if !FREE.contains(&parent) && named(k, scope) {
+            if !FREE.contains(&parent) && named(k) {
                 Some(vec![k.clone()])
             } else {
-                secret_in(v, k, scope).map(|inner| [vec![k.clone()], inner].concat())
+                secret_in(v, k).map(|inner| [vec![k.clone()], inner].concat())
             }
         }),
         Value::Array(list) => list
             .iter()
             .enumerate()
-            .find_map(|(i, v)| secret_in(v, parent, scope).map(|inner| [vec![i.to_string()], inner].concat())),
+            .find_map(|(i, v)| secret_in(v, parent).map(|inner| [vec![i.to_string()], inner].concat())),
         Value::String(text) => secret_string(text, parent).then(Vec::new),
         _ => None,
     }
 }
 
-pub fn secret_at(path: &Value, value: &Value, scope: Scope) -> Option<String> {
+pub fn secret_at(path: &Value, value: &Value) -> Option<String> {
     let path: Vec<String> = path.as_array()?.iter().filter_map(Value::as_str).map(str::to_string).collect();
     let parent = path.last().map_or("", String::as_str);
-    let named_path = path.iter().enumerate().any(|(i, p)| (i == 0 || !FREE.contains(&path[i - 1].as_str())) && named(p, scope));
-    let inner = secret_in(value, parent, scope).or_else(|| named_path.then(Vec::new));
+    let named_path = path.iter().enumerate().any(|(i, p)| (i == 0 || !FREE.contains(&path[i - 1].as_str())) && named(p));
+    let inner = secret_in(value, parent).or_else(|| named_path.then(Vec::new));
     inner.map(|inner| [path.clone(), inner].concat().join("."))
 }
 
-pub fn secret_text(text: &str) -> bool {
+fn raw_secret(text: &str) -> bool {
     let text = text.replace("\\/", "/");
-    text.to_ascii_lowercase().contains("bearer ") || urls(&text).any(has_user) || words(&text).any(|w| named(w, Scope::Old))
+    text.to_ascii_lowercase().contains("bearer ") || urls(&text).any(has_user) || words(&text).any(named)
 }
 
-pub fn secret_copy(data: &Value) -> bool {
-    let keys = data["keys"].as_array().into_iter().flatten();
-    let in_keys = keys.clone().any(|k| secret_at(&k["path"], &k["old"], Scope::Old).is_some());
-    in_keys || data["old"].as_str().is_some_and(secret_text)
+pub fn secret_text(file: &Path, text: &str) -> bool {
+    match whystack_base::config_text::parse(file, text) {
+        Some(value) => secret_in(&value, "").is_some() || text.lines().filter_map(|l| l.find('#').map(|i| &l[i..])).any(raw_secret),
+        None => raw_secret(text),
+    }
+}
+
+pub struct CopySecrets {
+    pub old: bool,
+    pub new: bool,
+}
+
+pub fn secret_copy(file: &Path, data: &Value) -> CopySecrets {
+    let keys: Vec<&Value> = data["keys"].as_array().into_iter().flatten().collect();
+    let at = |had: &str, value: &str| keys.iter().any(|k| k[had] == Value::Bool(true) && secret_at(&k["path"], &k[value]).is_some());
+    CopySecrets { old: at("had", "old") || data["old"].as_str().is_some_and(|t| secret_text(file, t)), new: at("new_had", "new") }
 }
 
 #[cfg(test)]
@@ -94,7 +105,7 @@ mod tests {
     use serde_json::json;
 
     fn old(path: Value, value: Value) -> Option<String> {
-        secret_at(&path, &value, Scope::Old)
+        secret_at(&path, &value)
     }
 
     #[test]
@@ -110,7 +121,7 @@ mod tests {
         assert_eq!(old(json!(["features", "network_proxy", "domains", "oauth2.googleapis.com"]), json!("allow")), None);
         assert_eq!(old(json!(["projects"]), json!({ "/Users/x/auth-service": { "trust_level": "trusted" } })), None);
         assert!(old(json!(["projects", "/p", "mcpServers"]), json!({})).is_some());
-        assert_eq!(secret_at(&json!(["mcp_servers", "secret"]), &json!({ "command": "x" }), Scope::Wrote), None);
+        assert_eq!(old(json!(["mcp_servers", "secret", "command"]), json!("x")).as_deref(), Some("mcp_servers.secret.command"));
     }
 
     #[test]
@@ -128,25 +139,35 @@ mod tests {
         assert_eq!(old(json!(["disabledMcpServers"]), json!(["a"])), None);
     }
 
-    #[test]
-    fn a_stack_server_is_no_secret_as_written() {
-        let def = json!({ "command": "npx", "args": ["-y", "@modelcontextprotocol/server-github"] });
-        assert!(old(json!(["mcp_servers", "github"]), def.clone()).is_some());
-        assert_eq!(secret_at(&json!(["mcp_servers", "github"]), &def, Scope::Wrote), None);
-        assert!(secret_at(&json!(["mcp_servers", "x"]), &json!({ "env": { "GITHUB_TOKEN": "g" } }), Scope::Wrote).is_some());
+
+    fn copy(file: &str, data: Value) -> bool {
+        secret_copy(Path::new(file), &data).old
     }
 
     #[test]
     fn finds_secrets_in_undo_copies() {
-        assert!(secret_copy(&json!({ "old": "[mcp_servers.x.env]\nGITHUB_TOKEN = \"g\"\n" })));
-        assert!(secret_copy(&json!({ "old": "model = \"o\"\n# API_TOKEN = \"t\"\n" })));
-        assert!(secret_copy(&json!({ "old": "SIGNING_KEY=abc" })));
-        assert!(secret_copy(&json!({ "old": "{\"u\": \"https:\\/\\/u:p@db.example\"}" })));
-        assert!(!secret_copy(&json!({ "old": "url = \"https://example.com\"\n[plugins.\"figma@whystack\"]\n" })));
-        assert!(!secret_copy(&json!({ "old": "model = \"o\"\n" })));
-        assert!(!secret_copy(&json!({ "old": ".claude/settings.local.json\n" })));
-        assert!(secret_copy(&json!({ "keys": [{ "path": ["x", "http_headers"], "old": { "Authorization": "Bearer t" }, "new": null }] })));
-        assert!(!secret_copy(&json!({ "keys": [{ "path": ["plugins", "a"], "old": true, "new": false }], "made": true })));
-        assert!(!secret_copy(&json!({})));
+        assert!(copy("config.toml", json!({ "old": "[mcp_servers.x.env]\nGITHUB_TOKEN = \"g\"\n" })));
+        assert!(copy("config.toml", json!({ "old": "model = \"o\"\n# API_TOKEN = \"t\"\n" })));
+        assert!(copy("notes", json!({ "old": "SIGNING_KEY=abc" })));
+        assert!(copy("a.json", json!({ "old": "{\"u\": \"https:\\/\\/u:p@db.example\"}" })));
+        assert!(copy("a.json", json!({ "old": "{\"hooks\": {\"Stop\": [{\"hooks\": [{\"type\": \"http\", \"url\": \"https://hooks.example/services/T0/B0/XYZ\"}]}]}}" })));
+        assert!(!copy("a.json", json!({ "old": "{\"enabledPlugins\": {\"auth0@x\": true}}" })));
+        assert!(!copy("config.toml", json!({ "old": "url = \"https://example.com\"\n[plugins.\"figma@whystack\"]\n" })));
+        assert!(!copy("config.toml", json!({ "old": "model = \"o\"\n" })));
+        assert!(!copy("exclude", json!({ "old": ".claude/settings.local.json\n" })));
+        let header = json!({ "path": ["x", "http_headers"], "had": true, "old": { "Authorization": "Bearer t" }, "new_had": false, "new": null });
+        assert!(copy("config.toml", json!({ "keys": [header] })));
+        let added = json!({ "path": ["mcp_servers", "x"], "had": false, "old": null, "new_had": true, "new": { "command": "x" } });
+        let found = secret_copy(Path::new("config.toml"), &json!({ "keys": [added] }));
+        assert!(!found.old && found.new);
+        assert!(!copy("config.toml", json!({ "keys": [{ "path": ["plugins", "a"], "had": true, "old": true, "new_had": true, "new": false }], "made": true })));
+        assert!(!copy("config.toml", json!({})));
+    }
+
+    #[test]
+    fn finds_credentials_in_commands() {
+        assert!(old(json!(["hooks"]), json!({ "command": "curl --user me:pw https://x" })).is_some());
+        assert!(old(json!(["hooks"]), json!({ "command": "curl -u me:pw https://x" })).is_some());
+        assert_eq!(old(json!(["hooks"]), json!({ "command": "bin/whystack check" })), None);
     }
 }

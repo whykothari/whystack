@@ -127,9 +127,10 @@ pub fn revert_all(db: &Connection, state: &Path, id: i64) -> Result<Vec<String>,
 pub fn rollback_stale(db: &Connection, state: &Path) -> Result<Vec<String>, String> {
     let mut said = Vec::new();
     for id in change_history::pending(db)? {
-        if change_history::missing_copy(db, id) {
-            change_history::finish(db, id, change_history::ROLLED_BACK, Some("a crash left it pending, with no copy of some files"))?;
-            said.push("whystack found an apply that a crash cut short. It has no copy of some of its files, so it changed no file. Check the files of that apply".to_string());
+        let found = change_history::entries(db, id, change_history::found_key(state).as_ref())?;
+        if found.iter().any(|e| e.lost || e.data.is_none()) {
+            change_history::finish(db, id, change_history::ROLLED_BACK, Some("a crash left it pending, with no readable copy of some files"))?;
+            said.push("whystack found an apply that a crash cut short. It has no readable copy of some of its files, so it changed no file. Check the files of that apply".to_string());
             continue;
         }
         let skipped = revert_all(db, state, id)?;
