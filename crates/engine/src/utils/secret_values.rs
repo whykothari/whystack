@@ -272,6 +272,8 @@ mod tests {
         assert!(old(json!(["hooks"]), json!({ "command": "curl -U proxy:pw https://example.com" })).is_some());
         assert_eq!(old(json!(["hooks"]), json!({ "command": "command -v curl && git checkout -b release=next" })), None);
         assert!(old(json!(["hooks"]), json!({ "command": "curl -d 'event=done;' -b sid=abc https://example.com" })).is_some());
+        assert!(old(json!(["hooks"]), json!({ "command": "curl -d $(date +%s) -b sid=abc https://example.com" })).is_some());
+        assert!(old(json!(["hooks"]), json!({ "command": "curl -b \\\n  sid=abc https://example.com" })).is_some());
         assert!(old(json!(["env"]), json!({ "ANTHROPIC_CUSTOM_HEADERS": "X-Team: a\nX-API-Key: k" })).is_some());
         assert_eq!(old(json!(["env"]), json!({ "ANTHROPIC_CUSTOM_HEADERS": "X-Team: a" })), None);
         assert_eq!(old(json!(["notify"]), json!(["say", "done"])), None);

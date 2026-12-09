@@ -1,44 +1,26 @@
 use super::*;
 
-pub fn skill_paths(text: &str) -> impl Iterator<Item = &str> {
-    text.match_indices("/SKILL.md").filter_map(|(at, _)| {
-        let before = &text[..at];
-        let quote = text[at + "/SKILL.md".len()..].chars().next().filter(|c| "\"'".contains(*c));
-        let opens = |i: usize| before[..i].chars().next_back().is_none_or(|c| c.is_whitespace() || "=(".contains(c));
-        let quoted = quote.and_then(|q| before.rfind(q)).filter(|i| opens(*i)).map(|i| i + 1);
-        let from = quoted.unwrap_or_else(|| {
-            before
-                .char_indices()
-                .rev()
-                .find(|(_, c)| c.is_whitespace() || "\"'`=(".contains(*c))
-                .map_or(0, |(i, c)| i + c.len_utf8())
-        });
-        let skills = before.rfind("skills/")?;
-        let name = &before[skills + "skills/".len()..];
-        (skills >= from && !name.is_empty() && !name.contains('/')).then_some(&before[from..])
-    })
-}
-
 pub fn copilot_reads(line: &str) -> Vec<String> {
     let mut out = Vec::new();
-    match serde_json::from_str::<Value>(line) {
-        Ok(value) => json_paths(&value, "", &mut out),
-        Err(_) => out.extend(skill_paths(line).map(str::to_string)),
+    if line.contains("\"tool.execution_start\"")
+        && let Ok(record) = serde_json::from_str::<Value>(line)
+        && record["type"] == "tool.execution_start"
+    {
+        json_paths(&record["data"]["arguments"], "", &mut out);
     }
     out
 }
 
 fn json_paths(value: &Value, key: &str, out: &mut Vec<String>) {
+    let key = key.to_ascii_lowercase();
     match value {
         Value::Object(map) => map.iter().for_each(|(k, v)| json_paths(v, k, out)),
-        Value::Array(list) => list.iter().for_each(|v| json_paths(v, key, out)),
+        Value::Array(list) => list.iter().for_each(|v| json_paths(v, &key, out)),
         Value::String(text) => match serde_json::from_str::<Value>(text).ok().filter(|v| v.is_object() || v.is_array()) {
-            Some(inner) => json_paths(&inner, key, out),
-            None if key.to_ascii_lowercase().contains("command") => out.extend(script_paths(text)),
-            None => match text.strip_suffix("/SKILL.md").filter(|_| key.to_ascii_lowercase().contains("path")) {
-                Some(path) => out.push(path.to_string()),
-                None => out.extend(skill_paths(text).map(str::to_string)),
-            },
+            Some(inner) => json_paths(&inner, &key, out),
+            None if key.contains("command") => out.extend(script_paths(text)),
+            None if key.contains("path") => out.extend(text.strip_suffix("/SKILL.md").map(str::to_string)),
+            None => {}
         },
         _ => {}
     }
@@ -49,8 +31,41 @@ fn word_path(word: &str) -> Option<&str> {
     Some(path.split_once('=').filter(|_| path.starts_with('-')).map_or(path, |(_, p)| p))
 }
 
+fn shell_script(command: &[&str], mut at: usize) -> Option<usize> {
+    let mut script = false;
+    while let Some(word) = command.get(at).filter(|w| w.starts_with(['-', '+']) && w.len() > 1) {
+        script |= word.starts_with('-') && !word.starts_with("--") && word.contains('c');
+        at += if ["-o", "+o", "-O", "+O", "--rcfile", "--init-file"].contains(word) { 2 } else { 1 };
+    }
+    script.then_some(at)
+}
+
+fn command_paths(words: &[&str]) -> Vec<String> {
+    let shell = |p: &str| ["sh", "bash", "zsh", "dash", "ksh", "fish"].contains(&p.rsplit('/').next().unwrap_or(p));
+    let script = (0..words.len()).filter(|j| shell(words[*j])).find_map(|j| shell_script(words, j + 1));
+    words
+        .iter()
+        .enumerate()
+        .flat_map(|(i, w)| if Some(i) == script { script_paths(w) } else { word_path(w).map(str::to_string).into_iter().collect() })
+        .collect()
+}
+
 fn script_paths(script: &str) -> Vec<String> {
-    shell_commands(script).iter().flatten().filter_map(|w| word_path(w)).map(str::to_string).collect()
+    let mut base: Option<PathBuf> = None;
+    let mut out = Vec::new();
+    for command in shell_commands(script) {
+        let words: Vec<&str> = command.iter().map(String::as_str).collect();
+        if words[0] == "cd" {
+            let to = words.get(1).copied().unwrap_or("~");
+            base = Some(base.map_or_else(|| PathBuf::from(to), |b| b.join(to)));
+            continue;
+        }
+        out.extend(command_paths(&words).into_iter().map(|p| match &base {
+            Some(b) if !p.starts_with('/') && !p.starts_with("~/") => b.join(&p).to_string_lossy().into_owned(),
+            _ => p,
+        }));
+    }
+    out
 }
 
 pub fn file_url_path(url: &str) -> PathBuf {
@@ -84,41 +99,21 @@ pub fn skill_key(path: &str, home: Option<&Path>, cwd: Option<&Path>) -> String 
 }
 
 pub fn codex_reads(line: &str) -> Vec<String> {
-    if !line.contains("\"type\":\"item_completed\"")
-        || !line.contains("\"type\":\"CommandExecution\"")
-    {
+    if !line.contains("\"type\":\"item_completed\"") || !line.contains("\"type\":\"CommandExecution\"") {
         return Vec::new();
     }
-    let Ok(record) = serde_json::from_str::<serde_json::Value>(line) else {
+    let Ok(record) = serde_json::from_str::<Value>(line) else {
         return Vec::new();
     };
     let item = &record["payload"]["item"];
     if item["type"] != "CommandExecution" {
         return Vec::new();
     }
-    let command: Vec<&str> = item["command"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|part| part.as_str())
-        .collect();
+    let command: Vec<&str> = item["command"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
     let home = home();
     let cwd = item["cwd"].as_str().map(file_url_path);
-    let shell = |p: &str| ["sh", "bash", "zsh", "dash", "ksh", "fish"].contains(&p.rsplit('/').next().unwrap_or(p));
-    let scripts: Vec<usize> = (0..command.len()).filter(|j| shell(command[*j])).filter_map(|j| shell_script(&command, j + 1)).collect();
-    let script = |i: usize| scripts.contains(&i);
-    let paths = command.iter().enumerate().flat_map(|(i, a)| if script(i) { script_paths(a) } else { word_path(a).map(str::to_string).into_iter().collect() });
-    let mut names: Vec<String> = paths.map(|p| skill_key(&p, home.as_deref(), cwd.as_deref())).collect();
+    let mut names: Vec<String> = command_paths(&command).iter().map(|p| skill_key(p, home.as_deref(), cwd.as_deref())).collect();
     names.sort();
     names.dedup();
     names
-}
-
-fn shell_script(command: &[&str], mut at: usize) -> Option<usize> {
-    let mut script = false;
-    while let Some(word) = command.get(at).filter(|w| w.starts_with(['-', '+']) && w.len() > 1) {
-        script |= word.starts_with('-') && !word.starts_with("--") && word.contains('c');
-        at += if ["-o", "+o", "-O", "+O", "--rcfile", "--init-file"].contains(word) { 2 } else { 1 };
-    }
-    script.then_some(at)
 }

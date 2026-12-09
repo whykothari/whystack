@@ -7,14 +7,9 @@ fn finds_skill_names() {
         .chain(names_between(claude, "<command-name>/", '<'))
         .collect();
     assert_eq!(found, ["grilling", "codex:rescue", "unslop"]);
-    let codex = "cat /x/.agents/skills/bro/SKILL.md and skills/a/b/SKILL.md \"~/p/skills/c/SKILL.md\"";
-    assert_eq!(skill_paths(codex).collect::<Vec<_>>(), ["/x/.agents/skills/bro", "~/p/skills/c"]);
     assert_eq!(skill_key("~/p/skills/c", Some(Path::new("/h")), None), "/h/p/skills/c");
     assert_eq!(skill_key("skills/c", None, Some(Path::new("/w/plug"))), "/w/plug/skills/c");
     assert_eq!(skill_key("skills/c", None, None), "skills/c");
-    let quoted = "cat '/x/My Stack/skills/c/SKILL.md' and\u{3000}/y/skills/d/SKILL.md";
-    assert_eq!(skill_paths(quoted).collect::<Vec<_>>(), ["/x/My Stack/skills/c", "/y/skills/d"]);
-    assert_eq!(skill_paths(r#"{"command":"cat ~/a/skills/e/SKILL.md"}"#).collect::<Vec<_>>(), ["~/a/skills/e"]);
     assert_eq!(file_url_path("file:///Users/x/My%20Stack"), Path::new("/Users/x/My Stack"));
     let read = r#"{"payload":{"type":"item_completed","item":{"type":"CommandExecution","command":["cat","/nowhere/My Stack/skills/r/SKILL.md"]}}}"#;
     assert_eq!(codex_reads(read), ["/nowhere/My Stack/skills/r"]);
@@ -22,11 +17,10 @@ fn finds_skill_names() {
     assert_eq!(codex_reads(shell), ["/nowhere/skills/r"]);
     let wc = r#"{"payload":{"type":"item_completed","item":{"type":"CommandExecution","command":["wc","-c","/nowhere/My Stack/skills/r/SKILL.md"]}}}"#;
     assert_eq!(codex_reads(wc), ["/nowhere/My Stack/skills/r"]);
-    assert_eq!(skill_paths("cat 'My Stack/skills/r/SKILL.md'").collect::<Vec<_>>(), ["My Stack/skills/r"]);
-    assert_eq!(copilot_reads(r#"{"path":"/work/My Stack/skills/r/SKILL.md"}"#), ["/work/My Stack/skills/r"]);
-    assert_eq!(copilot_reads(r#"{"command":"/bin/cat /work/skills/r/SKILL.md"}"#), ["/work/skills/r"]);
-    assert_eq!(copilot_reads(r#"{"command":"cat /work/My\\ Stack/skills/r/SKILL.md"}"#), ["/work/My Stack/skills/r"]);
-    assert_eq!(copilot_reads(r#"{"arguments":"{\"path\":\"/w/My Stack/skills/r/SKILL.md\"}"}"#), ["/w/My Stack/skills/r"]);
+    assert_eq!(copilot_reads(r#"{"type":"tool.execution_start","data":{"toolName":"x","arguments":{"path":"/work/My Stack/skills/r/SKILL.md"}}}"#), ["/work/My Stack/skills/r"]);
+    assert_eq!(copilot_reads(r#"{"type":"tool.execution_start","data":{"toolName":"x","arguments":{"command":"/bin/cat /work/skills/r/SKILL.md"}}}"#), ["/work/skills/r"]);
+    assert_eq!(copilot_reads(r#"{"type":"tool.execution_start","data":{"toolName":"x","arguments":{"command":"cat /work/My\\ Stack/skills/r/SKILL.md"}}}"#), ["/work/My Stack/skills/r"]);
+    assert_eq!(copilot_reads(r#"{"type":"tool.execution_start","data":{"toolName":"x","arguments":"{\"path\":\"/w/My Stack/skills/r/SKILL.md\"}"}}"#), ["/w/My Stack/skills/r"]);
     let options = r#"{"payload":{"type":"item_completed","item":{"type":"CommandExecution","command":["bash","--noprofile","-o","pipefail","-lc","cat /nowhere/skills/r/SKILL.md"]}}}"#;
     assert_eq!(codex_reads(options), ["/nowhere/skills/r"]);
     let dir = std::env::temp_dir().join(format!("whystack-copilot-{}", std::process::id()));
@@ -34,9 +28,12 @@ fn finds_skill_names() {
     fs::write(dir.join("workspace.yaml"), "id: x\ncwd: /nowhere/role\n").unwrap();
     let cwd = copilot_cwd(&dir.join("events.jsonl"));
     assert_eq!(cwd.as_deref(), Some(Path::new("/nowhere/role")));
-    let counts = count_record(r#"{"arguments":{"command":"cat skills/r/SKILL.md"}}"#, Kind::Copilot, cwd.as_deref());
+    let counts = count_record(r#"{"type":"tool.execution_start","data":{"toolName":"x","arguments":{"command":"cat skills/r/SKILL.md"}}}"#, Kind::Copilot, cwd.as_deref());
     assert_eq!(counts.skills.keys().collect::<Vec<_>>(), ["/nowhere/role/skills/r"]);
     let _ = fs::remove_dir_all(&dir);
+    assert!(copilot_reads(r#"{"type":"user.message","data":{"content":"Please explain skills/r/SKILL.md"}}"#).is_empty());
+    assert_eq!(copilot_reads(r#"{"type":"tool.execution_start","data":{"toolName":"x","arguments":{"command":"cd ../second && cat skills/r/SKILL.md"}}}"#), ["../second/skills/r"]);
+    assert_eq!(copilot_reads(r#"{"type":"tool.execution_start","data":{"toolName":"x","arguments":{"command":"bash -c 'cat /work/skills/r/SKILL.md'"}}}"#), ["/work/skills/r"]);
 }
 
 #[test]
