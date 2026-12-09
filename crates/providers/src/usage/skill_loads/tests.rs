@@ -16,6 +16,8 @@ fn finds_skill_names() {
     assert_eq!(skill_paths(quoted).collect::<Vec<_>>(), ["/x/My Stack/skills/c", "/y/skills/d"]);
     assert_eq!(skill_paths(r#"{"command":"cat ~/a/skills/e/SKILL.md"}"#).collect::<Vec<_>>(), ["~/a/skills/e"]);
     assert_eq!(file_url_path("file:///Users/x/My%20Stack"), Path::new("/Users/x/My Stack"));
+    let read = r#"{"payload":{"type":"item_completed","item":{"type":"CommandExecution","command":["cat","/nowhere/My Stack/skills/r/SKILL.md"]}}}"#;
+    assert_eq!(codex_reads(read), ["/nowhere/My Stack/skills/r"]);
 }
 
 #[test]
@@ -30,6 +32,7 @@ fn matches_stack_skills_and_servers_by_full_id() {
     assert!(is_skill("/h/.agents/skills/grilling", &core, "whystack", home));
     assert!(is_skill("engineering:brainstorming", &role, "whystack", home));
     assert!(is_skill("/h/.codex/plugins/cache/whystack/engineering/1.0.0/skills/brainstorming", &role, "whystack", home));
+    assert!(!is_skill("/h/.codex/plugins/cache/whystack/engineering/1.0.0/examples/skills/brainstorming", &role, "whystack", home));
     assert!(!is_skill("brainstorming", &role, "whystack", home));
     assert!(!is_skill("superpowers:brainstorming", &role, "whystack", home));
     assert!(!is_skill("/p/.claude/skills/brainstorming", &role, "whystack", home));

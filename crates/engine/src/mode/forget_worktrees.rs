@@ -45,6 +45,11 @@ pub fn run(ctx: &mut Ctx, quiet: bool) -> Result<(), String> {
                 row.id = Some(id);
                 ctx.set_owned(&dir, Some(row));
             }
+            Some(old) if *old != id && git_worktrees::is_project(old, &dir) => {
+                let mut row = row.clone();
+                row.id = Some(id);
+                ctx.set_owned(&dir, Some(row));
+            }
             Some(old) if *old != id => {
                 let kind = if row.worktree.is_some() { "worktree" } else { "project" };
                 let note = (!quiet).then(|| {
@@ -65,7 +70,7 @@ fn stale(r: &ProjectMode) -> bool {
     if r.worktree.is_some() {
         return fs::symlink_metadata(&r.dir).is_err() || r.id.is_none() || r.id != git_worktrees::project_id(&r.dir);
     }
-    r.id.is_some() && r.dir.is_dir() && r.id != git_worktrees::project_id(&r.dir)
+    r.dir.is_dir() && r.id.as_deref().is_some_and(|id| !git_worktrees::is_project(id, &r.dir))
 }
 
 pub fn any_gone(db: &Connection) -> bool {

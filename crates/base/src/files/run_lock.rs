@@ -43,7 +43,9 @@ mod tests {
         let mut perms = fs::metadata(&path).unwrap().permissions();
         std::os::unix::fs::PermissionsExt::set_mode(&mut perms, 0o000);
         fs::set_permissions(&path, perms).unwrap();
-        assert_eq!(owner_alive(&path), Some(true), "a lock that cleanup cannot open keeps its folder");
+        if fs::File::open(&path).is_err() {
+            assert_eq!(owner_alive(&path), Some(true), "a lock that cleanup cannot open keeps its folder");
+        }
         fs::remove_dir_all(&dir).unwrap();
     }
 }

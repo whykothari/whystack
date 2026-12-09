@@ -47,7 +47,7 @@ pub fn find(ctx: &mut Ctx, ask: &ModeAsk) -> Result<Seen, String> {
     let stale = row
         .as_ref()
         .and_then(|r| r.id.clone())
-        .is_some_and(|id| Some(id) != git_worktrees::project_id(&dir));
+        .is_some_and(|id| !git_worktrees::is_project(&id, &dir));
     let had = !stale && row.as_ref().is_some_and(ProjectMode::has_mode);
     Ok(Seen {
         dir,

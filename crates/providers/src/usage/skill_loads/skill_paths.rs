@@ -70,10 +70,13 @@ pub fn codex_reads(line: &str) -> Vec<String> {
         .flatten()
         .filter_map(|part| part.as_str())
         .collect();
-    let command = command.join(" ");
     let home = home();
     let cwd = item["cwd"].as_str().map(file_url_path);
-    let mut names: Vec<String> = skill_paths(&command).map(|p| skill_key(p, home.as_deref(), cwd.as_deref())).collect();
+    let paths = command.iter().flat_map(|a| match a.strip_suffix("/SKILL.md").filter(|p| p.starts_with(['/', '~', '.'])) {
+        Some(path) => vec![path],
+        None => skill_paths(a).collect(),
+    });
+    let mut names: Vec<String> = paths.map(|p| skill_key(p, home.as_deref(), cwd.as_deref())).collect();
     names.sort();
     names.dedup();
     names

@@ -29,7 +29,10 @@ pub fn refresh_brew_index(brew: &Path, home: &Path) {
 
 pub fn cask_latest(info: &Value, item: &Item) -> Option<String> {
     let file = item.path.file_name()?.to_string_lossy().into_owned();
-    let token = cli_cask(item);
+    let token = match &item.source {
+        Source::SiteCask(t) => Some(t.as_str()),
+        _ => cli_cask(item),
+    };
     info["casks"]
         .as_array()
         .into_iter()
@@ -90,7 +93,8 @@ pub fn names_bundle(text: &str, id: &str) -> bool {
     !id.is_empty()
         && text.match_indices(id).any(|(at, _)| {
             let after = &text[at + id.len()..];
-            !part(text[..at].chars().next_back()) && (!part(after.chars().next()) || BUNDLE_SUFFIXES.iter().any(|s| after.starts_with(s)))
+            let ends = |rest: &str| !part(rest.chars().next()) || rest.starts_with(".*") || rest.starts_with(".plist");
+            !part(text[..at].chars().next_back()) && (ends(after) || BUNDLE_SUFFIXES.iter().any(|s| after.strip_prefix(s).is_some_and(ends)))
         })
 }
 

@@ -66,6 +66,8 @@ fn picks_a_cask_only_when_it_names_the_app_bundle() {
     assert!(!names_bundle("x.com.todesktop.230313mzl4w4u92", "com.todesktop.230313mzl4w4u92"));
     assert!(!names_bundle(r#"{"quit":["com.vendor.editor.beta"]}"#, "com.vendor.editor"));
     assert!(names_bundle(r#"{"quit":["com.vendor.editor"]}"#, "com.vendor.editor"));
+    assert!(!names_bundle(r#"{"quit":["com.vendor.editor.ShipIt.beta"]}"#, "com.vendor.editor"));
+    assert!(names_bundle("~/Library/Preferences/ByHost/com.vendor.editor.ShipIt.*.plist", "com.vendor.editor"));
 }
 
 #[test]

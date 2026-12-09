@@ -119,12 +119,14 @@ pub fn plugin_of(market: &Value, kind: &str, owner: &str) -> String {
 pub fn is_skill(key: &str, s: &StackSkill, market: &str, home: &Path) -> bool {
     let path = Path::new(key);
     let cache = home.join(".codex/plugins/cache").join(market).join(&s.plugin);
-    let tail = Path::new("skills").join(&s.name);
     let linked = [".agents/skills", ".claude/skills"].iter().any(|d| path == home.join(d).join(&s.name));
     key == format!("{}:{}", s.plugin, s.name)
         || (s.core && (key == s.name || linked))
         || fs::canonicalize(&s.dir).is_ok_and(|d| d == path)
-        || (path.starts_with(&cache) && path.ends_with(&tail))
+        || path.strip_prefix(&cache).is_ok_and(|rest| {
+            let parts: Vec<_> = rest.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect();
+            parts.len() == 3 && parts[1] == "skills" && parts[2] == s.name
+        })
 }
 
 pub fn is_server(key: &str, plugin: &str, server: &str) -> bool {

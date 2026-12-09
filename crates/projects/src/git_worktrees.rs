@@ -26,6 +26,12 @@ pub fn project_id(dir: &Path) -> Option<String> {
     }
 }
 
+pub fn is_project(id: &str, dir: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let old = fs::symlink_metadata(dir.join(".git")).ok().filter(|g| g.is_dir()).map(|g| g.ino().to_string());
+    project_id(dir).as_deref() == Some(id) || old.as_deref() == Some(id)
+}
+
 pub fn worktree_gone(dir: &Path, main: &Path) -> bool {
     use std::os::unix::fs::PermissionsExt;
     if !main.is_absolute() || !main.is_dir() {

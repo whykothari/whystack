@@ -116,6 +116,7 @@ fn secret_string(text: &str, parent: &str) -> bool {
         || urls(&text).any(has_user)
         || (parent == "url" && secret_url(&text))
         || (COMMANDS.contains(&parent) && secret_args(&shell_words(&text)))
+        || (parent.to_ascii_lowercase().contains("header") && text.split(['\n', ',']).any(|h| h.split_once(':').is_some_and(|(name, _)| secret_word(name.trim()))))
 }
 
 fn secret_in(value: &Value, parent: &str) -> Option<Vec<String>> {
@@ -249,6 +250,8 @@ mod tests {
         assert!(old(json!(["hooks"]), json!({ "command": "curl -u 'Jane Doe:pw' https://example.com" })).is_some());
         assert!(old(json!(["notify"]), json!(["curl", "-u", "service:pw", "https://example.com"])).is_some());
         assert!(old(json!(["hooks"]), json!({ "command": "sh -c 'curl -u svc:pw https://example.com'" })).is_some());
+        assert!(old(json!(["env"]), json!({ "ANTHROPIC_CUSTOM_HEADERS": "X-Team: a\nX-API-Key: k" })).is_some());
+        assert_eq!(old(json!(["env"]), json!({ "ANTHROPIC_CUSTOM_HEADERS": "X-Team: a" })), None);
         assert_eq!(old(json!(["notify"]), json!(["say", "done"])), None);
     }
 }
