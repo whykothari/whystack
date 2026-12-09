@@ -72,7 +72,8 @@ pub fn codex_reads(line: &str) -> Vec<String> {
         .collect();
     let home = home();
     let cwd = item["cwd"].as_str().map(file_url_path);
-    let paths = command.iter().flat_map(|a| match a.strip_suffix("/SKILL.md").filter(|p| p.starts_with(['/', '~', '.'])) {
+    let script = |i: usize| i > 0 && command[i - 1].starts_with('-') && command[i - 1].ends_with('c');
+    let paths = command.iter().enumerate().flat_map(|(i, a)| match a.strip_suffix("/SKILL.md").filter(|_| !script(i)) {
         Some(path) => vec![path],
         None => skill_paths(a).collect(),
     });

@@ -37,16 +37,14 @@ pub fn cask_latest(info: &Value, item: &Item) -> Option<String> {
         .as_array()
         .into_iter()
         .flatten()
-        .find(|c| {
-            token.is_some_and(|t| c["token"] == t)
-                || (item.kind == "app"
+        .find(|c| match token {
+            Some(t) => c["token"] == t,
+            None => {
+                item.kind == "app"
                     && c["artifacts"].as_array().into_iter().flatten().any(|a| {
-                        a["app"]
-                            .as_array()
-                            .into_iter()
-                            .flatten()
-                            .any(|v| v.as_str() == Some(file.as_str()))
-                    }))
+                        a["app"].as_array().into_iter().flatten().any(|v| v.as_str() == Some(file.as_str()))
+                    })
+            }
         })
         .and_then(|c| c["version"].as_str())
         .map(|v| v.split(',').next().unwrap_or(v).to_string())
@@ -93,7 +91,7 @@ pub fn names_bundle(text: &str, id: &str) -> bool {
     !id.is_empty()
         && text.match_indices(id).any(|(at, _)| {
             let after = &text[at + id.len()..];
-            let ends = |rest: &str| !part(rest.chars().next()) || rest.starts_with(".*") || rest.starts_with(".plist");
+            let ends = |rest: &str| !part(rest.chars().next()) || rest.starts_with(".*") || rest.strip_prefix(".plist").is_some_and(|r| !part(r.chars().next()));
             !part(text[..at].chars().next_back()) && (ends(after) || BUNDLE_SUFFIXES.iter().any(|s| after.strip_prefix(s).is_some_and(ends)))
         })
 }

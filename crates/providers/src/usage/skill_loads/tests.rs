@@ -18,6 +18,8 @@ fn finds_skill_names() {
     assert_eq!(file_url_path("file:///Users/x/My%20Stack"), Path::new("/Users/x/My Stack"));
     let read = r#"{"payload":{"type":"item_completed","item":{"type":"CommandExecution","command":["cat","/nowhere/My Stack/skills/r/SKILL.md"]}}}"#;
     assert_eq!(codex_reads(read), ["/nowhere/My Stack/skills/r"]);
+    let shell = r#"{"payload":{"type":"item_completed","item":{"type":"CommandExecution","command":["/bin/sh","-c","/bin/cat /nowhere/skills/r/SKILL.md"]}}}"#;
+    assert_eq!(codex_reads(shell), ["/nowhere/skills/r"]);
 }
 
 #[test]

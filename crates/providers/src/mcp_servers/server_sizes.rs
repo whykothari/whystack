@@ -51,13 +51,13 @@ pub fn current_sizes(saved: Option<Value>) -> Sizes {
 pub fn keep_sizes(status: &[Value], list: &[Value]) {
     let found = tool_sizes(status);
     let Ok(dir) = state_dir() else { return };
+    let _lock = SIZES_LOCK.lock().unwrap_or_else(|p| p.into_inner());
     let path = dir.join(SIZES);
     let saved = load(&path);
     if found.is_empty() && saved.as_ref().is_none_or(|v| v["version"].as_u64() == Some(SIZES_VERSION)) {
         return;
     }
     let prints: HashMap<&str, String> = list.iter().filter_map(|s| Some((s["name"].as_str()?, fingerprint(s)))).collect();
-    let _lock = SIZES_LOCK.lock().unwrap_or_else(|p| p.into_inner());
     let mut all = current_sizes(saved);
     for (name, mut size) in found {
         size["at"] = json!(seconds_now());

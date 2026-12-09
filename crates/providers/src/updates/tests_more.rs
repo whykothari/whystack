@@ -67,6 +67,7 @@ fn picks_a_cask_only_when_it_names_the_app_bundle() {
     assert!(!names_bundle(r#"{"quit":["com.vendor.editor.beta"]}"#, "com.vendor.editor"));
     assert!(names_bundle(r#"{"quit":["com.vendor.editor"]}"#, "com.vendor.editor"));
     assert!(!names_bundle(r#"{"quit":["com.vendor.editor.ShipIt.beta"]}"#, "com.vendor.editor"));
+    assert!(!names_bundle(r#"{"quit":["com.vendor.editor.ShipIt.plist.beta"]}"#, "com.vendor.editor"));
     assert!(names_bundle("~/Library/Preferences/ByHost/com.vendor.editor.ShipIt.*.plist", "com.vendor.editor"));
 }
 
@@ -94,4 +95,14 @@ fn trusts_a_saved_group_only_with_its_own_leader() {
     assert!(!same_start(Some(1_000), Some(1_600_000)), "a new process with the old group id is not the job");
     assert!(same_start(None, Some(1_600_000)), "a group with no leader keeps its id while it lives");
     assert!(same_start(Some(1_000), None), "a job saved before the spawn time was kept trusts the group");
+}
+
+#[test]
+fn reads_the_version_of_the_cask_that_site_cask_names() {
+    let info = serde_json::json!({ "casks": [
+        { "token": "first", "version": "1.0", "artifacts": [{ "app": ["Editor.app"] }] },
+        { "token": "second", "version": "2.0,9", "artifacts": [{ "app": ["Editor.app"] }] },
+    ] });
+    let item = Item { id: "x-app".into(), name: "Editor".into(), kind: "app", path: "/Applications/Editor.app".into(), source: Source::SiteCask("second".into()), with_cli: false };
+    assert_eq!(cask_latest(&info, &item).as_deref(), Some("2.0"));
 }
