@@ -35,7 +35,18 @@ expect "purge lists its steps" "$whystack" purge
 has "$work/out" "would take the mode out of" && pass "purge names the project" || fail "purge names the project"
 has_row "$p" && pass "purge with no --yes keeps the record" || fail "purge with no --yes keeps the record"
 [ -L "$HOME/.agents/skills/unslop" ] && pass "purge with no --yes keeps the links" || fail "purge with no --yes keeps the links"
+held="$work/purge-held"
+python3 -c 'import fcntl, sys, time; f = open(sys.argv[1], "a"); fcntl.flock(f, fcntl.LOCK_EX); open(sys.argv[2], "w").close(); time.sleep(60)' "$HOME/.whystack/state.purge.lock" "$held" &
+holder=$!
+while [ ! -e "$held" ]; do sleep 0.1; done
+refuse "status while purge runs" "$whystack" status
+has "$work/out" "whystack purge is running" && pass "a command stops while purge runs" || fail "a command stops while purge runs"
+printf '%s\n' "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"mode_show\",\"arguments\":{\"dir\":\"$p\"}}}" | "$work/bin/whystack-mcp" >"$work/out" 2>&1
+has "$work/out" "whystack purge is running" && pass "an MCP tool stops while purge runs" || fail "an MCP tool stops while purge runs"
+kill "$holder"
+wait "$holder" 2>/dev/null
 expect "purge --yes takes whystack off" "$whystack" purge --yes
+[ ! -e "$HOME/.whystack/state.purge.lock" ] && pass "purge removes its lock" || fail "purge removes its lock"
 ! has "$p/.whystack/config.toml" "engineering" 2>/dev/null && pass "purge takes the mode out of the project" || fail "purge takes the mode out of the project"
 [ ! -e "$HOME/.agents/skills/unslop" ] && [ ! -e "$HOME/.claude/CLAUDE.md" ] && pass "purge removes the links to the stack" || fail "purge removes the links to the stack"
 [ ! -e "$HOME/.whystack/state/whystack.db" ] && pass "purge removes the records" || fail "purge removes the records"

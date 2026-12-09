@@ -8,7 +8,7 @@ pub use files::{config_text, file_hash, json_paths, run_lock, safe_write, shell_
 pub use network::{install_script, web_request};
 pub use process::{job_queue, run_program};
 pub use security::{encryption, macos_keychain, secret_store};
-pub use state::{database, page_settings, whystack_folders};
+pub use state::{database, page_settings, purge_lock, whystack_folders};
 
 pub const TEST_BUILD: bool = cfg!(feature = "testing");
 

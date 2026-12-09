@@ -185,6 +185,8 @@ An apply has two kinds of steps. Engine can undo a file write. Engine cannot und
 
 Apply, Undo, and this rollback all take one lock: an OS file lock on `engine.lock` in the state folder, through `std::fs::File::lock`. The process holds it from the final plan check to the done mark, so the page and the CLI never run them at the same time. The OS frees the lock when a process stops, so a pending record is stale only when Engine can take the lock.
 
+`purge --yes` closes whystack before it changes anything. It takes an exclusive lock on `<state>.purge.lock`, next to the state folder, and waits for running changes. Each change holds that lock in shared mode. While purge holds it, each page request, each MCP tool call, and each CLI command stops with "whystack purge is running". `init`, `ui`, and `mode --applied` stay open. `init` writes no state, `ui` starts the page, which has its own check, and agent hooks read `mode --applied`. Purge removes the lock file at the end.
+
 At start, and under the lock at the start of every Apply and Undo, Engine looks for a stale pending record. So an open page also sees a crash of the CLI. If it finds one, it rolls back with the same checks as Undo: a file or key goes back only if it still has the new value, so a later edit stays. Then Engine marks the record "rolled back". An agent act that ran stays, and the record lists it.
 
 ### Undo

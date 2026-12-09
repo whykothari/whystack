@@ -34,6 +34,12 @@ fn main() -> ExitCode {
         return mode::applied(args.get(2).map(String::as_str));
     }
     let rest = args.get(1..).unwrap_or_default();
+    if !matches!(args.first().map(String::as_str), None | Some("init" | "ui" | "purge" | "version" | "--version" | "help" | "-h" | "--help")) {
+        commands::own_stack();
+        if let Err(e) = whystack_base::purge_lock::gate() {
+            return fail(&e, 1);
+        }
+    }
     match args.first().map(String::as_str) {
         Some("init") => return init::run(rest),
         Some("ui") => return ui::run(rest),

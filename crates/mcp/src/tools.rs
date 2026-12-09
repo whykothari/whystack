@@ -129,6 +129,7 @@ pub fn call(params: &Value, write: bool) -> Value {
     let name = params["name"].as_str().unwrap_or_default();
     let args = &params["arguments"];
     let result = match TOOLS.iter().find(|t| t.name == name) {
+        _ if let Err(e) = whystack_base::purge_lock::gate() => Err(e),
         None => Err(format!("no tool {name}")),
         Some(t) if t.tier != Tier::Read && !write => Err(format!(
             "whystack-mcp runs read-only, so {name} is off. Start it with whystack-mcp --write"

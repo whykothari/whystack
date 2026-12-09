@@ -31,6 +31,9 @@ pub fn route(path: &str, query: &str) -> (&'static str, &'static str, String) {
             ),
         };
     }
+    if let Err(e) = whystack_base::purge_lock::gate() {
+        return closed(&e);
+    }
     let get = |key: &str| param(query, key);
     let result = match path {
         "/api/mode" => Ok(mode_json()),
@@ -68,7 +71,14 @@ pub fn route(path: &str, query: &str) -> (&'static str, &'static str, String) {
     json_result(result)
 }
 
+fn closed(e: &str) -> (&'static str, &'static str, String) {
+    ("503 Service Unavailable", JSON, error_json(e))
+}
+
 pub fn post(path: &str, body: &str) -> (&'static str, &'static str, String) {
+    if let Err(e) = whystack_base::purge_lock::gate() {
+        return closed(&e);
+    }
     json_result(match path {
         "/pair/start" => pairing::start_json(),
         "/pair/status" => pairing::status_json(body),

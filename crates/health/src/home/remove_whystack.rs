@@ -84,6 +84,7 @@ fn stop(mut done: Purged, why: String) -> Purged {
 
 pub fn purge(yes: bool) -> Result<Purged, String> {
     let state = whystack_base::whystack_folders::state_dir()?;
+    let _purge = if yes { Some(whystack_base::purge_lock::hold(&state)?) } else { None };
     let found = find(&state)?;
     let stack = find_stack::root().ok();
     if stack.is_none() && !found.projects.is_empty() {
