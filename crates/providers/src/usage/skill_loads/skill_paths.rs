@@ -6,7 +6,9 @@ pub fn copilot_reads(line: &str) -> Vec<String> {
         && let Ok(record) = serde_json::from_str::<Value>(line)
         && record["type"] == "tool.execution_start"
     {
-        json_paths(&record["data"]["arguments"], "", &mut out);
+        let args = &record["data"]["arguments"];
+        let decoded = args.as_str().and_then(|text| serde_json::from_str::<Value>(text).ok());
+        json_paths(decoded.as_ref().unwrap_or(args), "", &mut out);
     }
     out
 }
@@ -16,12 +18,8 @@ fn json_paths(value: &Value, key: &str, out: &mut Vec<String>) {
     match value {
         Value::Object(map) => map.iter().for_each(|(k, v)| json_paths(v, k, out)),
         Value::Array(list) => list.iter().for_each(|v| json_paths(v, &key, out)),
-        Value::String(text) => match serde_json::from_str::<Value>(text).ok().filter(|v| v.is_object() || v.is_array()) {
-            Some(inner) => json_paths(&inner, &key, out),
-            None if key.contains("command") => out.extend(script_paths(text)),
-            None if key.contains("path") => out.extend(text.strip_suffix("/SKILL.md").map(str::to_string)),
-            None => {}
-        },
+        Value::String(text) if key.contains("command") => out.extend(script_paths(text)),
+        Value::String(text) if key.contains("path") => out.extend(text.strip_suffix("/SKILL.md").map(str::to_string)),
         _ => {}
     }
 }

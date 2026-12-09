@@ -31,6 +31,7 @@ fn finds_skill_names() {
     let counts = count_record(r#"{"type":"tool.execution_start","data":{"toolName":"x","arguments":{"command":"cat skills/r/SKILL.md"}}}"#, Kind::Copilot, cwd.as_deref());
     assert_eq!(counts.skills.keys().collect::<Vec<_>>(), ["/nowhere/role/skills/r"]);
     let _ = fs::remove_dir_all(&dir);
+    assert!(copilot_reads(r#"{"type":"tool.execution_start","data":{"toolName":"create","arguments":{"file_text":"{\"command\":\"cat /work/skills/r/SKILL.md\"}"}}}"#).is_empty());
     assert!(copilot_reads(r#"{"type":"user.message","data":{"content":"Please explain skills/r/SKILL.md"}}"#).is_empty());
     assert_eq!(copilot_reads(r#"{"type":"tool.execution_start","data":{"toolName":"x","arguments":{"command":"cd ../second && cat skills/r/SKILL.md"}}}"#), ["../second/skills/r"]);
     assert_eq!(copilot_reads(r#"{"type":"tool.execution_start","data":{"toolName":"x","arguments":{"command":"bash -c 'cat /work/skills/r/SKILL.md'"}}}"#), ["/work/skills/r"]);
