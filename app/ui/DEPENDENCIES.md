@@ -2,7 +2,7 @@
 
 whystack-ui uses Rust std, the crates below, and the outside programs below. Each new crate needs the owner's approval before it goes in `Cargo.toml`. Add its row here first, and ask. Update this sheet when you update `Cargo.lock`, or when the app starts to call a new program.
 
-Data from crates.io, `cargo tree`, `cargo deny check advisories`, the RustSec advisory database, and the source in the cargo registry, on 2026-11-21. The ureq rows are from 2026-11-23. The ruzstd row and the past advisories are from 2026-11-24.
+Data from crates.io, `cargo tree`, `cargo deny check advisories`, the RustSec advisory database, and the source in the cargo registry, on 2026-11-21. The ureq rows are from 2026-11-23. The ruzstd row and the past advisories are from 2026-11-24. The serde, serde_core, serde_derive, and serde_json rows are from 2026-12-09.
 
 ## Crates
 
@@ -35,8 +35,8 @@ The owner approved serde_json and toml on 2026-11-21, ureq on 2026-11-23, and ru
 | rustls-webpki | rustls: certificate checks | 0.103.17 | same | ISC | 2023-01-09 | 2026-11-12 | 1,017,842,986 | 339 | ctz, djc, github:rustls:publishers | no unsafe | 6, fixed |
 | security-framework | rustls-platform-verifier: macOS trust checks (macOS only) | 3.7.0 | same | MIT OR Apache-2.0 | 2015-11-27 | 2026-02-20 | 466,617,271 | 220 | kornelski, djc | 405 unsafe uses | 1, fixed |
 | security-framework-sys | security-framework: macOS bindings (macOS only) | 2.17.0 | same | MIT OR Apache-2.0 | 2015-11-27 | 2026-02-20 | 387,974,458 | 63 | kornelski, djc | 4 unsafe uses | none |
-| serde_core | serde_json, toml: data traits | 1.0.229 | same | MIT OR Apache-2.0 | 2025-09-13 | 2026-07-18 | 905,667,330 | 250 | dtolnay, github:serde-rs:publish | 2 unsafe uses | none |
-| serde_json | Direct: JSON | 1.0.154 | same | MIT OR Apache-2.0 | 2015-08-07 | 2026-10-11 | 1,665,218,904 | 124,243 | dtolnay, github:serde-rs:publish | 14 unsafe uses | none |
+| serde_core | serde_json, toml: data traits | 1.0.230 | same | MIT OR Apache-2.0 | 2025-09-13 | 2026-12-08 | 1,022,682,530 | 250 | dtolnay, github:serde-rs:publish | 2 unsafe uses | none |
+| serde_json | Direct: JSON | 1.0.157 | same | MIT OR Apache-2.0 | 2015-08-07 | 2026-12-07 | 1,794,593,944 | 124,243 | dtolnay, github:serde-rs:publish | 14 unsafe uses | 3, fixed |
 | serde_spanned | toml: positions | 1.1.3 | same | MIT OR Apache-2.0 | 2023-01-20 | 2026-11-06 | 785,471,445 | 17 | epage, github:toml-rs:maintainers | forbids unsafe | none |
 | subtle | rustls: constant-time compare | 2.6.1 | same | BSD-3-Clause | 2017-05-31 | 2024-06-24 | 909,719,920 | 2,689 | isislovecruft, github:dalek-cryptography:subtle-maintainers | 2 unsafe uses | none |
 | toml | Direct: TOML | 1.2.1+spec-1.1.0 | 1.2.2+spec-1.1.0 | MIT OR Apache-2.0 | 2014-11-11 | 2026-11-21 | 1,176,806,279 | 22,556 | epage, github:toml-rs:maintainers | forbids unsafe | none |
@@ -55,8 +55,8 @@ The owner approved serde_json and toml on 2026-11-21, ureq on 2026-11-23, and ru
 | indexmap | In Cargo.lock, not built | 2.14.2 | same | Apache-2.0 OR MIT | 2018-01-30 | 2026-09-05 | 1,944,274,309 | 6,933 | bluss, cuviper | 12 unsafe uses | none |
 | proc-macro2 | In Cargo.lock, not built | 1.0.107 | same | MIT OR Apache-2.0 | 2017-07-06 | 2026-07-19 | 2,010,133,635 | 17,063 | dtolnay | 6 unsafe uses | none |
 | quote | In Cargo.lock, not built | 1.0.47 | same | MIT OR Apache-2.0 | 2016-09-03 | 2026-07-19 | 2,020,321,891 | 18,874 | dtolnay | no unsafe | none |
-| serde | In Cargo.lock, not built | 1.0.229 | same | MIT OR Apache-2.0 | 2014-12-05 | 2026-07-18 | 1,757,899,460 | 143,078 | dtolnay, github:serde-rs:publish | 2 unsafe uses | none |
-| serde_derive | In Cargo.lock, not built | 1.0.229 | same | MIT OR Apache-2.0 | 2016-08-29 | 2026-07-18 | 1,671,653,517 | 6,494 | dtolnay, github:serde-rs:publish | no unsafe | none |
+| serde | In Cargo.lock, not built | 1.0.230 | same | MIT OR Apache-2.0 | 2014-12-05 | 2026-12-08 | 1,886,187,456 | 143,078 | dtolnay, github:serde-rs:publish | 2 unsafe uses | none |
+| serde_derive | In Cargo.lock, not built | 1.0.230 | same | MIT OR Apache-2.0 | 2016-08-29 | 2026-12-08 | 1,796,393,486 | 6,494 | dtolnay, github:serde-rs:publish | no unsafe | none |
 | syn | In Cargo.lock, not built | 3.0.10 | same | MIT OR Apache-2.0 | 2016-09-07 | 2026-11-09 | 3,151,453,157 | 19,610 | dtolnay | 42 unsafe uses | none |
 | toml_writer | In Cargo.lock, not built | 1.2.0+spec-1.1.0 | same | MIT OR Apache-2.0 | 2025-07-08 | 2026-11-04 | 310,821,038 | 16 | epage, github:toml-rs:maintainers | forbids unsafe | none |
 | unicode-ident | In Cargo.lock, not built | 1.0.27 | same | (MIT OR Apache-2.0) AND Unicode-3.0 | 2021-10-02 | 2026-10-12 | 1,763,131,533 | 261 | dtolnay | 2 unsafe uses | none |
