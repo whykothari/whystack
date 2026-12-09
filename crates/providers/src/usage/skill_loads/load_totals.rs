@@ -20,11 +20,9 @@ pub fn count_all(files: &[LogFile], first_day: u64) -> Vec<Counts> {
                             let (path, source, size, time) = &files[*i];
                             let (offset, text) = read_lines(path, *from)?;
                             let mut counts = before.clone();
-                            counts.add(&count_text(
-                                &text,
-                                SOURCES[*source].kind,
-                                *time / DAY_NANOS,
-                            ));
+                            let kind = SOURCES[*source].kind;
+                            let cwd = (kind == Kind::Copilot).then(|| copilot_cwd(path)).flatten();
+                            counts.add(&count_text(&text, kind, *time / DAY_NANOS, cwd.as_deref()));
                             Some((
                                 *i,
                                 Entry {

@@ -1,4 +1,5 @@
 use serde_json::Value;
+use whystack_base::shell_text::shell_commands;
 use std::path::Path;
 
 const WORDS: [&str; 10] = ["token", "secret", "password", "passwd", "auth", "credential", "cookie", "api_key", "apikey", "private_key"];
@@ -38,29 +39,10 @@ fn secret_url(url: &str) -> bool {
     url.contains(['?', '#']) || has_user(rest) || !PLAIN_PATHS.contains(&path.trim_end_matches('/'))
 }
 
-fn shell_words(text: &str) -> Vec<String> {
-    let mut out = vec![String::new()];
-    let mut quote = None;
-    for c in text.chars() {
-        match (quote, c) {
-            (Some(q), _) if c == q => quote = None,
-            (None, '"' | '\'') => quote = Some(c),
-            (None, c) if c.is_whitespace() => out.push(String::new()),
-            _ => out.last_mut().into_iter().for_each(|w| w.push(c)),
-        }
-    }
-    out.retain(|w| !w.is_empty());
-    out
-}
-
 const CURL_VALUES: &str = "AbcCdDeEFHKmoPQrTtUuwxXYyz";
 
 fn curl_before(args: &[String], i: usize) -> bool {
-    args[..i]
-        .iter()
-        .rev()
-        .take_while(|a| !["&&", "||", "|", "&", ";"].contains(&a.as_str()) && !a.ends_with(';'))
-        .any(|a| a.rsplit(['/', '(', '`']).next() == Some("curl"))
+    args[..i].iter().any(|a| a.rsplit('/').next() == Some("curl"))
 }
 
 fn short_value<'a>(word: &'a str, next: &'a str) -> Option<(char, &'a str)> {
@@ -95,8 +77,8 @@ fn user_flag(args: &[String]) -> bool {
 fn secret_args(args: &[String]) -> bool {
     user_flag(args)
         || args.iter().any(|a| {
-            let inner = shell_words(a);
-            words(a).any(secret_word) || urls(a).any(secret_url) || (inner.len() > 1 && secret_args(&inner))
+            let inner = shell_commands(a);
+            words(a).any(secret_word) || urls(a).any(secret_url) || (inner != [[a.clone()]] && inner.iter().any(|c| secret_args(c)))
         })
 }
 
@@ -143,7 +125,7 @@ fn secret_string(text: &str, parent: &str) -> bool {
     text.to_ascii_lowercase().contains("bearer ")
         || urls(&text).any(has_user)
         || (parent == "url" && secret_url(&text))
-        || (COMMANDS.contains(&parent) && secret_args(&shell_words(&text)))
+        || (COMMANDS.contains(&parent) && shell_commands(&text).iter().any(|c| secret_args(c)))
         || (parent.to_ascii_lowercase().contains("header") && text.split(['\n', ',']).any(|h| h.split_once(':').is_some_and(|(name, _)| secret_word(name.trim()))))
 }
 
@@ -289,6 +271,7 @@ mod tests {
         assert!(old(json!(["hooks"]), json!({ "command": "curl -sNb sid=abc https://example.com" })).is_some());
         assert!(old(json!(["hooks"]), json!({ "command": "curl -U proxy:pw https://example.com" })).is_some());
         assert_eq!(old(json!(["hooks"]), json!({ "command": "command -v curl && git checkout -b release=next" })), None);
+        assert!(old(json!(["hooks"]), json!({ "command": "curl -d 'event=done;' -b sid=abc https://example.com" })).is_some());
         assert!(old(json!(["env"]), json!({ "ANTHROPIC_CUSTOM_HEADERS": "X-Team: a\nX-API-Key: k" })).is_some());
         assert_eq!(old(json!(["env"]), json!({ "ANTHROPIC_CUSTOM_HEADERS": "X-Team: a" })), None);
         assert_eq!(old(json!(["notify"]), json!(["say", "done"])), None);

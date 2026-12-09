@@ -34,6 +34,7 @@ fn json_paths(value: &Value, key: &str, out: &mut Vec<String>) {
         Value::Array(list) => list.iter().for_each(|v| json_paths(v, key, out)),
         Value::String(text) => match serde_json::from_str::<Value>(text).ok().filter(|v| v.is_object() || v.is_array()) {
             Some(inner) => json_paths(&inner, key, out),
+            None if key.to_ascii_lowercase().contains("command") => out.extend(script_paths(text)),
             None => match text.strip_suffix("/SKILL.md").filter(|_| key.to_ascii_lowercase().contains("path")) {
                 Some(path) => out.push(path.to_string()),
                 None => out.extend(skill_paths(text).map(str::to_string)),
@@ -41,6 +42,15 @@ fn json_paths(value: &Value, key: &str, out: &mut Vec<String>) {
         },
         _ => {}
     }
+}
+
+fn word_path(word: &str) -> Option<&str> {
+    let path = word.strip_suffix("/SKILL.md")?;
+    Some(path.split_once('=').filter(|_| path.starts_with('-')).map_or(path, |(_, p)| p))
+}
+
+fn script_paths(script: &str) -> Vec<String> {
+    shell_commands(script).iter().flatten().filter_map(|w| word_path(w)).map(str::to_string).collect()
 }
 
 pub fn file_url_path(url: &str) -> PathBuf {
@@ -97,11 +107,8 @@ pub fn codex_reads(line: &str) -> Vec<String> {
     let shell = |p: &str| ["sh", "bash", "zsh", "dash", "ksh", "fish"].contains(&p.rsplit('/').next().unwrap_or(p));
     let scripts: Vec<usize> = (0..command.len()).filter(|j| shell(command[*j])).filter_map(|j| shell_script(&command, j + 1)).collect();
     let script = |i: usize| scripts.contains(&i);
-    let paths = command.iter().enumerate().flat_map(|(i, a)| match a.strip_suffix("/SKILL.md").filter(|_| !script(i)) {
-        Some(path) => vec![path],
-        None => skill_paths(a).collect(),
-    });
-    let mut names: Vec<String> = paths.map(|p| skill_key(p, home.as_deref(), cwd.as_deref())).collect();
+    let paths = command.iter().enumerate().flat_map(|(i, a)| if script(i) { script_paths(a) } else { word_path(a).map(str::to_string).into_iter().collect() });
+    let mut names: Vec<String> = paths.map(|p| skill_key(&p, home.as_deref(), cwd.as_deref())).collect();
     names.sort();
     names.dedup();
     names

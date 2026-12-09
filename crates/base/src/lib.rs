@@ -4,7 +4,7 @@ mod process;
 mod security;
 mod state;
 
-pub use files::{config_text, file_hash, json_paths, run_lock, safe_write, toml_text};
+pub use files::{config_text, file_hash, json_paths, run_lock, safe_write, shell_text, toml_text};
 pub use network::{install_script, web_request};
 pub use process::{job_queue, run_program};
 pub use security::{encryption, macos_keychain, secret_store};

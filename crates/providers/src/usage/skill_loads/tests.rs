@@ -25,9 +25,18 @@ fn finds_skill_names() {
     assert_eq!(skill_paths("cat 'My Stack/skills/r/SKILL.md'").collect::<Vec<_>>(), ["My Stack/skills/r"]);
     assert_eq!(copilot_reads(r#"{"path":"/work/My Stack/skills/r/SKILL.md"}"#), ["/work/My Stack/skills/r"]);
     assert_eq!(copilot_reads(r#"{"command":"/bin/cat /work/skills/r/SKILL.md"}"#), ["/work/skills/r"]);
+    assert_eq!(copilot_reads(r#"{"command":"cat /work/My\\ Stack/skills/r/SKILL.md"}"#), ["/work/My Stack/skills/r"]);
     assert_eq!(copilot_reads(r#"{"arguments":"{\"path\":\"/w/My Stack/skills/r/SKILL.md\"}"}"#), ["/w/My Stack/skills/r"]);
     let options = r#"{"payload":{"type":"item_completed","item":{"type":"CommandExecution","command":["bash","--noprofile","-o","pipefail","-lc","cat /nowhere/skills/r/SKILL.md"]}}}"#;
     assert_eq!(codex_reads(options), ["/nowhere/skills/r"]);
+    let dir = std::env::temp_dir().join(format!("whystack-copilot-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("workspace.yaml"), "id: x\ncwd: /nowhere/role\n").unwrap();
+    let cwd = copilot_cwd(&dir.join("events.jsonl"));
+    assert_eq!(cwd.as_deref(), Some(Path::new("/nowhere/role")));
+    let counts = count_record(r#"{"arguments":{"command":"cat skills/r/SKILL.md"}}"#, Kind::Copilot, cwd.as_deref());
+    assert_eq!(counts.skills.keys().collect::<Vec<_>>(), ["/nowhere/role/skills/r"]);
+    let _ = fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -59,7 +68,7 @@ fn reads_only_new_full_lines() {
     fs::write(&path, "{\"skill\":\"a\"}\n{\"skill\":\"b").unwrap();
     let (offset, text) = read_lines(&path, 0).unwrap();
     assert_eq!(
-        count_text(&text, Kind::Claude, 5).since(0).skills.get("a"),
+        count_text(&text, Kind::Claude, 5, None).since(0).skills.get("a"),
         Some(&1)
     );
     assert!(!text.contains("\"b"));
@@ -104,7 +113,7 @@ fn counts_each_record_on_its_day() {
     let text = "{\"skill\":\"old\",\"timestamp\":\"2026-09-01T10:00:00Z\"}\n\
                 {\"skill\":\"new\",\"timestamp\":\"2026-11-20T10:00:00Z\"}\n\
                 {\"skill\":\"none\"}\n";
-    let counts = count_text(text, Kind::Claude, day(2026, 11, 21));
+    let counts = count_text(text, Kind::Claude, day(2026, 11, 21), None);
     let recent = counts.since(day(2026, 10, 22));
     assert_eq!(recent.skills.get("new"), Some(&1));
     assert_eq!(recent.skills.get("none"), Some(&1));
@@ -132,7 +141,7 @@ fn counts_a_codex_read_once() {
     let call = r#"{"type":"response_item","payload":{"type":"custom_tool_call","name":"exec","input":"cat ~/.agents/skills/unslop/SKILL.md"}}"#;
     let said = r#"{"type":"response_item","payload":{"type":"message","role":"assistant","content":"I read skills/unslop/SKILL.md"}}"#;
     let text = [read, call, said, "{\"type\":\"world_state\",\"skills/unslop/SKILL.md\"}"].join("\n");
-    let counts = count_record(&text, Kind::Codex);
+    let counts = count_record(&text, Kind::Codex, None);
     let key = |name: &str| skill_key(&format!("~/.agents/skills/{name}"), home().as_deref(), None);
     assert_eq!(counts.skills.get(&key("unslop")), Some(&1));
     assert_eq!(counts.skills.get(&key("bro")), Some(&1));

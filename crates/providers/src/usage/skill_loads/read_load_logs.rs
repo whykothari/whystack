@@ -1,7 +1,7 @@
 use super::*;
 
 pub const DAYS: u64 = 30;
-pub const COUNT_VERSION: u64 = 8;
+pub const COUNT_VERSION: u64 = 9;
 pub const DAY_NANOS: u64 = 24 * 60 * 60 * 1_000_000_000;
 pub const SKIP_FOLDERS: [&str; 2] = ["memory", "tool-results"];
 
@@ -290,11 +290,18 @@ pub fn decode_zst(path: &Path) -> Option<Vec<u8>> {
     Some(out)
 }
 
-pub fn count_text(text: &str, kind: Kind, fallback: u64) -> Counts {
+pub fn copilot_cwd(log: &Path) -> Option<PathBuf> {
+    let text = fs::read_to_string(log.parent()?.join("workspace.yaml")).ok()?;
+    let value = text.lines().find_map(|l| l.strip_prefix("cwd:"))?.trim();
+    let value = ["\"", "'"].iter().find_map(|q| value.strip_prefix(q).and_then(|v| v.strip_suffix(q))).unwrap_or(value);
+    Some(PathBuf::from(value)).filter(|p| p.is_absolute())
+}
+
+pub fn count_text(text: &str, kind: Kind, fallback: u64, cwd: Option<&Path>) -> Counts {
     let mut out = Counts::default();
     for line in text.lines() {
         let day = record_day(line).unwrap_or(fallback);
-        let counts = count_record(line, kind);
+        let counts = count_record(line, kind, cwd);
         if !counts.skills.is_empty() || !counts.mcp.is_empty() {
             out.days.entry(day).or_default().add(&counts);
         }
@@ -302,7 +309,7 @@ pub fn count_text(text: &str, kind: Kind, fallback: u64) -> Counts {
     out
 }
 
-pub fn count_record(text: &str, kind: Kind) -> DayCounts {
+pub fn count_record(text: &str, kind: Kind, cwd: Option<&Path>) -> DayCounts {
     let mut counts = DayCounts::default();
     let add = |loads: &mut Loads, name: &str| *loads.entry(name.to_string()).or_default() += 1;
     match kind {
@@ -327,7 +334,7 @@ pub fn count_record(text: &str, kind: Kind) -> DayCounts {
         Kind::Copilot => {
             let home = home();
             for path in text.lines().flat_map(copilot_reads) {
-                add(&mut counts.skills, &skill_key(&path, home.as_deref(), None));
+                add(&mut counts.skills, &skill_key(&path, home.as_deref(), cwd));
             }
         }
     }
