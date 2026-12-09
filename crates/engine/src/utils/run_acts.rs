@@ -47,7 +47,74 @@ impl Act {
     }
 }
 
-pub fn run_act(act: &Act, state: &Path, out: &mut Vec<Line>) -> Result<(), String> {
+#[derive(Clone, Debug, PartialEq)]
+pub enum Undo {
+    Act(Act),
+    Put { from: PathBuf, to: PathBuf },
+    Keep(String),
+}
+
+impl Undo {
+    pub fn to_json(&self) -> Value {
+        match self {
+            Undo::Act(act) => json!({ "act": act.to_json() }),
+            Undo::Put { from, to } => json!({ "put": from.display().to_string(), "to": to.display().to_string() }),
+            Undo::Keep(why) => json!({ "keep": why }),
+        }
+    }
+
+    pub fn from_json(v: &Value) -> Option<Undo> {
+        let path = |k: &str| v[k].as_str().map(PathBuf::from);
+        if let Some(why) = v["keep"].as_str() {
+            return Some(Undo::Keep(why.to_string()));
+        }
+        if let (Some(from), Some(to)) = (path("put"), path("to")) {
+            return Some(Undo::Put { from, to });
+        }
+        Act::from_json(&v["act"]).map(Undo::Act)
+    }
+
+    pub fn shown(&self) -> String {
+        match self {
+            Undo::Act(act) => act.shown(),
+            Undo::Put { from, to } => format!("move {} back to {}", short(from), short(to)),
+            Undo::Keep(why) => why.clone(),
+        }
+    }
+}
+
+impl Act {
+    pub fn from_json(v: &Value) -> Option<Act> {
+        let text = |k: &str| v[k].as_str().map(str::to_string);
+        let list = |k: &str| v[k].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect());
+        if let Some(program) = text("run") {
+            return Some(Act::Run { program, args: list("args")?, dir: text("dir").map(PathBuf::from), stdin: None });
+        }
+        if let (Some(dst), Some(src)) = (text("link"), text("to")) {
+            return Some(Act::Link { src: PathBuf::from(src), dst: PathBuf::from(dst) });
+        }
+        if let Some(path) = text("unlink") {
+            return Some(Act::Unlink { path: PathBuf::from(path) });
+        }
+        Some(Act::Try { program: text("try")?, args: list("args")? })
+    }
+}
+
+pub fn undo_of_run(program: &str, args: &[String], dir: &Option<PathBuf>) -> Undo {
+    let words: Vec<&str> = args.iter().map(String::as_str).collect();
+    match (program, words.as_slice()) {
+        ("claude", ["mcp", "add-json", "--scope", scope, name, ..]) => Undo::Act(Act::Run {
+            program: "claude".into(),
+            args: ["mcp", "remove", "--scope", scope, name].map(str::to_string).to_vec(),
+            dir: dir.clone(),
+            stdin: None,
+        }),
+        ("claude", ["mcp", "remove", ..]) => Undo::Keep("the undo copy of ~/.claude.json puts the server back".into()),
+        _ => Undo::Keep("plugins and marketplaces serve all projects, so they stay".into()),
+    }
+}
+
+pub fn run_act(act: &Act, state: &Path, out: &mut Vec<Line>) -> Result<Undo, String> {
     match act {
         Act::Run { program, args, dir, stdin } => {
             let mut spec = Spec::new(program);
@@ -59,12 +126,23 @@ pub fn run_act(act: &Act, state: &Path, out: &mut Vec<Line>) -> Result<(), Strin
                 spec.input(s.clone());
             }
             match run_program::run(&spec) {
-                Ok(o) if o.ok => Ok(()),
+                Ok(o) if o.ok => Ok(undo_of_run(program, args, dir)),
                 _ => Err(format!("{program} {} failed", args.first().map(String::as_str).unwrap_or(""))),
             }
         }
-        Act::Link { src, dst } => place_now(src, dst, state, out),
-        Act::Unlink { path } => fs::remove_file(path).map_err(|e| format!("cannot remove {}: {e}", short(path))),
+        Act::Link { src, dst } => {
+            let undo = match fs::read_link(dst) {
+                Ok(t) if t == *src => Undo::Keep("the link was there already".into()),
+                Ok(t) => Undo::Act(Act::Link { src: t, dst: dst.clone() }),
+                Err(_) => Undo::Act(Act::Unlink { path: dst.clone() }),
+            };
+            Ok(place_now(src, dst, state, out)?.map_or(undo, |from| Undo::Put { from, to: dst.clone() }))
+        }
+        Act::Unlink { path } => {
+            let undo = fs::read_link(path).map_or(Undo::Keep("it was no link".into()), |t| Undo::Act(Act::Link { src: t, dst: path.clone() }));
+            fs::remove_file(path).map_err(|e| format!("cannot remove {}: {e}", short(path)))?;
+            Ok(undo)
+        }
         Act::Try { program, args } => {
             let mut spec = Spec::new(program);
             spec.args(args).limit(whystack_stack::find_stack::CLI_LIMIT);
@@ -74,24 +152,38 @@ pub fn run_act(act: &Act, state: &Path, out: &mut Vec<Line>) -> Result<(), Strin
                     args.join(" ")
                 )));
             }
-            Ok(())
+            Ok(Undo::Keep("the whystack plugin serves all projects, so it stays".into()))
         }
     }
 }
 
-pub fn place_now(src: &Path, dst: &Path, state: &Path, say: &mut Vec<Line>) -> Result<(), String> {
+pub fn run_undo(undo: &Undo, state: &Path, out: &mut Vec<Line>) -> Result<(), String> {
+    match undo {
+        Undo::Act(act) => run_act(act, state, out).map(drop),
+        Undo::Put { from, to } => {
+            if fs::symlink_metadata(to).is_ok_and(|m| m.file_type().is_symlink()) {
+                fs::remove_file(to).map_err(|e| format!("cannot remove {}: {e}", short(to)))?;
+            }
+            fs::rename(from, to).map_err(|e| format!("cannot move {} back: {e}", short(from)))
+        }
+        Undo::Keep(_) => Ok(()),
+    }
+}
+
+pub fn place_now(src: &Path, dst: &Path, state: &Path, say: &mut Vec<Line>) -> Result<Option<PathBuf>, String> {
     if fs::read_link(dst).is_ok_and(|t| t == src) {
-        return Ok(());
+        return Ok(None);
     }
     if let Some(parent) = dst.parent() {
         fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
     let meta = fs::symlink_metadata(dst);
+    let mut moved = None;
     if meta.as_ref().is_ok_and(|m| m.file_type().is_symlink()) {
         fs::remove_file(dst).map_err(|e| e.to_string())?;
     } else if meta.is_ok() {
         let home = whystack_stack::find_stack::home().unwrap_or_default();
-        let rel = dst.strip_prefix(&home).unwrap_or(dst);
+        let rel = dst.strip_prefix(&home).or_else(|_| dst.strip_prefix("/")).unwrap_or(dst);
         let stamp = run_program::run_ok(Spec::new("date").arg("+%Y%m%d-%H%M%S")).unwrap_or_default();
         let backup = state.join("backup").join(stamp.trim()).join(rel);
         if let Some(parent) = backup.parent() {
@@ -99,8 +191,10 @@ pub fn place_now(src: &Path, dst: &Path, state: &Path, say: &mut Vec<Line>) -> R
         }
         fs::rename(dst, &backup).map_err(|e| e.to_string())?;
         say.push(Line::Say(format!("moved {} to {}", dst.display(), backup.display())));
+        moved = Some(backup);
     }
-    std::os::unix::fs::symlink(src, dst).map_err(|e| format!("cannot link {}: {e}", dst.display()))
+    std::os::unix::fs::symlink(src, dst).map_err(|e| format!("cannot link {}: {e}", dst.display()))?;
+    Ok(moved)
 }
 
 pub fn run_text(program: &str, args: &[&str]) -> String {

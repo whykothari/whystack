@@ -44,7 +44,7 @@ has "$work/out" "whystack purge is running" && pass "a command stops while purge
 printf '%s\n' "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"mode_show\",\"arguments\":{\"dir\":\"$p\"}}}" | "$work/bin/whystack-mcp" >"$work/out" 2>&1
 has "$work/out" "whystack purge is running" && pass "an MCP tool stops while purge runs" || fail "an MCP tool stops while purge runs"
 kill "$holder"
-wait "$holder" 2>/dev/null
+wait "$holder" 2>/dev/null || true
 expect "purge --yes takes whystack off" "$whystack" purge --yes
 [ ! -e "$HOME/.whystack/state.purge.lock" ] && pass "purge removes its lock" || fail "purge removes its lock"
 ! has "$p/.whystack/config.toml" "engineering" 2>/dev/null && pass "purge takes the mode out of the project" || fail "purge takes the mode out of the project"

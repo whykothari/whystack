@@ -8,6 +8,27 @@ fn owned_files(owned: &ProjectMode) -> Vec<(OwnedFile, &Value)> {
         .collect()
 }
 
+pub fn expect_none(ctx: &mut Ctx, dir: &Path, owned: &ProjectMode) -> Result<(), String> {
+    for (file, old) in owned_files(owned) {
+        let path = dir.join(file.rel);
+        let have = ctx.read_json(&path)?;
+        for entry in old.as_array().into_iter().flatten() {
+            let at = json_paths::path_of(entry);
+            let now = have.as_ref().and_then(|h| json_paths::get(h, &at)).cloned().unwrap_or(Value::Null);
+            if entry.get("wrote").is_some_and(|w| *w != now) {
+                continue;
+            }
+            let value = (entry["had"] == Value::Bool(true)).then(|| entry["value"].clone());
+            ctx.expect.push(crate::utils::run_context::Expect { path: path.clone(), at, value });
+        }
+    }
+    let home = ctx.env.home.clone();
+    for writer in adapters::all() {
+        ctx.expect.extend(writer.gone(&home, dir, owned));
+    }
+    Ok(())
+}
+
 fn files_ready(ctx: &mut Ctx, dir: &Path, owned: &ProjectMode) -> Result<(), String> {
     let files: Vec<PathBuf> = owned_files(owned).iter().map(|(f, _)| dir.join(f.rel)).collect();
     for f in &files {

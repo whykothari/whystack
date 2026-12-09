@@ -213,6 +213,9 @@ fn none(ctx: &mut Ctx, ask: &ModeAsk, seen: &Seen) -> Result<(), String> {
     }
     let approved = ctx.view.exists(&project)
         && seen.owned.as_ref().and_then(|o| o.approved.clone()) == file_sum(ctx, &project);
+    if let Some(row) = seen.owned.as_ref().filter(|o| o.has_mode() && (seen.main.is_none() || seen.had)) {
+        stop_mode::expect_none(ctx, dir, row)?;
+    }
     stop_mode::unuse(ctx, dir, seen.owned.as_ref(), None)?;
     if let Some(main) = &seen.main
         && !seen.had

@@ -175,23 +175,24 @@ flowchart TD
 
 ### All or nothing
 
-An apply has two kinds of steps. Engine can undo a file write. Engine cannot undo an agent act, such as a plugin install.
+An apply has two kinds of steps: file writes and agent acts. Engine records both before it runs them, so it can put back each one.
 
-1. Agent acts run first. Each act is safe to run twice. If one fails, Engine stops and writes no file.
-2. After the acts, Engine reads the files again. A plugin command can change an agent config, such as `~/.codex/config.toml`. Engine writes JSON and TOML files per key, so a key that an act wrote stays. If an approved key now has a value that differs from the plan, Engine writes no file, and the face asks again.
-3. Engine writes a pending record and commits it to the store before it writes a file. The record holds the old copy, the old hash, and the new hash of each file. For each key that changes, it holds the old value and the value that Apply writes, or a mark for a deleted key.
-4. Engine writes each file to a temp file, then renames it over the old file.
-5. Engine marks the record done.
+1. Engine writes a pending record and commits it to the store before any change. The record holds the old copy, the old hash, and the new hash of each file. For each key that changes, it holds the old value and the value that Apply writes, or a mark for a deleted key. It also lists the acts.
+2. Agent acts run next. Each act is safe to run twice. After each act, Engine saves its undo step in the record. Each kind of act must name its undo step, so a new kind of act cannot skip it. A new link has an unlink. A replaced link has the old link. A file that a link moved to `state/backup` moves back. `claude mcp add-json` has `claude mcp remove`. A plugin or marketplace command keeps its result, because plugins serve all projects. The undo copy of `~/.claude.json` puts back a server that `claude mcp remove` took out.
+3. If an act fails, Engine runs the undo steps of the acts that ran, puts back the keys that they changed, and marks the record "rolled back".
+4. After the acts, Engine reads the files again. A plugin command can change an agent config, such as `~/.codex/config.toml`. Engine writes JSON and TOML files per key, so a key that an act wrote stays. If an approved key now has a value that differs from the plan, Engine writes no file, and the face asks again.
+5. Engine writes each file to a temp file, then renames it over the old file. If a write fails, Engine rolls back the acts and the files.
+6. Engine checks the result, then marks the record done. Before `mode none`, Engine lists each key that the mode took from you and its value before the mode, and each Claude MCP server of the mode. After the writes, it reads the files again. It warns about each key that is not back to its old value. It skips a key that you changed after the mode, because `mode none` keeps your edit.
 
 Apply, Undo, and this rollback all take one lock: an OS file lock on `engine.lock` in the state folder, through `std::fs::File::lock`. The process holds it from the final plan check to the done mark, so the page and the CLI never run them at the same time. The OS frees the lock when a process stops, so a pending record is stale only when Engine can take the lock.
 
 `purge --yes` closes whystack before it changes anything. It takes an exclusive lock on `<state>.purge.lock`, next to the state folder, and waits for running changes. Each change holds that lock in shared mode. While purge holds it, each page request, each MCP tool call, and each CLI command stops with "whystack purge is running". `init`, `ui`, and `mode --applied` stay open. `init` writes no state, `ui` starts the page, which has its own check, and agent hooks read `mode --applied`. Purge removes the lock file at the end.
 
-At start, and under the lock at the start of every Apply and Undo, Engine looks for a stale pending record. So an open page also sees a crash of the CLI. If it finds one, it rolls back with the same checks as Undo: a file or key goes back only if it still has the new value, so a later edit stays. Then Engine marks the record "rolled back". An agent act that ran stays, and the record lists it.
+At start, and under the lock at the start of every Apply and Undo, Engine looks for a stale pending record. So an open page also sees a crash of the CLI. If it finds one, it rolls back with the same checks as Undo: a file or key goes back only if it still has the new value, so a later edit stays. It runs the saved undo step of each act that ran. Then Engine marks the record "rolled back".
 
 ### Undo
 
-Undo works per file and checks before it writes:
+Undo first runs the saved undo step of each act, newest first, then works per file and checks before it writes:
 
 - A JSON or TOML file, in a project or in the home, such as `.claude/settings.local.json`, `~/.codex/config.toml`, or `~/.claude.json`: Undo removes or puts back only the keys that the apply changed, if each key still has the value that the apply wrote. The record holds that value, so Undo compares values, not the file hash. An agent also writes some of these files, so Undo never puts back a whole file.
 - The old value of a key is the value from before the apply, read before whystack runs an agent command such as `claude plugin install`. So Undo does not put back a value that such a command wrote.

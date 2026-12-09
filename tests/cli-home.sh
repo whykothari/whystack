@@ -15,6 +15,15 @@ refuse "check stops an unknown plugin-type" "$whystack" check
 jq '.extensions["com.whykothari.whystack"]["plugin-type"] = "role"' "$work/typed.json" >"$typed"
 expect "check passes a plugin-type that matches the folder" "$whystack" check
 cp "$work/typed.json" "$typed"
+mkdir -p "$HOME/.claude"
+echo mine >"$HOME/.claude/CLAUDE.md"
+echo "plugin marketplace add $HOME/.whystack/stack" >"$work/fail-run"
+refuse "link stops when a plugin command fails" "$whystack" link
+rm "$work/fail-run"
+has "$work/out" "moved" && has "$work/out" "put back what this run changed" && pass "the failed link says that it put back its changes" || fail "the failed link says that it put back its changes"
+[ ! -e "$HOME/.agents/skills/unslop" ] && pass "the failed link removes its new links" || fail "the failed link removes its new links"
+[ ! -L "$HOME/.claude/CLAUDE.md" ] && grep -qx mine "$HOME/.claude/CLAUDE.md" && pass "the failed link moves your file back" || fail "the failed link moves your file back"
+rm "$HOME/.claude/CLAUDE.md"
 expect "link passes" "$whystack" link
 [ -L "$HOME/.agents/skills/unslop" ] && pass "link adds a core skill" || fail "link adds a core skill"
 [ ! -e "$HOME/.agents/skills/engineering" ] && pass "link adds no role skill" || fail "link adds no role skill"

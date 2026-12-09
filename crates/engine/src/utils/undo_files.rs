@@ -118,6 +118,12 @@ pub fn revert(entry: &Entry, skipped: &mut Vec<String>) -> Result<(), String> {
 pub fn revert_all(db: &Connection, state: &Path, id: i64) -> Result<Vec<String>, String> {
     let key = change_history::found_key(state);
     let mut skipped = Vec::new();
+    let mut said = Vec::new();
+    for undo in change_history::undos(db, id)?.iter().rev() {
+        if let Err(e) = run_acts::run_undo(undo, state, &mut said) {
+            skipped.push(format!("{}: {e}", undo.shown()));
+        }
+    }
     for entry in change_history::entries(db, id, key.as_ref())?.iter().rev() {
         revert(entry, &mut skipped)?;
     }

@@ -51,6 +51,10 @@ pub trait ModeAdapter: Sync {
         row.old(self.id())
     }
 
+    fn gone(&self, _home: &Path, _dir: &Path, _owned: &ProjectMode) -> Vec<crate::utils::run_context::Expect> {
+        Vec::new()
+    }
+
     fn page_fields(&self, _row: &ProjectMode) -> Vec<(&'static str, Value)> {
         Vec::new()
     }

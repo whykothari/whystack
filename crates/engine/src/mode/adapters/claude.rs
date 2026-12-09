@@ -230,6 +230,19 @@ impl ModeAdapter for Claude {
         Ok(())
     }
 
+    fn gone(&self, home: &Path, dir: &Path, owned: &ProjectMode) -> Vec<crate::utils::run_context::Expect> {
+        let d = dir.display().to_string();
+        owned
+            .list("claude", "mcp")
+            .into_iter()
+            .map(|name| crate::utils::run_context::Expect {
+                path: claude_json(home),
+                at: vec!["projects".into(), d.clone(), "mcpServers".into(), name],
+                value: None,
+            })
+            .collect()
+    }
+
     fn unuse(&self, ctx: &mut Ctx, dir: &Path, owned: &ProjectMode, keep: Option<&Value>) -> Result<Vec<String>, String> {
         let kept = remove_servers(ctx, dir, owned, keep)?;
         let file = claude_json(&ctx.env.home);

@@ -125,6 +125,25 @@ pub fn begin(
     Ok(id)
 }
 
+pub fn set_undo(db: &Connection, id: i64, n: usize, undo: &run_acts::Undo) -> Result<(), String> {
+    let table = table_of(db, id)?;
+    db.execute(
+        &format!("UPDATE {table} SET acts = jsonb_set(acts, ?2, jsonb(?3)) WHERE id = ?1"),
+        params![id, format!("$[{n}].undo"), undo.to_json().to_string()],
+    )
+    .map_err(database::err)?;
+    Ok(())
+}
+
+pub fn undos(db: &Connection, id: i64) -> Result<Vec<run_acts::Undo>, String> {
+    let table = table_of(db, id)?;
+    let text: String = db
+        .query_row(&format!("SELECT json(acts) FROM {table} WHERE id = ?1"), params![id], |r| r.get(0))
+        .map_err(database::err)?;
+    let acts = serde_json::from_str::<Vec<Value>>(&text).unwrap_or_default();
+    Ok(acts.iter().filter_map(|a| run_acts::Undo::from_json(&a["undo"])).collect())
+}
+
 pub fn add(db: &Connection, id: i64, entry: &Entry, key: Option<&[u8; 32]>) -> Result<(), String> {
     let data = match (key, &entry.data) {
         (_, None) => Value::Null,

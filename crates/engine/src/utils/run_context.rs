@@ -66,7 +66,14 @@ pub enum Line {
     Raw(String),
 }
 
+pub struct Expect {
+    pub path: PathBuf,
+    pub at: Vec<String>,
+    pub value: Option<Value>,
+}
+
 pub struct Ctx<X = ()> {
+    pub expect: Vec<Expect>,
     pub env: Env,
     pub view: View,
     pub db: Connection,
@@ -89,6 +96,7 @@ impl<X: Default> Ctx<X> {
             whystack_base::database::open_in(&env.state)?
         };
         Ok(Ctx {
+            expect: Vec::new(),
             env,
             view: View::new()?,
             db,

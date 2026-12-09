@@ -352,3 +352,47 @@ fn undo_of_a_kept_key_under_a_new_object_reports_nothing() {
     assert_eq!(read(&file), json!({ "model": "x" }));
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn each_act_gives_an_undo_that_puts_the_old_state_back() {
+    let dir = scratch("undo-acts");
+    let state = dir.join("state");
+    let (src, dst) = (dir.join("src"), dir.join("dst"));
+    fs::write(&src, "stack").unwrap();
+    fs::write(&dst, "mine").unwrap();
+    let mut out = Vec::new();
+    let undo = run_acts::run_act(&Act::Link { src: src.clone(), dst: dst.clone() }, &state, &mut out).unwrap();
+    assert!(matches!(undo, run_acts::Undo::Put { .. }));
+    assert_eq!(run_acts::Undo::from_json(&undo.to_json()), Some(undo.clone()));
+    run_acts::run_undo(&undo, &state, &mut out).unwrap();
+    assert_eq!(fs::read_to_string(&dst).unwrap(), "mine");
+    fs::remove_file(&dst).unwrap();
+    let undo = run_acts::run_act(&Act::Link { src: src.clone(), dst: dst.clone() }, &state, &mut out).unwrap();
+    assert_eq!(undo, run_acts::Undo::Act(Act::Unlink { path: dst.clone() }));
+    let back = run_acts::run_act(&Act::Unlink { path: dst.clone() }, &state, &mut out).unwrap();
+    assert_eq!(back, run_acts::Undo::Act(Act::Link { src: src.clone(), dst: dst.clone() }));
+    assert_eq!(run_acts::Undo::from_json(&back.to_json()), Some(back));
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_claude_mcp_add_is_undone_by_a_remove() {
+    let words = |w: &[&str]| w.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    let undo = run_acts::undo_of_run("claude", &words(&["mcp", "add-json", "--scope", "local", "docs", "-"]), &None);
+    let remove = Act::Run { program: "claude".into(), args: words(&["mcp", "remove", "--scope", "local", "docs"]), dir: None, stdin: None };
+    assert_eq!(undo, run_acts::Undo::Act(remove));
+    assert_eq!(run_acts::Undo::from_json(&undo.to_json()), Some(undo));
+    assert!(matches!(run_acts::undo_of_run("claude", &words(&["plugin", "install", "x"]), &None), run_acts::Undo::Keep(_)));
+}
+
+#[test]
+fn the_check_after_none_names_each_key_that_is_not_back() {
+    let dir = scratch("left-over");
+    let file = dir.join("settings.json");
+    fs::write(&file, r#"{"a": 1, "b": {"c": 2}}"#).unwrap();
+    let expect = |at: &[&str], value: Option<Value>| run_context::Expect { path: file.clone(), at: at.iter().map(|s| s.to_string()).collect(), value };
+    let left = plan_outcome::left_over(&[expect(&["a"], Some(json!(1))), expect(&["b", "c"], None), expect(&["d"], None)]);
+    assert_eq!(left.len(), 1);
+    assert!(left[0].contains("b.c"));
+    let _ = fs::remove_dir_all(&dir);
+}

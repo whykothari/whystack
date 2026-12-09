@@ -151,6 +151,28 @@ pub fn apply_with<J: Job>(env: Env, job: &J, want: Option<&str>) -> Outcome {
     }
 }
 
+fn roll_back(db: &Connection, state: &Path, id: Option<i64>, why: String) -> String {
+    let Some(id) = id else {
+        return why;
+    };
+    let done = undo_files::revert_all(db, state, id).and_then(|_| change_history::finish(db, id, change_history::ROLLED_BACK, Some(&why)));
+    match done {
+        Ok(()) => why,
+        Err(e) => format!("{why}. The roll back failed too: {e}"),
+    }
+}
+
+pub fn left_over(expect: &[Expect]) -> Vec<String> {
+    expect
+        .iter()
+        .filter(|e| {
+            let now = fs::read_to_string(&e.path).ok().and_then(|t| whystack_base::config_text::parse(&e.path, &t));
+            now.as_ref().and_then(|v| json_paths::get(v, &e.at)) != e.value.as_ref()
+        })
+        .map(|e| format!("warning: {} {} is not back to its value from before the mode. Check it by hand", short(&e.path), e.at.join(".")))
+        .collect()
+}
+
 fn apply_inner<J: Job>(env: Env, job: &J, want: Option<&str>, out: &mut Vec<Line>) -> Result<(bool, bool), String> {
     let state = env.state.clone();
     let _lock = change_lock::lock(&state)?;
@@ -171,54 +193,60 @@ fn apply_inner<J: Job>(env: Env, job: &J, want: Option<&str>, out: &mut Vec<Line
         return Ok((false, true));
     }
     let before: Vec<Option<String>> = plan.changes.iter().chain(&plan.kept).map(|c| fs::read_to_string(&c.real).ok()).collect();
-    let mut said = Vec::new();
-    for act in &plan.acts {
-        if let Err(e) = run_acts::run_act(act, &state, &mut said) {
-            out.extend(said);
-            return Err(format!("{e}, so whystack stopped before it wrote the planned files. Run again to finish"));
-        }
-    }
-    out.extend(said);
-    let mut writes: Vec<Write> = plan
-        .changes
-        .iter()
-        .chain(&plan.kept)
-        .zip(before)
-        .map(|(c, b)| to_write_from(c, Some(b)))
-        .collect::<Result<_, _>>()?;
-    let last = J::State::last_write(&ctx);
-    writes.sort_by_key(|w| Some(&w.path) == last.as_ref());
+    let writes_now = |before: &[Option<String>]| -> Result<Vec<Write>, String> {
+        plan.changes.iter().chain(&plan.kept).zip(before.iter().cloned()).map(|(c, b)| to_write_from(c, Some(b))).collect()
+    };
+    let first = writes_now(&before)?;
     let project = ctx.project.clone();
-    let before = J::State::before(&ctx);
-    let id = if writes.is_empty() && plan.acts.is_empty() {
+    let key = change_history::key(&state);
+    let id = if first.is_empty() && plan.acts.is_empty() {
         None
     } else {
-        let key = change_history::key(&state);
         let tx = ctx.db.unchecked_transaction().map_err(whystack_base::database::err)?;
-        let id = change_history::begin(&tx, job.history(), &project, &ctx.kind, ctx.mode.as_deref(), &plan.acts, before)?;
-        for w in &writes {
+        let id = change_history::begin(&tx, job.history(), &project, &ctx.kind, ctx.mode.as_deref(), &plan.acts, J::State::before(&ctx))?;
+        for w in &first {
             change_history::add(&tx, id, &w.entry, key.as_ref())?;
         }
         tx.commit().map_err(whystack_base::database::err)?;
         Some(id)
     };
-    for (n, w) in writes.iter().enumerate() {
+    let mut said = Vec::new();
+    for (n, act) in plan.acts.iter().enumerate() {
+        match run_acts::run_act(act, &state, &mut said) {
+            Ok(undo) => {
+                if let Some(id) = id {
+                    change_history::set_undo(&ctx.db, id, n, &undo)?;
+                }
+            }
+            Err(e) => {
+                out.extend(said);
+                return Err(roll_back(&ctx.db, &state, id, format!("{e}, so whystack put back what this run changed. Fix it, then run again")));
+            }
+        }
+    }
+    out.extend(said);
+    let mut writes = match writes_now(&before) {
+        Ok(w) => w,
+        Err(e) => return Err(roll_back(&ctx.db, &state, id, e)),
+    };
+    let last = J::State::last_write(&ctx);
+    writes.sort_by_key(|w| Some(&w.path) == last.as_ref());
+    if let Some(id) = id {
+        for w in &writes {
+            change_history::add(&ctx.db, id, &w.entry, key.as_ref())?;
+        }
+    }
+    for w in &writes {
         let moved = (Some(&w.path) == last.as_ref()).then(|| J::State::moved(&ctx, &writes)).flatten();
         let done = match moved {
             Some(e) => Err(e),
             None => put(w),
         };
         if let Err(e) = done {
-            let mut skipped = Vec::new();
-            for back in writes[..n].iter().rev() {
-                let _ = undo_files::revert(&back.entry, &mut skipped);
-            }
-            if let Some(id) = id {
-                change_history::finish(&ctx.db, id, change_history::ROLLED_BACK, Some(&e))?;
-            }
-            return Err(e);
+            return Err(roll_back(&ctx.db, &state, id, e));
         }
     }
+    out.extend(left_over(&ctx.expect).into_iter().map(Line::Say));
     for dir in &ctx.view.rmdirs {
         let _ = fs::remove_dir(dir);
     }

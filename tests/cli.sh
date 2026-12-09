@@ -40,6 +40,7 @@ for tool in claude codex; do
 	cat >"$work/bin/$tool" <<EOF
 #!/bin/bash
 printf '%s\n' "\$*" >>"$work/$tool.log"
+if [ -f "$work/fail-run" ] && [[ "\$*" == *"\$(cat "$work/fail-run")"* ]]; then exit 1; fi
 case "\$*" in
 	*"plugin list --json"*) cat "$work/claude-list" 2>/dev/null || echo '[]' ;;
 	*"list --json"*) echo '[]' ;;
