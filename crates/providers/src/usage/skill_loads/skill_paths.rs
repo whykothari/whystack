@@ -4,10 +4,8 @@ pub fn skill_paths(text: &str) -> impl Iterator<Item = &str> {
     text.match_indices("/SKILL.md").filter_map(|(at, _)| {
         let before = &text[..at];
         let quote = text[at + "/SKILL.md".len()..].chars().next().filter(|c| "\"'".contains(*c));
-        let quoted = quote
-            .and_then(|q| before.rfind(q))
-            .map(|i| i + 1)
-            .filter(|i| before[*i..].starts_with(['/', '~', '.']));
+        let opens = |i: usize| before[..i].chars().next_back().is_none_or(|c| c.is_whitespace() || "=(".contains(c));
+        let quoted = quote.and_then(|q| before.rfind(q)).filter(|i| opens(*i)).map(|i| i + 1);
         let from = quoted.unwrap_or_else(|| {
             before
                 .char_indices()
@@ -72,7 +70,8 @@ pub fn codex_reads(line: &str) -> Vec<String> {
         .collect();
     let home = home();
     let cwd = item["cwd"].as_str().map(file_url_path);
-    let script = |i: usize| i > 0 && command[i - 1].starts_with('-') && command[i - 1].ends_with('c');
+    let shell = |p: &str| ["sh", "bash", "zsh", "dash", "ksh", "fish"].contains(&p.rsplit('/').next().unwrap_or(p));
+    let script = |i: usize| i > 1 && shell(command[i - 2]) && command[i - 1].starts_with('-') && command[i - 1].ends_with('c');
     let paths = command.iter().enumerate().flat_map(|(i, a)| match a.strip_suffix("/SKILL.md").filter(|_| !script(i)) {
         Some(path) => vec![path],
         None => skill_paths(a).collect(),

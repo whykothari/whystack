@@ -55,12 +55,13 @@ fn shell_words(text: &str) -> Vec<String> {
 
 fn user_flag(args: &[String]) -> bool {
     args.iter().enumerate().any(|(i, w)| {
-        let Some(flag) = ["--user", "--header", "-u", "-H"].into_iter().find(|f| w.starts_with(f)) else {
+        let flags = [("--user", ':'), ("--header", ':'), ("--cookie", '='), ("-u", ':'), ("-H", ':'), ("-b", '=')];
+        let Some((flag, mark)) = flags.into_iter().find(|(f, _)| w.starts_with(f)) else {
             return false;
         };
-        let rest = w[flag.len()..].trim_start_matches('=');
+        let rest = w[flag.len()..].strip_prefix('=').unwrap_or(&w[flag.len()..]);
         let value = if rest.is_empty() { args.get(i + 1).map_or("", String::as_str) } else { rest };
-        value.contains(':')
+        value.contains(mark)
     })
 }
 
@@ -250,6 +251,9 @@ mod tests {
         assert!(old(json!(["hooks"]), json!({ "command": "curl -u 'Jane Doe:pw' https://example.com" })).is_some());
         assert!(old(json!(["notify"]), json!(["curl", "-u", "service:pw", "https://example.com"])).is_some());
         assert!(old(json!(["hooks"]), json!({ "command": "sh -c 'curl -u svc:pw https://example.com'" })).is_some());
+        assert!(old(json!(["hooks"]), json!({ "command": "curl -b 'sid=abc' https://example.com" })).is_some());
+        assert!(old(json!(["hooks"]), json!({ "command": "curl -bsid=abc https://example.com" })).is_some());
+        assert_eq!(old(json!(["hooks"]), json!({ "command": "ls -b x" })), None);
         assert!(old(json!(["env"]), json!({ "ANTHROPIC_CUSTOM_HEADERS": "X-Team: a\nX-API-Key: k" })).is_some());
         assert_eq!(old(json!(["env"]), json!({ "ANTHROPIC_CUSTOM_HEADERS": "X-Team: a" })), None);
         assert_eq!(old(json!(["notify"]), json!(["say", "done"])), None);

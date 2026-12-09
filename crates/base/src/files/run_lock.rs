@@ -39,7 +39,11 @@ mod tests {
         let held = hold(&path).unwrap();
         assert_eq!(owner_alive(&path), Some(true));
         drop(held);
-        assert_eq!(owner_alive(&path), Some(false));
+        let freed = (0..50).any(|_| {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            owner_alive(&path) == Some(false)
+        });
+        assert!(freed, "a dropped lock is free once a fork of another test thread has run exec");
         let mut perms = fs::metadata(&path).unwrap().permissions();
         std::os::unix::fs::PermissionsExt::set_mode(&mut perms, 0o000);
         fs::set_permissions(&path, perms).unwrap();
