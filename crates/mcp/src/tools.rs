@@ -183,17 +183,18 @@ impl Change {
     }
 }
 
-fn no_gone_worktree() -> Result<(), String> {
-    let gone = whystack_base::database::open().is_ok_and(|db| engine::mode::forget_worktrees::any_gone(&db));
+fn no_gone_worktree(args: &Value) -> Result<(), String> {
+    let dir = folder(args)?;
+    let gone = whystack_base::database::open().is_ok_and(|db| engine::mode::forget_worktrees::gone_at(&db, &dir));
     if gone {
-        return Err("a worktree with a mode is gone, and whystack keeps its record. Ask the user to run whystack status in a terminal to clear it, then plan again".to_string());
+        return Err("this folder had a worktree with a mode, and whystack keeps the record of that old worktree. Ask the user to run whystack status in a terminal to clear it, then plan again".to_string());
     }
     Ok(())
 }
 
 fn job(action: &str, args: &Value) -> Result<Change, String> {
     if action != "link" {
-        no_gone_worktree()?;
+        no_gone_worktree(args)?;
     }
     match action {
         "mode" => Ok(Change::Mode(ModeAsk {

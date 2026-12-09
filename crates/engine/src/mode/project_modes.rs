@@ -164,8 +164,12 @@ impl ProjectMode {
             .into_iter()
             .filter_map(Value::as_array)
             .flatten()
-            .filter(|e| e["had"] == Value::Bool(true) && !encryption::is_sealed(&e["value"]))
-            .find_map(|e| secret_at(&e["path"], &e["value"]))
+            .find_map(|e| {
+                [("value", e["had"] == Value::Bool(true)), ("wrote", e.get("wrote").is_some())]
+                    .into_iter()
+                    .filter(|(name, keep)| *keep && !encryption::is_sealed(&e[*name]))
+                    .find_map(|(name, _)| secret_at(&e["path"], &e[name]))
+            })
     }
 }
 

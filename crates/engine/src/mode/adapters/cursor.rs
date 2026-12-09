@@ -102,7 +102,7 @@ impl ModeAdapter for Cursor {
 fn turn_on(ctx: &mut Ctx, dir: &Path, owned: &ProjectMode) -> Result<(), String> {
     let file = cursor_file(&ctx.env.home, dir);
     if !owned.list("cursor", "off").is_empty()
-        && let Some(value) = ctx.read_json(&file)?
+        && let Some(value) = ctx.read_json(&file)?.filter(Value::is_array)
     {
         let rest = adapters::without(&value, &owned.list("cursor", "off"));
         if rest.is_empty() {

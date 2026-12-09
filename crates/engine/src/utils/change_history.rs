@@ -128,7 +128,7 @@ pub fn begin(
 pub fn add(db: &Connection, id: i64, entry: &Entry, key: Option<&[u8; 32]>) -> Result<(), String> {
     let data = match (key, &entry.data) {
         (_, None) => Value::Null,
-        (key, Some(data)) if secret_values::secret_copy(&entry.path, data) => match key {
+        (key, Some(data)) if secret_values::secret_copy(data) => match key {
             Some(key) => encryption::seal_value(key, data)?,
             None => Value::Null,
         },
@@ -234,7 +234,7 @@ pub fn entries(db: &Connection, id: i64, key: Option<&[u8; 32]>) -> Result<Vec<E
 }
 
 pub fn has_copies(db: &Connection, id: i64) -> bool {
-    files_of(db, id).is_ok_and(|(_, files)| files.iter().any(|f| !f["data"].is_null()))
+    files_of(db, id).is_ok_and(|(_, files)| !files.is_empty() && files.iter().all(|f| !f["data"].is_null()))
 }
 
 pub fn drop_copies(db: &Connection, project: &str, keep: Option<i64>) -> Result<(), String> {

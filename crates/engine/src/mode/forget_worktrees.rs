@@ -56,15 +56,17 @@ pub fn run(ctx: &mut Ctx, quiet: bool) -> Result<(), String> {
     Ok(())
 }
 
+fn stale(r: &ProjectMode) -> bool {
+    r.worktree.is_some()
+        && (fs::symlink_metadata(&r.dir).is_err() || r.id.is_none() || r.id != git_worktrees::worktree_id(&r.dir))
+}
+
 pub fn any_gone(db: &Connection) -> bool {
-    project_modes::all(db).is_ok_and(|rows| {
-        rows.iter().any(|r| {
-            r.worktree.is_some()
-                && (fs::symlink_metadata(&r.dir).is_err()
-                    || r.id.is_none()
-                    || r.id != git_worktrees::worktree_id(&r.dir))
-        })
-    })
+    project_modes::all(db).is_ok_and(|rows| rows.iter().any(stale))
+}
+
+pub fn gone_at(db: &Connection, dir: &Path) -> bool {
+    project_modes::all(db).is_ok_and(|rows| rows.iter().any(|r| dir.starts_with(&r.dir) && stale(r)))
 }
 
 #[derive(Clone, Debug)]

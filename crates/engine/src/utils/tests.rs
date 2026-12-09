@@ -182,11 +182,36 @@ fn a_plain_copy_needs_no_key() {
     let db = whystack_base::database::open_in(&state).unwrap();
     let file = dir.join("whole.txt");
     fs::write(&file, "old").unwrap();
-    let id = applied(&db, &state, &[change(&file, Some("old"), Some("new"))], change_history::DONE);
+    let id = change_history::begin(&db, "mode_history", "/p", "mode", Some("engineering"), &[], None).unwrap();
+    let w = to_write(&change(&file, Some("old"), Some("new"))).unwrap();
+    change_history::add(&db, id, &w.entry, None).unwrap();
+    put(&w).unwrap();
+    change_history::finish(&db, id, change_history::DONE, None).unwrap();
+    assert!(undo_files::can_undo(&db, "/p").is_some());
     let found = change_history::entries(&db, id, None).unwrap();
     assert!(!found[0].lost && found[0].data == Some(json!({ "old": "old" })));
     undo_files::revert_all(&db, &state, id).unwrap();
     assert_eq!(fs::read_to_string(&file).unwrap(), "old");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_secret_copy_with_no_key_blocks_the_whole_undo() {
+    let dir = scratch("halfkey");
+    let state = dir.join("state");
+    let db = whystack_base::database::open_in(&state).unwrap();
+    let plain = dir.join("plain.txt");
+    let secret = dir.join("secret.txt");
+    fs::write(&plain, "old").unwrap();
+    fs::write(&secret, "password=old").unwrap();
+    let id = change_history::begin(&db, "mode_history", "/p", "mode", Some("engineering"), &[], None).unwrap();
+    for (file, old) in [(&plain, "old"), (&secret, "password=old")] {
+        let w = to_write(&change(file, Some(old), Some("new"))).unwrap();
+        change_history::add(&db, id, &w.entry, None).unwrap();
+        put(&w).unwrap();
+    }
+    change_history::finish(&db, id, change_history::DONE, None).unwrap();
+    assert!(undo_files::can_undo(&db, "/p").is_none());
     let _ = fs::remove_dir_all(&dir);
 }
 
