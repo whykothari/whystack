@@ -230,51 +230,6 @@ pub fn names_between<'a>(text: &'a str, start: &str, end: char) -> impl Iterator
     })
 }
 
-pub fn skill_paths(text: &str) -> impl Iterator<Item = &str> {
-    text.match_indices("/SKILL.md").filter_map(|(at, _)| {
-        let before = &text[..at];
-        let from = before.rfind(|c: char| c.is_whitespace() || "\"'`=(".contains(c)).map_or(0, |i| i + 1);
-        let skills = before.rfind("skills/")?;
-        let name = &before[skills + "skills/".len()..];
-        (skills >= from && !name.is_empty() && !name.contains('/')).then_some(&before[from..])
-    })
-}
-
-pub fn skill_key(path: &str, home: Option<&Path>) -> String {
-    let full = match (path.strip_prefix("~/"), home) {
-        (Some(rest), Some(home)) => home.join(rest),
-        _ => PathBuf::from(path),
-    };
-    fs::canonicalize(&full).unwrap_or(full).to_string_lossy().into_owned()
-}
-
-pub fn codex_reads(line: &str) -> Vec<String> {
-    if !line.contains("\"type\":\"item_completed\"")
-        || !line.contains("\"type\":\"CommandExecution\"")
-    {
-        return Vec::new();
-    }
-    let Ok(record) = serde_json::from_str::<serde_json::Value>(line) else {
-        return Vec::new();
-    };
-    let item = &record["payload"]["item"];
-    if item["type"] != "CommandExecution" {
-        return Vec::new();
-    }
-    let command: Vec<&str> = item["command"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|part| part.as_str())
-        .collect();
-    let command = command.join(" ");
-    let home = home();
-    let mut names: Vec<String> = skill_paths(&command).map(|p| skill_key(p, home.as_deref())).collect();
-    names.sort();
-    names.dedup();
-    names
-}
-
 pub fn value_after<'a>(text: &'a str, start: &str, key: &str) -> impl Iterator<Item = &'a str> {
     let key = format!("\"{key}\":\"");
     text.match_indices(start).filter_map(move |(at, _)| {
@@ -372,7 +327,7 @@ pub fn count_record(text: &str, kind: Kind) -> DayCounts {
         Kind::Copilot => {
             let home = home();
             for path in skill_paths(text) {
-                add(&mut counts.skills, &skill_key(path, home.as_deref()));
+                add(&mut counts.skills, &skill_key(path, home.as_deref(), None));
             }
         }
     }

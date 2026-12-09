@@ -117,7 +117,7 @@ A worktree is a kind of its own. It is a child of its project, the main checkout
 - A switch in the main checkout does not change its worktrees.
 - When a worktree folder is gone, the next `whystack mode`, `whystack status`, and page load remove its state record, its entry in `~/.claude.json`, and its Codex trust entry. They do this only for a record that whystack made for a worktree.
 - whystack-ui lists the worktrees of each git project with `git worktree list --porcelain`, under their project, with a worktree tag and their mode.
-- Each state record also keeps an id of its folder: the inode of the git dir, or of the folder when it has no `.git`. A new clone or worktree at the path of a gone one has a new id, so whystack removes the old record and changes no file of the new folder.
+- Each state record also keeps an id of its folder: the inode of the git dir when `.git` is a file, as in a worktree, else the inode of the folder. So `git init` keeps the id. A new clone or worktree at the path of a gone one has a new id, so whystack removes the old record and changes no file of the new folder. A file system that reuses inode numbers, such as ext4, can miss this.
 
 ### Low level
 
@@ -262,7 +262,7 @@ One restart rule for Engine and Providers: nothing starts again by itself after 
 Update jobs:
 
 - Cancel works only on a queued job.
-- The store keeps the process group of each running job and the time it started. At start, Providers checks if that group still runs, and that its first process started at that time, so a new process that took the old number does not count. If it runs, the job shows "still running" and its lane stays busy. Retry stays off until the group stops.
+- The store keeps the process group of each running job and the time whystack started its first process. At start, Providers checks if that group still runs, and that its first process started at that time, so a new process that took the old number does not count. If it runs, the job shows "still running" and its lane stays busy. Retry stays off until the group stops.
 - At the first start with the store, Providers reads each `update-jobs-<port>.json` once, adds its jobs to the store, and deletes the file. An old job has no process group. A queued old job stays "not started". A running old job becomes "cut short", as today. Its lane stays busy until the user confirms that the installer stopped. So a Retry and a new job in that lane both wait for that answer.
 
 ## Runner rules

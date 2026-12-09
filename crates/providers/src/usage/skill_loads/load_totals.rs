@@ -110,7 +110,7 @@ pub fn plugin_of(market: &Value, kind: &str, owner: &str) -> String {
         .as_array()
         .into_iter()
         .flatten()
-        .find(|p| p["source"] == source.as_str())
+        .find(|p| p["source"] == source.as_str() || p["source"]["path"] == source.as_str())
         .and_then(|p| p["name"].as_str())
         .unwrap_or(owner)
         .to_string()

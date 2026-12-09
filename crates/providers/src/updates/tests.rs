@@ -9,6 +9,7 @@ fn job(id: &str, state: &'static str, output: &str) -> Job {
         output: output.into(),
         started: 0,
         pgid: None,
+        spawned: None,
         confirm: false,
         orphan: false,
     }

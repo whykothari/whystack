@@ -65,7 +65,11 @@ fn user_flag(args: &[String]) -> bool {
 }
 
 fn secret_args(args: &[String]) -> bool {
-    user_flag(args) || args.iter().any(|a| words(a).any(secret_word) || urls(a).any(secret_url))
+    user_flag(args)
+        || args.iter().any(|a| {
+            let inner = shell_words(a);
+            words(a).any(secret_word) || urls(a).any(secret_url) || (inner.len() > 1 && secret_args(&inner))
+        })
 }
 
 fn comments(text: &str) -> Vec<&str> {
@@ -87,7 +91,8 @@ fn comments(text: &str) -> Vec<&str> {
                 escaped = true;
             } else if rest.starts_with(q) {
                 quote = None;
-                i += q.len();
+                let run = rest.len() - rest.trim_start_matches(c).len();
+                i += if q.len() == 3 { run.min(5) } else { 1 };
                 continue;
             } else if c == '\n' && q.len() == 1 {
                 quote = None;
@@ -221,6 +226,7 @@ mod tests {
         assert!(!copy("config.toml", json!({ "old": "[projects.\"/work/#auth-service\"]\ntrust_level = \"trusted\"\n" })));
         assert!(copy("config.toml", json!({ "old": "x = \"\"\"\na\n\"\"\" # API_TOKEN = \"t\"\n" })));
         assert!(!copy("config.toml", json!({ "old": "x = \"\"\"\n# token\n\"\"\"\n" })));
+        assert!(copy("config.toml", json!({ "old": "x = \"\"\"say \"hi\"\"\"\"\" # API_TOKEN = \"t\"\n" })));
         assert!(!copy("exclude", json!({ "old": ".claude/settings.local.json\n" })));
         let header = json!({ "path": ["x", "http_headers"], "had": true, "old": { "Authorization": "Bearer t" }, "new_had": false, "new": null });
         assert!(copy("config.toml", json!({ "keys": [header] })));
@@ -242,6 +248,7 @@ mod tests {
         assert_eq!(old(json!(["hooks"]), json!({ "command": "curl -s https://mcp.example.com/mcp" })), None);
         assert!(old(json!(["hooks"]), json!({ "command": "curl -u 'Jane Doe:pw' https://example.com" })).is_some());
         assert!(old(json!(["notify"]), json!(["curl", "-u", "service:pw", "https://example.com"])).is_some());
+        assert!(old(json!(["hooks"]), json!({ "command": "sh -c 'curl -u svc:pw https://example.com'" })).is_some());
         assert_eq!(old(json!(["notify"]), json!(["say", "done"])), None);
     }
 }

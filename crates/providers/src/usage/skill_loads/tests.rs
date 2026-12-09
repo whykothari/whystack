@@ -9,7 +9,13 @@ fn finds_skill_names() {
     assert_eq!(found, ["grilling", "codex:rescue", "unslop"]);
     let codex = "cat /x/.agents/skills/bro/SKILL.md and skills/a/b/SKILL.md \"~/p/skills/c/SKILL.md\"";
     assert_eq!(skill_paths(codex).collect::<Vec<_>>(), ["/x/.agents/skills/bro", "~/p/skills/c"]);
-    assert_eq!(skill_key("~/p/skills/c", Some(Path::new("/h"))), "/h/p/skills/c");
+    assert_eq!(skill_key("~/p/skills/c", Some(Path::new("/h")), None), "/h/p/skills/c");
+    assert_eq!(skill_key("skills/c", None, Some(Path::new("/w/plug"))), "/w/plug/skills/c");
+    assert_eq!(skill_key("skills/c", None, None), "skills/c");
+    let quoted = "cat '/x/My Stack/skills/c/SKILL.md' and\u{3000}/y/skills/d/SKILL.md";
+    assert_eq!(skill_paths(quoted).collect::<Vec<_>>(), ["/x/My Stack/skills/c", "/y/skills/d"]);
+    assert_eq!(skill_paths(r#"{"command":"cat ~/a/skills/e/SKILL.md"}"#).collect::<Vec<_>>(), ["~/a/skills/e"]);
+    assert_eq!(file_url_path("file:///Users/x/My%20Stack"), Path::new("/Users/x/My Stack"));
 }
 
 #[test]
@@ -114,7 +120,7 @@ fn counts_a_codex_read_once() {
     let said = r#"{"type":"response_item","payload":{"type":"message","role":"assistant","content":"I read skills/unslop/SKILL.md"}}"#;
     let text = [read, call, said, "{\"type\":\"world_state\",\"skills/unslop/SKILL.md\"}"].join("\n");
     let counts = count_record(&text, Kind::Codex);
-    let key = |name: &str| skill_key(&format!("~/.agents/skills/{name}"), home().as_deref());
+    let key = |name: &str| skill_key(&format!("~/.agents/skills/{name}"), home().as_deref(), None);
     assert_eq!(counts.skills.get(&key("unslop")), Some(&1));
     assert_eq!(counts.skills.get(&key("bro")), Some(&1));
     assert_eq!(counts.skills.len(), 2);

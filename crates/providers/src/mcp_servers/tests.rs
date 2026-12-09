@@ -172,12 +172,15 @@ fn drops_sizes_of_an_old_or_unknown_version() {
 #[test]
 fn picks_the_size_of_the_stack_server_with_the_same_name() {
     let list = json!({ "name": "github", "transport": { "type": "stdio", "command": "gh-mcp", "args": ["--ro"] } });
-    assert_eq!(fingerprint(&list), "gh-mcp --ro");
-    assert_eq!(fingerprint(&json!({ "type": "http", "url": "https://x/mcp" })), "https://x/mcp");
+    let print = fingerprint(&list);
+    assert_eq!(print, fingerprint(&json!({ "command": "gh-mcp", "args": ["--ro"] })));
+    assert!(!print.contains("gh-mcp"), "the size file keeps no command or URL text");
+    assert_ne!(fingerprint(&json!({ "command": "a", "args": ["b c"] })), fingerprint(&json!({ "command": "a", "args": ["b", "c"] })));
+    assert_eq!(fingerprint(&json!({ "type": "http", "url": "https://x/mcp" })), fingerprint(&json!({ "transport": { "url": "https://x/mcp" } })));
     let ours = json!({ "tools": 2, "bytes": 40, "names": 4, "at": 1 });
     let other = json!({ "tools": 9, "bytes": 900, "names": 90, "at": 2 });
-    let all = current_sizes(Some(json!({ "version": SIZES_VERSION, "servers": { "github": { "gh-mcp --ro": ours, "other": other } } })));
-    let want = HashMap::from([("github".to_string(), "gh-mcp --ro".to_string())]);
+    let all = current_sizes(Some(json!({ "version": SIZES_VERSION, "servers": { "github": { print.clone(): ours, "other": other } } })));
+    let want = HashMap::from([("github".to_string(), print.clone())]);
     assert_eq!(pick_sizes(&all, &want)["github"], json!({ "tools": 2, "bytes": 40, "names": 4 }));
     assert_eq!(pick_sizes(&all, &HashMap::new())["github"]["tools"], 9);
 }

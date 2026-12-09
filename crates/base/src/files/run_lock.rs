@@ -1,4 +1,4 @@
-use std::fs::{self, File, TryLockError};
+use std::fs::{self, File};
 use std::path::{Path, PathBuf};
 
 pub const LOCK: &str = ".whystack-run.lock";
@@ -18,12 +18,12 @@ pub fn hold(path: &Path) -> Result<File, String> {
 }
 
 pub fn owner_alive(path: &Path) -> Option<bool> {
-    let file = fs::OpenOptions::new().append(true).open(path).ok()?;
-    match file.try_lock() {
-        Ok(()) => Some(false),
-        Err(TryLockError::WouldBlock) => Some(true),
-        Err(TryLockError::Error(_)) => None,
-    }
+    let file = match fs::OpenOptions::new().read(true).open(path) {
+        Ok(file) => file,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return None,
+        Err(_) => return Some(true),
+    };
+    Some(!matches!(file.try_lock(), Ok(())))
 }
 
 #[cfg(test)]
@@ -40,6 +40,10 @@ mod tests {
         assert_eq!(owner_alive(&path), Some(true));
         drop(held);
         assert_eq!(owner_alive(&path), Some(false));
+        let mut perms = fs::metadata(&path).unwrap().permissions();
+        std::os::unix::fs::PermissionsExt::set_mode(&mut perms, 0o000);
+        fs::set_permissions(&path, perms).unwrap();
+        assert_eq!(owner_alive(&path), Some(true), "a lock that cleanup cannot open keeps its folder");
         fs::remove_dir_all(&dir).unwrap();
     }
 }

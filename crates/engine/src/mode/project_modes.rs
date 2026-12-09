@@ -220,7 +220,8 @@ pub fn applied_in(state: &Path, start: &Path, stop: &Path) -> Option<(PathBuf, S
     let db = Connection::open_with_flags(&file, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).ok()?;
     let mut dir = Some(start);
     while let Some(d) = dir.filter(|d| *d != Path::new("/") && *d != stop) {
-        let name = load(&db, d).ok().flatten().and_then(|row| row.name);
+        let row = load(&db, d).ok().flatten().filter(|row| row.id.is_none() || row.id == whystack_projects::git_worktrees::project_id(d));
+        let name = row.and_then(|row| row.name);
         if let Some(name) = name {
             return Some((d.to_path_buf(), name));
         }

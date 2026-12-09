@@ -25,11 +25,11 @@ pub type Sizes = serde_json::Map<String, Value>;
 
 pub fn fingerprint(server: &Value) -> String {
     let t = if server["transport"].is_object() { &server["transport"] } else { server };
-    if let Some(url) = t["url"].as_str() {
-        return url.to_string();
-    }
-    let args = t["args"].as_array().into_iter().flatten().filter_map(Value::as_str);
-    std::iter::once(t["command"].as_str().unwrap_or_default()).chain(args).collect::<Vec<_>>().join(" ")
+    let shape = match t["url"].as_str() {
+        Some(url) => json!({ "url": url }),
+        None => json!({ "command": t["command"].as_str().unwrap_or_default(), "args": t["args"].as_array().cloned().unwrap_or_default() }),
+    };
+    whystack_base::file_hash::hash_of(&Some(shape.to_string())).unwrap_or_default()
 }
 
 pub fn current_sizes(saved: Option<Value>) -> Sizes {

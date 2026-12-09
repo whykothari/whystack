@@ -164,7 +164,7 @@ pub const MUSE_UPDATE_ENV: [(&str, &str); 3] = [
 ];
 pub const SELF_UPDATE: [(&str, &str, &str); 3] = [
     ("antigravity", "update", "antigravity.google"),
-    ("grok", "update", "x.ai"),
+    ("grok", "update", "api.x.ai"),
     ("opencode", "upgrade", "opencode.ai"),
 ];
 

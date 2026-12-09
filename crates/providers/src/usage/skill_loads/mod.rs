@@ -12,8 +12,10 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 mod load_totals;
 mod read_load_logs;
+mod skill_paths;
 pub use load_totals::*;
 pub use read_load_logs::*;
+pub use skill_paths::*;
 
 #[cfg(test)]
 mod tests;

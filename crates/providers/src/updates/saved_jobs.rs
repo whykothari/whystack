@@ -44,13 +44,16 @@ pub fn leader_started(pid: u32) -> Option<u64> {
     Some((now_ms() / 1000).saturating_sub(elapsed))
 }
 
-pub fn same_start(leader: Option<u64>, started_ms: u64) -> bool {
-    leader.is_none_or(|s| s.abs_diff(started_ms / 1000) <= START_SLACK)
+pub fn same_start(leader: Option<u64>, spawned_ms: Option<u64>) -> bool {
+    match (leader, spawned_ms) {
+        (Some(s), Some(at)) => s.abs_diff(at / 1000) <= START_SLACK,
+        _ => true,
+    }
 }
 
-pub fn group_alive(pgid: u32, started_ms: u64) -> bool {
+pub fn group_alive(pgid: u32, spawned_ms: Option<u64>) -> bool {
     run_program::run(Spec::new("/bin/kill").args(["-0", "--", &format!("-{pgid}")])).is_ok_and(|o| o.ok)
-        && same_start(leader_started(pgid), started_ms)
+        && same_start(spawned_ms.and_then(|_| leader_started(pgid)), spawned_ms)
 }
 
 pub fn stored_state(job: &Job) -> &'static str {
@@ -68,8 +71,8 @@ pub fn write(db: &Connection, list: &[Job]) -> Result<(), String> {
         .map_err(whystack_base::database::err)?;
     for (seq, j) in list.iter().enumerate() {
         tx.execute(
-            "INSERT INTO update_jobs (port, id, name, lane, state, output, started, pgid, seq)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            "INSERT INTO update_jobs (port, id, name, lane, state, output, started, pgid, seq, spawned)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
             params![
                 port,
                 j.id,
@@ -79,7 +82,8 @@ pub fn write(db: &Connection, list: &[Job]) -> Result<(), String> {
                 j.output,
                 j.started as i64,
                 j.pgid,
-                seq as i64
+                seq as i64,
+                j.spawned.map(|s| s as i64)
             ],
         )
         .map_err(whystack_base::database::err)?;
@@ -102,8 +106,10 @@ pub fn revive(
     state: &str,
     output: String,
     started: u64,
-    pgid: Option<u32>,
+    group: Option<(u32, Option<u64>)>,
 ) -> Job {
+    let pgid = group.map(|g| g.0);
+    let spawned = group.and_then(|g| g.1);
     let mut job = Job {
         id,
         name,
@@ -112,6 +118,7 @@ pub fn revive(
         output,
         started,
         pgid,
+        spawned,
         confirm: false,
         orphan: false,
     };
@@ -120,7 +127,7 @@ pub fn revive(
         ("failed", _) => {}
         ("cancelled", _) => job.state = "cancelled",
         ("queued", _) => job.output = NOT_STARTED.to_string(),
-        ("running", Some(group)) if group_alive(group, started) => {
+        ("running", Some(group)) if group_alive(group, spawned) => {
             job.state = "running";
             job.orphan = true;
             job.output = STILL_RUNNING.to_string();
@@ -136,7 +143,7 @@ pub fn revive(
 
 pub fn read(db: &Connection) -> Vec<Job> {
     let Ok(mut rows) = db.prepare(
-        "SELECT id, name, lane, state, output, started, pgid FROM update_jobs WHERE port = ?1 ORDER BY seq",
+        "SELECT id, name, lane, state, output, started, pgid, spawned FROM update_jobs WHERE port = ?1 ORDER BY seq",
     ) else {
         return Vec::new();
     };
@@ -148,7 +155,7 @@ pub fn read(db: &Connection) -> Vec<Job> {
             &r.get::<_, String>(3)?,
             r.get(4)?,
             r.get::<_, i64>(5)?.max(0) as u64,
-            r.get(6)?,
+            r.get::<_, Option<u32>>(6)?.map(|g| (g, r.get::<_, Option<i64>>(7).ok().flatten().map(|s| s.max(0) as u64))),
         ))
     })
     .map(|it| it.filter_map(Result::ok).collect())
@@ -174,7 +181,7 @@ pub fn set_group(id: &str, pgid: u32) {
     let mut list = job_list();
     if let Some(job) = list.iter_mut().find(|j| j.id == id) {
         job.pgid = Some(pgid);
-        job.started = now_ms();
+        job.spawned = Some(now_ms());
     }
     save(&list);
 }
@@ -183,7 +190,7 @@ pub fn settle_orphans() -> Vec<String> {
     let mut list = job_list();
     let mut freed = Vec::new();
     for job in list.iter_mut().filter(|j| j.orphan && j.state == "running") {
-        if !job.pgid.is_some_and(|g| group_alive(g, job.started)) {
+        if !job.pgid.is_some_and(|g| group_alive(g, job.spawned)) {
             job.state = "failed";
             job.output = CUT_SHORT.to_string();
             job.orphan = false;

@@ -138,7 +138,8 @@ pub fn check_market(r: &mut Report) {
             if let Some((_, other)) = modes.iter().find(|(m, _)| *m == mode) {
                 r.fail(&path, format!("the mode {mode} is also in roles/{other}/config. Give each mode its own name"));
             }
-            if mode != role && names.contains(&mode) {
+            let own = format!("./roles/{role}");
+            if stack.plugins().into_iter().any(|p| name_of(p) == mode && !(mode == role && source_of(p) == own)) {
                 r.fail(&path, format!("the mode {mode} has the name of a plugin, so inherit cannot tell them apart. Give the mode another name"));
             }
             modes.push((mode, role.clone()));

@@ -83,12 +83,14 @@ pub fn cask_apps(info: &Value) -> CaskApps {
     map
 }
 
+pub const BUNDLE_SUFFIXES: [&str; 4] = [".ShipIt", ".savedState", ".plist", ".sfl"];
+
 pub fn names_bundle(text: &str, id: &str) -> bool {
-    let part = |c: Option<char>| c.is_some_and(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
+    let part = |c: Option<char>| c.is_some_and(|c| c.is_ascii_alphanumeric() || "-_.".contains(c));
     !id.is_empty()
         && text.match_indices(id).any(|(at, _)| {
-            let before = &text[..at];
-            !part(before.chars().next_back()) && !before.ends_with('.') && !part(text[at + id.len()..].chars().next())
+            let after = &text[at + id.len()..];
+            !part(text[..at].chars().next_back()) && (!part(after.chars().next()) || BUNDLE_SUFFIXES.iter().any(|s| after.starts_with(s)))
         })
 }
 

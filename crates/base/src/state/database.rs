@@ -81,7 +81,8 @@ const SCHEMA: &[&str] = &["CREATE TABLE IF NOT EXISTS secrets (
         note TEXT,
         files BLOB NOT NULL
     );
-    CREATE INDEX server_history_project ON server_history (project, id);"];
+    CREATE INDEX server_history_project ON server_history (project, id);",
+    "ALTER TABLE update_jobs ADD COLUMN spawned INTEGER;"];
 
 pub fn path_in(dir: &Path) -> PathBuf {
     dir.join(FILE)
@@ -148,6 +149,7 @@ fn setup(db: &Connection) -> Result<(), String> {
     }
     for (at, step) in SCHEMA.iter().enumerate().skip(version.max(0) as usize) {
         tx.execute_batch(step)
+            .or_else(|e| if e.to_string().contains("duplicate column name") { Ok(()) } else { Err(e) })
             .and_then(|_| tx.pragma_update(None, "user_version", at as i64 + 1))
             .map_err(|e| format!("cannot update the store: {e}"))?;
     }

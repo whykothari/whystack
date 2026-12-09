@@ -91,6 +91,7 @@ pub struct Job {
     pub output: String,
     pub started: u64,
     pub pgid: Option<u32>,
+    pub spawned: Option<u64>,
     pub confirm: bool,
     pub orphan: bool,
 }
@@ -177,6 +178,7 @@ pub fn read_jobs(text: &str) -> Vec<Job> {
                 output,
                 started: j["started"].as_u64().unwrap_or(0),
                 pgid: None,
+                spawned: None,
                 confirm,
                 orphan: false,
             })
@@ -242,6 +244,7 @@ pub fn enqueue(id: &str, name: &str, lane: String, task: Task, busy: String) -> 
             output: String::new(),
             started: 0,
             pgid: None,
+            spawned: None,
             confirm: false,
             orphan: false,
         });

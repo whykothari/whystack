@@ -21,9 +21,8 @@ pub fn worktree_id(dir: &Path) -> Option<String> {
 pub fn project_id(dir: &Path) -> Option<String> {
     use std::os::unix::fs::MetadataExt;
     match fs::symlink_metadata(dir.join(".git")) {
-        Ok(git) if git.is_dir() => Some(git.ino().to_string()),
-        Ok(_) => worktree_id(dir),
-        Err(_) => fs::metadata(dir).ok().map(|m| m.ino().to_string()),
+        Ok(git) if git.is_file() => worktree_id(dir),
+        _ => fs::metadata(dir).ok().map(|m| m.ino().to_string()),
     }
 }
 
