@@ -7,7 +7,7 @@ const SERVERS: [&str; 2] = ["mcpServers", "mcp_servers"];
 
 const FREE: [&str; 6] = ["enabledPlugins", "plugins", "domains", "projects", "mcpServers", "mcp_servers"];
 
-const COMMANDS: [&str; 3] = ["command", "args", "headers"];
+const COMMANDS: [&str; 4] = ["command", "args", "headers", "notify"];
 
 const PLAIN_PATHS: [&str; 7] = ["", "/mcp", "/sse", "/mcp/sse", "/v1/mcp", "/v1/sse", "/mcp/v1"];
 
@@ -38,35 +38,71 @@ fn secret_url(url: &str) -> bool {
     url.contains(['?', '#']) || has_user(rest) || !PLAIN_PATHS.contains(&path.trim_end_matches('/'))
 }
 
-fn user_flag(text: &str) -> bool {
-    let list: Vec<&str> = text.split_whitespace().collect();
-    list.iter().enumerate().any(|(i, w)| {
+fn shell_words(text: &str) -> Vec<String> {
+    let mut out = vec![String::new()];
+    let mut quote = None;
+    for c in text.chars() {
+        match (quote, c) {
+            (Some(q), _) if c == q => quote = None,
+            (None, '"' | '\'') => quote = Some(c),
+            (None, c) if c.is_whitespace() => out.push(String::new()),
+            _ => out.last_mut().into_iter().for_each(|w| w.push(c)),
+        }
+    }
+    out.retain(|w| !w.is_empty());
+    out
+}
+
+fn user_flag(args: &[String]) -> bool {
+    args.iter().enumerate().any(|(i, w)| {
         let Some(flag) = ["--user", "--header", "-u", "-H"].into_iter().find(|f| w.starts_with(f)) else {
             return false;
         };
         let rest = w[flag.len()..].trim_start_matches('=');
-        let value = if rest.is_empty() { list.get(i + 1).copied().unwrap_or("") } else { rest };
+        let value = if rest.is_empty() { args.get(i + 1).map_or("", String::as_str) } else { rest };
         value.contains(':')
     })
 }
 
-fn comment(line: &str) -> Option<&str> {
-    let mut quote = None;
-    let mut escaped = false;
-    for (i, c) in line.char_indices() {
-        match (quote, c) {
-            (Some('"'), '\\') if !escaped => {
-                escaped = true;
-                continue;
+fn secret_args(args: &[String]) -> bool {
+    user_flag(args) || args.iter().any(|a| words(a).any(secret_word) || urls(a).any(secret_url))
+}
+
+fn comments(text: &str) -> Vec<&str> {
+    let mut out = Vec::new();
+    let (mut quote, mut escaped, mut start) = (None::<&str>, false, None);
+    let mut i = 0;
+    while i < text.len() {
+        let rest = &text[i..];
+        let c = rest.chars().next().unwrap_or(' ');
+        if let Some(from) = start {
+            if c == '\n' {
+                out.push(&text[from..i]);
+                start = None;
             }
-            (Some(q), _) if c == q && !escaped => quote = None,
-            (None, '"' | '\'') => quote = Some(c),
-            (None, '#') => return Some(&line[i..]),
-            _ => {}
+        } else if let Some(q) = quote {
+            if escaped {
+                escaped = false;
+            } else if c == '\\' && q.starts_with('"') {
+                escaped = true;
+            } else if rest.starts_with(q) {
+                quote = None;
+                i += q.len();
+                continue;
+            } else if c == '\n' && q.len() == 1 {
+                quote = None;
+            }
+        } else if let Some(q) = ["\"\"\"", "'''", "\"", "'"].into_iter().find(|q| rest.starts_with(q)) {
+            quote = Some(q);
+            i += q.len();
+            continue;
+        } else if c == '#' {
+            start = Some(i);
         }
-        escaped = false;
+        i += c.len_utf8();
     }
-    None
+    out.extend(start.map(|from| &text[from..]));
+    out
 }
 
 fn secret_string(text: &str, parent: &str) -> bool {
@@ -74,7 +110,7 @@ fn secret_string(text: &str, parent: &str) -> bool {
     text.to_ascii_lowercase().contains("bearer ")
         || urls(&text).any(has_user)
         || (parent == "url" && secret_url(&text))
-        || (COMMANDS.contains(&parent) && (words(&text).any(secret_word) || user_flag(&text) || urls(&text).any(secret_url)))
+        || (COMMANDS.contains(&parent) && secret_args(&shell_words(&text)))
 }
 
 fn secret_in(value: &Value, parent: &str) -> Option<Vec<String>> {
@@ -86,6 +122,7 @@ fn secret_in(value: &Value, parent: &str) -> Option<Vec<String>> {
                 secret_in(v, k).map(|inner| [vec![k.clone()], inner].concat())
             }
         }),
+        Value::Array(list) if COMMANDS.contains(&parent) && secret_args(&list.iter().filter_map(Value::as_str).map(str::to_string).collect::<Vec<_>>()) => Some(Vec::new()),
         Value::Array(list) => list
             .iter()
             .enumerate()
@@ -110,7 +147,7 @@ fn raw_secret(text: &str) -> bool {
 
 pub fn secret_text(file: &Path, text: &str) -> bool {
     match whystack_base::config_text::parse(file, text) {
-        Some(value) => secret_in(&value, "").is_some() || (whystack_base::config_text::is_toml(file) && text.lines().filter_map(comment).any(raw_secret)),
+        Some(value) => secret_in(&value, "").is_some() || (whystack_base::config_text::is_toml(file) && comments(text).into_iter().any(raw_secret)),
         None => raw_secret(text),
     }
 }
@@ -182,6 +219,8 @@ mod tests {
         assert!(!copy("config.toml", json!({ "old": "url = \"https://example.com\"\n[plugins.\"figma@whystack\"]\n" })));
         assert!(!copy("config.toml", json!({ "old": "model = \"o\"\n" })));
         assert!(!copy("config.toml", json!({ "old": "[projects.\"/work/#auth-service\"]\ntrust_level = \"trusted\"\n" })));
+        assert!(copy("config.toml", json!({ "old": "x = \"\"\"\na\n\"\"\" # API_TOKEN = \"t\"\n" })));
+        assert!(!copy("config.toml", json!({ "old": "x = \"\"\"\n# token\n\"\"\"\n" })));
         assert!(!copy("exclude", json!({ "old": ".claude/settings.local.json\n" })));
         let header = json!({ "path": ["x", "http_headers"], "had": true, "old": { "Authorization": "Bearer t" }, "new_had": false, "new": null });
         assert!(copy("config.toml", json!({ "keys": [header] })));
@@ -201,5 +240,8 @@ mod tests {
         assert_eq!(old(json!(["hooks"]), json!({ "command": "bin/whystack check" })), None);
         assert_eq!(old(json!(["hooks"]), json!({ "command": "python3 -u hook.py && sort -u x && git push -u origin" })), None);
         assert_eq!(old(json!(["hooks"]), json!({ "command": "curl -s https://mcp.example.com/mcp" })), None);
+        assert!(old(json!(["hooks"]), json!({ "command": "curl -u 'Jane Doe:pw' https://example.com" })).is_some());
+        assert!(old(json!(["notify"]), json!(["curl", "-u", "service:pw", "https://example.com"])).is_some());
+        assert_eq!(old(json!(["notify"]), json!(["say", "done"])), None);
     }
 }
