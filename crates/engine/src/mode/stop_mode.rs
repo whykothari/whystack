@@ -16,6 +16,11 @@ pub fn expect_none(ctx: &mut Ctx, dir: &Path, owned: &ProjectMode) -> Result<(),
             let at = json_paths::path_of(entry);
             let now = have.as_ref().and_then(|h| json_paths::get(h, &at)).cloned().unwrap_or(Value::Null);
             if entry.get("wrote").is_some_and(|w| *w != now) {
+                ctx.say(format!(
+                    "keeps {} in {}, because it changed after the mode wrote it",
+                    at.join("."),
+                    short(&path)
+                ));
                 continue;
             }
             let value = (entry["had"] == Value::Bool(true)).then(|| entry["value"].clone());

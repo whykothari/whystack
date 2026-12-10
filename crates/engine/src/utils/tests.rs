@@ -396,3 +396,16 @@ fn the_check_after_none_names_each_key_that_is_not_back() {
     assert!(left[0].contains("b.c"));
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn the_sum_changes_when_a_replaced_key_changes_but_not_for_other_keys() {
+    let f = Path::new("/p/.claude/settings.local.json");
+    let sum = |orig: &str| {
+        let mut new: Value = serde_json::from_str(orig).unwrap();
+        new["k"] = json!(5);
+        plan_outcome::replaced(&change(f, Some(orig), Some(&new.to_string())))
+    };
+    let base = sum(r#"{"k":1,"other":1}"#);
+    assert_ne!(base, sum(r#"{"k":3,"other":1}"#));
+    assert_eq!(base, sum(r#"{"k":1,"other":2,"agent":"new"}"#));
+}

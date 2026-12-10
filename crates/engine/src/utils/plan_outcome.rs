@@ -66,12 +66,31 @@ pub fn sum_of<X: DomainState>(ctx: &Ctx<X>, changes: &[staged_files::Change]) ->
     let mut all = String::new();
     for c in changes {
         all.push_str(&format!("{}\0{}\0", c.real.display(), c.new.as_deref().unwrap_or("\u{1}gone")));
+        all.push_str(&replaced(c));
     }
     for a in &ctx.acts {
         all.push_str(&a.to_json().to_string());
     }
     all.push_str(&X::sum_part(ctx));
     whystack_base::file_hash::sha256(all.as_bytes())
+}
+
+pub fn replaced(c: &staged_files::Change) -> String {
+    let (Some(orig), Some(new)) = (c.orig.as_deref(), c.new.as_deref()) else {
+        return c.orig.clone().unwrap_or_default();
+    };
+    let (Some(was), Some(will)) = (config_text::parse(&c.real, orig), config_text::parse(&c.real, new)) else {
+        return orig.to_string();
+    };
+    let mut paths = json_paths::leaf_paths(&was);
+    paths.extend(json_paths::leaf_paths(&will));
+    paths.sort();
+    paths.dedup();
+    paths
+        .iter()
+        .filter(|p| json_paths::get(&was, p) != json_paths::get(&will, p))
+        .map(|p| format!("{}={}\0", p.join("."), json_paths::get(&was, p).cloned().unwrap_or(Value::Null)))
+        .collect()
 }
 
 pub fn lines(out: &[Line]) -> String {

@@ -43,6 +43,7 @@ jq '.enabledPlugins["engineering@whystack"] = false' "$e/.claude/settings.local.
 expect "mode none after a user edit" "$whystack" mode none "$e"
 jq -e '.enabledPlugins["engineering@whystack"] == false' "$e/.claude/settings.local.json" >/dev/null &&
 	pass "mode none keeps a key that the user changed" || fail "mode none keeps a key that the user changed"
+has "$work/out" "keeps enabledPlugins.engineering@whystack in" && pass "mode none says which changed key it keeps" || { fail "mode none says which changed key it keeps"; cat "$work/out"; }
 
 w="$work/plain"
 mkdir -p "$w/docs"
