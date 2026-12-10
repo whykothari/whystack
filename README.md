@@ -190,4 +190,4 @@ To add a skill, role, tool, or MCP server, see [How to](https://github.com/whyko
 
 ## Licence
 
-[MIT](LICENSE). Some skills and mods are adapted from other projects. Each keeps its own `LICENSE`.
+[Apache 2.0](LICENSE). The brand files in `assets/brand/` and `crates/ui/web/icons/` are not under Apache 2.0. All rights are reserved for them: see [assets/brand/LICENSE](assets/brand/LICENSE). Some skills and mods are adapted from other projects. Each keeps its own `LICENSE`.

@@ -648,8 +648,8 @@
     },
     {
       "file": "LICENSE",
-      "bytes": 1070,
-      "sha256": "da0938aa84edb3f30dd737653180e0737e34f83a665bfbb890da8554920213aa"
+      "bytes": 876,
+      "sha256": "135cc2ccb8adaf7f3dfea42dc904c302cb1caae8cc40ae731c658eb3b321e65b"
     },
     {
       "file": "lockups/whystack-horizontal-dark.png",
@@ -900,8 +900,8 @@
     },
     {
       "file": "README.md",
-      "bytes": 5713,
-      "sha256": "10b9b65f236857a0ee54941d3120eb74da1e3376014b3a746dd9e950a5fbf8e1"
+      "bytes": 5767,
+      "sha256": "5980d9923d7405c3f100eea7749b19ada15a323bc799f49ae91a3f273d4ba468"
     },
     {
       "file": "repository/avatar-512.png",
