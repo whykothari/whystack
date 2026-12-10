@@ -8,7 +8,9 @@ pub trait DeviceAdapter: Sync {
 
     fn settings(&self, home: &Path) -> PathBuf;
 
-    fn owned_keys(&self) -> &'static [&'static [&'static str]];
+    fn owned_keys(&self) -> &'static [&'static [&'static str]] {
+        &[]
+    }
 
     fn install_plugin(&self, ctx: &mut Ctx, top: &str) -> Result<(), String>;
 }

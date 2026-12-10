@@ -13,10 +13,6 @@ impl DeviceAdapter for Codex {
         whystack_providers::agents::adapters::codex::codex_config(home)
     }
 
-    fn owned_keys(&self) -> &'static [&'static [&'static str]] {
-        &[]
-    }
-
     fn install_plugin(&self, ctx: &mut Ctx, top: &str) -> Result<(), String> {
         let listed = run_text("codex", &["plugin", "marketplace", "list"]);
         if !listed.lines().any(|l| l.split_whitespace().next() == Some(MARKET)) {
