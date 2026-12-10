@@ -145,34 +145,21 @@ has "$o/.whystack/config.toml" 'mode = "design"' && has "$o/.whystack/config.tom
 	pass "the new list goes on its own line" || fail "the new list goes on its own line: $(cat "$o/.whystack/config.toml")"
 expect "--mcp-off clears the list again" "$whystack" mode design "$o" --mcp-off '[]'
 printf '\n[mcp_servers.pencil]\ncommand = "pencil-mcp"\n' >>"$HOME/.codex/config.toml"
-[ ! -e "$HOME/.cursor" ] && pass "with no Cursor folder, whystack makes no Cursor file" || fail "with no Cursor folder, whystack makes no Cursor file"
-mkdir -p "$HOME/.cursor"
-cur="$HOME/.cursor/projects/$(printf '%s' "$o" | LC_ALL=C sed -e 's/[^a-zA-Z0-9]/-/g' -e 's/--*/-/g' -e 's/^-//' -e 's/-$//')/mcp-disabled.json"
 expect "--mcp-off again" "$whystack" mode design "$o" --mcp-off '["pencil", "claude.ai Gmail"]'
-[ "$(jq -c . "$cur")" = '["pencil","claude.ai Gmail"]' ] && pass "the Cursor CLI leaves the servers off" || fail "the Cursor CLI leaves the servers off"
-jq -c '. + ["own"]' "$cur" >"$cur.t" && mv "$cur.t" "$cur"
 has "$o/.codex/config.toml" '[mcp_servers.pencil]' && has "$o/.codex/config.toml" 'enabled = false' &&
 	pass "Codex leaves a server of the user off" || fail "Codex leaves a server of the user off"
 ! has "$o/.codex/config.toml" 'Gmail' && pass "Codex gets no table for a server that it lacks" || fail "Codex gets no table for a server that it lacks"
-cop="$o/.github/copilot/settings.local.json"
-[ "$(jq -c .disabledMcpServers "$cop")" = '["pencil","claude.ai Gmail"]' ] && pass "Copilot CLI leaves the servers off" || fail "Copilot CLI leaves the servers off"
-jq '.disabledMcpServers += ["own"] | .model = "x"' "$cop" >"$cop.t" && mv "$cop.t" "$cop"
+[ ! -e "$o/.github" ] && [ ! -e "$o/.cursor" ] && [ ! -e "$HOME/.cursor" ] && pass "a mode writes no file of other agents" || fail "a mode writes no file of other agents"
 expect "mode none with mcp_off" "$whystack" mode none "$o"
-[ "$(jq -c . "$cop")" = '{"disabledMcpServers":["own"],"model":"x"}' ] && pass "mode none keeps the user's Copilot keys" || fail "mode none keeps the user's Copilot keys: $(cat "$cop")"
-[ "$(jq -c . "$cur")" = '["own"]' ] && pass "mode none keeps the user's Cursor names" || fail "mode none keeps the user's Cursor names: $(cat "$cur")"
-rm -rf "$o/.github" "$cur"
-expect "a pick after mode none does not ask about the file that whystack wrote" "$whystack" mode design "$o" --mcp-off '["pencil"]'
-expect "mode none for the Copilot cleanup" "$whystack" mode none "$o"
-[ ! -e "$o/.github" ] && pass "mode none takes out a Copilot file that whystack made" || fail "mode none takes out a Copilot file that whystack made"
-[ ! -e "$(dirname "$cur")" ] && pass "mode none takes out a Cursor list that whystack made" || fail "mode none takes out a Cursor list that whystack made"
-CONNECTED='["claude","codex","cursor","antigravity"]' connect "$XDG_STATE_HOME/whystack" "$HOME/.whystack/state"
-expect "a pick with Copilot CLI not connected" "$whystack" mode design "$o" --mcp-off '["pencil"]'
-[ ! -e "$o/.github" ] && pass "whystack makes no Copilot file when Copilot CLI is not connected" || fail "whystack makes no Copilot file when Copilot CLI is not connected"
-has "$work/out" "not connected to whystack, so the mode leaves it out" && pass "the mode names the agent that is not connected" || { fail "the mode names the agent that is not connected"; cat "$work/out"; }
-expect "mode none with Copilot CLI not connected" "$whystack" mode none "$o"
-connect "$XDG_STATE_HOME/whystack" "$HOME/.whystack/state"
-rm -rf "$HOME/.cursor"
 { [ ! -f "$o/.codex/config.toml" ] || ! has "$o/.codex/config.toml" pencil; } && pass "mode none turns the Codex server on again" || fail "mode none turns the Codex server on again"
+expect "a pick after mode none does not ask about the file that whystack wrote" "$whystack" mode design "$o" --mcp-off '["pencil"]'
+expect "mode none again" "$whystack" mode none "$o"
+CONNECTED='["claude"]' connect "$XDG_STATE_HOME/whystack" "$HOME/.whystack/state"
+expect "a pick with Codex not connected" "$whystack" mode design "$o" --mcp-off '["pencil"]'
+{ [ ! -f "$o/.codex/config.toml" ] || ! has "$o/.codex/config.toml" pencil; } && pass "whystack writes no Codex file when Codex is not connected" || fail "whystack writes no Codex file when Codex is not connected"
+has "$work/out" "not connected to whystack, so the mode leaves it out" && pass "the mode names the agent that is not connected" || { fail "the mode names the agent that is not connected"; cat "$work/out"; }
+expect "mode none with Codex not connected" "$whystack" mode none "$o"
+connect "$XDG_STATE_HOME/whystack" "$HOME/.whystack/state"
 perl -0pi -e 's/\n\[mcp_servers\.pencil\]\ncommand = "pencil-mcp"\n//' "$HOME/.codex/config.toml"
 [ "$(off_list)" = '["mine"]' ] && pass "mode none keeps only the user's names" || fail "mode none keeps only the user's names: $(off_list)"
 rm -f "$HOME/.claude.json"
@@ -184,13 +171,6 @@ printf '[mcp_servers.proj]\ncommand = "p"\n' >"$q/.codex/config.toml"
 expect "--mcp-off with a server of the project Codex file" "$whystack" mode --yes engineering "$q" --mcp-off '["proj"]'
 python3 -c 'import sys, tomllib; d = tomllib.load(open(sys.argv[1], "rb")); sys.exit(d["mcp_servers"]["proj"].get("enabled") is not False)' "$q/.codex/config.toml" &&
 	pass "Codex leaves a server of the project off" || fail "Codex leaves a server of the project off: $(cat "$q/.codex/config.toml")"
-
-l="$work/copilot-link"
-new_repo "$l"
-mkdir -p "$work/elsewhere"
-ln -s "$work/elsewhere" "$l/.github"
-refuse "a linked .github folder stops mode" "$whystack" mode engineering "$l" --mcp-off '["pencil"]'
-[ -z "$(ls -A "$work/elsewhere")" ] && pass "mode writes nothing through the link" || fail "mode writes nothing through the link"
 
 b="$work/bad-project"
 new_repo "$b"
@@ -226,9 +206,7 @@ tree_sum() {
 }
 mode_files() {
 	printf '%s\n' "$1/.whystack/config.toml" "$1/.claude/settings.local.json" "$1/.codex/config.toml" "$1/.git/info/exclude" \
-		"$1/.github/copilot/settings.local.json" "$HOME/.codex/config.toml" "${CLAUDE_CONFIG_DIR:-$HOME}/.claude.json" "$HOME/.claude/settings.json" \
-		"$1/.cursor/mcp.json" "$1/.github/mcp.json" "$1/.agents/mcp_config.json" \
-		"$HOME/.cursor/projects/$(printf '%s' "$1" | LC_ALL=C sed -e 's/[^a-zA-Z0-9]/-/g' -e 's/--*/-/g' -e 's/^-//' -e 's/-$//')/mcp-disabled.json"
+		"$HOME/.codex/config.toml" "${CLAUDE_CONFIG_DIR:-$HOME}/.claude.json" "$HOME/.claude/settings.json"
 }
 dry_matches() {
 	local name="$1" dir="$2" before after f i=0
@@ -263,7 +241,6 @@ dry_matches() {
 		{ fail "$name: the dry run shows what the real run writes"; jq -r '.path, .text' "$work/dry-a" >"$work/dry-c"; jq -r '.path, .text' "$work/dry-b" >"$work/dry-d"; diff "$work/dry-c" "$work/dry-d" | sed 's/^/     /' | head -n 40 || true; }
 }
 cp "$work/claude.stateful" "$work/bin/claude"
-mkdir -p "$HOME/.cursor"
 echo '{"mcpServers": {"plain": {"type": "http", "url": "https://mcp.example.com/mcp"}}}' >"$core_mcp"
 has "$HOME/.codex/config.toml" '[mcp_servers.pencil]' || printf '\n[mcp_servers.pencil]\ncommand = "pencil-mcp"\n' >>"$HOME/.codex/config.toml"
 jq -n '{own: 1, projects: {"/elsewhere": {mcpServers: {other: {command: "x"}}}}}' >"$HOME/.claude.json"
@@ -284,21 +261,6 @@ has "$work/dry.err" "Claude did not read the MCP server secret on stdin" && pass
 rm -f "$HOME/refuse-stdin"
 echo '{"mcpServers": {"plain": {"type": "http", "url": "https://mcp.example.com/mcp"}}}' >"$core_mcp"
 "$whystack" mode none "$y" >/dev/null 2>&1
-mkdir -p "$HOME/.copilot" "$HOME/.gemini/antigravity" "$y/.cursor"
-echo '{"mcpServers": {"mine": {"command": "m"}}}' >"$y/.cursor/mcp.json"
-jq '.mcpServers.secret = {command: "x", env: {K: "v"}} | .mcpServers.old = {type: "sse", url: "https://mcp.example.com/sse"}' "$core_mcp" >"$work/t" && cp "$work/t" "$core_mcp"
-expect "a mode with agent MCP files" "$whystack" mode design "$y"
-jq -e '.mcpServers.plain == {url: "https://mcp.example.com/mcp"} and .mcpServers.mine.command == "m" and (.mcpServers | has("secret") | not)' "$y/.cursor/mcp.json" >/dev/null &&
-	pass "Cursor gets the server with no secret and keeps mine" || fail "Cursor gets the server with no secret and keeps mine"
-jq -e '.mcpServers.plain == {type: "http", url: "https://mcp.example.com/mcp", tools: ["*"]} and .mcpServers.old.type == "sse"' "$y/.github/mcp.json" >/dev/null &&
-	pass "Copilot CLI gets the servers in its shape" || fail "Copilot CLI gets the servers in its shape"
-jq -e '.mcpServers.plain == {serverUrl: "https://mcp.example.com/mcp"} and (.mcpServers | has("old") | not)' "$y/.agents/mcp_config.json" >/dev/null &&
-	pass "Antigravity gets serverUrl and no SSE server" || fail "Antigravity gets serverUrl and no SSE server"
-has "$work/out" "Cursor does not get these MCP servers" && pass "the mode names the servers that an agent file leaves out" || fail "the mode names the servers that an agent file leaves out"
-expect "mode none with agent MCP files" "$whystack" mode none "$y"
-[ ! -e "$y/.github/mcp.json" ] && [ ! -e "$y/.agents" ] && jq -e '.mcpServers == {mine: {command: "m"}}' "$y/.cursor/mcp.json" >/dev/null &&
-	pass "mode none takes its servers out of the agent files" || fail "mode none takes its servers out of the agent files"
-rm -rf "$y/.cursor" "$HOME/.copilot" "$HOME/.gemini"
 echo '{"mcpServers": {"plain": {"type": "http", "url": "https://mcp.example.com/mcp"}}}' >"$core_mcp"
 if [ "${WHYSTACK_REAL_CLAUDE:-}" = 1 ]; then
 	if [ -z "$real_claude" ]; then
@@ -354,7 +316,7 @@ dry_matches "Merge" "$y" --yes engineering "$y"
 dry_matches "a first pick in a fresh repo" "$y" --yes design "$y"
 expect "mode none after the dry runs" "$whystack" mode none "$y"
 "$whystack" mode none "$work/dry-pick" >/dev/null 2>&1
-rm -rf "$HOME/.cursor" "$HOME/.claude.json"
+rm -f "$HOME/.claude.json"
 perl -0pi -e 's/\n\[mcp_servers\.pencil\]\ncommand = "pencil-mcp"\n//' "$HOME/.codex/config.toml"
 cp "$work/core-mcp.json" "$core_mcp"
 cp "$work/claude.ok" "$work/bin/claude"

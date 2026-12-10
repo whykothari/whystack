@@ -1,4 +1,3 @@
-pub mod allow;
 pub mod check;
 pub mod cleanup;
 pub mod deps;

@@ -58,9 +58,9 @@ The computer links core only. Roles come per project. Do not also install the co
 | A project, from the page | Open the project in whystack-ui and pick a mode. |
 | Stop | `whystack mode none` |
 
-Each role is a group of skills, and `config/<role>.toml` is its mode. A sub-role adds a profile in that mode: `config/<sub-role>.toml` and a skill of the same name. `whystack mode` merges core, the role file, the profile file, and the project's `.whystack/config.toml` into `.claude/settings.local.json` and `.codex/config.toml`, at the top folder of the project. That is the top of the git repo. A folder with no git can get a mode too. In a workspace of whystack-ui, each folder right inside the workspace is a project, with git or without. A project that is no git repo can hold sub-projects: each git repo right inside it. Nothing else makes a sub-project, and only that one level counts. A git repo deeper down is no project. A linked git worktree is a worktree of its project: it can have its own mode, and "none" in it gives back the default settings of the project. Outside a workspace, the top is the top of the git repo, else the nearest folder with `.whystack/config.toml`, else the folder itself. The home folder gets no mode, as it holds the config of the whole computer. The project wins. Lists replace, except `inherit` and `[network] allow`, which add up. `.whystack/config.toml` holds the mode pick and the project's own changes. whystack hides none of these files from git: you decide what to commit. A switch takes out the keys of the old mode and keeps your own. Start a new agent session after a switch. Codex finds the top of a project by `.git` or `.whystack`, set by `project_root_markers` in `agents/stack.toml` of the stack. Claude Code finds it by `.git` only and has no such key. So in a project with no git, start Claude in the top folder itself: a Claude session in a subfolder gets no mode. The Claude status line shows the mode of the project, and an arrow to a pick in `.whystack/config.toml` that is not applied yet. In a subfolder of a project with no git, it says that the mode is not loaded. `claude --settings <top>/.claude/settings.local.json` loads the mode settings in a subfolder too, but not the MCP servers of the mode.
+Each role is a group of skills, and `config/<role>.toml` is its mode. A sub-role adds a profile in that mode: `config/<sub-role>.toml` and a skill of the same name. `whystack mode` merges core, the role file, the profile file, and the project's `.whystack/config.toml` into `.claude/settings.local.json` and `.codex/config.toml`, at the top folder of the project. That is the top of the git repo. A folder with no git can get a mode too. In a workspace of whystack-ui, each folder right inside the workspace is a project, with git or without. A project that is no git repo can hold sub-projects: each git repo right inside it. Nothing else makes a sub-project, and only that one level counts. A git repo deeper down is no project. A linked git worktree is a worktree of its project: it can have its own mode, and "none" in it gives back the default settings of the project. Outside a workspace, the top is the top of the git repo, else the nearest folder with `.whystack/config.toml`, else the folder itself. The home folder gets no mode, as it holds the config of the whole computer. The project wins. Lists replace, except `inherit`, which adds up. `.whystack/config.toml` holds the mode pick and the project's own changes. whystack hides none of these files from git: you decide what to commit. A switch takes out the keys of the old mode and keeps your own. Start a new agent session after a switch. Codex finds the top of a project by `.git`, and by `.whystack` too when you add it to `project_root_markers` in `~/.codex/config.toml`. Claude Code finds it by `.git` only and has no such key. So in a project with no git, start Claude in the top folder itself: a Claude session in a subfolder gets no mode. The Claude status line shows the mode of the project, and an arrow to a pick in `.whystack/config.toml` that is not applied yet. In a subfolder of a project with no git, it says that the mode is not loaded. `claude --settings <top>/.claude/settings.local.json` loads the mode settings in a subfolder too, but not the MCP servers of the mode.
 
-`.whystack/config.toml` can change any Claude or Codex key, and the file can come from someone else, in git or from a setup script of the repo. Each file in a `.codex` folder needs the same approval before whystack trusts the repo in Codex. So `whystack mode` lists the keys of the file other than `mode`, and asks before it applies a file that this computer has not approved, tracked by git or not. With no terminal, it stops: read the file, then run `whystack mode <name> --yes`, `/mode <name> --yes`, or click "I read the file. Apply it" in whystack-ui.
+`.whystack/config.toml` can turn on plugins and MCP servers, and the file can come from someone else, in git or from a setup script of the repo. Each file in a `.codex` folder needs the same approval before whystack trusts the repo in Codex. So `whystack mode` lists the keys of the file other than `mode`, and asks before it applies a file that this computer has not approved, tracked by git or not. With no terminal, it stops: read the file, then run `whystack mode <name> --yes`, `/mode <name> --yes`, or click "I read the file. Apply it" in whystack-ui.
 
 A mode or profile can pick by name what it gets. A list that it leaves out means everything that the role offers. `whystack check` fails on a name that the role does not offer.
 
@@ -68,27 +68,22 @@ A mode or profile can pick by name what it gets. A list that it leaves out means
 # roles/marketing/config/cmo.toml
 mcp = []                        # optional: the servers of roles/core/mcp.json to keep. The role and tool servers come with their plugins
 plugins = ["canva@claude-plugins-official"] # optional; a profile picks from the list in config/<role>.toml
-[network]
-allow = ["ads.example.com"]     # optional domains for agent shell commands
-[claude]                        # optional keys for Claude, such as model or permissions
-[codex]                         # optional keys for Codex, such as model or sandbox_mode
 ```
 
 The plugins that the role file lists and the profile leaves out are off in the project.
 
 ## Stack config
 
-`agents/stack.toml` of the stack is one config for every agent harness. `whystack link` unpacks it into `~/.claude/settings.json` and `~/.codex/config.toml`. It sets only its own keys, so each computer keeps its model, permissions, projects, and env.
+whystack brings skills, plugins, MCP servers, and hooks. It does not manage agent settings, such as the theme, the model, the sandbox, or the domains that agent shell commands can reach. You set them in each agent.
 
-Agent shell commands run in a sandbox and reach only the listed domains. A role adds domains in its config. A project adds them in `[network] allow` in its `.whystack/config.toml`. `whystack allow <domain>` adds one.
+`agents/stack.toml` of the stack holds the skills that are off, the plugins, the plugin marketplaces, and the hooks. `whystack link` copies only these into `~/.claude/settings.json` and `~/.codex/config.toml`, and leaves every other key as it is. A role or a mode sets only skills, plugins, and MCP servers, so `whystack check` fails on a `[network]`, `[claude]`, or `[codex]` table in a role config.
 
 ## Commands
 
 | Command | What it does |
 | --- | --- |
-| `whystack link` | Link the agent files, and the core skills and their tools, into this computer. A role is never linked to the computer. Unpack `stack.toml`. `--dry-run` writes nothing. |
+| `whystack link` | Link the agent files, and the core skills and their tools, into this computer. A role is never linked to the computer. Copy the skills off, plugins, and hooks of `stack.toml`. `--dry-run` writes nothing. |
 | `whystack mode <name> [folder]` | Pick the mode of a project, with git or without. `none` removes it. No name shows the mode. |
-| `whystack allow <domain> [dir]` | Let agent shell commands in a project reach a domain. |
 | `whystack check` | Check every skill, config, link, and marketplace. |
 | `whystack status`, `whystack log` | Count local changes. Show the changelog of this computer. |
 | `whystack stats` | Count how often each connected agent loaded each skill in the last 30 days. |
@@ -111,7 +106,7 @@ whystack works with any stack repo that keeps `roles/`, `tools/`, `agents/`, and
 | `roles/core/` | The skills and MCP servers that every mode gets. Its plugin can have any name. The computer links it, so no role plugin depends on it. |
 | `tools/` | Empty. A tool holds the skills and MCP servers of one outside program. |
 | `agents/AGENTS.md`, `agents/claude/CLAUDE.md` | The rules that every agent reads. |
-| `agents/stack.toml` | Empty. `whystack link` sets only the keys that you add. |
+| `agents/stack.toml` | Empty. `whystack link` copies only the skills off, plugins, and hooks that you add. |
 | `.claude-plugin/`, `.agents/plugins/` | Both marketplaces, named whystack-home. |
 
 Then make roles and profiles in whystack-ui, on the Roles page. A role gets a skill and `config/<role>.toml` of the same name. A profile gets `config/<profile>.toml` and a skill that loads only when called. `whystack link` leaves out each agent file that the stack does not have, such as the status line.

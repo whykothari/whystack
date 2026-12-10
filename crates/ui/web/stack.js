@@ -112,7 +112,7 @@ function overview(model) {
       : el("p", { className: "muted" }, "The stack has no tools."),
     el("h2", {}, "Agent config"),
     el("div", { className: "grid" },
-      stack ? card({ href: "#/stack/agents" }, "Agent stack", el("p", { className: "clamp" }, "One config for Claude and Codex. whystack link unpacks it."), meta(`${stack.generic.length} shared sections, ${stack.harness.length} harness sections`)) : null,
+      stack ? card({ href: "#/stack/agents" }, "Agent stack", el("p", { className: "clamp" }, "Skills off, plugins, and hooks for Claude and Codex. whystack link copies them."), meta(`${stack.generic.length} shared sections, ${stack.harness.length} harness sections`)) : null,
       claude ? card({ href: "#/stack/claude" }, "Claude settings", meta(claude.error ? "Not valid JSON" : plural(Object.keys(claude.value).length, "key"))) : null,
       codex ? card({ href: "#/stack/codex" }, "Codex config", meta(`${codex.sections.length} keys and tables`)) : null,
       ...docs.map((doc) => card({ onclick: () => showDoc(doc.path, doc.text) }, doc.path.replace(/^agents\//, ""), meta(plural(lineCount(doc.text), "line"))))),
@@ -210,7 +210,7 @@ function showStackKey(section, key) {
 function agentStackPage(stack) {
   return [
     el("h1", {}, "Agent stack"),
-    el("p", { className: "muted" }, `${stack.path}: one config for every agent harness. whystack link unpacks it into ~/.claude/settings.json and ~/.codex/config.toml, and sets only these keys.`),
+    el("p", { className: "muted" }, `${stack.path}: whystack link copies only the skills that are off, the plugins, and the hooks into ~/.claude/settings.json and ~/.codex/config.toml. You manage the other settings in each agent.`),
     ...stack.generic.flatMap((section) => [
       el("h2", {}, section.name),
       el("div", { className: "rows" }, ...section.keys.map((key) =>
@@ -218,7 +218,7 @@ function agentStackPage(stack) {
           el("span", {}, key.name), el("span", { className: "muted" }, key.value), targetBadges(key.targets)))),
     ]),
     el("h2", {}, "Keys of one harness"),
-    el("p", { className: "muted small-text" }, "Native keys that only one harness has, such as plugins, hooks, and desktop settings. whystack link copies them as they are."),
+    el("p", { className: "muted small-text" }, "whystack link copies only the plugins, the marketplaces, and the hooks of these tables."),
     el("div", { className: "grid small" }, ...stack.harness.map((section) =>
       card({ onclick: () => openInspector(`[${section.name}]`, pre(section.text)) }, HARNESS_NAMES[section.name] ?? section.name, meta(plural(lineCount(section.text), "line"))))),
   ];

@@ -16,10 +16,7 @@ pub fn mode_config(name: &str) -> String {
          inherit = []\n\
          \n\
          # mcp = []     # the core MCP servers of this mode, by name. No list: every one. The role and its tools bring their own.\n\
-         # plugins = [] # outside plugins that this mode turns on, such as \"name@marketplace\".\n\
-         \n\
-         # [network]\n\
-         # allow = []   # domains that agent shell commands can reach\n"
+         # plugins = [] # outside plugins that this mode turns on, such as \"name@marketplace\".\n"
     )
 }
 

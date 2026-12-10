@@ -1,8 +1,7 @@
 use crate::Stack;
 use crate::check_all::Report;
-use crate::stack_files::{names_in, strings, toml_json};
+use crate::stack_files::{names_in, toml_json};
 use crate::find_stack::stack;
-use crate::text_checks::is_domain;
 use serde_json::{Map, Value, json};
 use std::fs;
 use std::path::PathBuf;
@@ -40,10 +39,6 @@ pub fn strip(value: &Value) -> Value {
     Value::Object(out)
 }
 
-fn at<'a>(v: &'a Value, path: &[&str]) -> &'a Value {
-    path.iter().fold(v, |v, k| &v[*k])
-}
-
 fn offs(s: &Value, harness: &str) -> Vec<Value> {
     let mut list: Vec<Value> = s["skills"]["off"].as_array().cloned().unwrap_or_default();
     list.extend(
@@ -59,109 +54,33 @@ fn has_offs(s: &Value, harness: &str) -> bool {
     !s["skills"]["off"].is_null() || !s[harness]["skills"]["off"].is_null()
 }
 
-fn own(s: &Value, harness: &str) -> Value {
-    let mut base = match &s[harness] {
-        Value::Null => json!({}),
-        v => v.clone(),
-    };
-    if let Value::Object(m) = &mut base {
-        m.shift_remove("skills");
-    }
-    base
-}
-
-fn privacy(s: &Value, harness: &str) -> Value {
-    if s["privacy"]["share"] != Value::Bool(false) {
+fn skills_off(s: &Value, harness: &str) -> Value {
+    if !has_offs(s, harness) {
         return Value::Null;
     }
-    match harness {
-        "claude" => json!({ "feedbackDrafts": "off", "feedbackSurveyRate": 0, "env": {
-            "DISABLE_TELEMETRY": "1", "DISABLE_ERROR_REPORTING": "1", "DISABLE_BUG_COMMAND": "1",
-            "DISABLE_FEEDBACK_COMMAND": "1", "CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY": "1" } }),
-        _ => json!({ "analytics": { "enabled": false }, "feedback": { "enabled": false } }),
+    let names = offs(s, harness).into_iter().filter_map(|v| v.as_str().map(str::to_string));
+    if harness == "claude" {
+        json!({ "skillOverrides": Value::Object(names.map(|k| (k, json!("off"))).collect()) })
+    } else {
+        let config: Vec<Value> = names.map(|n| json!({ "name": n, "enabled": false })).collect();
+        json!({ "skills": { "config": config } })
     }
 }
 
-fn claude_prefs(s: &Value) -> Value {
-    let net = &s["network"];
-    let overrides = if has_offs(s, "claude") {
-        Value::Object(
-            offs(s, "claude")
-                .into_iter()
-                .filter_map(|v| v.as_str().map(|k| (k.to_string(), json!("off"))))
-                .collect(),
-        )
-    } else {
-        Value::Null
-    };
-    let sandbox = if net.is_null() {
-        Value::Null
-    } else {
-        json!({ "enabled": true, "failIfUnavailable": net["require_sandbox"],
-            "allowUnsandboxedCommands": net["unsandboxed_retry"],
-            "network": { "allowedDomains": if net["allow"].is_null() { json!([]) } else { net["allow"].clone() },
-                "allowLocalBinding": net["local"] },
-            "filesystem": { "denyRead": net["deny_read"] } })
-    };
-    json!({
-        "theme": at(s, &["ui", "theme"]), "prefersReducedMotion": at(s, &["ui", "reduced_motion"]),
-        "showTurnDuration": at(s, &["ui", "turn_duration"]), "worktree": { "baseRef": at(s, &["worktree", "base"]) },
-        "autoMemoryEnabled": at(s, &["memory", "auto"]), "autoContinueAtUsageLimit": at(s, &["usage", "auto_continue"]),
-        "remoteControlAtStartup": at(s, &["remote_control", "at_startup"]), "skillOverrides": overrides, "sandbox": sandbox,
-    })
-}
-
-fn codex_prefs(s: &Value) -> Value {
-    let net = &s["network"];
-    let theme = match at(s, &["ui", "theme"]) {
-        Value::String(t) if t == "auto" => json!("system"),
-        other => other.clone(),
-    };
-    let motion = match at(s, &["ui", "reduced_motion"]) {
-        Value::Null => Value::Null,
-        Value::Bool(false) => json!("off"),
-        _ => json!("on"),
-    };
-    let proxy = if net.is_null() {
-        Value::Null
-    } else {
-        let domains: Map<String, Value> = strings(&net["allow"])
-            .into_iter()
-            .map(|d| (d, json!("allow")))
-            .collect();
-        json!({ "enabled": true, "allow_local_binding": net["local"], "domains": domains })
-    };
-    let skills = if has_offs(s, "codex") {
-        let config: Vec<Value> = offs(s, "codex")
-            .into_iter()
-            .map(|n| json!({ "name": n, "enabled": false }))
-            .collect();
-        json!({ "config": config })
-    } else {
-        Value::Null
-    };
-    json!({
-        "desktop": { "appearanceTheme": theme, "reduced-motion-preference": motion,
-            "worktree-keep-count": at(s, &["worktree", "keep"]),
-            "keepRemoteControlAwakeWhilePluggedIn": at(s, &["remote_control", "awake_on_power"]) },
-        "features": { "memories": at(s, &["memory", "auto"]), "network_proxy": proxy },
-        "sandbox_workspace_write": if net.is_null() { Value::Null } else { json!({ "network_access": true }) },
-        "web_search": net["web_search"], "skills": skills,
-    })
-}
+const KEPT: [(&str, &str); 3] = [
+    ("claude", "enabledPlugins"),
+    ("claude", "extraKnownMarketplaces"),
+    ("codex", "plugins"),
+];
 
 pub fn prefs_from(stack: &Value, harness: &str) -> Value {
-    let overlay = if harness == "claude" {
-        claude_prefs(stack)
-    } else {
-        codex_prefs(stack)
-    };
-    let merged = jq_merge(&own(stack, harness), &overlay);
-    let merged = match privacy(stack, harness) {
-        Value::Null => merged,
-        extra => jq_merge(&merged, &extra),
-    };
-    strip(&merged)
+    let mut out = Map::new();
+    for (h, key) in &KEPT {
+        if *h == harness && !stack[harness][*key].is_null() {
+            out.insert((*key).to_string(), stack[harness][*key].clone());
+        }
+    }
+    strip(&jq_merge(&Value::Object(out), &skills_off(stack, harness)))
 }
 
 impl Stack {
@@ -183,35 +102,17 @@ pub fn check_stack_file(r: &mut Report) {
     if text.contains("/Users/") || text.contains("/home/") {
         r.fail(&file, "holds a device path; use ~/ instead");
     }
-    let mut files = vec![file];
     for role in r.stack.roles() {
         let dir = r.stack.root.join(format!("roles/{role}/config"));
-        files.extend(
-            names_in(&dir)
-                .into_iter()
-                .filter(|n| n.ends_with(".toml"))
-                .map(|n| dir.join(n)),
-        );
-    }
-    for file in files.into_iter().filter(|f| f.is_file()) {
-        let Ok(value) = toml_json(&file) else {
-            continue;
-        };
-        let bad: Vec<String> = value["network"]["allow"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter(|v| !v.as_str().is_some_and(is_domain))
-            .map(Value::to_string)
-            .collect();
-        if !bad.is_empty() {
-            r.fail(
-                &file,
-                format!(
-                    "these network.allow entries are not domains: {}",
-                    bad.join(" ")
-                ),
-            );
+        for name in names_in(&dir).into_iter().filter(|n| n.ends_with(".toml")) {
+            let file = dir.join(name);
+            let Ok(value) = toml_json(&file) else {
+                continue;
+            };
+            let gone: Vec<&str> = ["network", "claude", "codex"].into_iter().filter(|k| !value[*k].is_null()).collect();
+            if !gone.is_empty() {
+                r.fail(&file, format!("has [{}]. A mode sets only skills, plugins, and MCP servers, so remove it", gone.join("], [")));
+            }
         }
     }
 }
@@ -235,28 +136,17 @@ mod tests {
     }
 
     #[test]
-    fn turns_stack_toml_into_prefs() {
-        let stack = json!({ "ui": { "theme": "auto", "reduced_motion": true }, "privacy": { "share": false },
-            "skills": { "off": ["x"] }, "network": { "allow": ["a.com"], "local": true } });
-        let claude = prefs_from(&stack, "claude");
-        assert_eq!(claude["theme"], "auto");
-        assert_eq!(claude["skillOverrides"], json!({ "x": "off" }));
+    fn keeps_only_skills_and_plugins() {
+        let stack = json!({ "ui": { "theme": "auto" }, "privacy": { "share": false }, "network": { "allow": ["a.com"] },
+            "skills": { "off": ["x"] }, "claude": { "outputStyle": "s", "hooks": { "Stop": [] }, "enabledPlugins": { "p@m": true } },
+            "codex": { "personality": "friendly", "plugins": { "p@m": { "enabled": true } } } });
         assert_eq!(
-            claude["sandbox"]["network"]["allowedDomains"],
-            json!(["a.com"])
-        );
-        assert_eq!(claude["env"]["DISABLE_TELEMETRY"], "1");
-        let codex = prefs_from(&stack, "codex");
-        assert_eq!(codex["desktop"]["appearanceTheme"], "system");
-        assert_eq!(codex["desktop"]["reduced-motion-preference"], "on");
-        assert_eq!(
-            codex["features"]["network_proxy"]["domains"],
-            json!({ "a.com": "allow" })
+            prefs_from(&stack, "claude"),
+            json!({ "enabledPlugins": { "p@m": true }, "skillOverrides": { "x": "off" } })
         );
         assert_eq!(
-            codex["skills"]["config"],
-            json!([{ "name": "x", "enabled": false }])
+            prefs_from(&stack, "codex"),
+            json!({ "plugins": { "p@m": { "enabled": true } }, "skills": { "config": [{ "name": "x", "enabled": false }] } })
         );
-        assert_eq!(codex["analytics"]["enabled"], false);
     }
 }

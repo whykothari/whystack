@@ -2,7 +2,7 @@ use crate::mode::Ctx;
 use crate::Act;
 use whystack_base::run_program::Spec;
 use whystack_providers::agents::adapters::claude::claude_json;
-use crate::mode::adapters::{self, ModeJob, ModeAdapter, OwnedFile, ValueAsk};
+use crate::mode::adapters::{self, ModeJob, ModeAdapter, OwnedFile};
 use whystack_base::json_paths;
 use crate::mode::project_modes::ProjectMode;
 use whystack_base::run_program;
@@ -190,15 +190,11 @@ impl ModeAdapter for Claude {
         Some(OwnedFile { rel: SETTINGS, remove_empty: false, prune: 0 })
     }
 
-    fn values(&self, _ctx: &Ctx, ask: &ValueAsk) -> Value {
-        let mut keys = ask.cfg.get("claude").cloned().unwrap_or(json!({}));
-        if !ask.domains.is_empty() {
-            keys = json_paths::merge(&keys, &json!({ "sandbox": { "network": { "allowedDomains": ask.domains } } }));
+    fn values(&self, pick: &Value) -> Value {
+        match adapters::plugin_map(pick, json!(true), json!(false)) {
+            Some(map) => json!({ "enabledPlugins": map }),
+            None => json!({}),
         }
-        if let Some(map) = adapters::plugin_map(ask.pick, json!(true), json!(false)) {
-            keys = json_paths::merge(&keys, &json!({ "enabledPlugins": map }));
-        }
-        keys
     }
 
     fn page_fields(&self, row: &ProjectMode) -> Vec<(&'static str, Value)> {

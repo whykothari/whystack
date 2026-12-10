@@ -69,9 +69,6 @@ EOF
 		*"✦ $want"*) pass "the status line shows $want" ;; *) fail "the status line shows $want" ;;
 	esac
 done
-expect "allow in a plain folder" "$whystack" allow plain.example "$w"
-jq -e '.sandbox.network.allowedDomains | index("plain.example")' "$w/.claude/settings.local.json" >/dev/null &&
-	pass "the domain reaches Claude in a plain folder" || fail "the domain reaches Claude in a plain folder"
 expect "mode none in a plain folder" "$whystack" mode none "$w"
 jq -e '.enabledPlugins // {} | has("design@whystack") | not' "$w/.claude/settings.local.json" >/dev/null &&
 	pass "none takes out the plugins in a plain folder" || fail "none takes out the plugins in a plain folder"
@@ -292,7 +289,7 @@ refuse "a plain folder file with keys needs --yes" "$whystack" mode engineering 
 has "$work/out" "approve: .whystack/config.toml" && pass "mode names the plain file" || fail "mode names the plain file"
 [ ! -e "$k/.claude" ] && pass "a refused plain switch changes nothing" || fail "a refused plain switch changes nothing"
 expect "--yes applies the plain file" "$whystack" mode --yes engineering "$k" </dev/null
-jq -e '.model == "x"' "$k/.claude/settings.local.json" >/dev/null && pass "the plain file key wins" || fail "the plain file key wins"
+jq -e 'has("model") | not' "$k/.claude/settings.local.json" >/dev/null && pass "a plain folder mode skips the [claude] table" || fail "a plain folder mode skips the [claude] table"
 
 x="$work/plain-codex"
 mkdir -p "$x/.codex" "$x/tools/.codex/rules"
@@ -307,7 +304,6 @@ has "$HOME/.codex/config.toml" "$x" && pass "Codex trusts the plain folder" || f
 refuse "mode in the home folder stops" "$whystack" mode engineering "$HOME"
 has "$work/out" "holds the home folder" && pass "mode names the home folder" || fail "mode names the home folder"
 [ ! -e "$HOME/.claude/settings.local.json" ] && pass "the home folder stays as it was" || fail "the home folder stays as it was"
-refuse "allow in the home folder stops" "$whystack" allow home.example "$HOME"
 
 fresh empty
 fixture="$work/empty-fixture"

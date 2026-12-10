@@ -1,9 +1,5 @@
-pub mod antigravity;
 pub mod claude;
 pub mod codex;
-pub mod copilot;
-pub mod cursor;
-pub mod mcp_file;
 pub mod standard;
 
 use super::*;
@@ -14,12 +10,6 @@ pub struct OwnedFile {
     pub rel: &'static str,
     pub remove_empty: bool,
     pub prune: usize,
-}
-
-pub struct ValueAsk<'a> {
-    pub cfg: &'a Value,
-    pub pick: &'a Value,
-    pub domains: &'a [String],
 }
 
 pub struct ModeJob<'a> {
@@ -59,7 +49,7 @@ pub trait ModeAdapter: Sync {
         Vec::new()
     }
 
-    fn values(&self, _ctx: &Ctx, _ask: &ValueAsk) -> Value {
+    fn values(&self, _pick: &Value) -> Value {
         json!({})
     }
 
@@ -187,9 +177,6 @@ pub fn main_defaults(ctx: &Ctx, main: Option<&Path>) -> Result<Value, String> {
 
 const ALL: &[&dyn ModeAdapter] = &[
     &claude::Claude,
-    &copilot::Copilot,
-    &cursor::Cursor,
-    &antigravity::Antigravity,
     &codex::Codex,
     &standard::Standard,
 ];

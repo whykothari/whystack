@@ -1,16 +1,7 @@
 use super::*;
 
-pub const PROJECT_FILES: [&str; 7] = [
-    ".whystack/config.toml",
-    ".claude/settings.local.json",
-    ".codex/config.toml",
-    COPILOT,
-    ".github/mcp.json",
-    ".cursor/mcp.json",
-    ".agents/mcp_config.json",
-];
+pub const PROJECT_FILES: [&str; 3] = [".whystack/config.toml", ".claude/settings.local.json", ".codex/config.toml"];
 pub const SECRET_KEYS: [&str; 4] = ["env", "headers", "http_headers", "env_http_headers"];
-pub const COPILOT: &str = ".github/copilot/settings.local.json";
 pub const CONTEXT: usize = 3;
 pub const MAX_CELLS: usize = 4_000_000;
 pub const MAX_PROJECTS: usize = 50;
@@ -57,41 +48,11 @@ pub fn snapshot_with(project: &Path, read: &dyn Fn(&Path) -> Option<String>) -> 
             read(&h.join(".claude/settings.json")).map(|t| hide_in_text("settings.json", &t)),
         ));
     }
-    if let Some((file, name)) = cursor_file(project) {
-        seen.push(home_file(&name, read(&file)));
-    }
     seen.push(home_file(
         "~/.claude.json (MCP servers of this project)",
         claude_servers(project, read),
     ));
     seen
-}
-
-pub fn cursor_file(project: &Path) -> Option<(PathBuf, String)> {
-    let (base, shown) = match std::env::var_os("CURSOR_DATA_DIR") {
-        Some(d) => (PathBuf::from(&d), PathBuf::from(d).display().to_string()),
-        None => (home()?.join(".cursor"), "~/.cursor".to_string()),
-    };
-    if !base.is_dir() {
-        return None;
-    }
-    let rel = format!(
-        "projects/{}/mcp-disabled.json",
-        cursor_slug(&project.display().to_string())
-    );
-    Some((base.join(&rel), format!("{shown}/{rel}")))
-}
-
-pub fn cursor_slug(path: &str) -> String {
-    let mut out = String::new();
-    for c in path.chars() {
-        if c.is_ascii_alphanumeric() {
-            out.push(c);
-        } else if !out.ends_with('-') {
-            out.push('-');
-        }
-    }
-    out.trim_matches('-').to_string()
 }
 
 pub fn claude_file() -> Option<PathBuf> {

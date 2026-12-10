@@ -1,4 +1,4 @@
-use crate::mode::adapters::{self, ModeJob, ModeAdapter, OwnedFile, ValueAsk};
+use crate::mode::adapters::{self, ModeJob, ModeAdapter, OwnedFile};
 use crate::mode::{Ctx, Trust};
 use crate::staged_files;
 use whystack_providers::agents::adapters::codex::codex_config;
@@ -110,26 +110,16 @@ impl ModeAdapter for Codex {
         Some(OwnedFile { rel: CONFIG, remove_empty: true, prune: 1 })
     }
 
-    fn values(&self, ctx: &Ctx, ask: &ValueAsk) -> Value {
-        let mut keys = ask.cfg.get("codex").cloned().unwrap_or(json!({}));
-        let servers = servers(ask.pick);
-        if !servers.is_empty()
-            && let Value::Object(m) = &mut keys
-        {
-            m.insert("mcp_servers".into(), Value::Object(servers));
+    fn values(&self, pick: &Value) -> Value {
+        let mut keys = Map::new();
+        let servers = servers(pick);
+        if !servers.is_empty() {
+            keys.insert("mcp_servers".into(), Value::Object(servers));
         }
-        if !ask.domains.is_empty() {
-            let prefs = ctx.env.stack.stack_prefs("codex").ok();
-            let mut proxy = prefs.and_then(|p| p["features"]["network_proxy"].as_object().cloned()).unwrap_or_default();
-            proxy.insert("enabled".into(), json!(true));
-            let allow: Map<String, Value> = ask.domains.iter().map(|d| (d.clone(), json!("allow"))).collect();
-            proxy.insert("domains".into(), Value::Object(allow));
-            keys = json_paths::merge(&keys, &json!({ "features": { "network_proxy": Value::Object(proxy) } }));
+        if let Some(map) = adapters::plugin_map(pick, json!({ "enabled": true }), json!({ "enabled": false })) {
+            keys.insert("plugins".into(), map);
         }
-        if let Some(map) = adapters::plugin_map(ask.pick, json!({ "enabled": true }), json!({ "enabled": false })) {
-            keys = json_paths::merge(&keys, &json!({ "plugins": map }));
-        }
-        keys
+        Value::Object(keys)
     }
 
     fn page_fields(&self, row: &ProjectMode) -> Vec<(&'static str, Value)> {

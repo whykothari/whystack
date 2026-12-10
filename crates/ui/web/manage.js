@@ -146,7 +146,7 @@ const COMMANDS = [
   {
     id: "link",
     title: "Link again",
-    line: "Link the agent files and the core skills again, and unpack agents/stack.toml into the Claude and Codex settings. A role is never linked to this computer.",
+    line: "Link the agent files and the core skills again, and copy the skills off, the plugins, and the hooks of agents/stack.toml into the Claude and Codex settings. A role is never linked to this computer.",
     confirm: "This changes files in ~/.agents, ~/.claude, and ~/.codex. A real file in the way moves to the whystack backup folder.",
   },
 ];
@@ -326,7 +326,7 @@ function changeRole(project, role, rerender, yes = false) {
     field("Now", project.role),
     field("New", role),
     el("p", { className: "warn" }, role === "none"
-      ? "This removes what whystack mode wrote: the Claude keys, the MCP servers, and the Codex config of the project."
+      ? "This removes what whystack mode wrote: the Claude plugins, the MCP servers, and the Codex config of the project."
       : "This writes the pick in .whystack/config.toml, writes .claude/settings.local.json and .codex/config.toml in the project, and adds MCP servers to Claude."),
     yes ? el("p", { className: "warn" }, [
       "With --yes, whystack applies the file that the repo has.",

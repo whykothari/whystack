@@ -196,7 +196,7 @@ pub fn files_json(dir: &str) -> Result<String, String> {
     let root = whystack_projects::workspace::allowed(dir)?;
     let mut files: Vec<Value> = PROJECT_FILES
         .iter()
-        .map(|rel| json!({ "path": rel, "exists": root.join(rel).is_file(), "off": *rel == COPILOT }))
+        .map(|rel| json!({ "path": rel, "exists": root.join(rel).is_file() }))
         .collect();
     let codex = home().map(|h| h.join(".codex/config.toml"));
     let text = codex
@@ -207,9 +207,6 @@ pub fn files_json(dir: &str) -> Result<String, String> {
         files.push(
             json!({ "path": "~/.codex/config.toml", "exists": codex.is_some_and(|f| f.is_file()) }),
         );
-    }
-    if let Some((file, name)) = cursor_file(&root) {
-        files.push(json!({ "path": name, "exists": file.is_file(), "off": true }));
     }
     files.push(json!({ "path": "~/.claude.json", "exists": claude_file().is_some_and(|f| f.is_file()), "mcp": true }));
     let off: Vec<String> = fs::read_to_string(root.join(".whystack/config.toml"))

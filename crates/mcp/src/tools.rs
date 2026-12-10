@@ -2,10 +2,8 @@ use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use whystack_engine::mode::{ModeAsk, modes};
 use whystack_engine::device::Link;
-use whystack_engine::mode::Allow;
 use whystack_engine::{self as engine, Outcome, Plan};
 use whystack_stack::Stack;
-use whystack_stack::text_checks::is_domain;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Tier {
@@ -28,7 +26,6 @@ const MODE: (&str, &str, bool) = (
     "A role or sub-role, such as engineering, or none",
     true,
 );
-const DOMAIN: (&str, &str, bool) = ("domain", "A domain, such as pypi.org", true);
 const SUM: (&str, &str, bool) = ("sum", "The sum that plan returned for this change", true);
 const TRUST: (&str, &str, bool) = (
     "trust_codex",
@@ -36,7 +33,7 @@ const TRUST: (&str, &str, bool) = (
     false,
 );
 
-const TOOLS: [Tool; 5] = [
+const TOOLS: [Tool; 4] = [
     Tool {
         name: "mode_show",
         title: "Show the mode",
@@ -48,16 +45,15 @@ const TOOLS: [Tool; 5] = [
         name: "plan",
         title: "Plan a change",
         tier: Tier::Read,
-        text: "Plan a change and return each file it writes, each file the user must approve, and its sum. Changes nothing. Show the plan to the user before an apply tool. action: mode (needs folder and mode), allow (needs folder and domain), or link.",
+        text: "Plan a change and return each file it writes, each file the user must approve, and its sum. Changes nothing. Show the plan to the user before an apply tool. action: mode (needs folder and mode) or link.",
         args: &[
-            ("action", "mode, allow, or link", true),
+            ("action", "mode or link", true),
             (
                 "folder",
-                "Absolute path of the project folder, for mode and allow",
+                "Absolute path of the project folder, for mode",
                 false,
             ),
             ("mode", "The mode, for action mode", false),
-            ("domain", "The domain, for action allow", false),
             TRUST,
         ],
     },
@@ -67,13 +63,6 @@ const TOOLS: [Tool; 5] = [
         tier: Tier::Write,
         text: "Apply the mode plan that the user agreed to. It writes only if the files still match the sum.",
         args: &[FOLDER, MODE, SUM, TRUST],
-    },
-    Tool {
-        name: "allow_apply",
-        title: "Allow a domain",
-        tier: Tier::Write,
-        text: "Add a domain to the project and apply its mode again, as the plan that the user agreed to.",
-        args: &[FOLDER, DOMAIN, SUM],
     },
     Tool {
         name: "link_apply",
@@ -162,7 +151,6 @@ fn folder(args: &Value) -> Result<PathBuf, String> {
 
 enum Change {
     Mode(ModeAsk),
-    Allow(Allow),
     Link(Link),
 }
 
@@ -170,7 +158,6 @@ impl Change {
     fn plan(&self) -> Result<Plan, String> {
         match self {
             Change::Mode(job) => engine::plan(job, true),
-            Change::Allow(job) => engine::plan(job, true),
             Change::Link(job) => engine::plan(job, true),
         }
     }
@@ -178,7 +165,6 @@ impl Change {
     fn apply(&self, sum: &str) -> Outcome {
         match self {
             Change::Mode(job) => engine::apply(job, Some(sum)),
-            Change::Allow(job) => engine::apply(job, Some(sum)),
             Change::Link(job) => engine::apply(job, Some(sum)),
         }
     }
@@ -205,19 +191,8 @@ fn job(action: &str, args: &Value) -> Result<Change, String> {
             no_trust: args["trust_codex"] == json!(false),
             ..Default::default()
         })),
-        "allow" => {
-            let domain = text(args, "domain")?;
-            if !is_domain(&domain) {
-                return Err(format!("not a domain: {domain}"));
-            }
-            Ok(Change::Allow(Allow {
-                domain,
-                dir: folder(args)?,
-                yes: true,
-            }))
-        }
         "link" => Ok(Change::Link(Link { dry: false })),
-        other => Err(format!("no action {other}. Use mode, allow, or link")),
+        other => Err(format!("no action {other}. Use mode or link")),
     }
 }
 

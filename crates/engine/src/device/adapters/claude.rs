@@ -21,10 +21,6 @@ impl DeviceAdapter for Claude {
         &[&["skillOverrides"]]
     }
 
-    fn union_keys(&self) -> &'static [&'static [&'static str]] {
-        &[&["autoMode", "soft_deny"]]
-    }
-
     fn install_plugin(&self, ctx: &mut Ctx, top: &str) -> Result<(), String> {
         let markets = listed(run_text("claude", &["plugin", "marketplace", "list", "--json"]));
         if !markets.as_array().into_iter().flatten().any(|m| m["name"] == MARKET) {

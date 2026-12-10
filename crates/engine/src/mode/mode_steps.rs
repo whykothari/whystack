@@ -95,6 +95,13 @@ pub fn apply_mode(
     let settings_from = (!ask.only).then_some(project_copy.as_path());
     let stack = Stack::load(ctx.env.repo())?;
     let mut cfg = stack.role_config(name, settings_from)?;
+    let skipped: Vec<&str> = ["network", "claude", "codex"].into_iter().filter(|k| !cfg[*k].is_null()).collect();
+    if !skipped.is_empty() {
+        ctx.say(format!(
+            "whystack skips [{}] in .whystack/config.toml. A mode sets only skills, plugins, and MCP servers, so set agent settings in each agent",
+            skipped.join("], [")
+        ));
+    }
     if let Some(off) = &ask.mcp_off {
         cfg["mcp_off"] = json!(off);
     }
@@ -136,7 +143,7 @@ pub fn apply_mode(
     row.name = Some(name.to_string());
     row.worktree = seen.main.clone();
     row.id = git_worktrees::project_id(&dir);
-    let values = mode_values::mode_values(ctx, name, &cfg, &pick, settings_from)?;
+    let values = mode_values::mode_values(ctx, &pick);
     let mcp_off = strings(&cfg["mcp_off"]);
     let job = adapters::ModeJob {
         dir: &dir,

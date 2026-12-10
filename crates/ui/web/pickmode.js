@@ -602,17 +602,16 @@ function useBody(ctx, dir, role, choice, check) {
 const FILE_NOTES = {
   ".whystack/config.toml": "the mode pick",
   ".claude/settings.local.json": "plugins for Claude",
-  ".codex/config.toml": "settings for Codex",
+  ".codex/config.toml": "plugins and MCP servers for Codex",
   "~/.codex/config.toml": "Codex trust for this project",
   "~/.claude.json": "MCP servers for this project, and the ones it leaves off",
-  ".github/copilot/settings.local.json": "MCP servers that Copilot CLI leaves off",
 };
 
 function changeList(ctx, p, mcp, body) {
   const holder = el("div", { className: "journey-changes" }, el("p", { className: "muted small-text" }, "Checking the files…"));
   let files = null;
   const draw = () => {
-    const shown = files.filter((f) => (!f.mcp || mcp || offChange(ctx)) && (!f.off || offChange(ctx)));
+    const shown = files.filter((f) => !f.mcp || mcp || offChange(ctx));
     const made = shown.filter((f) => !f.exists).length;
     const full = el("a", { className: "diff-link", href: previewHref(p.dir), onclick: () => previewHref(p.dir, body(), reopen),
       title: "See each line that Apply will change. Nothing changes yet." }, icon("diff"), "Full diff", icon("chevron"));
@@ -621,7 +620,7 @@ function changeList(ctx, p, mcp, body) {
         el("p", { className: "muted small-text" }, `${plural(shown.length, "file")} that Apply writes · ${made} new, ${shown.length - made} existing`), full),
       el("ul", { ariaLabel: "Files that Apply writes" }, ...shown.map((f) => {
         const slash = f.path.lastIndexOf("/") + 1;
-        return el("li", { title: FILE_NOTES[f.path] ?? (f.path.endsWith("/mcp-disabled.json") ? "MCP servers that the Cursor CLI leaves off" : "") },
+        return el("li", { title: FILE_NOTES[f.path] ?? "" },
           el("code", {}, el("span", { className: "muted" }, f.path.slice(0, slash)), f.path.slice(slash)),
           el("span", { className: `journey-change-mark ${f.exists ? "mod" : "add"}`, title: f.exists ? "Existing file" : "New file" },
             icon(f.exists ? "square-dot" : "square-plus"), el("span", { className: "visually-hidden" }, f.exists ? ", existing" : ", new")));

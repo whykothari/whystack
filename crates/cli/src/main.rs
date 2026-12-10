@@ -1,7 +1,7 @@
 mod commands;
 mod terminal;
 
-use commands::{allow, check, cleanup, deps, doctor, init, link, log, mode, purge, self_update, stats, status, ui, undo, version};
+use commands::{check, cleanup, deps, doctor, init, link, log, mode, purge, self_update, stats, status, ui, undo, version};
 use std::process::ExitCode;
 use terminal::fail;
 use whystack_stack::find_stack;
@@ -63,7 +63,7 @@ fn main() -> ExitCode {
     let writes = match args.first().map(String::as_str) {
         Some("mode") => rest.iter().any(|a| !a.starts_with('-')) && !rest.iter().any(|a| a == "--check" || a == "--dry-run"),
         Some("link") => !rest.iter().any(|a| a == "--dry-run"),
-        Some("allow" | "undo" | "deps") => true,
+        Some("undo" | "deps") => true,
         _ => false,
     };
     if writes && let Err(e) = state_writable() {
@@ -72,7 +72,6 @@ fn main() -> ExitCode {
     match args.first().map(String::as_str) {
         Some("mode") => mode::run(rest),
         Some("link") => link::run(rest),
-        Some("allow") => allow::run(rest),
         Some("status") => status::run(rest),
         Some("undo") => undo::run(rest),
         Some("check") => check::run(),
@@ -103,7 +102,6 @@ const USAGE: &str = r#"Usage: whystack <command>
                  --check names each file to approve and each file that whystack cannot read, and changes nothing.
                  --only-mode skips the other settings in the project file on this computer, and changes no line of them.
                  --dry-run writes nothing. It prints a JSON line with the new text of each file that the run would change.
-  allow <domain> [folder] [--yes]  Let agent shell commands in a project reach a domain. It adds the domain to .whystack/config.toml.
   stats          Count how often each connected agent loaded each skill in the last 30 days.
   undo [folder | --computer]  Undo the last change that whystack made in a project, or with --computer on this computer.
   doctor         Check the home, the stack, the state folder, the records, the vault key, git, and the versions

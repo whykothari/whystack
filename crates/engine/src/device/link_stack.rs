@@ -7,12 +7,13 @@ fn keys(list: &[&[&str]]) -> Vec<Vec<String>> {
         .collect()
 }
 
-fn union_keys(agent: &dyn DeviceAdapter, prefs: &Value) -> Vec<Vec<String>> {
-    let mut list = keys(agent.union_keys());
-    for k in prefs["hooks"].as_object().into_iter().flatten().map(|(k, _)| k) {
-        list.push(vec!["hooks".to_string(), k.clone()]);
-    }
-    list
+fn hook_keys(prefs: &Value) -> Vec<Vec<String>> {
+    prefs["hooks"]
+        .as_object()
+        .into_iter()
+        .flatten()
+        .map(|(k, _)| vec!["hooks".to_string(), k.clone()])
+        .collect()
 }
 
 fn union(a: &Value, b: &Value) -> Value {
@@ -32,7 +33,7 @@ pub fn merged(have: &Value, prefs: &Value, agent: &dyn DeviceAdapter) -> Value {
             json_paths::set(&mut out, &k, v.clone());
         }
     }
-    for k in union_keys(agent, prefs) {
+    for k in hook_keys(prefs) {
         if let Some(v) = json_paths::get(prefs, &k).filter(|v| !v.is_null()) {
             let old = json_paths::get(have, &k).cloned().unwrap_or(json!([]));
             json_paths::set(&mut out, &k, union(&old, v));
@@ -66,7 +67,7 @@ fn view_of(src: &Value, prefs: &Value, agent: &dyn DeviceAdapter) -> Value {
 pub fn unpack(ctx: &mut Ctx, agent: &dyn DeviceAdapter, write: bool) -> Result<(), String> {
     let file = agent.settings(&ctx.env.home);
     let device = file.as_path();
-    let prefs = ctx.env.stack.stack_prefs(agent.id())?;
+    let prefs = json_paths::merge(&ctx.env.stack.stack_prefs(agent.id())?, &ctx.env.stack.stack_hooks(agent.id())?);
     let have = ctx.read_json(device)?.unwrap_or(json!({}));
     let want = merged(&have, &prefs, agent);
     if have == want {

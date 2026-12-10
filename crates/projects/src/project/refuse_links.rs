@@ -4,7 +4,7 @@ use whystack_stack::find_stack::short;
 use std::fs;
 use std::path::Path;
 
-pub const LINK_CHECKS: [&str; 14] = [
+pub const LINK_CHECKS: [&str; 10] = [
     ".whystack",
     ".whystack/config.toml",
     ".whystack/config.toml.new",
@@ -15,10 +15,6 @@ pub const LINK_CHECKS: [&str; 14] = [
     ".codex/config.toml",
     ".codex/config.toml.new",
     ".git/info/exclude",
-    ".github",
-    ".github/copilot",
-    ".github/copilot/settings.local.json",
-    ".github/copilot/settings.local.json.new",
 ];
 
 pub fn no_links(dir: &Path) -> Result<(), String> {

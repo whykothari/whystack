@@ -54,20 +54,20 @@ There are three programs: `whystack` (the CLI), `whystack-ui` (the local page), 
 The face for agents is `whystack-mcp`, the MCP server in `crates/mcp`. It works like the servers of Canva, GitHub, and Supabase:
 
 - Each tool has a tier in one table: read, write, or risky. The tier sets the standard MCP marks (`readOnlyHint`, `destructiveHint`). Write and risky tools also set `anthropic/requiresUserInteraction`, so Claude Code asks the user before each call, also in auto mode. For Codex, `whystack link` writes `default_tools_approval_mode = "writes"` on the whystack server of the plugin, so Codex asks before each tool that is not read-only. Without it, Codex runs an apply tool with no ask.
-- A change takes two calls. `plan` changes nothing and returns the plan and its sum. An apply tool (`mode_apply`, `allow_apply`, `link_apply`) writes only when the files still match that sum.
+- A change takes two calls. `plan` changes nothing and returns the plan and its sum. An apply tool (`mode_apply` or `link_apply`) writes only when the files still match that sum.
 - `whystack-mcp` offers only the read tools. `whystack-mcp --write` adds the apply tools. The plugin starts it with `--write`.
 - The plugin starts `whystack-mcp` from PATH. The installer puts the program in `~/.local/bin`. In a clone, the starter builds it together with whystack-cli, and `whystack link` links it into `~/.local/bin`.
 - A bypass mode skips every ask. Claude Code still asks for a tool with `anthropic/requiresUserInteraction`. agy with `--dangerously-skip-permissions` and Codex with its bypass flag do not. The sum still stops a write to files that changed after the plan.
 
 The plugin in `plugins/whystack` brings the server to an agent. It holds `mcp.json` (and `mcp_config.json` for agy) and the `whystack` skill. The skill stays, because only Claude Code has mods. `plugins/whystack-mod` is a second plugin, `whystack-mod`, for Claude Code only. Its mod in `hooks/` adds `/whystack-mod`, a status pane, and `/mode`. It is a separate plugin, because Claude Code refuses a mod command with the name of a skill of the same plugin, such as `/whystack` next to `/whystack:whystack`. Each part tells the agent to use the MCP tools and never the CLI for a change, and to run `whystack ui` when it has no tools. The marketplace files at the top of this repo list it as `whystack` in the marketplace `whystack-plugins`. The Claude marketplace also lists `whystack-mod`. The stack marketplace has the name `whystack`, and a harness keeps one marketplace per name. The release packs the marketplace files and `plugins/` next to the whystack command. `whystack link` adds that folder, or the clone, as the marketplace in Claude and Codex, so it downloads nothing. It installs the plugin, and `whystack-mod` in Claude. The release writes its tag as the version of both plugins. When the installed version differs, link runs `claude plugin update`, and `codex plugin add` again. These installs and updates are `Try` acts: a failure prints a warning, and the apply goes on. agy installs it from a folder: `agy plugin install plugins/whystack`.
 
-An agent shell cannot change whystack around the server. The harness sandbox lets a shell write only in its project and temp folders, so a CLI write fails on `~/.whystack/state` and names the MCP tools. The stack also lists the CLI write commands in `[claude.autoMode] soft_deny`, so in auto mode Claude asks before it runs one outside the sandbox. A change to `.whystack/config.toml` still needs the user's approval, as before.
+An agent shell cannot change whystack around the server. The harness sandbox lets a shell write only in its project and temp folders, so a CLI write fails on `~/.whystack/state` and names the MCP tools. A change to `.whystack/config.toml` still needs the user's approval, as before.
 
 ### Domains
 
 | Domain | Owns | In one line |
 | --- | --- | --- |
-| `crates/stack` | Roles, tools, modes, and `stack.toml`. It loads, resolves, and checks them. It is the one home for each stack rule. | The stack: roles, tools, and modes, as plain files. |
+| `crates/stack` | Roles, tools, modes, skills, hooks, and `stack.toml`. It loads, resolves, and checks them. It is the one home for each stack rule. | The stack: roles, tools, and modes, as plain files. |
 | `crates/projects` | Projects, sub-projects, workspaces, and the machine as one target. It reads the mode of each project from the `project_modes` table of Engine, through a reader that each program sets at start. | Where a stack goes. |
 | `crates/engine` | Every write to an agent folder or a project. It plans, applies, records, and undoes. It keeps the picks of each project in `project_modes`. | The only part that changes a project or the machine. |
 | `crates/providers` | Agent acts: detect, install, update, sign-in, and auth state. Usage and prices are a support view here. | The agents on this computer. |
@@ -121,19 +121,20 @@ A worktree is a kind of its own. It is a child of its project, the main checkout
 
 ### Low level
 
+- Stack parts: `crates/stack/src` has one folder for each part of a stack: `roles/`, `skills/`, `plugins/`, and `hooks/`. `hooks/` reads and edits the `[claude.hooks]` and `[codex.hooks]` tables of `agents/stack.toml`, and gives `whystack link` the hooks of each agent.
 - Engine domains: `crates/engine/src` has one folder per domain, and `utils/` for the tools that two or more domains use. Each domain has its jobs, its own history table, and its own `adapters/` folder. Each job is a `Job`, so `engine::plan` and `engine::apply` run every domain the same way, and `engine::undo` undoes the newest record of a project in any domain.
-  - `mode/`: the mode of a project or a worktree, `allow`, and the forget of gone worktrees. It keeps `project_modes`.
-  - `device/`: the links from the agent folders to the stack, the unpack of `agents/stack.toml`, and the whystack plugin. The `device_links` table lists each link that whystack made, with its target. link and purge remove only a link on that list that still points to its target, or a link into a known stack folder. They never remove a broken link of another tool.
+  - `mode/`: the mode of a project or a worktree, and the forget of gone worktrees. It keeps `project_modes`.
+  - `device/`: the links from the agent folders to the stack, the copy of the skills off, plugins, and hooks of `agents/stack.toml`, and the whystack plugin. The `device_links` table lists each link that whystack made, with its target. link and purge remove only a link on that list that still points to its target, or a link into a known stack folder. They never remove a broken link of another tool.
   - `plugins/`: the role and tool plugins in each agent, and the plugin switches of the page.
   - `mcp_servers/`: the MCP server switches of the page.
   - `utils/`: the runner of a job, the staged files, the history store, the lock, and the undo.
 - Adapters: the special code for each agent, in the `adapters/` folder of each Engine domain and in `crates/providers/src/agents/adapters`. An agent has one file for each port that it fills. Each domain owns a port, and an adapter fills it. No domain names an agent in its rules. The agent paths come from the Providers adapters.
   - `engine::mode::adapters::ModeAdapter`: the files that whystack writes for an agent in a project, and how to undo them.
-  - `engine::device::adapters::DeviceAdapter`: the settings file that `whystack link` unpacks into, the keys that whystack owns there, and the install of the whystack plugin.
+  - `engine::device::adapters::DeviceAdapter`: the settings file that `whystack link` copies into, the keys that whystack owns there, and the install of the whystack plugin.
   - `engine::plugins::adapters::PluginAdapter`: the plugin installs of `whystack link` and a mode, and the plugin switches of the page.
   - `engine::mcp_servers::adapters::ServerAdapter`: the on and off switch of an MCP server.
   - `providers::port::AgentActs`: the acts of an agent, such as the sign-in check.
-  - 6 adapters fill the mode port and the agent port: Claude, Codex, Cursor, Copilot CLI, Antigravity, and one standard adapter. The standard adapter serves each agent that reads only the shared `~/.agents` files, such as VS Code, OpenCode, and Grok. Claude and Codex also fill the device, plugin, and server ports.
+  - 3 adapters fill the mode port: Claude, Codex, and one standard adapter. The standard adapter serves each agent that reads only the shared `~/.agents` files, such as VS Code, OpenCode, and Grok. Claude and Codex also fill the device, plugin, and server ports.
   - A new agent with its own files is one new adapter file for each port that it needs, and one row. The `project_modes` row keeps the data of each agent under its own JSON key, so it needs no new field.
 - Agent table: `adapters::AGENTS`, with one row per agent: company, product, binaries, config folder, and its install as one type, `Install`: none, an npm package, or a script URL.
 - Base: shared parts that name no agent. A test checks this. Base holds:
@@ -160,10 +161,8 @@ flowchart TD
 ```
 
 1. Engine asks Providers which agents are installed. The agent set is the installed agents minus `agents_off`.
-2. Each adapter lists what it can write. Claude and Codex get all. Cursor, Copilot CLI, and Antigravity get the MCP servers of the mode in their project file: `.cursor/mcp.json`, `.github/mcp.json`, and `.agents/mcp_config.json`. Cursor and Copilot CLI also get MCP off. Other agents get only the shared `~/.agents` files, marked "skills only".
+2. Each adapter lists what it can write. A mode sets only skills, plugins, and MCP servers, never an agent setting. Claude gets `enabledPlugins` in `.claude/settings.local.json` and its MCP servers through `claude mcp`. Codex gets `plugins` and `mcp_servers` in `.codex/config.toml`. Other agents get only the shared `~/.agents` files, marked "skills only".
    - An adapter writes only for an agent that is connected: you turned it on on the Providers page, and whystack found it installed (`connected_agents::usable`). Claude and Codex connect on their own when they are signed in. The mode tells you which installed agents it leaves out. mode none and undo still take out the files that a mode wrote before. `whystack link` and the plugin installs follow the same rule.
-   - A server with an env value or a header stays out of these 3 files, because a project file can go into git. The apply names each server that it left out.
-   - A server name that the file has already stays as the user wrote it.
 3. Engine makes a first check. It shows the files and the existing config. It writes nothing and has no sum.
 4. If the project has a config, the user picks Cancel, Merge, or Override. For every project, the user can untick agents and servers. Then Engine makes the final plan with a sum. The sum covers the new content of every file, every plugin act, and the Codex trust entry. It also covers each `.codex` file in the project, because the trust entry makes Codex load it.
 5. The face shows the final plan and asks the user. The Codex trust entry has its own line and its own tick, because it trusts a folder for Codex. With no tick, the plan has no trust entry. The apply sends the sum back.
@@ -299,7 +298,7 @@ A vendor install script is no exception to rule 1. Base downloads the script to 
 | --- | --- | --- |
 | `init` | Puts a stack in `~/.whystack/stack`: a clone, or a link to a folder. | The whystack home only |
 | `doctor` | Checks the home, the stack, the state folder, the records, the vault key, git, and the 2 versions. Each failed check names the command that repairs it. | Nothing |
-| `cleanup` | Removes what a stopped run left: plan folders, installer scripts, and stack clones. A run holds a file lock in its plan folder and its stack clone, and the system frees the lock when the run stops, so cleanup removes such a folder as soon as its lock is free. An installer script, and a folder with no lock, wait 1 day. `whystack mode`, `allow`, `status`, and the page already remove the records of worktrees that are gone. | Temp files only |
+| `cleanup` | Removes what a stopped run left: plan folders, installer scripts, and stack clones. A run holds a file lock in its plan folder and its stack clone, and the system frees the lock when the run stops, so cleanup removes such a folder as soon as its lock is free. An installer script, and a folder with no lock, wait 1 day. `whystack mode`, `status`, and the page already remove the records of worktrees that are gone. | Temp files only |
 | `self_update` | Runs the installer, which replaces the 3 programs. In a clone it tells the user to use `git pull`. | The programs |
 | `purge` | Takes whystack off the computer, in this order: mode none in each project, the links to the stack, then the records and the vault key. It stops at the first failure, so the old settings stay available. | Projects and links through Engine, then the state folder |
 

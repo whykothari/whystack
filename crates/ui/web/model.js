@@ -76,22 +76,6 @@ export function tomlSections(text) {
 }
 
 const STACK_TARGETS = {
-  "ui.theme": { claude: "theme", codex: "desktop.appearanceTheme" },
-  "ui.reduced_motion": { claude: "prefersReducedMotion", codex: "desktop.reduced-motion-preference" },
-  "ui.turn_duration": { claude: "showTurnDuration" },
-  "worktree.base": { claude: "worktree.baseRef" },
-  "worktree.keep": { codex: "desktop.worktree-keep-count" },
-  "memory.auto": { claude: "autoMemoryEnabled", codex: "features.memories" },
-  "usage.auto_continue": { claude: "autoContinueAtUsageLimit" },
-  "remote_control.at_startup": { claude: "remoteControlAtStartup" },
-  "remote_control.awake_on_power": { codex: "desktop.keepRemoteControlAwakeWhilePluggedIn" },
-  "privacy.share": { claude: "env telemetry keys, feedbackDrafts, feedbackSurveyRate", codex: "analytics.enabled, feedback.enabled" },
-  "network.allow": { claude: "sandbox.network.allowedDomains", codex: "features.network_proxy.domains" },
-  "network.local": { claude: "sandbox.network.allowLocalBinding", codex: "features.network_proxy.allow_local_binding" },
-  "network.deny_read": { claude: "sandbox.filesystem.denyRead" },
-  "network.require_sandbox": { claude: "sandbox.failIfUnavailable" },
-  "network.unsandboxed_retry": { claude: "sandbox.allowUnsandboxedCommands" },
-  "network.web_search": { codex: "web_search" },
   "skills.off": { claude: "skillOverrides", codex: "skills.config" },
 };
 

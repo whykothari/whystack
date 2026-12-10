@@ -14,7 +14,7 @@ impl DeviceAdapter for Codex {
     }
 
     fn owned_keys(&self) -> &'static [&'static [&'static str]] {
-        &[&["features", "network_proxy", "domains"], &["desktop", "open-in-target-preferences"]]
+        &[]
     }
 
     fn install_plugin(&self, ctx: &mut Ctx, top: &str) -> Result<(), String> {

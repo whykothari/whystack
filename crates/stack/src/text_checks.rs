@@ -40,28 +40,6 @@ pub fn md_links(text: &str) -> Vec<String> {
     out
 }
 
-fn label_ok(label: &str) -> bool {
-    let b = label.as_bytes();
-    !b.is_empty()
-        && b[0].is_ascii_alphanumeric()
-        && b[b.len() - 1].is_ascii_alphanumeric()
-        && b.iter().all(|c| c.is_ascii_alphanumeric() || *c == b'-')
-}
-
-pub fn is_domain(entry: &str) -> bool {
-    let entry = entry.strip_prefix("*.").unwrap_or(entry);
-    let (host, port) = match entry.rsplit_once(':') {
-        Some((h, p)) => (h, Some(p)),
-        None => (entry, None),
-    };
-    if let Some(p) = port
-        && (!(1..=5).contains(&p.len()) || !p.bytes().all(|c| c.is_ascii_digit()))
-    {
-        return false;
-    }
-    host.split('.').all(label_ok)
-}
-
 fn octet(text: &str) -> bool {
     let ok = !text.is_empty() && text.len() <= 3 && text.bytes().all(|c| c.is_ascii_digit());
     ok && (text.len() == 1 || !text.starts_with('0')) && text.parse::<u16>().is_ok_and(|n| n <= 255)
@@ -257,16 +235,6 @@ mod tests {
     fn finds_local_links() {
         let text = "[a](b.md) [c](https://x) [d](e.md#top) [f](#here)";
         assert_eq!(md_links(text), ["b.md", "e.md"]);
-    }
-
-    #[test]
-    fn knows_a_domain() {
-        for good in ["github.com", "*.github.com", "localhost:8080", "a"] {
-            assert!(is_domain(good), "{good}");
-        }
-        for bad in ["-a.com", "a..com", "https://a.com", "a.com:123456", "a b"] {
-            assert!(!is_domain(bad), "{bad}");
-        }
     }
 
     #[test]

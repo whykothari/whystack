@@ -1,11 +1,5 @@
 use super::*;
 
-#[test]
-fn cursor_slug_matches_the_cursor_cli() {
-    assert_eq!(cursor_slug("/Users/me/work/my_app"), "Users-me-work-my-app");
-    assert_eq!(cursor_slug("/tmp/a--b/é x/"), "tmp-a-b-x");
-}
-
 fn seen(context: usize) -> Seen {
     Seen {
         old_name: "a/f".into(),

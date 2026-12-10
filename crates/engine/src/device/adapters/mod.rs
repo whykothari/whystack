@@ -10,10 +10,6 @@ pub trait DeviceAdapter: Sync {
 
     fn owned_keys(&self) -> &'static [&'static [&'static str]];
 
-    fn union_keys(&self) -> &'static [&'static [&'static str]] {
-        &[]
-    }
-
     fn install_plugin(&self, ctx: &mut Ctx, top: &str) -> Result<(), String>;
 }
 

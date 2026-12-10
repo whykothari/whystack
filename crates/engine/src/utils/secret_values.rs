@@ -6,7 +6,7 @@ const WORDS: [&str; 10] = ["token", "secret", "password", "passwd", "auth", "cre
 
 const SERVERS: [&str; 2] = ["mcpServers", "mcp_servers"];
 
-const FREE: [&str; 6] = ["enabledPlugins", "plugins", "domains", "projects", "mcpServers", "mcp_servers"];
+const FREE: [&str; 5] = ["enabledPlugins", "plugins", "projects", "mcpServers", "mcp_servers"];
 
 const COMMANDS: [&str; 4] = ["command", "args", "headers", "notify"];
 
@@ -198,7 +198,6 @@ mod tests {
     #[test]
     fn free_names_are_no_secret() {
         assert_eq!(old(json!(["enabledPlugins", "auth0@x"]), json!(false)), None);
-        assert_eq!(old(json!(["features", "network_proxy", "domains", "oauth2.googleapis.com"]), json!("allow")), None);
         assert_eq!(old(json!(["projects"]), json!({ "/Users/x/auth-service": { "trust_level": "trusted" } })), None);
         assert!(old(json!(["projects", "/p", "mcpServers"]), json!({})).is_some());
         assert_eq!(old(json!(["mcp_servers", "secret", "command"]), json!("x")).as_deref(), Some("mcp_servers.secret.command"));

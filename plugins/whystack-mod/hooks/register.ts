@@ -21,7 +21,6 @@ const TOOLS: [string, 'read' | 'write' | 'risky', string][] = [
   ['mode_show', 'read', 'Show the mode'],
   ['plan', 'read', 'Plan a change'],
   ['mode_apply', 'write', 'Apply a mode'],
-  ['allow_apply', 'write', 'Allow a domain'],
   ['link_apply', 'risky', 'Link the stack'],
 ]
 

@@ -117,7 +117,7 @@ pub fn worktree_seed(ctx: &mut Ctx, dir: &Path, main: &Path) -> Result<(), Strin
     let from_copy = copied.filter(|m| stack.config_of(m).is_some()).and_then(|m| {
         let cfg = stack.role_config(&m, Some(&copy_file)).ok()?;
         let pick = stack.role_pick(&m, &cfg, Some(&copy_file)).ok()?;
-        mode_values::mode_values(ctx, &m, &cfg, &pick, Some(&copy_file)).ok()
+        Some(mode_values::mode_values(ctx, &pick))
     });
     let main_row = ctx.owned(main)?.filter(|r| r.has_mode() && r.dir == main);
     for writer in adapters::all() {

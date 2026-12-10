@@ -36,8 +36,9 @@ has "$work/codex.log" "plugin marketplace add $work/share/whystack" && pass "lin
 ! grep -q "whykothari/whystack " "$work/claude.log" "$work/codex.log" && pass "link fetches no whystack repo from GitHub" || fail "link fetches no whystack repo from GitHub"
 has "$work/codex.log" "plugin add whystack@whystack-plugins" && pass "link installs the whystack plugin in Codex" || fail "link installs the whystack plugin in Codex"
 has "$HOME/.codex/config.toml" 'default_tools_approval_mode = "writes"' && pass "Codex asks before a whystack write tool" || fail "Codex asks before a whystack write tool"
-has "$HOME/.codex/config.toml" 'project_root_markers = [".git", ".whystack"]' &&
-	pass "link tells Codex that .whystack marks a project top" || { fail "link tells Codex that .whystack marks a project top"; grep -n root_markers "$HOME/.codex/config.toml"; }
+! has "$HOME/.codex/config.toml" 'project_root_markers' && pass "link copies no Codex setting" || fail "link copies no Codex setting"
+jq -e 'has("theme") or has("sandbox") or has("autoMode") | not' "$HOME/.claude/settings.json" >/dev/null &&
+	pass "link copies no Claude setting" || fail "link copies no Claude setting"
 touch "$work/fail-add"
 expect "link goes on when the whystack plugin add fails" "$whystack" link
 has "$work/out" "the whystack plugin is not installed there" && pass "link warns that the whystack plugin add failed" || { fail "link warns that the whystack plugin add failed"; cat "$work/out"; }
@@ -93,9 +94,8 @@ refuse "mode with an unknown name stops" "$whystack" mode no-such-mode "$p"
 mkdir -p "$work/stray/engineering/config" && printf '[claude]\nmodel = "x"\n' >"$work/stray/engineering/config/evil.toml"
 refuse "mode with a path for a name stops" "$whystack" mode "$work/stray/engineering/config/evil" "$p"
 has "$work/out" "no mode named" && pass "mode names the path as no mode" || { fail "mode names the path as no mode"; cat "$work/out"; }
-expect "allow adds a domain" "$whystack" allow example.com "$p"
-jq -e '.sandbox.network.allowedDomains | index("example.com")' "$p/.claude/settings.local.json" >/dev/null &&
-	pass "the domain reaches Claude" || fail "the domain reaches Claude"
+jq -e 'has("sandbox") | not' "$p/.claude/settings.local.json" >/dev/null &&
+	pass "a mode writes no sandbox settings" || fail "a mode writes no sandbox settings"
 
 git -C "$p" add .whystack/config.toml
 git -C "$p" commit -qm pick
@@ -110,7 +110,8 @@ refuse "--yes-for stops when a file changed after the check" "$whystack" mode --
 has "$work/out" "approve: .whystack/config.toml" && pass "--yes-for names the changed file" || fail "--yes-for names the changed file"
 expect "--yes-for applies the checked files" "$whystack" mode --yes-for "$(approval)" design "$p" </dev/null
 expect "--yes applies it" "$whystack" mode --yes design "$p" </dev/null
-jq -e '.model == "x"' "$p/.claude/settings.local.json" >/dev/null && pass "the project key wins" || fail "the project key wins"
+jq -e 'has("model") | not' "$p/.claude/settings.local.json" >/dev/null && pass "a mode skips the project [claude] table" || fail "a mode skips the project [claude] table"
+has "$work/out" "whystack skips [claude]" && pass "the mode names the skipped table" || fail "the mode names the skipped table"
 expect "mode none removes the mode" "$whystack" mode none "$p"
 jq -e '.enabledPlugins // {} | has("design@whystack") | not' "$p/.claude/settings.local.json" >/dev/null &&
 	pass "none takes out the plugins" || fail "none takes out the plugins"
@@ -133,18 +134,12 @@ refuse "a write stops when the state folder is read-only" "$whystack" link
 has "$work/out" "Use the whystack MCP tools" && pass "a blocked write points to the MCP tools" || fail "a blocked write points to the MCP tools"
 chmod 700 "$HOME/.whystack/state"
 
-f="$work/fresh-allow"
-new_repo "$f"
-expect "allow in a new repo" "$whystack" allow fresh.example "$f"
-has "$f/.whystack/config.toml" "fresh.example" && pass "allow makes the config file" || fail "allow makes the config file"
 nt="$work/no-trust"
 new_repo "$nt"
 rpc plan "{\"action\": \"mode\", \"folder\": \"$nt\", \"mode\": \"design\", \"trust_codex\": false}" | mcp_text >"$work/out"
 nsum="$(sed -n 's/^sum: //p' "$work/out")"
 rpc mode_apply "{\"folder\": \"$nt\", \"mode\": \"design\", \"sum\": \"$nsum\", \"trust_codex\": false}" | mcp_text --write >"$work/out"
 ! has "$HOME/.codex/config.toml" "[projects.\"$nt\"]" && pass "an MCP apply with no trust leaves Codex trust alone" || { fail "an MCP apply with no trust leaves Codex trust alone"; cat "$work/out"; }
-expect "allow after a no-trust apply" "$whystack" allow pypi.org "$nt"
-! has "$HOME/.codex/config.toml" "[projects.\"$nt\"]" && pass "allow keeps the no-trust choice" || fail "allow keeps the no-trust choice"
 expect "mode none after the no-trust apply" "$whystack" mode none "$nt"
 
 new_repo "$work/a-b/c"
@@ -180,15 +175,14 @@ printf 'not = [valid\n' >"$b/.codex/config.toml"
 refuse "a broken Codex file stops the switch" "$whystack" mode engineering "$b"
 [ ! -f "$b/.claude/settings.local.json" ] && pass "a stopped switch writes no Claude file" || fail "a stopped switch writes no Claude file"
 
-printf '\n[network]\nallow = ["role.example"]\n' >>"$HOME/.whystack/stack/roles/engineering/config/engineering.toml"
+eng="$HOME/.whystack/stack/roles/engineering/config/engineering.toml"
+cp "$eng" "$work/engineering.toml"
+printf '\n[network]\nallow = ["role.example"]\n' >>"$eng"
+refuse "check fails on a [network] table in a role" "$whystack" check
+has "$work/out" "A mode sets only skills, plugins, and MCP servers" && pass "check names the old table" || fail "check names the old table"
+mv "$work/engineering.toml" "$eng"
 sub="$(ls "$HOME/.whystack/stack/roles/engineering/config/" | grep -vx engineering.toml | head -n 1)"
 sub="${sub%.toml}"
-printf '\n[network]\nallow = ["sub.example"]\n' >>"$HOME/.whystack/stack/roles/engineering/config/$sub.toml"
-d="$work/domains"
-new_repo "$d"
-expect "mode with a sub-role" "$whystack" mode "$sub" "$d"
-jq -e '.sandbox.network.allowedDomains | (index("role.example") != null) and (index("sub.example") != null)' "$d/.claude/settings.local.json" >/dev/null &&
-	pass "role and sub-role domains add up" || fail "role and sub-role domains add up"
 
 { echo 'tools = []'; cat "$HOME/.whystack/stack/roles/engineering/config/$sub.toml"; } >"$work/sub.toml"
 mv "$work/sub.toml" "$HOME/.whystack/stack/roles/engineering/config/$sub.toml"
@@ -206,7 +200,6 @@ mkdir -p "$work/elsewhere"
 ln -s "$work/elsewhere" "$l/.claude"
 refuse "a linked .claude folder stops mode" "$whystack" mode engineering "$l"
 [ ! -e "$work/elsewhere/settings.local.json" ] && pass "no write goes through the link" || fail "no write goes through the link"
-refuse "a linked .claude folder stops allow" "$whystack" allow x.example "$l"
 
 t="$work/two-tracked"
 new_repo "$t"
@@ -246,14 +239,6 @@ expect "--only-mode with --mcp-off" "$whystack" mode --only-mode design "$o" --m
 has "$work/out" ".codex/config.toml" && has "$work/out" "approve: .whystack/config.toml" && pass "whystack names both files" || fail "whystack names both files"
 expect "one --yes approves both" "$whystack" mode --yes design "$t" </dev/null
 has "$HOME/.codex/config.toml" "$t" && pass "Codex trusts the repo after one --yes" || fail "Codex trusts the repo after one --yes"
-
-w="$work/allow-comment"
-new_repo "$w"
-mkdir -p "$w/.whystack"
-printf '[network] # per-project domains\n  allow = ["a.example"]\n' >"$w/.whystack/config.toml"
-expect "allow with a comment on the table" "$whystack" allow b.example "$w"
-python3 -c 'import sys, tomllib; sys.exit(0 if tomllib.load(open(sys.argv[1], "rb"))["network"]["allow"] == ["a.example", "b.example"] else 1)' "$w/.whystack/config.toml" &&
-	pass "the file stays valid TOML with both domains" || fail "the file stays valid TOML with both domains"
 
 m="$work/private-mode"
 new_repo "$m"

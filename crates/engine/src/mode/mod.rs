@@ -1,7 +1,6 @@
 use crate::*;
 
 pub mod adapters;
-pub mod allow_domain;
 pub mod forget_worktrees;
 pub mod mode_diff;
 pub mod mode_file;
@@ -17,7 +16,6 @@ pub mod use_mode;
 #[cfg(test)]
 mod tests;
 
-pub use allow_domain::{Allow, allow};
 pub use forget_worktrees::Forget;
 pub use mode_state::{ModeState, Trust};
 pub use project_modes::ProjectMode;
