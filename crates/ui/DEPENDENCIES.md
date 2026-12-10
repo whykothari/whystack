@@ -112,6 +112,7 @@ The app runs these programs. It does not ship them. A missing program turns off 
 | /usr/bin/security | macOS | Keychain: the one vault key, the move of old MCP secret items, and the Claude Code login | Fixed path |
 | plutil | macOS | Read the version and the bundle id of an app in /Applications | PATH |
 | /bin/ps | macOS, Linux | Read the start time of the first process of an update that whystack-ui started before a restart | Fixed path |
+| /bin/kill | macOS, Linux | Stop the process group of a program that runs past its time limit, and check with `-0` that the group of an update job is still alive | Fixed path |
 | /bin/bash | macOS, Linux | Run a downloaded agent install script, as a file, with no `-c` string | Fixed path |
 | /usr/bin/osascript | macOS | Show the dialog that lets one more browser sign in, and the folder dialog that adds a workspace | Fixed path |
 | open | macOS | Open the page in the browser | PATH |
