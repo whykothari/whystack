@@ -44,7 +44,9 @@ pub fn shell_commands(text: &str) -> Vec<Vec<String>> {
                 while let Some(n) = chars.next() {
                     match n {
                         '"' => break,
-                        '\\' if chars.peek().is_some_and(|e| "$`\"\\\n".contains(*e)) => chars.next().filter(|e| *e != '\n').into_iter().for_each(|e| w.push(e)),
+                        '\\' if chars.peek().is_some_and(|e| "$`\"\\\n".contains(*e)) => {
+                            chars.next().filter(|e| *e != '\n').into_iter().for_each(|e| w.push(e))
+                        }
                         _ => w.push(n),
                     }
                 }
@@ -84,12 +86,27 @@ mod tests {
 
     #[test]
     fn splits_shell_text_into_commands_and_words() {
-        assert_eq!(shell_commands("curl -d 'event=done;' -b sid=abc x"), [["curl", "-d", "event=done;", "-b", "sid=abc", "x"]]);
+        assert_eq!(
+            shell_commands("curl -d 'event=done;' -b sid=abc x"),
+            [["curl", "-d", "event=done;", "-b", "sid=abc", "x"]]
+        );
         assert_eq!(shell_commands("reply=$(curl -b sid=abc x)"), [vec!["curl", "-b", "sid=abc", "x"], vec!["reply="]]);
-        assert_eq!(shell_commands("curl -d $(date +%s) -b sid=abc x"), [vec!["date", "+%s"], vec!["curl", "-d", "", "-b", "sid=abc", "x"]]);
-        assert_eq!(shell_commands("curl -d `date` -b \\\n  sid=abc x"), [vec!["date"], vec!["curl", "-d", "", "-b", "sid=abc", "x"]]);
-        assert_eq!(shell_commands("command -v curl && git checkout -b r=n"), [vec!["command", "-v", "curl"], vec!["git", "checkout", "-b", "r=n"]]);
+        assert_eq!(
+            shell_commands("curl -d $(date +%s) -b sid=abc x"),
+            [vec!["date", "+%s"], vec!["curl", "-d", "", "-b", "sid=abc", "x"]]
+        );
+        assert_eq!(
+            shell_commands("curl -d `date` -b \\\n  sid=abc x"),
+            [vec!["date"], vec!["curl", "-d", "", "-b", "sid=abc", "x"]]
+        );
+        assert_eq!(
+            shell_commands("command -v curl && git checkout -b r=n"),
+            [vec!["command", "-v", "curl"], vec!["git", "checkout", "-b", "r=n"]]
+        );
         assert_eq!(shell_commands("(cd a; cat b) | wc"), [vec!["cd", "a"], vec!["cat", "b"], vec!["wc"]]);
-        assert_eq!(shell_commands(r#"cat /w/My\ Stack/a "/b/c \"d\"" ''"#), [["cat", "/w/My Stack/a", "/b/c \"d\"", ""]]);
+        assert_eq!(
+            shell_commands(r#"cat /w/My\ Stack/a "/b/c \"d\"" ''"#),
+            [["cat", "/w/My Stack/a", "/b/c \"d\"", ""]]
+        );
     }
 }

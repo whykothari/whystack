@@ -9,9 +9,7 @@ pub fn to_toml(value: &Value) -> String {
 }
 
 fn is_table_list(value: &Value) -> bool {
-    value
-        .as_array()
-        .is_some_and(|a| !a.is_empty() && a.iter().all(Value::is_object))
+    value.as_array().is_some_and(|a| !a.is_empty() && a.iter().all(Value::is_object))
 }
 
 fn table(out: &mut String, path: &[String], map: &Map<String, Value>) {
@@ -26,9 +24,7 @@ fn table(out: &mut String, path: &[String], map: &Map<String, Value>) {
         sub.push(key.clone());
         match value {
             Value::Object(child) => {
-                let plain = child
-                    .values()
-                    .any(|v| !v.is_null() && !v.is_object() && !is_table_list(v));
+                let plain = child.values().any(|v| !v.is_null() && !v.is_object() && !is_table_list(v));
                 if plain || child.is_empty() {
                     header(out, &format!("[{}]", dotted(&sub)));
                 }
@@ -56,17 +52,11 @@ fn header(out: &mut String, text: &str) {
 }
 
 fn dotted(path: &[String]) -> String {
-    path.iter()
-        .map(|k| key_text(k))
-        .collect::<Vec<_>>()
-        .join(".")
+    path.iter().map(|k| key_text(k)).collect::<Vec<_>>().join(".")
 }
 
 pub fn key_text(key: &str) -> String {
-    let bare = !key.is_empty()
-        && key
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
+    let bare = !key.is_empty() && key.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
     if bare { key.to_string() } else { quote(key) }
 }
 
@@ -79,9 +69,7 @@ pub fn quote(text: &str) -> String {
             '\n' => out.push_str("\\n"),
             '\t' => out.push_str("\\t"),
             '\r' => out.push_str("\\r"),
-            c if (c as u32) < 0x20 || c as u32 == 0x7f => {
-                out.push_str(&format!("\\u{:04X}", c as u32))
-            }
+            c if (c as u32) < 0x20 || c as u32 == 0x7f => out.push_str(&format!("\\u{:04X}", c as u32)),
             c => out.push(c),
         }
     }
@@ -100,11 +88,7 @@ fn inline(value: &Value) -> String {
             _ => n.to_string(),
         },
         Value::Array(items) => {
-            let parts: Vec<String> = items
-                .iter()
-                .filter(|v| !v.is_null())
-                .map(inline)
-                .collect();
+            let parts: Vec<String> = items.iter().filter(|v| !v.is_null()).map(inline).collect();
             format!("[{}]", parts.join(", "))
         }
         Value::Object(map) => {
@@ -113,11 +97,7 @@ fn inline(value: &Value) -> String {
                 .filter(|(_, v)| !v.is_null())
                 .map(|(k, v)| format!("{} = {}", key_text(k), inline(v)))
                 .collect();
-            if parts.is_empty() {
-                "{}".to_string()
-            } else {
-                format!("{{ {} }}", parts.join(", "))
-            }
+            if parts.is_empty() { "{}".to_string() } else { format!("{{ {} }}", parts.join(", ")) }
         }
         Value::Null => String::new(),
     }

@@ -14,9 +14,7 @@ pub fn main_clone(dir: &Path) -> Option<PathBuf> {
     if !dir.join(".git").is_file() {
         return None;
     }
-    let git = |args: &[&str]| -> Option<String> {
-        run_program::run_ok(Spec::new("git").arg("-C").arg(dir).args(args))
-    };
+    let git = |args: &[&str]| -> Option<String> { run_program::run_ok(Spec::new("git").arg("-C").arg(dir).args(args)) };
     let dirs = git(&["rev-parse", "--absolute-git-dir", "--git-common-dir"])?;
     let mut lines = dirs.lines();
     let git_dir = fs::canonicalize(lines.next()?).ok()?;
@@ -44,11 +42,7 @@ pub fn whystack(args: &[&str]) -> Result<String, String> {
 }
 
 pub fn lock_for(args: &[&str]) -> Result<RunLock, String> {
-    if args.first().is_some_and(|a| WRITERS.contains(a)) {
-        stack_writer()
-    } else {
-        Ok(one_at_a_time())
-    }
+    if args.first().is_some_and(|a| WRITERS.contains(a)) { stack_writer() } else { Ok(one_at_a_time()) }
 }
 
 pub fn whystack_held(held: &RunLock, args: &[&str]) -> Result<String, String> {
@@ -62,16 +56,9 @@ pub fn run_cli(held: &RunLock, cli: &Path, args: &[&str]) -> Result<String, Stri
     Ok(json!({ "ok": out.ok, "output": output.trim_end() }).to_string())
 }
 
-pub fn whystack_split_held(
-    held: &RunLock,
-    args: &[&str],
-) -> Result<(bool, String, String), String> {
+pub fn whystack_split_held(held: &RunLock, args: &[&str]) -> Result<(bool, String, String), String> {
     let out = run_out(held, &crate::find_stack::cli(), args)?;
-    Ok((
-        out.ok,
-        out.stdout.clone(),
-        out.stderr.trim_end().to_string(),
-    ))
+    Ok((out.ok, out.stdout.clone(), out.stderr.trim_end().to_string()))
 }
 
 pub fn run_out(held: &RunLock, cli: &Path, args: &[&str]) -> Result<run_program::Output, String> {
@@ -80,11 +67,7 @@ pub fn run_out(held: &RunLock, cli: &Path, args: &[&str]) -> Result<run_program:
     if held.holds_file() {
         command.env("WHYSTACK_LOCKED", "1");
     }
-    command
-        .args(args)
-        .current_dir(&root)
-        .limit(crate::find_stack::CLI_LIMIT)
-        .with_stderr();
+    command.args(args).current_dir(&root).limit(crate::find_stack::CLI_LIMIT).with_stderr();
     run_program::run(&command).map_err(|e| format!("cannot run whystack: {e}"))
 }
 

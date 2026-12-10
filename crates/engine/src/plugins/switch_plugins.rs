@@ -51,7 +51,8 @@ pub fn set_json(body: &str) -> Result<String, String> {
             adapter.set_every(&home, &id, on)?;
         }
         "project" => {
-            let dir = resolve(value["dir"].as_str().unwrap_or_default())?.ok_or("pick a project for a project setting")?;
+            let dir =
+                resolve(value["dir"].as_str().unwrap_or_default())?.ok_or("pick a project for a project setting")?;
             let file = adapter.project_file(&dir);
             whystack_projects::files::no_links_between(&dir, &file)?;
             if fs::symlink_metadata(&file).is_ok_and(|m| m.file_type().is_symlink()) {

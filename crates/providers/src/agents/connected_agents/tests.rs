@@ -26,13 +26,7 @@ fn the_move_keeps_only_signed_in_agents() {
     let state = State::moved_from(&ids(&["claude", "cursor"]));
     assert_eq!(state.connected, ids(&["claude"]));
     assert_eq!(state.moved, ids(&["claude"]));
-    assert_eq!(
-        state.events,
-        vec![Event {
-            id: "cursor".into(),
-            kind: "new"
-        }]
-    );
+    assert_eq!(state.events, vec![Event { id: "cursor".into(), kind: "new" }]);
     assert!(!state.usable("cursor"));
 }
 
@@ -43,16 +37,7 @@ fn a_change_waits_for_you() {
     state.detect(&ids(&["claude", "opencode"]));
     assert_eq!(
         state.events,
-        vec![
-            Event {
-                id: "opencode".into(),
-                kind: "new"
-            },
-            Event {
-                id: "codex".into(),
-                kind: "gone"
-            },
-        ]
+        vec![Event { id: "opencode".into(), kind: "new" }, Event { id: "codex".into(), kind: "gone" },]
     );
     assert!(!state.usable("codex"));
     assert!(!state.usable("opencode"));
@@ -76,13 +61,7 @@ fn a_disconnected_agent_asks_only_after_a_change() {
     state.detect(&ids(&["claude"]));
     assert!(state.events.is_empty());
     state.detect(&ids(&["claude", "cursor"]));
-    assert_eq!(
-        state.events,
-        vec![Event {
-            id: "cursor".into(),
-            kind: "new"
-        }]
-    );
+    assert_eq!(state.events, vec![Event { id: "cursor".into(), kind: "new" }]);
     assert!(!state.usable("cursor"));
 }
 
@@ -92,9 +71,8 @@ fn reads_its_own_file() {
     state.detect(&ids(&["codex"]));
     let back = State::from_json(&state.to_json());
     assert_eq!(back, state);
-    let odd = State::from_json(
-        &json!({ "connected": ["claude", "nobody"], "events": [{ "id": "claude", "kind": "odd" }] }),
-    );
+    let odd =
+        State::from_json(&json!({ "connected": ["claude", "nobody"], "events": [{ "id": "claude", "kind": "odd" }] }));
     assert_eq!(odd.connected, ids(&["claude"]));
     assert!(odd.events.is_empty());
 }

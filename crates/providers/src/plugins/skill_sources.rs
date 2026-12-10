@@ -30,14 +30,11 @@ pub fn plugin_state(agent: &str, home: &Path, id: &str) -> &'static str {
 }
 
 pub fn skill_sources(home: &Path, name: &str) -> Vec<Value> {
-    let (plugin, skill) = name
-        .split_once(':')
-        .map_or((None, name), |(p, s)| (Some(p), s));
+    let (plugin, skill) = name.split_once(':').map_or((None, name), |(p, s)| (Some(p), s));
     let mut found = Vec::new();
-    for (agent, cache) in [
-        ("Claude", claude_home(home).join("plugins/cache")),
-        ("Codex", home.join(".codex/plugins/cache")),
-    ] {
+    for (agent, cache) in
+        [("Claude", claude_home(home).join("plugins/cache")), ("Codex", home.join(".codex/plugins/cache"))]
+    {
         for (market, market_dir) in dirs(&cache) {
             for (name, plugin_dir) in dirs(&market_dir) {
                 if plugin.is_some_and(|p| p != name) {
@@ -59,7 +56,8 @@ pub fn skill_sources(home: &Path, name: &str) -> Vec<Value> {
     for (name, dir) in dirs(&catalog) {
         let skill_dir = dir.join("skills").join(skill);
         if plugin.is_none_or(|p| p == name) && skill_dir.join("SKILL.md").is_file() {
-            found.push(json!({ "agent": "Codex", "plugin": name, "state": "not installed", "path": short(&skill_dir) }));
+            found
+                .push(json!({ "agent": "Codex", "plugin": name, "state": "not installed", "path": short(&skill_dir) }));
         }
     }
     if plugin.is_none() {

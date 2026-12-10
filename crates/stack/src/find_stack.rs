@@ -31,15 +31,10 @@ pub fn short(path: &Path) -> String {
 }
 
 fn git_url(text: &str) -> Result<&str, String> {
-    let ok =
-        (text.starts_with("https://") || text.starts_with("ssh://") || text.starts_with("git@"))
-            && text.len() <= MAX_PATH
-            && !text.chars().any(|c| c.is_whitespace() || c.is_control());
-    if ok {
-        Ok(text)
-    } else {
-        Err("enter a git URL that starts with https://, ssh://, or git@".to_string())
-    }
+    let ok = (text.starts_with("https://") || text.starts_with("ssh://") || text.starts_with("git@"))
+        && text.len() <= MAX_PATH
+        && !text.chars().any(|c| c.is_whitespace() || c.is_control());
+    if ok { Ok(text) } else { Err("enter a git URL that starts with https://, ssh://, or git@".to_string()) }
 }
 
 pub fn cli() -> PathBuf {
@@ -63,9 +58,7 @@ pub fn own_cli() -> Option<PathBuf> {
 fn own_stack() -> Option<PathBuf> {
     let repo = Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().nth(2)?;
     let repo = crate::repo::main_clone(repo).unwrap_or_else(|| repo.to_path_buf());
-    fs::canonicalize(repo.join("stack"))
-        .ok()
-        .filter(|dir| is_stack(dir))
+    fs::canonicalize(repo.join("stack")).ok().filter(|dir| is_stack(dir))
 }
 
 pub fn forget_own() {
@@ -90,11 +83,7 @@ pub fn starter() -> Option<PathBuf> {
     let exe = std::env::current_exe().ok()?;
     let beside = exe.parent().map(|dir| dir.join("whystack"));
     let in_clone = exe.ancestors().nth(3).map(|top| top.join("bin/whystack"));
-    [beside, in_clone]
-        .into_iter()
-        .flatten()
-        .find(|path| path.is_file())
-        .and_then(|path| fs::canonicalize(path).ok())
+    [beside, in_clone].into_iter().flatten().find(|path| path.is_file()).and_then(|path| fs::canonicalize(path).ok())
 }
 
 pub fn clone_mcp(starter: &Path) -> Option<PathBuf> {
@@ -110,12 +99,11 @@ pub fn cli_root(exe: &Path) -> Result<PathBuf, String> {
         .unwrap_or(&real)
         .parent()
         .and_then(|d| {
-            whystack_base::run_program::run_ok(
-                whystack_base::run_program::Spec::new("git")
-                    .arg("-C")
-                    .arg(d)
-                    .args(["rev-parse", "--path-format=absolute", "--git-common-dir"]),
-            )
+            whystack_base::run_program::run_ok(whystack_base::run_program::Spec::new("git").arg("-C").arg(d).args([
+                "rev-parse",
+                "--path-format=absolute",
+                "--git-common-dir",
+            ]))
         })
         .map(|t| PathBuf::from(t.trim().trim_end_matches("/.git")));
     if let Some(stack) = clone.map(|c| c.join("stack")).filter(|s| is_stack(s)) {
@@ -137,15 +125,8 @@ pub fn stack() -> Result<PathBuf, String> {
 }
 
 pub fn setup_json(body: &str) -> Result<String, String> {
-    let value: serde_json::Value =
-        serde_json::from_str(body).map_err(|e| format!("not valid JSON: {e}"))?;
-    let field = |key: &str| {
-        value
-            .get(key)
-            .and_then(|v| v.as_str())
-            .map(str::trim)
-            .unwrap_or("")
-    };
+    let value: serde_json::Value = serde_json::from_str(body).map_err(|e| format!("not valid JSON: {e}"))?;
+    let field = |key: &str| value.get(key).and_then(|v| v.as_str()).map(str::trim).unwrap_or("");
     let from;
     let args: Vec<&str> = match field("kind") {
         "default" => vec!["init", "--default"],
@@ -162,9 +143,7 @@ pub fn setup_json(body: &str) -> Result<String, String> {
                     return Err("enter a full path, such as ~/stack".to_string());
                 }
                 if !is_stack(&dir) {
-                    return Err(format!(
-                        "{text} has no roles/ folder, so it is not a stack."
-                    ));
+                    return Err(format!("{text} has no roles/ folder, so it is not a stack."));
                 }
                 dir.display().to_string()
             };
@@ -193,9 +172,7 @@ pub fn setup_json(body: &str) -> Result<String, String> {
         eprintln!("whystack-ui: {e}");
     }
     let dir = root().ok().filter(|_| in_home()).ok_or_else(|| {
-        format!(
-            "{output}. The stack has no roles/ folder at its top, so whystack cannot use it yet."
-        )
+        format!("{output}. The stack has no roles/ folder at its top, so whystack cannot use it yet.")
     })?;
     Ok(json!({ "repo": short(&dir), "output": output }).to_string())
 }
@@ -221,7 +198,10 @@ mod tests {
         std::fs::create_dir_all(clone.join("stack/roles")).unwrap();
         std::fs::create_dir_all(clone.join("target/release")).unwrap();
         std::fs::create_dir_all(&bin).unwrap();
-        whystack_base::run_program::run_ok(whystack_base::run_program::Spec::new("git").arg("init").arg("-q").arg(&clone)).unwrap();
+        whystack_base::run_program::run_ok(
+            whystack_base::run_program::Spec::new("git").arg("init").arg("-q").arg(&clone),
+        )
+        .unwrap();
         let program = clone.join("target/release/whystack-mcp");
         std::fs::write(&program, "").unwrap();
         std::os::unix::fs::symlink(&program, bin.join("whystack-mcp")).unwrap();

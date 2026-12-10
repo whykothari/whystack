@@ -174,7 +174,8 @@ fn roll_back(db: &Connection, state: &Path, id: Option<i64>, why: String) -> Str
     let Some(id) = id else {
         return why;
     };
-    let done = undo_files::revert_all(db, state, id).and_then(|_| change_history::finish(db, id, change_history::ROLLED_BACK, Some(&why)));
+    let done = undo_files::revert_all(db, state, id)
+        .and_then(|_| change_history::finish(db, id, change_history::ROLLED_BACK, Some(&why)));
     match done {
         Ok(()) => why,
         Err(e) => format!("{why}. The roll back failed too: {e}"),
@@ -188,7 +189,13 @@ pub fn left_over(expect: &[Expect]) -> Vec<String> {
             let now = fs::read_to_string(&e.path).ok().and_then(|t| whystack_base::config_text::parse(&e.path, &t));
             now.as_ref().and_then(|v| json_paths::get(v, &e.at)) != e.value.as_ref()
         })
-        .map(|e| format!("warning: {} {} is not back to its value from before the mode. Check it by hand", short(&e.path), e.at.join(".")))
+        .map(|e| {
+            format!(
+                "warning: {} {} is not back to its value from before the mode. Check it by hand",
+                short(&e.path),
+                e.at.join(".")
+            )
+        })
         .collect()
 }
 
@@ -211,9 +218,15 @@ fn apply_inner<J: Job>(env: Env, job: &J, want: Option<&str>, out: &mut Vec<Line
     if want.is_some_and(|w| w != plan.sum) {
         return Ok((false, true));
     }
-    let before: Vec<Option<String>> = plan.changes.iter().chain(&plan.kept).map(|c| fs::read_to_string(&c.real).ok()).collect();
+    let before: Vec<Option<String>> =
+        plan.changes.iter().chain(&plan.kept).map(|c| fs::read_to_string(&c.real).ok()).collect();
     let writes_now = |before: &[Option<String>]| -> Result<Vec<Write>, String> {
-        plan.changes.iter().chain(&plan.kept).zip(before.iter().cloned()).map(|(c, b)| to_write_from(c, Some(b))).collect()
+        plan.changes
+            .iter()
+            .chain(&plan.kept)
+            .zip(before.iter().cloned())
+            .map(|(c, b)| to_write_from(c, Some(b)))
+            .collect()
     };
     let first = writes_now(&before)?;
     let project = ctx.project.clone();
@@ -222,7 +235,15 @@ fn apply_inner<J: Job>(env: Env, job: &J, want: Option<&str>, out: &mut Vec<Line
         None
     } else {
         let tx = ctx.db.unchecked_transaction().map_err(whystack_base::database::err)?;
-        let id = change_history::begin(&tx, job.history(), &project, &ctx.kind, ctx.mode.as_deref(), &plan.acts, J::State::before(&ctx))?;
+        let id = change_history::begin(
+            &tx,
+            job.history(),
+            &project,
+            &ctx.kind,
+            ctx.mode.as_deref(),
+            &plan.acts,
+            J::State::before(&ctx),
+        )?;
         for w in &first {
             change_history::add(&tx, id, &w.entry, key.as_ref())?;
         }
@@ -239,7 +260,12 @@ fn apply_inner<J: Job>(env: Env, job: &J, want: Option<&str>, out: &mut Vec<Line
             }
             Err(e) => {
                 out.extend(said);
-                return Err(roll_back(&ctx.db, &state, id, format!("{e}, so whystack put back what this run changed. Fix it, then run again")));
+                return Err(roll_back(
+                    &ctx.db,
+                    &state,
+                    id,
+                    format!("{e}, so whystack put back what this run changed. Fix it, then run again"),
+                ));
             }
         }
     }
@@ -293,4 +319,3 @@ fn apply_inner<J: Job>(env: Env, job: &J, want: Option<&str>, out: &mut Vec<Line
     change_history::changelog(&state, &ctx.log);
     Ok((plan.ok, false))
 }
-

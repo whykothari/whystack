@@ -69,10 +69,21 @@ impl DomainState for ModeState {
 
     fn moved(ctx: &Ctx, writes: &[Write]) -> Option<String> {
         let t = ctx.domain.trust.as_ref()?;
-        let changed = t.files.iter().find(|(p, s)| whystack_base::file_hash::hash_of(&fs::read_to_string(p).ok()) != *s).map(|(p, _)| p.clone());
-        let added = (t.listed)(&t.dir).into_iter().map(|f| t.dir.join(f)).find(|p| !t.files.iter().any(|(q, _)| q == p) && !writes.iter().any(|w| w.path == *p));
+        let changed = t
+            .files
+            .iter()
+            .find(|(p, s)| whystack_base::file_hash::hash_of(&fs::read_to_string(p).ok()) != *s)
+            .map(|(p, _)| p.clone());
+        let added = (t.listed)(&t.dir)
+            .into_iter()
+            .map(|f| t.dir.join(f))
+            .find(|p| !t.files.iter().any(|(q, _)| q == p) && !writes.iter().any(|w| w.path == *p));
         changed.or(added).map(|p| {
-            format!("{} changed during the apply, so whystack trusted nothing in {} and rolled back. Run again", short(&p), t.agent)
+            format!(
+                "{} changed during the apply, so whystack trusted nothing in {} and rolled back. Run again",
+                short(&p),
+                t.agent
+            )
         })
     }
 
@@ -94,7 +105,12 @@ impl DomainState for ModeState {
     }
 }
 
-pub fn restore_before(tx: &Connection, row: &change_history::Row, project: &Path, vault_key: Option<&[u8; 32]>) -> Result<(), String> {
+pub fn restore_before(
+    tx: &Connection,
+    row: &change_history::Row,
+    project: &Path,
+    vault_key: Option<&[u8; 32]>,
+) -> Result<(), String> {
     if row.table != HISTORY {
         return Ok(());
     }

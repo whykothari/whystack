@@ -48,36 +48,24 @@ pub fn snapshot_with(project: &Path, read: &dyn Fn(&Path) -> Option<String>) -> 
             read(&h.join(".claude/settings.json")).map(|t| hide_in_text("settings.json", &t)),
         ));
     }
-    seen.push(home_file(
-        "~/.claude.json (MCP servers of this project)",
-        claude_servers(project, read),
-    ));
+    seen.push(home_file("~/.claude.json (MCP servers of this project)", claude_servers(project, read)));
     seen
 }
 
 pub fn claude_file() -> Option<PathBuf> {
-    std::env::var_os("CLAUDE_CONFIG_DIR")
-        .map(PathBuf::from)
-        .or_else(home)
-        .map(|d| d.join(".claude.json"))
+    std::env::var_os("CLAUDE_CONFIG_DIR").map(PathBuf::from).or_else(home).map(|d| d.join(".claude.json"))
 }
 
 pub fn claude_servers(project: &Path, read: &dyn Fn(&Path) -> Option<String>) -> Option<String> {
     let value: Value = serde_json::from_str(&read(&claude_file()?)?).ok()?;
     let entry = value.get("projects")?.get(project.to_str()?)?;
     let mut out = serde_json::Map::new();
-    if let Some(servers) = entry
-        .get("mcpServers")
-        .filter(|v| v.as_object().is_some_and(|o| !o.is_empty()))
-    {
+    if let Some(servers) = entry.get("mcpServers").filter(|v| v.as_object().is_some_and(|o| !o.is_empty())) {
         let mut servers = servers.clone();
         hide_secrets(&mut servers);
         out.insert("mcpServers".into(), servers);
     }
-    if let Some(off) = entry
-        .get("disabledMcpServers")
-        .filter(|v| v.as_array().is_some_and(|a| !a.is_empty()))
-    {
+    if let Some(off) = entry.get("disabledMcpServers").filter(|v| v.as_array().is_some_and(|a| !a.is_empty())) {
         out.insert("disabledMcpServers".into(), off.clone());
     }
     if out.is_empty() {
@@ -108,22 +96,16 @@ pub fn hide_toml(text: &str) -> String {
         let indent = &line[..line.len() - t.len()];
         if t.starts_with('[') {
             let name = t.trim_start_matches('[').split(']').next().unwrap_or("");
-            let parts: Vec<&str> = name
-                .split('.')
-                .map(|p| p.trim().trim_matches('"').trim_matches('\''))
-                .collect();
+            let parts: Vec<&str> = name.split('.').map(|p| p.trim().trim_matches('"').trim_matches('\'')).collect();
             let at = parts.iter().position(|p| *p == "mcp_servers");
             server = at.is_some_and(|i| parts.len() == i + 2);
-            secret =
-                at.is_some_and(|i| parts.len() == i + 3 && SECRET_KEYS.contains(&parts[i + 2]));
+            secret = at.is_some_and(|i| parts.len() == i + 3 && SECRET_KEYS.contains(&parts[i + 2]));
             out.push_str(line);
             continue;
         }
         let key = t.split('=').next().unwrap_or("").trim();
         let first = key.split('.').next().unwrap_or("").trim().trim_matches('"');
-        let hide = t.contains('=')
-            && !t.starts_with('#')
-            && (secret || (server && SECRET_KEYS.contains(&first)));
+        let hide = t.contains('=') && !t.starts_with('#') && (secret || (server && SECRET_KEYS.contains(&first)));
         if !hide {
             out.push_str(&hide_line_with_secret(indent, t, line));
         } else if secret || key.contains('.') {
@@ -145,10 +127,7 @@ pub fn hide_json(text: &str) -> String {
         let (opens, closes) = (line.matches('{').count(), line.matches('}').count());
         if depth > 0 {
             match t.split_once(':').filter(|_| t.starts_with('"')) {
-                Some((key, _)) => out.push_str(&format!(
-                    "{indent}{key}: \"(hidden)\"{comma}{}",
-                    line_end(line)
-                )),
+                Some((key, _)) => out.push_str(&format!("{indent}{key}: \"(hidden)\"{comma}{}", line_end(line))),
                 None => out.push_str(line),
             }
             depth = (depth + opens).saturating_sub(closes);
@@ -161,10 +140,7 @@ pub fn hide_json(text: &str) -> String {
             out.push_str(line);
             depth = opens - closes;
         } else {
-            out.push_str(&format!(
-                "{indent}\"{key}\": {{ (hidden) }}{comma}{}",
-                line_end(line)
-            ));
+            out.push_str(&format!("{indent}\"{key}\": {{ (hidden) }}{comma}{}", line_end(line)));
         }
     }
     out
@@ -179,28 +155,18 @@ pub fn hide_line_with_secret(indent: &str, t: &str, line: &str) -> String {
             i != own
                 && !t[..i].ends_with(word)
                 && !rest.starts_with(word)
-                && rest
-                    .trim_start_matches('"')
-                    .trim_start()
-                    .starts_with([':', '=', '.'])
+                && rest.trim_start_matches('"').trim_start().starts_with([':', '=', '.'])
         })
     });
     if names_secret {
-        format!(
-            "{indent}(hidden: an env or header value is on this line){}",
-            line_end(line)
-        )
+        format!("{indent}(hidden: an env or header value is on this line){}", line_end(line))
     } else {
         line.to_string()
     }
 }
 
 pub fn hide_secrets(servers: &mut Value) {
-    for server in servers
-        .as_object_mut()
-        .into_iter()
-        .flat_map(|o| o.values_mut())
-    {
+    for server in servers.as_object_mut().into_iter().flat_map(|o| o.values_mut()) {
         for key in ["env", "headers"] {
             if let Some(map) = server.get_mut(key).and_then(Value::as_object_mut) {
                 for v in map.values_mut() {
@@ -213,17 +179,9 @@ pub fn hide_secrets(servers: &mut Value) {
 
 pub fn ops<'a>(old: &[&'a str], new: &[&'a str]) -> Vec<(char, &'a str)> {
     let head = old.iter().zip(new).take_while(|(a, b)| a == b).count();
-    let tail = old[head..]
-        .iter()
-        .rev()
-        .zip(new[head..].iter().rev())
-        .take_while(|(a, b)| a == b)
-        .count();
+    let tail = old[head..].iter().rev().zip(new[head..].iter().rev()).take_while(|(a, b)| a == b).count();
     let mut out: Vec<(char, &str)> = old[..head].iter().map(|l| (' ', *l)).collect();
-    out.extend(middle(
-        &old[head..old.len() - tail],
-        &new[head..new.len() - tail],
-    ));
+    out.extend(middle(&old[head..old.len() - tail], &new[head..new.len() - tail]));
     out.extend(old[old.len() - tail..].iter().map(|l| (' ', *l)));
     out
 }
@@ -231,11 +189,7 @@ pub fn ops<'a>(old: &[&'a str], new: &[&'a str]) -> Vec<(char, &'a str)> {
 pub fn middle<'a>(old: &[&'a str], new: &[&'a str]) -> Vec<(char, &'a str)> {
     let (n, m) = (old.len(), new.len());
     if n.saturating_mul(m) > MAX_CELLS {
-        return old
-            .iter()
-            .map(|l| ('-', *l))
-            .chain(new.iter().map(|l| ('+', *l)))
-            .collect();
+        return old.iter().map(|l| ('-', *l)).chain(new.iter().map(|l| ('+', *l))).collect();
     }
     let w = m + 1;
     let mut common = vec![0u32; (n + 1) * w];

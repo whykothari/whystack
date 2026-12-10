@@ -22,9 +22,7 @@ pub fn is_stack(dir: &Path) -> bool {
 }
 
 pub fn home_stack() -> Option<PathBuf> {
-    whystack_home()
-        .and_then(|dir| fs::canonicalize(dir.join("stack")).ok())
-        .filter(|dir| is_stack(dir))
+    whystack_home().and_then(|dir| fs::canonicalize(dir.join("stack")).ok()).filter(|dir| is_stack(dir))
 }
 
 pub fn set_stack_root(dir: Option<PathBuf>) {
@@ -54,7 +52,5 @@ pub fn state_dir() -> Result<PathBuf, String> {
 }
 
 pub fn home_dir_of(name: &str) -> Result<PathBuf, String> {
-    whystack_home()
-        .map(|dir| dir.join(name))
-        .ok_or_else(|| "cannot find your home folder".to_string())
+    whystack_home().map(|dir| dir.join(name)).ok_or_else(|| "cannot find your home folder".to_string())
 }

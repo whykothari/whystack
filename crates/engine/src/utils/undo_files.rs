@@ -47,11 +47,7 @@ fn put_back(
             None => {}
         }
     }
-    if out.is_empty() && old.is_none() {
-        Some(None)
-    } else {
-        Some(Some(Value::Object(out)))
-    }
+    if out.is_empty() && old.is_none() { Some(None) } else { Some(Some(Value::Object(out))) }
 }
 
 pub fn revert(entry: &Entry, skipped: &mut Vec<String>) -> Result<(), String> {
@@ -89,7 +85,10 @@ pub fn revert(entry: &Entry, skipped: &mut Vec<String>) -> Result<(), String> {
                 }
             }
             let wrote_none = data["keys"].as_array().is_none_or(Vec::is_empty);
-            if data["made"] == Value::Bool(true) && (value != before || wrote_none) && value.as_object().is_some_and(|m| m.is_empty()) {
+            if data["made"] == Value::Bool(true)
+                && (value != before || wrote_none)
+                && value.as_object().is_some_and(|m| m.is_empty())
+            {
                 fs::remove_file(path).map_err(|e| e.to_string())?;
             } else if value != before {
                 write_text(path, &render(path, &value), None)?;
@@ -135,13 +134,21 @@ pub fn rollback_stale(db: &Connection, state: &Path) -> Result<Vec<String>, Stri
     for id in change_history::pending(db)? {
         let found = change_history::entries(db, id, change_history::found_key(state).as_ref())?;
         if found.iter().any(|e| e.lost || e.data.is_none()) {
-            change_history::finish(db, id, change_history::ROLLED_BACK, Some("a crash left it pending, with no readable copy of some files"))?;
+            change_history::finish(
+                db,
+                id,
+                change_history::ROLLED_BACK,
+                Some("a crash left it pending, with no readable copy of some files"),
+            )?;
             said.push("whystack found an apply that a crash cut short. It has no readable copy of some of its files, so it changed no file. Check the files of that apply".to_string());
             continue;
         }
         let skipped = revert_all(db, state, id)?;
         change_history::finish(db, id, change_history::ROLLED_BACK, Some("a crash left it pending"))?;
-        said.push(format!("whystack rolled back an apply that a crash cut short ({} files left as they are)", skipped.len()));
+        said.push(format!(
+            "whystack rolled back an apply that a crash cut short ({} files left as they are)",
+            skipped.len()
+        ));
     }
     Ok(said)
 }
@@ -158,10 +165,7 @@ pub type Restore = fn(&Connection, &change_history::Row, &Path, Option<&[u8; 32]
 pub fn undo(env: Env, project: &Path, restore: Restore) -> Result<Vec<Line>, String> {
     let _lock = change_lock::lock(&env.state)?;
     let db = whystack_base::database::open_in(&env.state)?;
-    let mut out: Vec<Line> = rollback_stale(&db, &env.state)?
-        .into_iter()
-        .map(Line::Say)
-        .collect();
+    let mut out: Vec<Line> = rollback_stale(&db, &env.state)?.into_iter().map(Line::Say).collect();
     let key = project.display().to_string();
     let row = can_undo(&db, &key).ok_or_else(|| format!("{} has no change to undo", short(project)))?;
     if change_history::entries(&db, row.id, change_history::found_key(&env.state).as_ref())?.iter().any(|e| e.lost) {

@@ -3,9 +3,8 @@ use super::*;
 #[test]
 fn finds_skill_names() {
     let claude = r#"{"input":{"skill":"grilling"}} <command-name>/unslop</command-name> {"skill":"codex:rescue"}"#;
-    let found: Vec<&str> = names_between(claude, "\"skill\":\"", '"')
-        .chain(names_between(claude, "<command-name>/", '<'))
-        .collect();
+    let found: Vec<&str> =
+        names_between(claude, "\"skill\":\"", '"').chain(names_between(claude, "<command-name>/", '<')).collect();
     assert_eq!(found, ["grilling", "codex:rescue", "unslop"]);
     assert_eq!(skill_key("~/p/skills/c", Some(Path::new("/h")), None), "/h/p/skills/c");
     assert_eq!(skill_key("skills/c", None, Some(Path::new("/w/plug"))), "/w/plug/skills/c");
@@ -17,10 +16,30 @@ fn finds_skill_names() {
     assert_eq!(codex_reads(shell), ["/nowhere/skills/r"]);
     let wc = r#"{"payload":{"type":"item_completed","item":{"type":"CommandExecution","command":["wc","-c","/nowhere/My Stack/skills/r/SKILL.md"]}}}"#;
     assert_eq!(codex_reads(wc), ["/nowhere/My Stack/skills/r"]);
-    assert_eq!(copilot_reads(r#"{"type":"tool.execution_start","data":{"toolName":"x","arguments":{"path":"/work/My Stack/skills/r/SKILL.md"}}}"#), ["/work/My Stack/skills/r"]);
-    assert_eq!(copilot_reads(r#"{"type":"tool.execution_start","data":{"toolName":"x","arguments":{"command":"/bin/cat /work/skills/r/SKILL.md"}}}"#), ["/work/skills/r"]);
-    assert_eq!(copilot_reads(r#"{"type":"tool.execution_start","data":{"toolName":"x","arguments":{"command":"cat /work/My\\ Stack/skills/r/SKILL.md"}}}"#), ["/work/My Stack/skills/r"]);
-    assert_eq!(copilot_reads(r#"{"type":"tool.execution_start","data":{"toolName":"x","arguments":"{\"path\":\"/w/My Stack/skills/r/SKILL.md\"}"}}"#), ["/w/My Stack/skills/r"]);
+    assert_eq!(
+        copilot_reads(
+            r#"{"type":"tool.execution_start","data":{"toolName":"x","arguments":{"path":"/work/My Stack/skills/r/SKILL.md"}}}"#
+        ),
+        ["/work/My Stack/skills/r"]
+    );
+    assert_eq!(
+        copilot_reads(
+            r#"{"type":"tool.execution_start","data":{"toolName":"x","arguments":{"command":"/bin/cat /work/skills/r/SKILL.md"}}}"#
+        ),
+        ["/work/skills/r"]
+    );
+    assert_eq!(
+        copilot_reads(
+            r#"{"type":"tool.execution_start","data":{"toolName":"x","arguments":{"command":"cat /work/My\\ Stack/skills/r/SKILL.md"}}}"#
+        ),
+        ["/work/My Stack/skills/r"]
+    );
+    assert_eq!(
+        copilot_reads(
+            r#"{"type":"tool.execution_start","data":{"toolName":"x","arguments":"{\"path\":\"/w/My Stack/skills/r/SKILL.md\"}"}}"#
+        ),
+        ["/w/My Stack/skills/r"]
+    );
     let options = r#"{"payload":{"type":"item_completed","item":{"type":"CommandExecution","command":["bash","--noprofile","-o","pipefail","-lc","cat /nowhere/skills/r/SKILL.md"]}}}"#;
     assert_eq!(codex_reads(options), ["/nowhere/skills/r"]);
     let dir = std::env::temp_dir().join(format!("whystack-copilot-{}", std::process::id()));
@@ -28,13 +47,29 @@ fn finds_skill_names() {
     fs::write(dir.join("workspace.yaml"), "id: x\ncwd: /nowhere/role\n").unwrap();
     let cwd = copilot_cwd(&dir.join("events.jsonl"));
     assert_eq!(cwd.as_deref(), Some(Path::new("/nowhere/role")));
-    let counts = count_record(r#"{"type":"tool.execution_start","data":{"toolName":"x","arguments":{"command":"cat skills/r/SKILL.md"}}}"#, Kind::Copilot, cwd.as_deref());
+    let counts = count_record(
+        r#"{"type":"tool.execution_start","data":{"toolName":"x","arguments":{"command":"cat skills/r/SKILL.md"}}}"#,
+        Kind::Copilot,
+        cwd.as_deref(),
+    );
     assert_eq!(counts.skills.keys().collect::<Vec<_>>(), ["/nowhere/role/skills/r"]);
     let _ = fs::remove_dir_all(&dir);
     assert!(copilot_reads(r#"{"type":"tool.execution_start","data":{"toolName":"create","arguments":{"file_text":"{\"command\":\"cat /work/skills/r/SKILL.md\"}"}}}"#).is_empty());
-    assert!(copilot_reads(r#"{"type":"user.message","data":{"content":"Please explain skills/r/SKILL.md"}}"#).is_empty());
-    assert_eq!(copilot_reads(r#"{"type":"tool.execution_start","data":{"toolName":"x","arguments":{"command":"cd ../second && cat skills/r/SKILL.md"}}}"#), ["../second/skills/r"]);
-    assert_eq!(copilot_reads(r#"{"type":"tool.execution_start","data":{"toolName":"x","arguments":{"command":"bash -c 'cat /work/skills/r/SKILL.md'"}}}"#), ["/work/skills/r"]);
+    assert!(
+        copilot_reads(r#"{"type":"user.message","data":{"content":"Please explain skills/r/SKILL.md"}}"#).is_empty()
+    );
+    assert_eq!(
+        copilot_reads(
+            r#"{"type":"tool.execution_start","data":{"toolName":"x","arguments":{"command":"cd ../second && cat skills/r/SKILL.md"}}}"#
+        ),
+        ["../second/skills/r"]
+    );
+    assert_eq!(
+        copilot_reads(
+            r#"{"type":"tool.execution_start","data":{"toolName":"x","arguments":{"command":"bash -c 'cat /work/skills/r/SKILL.md'"}}}"#
+        ),
+        ["/work/skills/r"]
+    );
 }
 
 #[test]
@@ -43,13 +78,29 @@ fn matches_stack_skills_and_servers_by_full_id() {
     let market = json!({ "name": "whystack", "plugins": [{ "name": "whystack", "source": "./roles/core" }] });
     assert_eq!(plugin_of(&market, "role", "core"), "whystack");
     assert_eq!(plugin_of(&market, "tool", "figma"), "figma");
-    let core = StackSkill { plugin: "whystack".into(), name: "grilling".into(), dir: "/none/grilling".into(), core: true };
-    let role = StackSkill { plugin: "engineering".into(), name: "brainstorming".into(), dir: "/none/brainstorming".into(), core: false };
+    let core =
+        StackSkill { plugin: "whystack".into(), name: "grilling".into(), dir: "/none/grilling".into(), core: true };
+    let role = StackSkill {
+        plugin: "engineering".into(),
+        name: "brainstorming".into(),
+        dir: "/none/brainstorming".into(),
+        core: false,
+    };
     assert!(is_skill("grilling", &core, "whystack", home));
     assert!(is_skill("/h/.agents/skills/grilling", &core, "whystack", home));
     assert!(is_skill("engineering:brainstorming", &role, "whystack", home));
-    assert!(is_skill("/h/.codex/plugins/cache/whystack/engineering/1.0.0/skills/brainstorming", &role, "whystack", home));
-    assert!(!is_skill("/h/.codex/plugins/cache/whystack/engineering/1.0.0/examples/skills/brainstorming", &role, "whystack", home));
+    assert!(is_skill(
+        "/h/.codex/plugins/cache/whystack/engineering/1.0.0/skills/brainstorming",
+        &role,
+        "whystack",
+        home
+    ));
+    assert!(!is_skill(
+        "/h/.codex/plugins/cache/whystack/engineering/1.0.0/examples/skills/brainstorming",
+        &role,
+        "whystack",
+        home
+    ));
     assert!(!is_skill("brainstorming", &role, "whystack", home));
     assert!(!is_skill("superpowers:brainstorming", &role, "whystack", home));
     assert!(!is_skill("/p/.claude/skills/brainstorming", &role, "whystack", home));
@@ -65,10 +116,7 @@ fn reads_only_new_full_lines() {
     let path = dir.join("log.jsonl");
     fs::write(&path, "{\"skill\":\"a\"}\n{\"skill\":\"b").unwrap();
     let (offset, text) = read_lines(&path, 0).unwrap();
-    assert_eq!(
-        count_text(&text, Kind::Claude, 5, None).since(0).skills.get("a"),
-        Some(&1)
-    );
+    assert_eq!(count_text(&text, Kind::Claude, 5, None).since(0).skills.get("a"), Some(&1));
     assert!(!text.contains("\"b"));
     fs::write(&path, "{\"skill\":\"a\"}\n{\"skill\":\"b\"}\n").unwrap();
     let (_, rest) = read_lines(&path, offset).unwrap();
@@ -81,9 +129,9 @@ fn reads_compressed_logs() {
     let dir = std::env::temp_dir().join(format!("whystack-zst-{}", std::process::id()));
     fs::create_dir_all(&dir).unwrap();
     let frames: [u8; 54] = [
-        40, 181, 47, 253, 4, 88, 113, 0, 0, 123, 34, 115, 107, 105, 108, 108, 34, 58, 34, 97, 34,
-        125, 10, 41, 74, 39, 184, 40, 181, 47, 253, 4, 88, 113, 0, 0, 123, 34, 115, 107, 105, 108,
-        108, 34, 58, 34, 98, 34, 125, 10, 87, 38, 161, 152,
+        40, 181, 47, 253, 4, 88, 113, 0, 0, 123, 34, 115, 107, 105, 108, 108, 34, 58, 34, 97, 34, 125, 10, 41, 74, 39,
+        184, 40, 181, 47, 253, 4, 88, 113, 0, 0, 123, 34, 115, 107, 105, 108, 108, 34, 58, 34, 98, 34, 125, 10, 87, 38,
+        161, 152,
     ];
     let path = dir.join("log.jsonl.zst");
     fs::write(&path, frames).unwrap();
@@ -122,15 +170,10 @@ fn counts_each_record_on_its_day() {
 #[test]
 fn finds_mcp_calls() {
     let claude = r#"{"name":"mcp__pencil__get_style","defer_loading":true} {"type":"tool_use","id":"toolu_1","name":"mcp__pencil__execute","input":{}} {"type":"tool_use","id":"toolu_2","name":"Bash"}"#;
-    let found: Vec<&str> = value_after(claude, "\"type\":\"tool_use\",", "name")
-        .filter_map(mcp_server)
-        .collect();
+    let found: Vec<&str> = value_after(claude, "\"type\":\"tool_use\",", "name").filter_map(mcp_server).collect();
     assert_eq!(found, ["pencil"]);
     let codex = r#"{"payload":{"type":"item_completed","item":{"type":"McpToolCall","id":"x","server":"codex_apps","tool":"drive.list"}}}"#;
-    assert_eq!(
-        value_after(codex, "\"type\":\"McpToolCall\",", "server").collect::<Vec<_>>(),
-        ["codex_apps"]
-    );
+    assert_eq!(value_after(codex, "\"type\":\"McpToolCall\",", "server").collect::<Vec<_>>(), ["codex_apps"]);
 }
 
 #[test]

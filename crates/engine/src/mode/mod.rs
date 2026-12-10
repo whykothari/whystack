@@ -12,9 +12,9 @@ pub mod project_files;
 pub mod project_list;
 pub mod project_modes;
 pub mod stop_mode;
-pub mod use_mode;
 #[cfg(test)]
 mod tests;
+pub mod use_mode;
 
 pub use forget_worktrees::Forget;
 pub use mode_state::{ModeState, Trust};

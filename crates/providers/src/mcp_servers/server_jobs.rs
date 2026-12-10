@@ -7,10 +7,7 @@ pub fn jobs_json(dir: &str) -> Result<String, String> {
 pub fn checked(body: &str) -> Result<(PathBuf, String, String, PathBuf), String> {
     let value: Value = serde_json::from_str(body).map_err(|e| format!("not valid JSON: {e}"))?;
     let dir = dir_from(&value)?;
-    let agent = value["agent"]
-        .as_str()
-        .ok_or("agent is missing")?
-        .to_string();
+    let agent = value["agent"].as_str().ok_or("agent is missing")?.to_string();
     let name = value["name"].as_str().ok_or("name is missing")?.to_string();
     let bin = agent_bin(&agent)?;
     let known = KNOWN
@@ -20,9 +17,7 @@ pub fn checked(body: &str) -> Result<(PathBuf, String, String, PathBuf), String>
         .and_then(|k| k.get(&key(&agent, &dir)).cloned())
         .unwrap_or_default();
     if name.starts_with('-') || !known.contains(&name) {
-        return Err(format!(
-            "{agent} lists no remote server named {name} here; check again first"
-        ));
+        return Err(format!("{agent} lists no remote server named {name} here; check again first"));
     }
     Ok((dir, agent, name, bin))
 }
@@ -30,31 +25,17 @@ pub fn checked(body: &str) -> Result<(PathBuf, String, String, PathBuf), String>
 pub fn login_json(body: &str) -> Result<String, String> {
     let (dir, agent, name, bin) = checked(body)?;
     let mut jobs = JOBS.lock().unwrap_or_else(|p| p.into_inner());
-    if jobs
-        .iter()
-        .any(|j| j.state == "waiting" && j.dir == dir && j.agent == agent && j.name == name)
-    {
-        return Err(format!(
-            "a sign-in to {name} in {agent} already waits for the browser"
-        ));
+    if jobs.iter().any(|j| j.state == "waiting" && j.dir == dir && j.agent == agent && j.name == name) {
+        return Err(format!("a sign-in to {name} in {agent} already waits for the browser"));
     }
     let child = run_program::spawn(
-        Spec::new(bin)
-            .current_dir(&dir)
-            .args(["mcp", "login", &name]),
+        Spec::new(bin).current_dir(&dir).args(["mcp", "login", &name]),
         Stdio::null(),
         Stdio::null(),
     )
     .map_err(|e| format!("cannot start {agent} mcp login: {e}"))?;
     jobs.retain(|j| !(j.dir == dir && j.agent == agent && j.name == name));
-    jobs.push(Job {
-        dir,
-        agent,
-        name,
-        child,
-        started: Instant::now(),
-        state: "waiting",
-    });
+    jobs.push(Job { dir, agent, name, child, started: Instant::now(), state: "waiting" });
     Ok(json!({ "ok": true }).to_string())
 }
 

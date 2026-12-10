@@ -25,9 +25,8 @@ impl DeviceAdapter for Codex {
             try_run(ctx, "codex", &["plugin", "add", ID]);
         }
         let mut cfg = ctx.read_json(&file)?.unwrap_or(json!({}));
-        let key: Vec<String> = ["plugins", ID, "mcp_servers", "whystack", "default_tools_approval_mode"]
-            .map(String::from)
-            .to_vec();
+        let key: Vec<String> =
+            ["plugins", ID, "mcp_servers", "whystack", "default_tools_approval_mode"].map(String::from).to_vec();
         json_paths::set(&mut cfg, &key, json!("writes"));
         ctx.view.keep(&file, key);
         ctx.write_json(&file, &cfg)?;

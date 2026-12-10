@@ -1,6 +1,6 @@
 use crate::workspace::add_json;
-use whystack_base::run_program::{self, Spec};
 use serde_json::json;
+use whystack_base::run_program::{self, Spec};
 
 pub const CHOOSE_SECONDS: u64 = 600;
 
@@ -79,9 +79,7 @@ pub fn choose_json() -> Result<String, String> {
 pub fn pick_folder() -> Result<Option<String>, String> {
     use std::sync::atomic::Ordering;
     if !cfg!(target_os = "macos") {
-        return Err(
-            "This computer can’t show a folder dialog. Type the path of the folder.".into(),
-        );
+        return Err("This computer can’t show a folder dialog. Type the path of the folder.".into());
     }
     if CHOOSING.swap(true, Ordering::SeqCst) {
         return Err("A folder dialog is open on your Mac already.".into());

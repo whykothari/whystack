@@ -2,10 +2,7 @@ use super::*;
 use adapters::{ModeAdapter, OwnedFile};
 
 fn owned_files(owned: &ProjectMode) -> Vec<(OwnedFile, &Value)> {
-    adapters::all()
-        .iter()
-        .filter_map(|w| Some((w.settings()?, w.old(owned)?)))
-        .collect()
+    adapters::all().iter().filter_map(|w| Some((w.settings()?, w.old(owned)?))).collect()
 }
 
 pub fn expect_none(ctx: &mut Ctx, dir: &Path, owned: &ProjectMode) -> Result<(), String> {
@@ -95,7 +92,13 @@ pub fn unuse(
     Ok(kept)
 }
 
-fn seed_old(ctx: &Ctx, main: &Path, writer: &dyn ModeAdapter, values: Option<&Value>, row: Option<&ProjectMode>) -> Result<Option<Value>, String> {
+fn seed_old(
+    ctx: &Ctx,
+    main: &Path,
+    writer: &dyn ModeAdapter,
+    values: Option<&Value>,
+    row: Option<&ProjectMode>,
+) -> Result<Option<Value>, String> {
     if writer.settings().is_none() {
         return Ok(None);
     }

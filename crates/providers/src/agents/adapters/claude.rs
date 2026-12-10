@@ -1,10 +1,10 @@
 use super::agent_table::{Agent, Install};
 use crate::agents::agent_port::{AgentActs, signed};
 use crate::agents::run_capped;
-use whystack_base::run_program::Spec;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
+use whystack_base::run_program::Spec;
 
 pub const AGENT: Agent = Agent {
     id: "claude",
@@ -30,7 +30,8 @@ impl AgentActs for Claude {
 
     fn auth(&self, bin: &Path) -> Value {
         let unknown = json!({ "state": "unknown" });
-        let Ok((_, text)) = run_capped(Spec::new(bin).args(["auth", "status", "--json"]), Duration::from_secs(10)) else {
+        let Ok((_, text)) = run_capped(Spec::new(bin).args(["auth", "status", "--json"]), Duration::from_secs(10))
+        else {
             return unknown;
         };
         let Ok(status) = serde_json::from_str::<Value>(&text) else {
@@ -45,7 +46,5 @@ pub fn claude_settings(home: &Path) -> PathBuf {
 }
 
 pub fn claude_json(home: &Path) -> PathBuf {
-    std::env::var_os("CLAUDE_CONFIG_DIR")
-        .map_or_else(|| home.to_path_buf(), PathBuf::from)
-        .join(".claude.json")
+    std::env::var_os("CLAUDE_CONFIG_DIR").map_or_else(|| home.to_path_buf(), PathBuf::from).join(".claude.json")
 }

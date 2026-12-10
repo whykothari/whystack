@@ -1,15 +1,15 @@
-use crate::mode::Ctx;
 use crate::Act;
-use whystack_base::run_program::Spec;
-use whystack_providers::agents::adapters::claude::claude_json;
-use crate::mode::adapters::{self, ModeJob, ModeAdapter, OwnedFile};
-use whystack_base::json_paths;
+use crate::mode::Ctx;
+use crate::mode::adapters::{self, ModeAdapter, ModeJob, OwnedFile};
 use crate::mode::project_modes::ProjectMode;
-use whystack_base::run_program;
-use whystack_stack::find_stack::short;
-use whystack_stack::stack_files::strings;
 use serde_json::{Value, json};
 use std::path::Path;
+use whystack_base::json_paths;
+use whystack_base::run_program;
+use whystack_base::run_program::Spec;
+use whystack_providers::agents::adapters::claude::claude_json;
+use whystack_stack::find_stack::short;
+use whystack_stack::stack_files::strings;
 
 pub struct Claude;
 
@@ -38,7 +38,6 @@ pub fn claude_cli(ctx: &mut Ctx, dir: Option<&Path>, args: &[&str], stdin: Optio
     }
     ok
 }
-
 
 const SETTINGS: &str = ".claude/settings.local.json";
 
@@ -80,7 +79,8 @@ fn add(ctx: &mut Ctx, dir: &Path, name: &str, def: &Value) -> bool {
     if claude_cli(ctx, Some(dir), &["mcp", "add-json", "--scope", "local", name, "-"], Some(&text)) {
         return true;
     }
-    if plain_url(def) && claude_cli(ctx, Some(dir), &["mcp", "add-json", "--scope", "local", name, text.as_str()], None) {
+    if plain_url(def) && claude_cli(ctx, Some(dir), &["mcp", "add-json", "--scope", "local", name, text.as_str()], None)
+    {
         return true;
     }
     ctx.say(format!(
@@ -220,7 +220,11 @@ impl ModeAdapter for Claude {
         let keys = &job.values["claude"];
         let old = adapters::write_keys(ctx, &job.dir.join(SETTINGS), keys, job.default_of("claude"))?;
         row.set("claude", "old", Some(old));
-        row.set("claude", "keys", Some(json!(keys.as_object().map(|m| m.keys().cloned().collect::<Vec<_>>()).unwrap_or_default())));
+        row.set(
+            "claude",
+            "keys",
+            Some(json!(keys.as_object().map(|m| m.keys().cloned().collect::<Vec<_>>()).unwrap_or_default())),
+        );
         add_servers(ctx, job, row);
         row.set("claude", "off", leave_off(ctx, job.dir, job.mcp_off));
         Ok(())
@@ -239,7 +243,13 @@ impl ModeAdapter for Claude {
             .collect()
     }
 
-    fn unuse(&self, ctx: &mut Ctx, dir: &Path, owned: &ProjectMode, keep: Option<&Value>) -> Result<Vec<String>, String> {
+    fn unuse(
+        &self,
+        ctx: &mut Ctx,
+        dir: &Path,
+        owned: &ProjectMode,
+        keep: Option<&Value>,
+    ) -> Result<Vec<String>, String> {
         let kept = remove_servers(ctx, dir, owned, keep)?;
         let file = claude_json(&ctx.env.home);
         if !owned.list("claude", "off").is_empty()

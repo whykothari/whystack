@@ -9,21 +9,12 @@ pub struct Stack {
 
 impl Stack {
     pub fn load(root: &Path) -> Result<Stack, String> {
-        let market =
-            read_json(&root.join(".claude-plugin/marketplace.json")).unwrap_or(Value::Null);
-        Ok(Stack {
-            root: root.to_path_buf(),
-            market,
-        })
+        let market = read_json(&root.join(".claude-plugin/marketplace.json")).unwrap_or(Value::Null);
+        Ok(Stack { root: root.to_path_buf(), market })
     }
 
     pub fn plugins(&self) -> Vec<&Map<String, Value>> {
-        self.market["plugins"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(Value::as_object)
-            .collect()
+        self.market["plugins"].as_array().into_iter().flatten().filter_map(Value::as_object).collect()
     }
 
     pub fn roles(&self) -> Vec<String> {

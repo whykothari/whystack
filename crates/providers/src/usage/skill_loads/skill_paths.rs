@@ -44,7 +44,9 @@ fn command_paths(words: &[&str]) -> Vec<String> {
     words
         .iter()
         .enumerate()
-        .flat_map(|(i, w)| if Some(i) == script { script_paths(w) } else { word_path(w).map(str::to_string).into_iter().collect() })
+        .flat_map(|(i, w)| {
+            if Some(i) == script { script_paths(w) } else { word_path(w).map(str::to_string).into_iter().collect() }
+        })
         .collect()
 }
 
@@ -71,7 +73,10 @@ pub fn file_url_path(url: &str) -> PathBuf {
     let mut out = Vec::with_capacity(raw.len());
     let mut i = 0;
     while i < raw.len() {
-        let hex = raw.get(i + 1..i + 3).and_then(|h| std::str::from_utf8(h).ok()).and_then(|h| u8::from_str_radix(h, 16).ok());
+        let hex = raw
+            .get(i + 1..i + 3)
+            .and_then(|h| std::str::from_utf8(h).ok())
+            .and_then(|h| u8::from_str_radix(h, 16).ok());
         match (raw[i], hex) {
             (b'%', Some(b)) => {
                 out.push(b);
@@ -110,7 +115,8 @@ pub fn codex_reads(line: &str) -> Vec<String> {
     let command: Vec<&str> = item["command"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
     let home = home();
     let cwd = item["cwd"].as_str().map(file_url_path);
-    let mut names: Vec<String> = command_paths(&command).iter().map(|p| skill_key(p, home.as_deref(), cwd.as_deref())).collect();
+    let mut names: Vec<String> =
+        command_paths(&command).iter().map(|p| skill_key(p, home.as_deref(), cwd.as_deref())).collect();
     names.sort();
     names.dedup();
     names

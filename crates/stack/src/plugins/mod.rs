@@ -2,9 +2,11 @@ mod check_marketplaces;
 
 pub use check_marketplaces::*;
 
-use crate::stack_files::{check_name, read_json, no_links, parse, save, stack_lock, text_of, top_file, write_new, yaml_quote};
-use crate::roles::mode_name_free;
 use crate::find_stack::stack;
+use crate::roles::mode_name_free;
+use crate::stack_files::{
+    check_name, no_links, parse, read_json, save, stack_lock, text_of, top_file, write_new, yaml_quote,
+};
 use crate::text_checks::json_match;
 use serde_json::{Value, json};
 use std::fs;
@@ -17,11 +19,8 @@ pub const CODEX_MARKETPLACE: &str = ".agents/plugins/marketplace.json";
 pub const PLUGIN_TYPES: [&str; 3] = ["role", "tool", "mod"];
 
 pub fn plugin_type(stack: &Path, entry: &Value) -> String {
-    let source = entry["source"]
-        .as_str()
-        .or_else(|| entry["source"]["path"].as_str())
-        .unwrap_or("")
-        .trim_start_matches("./");
+    let source =
+        entry["source"].as_str().or_else(|| entry["source"]["path"].as_str()).unwrap_or("").trim_start_matches("./");
     let dir = stack.join(source);
     for file in ["plugin.json", ".claude-plugin/plugin.json"] {
         let value = read_json(&dir.join(file)).unwrap_or(Value::Null);
@@ -55,21 +54,13 @@ pub fn plugin_name_free(name: &str) -> Result<(), String> {
 
 pub fn plugin_names(path: &str) -> Result<Vec<String>, String> {
     let (_, text) = top_file(path)?;
-    let value: Value =
-        serde_json::from_str(&text).map_err(|e| format!("{path} is not valid JSON: {e}"))?;
-    let list = value["plugins"]
-        .as_array()
-        .ok_or_else(|| format!("{path} has no plugins list"))?;
-    Ok(list
-        .iter()
-        .filter_map(|p| p["name"].as_str().map(str::to_string))
-        .collect())
+    let value: Value = serde_json::from_str(&text).map_err(|e| format!("{path} is not valid JSON: {e}"))?;
+    let list = value["plugins"].as_array().ok_or_else(|| format!("{path} has no plugins list"))?;
+    Ok(list.iter().filter_map(|p| p["name"].as_str().map(str::to_string)).collect())
 }
 
 pub fn plugin_spans(text: &str) -> Result<(Vec<(usize, usize)>, usize), String> {
-    let key = text
-        .find("\"plugins\"")
-        .ok_or("the marketplace has no plugins")?;
+    let key = text.find("\"plugins\"").ok_or("the marketplace has no plugins")?;
     let open = key + text[key..].find('[').ok_or("plugins is not a list")?;
     let close = json_match(text, open).ok_or("the plugins list has no end")?;
     let mut spans = Vec::new();
@@ -90,11 +81,7 @@ pub fn append_plugin(path: &str, entry: &str) -> Result<(), String> {
     let (spans, close) = plugin_spans(&text)?;
     let new_text = match spans.last() {
         Some(&(_, end)) => format!("{},\n{entry}{}", &text[..end], &text[end..]),
-        None => format!(
-            "{}\n{entry}\n  {}",
-            text[..close].trim_end(),
-            &text[close..]
-        ),
+        None => format!("{}\n{entry}\n  {}", text[..close].trim_end(), &text[close..]),
     };
     save(&full, path, &new_text)
 }
@@ -126,11 +113,7 @@ pub fn without_plugin(text: &str, name: &str) -> Result<Option<String>, String> 
     Ok(Some(new_text))
 }
 
-pub fn all_or_nothing(
-    dir: &Path,
-    name: &str,
-    make: impl FnOnce() -> Result<(), String>,
-) -> Result<(), String> {
+pub fn all_or_nothing(dir: &Path, name: &str, make: impl FnOnce() -> Result<(), String>) -> Result<(), String> {
     let had: Vec<bool> = [CLAUDE_MARKETPLACE, CODEX_MARKETPLACE]
         .into_iter()
         .map(|path| plugin_names(path).map(|n| n.iter().any(|n| n == name)))
@@ -205,22 +188,16 @@ mod tests {
 
     #[test]
     fn removes_only_its_own_plugin_entry() {
-        let text = "{\n  \"plugins\": [\n    {\"name\": \"a\"},\n    {\"name\": \"b\"},\n    {\"name\": \"c\"}\n  ]\n}\n";
+        let text =
+            "{\n  \"plugins\": [\n    {\"name\": \"a\"},\n    {\"name\": \"b\"},\n    {\"name\": \"c\"}\n  ]\n}\n";
         let parse = |t: &str| serde_json::from_str::<Value>(t).unwrap()["plugins"].clone();
         for (gone, left) in [("a", ["b", "c"]), ("b", ["a", "c"]), ("c", ["a", "b"])] {
             let out = without_plugin(text, gone).unwrap().unwrap();
-            assert_eq!(
-                parse(&out),
-                json!(left.map(|n| json!({ "name": n }))),
-                "{gone}"
-            );
+            assert_eq!(parse(&out), json!(left.map(|n| json!({ "name": n }))), "{gone}");
         }
         assert_eq!(without_plugin(text, "z").unwrap(), None);
         let one = "{\n  \"plugins\": [\n    {\"name\": \"a\"}\n  ]\n}\n";
-        assert_eq!(
-            parse(&without_plugin(one, "a").unwrap().unwrap()),
-            json!([])
-        );
+        assert_eq!(parse(&without_plugin(one, "a").unwrap().unwrap()), json!([]));
     }
 
     #[test]

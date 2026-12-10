@@ -28,9 +28,7 @@ pub fn md_links(text: &str) -> Vec<String> {
             };
             let link = &after[..end];
             let link = link.split('#').next().unwrap_or("");
-            let scheme = link
-                .split_once(':')
-                .is_some_and(|(s, _)| s.chars().all(|c| c.is_ascii_lowercase()));
+            let scheme = link.split_once(':').is_some_and(|(s, _)| s.chars().all(|c| c.is_ascii_lowercase()));
             if !link.is_empty() && !scheme {
                 out.push(link.to_string());
             }
@@ -55,10 +53,7 @@ pub fn is_host(host: &str) -> bool {
     };
     let last_ok = last.as_bytes().first().is_some_and(u8::is_ascii_alphabetic)
         && last.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-');
-    last_ok
-        && rest
-            .iter()
-            .all(|p| !p.is_empty() && p.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-'))
+    last_ok && rest.iter().all(|p| !p.is_empty() && p.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-'))
 }
 
 pub fn is_port(text: &str) -> bool {
@@ -70,10 +65,7 @@ pub fn is_port(text: &str) -> bool {
 }
 
 pub fn is_mcp_url(url: &str) -> bool {
-    let Some(rest) = url
-        .strip_prefix("https://")
-        .or_else(|| url.strip_prefix("http://"))
-    else {
+    let Some(rest) = url.strip_prefix("https://").or_else(|| url.strip_prefix("http://")) else {
         return false;
     };
     let end = rest.find(['/', '?']).unwrap_or(rest.len());
@@ -88,28 +80,19 @@ pub fn is_mcp_url(url: &str) -> bool {
     if port.is_some_and(|p| !is_port(p)) || !is_host(host) {
         return false;
     }
-    !host
-        .split('.')
-        .any(|l| l.to_ascii_lowercase().starts_with("xn--"))
+    !host.split('.').any(|l| l.to_ascii_lowercase().starts_with("xn--"))
 }
 
 pub fn is_token_name(name: &str) -> bool {
-    !name.is_empty()
-        && name
-            .bytes()
-            .all(|c| c.is_ascii_alphanumeric() || b"!#$%&*+.^_`|~-".contains(&c))
+    !name.is_empty() && name.bytes().all(|c| c.is_ascii_alphanumeric() || b"!#$%&*+.^_`|~-".contains(&c))
 }
 
 pub fn is_header_value(text: &str) -> bool {
-    text.chars()
-        .all(|c| c == '\t' || (' '..='~').contains(&c) || ('\u{80}'..='\u{ff}').contains(&c))
+    text.chars().all(|c| c == '\t' || (' '..='~').contains(&c) || ('\u{80}'..='\u{ff}').contains(&c))
 }
 
 pub fn simple_name(text: &str, extra: &str) -> bool {
-    !text.is_empty()
-        && text
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || extra.contains(c))
+    !text.is_empty() && text.chars().all(|c| c.is_ascii_alphanumeric() || extra.contains(c))
 }
 
 pub fn header(line: &str) -> Option<&str> {
@@ -126,16 +109,10 @@ pub fn toml_array(items: &[String], one_line: bool) -> String {
         return "[]".to_string();
     }
     if one_line {
-        let quoted: Vec<String> = items
-            .iter()
-            .map(|item| Value::String(item.clone()).to_string())
-            .collect();
+        let quoted: Vec<String> = items.iter().map(|item| Value::String(item.clone()).to_string()).collect();
         return format!("[{}]", quoted.join(", "));
     }
-    let lines: String = items
-        .iter()
-        .map(|item| format!("  {},\n", Value::String(item.clone())))
-        .collect();
+    let lines: String = items.iter().map(|item| format!("  {},\n", Value::String(item.clone()))).collect();
     format!("[\n{lines}]")
 }
 
@@ -179,11 +156,7 @@ pub fn matching(text: &str, open: usize) -> Option<usize> {
 
 pub fn json_match(text: &str, open: usize) -> Option<usize> {
     let bytes = text.as_bytes();
-    let (opener, closer) = if bytes[open] == b'[' {
-        (b'[', b']')
-    } else {
-        (b'{', b'}')
-    };
+    let (opener, closer) = if bytes[open] == b'[' { (b'[', b']') } else { (b'{', b'}') };
     let (mut depth, mut in_string, mut i) = (0, false, open);
     while i < bytes.len() {
         let b = bytes[i];

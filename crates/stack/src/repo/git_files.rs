@@ -8,30 +8,17 @@ pub const MAX_COMMITS: &str = "60";
 
 pub fn git(args: &[&str]) -> Result<Vec<u8>, String> {
     let out = run_program::run(
-        Spec::new("git")
-            .arg("-C")
-            .arg(root()?)
-            .args(args)
-            .limit(crate::find_stack::CLI_LIMIT)
-            .with_stderr(),
+        Spec::new("git").arg("-C").arg(root()?).args(args).limit(crate::find_stack::CLI_LIMIT).with_stderr(),
     )
     .map_err(|e| format!("cannot run git: {e}"))?;
     if !out.ok {
-        return Err(format!(
-            "git {} failed: {}",
-            args.join(" "),
-            out.stderr.trim()
-        ));
+        return Err(format!("git {} failed: {}", args.join(" "), out.stderr.trim()));
     }
     Ok(out.stdout.into_bytes())
 }
 
 pub fn lines(bytes: &[u8]) -> Vec<String> {
-    String::from_utf8_lossy(bytes)
-        .lines()
-        .filter(|line| !line.is_empty())
-        .map(str::to_string)
-        .collect()
+    String::from_utf8_lossy(bytes).lines().filter(|line| !line.is_empty()).map(str::to_string).collect()
 }
 
 pub fn split_z(bytes: &[u8]) -> Vec<String> {
@@ -44,9 +31,7 @@ pub fn split_z(bytes: &[u8]) -> Vec<String> {
 
 pub fn is_git() -> bool {
     let top = git(&["rev-parse", "--show-toplevel"]).ok();
-    let top = top
-        .and_then(|out| lines(&out).pop())
-        .and_then(|dir| fs::canonicalize(dir).ok());
+    let top = top.and_then(|out| lines(&out).pop()).and_then(|dir| fs::canonicalize(dir).ok());
     top.is_some() && top == root().ok()
 }
 
@@ -54,9 +39,7 @@ pub fn current_branch() -> Result<String, String> {
     if !is_git() {
         return Ok(String::new());
     }
-    Ok(lines(&git(&["branch", "--show-current"])?)
-        .pop()
-        .unwrap_or_default())
+    Ok(lines(&git(&["branch", "--show-current"])?).pop().unwrap_or_default())
 }
 
 pub fn is_top(path: &str) -> bool {
@@ -75,9 +58,7 @@ pub fn is_plain_file(root: &Path, path: &Path) -> bool {
 }
 
 pub fn inside(root: &Path, path: &Path) -> bool {
-    let (Ok(root), Some(Ok(parent))) =
-        (fs::canonicalize(root), path.parent().map(fs::canonicalize))
-    else {
+    let (Ok(root), Some(Ok(parent))) = (fs::canonicalize(root), path.parent().map(fs::canonicalize)) else {
         return false;
     };
     parent.starts_with(root)
@@ -92,20 +73,10 @@ pub fn paths(reference: &str, scope: &[&str]) -> Result<Vec<String>, String> {
         }
         found
     } else if reference == WORKTREE {
-        let mut args = vec![
-            "ls-files",
-            "-z",
-            "--cached",
-            "--others",
-            "--exclude-standard",
-            "--",
-        ];
+        let mut args = vec!["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--"];
         args.extend(scope);
         let root = root()?;
-        split_z(&git(&args)?)
-            .into_iter()
-            .filter(|path| is_plain_file(&root, &root.join(path)))
-            .collect()
+        split_z(&git(&args)?).into_iter().filter(|path| is_plain_file(&root, &root.join(path))).collect()
     } else {
         let mut args = vec!["ls-tree", "-r", "-z", "--name-only", reference, "--"];
         args.extend(scope);
@@ -133,8 +104,7 @@ pub fn walk(root: &Path, path: &Path, found: &mut Vec<String>) {
     for entry in entries.flatten() {
         let name = entry.file_name();
         let name = name.to_string_lossy();
-        let skip = entry.file_type().is_ok_and(|t| t.is_dir())
-            && (name.starts_with('.') || name == "node_modules");
+        let skip = entry.file_type().is_ok_and(|t| t.is_dir()) && (name.starts_with('.') || name == "node_modules");
         if !skip {
             walk(root, &entry.path(), found);
         }
@@ -179,28 +149,15 @@ pub fn wanted(path: &str) -> bool {
 }
 
 pub fn files_json(reference: &str) -> Result<String, String> {
-    let scope = [
-        "roles",
-        "tools",
-        "agents",
-        "mods",
-        ".claude-plugin/marketplace.json",
-        ".agents/plugins/marketplace.json",
-    ];
+    let scope =
+        ["roles", "tools", "agents", "mods", ".claude-plugin/marketplace.json", ".agents/plugins/marketplace.json"];
     let all = paths(reference, &scope)?;
-    let read: Vec<&String> = all
-        .iter()
-        .filter(|path| wanted(path) && !path.contains('\n'))
-        .collect();
+    let read: Vec<&String> = all.iter().filter(|path| wanted(path) && !path.contains('\n')).collect();
     let mut found = texts(reference, &read)?.into_iter();
     let files: Vec<Value> = all
         .iter()
         .map(|path| {
-            let text = if read.contains(&path) {
-                found.next().flatten()
-            } else {
-                None
-            };
+            let text = if read.contains(&path) { found.next().flatten() } else { None };
             json!({ "path": path, "text": text })
         })
         .collect();
@@ -211,20 +168,8 @@ fn file_times(reference: &str) -> serde_json::Map<String, Value> {
     if reference == WORKTREE && !is_git() {
         return serde_json::Map::new();
     }
-    let rev = if reference == WORKTREE {
-        "HEAD"
-    } else {
-        reference
-    };
-    let log = git(&[
-        "log",
-        "--format=@%ct",
-        "--name-only",
-        rev,
-        "--",
-        "roles",
-        "tools",
-    ]);
+    let rev = if reference == WORKTREE { "HEAD" } else { reference };
+    let log = git(&["log", "--format=@%ct", "--name-only", rev, "--", "roles", "tools"]);
     parse_times(&String::from_utf8_lossy(&log.unwrap_or_default()))
 }
 
@@ -243,10 +188,7 @@ pub fn parse_times(log: &str) -> serde_json::Map<String, Value> {
 
 pub fn cat_files(reference: &str, paths: &[&String]) -> Result<Vec<Option<String>>, String> {
     let mut child = run_program::spawn_with(
-        Spec::new("git")
-            .arg("-C")
-            .arg(root()?)
-            .args(["cat-file", "--batch"]),
+        Spec::new("git").arg("-C").arg(root()?).args(["cat-file", "--batch"]),
         Stdio::piped(),
         Stdio::piped(),
         Stdio::inherit(),
@@ -263,17 +205,12 @@ pub fn cat_files(reference: &str, paths: &[&String]) -> Result<Vec<Option<String
         .read_to_end(&mut out)
         .map_err(|e| format!("cannot read git output: {e}"))?;
     let _ = writer.join();
-    child
-        .wait()
-        .map_err(|e| format!("git cat-file failed: {e}"))?;
+    child.wait().map_err(|e| format!("git cat-file failed: {e}"))?;
 
     let mut texts = Vec::with_capacity(paths.len());
     let mut rest = out.as_slice();
     for _ in paths {
-        let end = rest
-            .iter()
-            .position(|b| *b == b'\n')
-            .ok_or("git cat-file output ended early")?;
+        let end = rest.iter().position(|b| *b == b'\n').ok_or("git cat-file output ended early")?;
         let header = String::from_utf8_lossy(&rest[..end]).into_owned();
         rest = &rest[end + 1..];
         if header.ends_with(" missing") {
@@ -285,10 +222,7 @@ pub fn cat_files(reference: &str, paths: &[&String]) -> Result<Vec<Option<String
             .next()
             .and_then(|s| s.parse().ok())
             .ok_or_else(|| format!("unexpected git cat-file header: {header}"))?;
-        let blob = rest
-            .get(..size)
-            .ok_or("git cat-file output ended early")?
-            .to_vec();
+        let blob = rest.get(..size).ok_or("git cat-file output ended early")?.to_vec();
         rest = rest.get(size + 1..).unwrap_or_default();
         texts.push(to_text(blob));
     }
@@ -319,11 +253,8 @@ pub fn changes_json(reference: &str) -> Result<String, String> {
             let mut rows = chunk.lines();
             let mut head = rows.next()?.split('\x1f');
             let (hash, date, subject) = (head.next()?, head.next()?, head.next()?);
-            let mut parts: Vec<String> = rows
-                .filter_map(to_page)
-                .filter(|r| !r.is_empty())
-                .map(|r| part_of(&r))
-                .collect();
+            let mut parts: Vec<String> =
+                rows.filter_map(to_page).filter(|r| !r.is_empty()).map(|r| part_of(&r)).collect();
             parts.sort();
             parts.dedup();
             Some(json!({ "hash": hash, "date": date, "subject": subject, "parts": parts }))

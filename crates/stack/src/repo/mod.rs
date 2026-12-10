@@ -1,4 +1,3 @@
-use whystack_base::run_program::{self, Spec};
 use crate::find_stack::root;
 use serde_json::{Value, json};
 use std::fs;
@@ -7,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::{Mutex, MutexGuard};
 use std::thread;
+use whystack_base::run_program::{self, Spec};
 
 mod git_files;
 mod run_cli;

@@ -6,7 +6,9 @@ pub use deleted_skills::*;
 
 use crate::Stack;
 use crate::check_all::Report;
-use crate::stack_files::{check_name, names_in, make_dir, no_links, owner_dir, parse, stack_lock, text_of, write_file, yaml_quote};
+use crate::stack_files::{
+    check_name, make_dir, names_in, no_links, owner_dir, parse, stack_lock, text_of, write_file, yaml_quote,
+};
 use crate::text_checks::frontmatter;
 use serde_json::json;
 use std::collections::BTreeSet;
@@ -57,11 +59,7 @@ pub fn new_skill_json(body: &str) -> Result<String, String> {
     if folder.exists() {
         return Err(format!("{owner} already has a skill named {name}"));
     }
-    let invoke = if call_only {
-        "disable-model-invocation: true\n"
-    } else {
-        ""
-    };
+    let invoke = if call_only { "disable-model-invocation: true\n" } else { "" };
     let text = format!(
         "---\nname: {name}\ndescription: {}\n{invoke}---\n\n# {name}\n\nWrite the steps of the skill here.\n",
         yaml_quote(description)
@@ -70,10 +68,7 @@ pub fn new_skill_json(body: &str) -> Result<String, String> {
     write_file(&folder.join("SKILL.md"), &text)?;
     if call_only {
         make_dir(&folder.join("agents"))?;
-        write_file(
-            &folder.join("agents/openai.yaml"),
-            "policy:\n  allow_implicit_invocation: false\n",
-        )?;
+        write_file(&folder.join("agents/openai.yaml"), "policy:\n  allow_implicit_invocation: false\n")?;
     }
     Ok(json!({ "ok": true, "path": format!("{owner}/skills/{name}/SKILL.md") }).to_string())
 }
@@ -100,10 +95,7 @@ pub(crate) fn check_skills(r: &mut Report) {
         let text = fs::read_to_string(&file).unwrap_or_default();
         let name = frontmatter(&text, "name");
         let desc = frontmatter(&text, "description");
-        let folder = skill
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_default();
+        let folder = skill.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         if name != folder {
             r.fail(&file, format!("name '{name}' must match the folder name"));
         }
@@ -114,19 +106,12 @@ pub(crate) fn check_skills(r: &mut Report) {
             r.fail(&file, "description is longer than 1024 characters");
         }
         if text.lines().count() > 500 {
-            r.fail(
-                &file,
-                "SKILL.md is longer than 500 lines; move detail to references/",
-            );
+            r.fail(&file, "SKILL.md is longer than 500 lines; move detail to references/");
         }
         if !seen.insert(name.clone()) {
             r.fail(&file, format!("another skill is named {name}"));
         }
-        let claude = if frontmatter(&text, "disable-model-invocation") == "true" {
-            "invoke-only"
-        } else {
-            "auto"
-        };
+        let claude = if frontmatter(&text, "disable-model-invocation") == "true" { "invoke-only" } else { "auto" };
         let yaml = fs::read_to_string(skill.join("agents/openai.yaml")).unwrap_or_default();
         let off = yaml.lines().any(|l| {
             l.trim_start_matches(' ')
@@ -135,7 +120,12 @@ pub(crate) fn check_skills(r: &mut Report) {
         });
         let codex = if off { "invoke-only" } else { "auto" };
         if claude != codex {
-            r.fail(&file, format!("Claude loads it {claude}, Codex {codex}; set both disable-model-invocation and agents/openai.yaml"));
+            r.fail(
+                &file,
+                format!(
+                    "Claude loads it {claude}, Codex {codex}; set both disable-model-invocation and agents/openai.yaml"
+                ),
+            );
         }
     }
 }

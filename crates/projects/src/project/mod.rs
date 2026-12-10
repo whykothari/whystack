@@ -6,9 +6,9 @@ pub use find_top::*;
 pub use refuse_links::*;
 pub use sub_projects::*;
 
-use whystack_stack::find_stack::short;
 use std::fs;
 use std::path::{Path, PathBuf};
+use whystack_stack::find_stack::short;
 
 pub struct Project {
     pub dir: PathBuf,
@@ -25,11 +25,7 @@ pub fn use_mode_source(source: ModeSource) {
 }
 
 pub fn mode_of(dir: &Path) -> Option<String> {
-    projects()
-        .ok()?
-        .into_iter()
-        .find(|p| p.dir == dir)
-        .map(|p| p.role)
+    projects().ok()?.into_iter().find(|p| p.dir == dir).map(|p| p.role)
 }
 
 pub fn projects() -> Result<Vec<Project>, String> {
@@ -49,10 +45,7 @@ pub fn picked_mode(dir: &Path) -> String {
             continue;
         };
         let key = key.trim();
-        let key = ['"', '\'']
-            .iter()
-            .find_map(|q| key.strip_prefix(*q).and_then(|k| k.strip_suffix(*q)))
-            .unwrap_or(key);
+        let key = ['"', '\''].iter().find_map(|q| key.strip_prefix(*q).and_then(|k| k.strip_suffix(*q))).unwrap_or(key);
         if key == "mode" {
             let value = value.trim();
             return match value.chars().next() {

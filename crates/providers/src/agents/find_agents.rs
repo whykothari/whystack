@@ -30,11 +30,7 @@ pub fn run_capped_all(spec: &mut Spec, limit: Duration) -> Result<(bool, String)
 
 pub fn version(bin: &Path) -> Option<String> {
     let (ok, text) = run_capped(Spec::new(bin).arg("--version"), Duration::from_secs(5)).ok()?;
-    let line = text
-        .lines()
-        .find(|l| !l.trim().is_empty())?
-        .trim()
-        .to_string();
+    let line = text.lines().find(|l| !l.trim().is_empty())?.trim().to_string();
     (ok && line.len() <= 80).then_some(line)
 }
 
@@ -47,10 +43,7 @@ pub fn checks_login(id: &str) -> bool {
 }
 
 pub fn install_command(id: &str) -> Option<(&'static str, Install)> {
-    AGENTS
-        .iter()
-        .find(|a| a.id == id && a.install != Install::None)
-        .map(|a| (a.name, a.install))
+    AGENTS.iter().find(|a| a.id == id && a.install != Install::None).map(|a| (a.name, a.install))
 }
 
 pub fn status(agent: &Agent, row: &Value) -> (&'static str, Option<String>) {
@@ -59,21 +52,14 @@ pub fn status(agent: &Agent, row: &Value) -> (&'static str, Option<String>) {
     }
     let bin = agent.bins.first().copied().unwrap_or_default();
     if !row["path"].is_null() && row["version"].is_null() {
-        return (
-            "warning",
-            Some(format!("{bin} --version failed, so the CLI may not work.")),
-        );
+        return ("warning", Some(format!("{bin} --version failed, so the CLI may not work.")));
     }
     let checked = checks_login(agent.id);
     match (row["auth"]["state"].as_str(), agent.login_command()) {
-        (Some("signed_out"), Some(login)) => (
-            "error",
-            Some(format!("{} is not signed in. Run {login}.", agent.name)),
-        ),
-        (Some("unknown"), Some(_)) if checked => (
-            "warning",
-            Some("The sign-in check failed or took too long.".to_string()),
-        ),
+        (Some("signed_out"), Some(login)) => ("error", Some(format!("{} is not signed in. Run {login}.", agent.name))),
+        (Some("unknown"), Some(_)) if checked => {
+            ("warning", Some("The sign-in check failed or took too long.".to_string()))
+        }
         _ => ("ready", None),
     }
 }
@@ -83,10 +69,7 @@ pub fn app_path(names: &[&str]) -> Option<PathBuf> {
     if let Some(h) = home() {
         roots.push(h.join("Applications"));
     }
-    roots
-        .iter()
-        .flat_map(|root| names.iter().map(move |name| root.join(name)))
-        .find(|path| path.is_dir())
+    roots.iter().flat_map(|root| names.iter().map(move |name| root.join(name))).find(|path| path.is_dir())
 }
 
 pub fn detect(agent: &Agent, home: &Path) -> Value {
@@ -97,9 +80,7 @@ pub fn detect(agent: &Agent, home: &Path) -> Value {
             inside.is_file().then_some(inside)
         })
     });
-    let config = (!agent.config.is_empty())
-        .then(|| home.join(agent.config))
-        .filter(|dir| dir.is_dir());
+    let config = (!agent.config.is_empty()).then(|| home.join(agent.config)).filter(|dir| dir.is_dir());
     json!({
         "id": agent.id,
         "company": agent.company,
@@ -155,10 +136,7 @@ pub fn providers_json(fresh: bool) -> Result<String, String> {
                 })
             })
             .collect();
-        handles
-            .into_iter()
-            .map(|h| h.join().unwrap_or(Value::Null))
-            .collect()
+        handles.into_iter().map(|h| h.join().unwrap_or(Value::Null)).collect()
     });
     let mut companies: Vec<(String, Vec<Value>)> = Vec::new();
     for mut row in rows {
@@ -170,10 +148,8 @@ pub fn providers_json(fresh: bool) -> Result<String, String> {
             None => companies.push((name, vec![row])),
         }
     }
-    let companies: Vec<Value> = companies
-        .into_iter()
-        .map(|(name, products)| json!({ "name": name, "products": products }))
-        .collect();
+    let companies: Vec<Value> =
+        companies.into_iter().map(|(name, products)| json!({ "name": name, "products": products })).collect();
     let mut result = json!({ "companies": companies, "checkedAt": seconds_now() });
     if let Err(e) = save(&file, &result.to_string()) {
         result["saveError"] = json!(e);

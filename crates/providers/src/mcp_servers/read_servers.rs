@@ -25,23 +25,13 @@ pub fn key(agent: &str, dir: &Path) -> String {
 
 pub fn agent_bin(agent: &str) -> Result<PathBuf, String> {
     if !AGENTS.iter().any(|p| p.id == agent && p.mcp) {
-        return Err(format!(
-            "the page cannot sign in to MCP servers through {agent}"
-        ));
+        return Err(format!("the page cannot sign in to MCP servers through {agent}"));
     }
     crate::agents::connected_agents::require(agent)?;
     find_bin(agent).ok_or_else(|| format!("cannot find the {agent} CLI on this computer"))
 }
 
-pub const READERS: [&str; 7] = [
-    "claude",
-    "codex",
-    "opencode",
-    "antigravity",
-    "cursor",
-    "vscode",
-    "copilot",
-];
+pub const READERS: [&str; 7] = ["claude", "codex", "opencode", "antigravity", "cursor", "vscode", "copilot"];
 
 pub fn check_kind(agent: &str) -> Option<&'static str> {
     match agent {
@@ -87,8 +77,7 @@ pub fn parse_claude(text: &str) -> Rows {
     text.lines()
         .filter_map(|line| {
             let (name, rest) = line.split_once(": ")?;
-            let remote =
-                rest.contains("(HTTP)") || rest.contains("(SSE)") || name.starts_with("claude.ai ");
+            let remote = rest.contains("(HTTP)") || rest.contains("(SSE)") || name.starts_with("claude.ai ");
             let state = if rest.contains("Needs authentication") {
                 "needs_login"
             } else if rest.contains("Pending approval") {
@@ -104,11 +93,7 @@ pub fn parse_claude(text: &str) -> Rows {
             };
             let mut value = row(state, remote);
             let target = rest.rsplit_once(" - ").map_or(rest, |(t, _)| t);
-            let target = target
-                .trim()
-                .trim_end_matches("(HTTP)")
-                .trim_end_matches("(SSE)")
-                .trim();
+            let target = target.trim().trim_end_matches("(HTTP)").trim_end_matches("(SSE)").trim();
             if remote && target.starts_with("https://") {
                 value["url"] = json!(shown_url(target));
                 value["endpoint"] = json!(endpoint(target));
@@ -124,16 +109,10 @@ pub fn clean_url(url: &str) -> String {
     let (scheme, rest) = url.split_once("://").map_or(("", url), |(s, r)| (s, r));
     let (authority, path) = rest.split_at(rest.find('/').unwrap_or(rest.len()));
     let host = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
-    if scheme.is_empty() {
-        format!("{host}{path}")
-    } else {
-        format!("{scheme}://{host}{path}")
-    }
+    if scheme.is_empty() { format!("{host}{path}") } else { format!("{scheme}://{host}{path}") }
 }
 
-pub const PLAIN_PATHS: [&str; 7] = [
-    "", "/mcp", "/sse", "/mcp/sse", "/v1/mcp", "/v1/sse", "/mcp/v1",
-];
+pub const PLAIN_PATHS: [&str; 7] = ["", "/mcp", "/sse", "/mcp/sse", "/v1/mcp", "/v1/sse", "/mcp/v1"];
 
 pub fn disk_url(url: &str) -> String {
     let clean = clean_url(url);
@@ -142,18 +121,12 @@ pub fn disk_url(url: &str) -> String {
     if clean == url && PLAIN_PATHS.contains(&path.trim_end_matches('/')) {
         return url.to_string();
     }
-    if scheme.is_empty() {
-        host.to_string()
-    } else {
-        format!("{scheme}://{host}")
-    }
+    if scheme.is_empty() { host.to_string() } else { format!("{scheme}://{host}") }
 }
 
 pub fn endpoint(url: &str) -> String {
     let url = url.split('#').next().unwrap_or(url);
-    let (base, query) = url
-        .split_once('?')
-        .map_or((url, None), |(b, q)| (b, Some(q)));
+    let (base, query) = url.split_once('?').map_or((url, None), |(b, q)| (b, Some(q)));
     let base = clean_url(base);
     let base = base.trim_end_matches('/');
     match query {
@@ -174,8 +147,7 @@ pub struct CodexServer {
 }
 
 pub fn parse_codex(text: &str) -> Result<Vec<CodexServer>, String> {
-    let list: Vec<Value> =
-        serde_json::from_str(text).map_err(|e| format!("cannot read codex mcp list: {e}"))?;
+    let list: Vec<Value> = serde_json::from_str(text).map_err(|e| format!("cannot read codex mcp list: {e}"))?;
     Ok(list
         .iter()
         .filter_map(|server| {
@@ -211,11 +183,7 @@ pub fn codex_auth(auth: &str) -> &'static str {
     }
 }
 
-pub fn codex_state(
-    enabled: bool,
-    auth: &str,
-    status: Option<&Value>,
-) -> (&'static str, Option<String>) {
+pub fn codex_state(enabled: bool, auth: &str, status: Option<&Value>) -> (&'static str, Option<String>) {
     if !enabled {
         return ("disabled", None);
     }
@@ -259,10 +227,7 @@ pub fn codex_rows(config: &[CodexServer], status: Result<&[Value], &str>) -> Row
             let (state, detail) = codex_state(server.enabled, &server.auth, find(&server.name));
             let detail = detail.or_else(|| failed.clone().filter(|_| server.enabled));
             let auth = codex_auth(&server.auth);
-            (
-                server.name.clone(),
-                row_with(state, server.remote, Some(auth), detail),
-            )
+            (server.name.clone(), row_with(state, server.remote, Some(auth), detail))
         })
         .collect();
     for live in status.unwrap_or_default() {
@@ -296,8 +261,5 @@ pub fn codex_status(bin: &Path, dir: &Path) -> Result<Vec<Value>, String> {
     if let Some(error) = reply["error"]["message"].as_str() {
         return Err(error.to_string());
     }
-    reply["result"]["data"]
-        .as_array()
-        .cloned()
-        .ok_or_else(|| "the app-server gave no server list".to_string())
+    reply["result"]["data"].as_array().cloned().ok_or_else(|| "the app-server gave no server list".to_string())
 }

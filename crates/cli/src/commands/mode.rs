@@ -26,19 +26,13 @@ fn parse(args: &[String]) -> Result<(ModeAsk, bool), (String, u8)> {
             }
             "--mcp-off" => {
                 i += 1;
-                let list: Option<Vec<String>> = args
-                    .get(i)
-                    .and_then(|t| serde_json::from_str::<Value>(t).ok())
-                    .and_then(|v| {
-                        v.as_array()?
-                            .iter()
-                            .map(|n| n.as_str().filter(|s| !s.is_empty()).map(str::to_string))
-                            .collect()
+                let list: Option<Vec<String>> =
+                    args.get(i).and_then(|t| serde_json::from_str::<Value>(t).ok()).and_then(|v| {
+                        v.as_array()?.iter().map(|n| n.as_str().filter(|s| !s.is_empty()).map(str::to_string)).collect()
                     });
-                ask.mcp_off = Some(list.ok_or((
-                    "--mcp-off takes a JSON list of server names, such as '[\"pencil\"]'".to_string(),
-                    2,
-                ))?);
+                ask.mcp_off = Some(
+                    list.ok_or(("--mcp-off takes a JSON list of server names, such as '[\"pencil\"]'".to_string(), 2))?,
+                );
             }
             _ if a.starts_with('-') => return Err((format!("unknown option {a}"), 2)),
             _ if ask.name.is_none() => ask.name = Some(a.to_string()),

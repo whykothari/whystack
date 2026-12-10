@@ -6,16 +6,8 @@ pub fn unified(seen: &Seen, old: Option<&str>, new: Option<&str>) -> (String, us
     let ops = ops(&a, &b);
     let mut out = format!(
         "--- {}\n+++ {}\n",
-        if old.is_some() {
-            seen.old_name.as_str()
-        } else {
-            "/dev/null"
-        },
-        if new.is_some() {
-            seen.new_name.as_str()
-        } else {
-            "/dev/null"
-        },
+        if old.is_some() { seen.old_name.as_str() } else { "/dev/null" },
+        if new.is_some() { seen.new_name.as_str() } else { "/dev/null" },
     );
     let changed: Vec<usize> = (0..ops.len()).filter(|&i| ops[i].0 != ' ').collect();
     let count = |part: &[(char, &str)], not: char| part.iter().filter(|(c, _)| *c != not).count();
@@ -33,11 +25,7 @@ pub fn unified(seen: &Seen, old: Option<&str>, new: Option<&str>) -> (String, us
         old_before += count(&ops[done..start], '+');
         new_before += count(&ops[done..start], '-');
         let (old_len, new_len) = (count(part, '+'), count(part, '-'));
-        out.push_str(&format!(
-            "@@ -{} +{} @@\n",
-            span(old_before, old_len),
-            span(new_before, new_len),
-        ));
+        out.push_str(&format!("@@ -{} +{} @@\n", span(old_before, old_len), span(new_before, new_len),));
         old_before += old_len;
         new_before += new_len;
         done = end;
@@ -99,9 +87,7 @@ pub fn record(
     }
     if !found.is_empty() {
         let key = short(project);
-        let at = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_or(0, |d| d.as_secs());
+        let at = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
         let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
         last.retain(|(k, _)| *k != key);
         if last.len() >= MAX_PROJECTS {
@@ -112,10 +98,7 @@ pub fn record(
     Ok(value.to_string())
 }
 
-pub fn preview(
-    project: &Path,
-    run: impl FnOnce() -> Result<(String, String), String>,
-) -> Result<String, String> {
+pub fn preview(project: &Path, run: impl FnOnce() -> Result<(String, String), String>) -> Result<String, String> {
     let (found, output) = preview_changes(project, run)?;
     let stamp = stamp(&found);
     Ok(json!({ "changes": found, "output": output, "stamp": stamp }).to_string())
@@ -150,13 +133,8 @@ pub fn preview_changes(
     for line in lines.lines().filter(|l| !l.trim().is_empty()) {
         let value: Value = serde_json::from_str(line)
             .map_err(|e| format!("whystack mode --dry-run printed a line that is not JSON: {e}"))?;
-        let path = value["path"]
-            .as_str()
-            .ok_or("whystack mode --dry-run printed a line with no path")?;
-        texts.insert(
-            real(Path::new(path)),
-            value["text"].as_str().map(str::to_string),
-        );
+        let path = value["path"].as_str().ok_or("whystack mode --dry-run printed a line with no path")?;
+        texts.insert(real(Path::new(path)), value["text"].as_str().map(str::to_string));
     }
     let after = snapshot_with(project, &|path| match texts.get(&real(path)) {
         Some(text) => text.clone(),
@@ -185,28 +163,17 @@ pub fn real(path: &Path) -> PathBuf {
 pub fn changes_json(dir: &str) -> Result<String, String> {
     let key = short(&whystack_projects::workspace::allowed(dir)?);
     let last = LAST.lock().unwrap_or_else(|e| e.into_inner());
-    Ok(last
-        .iter()
-        .find(|(k, _)| *k == key)
-        .map_or_else(|| json!({ "changes": [] }), |(_, v)| v.clone())
-        .to_string())
+    Ok(last.iter().find(|(k, _)| *k == key).map_or_else(|| json!({ "changes": [] }), |(_, v)| v.clone()).to_string())
 }
 
 pub fn files_json(dir: &str) -> Result<String, String> {
     let root = whystack_projects::workspace::allowed(dir)?;
-    let mut files: Vec<Value> = PROJECT_FILES
-        .iter()
-        .map(|rel| json!({ "path": rel, "exists": root.join(rel).is_file() }))
-        .collect();
+    let mut files: Vec<Value> =
+        PROJECT_FILES.iter().map(|rel| json!({ "path": rel, "exists": root.join(rel).is_file() })).collect();
     let codex = home().map(|h| h.join(".codex/config.toml"));
-    let text = codex
-        .as_deref()
-        .and_then(|f| fs::read_to_string(f).ok())
-        .unwrap_or_default();
+    let text = codex.as_deref().and_then(|f| fs::read_to_string(f).ok()).unwrap_or_default();
     if !text.contains(&format!("[projects.\"{}\"]", root.display())) {
-        files.push(
-            json!({ "path": "~/.codex/config.toml", "exists": codex.is_some_and(|f| f.is_file()) }),
-        );
+        files.push(json!({ "path": "~/.codex/config.toml", "exists": codex.is_some_and(|f| f.is_file()) }));
     }
     files.push(json!({ "path": "~/.claude.json", "exists": claude_file().is_some_and(|f| f.is_file()), "mcp": true }));
     let off: Vec<String> = fs::read_to_string(root.join(".whystack/config.toml"))

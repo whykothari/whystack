@@ -1,10 +1,10 @@
 use super::Check;
 use crate::programs::program_versions;
+use std::path::Path;
+use whystack_base::{database, encryption, run_program};
 use whystack_engine::mode::forget_worktrees;
 use whystack_engine::utils::{change_history, staged_files};
 use whystack_stack::find_stack::{self, short};
-use whystack_base::{run_program, database, encryption};
-use std::path::Path;
 
 pub fn home(home: &Path) -> Check {
     if home.is_dir() {
@@ -76,13 +76,24 @@ pub fn git() -> Check {
 
 pub fn versions(own: (&str, &str), other: &str) -> Check {
     if program_versions::from_clone(own.1) {
-        return Check::ok("versions", format!("{} {} is a build from a clone, so whystack does not compare it with {other}", own.0, own.1));
+        return Check::ok(
+            "versions",
+            format!("{} {} is a build from a clone, so whystack does not compare it with {other}", own.0, own.1),
+        );
     }
     let Some(program) = program_versions::sibling(other) else {
         return Check::warn("versions", format!("{} is {}. {other} is not on this computer", own.0, own.1));
     };
     let Some(found) = program_versions::version_of(&program) else {
-        return Check::warn("versions", format!("{} does not tell its version, so it can be older than {} {}. Run whystack self-update", short(&program), own.0, own.1));
+        return Check::warn(
+            "versions",
+            format!(
+                "{} does not tell its version, so it can be older than {} {}. Run whystack self-update",
+                short(&program),
+                own.0,
+                own.1
+            ),
+        );
     };
     match program_versions::mismatch(own, (other, &found)) {
         Some(said) => Check::fail("versions", said),
@@ -97,7 +108,9 @@ pub fn doctor(own: (&str, &str), other: &str) -> Vec<Check> {
         None => out.push(Check::fail("home", "cannot find your home folder")),
     }
     let found = find_stack::root();
-    out.push(stack(found.as_deref().map_err(|_| "no stack found. Run whystack init to make ~/.whystack/stack, or whystack ui")));
+    out.push(stack(
+        found.as_deref().map_err(|_| "no stack found. Run whystack init to make ~/.whystack/stack, or whystack ui"),
+    ));
     match whystack_base::whystack_folders::state_dir() {
         Ok(dir) => {
             out.push(state(&dir));

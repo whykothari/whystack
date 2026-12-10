@@ -1,7 +1,7 @@
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
-use whystack_engine::mode::{ModeAsk, modes};
 use whystack_engine::device::Link;
+use whystack_engine::mode::{ModeAsk, modes};
 use whystack_engine::{self as engine, Outcome, Plan};
 use whystack_stack::Stack;
 
@@ -21,17 +21,9 @@ struct Tool {
 }
 
 const FOLDER: (&str, &str, bool) = ("folder", "Absolute path of the project folder", true);
-const MODE: (&str, &str, bool) = (
-    "mode",
-    "A role or sub-role, such as engineering, or none",
-    true,
-);
+const MODE: (&str, &str, bool) = ("mode", "A role or sub-role, such as engineering, or none", true);
 const SUM: (&str, &str, bool) = ("sum", "The sum that plan returned for this change", true);
-const TRUST: (&str, &str, bool) = (
-    "trust_codex",
-    "false: do not trust the project in Codex. Default: true",
-    false,
-);
+const TRUST: (&str, &str, bool) = ("trust_codex", "false: do not trust the project in Codex. Default: true", false);
 
 const TOOLS: [Tool; 4] = [
     Tool {
@@ -48,11 +40,7 @@ const TOOLS: [Tool; 4] = [
         text: "Plan a change and return each file it writes, each file the user must approve, and its sum. Changes nothing. Show the plan to the user before an apply tool. action: mode (needs folder and mode) or link.",
         args: &[
             ("action", "mode or link", true),
-            (
-                "folder",
-                "Absolute path of the project folder, for mode",
-                false,
-            ),
+            ("folder", "Absolute path of the project folder, for mode", false),
             ("mode", "The mode, for action mode", false),
             TRUST,
         ],
@@ -74,11 +62,7 @@ const TOOLS: [Tool; 4] = [
 ];
 
 pub fn list(write: bool) -> Vec<Value> {
-    TOOLS
-        .iter()
-        .filter(|t| write || t.tier == Tier::Read)
-        .map(describe)
-        .collect()
+    TOOLS.iter().filter(|t| write || t.tier == Tier::Read).map(describe).collect()
 }
 
 fn describe(t: &Tool) -> Value {
@@ -86,11 +70,7 @@ fn describe(t: &Tool) -> Value {
         .args
         .iter()
         .map(|(n, d, _)| {
-            let kind = if *n == "trust_codex" {
-                "boolean"
-            } else {
-                "string"
-            };
+            let kind = if *n == "trust_codex" { "boolean" } else { "string" };
             (n.to_string(), json!({ "type": kind, "description": d }))
         })
         .collect();
@@ -120,9 +100,9 @@ pub fn call(params: &Value, write: bool) -> Value {
     let result = match TOOLS.iter().find(|t| t.name == name) {
         _ if let Err(e) = whystack_base::purge_lock::gate() => Err(e),
         None => Err(format!("no tool {name}")),
-        Some(t) if t.tier != Tier::Read && !write => Err(format!(
-            "whystack-mcp runs read-only, so {name} is off. Start it with whystack-mcp --write"
-        )),
+        Some(t) if t.tier != Tier::Read && !write => {
+            Err(format!("whystack-mcp runs read-only, so {name} is off. Start it with whystack-mcp --write"))
+        }
         Some(t) if t.name == "mode_show" => show(args),
         Some(t) if t.name == "plan" => plan(args),
         Some(t) => apply(t.name, args),
@@ -134,11 +114,7 @@ pub fn call(params: &Value, write: bool) -> Value {
 }
 
 fn text(args: &Value, key: &str) -> Result<String, String> {
-    args[key]
-        .as_str()
-        .filter(|s| !s.is_empty())
-        .map(str::to_string)
-        .ok_or(format!("{key} is missing"))
+    args[key].as_str().filter(|s| !s.is_empty()).map(str::to_string).ok_or(format!("{key} is missing"))
 }
 
 fn folder(args: &Value) -> Result<PathBuf, String> {
@@ -226,18 +202,12 @@ fn apply(name: &str, args: &Value) -> Result<String, String> {
     let outcome = job(action, args)?.apply(&sum);
     let said = engine::lines(&outcome.out);
     if outcome.stale {
-        return Err(format!(
-            "{said}\nthe files changed after the plan, so nothing changed. Plan again"
-        )
-        .trim()
-        .to_string());
+        return Err(format!("{said}\nthe files changed after the plan, so nothing changed. Plan again")
+            .trim()
+            .to_string());
     }
     if !outcome.ok {
         return Err(said);
     }
-    Ok(
-        format!("{said}\nDone. Start a new agent session to use the change.")
-            .trim()
-            .to_string(),
-    )
+    Ok(format!("{said}\nDone. Start a new agent session to use the change.").trim().to_string())
 }

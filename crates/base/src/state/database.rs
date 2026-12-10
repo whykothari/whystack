@@ -3,7 +3,8 @@ use std::path::{Path, PathBuf};
 
 pub const FILE: &str = "whystack.db";
 
-const SCHEMA: &[&str] = &["CREATE TABLE IF NOT EXISTS secrets (
+const SCHEMA: &[&str] = &[
+    "CREATE TABLE IF NOT EXISTS secrets (
         service TEXT NOT NULL,
         account TEXT NOT NULL,
         nonce BLOB NOT NULL,
@@ -86,7 +87,8 @@ const SCHEMA: &[&str] = &["CREATE TABLE IF NOT EXISTS secrets (
     "CREATE TABLE IF NOT EXISTS device_links (
         path TEXT PRIMARY KEY,
         target TEXT NOT NULL
-    );"];
+    );",
+];
 
 pub fn path_in(dir: &Path) -> PathBuf {
     dir.join(FILE)
@@ -129,21 +131,15 @@ pub fn open() -> Result<Connection, String> {
 }
 
 fn setup(db: &Connection) -> Result<(), String> {
-    db.busy_timeout(std::time::Duration::from_secs(10))
-        .map_err(|e| e.to_string())?;
-    db.pragma_update(None, "journal_mode", "WAL")
-        .map_err(|e| e.to_string())?;
-    db.pragma_update(None, "synchronous", "FULL")
-        .map_err(|e| e.to_string())?;
+    db.busy_timeout(std::time::Duration::from_secs(10)).map_err(|e| e.to_string())?;
+    db.pragma_update(None, "journal_mode", "WAL").map_err(|e| e.to_string())?;
+    db.pragma_update(None, "synchronous", "FULL").map_err(|e| e.to_string())?;
     if cfg!(target_os = "macos") {
-        db.pragma_update(None, "checkpoint_fullfsync", "ON")
-            .map_err(|e| e.to_string())?;
+        db.pragma_update(None, "checkpoint_fullfsync", "ON").map_err(|e| e.to_string())?;
     }
     let tx = rusqlite::Transaction::new_unchecked(db, rusqlite::TransactionBehavior::Immediate)
         .map_err(|e| format!("cannot update the store: {e}"))?;
-    let mut version: i64 = tx
-        .pragma_query_value(None, "user_version", |r| r.get(0))
-        .map_err(|e| e.to_string())?;
+    let mut version: i64 = tx.pragma_query_value(None, "user_version", |r| r.get(0)).map_err(|e| e.to_string())?;
     let modes: i64 = tx
         .query_row("SELECT count(*) FROM sqlite_master WHERE name = 'project_modes'", [], |r| r.get(0))
         .map_err(|e| e.to_string())?;
@@ -170,8 +166,7 @@ mod tests {
     use super::*;
 
     pub fn scratch(name: &str) -> PathBuf {
-        let dir =
-            std::env::temp_dir().join(format!("whystack-store-{name}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("whystack-store-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         dir
     }
@@ -196,15 +191,11 @@ mod tests {
     fn opens_twice_with_wal() {
         let dir = scratch("open");
         let db = open_in(&dir).unwrap();
-        let mode: String = db
-            .pragma_query_value(None, "journal_mode", |r| r.get(0))
-            .unwrap();
+        let mode: String = db.pragma_query_value(None, "journal_mode", |r| r.get(0)).unwrap();
         assert_eq!(mode, "wal");
         drop(db);
         let db = open_in(&dir).unwrap();
-        let version: i64 = db
-            .pragma_query_value(None, "user_version", |r| r.get(0))
-            .unwrap();
+        let version: i64 = db.pragma_query_value(None, "user_version", |r| r.get(0)).unwrap();
         assert_eq!(version, SCHEMA.len() as i64);
         let _ = std::fs::remove_dir_all(&dir);
     }

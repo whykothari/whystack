@@ -1,12 +1,11 @@
-use whystack_base::whystack_folders::state_dir;
 use crate::agents::{save, seconds_now};
 use serde_json::{Map, Value, json};
 use std::collections::HashMap;
 use std::fs;
 use std::time::Duration;
+use whystack_base::whystack_folders::state_dir;
 
-const PRICES_URL: &str =
-    "https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json";
+const PRICES_URL: &str = "https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json";
 const MAX_AGE: u64 = 24 * 60 * 60;
 const MAX_BYTES: u64 = 20_000_000;
 const FORMAT: u64 = 2;
@@ -40,11 +39,7 @@ pub struct ModelRate {
 
 impl ModelRate {
     pub fn at(&self, prompt: u64, fast: bool) -> Rates {
-        let tier = self
-            .tiers
-            .iter()
-            .find(|t| prompt > t.threshold)
-            .map(|t| &t.rates);
+        let tier = self.tiers.iter().find(|t| prompt > t.threshold).map(|t| &t.rates);
         let pick = |s: &SpeedRates| if fast { s.fast } else { Some(s.standard) };
         tier.and_then(pick)
             .or_else(|| pick(&self.base))
@@ -83,9 +78,7 @@ fn scale(r: Rates, by: f64) -> Rates {
 }
 
 fn speed_rates(entry: &Value, standard: Rates, suffix: &str) -> SpeedRates {
-    let multiple = entry["provider_specific_entry"]["fast"]
-        .as_f64()
-        .filter(|m| m.is_finite() && *m > 0.0);
+    let multiple = entry["provider_specific_entry"]["fast"].as_f64().filter(|m| m.is_finite() && *m > 0.0);
     SpeedRates {
         standard,
         fast: match multiple {
@@ -113,23 +106,12 @@ fn tiers(entry: &Value, base: &Rates) -> Vec<Tier> {
         .map(|k| {
             let suffix = format!("_above_{k}k_tokens");
             let standard = read_rates(entry, &suffix, Some(base.output)).unwrap_or(*base);
-            Tier {
-                threshold: k * 1000,
-                rates: speed_rates(entry, standard, &suffix),
-            }
+            Tier { threshold: k * 1000, rates: speed_rates(entry, standard, &suffix) }
         })
         .collect()
 }
 
-const FIRST_PARTY: [&str; 7] = [
-    "anthropic",
-    "deepseek",
-    "gemini",
-    "meta",
-    "mistral",
-    "openai",
-    "xai",
-];
+const FIRST_PARTY: [&str; 7] = ["anthropic", "deepseek", "gemini", "meta", "mistral", "openai", "xai"];
 
 pub fn parse(list: &Value) -> Table {
     let mut table: Table = HashMap::new();
@@ -141,19 +123,13 @@ pub fn parse(list: &Value) -> Table {
         if key.is_empty() {
             continue;
         }
-        let rate = ModelRate {
-            base: speed_rates(entry, standard, ""),
-            tiers: tiers(entry, &standard),
-        };
+        let rate = ModelRate { base: speed_rates(entry, standard, ""), tiers: tiers(entry, &standard) };
         table.insert(key, rate);
     }
     let mut aliases: HashMap<String, (ModelRate, bool)> = HashMap::new();
     for (key, rate) in &table {
         let (alias, first) = match key.rsplit_once('/') {
-            Some((maker, bare)) => (
-                bare.to_string(),
-                FIRST_PARTY.contains(&maker.split('/').next().unwrap_or("")),
-            ),
+            Some((maker, bare)) => (bare.to_string(), FIRST_PARTY.contains(&maker.split('/').next().unwrap_or(""))),
             None => match key.strip_prefix("anthropic.") {
                 Some(bare) => (bare.to_string(), false),
                 None => continue,
@@ -175,14 +151,7 @@ pub fn parse(list: &Value) -> Table {
     table
 }
 
-const NO_PRICE: [&str; 6] = [
-    "<synthetic>",
-    "synthetic",
-    "opus",
-    "sonnet",
-    "haiku",
-    "fable",
-];
+const NO_PRICE: [&str; 6] = ["<synthetic>", "synthetic", "opus", "sonnet", "haiku", "fable"];
 
 pub fn lookup<'a>(table: &'a Table, model: &str) -> Option<&'a ModelRate> {
     let full = model.trim().to_lowercase();
@@ -192,32 +161,16 @@ pub fn lookup<'a>(table: &'a Table, model: &str) -> Option<&'a ModelRate> {
     if bare.is_empty() || NO_PRICE.contains(&bare) {
         return None;
     }
-    table
-        .get(full.as_str())
-        .or_else(|| table.get(full_bare))
-        .or_else(|| table.get(key))
-        .or_else(|| table.get(bare))
+    table.get(full.as_str()).or_else(|| table.get(full_bare)).or_else(|| table.get(key)).or_else(|| table.get(bare))
 }
 
 fn rates_json(r: &Rates) -> Value {
-    json!([
-        r.input,
-        r.output,
-        r.cache_read,
-        r.cache_write,
-        r.cache_write_1h
-    ])
+    json!([r.input, r.output, r.cache_read, r.cache_write, r.cache_write_1h])
 }
 
 fn rates_of(v: &Value) -> Option<Rates> {
     let n = |i: usize| v[i].as_f64();
-    Some(Rates {
-        input: n(0)?,
-        output: n(1)?,
-        cache_read: n(2),
-        cache_write: n(3),
-        cache_write_1h: n(4),
-    })
+    Some(Rates { input: n(0)?, output: n(1)?, cache_read: n(2), cache_write: n(3), cache_write_1h: n(4) })
 }
 
 fn speed_json(s: &SpeedRates) -> Value {
@@ -225,25 +178,16 @@ fn speed_json(s: &SpeedRates) -> Value {
 }
 
 fn speed_of(v: &Value) -> Option<SpeedRates> {
-    Some(SpeedRates {
-        standard: rates_of(&v["s"])?,
-        fast: rates_of(&v["f"]),
-    })
+    Some(SpeedRates { standard: rates_of(&v["s"])?, fast: rates_of(&v["f"]) })
 }
 
 fn table_json(table: &Table) -> Value {
     let map: Map<String, Value> = table
         .iter()
         .map(|(model, rate)| {
-            let tiers: Vec<Value> = rate
-                .tiers
-                .iter()
-                .map(|t| json!({ "t": t.threshold, "r": speed_json(&t.rates) }))
-                .collect();
-            (
-                model.clone(),
-                json!({ "b": speed_json(&rate.base), "t": tiers }),
-            )
+            let tiers: Vec<Value> =
+                rate.tiers.iter().map(|t| json!({ "t": t.threshold, "r": speed_json(&t.rates) })).collect();
+            (model.clone(), json!({ "b": speed_json(&rate.base), "t": tiers }))
         })
         .collect();
     Value::Object(map)
@@ -258,20 +202,9 @@ fn table_of(v: &Value) -> Table {
                 .as_array()
                 .into_iter()
                 .flatten()
-                .filter_map(|t| {
-                    Some(Tier {
-                        threshold: t["t"].as_u64()?,
-                        rates: speed_of(&t["r"])?,
-                    })
-                })
+                .filter_map(|t| Some(Tier { threshold: t["t"].as_u64()?, rates: speed_of(&t["r"])? }))
                 .collect();
-            Some((
-                model.clone(),
-                ModelRate {
-                    base: speed_of(&r["b"])?,
-                    tiers,
-                },
-            ))
+            Some((model.clone(), ModelRate { base: speed_of(&r["b"])?, tiers }))
         })
         .collect()
 }
@@ -279,8 +212,7 @@ fn table_of(v: &Value) -> Table {
 fn download() -> Result<Table, String> {
     let body = whystack_base::web_request::get_text(PRICES_URL, MAX_BYTES, Duration::from_secs(30))
         .map_err(|e| format!("cannot download the LiteLLM price list: {e}"))?;
-    let list: Value = serde_json::from_str(&body)
-        .map_err(|e| format!("cannot read the LiteLLM price list: {e}"))?;
+    let list: Value = serde_json::from_str(&body).map_err(|e| format!("cannot read the LiteLLM price list: {e}"))?;
     let table = parse(&list);
     if table.is_empty() {
         return Err("the LiteLLM price list has no prices".to_string());
@@ -290,15 +222,9 @@ fn download() -> Result<Table, String> {
 
 pub fn table(fresh: bool) -> (Table, Option<u64>, Option<String>) {
     let Ok(file) = state_dir().map(|d| d.join("prices.json")) else {
-        return (
-            Table::new(),
-            None,
-            Some("cannot find the state folder".into()),
-        );
+        return (Table::new(), None, Some("cannot find the state folder".into()));
     };
-    let saved: Option<Value> = fs::read_to_string(&file)
-        .ok()
-        .and_then(|t| serde_json::from_str(&t).ok());
+    let saved: Option<Value> = fs::read_to_string(&file).ok().and_then(|t| serde_json::from_str(&t).ok());
     let saved = saved.filter(|s| s["format"] == FORMAT);
     let at = saved.as_ref().and_then(|s| s["fetchedAt"].as_u64());
     if let (Some(saved), Some(at)) = (&saved, at)
@@ -351,10 +277,7 @@ mod tests {
         assert_eq!(sonnet.at(1000, false).cache_read, Some(3e-7));
         assert_eq!(sonnet.at(250_000, false).cache_read, None);
         assert_eq!(sonnet.at(1000, false).cache_write_1h, None);
-        assert_eq!(
-            lookup(&table, "gpt-5").expect("gpt-5").at(0, false).input,
-            1.25e-6
-        );
+        assert_eq!(lookup(&table, "gpt-5").expect("gpt-5").at(0, false).input, 1.25e-6);
         assert!(lookup(&table, "opus").is_none());
         let again = table_of(&table_json(&table));
         assert_eq!(again["gpt-5"].at(0, false), table["gpt-5"].at(0, false));

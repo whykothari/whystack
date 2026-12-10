@@ -1,7 +1,9 @@
 mod commands;
 mod terminal;
 
-use commands::{check, cleanup, deps, doctor, init, link, log, mode, purge, self_update, stats, status, ui, undo, version};
+use commands::{
+    check, cleanup, deps, doctor, init, link, log, mode, purge, self_update, stats, status, ui, undo, version,
+};
 use std::process::ExitCode;
 use terminal::fail;
 use whystack_stack::find_stack;
@@ -34,7 +36,10 @@ fn main() -> ExitCode {
         return mode::applied(args.get(2).map(String::as_str));
     }
     let rest = args.get(1..).unwrap_or_default();
-    if !matches!(args.first().map(String::as_str), None | Some("init" | "ui" | "purge" | "version" | "--version" | "help" | "-h" | "--help")) {
+    if !matches!(
+        args.first().map(String::as_str),
+        None | Some("init" | "ui" | "purge" | "version" | "--version" | "help" | "-h" | "--help")
+    ) {
         commands::own_stack();
         if let Err(e) = whystack_base::purge_lock::gate() {
             return fail(&e, 1);
@@ -61,7 +66,9 @@ fn main() -> ExitCode {
         Err(e) => return fail(&e, 1),
     }
     let writes = match args.first().map(String::as_str) {
-        Some("mode") => rest.iter().any(|a| !a.starts_with('-')) && !rest.iter().any(|a| a == "--check" || a == "--dry-run"),
+        Some("mode") => {
+            rest.iter().any(|a| !a.starts_with('-')) && !rest.iter().any(|a| a == "--check" || a == "--dry-run")
+        }
         Some("link") => !rest.iter().any(|a| a == "--dry-run"),
         Some("undo" | "deps") => true,
         _ => false,

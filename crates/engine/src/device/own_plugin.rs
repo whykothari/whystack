@@ -14,16 +14,11 @@ fn top(ctx: &Ctx) -> Option<String> {
 
 pub(super) fn version(top: &str, file: &str) -> Option<String> {
     let path = Path::new(top).join(file);
-    whystack_stack::stack_files::read_json(&path).ok()?["version"]
-        .as_str()
-        .map(String::from)
+    whystack_stack::stack_files::read_json(&path).ok()?["version"].as_str().map(String::from)
 }
 
 pub(super) fn try_run(ctx: &mut Ctx, program: &str, args: &[&str]) {
-    ctx.act(Act::Try {
-        program: program.into(),
-        args: args.iter().map(|a| a.to_string()).collect(),
-    });
+    ctx.act(Act::Try { program: program.into(), args: args.iter().map(|a| a.to_string()).collect() });
 }
 
 pub fn install(ctx: &mut Ctx) -> Result<(), String> {

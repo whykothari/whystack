@@ -91,8 +91,8 @@ pub fn config_file(path: &Path, key: &str) -> Result<Option<Rows>, String> {
     let Ok(text) = std::fs::read_to_string(path) else {
         return Ok(None);
     };
-    let value: Value = serde_json::from_str(&strict_json(&text))
-        .map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+    let value: Value =
+        serde_json::from_str(&strict_json(&text)).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
     let Some(servers) = value[key].as_object() else {
         return Ok(Some(Vec::new()));
     };
@@ -102,12 +102,8 @@ pub fn config_file(path: &Path, key: &str) -> Result<Option<Rows>, String> {
             .map(|(name, server)| {
                 let off = server["disabled"] == true || server["enabled"] == false;
                 let kind = server["type"].as_str().unwrap_or("");
-                let remote =
-                    server["url"].is_string() || matches!(kind, "http" | "sse" | "streamable-http");
-                (
-                    name.clone(),
-                    row(if off { "disabled" } else { "listed" }, remote),
-                )
+                let remote = server["url"].is_string() || matches!(kind, "http" | "sse" | "streamable-http");
+                (name.clone(), row(if off { "disabled" } else { "listed" }, remote))
             })
             .collect(),
     ))
@@ -136,20 +132,10 @@ pub fn config_files(agent: &str, dir: &Path, home: &Path) -> (Vec<PathBuf>, &'st
         home.join(".config/Code/User/mcp.json")
     };
     match agent {
-        "cursor" => (
-            project(".cursor/mcp.json")
-                .into_iter()
-                .chain([home.join(".cursor/mcp.json")])
-                .collect(),
-            "mcpServers",
-        ),
-        "vscode" => (
-            project(".vscode/mcp.json")
-                .into_iter()
-                .chain([user_code])
-                .collect(),
-            "servers",
-        ),
+        "cursor" => {
+            (project(".cursor/mcp.json").into_iter().chain([home.join(".cursor/mcp.json")]).collect(), "mcpServers")
+        }
+        "vscode" => (project(".vscode/mcp.json").into_iter().chain([user_code]).collect(), "servers"),
         "copilot" => (vec![home.join(".copilot/mcp-config.json")], "mcpServers"),
         _ => (Vec::new(), ""),
     }
@@ -211,11 +197,7 @@ pub fn list(agent: &str, dir: &Path) -> Result<Option<Rows>, String> {
         }
     };
     if AGENTS.iter().any(|p| p.id == agent && p.mcp) {
-        let remote: Vec<String> = rows
-            .iter()
-            .filter(|(_, r)| r["remote"] == true)
-            .map(|(n, _)| n.clone())
-            .collect();
+        let remote: Vec<String> = rows.iter().filter(|(_, r)| r["remote"] == true).map(|(n, _)| n.clone()).collect();
         KNOWN
             .lock()
             .unwrap_or_else(|p| p.into_inner())
@@ -259,9 +241,7 @@ pub fn dir_from(value: &Value) -> Result<PathBuf, String> {
 
 pub fn status_json(dir: &str, fresh: bool) -> Result<String, String> {
     let path = resolve(dir)?;
-    let file = (dir == "~")
-        .then(|| state_dir().map(|d| d.join(SAVED)))
-        .transpose()?;
+    let file = (dir == "~").then(|| state_dir().map(|d| d.join(SAVED))).transpose()?;
     if !fresh && let Some(mut saved) = file.as_deref().and_then(load) {
         if let Some(agents) = saved["agents"].as_array_mut() {
             agents.retain(|a| a.as_str().is_some_and(crate::agents::connected_agents::usable));
@@ -297,13 +277,7 @@ pub fn read_all(dir: &Path) -> Value {
             .collect();
         handles
             .into_iter()
-            .map(|(agent, h)| {
-                (
-                    agent,
-                    h.join()
-                        .unwrap_or_else(|_| Err("the read stopped".to_string())),
-                )
-            })
+            .map(|(agent, h)| (agent, h.join().unwrap_or_else(|_| Err("the read stopped".to_string()))))
             .collect()
     });
     let mut agents = Vec::new();
@@ -321,10 +295,7 @@ pub fn read_all(dir: &Path) -> Value {
                         Some((_, entry)) => {
                             entry.insert(agent.to_string(), value);
                         }
-                        None => servers.push((
-                            name,
-                            serde_json::Map::from_iter([(agent.to_string(), value)]),
-                        )),
+                        None => servers.push((name, serde_json::Map::from_iter([(agent.to_string(), value)]))),
                     }
                 }
             }
@@ -334,9 +305,7 @@ pub fn read_all(dir: &Path) -> Value {
             }
         }
     }
-    if user
-        && let Err(e) = crate::mcp_servers::sync::add_switches(&mut servers, &agents)
-    {
+    if user && let Err(e) = crate::mcp_servers::sync::add_switches(&mut servers, &agents) {
         for agent in crate::mcp_servers::sync::AGENTS.iter().filter(|a| agents.contains(a)) {
             errors.entry(agent.to_string()).or_insert_with(|| json!(e));
         }
@@ -352,9 +321,6 @@ pub fn read_all(dir: &Path) -> Value {
             Value::Object(agents)
         })
         .collect();
-    let checks: serde_json::Map<String, Value> = agents
-        .iter()
-        .map(|a| (a.to_string(), json!(check_kind(a))))
-        .collect();
+    let checks: serde_json::Map<String, Value> = agents.iter().map(|a| (a.to_string(), json!(check_kind(a)))).collect();
     json!({ "agents": agents, "checks": checks, "servers": servers, "errors": errors, "switches": user })
 }

@@ -1,11 +1,11 @@
-use whystack_engine::mode::ModeAsk;
-use whystack_engine::device::adapters;
-use whystack_engine::{self as engine, device::Unlink};
-use whystack_engine::mode::project_modes::{self, ProjectMode};
-use whystack_stack::find_stack::{self, short};
-use whystack_base::{database, encryption};
 use std::fs;
 use std::path::{Path, PathBuf};
+use whystack_base::{database, encryption};
+use whystack_engine::device::adapters;
+use whystack_engine::mode::ModeAsk;
+use whystack_engine::mode::project_modes::{self, ProjectMode};
+use whystack_engine::{self as engine, device::Unlink};
+use whystack_stack::find_stack::{self, short};
 
 const KEPT: &str = "backup";
 
@@ -53,21 +53,31 @@ fn kept(state: &Path, stack: Option<&Path>) -> Vec<String> {
         .map(|home| adapters::all().iter().map(|a| short(&a.settings(&home))).collect())
         .unwrap_or_default();
     if !files.is_empty() {
-        said.push(format!("keeps {} as they are. whystack link merged settings into them, and whystack holds no old copy", files.join(" and ")));
+        said.push(format!(
+            "keeps {} as they are. whystack link merged settings into them, and whystack holds no old copy",
+            files.join(" and ")
+        ));
     }
     said.push("keeps the programs whystack-cli, whystack-ui, and whystack-mcp. Remove them from ~/.local/bin, and remove ~/.local/share/whystack".to_string());
     said
 }
 
 fn plan(found: &Found, state: &Path, stack: Option<&Path>) -> Vec<String> {
-    let mut said: Vec<String> = found.projects.iter().map(|dir| format!("would take the mode out of {}", short(dir))).collect();
+    let mut said: Vec<String> =
+        found.projects.iter().map(|dir| format!("would take the mode out of {}", short(dir))).collect();
     match stack.map(|_| engine::plan(&Unlink, false)) {
-        Some(Ok(plan)) => said.push(format!("would remove {} links from the agent folders to the stack", plan.acts.len())),
+        Some(Ok(plan)) => {
+            said.push(format!("would remove {} links from the agent folders to the stack", plan.acts.len()))
+        }
         Some(Err(e)) => said.push(format!("cannot look for links to the stack: {e}")),
         None => said.push("no stack found, so whystack does not look for links to it".to_string()),
     }
     if !found.state.is_empty() {
-        said.push(format!("would remove {} files and folders in {}: the records, the undo copies, and the locks", found.state.len(), short(state)));
+        said.push(format!(
+            "would remove {} files and folders in {}: the records, the undo copies, and the locks",
+            found.state.len(),
+            short(state)
+        ));
     }
     if found.key {
         said.push("would remove the vault key from the Keychain or secret-tool".to_string());
@@ -146,7 +156,8 @@ mod tests {
         fs::write(state.join("changelog"), "").unwrap();
         fs::write(state.join("engine.lock"), "").unwrap();
         let found = find(&state).unwrap();
-        let names: Vec<String> = found.state.iter().map(|p| p.file_name().unwrap().to_string_lossy().to_string()).collect();
+        let names: Vec<String> =
+            found.state.iter().map(|p| p.file_name().unwrap().to_string_lossy().to_string()).collect();
         assert_eq!(names, ["changelog", "engine.lock"]);
         assert!(found.projects.is_empty() && found.gone.is_empty());
         let said = kept(&state, None);

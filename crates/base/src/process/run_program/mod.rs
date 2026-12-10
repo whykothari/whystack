@@ -1,12 +1,12 @@
 use std::ffi::{OsStr, OsString};
 use std::fmt;
-use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
-use std::time::Duration;
 use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::OnceLock;
 use std::sync::mpsc;
 use std::thread;
+use std::time::Duration;
 use std::time::Instant;
 
 #[cfg(test)]
@@ -60,8 +60,7 @@ impl Spec {
         I: IntoIterator<Item = S>,
         S: AsRef<OsStr>,
     {
-        self.args
-            .extend(args.into_iter().map(|a| a.as_ref().to_os_string()));
+        self.args.extend(args.into_iter().map(|a| a.as_ref().to_os_string()));
         self
     }
 
@@ -71,10 +70,7 @@ impl Spec {
     }
 
     pub fn env(&mut self, key: impl AsRef<OsStr>, value: impl AsRef<OsStr>) -> &mut Self {
-        self.env.push((
-            key.as_ref().to_os_string(),
-            Some(value.as_ref().to_os_string()),
-        ));
+        self.env.push((key.as_ref().to_os_string(), Some(value.as_ref().to_os_string())));
         self
     }
 
@@ -111,11 +107,7 @@ impl Spec {
     }
 
     pub fn name(&self) -> String {
-        self.program
-            .file_name()
-            .unwrap_or(self.program.as_os_str())
-            .to_string_lossy()
-            .into_owned()
+        self.program.file_name().unwrap_or(self.program.as_os_str()).to_string_lossy().into_owned()
     }
 }
 
@@ -162,15 +154,11 @@ impl From<Error> for String {
 }
 
 pub fn find_in(name: &str, dirs: &[PathBuf]) -> Option<PathBuf> {
-    dirs.iter()
-        .map(|dir| dir.join(name))
-        .find(|path| path.is_file())
+    dirs.iter().map(|dir| dir.join(name)).find(|path| path.is_file())
 }
 
 pub fn path_dirs() -> Vec<PathBuf> {
-    std::env::var_os("PATH")
-        .map(|p| std::env::split_paths(&p).collect())
-        .unwrap_or_default()
+    std::env::var_os("PATH").map(|p| std::env::split_paths(&p).collect()).unwrap_or_default()
 }
 
 pub fn find(name: &str) -> Option<PathBuf> {
@@ -205,17 +193,8 @@ fn command(spec: &Spec) -> Command {
 }
 
 fn log_start(spec: &Spec) {
-    let first = spec
-        .args
-        .first()
-        .map(|a| a.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    log(&format!(
-        "run {} {} ({} args)",
-        spec.name(),
-        first,
-        spec.args.len()
-    ));
+    let first = spec.args.first().map(|a| a.to_string_lossy().into_owned()).unwrap_or_default();
+    log(&format!("run {} {} ({} args)", spec.name(), first, spec.args.len()));
 }
 
 #[cfg(unix)]
@@ -226,11 +205,7 @@ pub fn exec(spec: &Spec) -> Error {
 }
 
 pub fn spawn(spec: &Spec, stdout: Stdio, stderr: Stdio) -> Result<Child, Error> {
-    let stdin = if spec.stdin.is_some() {
-        Stdio::piped()
-    } else {
-        Stdio::null()
-    };
+    let stdin = if spec.stdin.is_some() { Stdio::piped() } else { Stdio::null() };
     spawn_with(spec, stdin, stdout, stderr)
 }
 
@@ -238,9 +213,7 @@ pub fn spawn_with(spec: &Spec, stdin: Stdio, stdout: Stdio, stderr: Stdio) -> Re
     log_start(spec);
     let mut command = command(spec);
     command.stdin(stdin).stdout(stdout).stderr(stderr);
-    let mut child = command
-        .spawn()
-        .map_err(|e| Error::Start(format!("{}: {e}", spec.name())))?;
+    let mut child = command.spawn().map_err(|e| Error::Start(format!("{}: {e}", spec.name())))?;
     if let Some(input) = spec.stdin.clone()
         && let Some(mut pipe) = child.stdin.take()
     {
@@ -268,26 +241,12 @@ pub fn run(spec: &Spec) -> Result<Output, Error> {
 }
 
 pub fn run_watched(spec: &Spec, started: &dyn Fn(u32)) -> Result<Output, Error> {
-    let err_pipe = if spec.stderr {
-        Stdio::piped()
-    } else {
-        Stdio::null()
-    };
+    let err_pipe = if spec.stderr { Stdio::piped() } else { Stdio::null() };
     let mut child = spawn(spec, Stdio::piped(), err_pipe)?;
     let group = child.id();
     started(group);
-    let out = reader(
-        child
-            .stdout
-            .take()
-            .map(|p| Box::new(p) as Box<dyn Read + Send>),
-    );
-    let err = reader(
-        child
-            .stderr
-            .take()
-            .map(|p| Box::new(p) as Box<dyn Read + Send>),
-    );
+    let out = reader(child.stdout.take().map(|p| Box::new(p) as Box<dyn Read + Send>));
+    let err = reader(child.stderr.take().map(|p| Box::new(p) as Box<dyn Read + Send>));
     let start = Instant::now();
     let status = loop {
         if let Some(status) = child.try_wait().map_err(|e| Error::Io(e.to_string()))? {
@@ -310,12 +269,7 @@ pub fn run_watched(spec: &Spec, started: &dyn Fn(u32)) -> Result<Output, Error> 
     let stdout = collect(out);
     let stderr = collect(err);
     match status {
-        Some(status) => Ok(Output {
-            ok: status.success(),
-            code: status.code(),
-            stdout,
-            stderr,
-        }),
+        Some(status) => Ok(Output { ok: status.success(), code: status.code(), stdout, stderr }),
         None => Err(Error::Limit(spec.limit)),
     }
 }

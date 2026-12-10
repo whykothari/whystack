@@ -1,7 +1,8 @@
 use super::*;
 use rusqlite::{Connection, params};
 
-pub const STILL_RUNNING: &str = "whystack-ui restarted during this update. The installer still runs, so this lane waits for it.";
+pub const STILL_RUNNING: &str =
+    "whystack-ui restarted during this update. The installer still runs, so this lane waits for it.";
 pub const CONFIRM_FIRST: &str =
     "An earlier update in this lane was cut short. Confirm that its installer stopped first.";
 
@@ -57,18 +58,13 @@ pub fn group_alive(pgid: u32, spawned_ms: Option<u64>) -> bool {
 }
 
 pub fn stored_state(job: &Job) -> &'static str {
-    if job.confirm {
-        "unconfirmed"
-    } else {
-        job.state
-    }
+    if job.confirm { "unconfirmed" } else { job.state }
 }
 
 pub fn write(db: &Connection, list: &[Job]) -> Result<(), String> {
     let port = whystack_base::page_settings::port();
     let tx = db.unchecked_transaction().map_err(whystack_base::database::err)?;
-    tx.execute("DELETE FROM update_jobs WHERE port = ?1", params![port])
-        .map_err(whystack_base::database::err)?;
+    tx.execute("DELETE FROM update_jobs WHERE port = ?1", params![port]).map_err(whystack_base::database::err)?;
     for (seq, j) in list.iter().enumerate() {
         tx.execute(
             "INSERT INTO update_jobs (port, id, name, lane, state, output, started, pgid, seq, spawned)
@@ -110,18 +106,8 @@ pub fn revive(
 ) -> Job {
     let pgid = group.map(|g| g.0);
     let spawned = group.and_then(|g| g.1);
-    let mut job = Job {
-        id,
-        name,
-        lane,
-        state: "failed",
-        output,
-        started,
-        pgid,
-        spawned,
-        confirm: false,
-        orphan: false,
-    };
+    let mut job =
+        Job { id, name, lane, state: "failed", output, started, pgid, spawned, confirm: false, orphan: false };
     match (state, pgid) {
         ("done", _) => job.state = "done",
         ("failed", _) => {}
@@ -155,7 +141,8 @@ pub fn read(db: &Connection) -> Vec<Job> {
             &r.get::<_, String>(3)?,
             r.get(4)?,
             r.get::<_, i64>(5)?.max(0) as u64,
-            r.get::<_, Option<u32>>(6)?.map(|g| (g, r.get::<_, Option<i64>>(7).ok().flatten().map(|s| s.max(0) as u64))),
+            r.get::<_, Option<u32>>(6)?
+                .map(|g| (g, r.get::<_, Option<i64>>(7).ok().flatten().map(|s| s.max(0) as u64))),
         ))
     })
     .map(|it| it.filter_map(Result::ok).collect())
@@ -167,9 +154,7 @@ pub fn load_saved() -> Vec<Job> {
         return Vec::new();
     };
     if let Some(file) = old_file().filter(|f| fs::symlink_metadata(f).is_ok_and(|m| m.is_file())) {
-        let old = fs::read_to_string(&file)
-            .map(|t| read_jobs(&t))
-            .unwrap_or_default();
+        let old = fs::read_to_string(&file).map(|t| read_jobs(&t)).unwrap_or_default();
         if write(&db, &old).is_ok() {
             let _ = fs::remove_file(&file);
         }
@@ -222,8 +207,6 @@ pub fn confirm_json(body: &str) -> Result<String, String> {
 }
 
 pub fn run_job(id: &str, spec: &mut Spec) -> Result<(bool, String), String> {
-    let out = run_program::run_watched(spec.limit(UPDATE_LIMIT).with_stderr(), &|pid| {
-        set_group(id, pid)
-    })?;
+    let out = run_program::run_watched(spec.limit(UPDATE_LIMIT).with_stderr(), &|pid| set_group(id, pid))?;
     Ok((out.ok, out.all()))
 }

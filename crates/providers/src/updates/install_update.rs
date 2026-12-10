@@ -18,8 +18,7 @@ pub fn run_json(body: &str) -> Result<String, String> {
             item.name
         ));
     }
-    let (mut command, _) =
-        update_command(&item).ok_or_else(|| format!("whystack cannot update {}", item.name))?;
+    let (mut command, _) = update_command(&item).ok_or_else(|| format!("whystack cannot update {}", item.name))?;
     let busy = format!("{} is updating already", item.name);
     let (name, lane) = (item.name.clone(), lane(&item.source, &id));
     let job = id.clone();
@@ -33,11 +32,7 @@ pub fn run_json(body: &str) -> Result<String, String> {
             && let Some((_, Some(latest))) = &own
             && let Source::Cask(token) = &item.source
         {
-            let now = if item.kind == "app" {
-                app_version(&item.path)
-            } else {
-                cli_version(&item.path)
-            };
+            let now = if item.kind == "app" { app_version(&item.path) } else { cli_version(&item.path) };
             if let Some(at) = &now
                 && newer(latest, at)
             {
@@ -57,21 +52,13 @@ pub fn run_json(body: &str) -> Result<String, String> {
 pub fn install_json(body: &str) -> Result<String, String> {
     let value: Value = serde_json::from_str(body).map_err(|e| format!("not valid JSON: {e}"))?;
     let id = value["id"].as_str().ok_or("id is missing")?;
-    let (name, install) =
-        install_command(id).ok_or_else(|| format!("whystack has no install command for {id}"))?;
-    let provider = AGENTS
-        .iter()
-        .find(|p| p.id == id)
-        .ok_or("no such provider")?;
+    let (name, install) = install_command(id).ok_or_else(|| format!("whystack has no install command for {id}"))?;
+    let provider = AGENTS.iter().find(|p| p.id == id).ok_or("no such provider")?;
     if provider.bins.iter().any(|b| find_bin(b).is_some()) {
-        return Err(format!(
-            "{name} is on this computer already. Update it instead."
-        ));
+        return Err(format!("{name} is on this computer already. Update it instead."));
     }
     if matches!(install, Install::Npm(_)) && find_bin("npm").is_none() {
-        return Err(format!(
-            "{name} installs with npm, and npm is not on this computer. Install Node.js first."
-        ));
+        return Err(format!("{name} installs with npm, and npm is not on this computer. Install Node.js first."));
     }
     let job = format!("install:{id}");
     let task_id = job.clone();
@@ -89,13 +76,7 @@ pub fn install_json(body: &str) -> Result<String, String> {
             Err(e) => ("failed", e),
         }
     });
-    enqueue(
-        &job,
-        name,
-        install_lane(install, &job),
-        task,
-        format!("{name} is installing already"),
-    )?;
+    enqueue(&job, name, install_lane(install, &job), task, format!("{name} is installing already"))?;
     Ok(json!({ "ok": true }).to_string())
 }
 
@@ -105,12 +86,12 @@ pub fn install_spec(install: Install) -> Result<(Spec, Option<PathBuf>), String>
         Install::Npm(package) => {
             let npm = find_bin("npm").ok_or("npm is not on this computer")?;
             let mut spec = Spec::new(npm);
-            spec.args(["install", "-g", package])
-                .env("PATH", search_path());
+            spec.args(["install", "-g", package]).env("PATH", search_path());
             Ok((spec, None))
         }
         Install::Script(url) => {
-            let (mut spec, file) = whystack_base::install_script::fetch(url, &whystack_base::whystack_folders::state_dir()?)?;
+            let (mut spec, file) =
+                whystack_base::install_script::fetch(url, &whystack_base::whystack_folders::state_dir()?)?;
             spec.env("PATH", search_path());
             Ok((spec, Some(file)))
         }

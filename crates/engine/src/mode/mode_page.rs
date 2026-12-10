@@ -1,11 +1,11 @@
-use super::mode::ModeAsk;
 use super::Forget;
+use super::mode::ModeAsk;
 use crate::{Plan, apply, plan};
+use serde_json::{Value, json};
+use std::path::PathBuf;
 use whystack_projects::project::project_dir;
 use whystack_stack::repo;
 use whystack_stack::roles::mode_names;
-use serde_json::{Value, json};
-use std::path::PathBuf;
 
 pub fn forget_gone_worktrees() {
     let gone = whystack_base::database::open().is_ok_and(|db| super::forget_worktrees::any_gone(&db));
@@ -37,20 +37,14 @@ pub fn mode_ask(value: &Value) -> Result<(PathBuf, ModeAsk), String> {
     if role != "none" && !mode_names(&whystack_stack::find_stack::stack()?)?.iter().any(|n| n == role) {
         return Err(format!("no mode named {role}"));
     }
-    let mut ask = ModeAsk {
-        name: Some(role.to_string()),
-        dir: project.clone(),
-        ..Default::default()
-    };
+    let mut ask = ModeAsk { name: Some(role.to_string()), dir: project.clone(), ..Default::default() };
     if value["check"].as_bool() == Some(true) {
         ask.check = true;
         return Ok((project, ask));
     }
     ask.yes_for = match &value["yesFor"] {
         Value::Null => None,
-        Value::String(sum) if !sum.is_empty() && sum.chars().all(|c| c.is_ascii_hexdigit()) => {
-            Some(sum.clone())
-        }
+        Value::String(sum) if !sum.is_empty() && sum.chars().all(|c| c.is_ascii_hexdigit()) => Some(sum.clone()),
         _ => return Err("yesFor is not the sum from the check".into()),
     };
     ask.mcp_off = match &value["mcpOff"] {
@@ -107,17 +101,11 @@ pub fn use_json(body: &str) -> Result<String, String> {
     if let Some(seen) = value["stamp"].as_str()
         && !crate::mode::mode_diff::same_as_preview(&project, seen, || plan_lines(&fresh))?
     {
-        return Ok(
-            json!({ "ok": false, "stale": true, "output": crate::mode::mode_diff::STALE }).to_string(),
-        );
+        return Ok(json!({ "ok": false, "stale": true, "output": crate::mode::mode_diff::STALE }).to_string());
     }
     crate::mode::mode_diff::record(&project, value["stamp"].as_str(), || {
         let done = apply(&ask, Some(&fresh.sum));
-        let output = if done.stale {
-            crate::mode::mode_diff::STALE.to_string()
-        } else {
-            super::lines(&done.out)
-        };
+        let output = if done.stale { crate::mode::mode_diff::STALE.to_string() } else { super::lines(&done.out) };
         Ok(json!({ "ok": done.ok, "stale": done.stale, "output": output }).to_string())
     })
 }

@@ -28,9 +28,7 @@ pub struct View {
 }
 
 fn mode_of(path: &Path) -> Option<u32> {
-    fs::metadata(path)
-        .ok()
-        .map(|m| m.permissions().mode() & 0o7777)
+    fs::metadata(path).ok().map(|m| m.permissions().mode() & 0o7777)
 }
 
 pub fn writable(dir: &Path) -> bool {
@@ -43,23 +41,13 @@ impl View {
         let base = fs::canonicalize(std::env::temp_dir()).unwrap_or_else(|_| std::env::temp_dir());
         let tag = whystack_base::encryption::random_hex(8)?;
         let root = base.join(format!("whystack-plan.{}.{n}.{tag}", std::process::id()));
-        fs::DirBuilder::new()
-            .mode(0o700)
-            .create(&root)
-            .map_err(|e| format!("cannot make a plan folder: {e}"))?;
+        fs::DirBuilder::new().mode(0o700).create(&root).map_err(|e| format!("cannot make a plan folder: {e}"))?;
         let lock = whystack_base::run_lock::hold(&whystack_base::run_lock::lock_in(&root))?;
-        Ok(View {
-            _lock: lock,
-            root,
-            seen: Vec::new(),
-            rmdirs: Vec::new(),
-            keep: Vec::new(),
-        })
+        Ok(View { _lock: lock, root, seen: Vec::new(), rmdirs: Vec::new(), keep: Vec::new() })
     }
 
     fn copy_of(&self, real: &Path) -> PathBuf {
-        self.root
-            .join(real.strip_prefix("/").unwrap_or(real))
+        self.root.join(real.strip_prefix("/").unwrap_or(real))
     }
 
     pub fn at(&mut self, real: &Path) -> Result<PathBuf, String> {
@@ -81,11 +69,7 @@ impl View {
                 let _ = fs::set_permissions(&copy, fs::Permissions::from_mode(mode));
             }
         }
-        self.seen.push(Seen {
-            real: real.to_path_buf(),
-            mode: orig.as_ref().and_then(|_| mode_of(real)),
-            orig,
-        });
+        self.seen.push(Seen { real: real.to_path_buf(), mode: orig.as_ref().and_then(|_| mode_of(real)), orig });
         Ok(copy)
     }
 
@@ -107,11 +91,7 @@ impl View {
             }
         }
         if !writable(&dir) {
-            return Err(format!(
-                "{} is read-only, so whystack cannot write {}",
-                short(&dir),
-                short(real)
-            ));
+            return Err(format!("{} is read-only, so whystack cannot write {}", short(&dir), short(real)));
         }
         Ok(())
     }
@@ -153,12 +133,8 @@ impl View {
             .filter_map(|s| {
                 let copy = self.copy_of(&s.real);
                 let new = fs::read_to_string(&copy).ok();
-                let keep: Vec<Vec<String>> = self
-                    .keep
-                    .iter()
-                    .filter(|(p, _)| *p == s.real)
-                    .map(|(_, k)| k.clone())
-                    .collect();
+                let keep: Vec<Vec<String>> =
+                    self.keep.iter().filter(|(p, _)| *p == s.real).map(|(_, k)| k.clone()).collect();
                 if new == s.orig && keep.is_empty() {
                     return None;
                 }
@@ -201,7 +177,10 @@ pub fn to_write_from(c: &staged_files::Change, before: Option<Option<String>>) -
     let orig = match (&c.orig, &now) {
         (None, Some(n)) if now != c.new => {
             if new_v.is_none() || parse(&path, n).is_none() {
-                return Err(format!("{} appeared after the plan, so whystack stopped and wrote no file. Run again", short(&path)));
+                return Err(format!(
+                    "{} appeared after the plan, so whystack stopped and wrote no file. Run again",
+                    short(&path)
+                ));
             }
             Some(render(&path, &json!({})))
         }
@@ -273,7 +252,8 @@ pub fn put(w: &Write) -> Result<(), String> {
                 fs::create_dir_all(parent).map_err(|e| format!("cannot make {}: {e}", short(parent)))?;
             }
             let mode = (!w.path.exists()).then_some(w.mode);
-            whystack_base::safe_write::write(&w.path, text, mode).map_err(|e| format!("cannot write {}: {e}", short(&w.path)))
+            whystack_base::safe_write::write(&w.path, text, mode)
+                .map_err(|e| format!("cannot write {}: {e}", short(&w.path)))
         }
         None => match fs::remove_file(&w.path) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(format!("cannot remove {}: {e}", short(&w.path))),

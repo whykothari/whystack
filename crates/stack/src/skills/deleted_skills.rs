@@ -15,9 +15,7 @@ fn root() -> Result<PathBuf, String> {
 }
 
 fn now() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs())
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
 }
 
 fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
@@ -101,10 +99,7 @@ mod tests {
 
         let id = put(&root, &folder, "roles/core", "a", 1000).unwrap();
         assert!(!folder.exists());
-        assert_eq!(
-            fs::read_to_string(root.join(&id).join("skill/agents/openai.yaml")).unwrap(),
-            "y"
-        );
+        assert_eq!(fs::read_to_string(root.join(&id).join("skill/agents/openai.yaml")).unwrap(), "y");
 
         purge(&root, 1000 + KEEP_DAYS * DAY - 1);
         assert!(root.join(&id).exists());

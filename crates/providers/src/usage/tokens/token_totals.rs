@@ -15,12 +15,8 @@ pub fn load_seen() -> Seen {
         .flatten()
         .filter_map(|(path, e)| {
             let recs = e["recs"].as_array()?.iter().filter_map(rec_of).collect();
-            let entry = Entry {
-                size: e["size"].as_u64()?,
-                time: e["time"].as_u64()?,
-                offset: e["offset"].as_u64()?,
-                recs,
-            };
+            let entry =
+                Entry { size: e["size"].as_u64()?, time: e["time"].as_u64()?, offset: e["offset"].as_u64()?, recs };
             Some((PathBuf::from(path), entry))
         })
         .collect()
@@ -35,19 +31,14 @@ pub fn store_seen(seen: &Seen) -> Result<(), String> {
             (path.to_string_lossy().into_owned(), value)
         })
         .collect();
-    save(
-        &seen_file()?,
-        &json!({ "version": READ_VERSION, "files": files }).to_string(),
-    )
+    save(&seen_file()?, &json!({ "version": READ_VERSION, "files": files }).to_string())
 }
 
 pub fn plan(seen: &Seen, (path, source, size, time): &LogFile) -> Option<(u64, Vec<Rec>)> {
     let kind = SOURCES[*source].2;
     match seen.get(path) {
         Some(e) if e.size == *size && e.time == *time => None,
-        Some(e) if kind == Kind::Claude && *size >= e.size && e.offset <= *size => {
-            Some((e.offset, e.recs.clone()))
-        }
+        Some(e) if kind == Kind::Claude && *size >= e.size && e.offset <= *size => Some((e.offset, e.recs.clone())),
         _ => Some((0, Vec::new())),
     }
 }
@@ -55,11 +46,8 @@ pub fn plan(seen: &Seen, (path, source, size, time): &LogFile) -> Option<(u64, V
 pub fn read_all(files: &[LogFile]) -> Vec<(usize, Vec<Rec>)> {
     let mut lock = SEEN.lock().unwrap_or_else(|p| p.into_inner());
     let seen = lock.get_or_insert_with(load_seen);
-    let todo: Vec<(usize, u64, Vec<Rec>)> = files
-        .iter()
-        .enumerate()
-        .filter_map(|(i, f)| plan(seen, f).map(|(from, before)| (i, from, before)))
-        .collect();
+    let todo: Vec<(usize, u64, Vec<Rec>)> =
+        files.iter().enumerate().filter_map(|(i, f)| plan(seen, f).map(|(from, before)| (i, from, before))).collect();
     let workers = thread::available_parallelism().map_or(4, |n| n.get());
     let chunk = todo.len().div_ceil(workers).max(1);
     let read: Vec<(usize, Entry)> = thread::scope(|scope| {
@@ -76,24 +64,13 @@ pub fn read_all(files: &[LogFile]) -> Vec<(usize, Vec<Rec>)> {
                                 Kind::Claude => read_claude(&text),
                                 Kind::Codex => read_codex(&text),
                             });
-                            Some((
-                                *i,
-                                Entry {
-                                    size: *size,
-                                    time: *time,
-                                    offset,
-                                    recs,
-                                },
-                            ))
+                            Some((*i, Entry { size: *size, time: *time, offset, recs }))
                         })
                         .collect::<Vec<_>>()
                 })
             })
             .collect();
-        handles
-            .into_iter()
-            .flat_map(|h| h.join().unwrap_or_default())
-            .collect()
+        handles.into_iter().flat_map(|h| h.join().unwrap_or_default()).collect()
     });
     let changed = !read.is_empty() || seen.len() != files.len();
     for (i, entry) in read {
@@ -103,16 +80,7 @@ pub fn read_all(files: &[LogFile]) -> Vec<(usize, Vec<Rec>)> {
     if changed {
         let _ = store_seen(seen);
     }
-    files
-        .iter()
-        .enumerate()
-        .map(|(i, f)| {
-            (
-                i,
-                seen.get(&f.0).map(|e| e.recs.clone()).unwrap_or_default(),
-            )
-        })
-        .collect()
+    files.iter().enumerate().map(|(i, f)| (i, seen.get(&f.0).map(|e| e.recs.clone()).unwrap_or_default())).collect()
 }
 
 #[derive(Default)]
@@ -131,26 +99,13 @@ pub fn add_rec(row: &mut Row, rec: &Rec, table: &Table) {
         return;
     };
     let t = rec.tokens.map(|n| n as f64);
-    let r = rate.at(
-        rec.tokens[UNCACHED] + rec.tokens[CACHED] + rec.tokens[WRITE],
-        rec.fast,
-    );
+    let r = rate.at(rec.tokens[UNCACHED] + rec.tokens[CACHED] + rec.tokens[WRITE], rec.fast);
     let part = |n: f64, rate: Option<f64>| {
-        if n > 0.0 {
-            rate.map(|r| n * r)
-        } else {
-            Some(0.0)
-        }
+        if n > 0.0 { rate.map(|r| n * r) } else { Some(0.0) }
     };
-    let write = part(t[WRITE] - t[WRITE_1H], r.cache_write)
-        .zip(part(t[WRITE_1H], r.cache_write_1h))
-        .map(|(a, b)| a + b);
-    let cost = [
-        Some(t[UNCACHED] * r.input),
-        part(t[CACHED], r.cache_read),
-        write,
-        Some(t[OUTPUT] * r.output),
-    ];
+    let write =
+        part(t[WRITE] - t[WRITE_1H], r.cache_write).zip(part(t[WRITE_1H], r.cache_write_1h)).map(|(a, b)| a + b);
+    let cost = [Some(t[UNCACHED] * r.input), part(t[CACHED], r.cache_read), write, Some(t[OUTPUT] * r.output)];
     if row.cost.is_none() {
         row.cost = Some([Some(0.0); 4]);
         row.savings = Some(0.0);
@@ -211,14 +166,9 @@ pub fn count_tokens(fresh_prices: bool) -> Result<Value, String> {
     let mut sessions: BTreeMap<usize, Vec<u64>> = BTreeMap::new();
     for (rec, i) in once(recs) {
         let provider = SOURCES[files[i].1].0;
-        let row = rows
-            .entry((rec.hour, provider, rec.model.clone(), rec.fast))
-            .or_default();
+        let row = rows.entry((rec.hour, provider, rec.model.clone(), rec.fast)).or_default();
         add_rec(row, &rec, &table);
-        let name = files[i]
-            .0
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned());
+        let name = files[i].0.file_name().map(|n| n.to_string_lossy().into_owned());
         if !name.is_some_and(|n| n.starts_with("agent-")) {
             sessions.entry(i).or_default().push(rec.hour);
         }
@@ -271,9 +221,7 @@ pub fn result_file() -> Result<PathBuf, String> {
 pub fn tokens_json(fresh: bool) -> Result<String, String> {
     let file = result_file()?;
     if !fresh
-        && let Some(mut saved) = fs::read_to_string(&file)
-            .ok()
-            .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+        && let Some(mut saved) = fs::read_to_string(&file).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok())
     {
         saved["cached"] = json!(true);
         return Ok(saved.to_string());

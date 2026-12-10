@@ -3,13 +3,7 @@ use super::*;
 fn priced(rates: Value) -> Row {
     let table = model_prices::parse(&json!({ "m": rates }));
     let mut row = Row::default();
-    let rec = Rec {
-        hour: 0,
-        key: None,
-        model: "m".into(),
-        fast: false,
-        tokens: [100, 1000, 300, 200, 50, 0],
-    };
+    let rec = Rec { hour: 0, key: None, model: "m".into(), fast: false, tokens: [100, 1000, 300, 200, 50, 0] };
     add_rec(&mut row, &rec, &table);
     row
 }
@@ -22,32 +16,19 @@ fn leaves_a_cost_empty_without_its_rate() {
         "cache_creation_input_token_cost_above_1hr": 2.0
     });
     let row = priced(all.clone());
-    assert_eq!(
-        row.cost,
-        Some([Some(100.0), Some(100.0), Some(525.0), Some(100.0)])
-    );
+    assert_eq!(row.cost, Some([Some(100.0), Some(100.0), Some(525.0), Some(100.0)]));
     assert_eq!(row.savings, Some(900.0));
 
     let mut no_1h = all.clone();
-    no_1h
-        .as_object_mut()
-        .map(|o| o.remove("cache_creation_input_token_cost_above_1hr"));
+    no_1h.as_object_mut().map(|o| o.remove("cache_creation_input_token_cost_above_1hr"));
     let row = priced(no_1h);
-    assert_eq!(
-        row.cost,
-        Some([Some(100.0), Some(100.0), None, Some(100.0)])
-    );
+    assert_eq!(row.cost, Some([Some(100.0), Some(100.0), None, Some(100.0)]));
     assert_eq!(row.savings, Some(900.0));
 
     let mut no_read = all;
-    no_read
-        .as_object_mut()
-        .map(|o| o.remove("cache_read_input_token_cost"));
+    no_read.as_object_mut().map(|o| o.remove("cache_read_input_token_cost"));
     let row = priced(no_read);
-    assert_eq!(
-        row.cost,
-        Some([Some(100.0), None, Some(525.0), Some(100.0)])
-    );
+    assert_eq!(row.cost, Some([Some(100.0), None, Some(525.0), Some(100.0)]));
     assert_eq!(row.savings, None);
 }
 
@@ -108,22 +89,12 @@ fn claude(at: &str, usage: &str) -> String {
 
 #[test]
 fn counts_a_resumed_claude_message_once() {
-    let full = r#"{"input_tokens":2,"cache_read_input_tokens":900,"cache_creation_input_tokens":30,"output_tokens":70}"#;
+    let full =
+        r#"{"input_tokens":2,"cache_read_input_tokens":900,"cache_creation_input_tokens":30,"output_tokens":70}"#;
     let zero = r#"{"input_tokens":0,"cache_read_input_tokens":0,"cache_creation_input_tokens":0,"output_tokens":0}"#;
-    let first = [
-        claude("1970-01-01T00:00:01Z", full),
-        claude("1970-01-01T00:00:02Z", full),
-    ]
-    .join("\n");
-    let resumed = [
-        claude("1970-01-01T00:00:01Z", full),
-        claude("1970-01-01T00:00:02Z", zero),
-    ]
-    .join("\n");
-    let read = vec![
-        (0, "claude", read_claude(&first)),
-        (1, "claude", read_claude(&resumed)),
-    ];
+    let first = [claude("1970-01-01T00:00:01Z", full), claude("1970-01-01T00:00:02Z", full)].join("\n");
+    let resumed = [claude("1970-01-01T00:00:01Z", full), claude("1970-01-01T00:00:02Z", zero)].join("\n");
+    let read = vec![(0, "claude", read_claude(&first)), (1, "claude", read_claude(&resumed))];
     let recs = once(read.into_iter());
     assert_eq!(recs.len(), 1);
     assert_eq!(recs[0].0.tokens, [2, 900, 30, 0, 70, 0]);
@@ -131,12 +102,7 @@ fn counts_a_resumed_claude_message_once() {
 
 #[test]
 fn skips_fork_copies_by_thread_id() {
-    let usage = |n: u64| {
-        format!(
-            r#"{{"input_tokens":{n},"output_tokens":1,"total_tokens":{}}}"#,
-            n + 1
-        )
-    };
+    let usage = |n: u64| format!(r#"{{"input_tokens":{n},"output_tokens":1,"total_tokens":{}}}"#, n + 1);
     let record = |at: &str, thread: &str, n: u64| {
         format!(
             r#"{{"type":"token_usage_record","timestamp":"{at}","payload":{{"response_id":"x","thread_id":"{thread}","usage":{}}}}}"#,
@@ -144,7 +110,8 @@ fn skips_fork_copies_by_thread_id() {
         )
     };
     let log = [
-        r#"{"type":"session_meta","timestamp":"1970-01-01T00:00:00Z","payload":{"id":"c","forked_from_id":"p"}}"#.to_string(),
+        r#"{"type":"session_meta","timestamp":"1970-01-01T00:00:00Z","payload":{"id":"c","forked_from_id":"p"}}"#
+            .to_string(),
         r#"{"type":"turn_context","timestamp":"1970-01-01T00:00:00.010Z","payload":{"model":"gpt-5"}}"#.to_string(),
         record("1970-01-01T00:00:00.020Z", "p", 9),
         record("1970-01-01T00:00:00.300Z", "c", 5),
@@ -160,16 +127,13 @@ fn skips_fork_copies_by_thread_id() {
 fn counts_two_equal_codex_requests() {
     let count = |at: &str, total: Option<u64>| {
         let total = total.map_or(String::new(), |t| {
-            format!(
-                r#","total_token_usage":{{"input_tokens":{t},"output_tokens":0,"total_tokens":{t}}}"#
-            )
+            format!(r#","total_token_usage":{{"input_tokens":{t},"output_tokens":0,"total_tokens":{t}}}"#)
         });
         format!(
             r#"{{"type":"event_msg","timestamp":"{at}","payload":{{"type":"token_count","info":{{"last_token_usage":{{"input_tokens":10,"output_tokens":0,"total_tokens":10}}{total}}}}}}}"#
         )
     };
-    let start =
-        r#"{"type":"turn_context","timestamp":"1970-01-01T00:00:00Z","payload":{"model":"gpt-5"}}"#;
+    let start = r#"{"type":"turn_context","timestamp":"1970-01-01T00:00:00Z","payload":{"model":"gpt-5"}}"#;
     let with_total = [
         start.to_string(),
         count("1970-01-01T00:00:01Z", Some(10)),
@@ -178,11 +142,7 @@ fn counts_two_equal_codex_requests() {
     ]
     .join("\n");
     assert_eq!(read_codex(&with_total).len(), 2);
-    let without_total = [
-        start.to_string(),
-        count("1970-01-01T00:00:01Z", None),
-        count("1970-01-01T00:00:02Z", None),
-    ]
-    .join("\n");
+    let without_total =
+        [start.to_string(), count("1970-01-01T00:00:01Z", None), count("1970-01-01T00:00:02Z", None)].join("\n");
     assert_eq!(read_codex(&without_total).len(), 2);
 }

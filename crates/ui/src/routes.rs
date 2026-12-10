@@ -6,9 +6,7 @@ use whystack_engine::{self as engine, mode::mode_diff};
 use whystack_projects::{self as projects, files, folder_picker, workspace};
 use whystack_providers::{
     agents::{self, acp_registry, connected_agents},
-    mcp_servers,
-    plugins as agent_plugins,
-    updates,
+    mcp_servers, plugins as agent_plugins, updates,
     usage::{limit_resets, plan_limits, skill_loads, tokens},
 };
 use whystack_stack::{find_stack, hooks, plugins, repo, roles, skills, stack_files};
@@ -17,18 +15,10 @@ const MAX_BODY: usize = 4 * 1024;
 
 pub fn route(path: &str, query: &str) -> (&'static str, &'static str, String) {
     if let Some((_, file, built_in)) = PAGES.iter().find(|(p, _, _)| *p == path) {
-        let body = if watch() {
-            std::fs::read_to_string(web_dir().join(file))
-        } else {
-            Ok(built_in.to_string())
-        };
+        let body = if watch() { std::fs::read_to_string(web_dir().join(file)) } else { Ok(built_in.to_string()) };
         return match body {
             Ok(body) => ("200 OK", content_type(file), body),
-            Err(e) => (
-                "500 Internal Server Error",
-                TEXT,
-                format!("cannot read {file}: {e}\n"),
-            ),
+            Err(e) => ("500 Internal Server Error", TEXT, format!("cannot read {file}: {e}\n")),
         };
     }
     if let Err(e) = whystack_base::purge_lock::gate() {
@@ -53,10 +43,7 @@ pub fn route(path: &str, query: &str) -> (&'static str, &'static str, String) {
         "/api/project/tree" => files::tree_json(&get("dir").unwrap_or_default()),
         "/api/project/changes" => mode_diff::changes_json(&get("dir").unwrap_or_default()),
         "/api/use/files" => mode_diff::files_json(&get("dir").unwrap_or_default()),
-        "/api/project/file" => files::file_json(
-            &get("dir").unwrap_or_default(),
-            &get("path").unwrap_or_default(),
-        ),
+        "/api/project/file" => files::file_json(&get("dir").unwrap_or_default(), &get("path").unwrap_or_default()),
         "/api/mcp" => mcp_servers::status_json(&get("dir").unwrap_or_default(), get("fresh").is_some()),
         "/api/mcp/jobs" => mcp_servers::jobs_json(&get("dir").unwrap_or_default()),
         "/api/mcp/sizes" => mcp_servers::sizes_json(),
@@ -125,11 +112,7 @@ pub fn post(path: &str, body: &str) -> (&'static str, &'static str, String) {
 }
 
 pub fn body_limit(path: &str) -> usize {
-    if path.starts_with("/api/stack/") || path == "/api/project/write" {
-        stack_files::MAX_FILE
-    } else {
-        MAX_BODY
-    }
+    if path.starts_with("/api/stack/") || path == "/api/project/write" { stack_files::MAX_FILE } else { MAX_BODY }
 }
 
 pub fn json_result(result: Result<String, String>) -> (&'static str, &'static str, String) {
@@ -144,12 +127,7 @@ pub fn mode_json() -> String {
     if watch() {
         let stamp = PAGES
             .iter()
-            .filter_map(|(_, file, _)| {
-                std::fs::metadata(web_dir().join(file))
-                    .ok()?
-                    .modified()
-                    .ok()
-            })
+            .filter_map(|(_, file, _)| std::fs::metadata(web_dir().join(file)).ok()?.modified().ok())
             .filter_map(|time| time.duration_since(UNIX_EPOCH).ok())
             .map(|age| age.as_nanos())
             .max()

@@ -44,11 +44,7 @@ pub fn handle(line: &str, write: bool) -> Option<Value> {
 
 fn initialize(params: &Value) -> Value {
     let asked = params["protocolVersion"].as_str().unwrap_or_default();
-    let version = VERSIONS
-        .iter()
-        .find(|v| **v == asked)
-        .copied()
-        .unwrap_or(VERSIONS[1]);
+    let version = VERSIONS.iter().find(|v| **v == asked).copied().unwrap_or(VERSIONS[1]);
     json!({
         "protocolVersion": version,
         "capabilities": { "tools": {} },
@@ -66,8 +62,7 @@ mod tests {
     use super::*;
 
     fn ask(method: &str, params: Value, write: bool) -> Value {
-        let line =
-            json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params }).to_string();
+        let line = json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params }).to_string();
         handle(&line, write).unwrap()
     }
 
@@ -82,30 +77,16 @@ mod tests {
 
     #[test]
     fn initialize_keeps_a_known_version() {
-        let r = ask(
-            "initialize",
-            json!({ "protocolVersion": "2025-06-18" }),
-            false,
-        );
+        let r = ask("initialize", json!({ "protocolVersion": "2025-06-18" }), false);
         assert_eq!(r["result"]["protocolVersion"], "2025-06-18");
         assert_eq!(r["result"]["serverInfo"]["name"], "whystack");
-        let r = ask(
-            "initialize",
-            json!({ "protocolVersion": "1999-01-01" }),
-            false,
-        );
+        let r = ask("initialize", json!({ "protocolVersion": "1999-01-01" }), false);
         assert_eq!(r["result"]["protocolVersion"], VERSIONS[1]);
     }
 
     #[test]
     fn a_notification_gets_no_reply() {
-        assert!(
-            handle(
-                r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#,
-                false
-            )
-            .is_none()
-        );
+        assert!(handle(r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#, false).is_none());
     }
 
     #[test]
@@ -117,28 +98,13 @@ mod tests {
     #[test]
     fn read_only_lists_only_read_tools() {
         assert_eq!(names(false), ["mode_show", "plan"]);
-        assert_eq!(
-            names(true),
-            [
-                "mode_show",
-                "plan",
-                "mode_apply",
-                "link_apply"
-            ]
-        );
+        assert_eq!(names(true), ["mode_show", "plan", "mode_apply", "link_apply"]);
     }
 
     #[test]
     fn each_tier_has_its_marks() {
         let all = ask("tools/list", json!({}), true)["result"]["tools"].clone();
-        let tool = |n: &str| {
-            all.as_array()
-                .unwrap()
-                .iter()
-                .find(|t| t["name"] == n)
-                .unwrap()
-                .clone()
-        };
+        let tool = |n: &str| all.as_array().unwrap().iter().find(|t| t["name"] == n).unwrap().clone();
         let plan = tool("plan");
         assert_eq!(plan["annotations"]["readOnlyHint"], true);
         assert!(plan.get("_meta").is_none());
@@ -153,33 +119,15 @@ mod tests {
 
     #[test]
     fn read_only_refuses_an_apply() {
-        let r = ask(
-            "tools/call",
-            json!({ "name": "link_apply", "arguments": { "sum": "x" } }),
-            false,
-        );
+        let r = ask("tools/call", json!({ "name": "link_apply", "arguments": { "sum": "x" } }), false);
         assert_eq!(r["result"]["isError"], true);
-        assert!(
-            r["result"]["content"][0]["text"]
-                .as_str()
-                .unwrap()
-                .contains("--write")
-        );
+        assert!(r["result"]["content"][0]["text"].as_str().unwrap().contains("--write"));
     }
 
     #[test]
     fn an_apply_needs_a_sum() {
-        let r = ask(
-            "tools/call",
-            json!({ "name": "link_apply", "arguments": {} }),
-            true,
-        );
+        let r = ask("tools/call", json!({ "name": "link_apply", "arguments": {} }), true);
         assert_eq!(r["result"]["isError"], true);
-        assert!(
-            r["result"]["content"][0]["text"]
-                .as_str()
-                .unwrap()
-                .contains("sum")
-        );
+        assert!(r["result"]["content"][0]["text"].as_str().unwrap().contains("sum"));
     }
 }

@@ -27,12 +27,8 @@ pub fn run(ctx: &mut Ctx, quiet: bool) -> Result<(), String> {
         if let Some(main) = &row.worktree
             && git_worktrees::worktree_gone(&dir, main)
         {
-            let note = (!quiet).then(|| {
-                format!(
-                    "the worktree {} is gone, so whystack removed its mode record",
-                    short(&dir)
-                )
-            });
+            let note =
+                (!quiet).then(|| format!("the worktree {} is gone, so whystack removed its mode record", short(&dir)));
             let _ = forget(ctx, &row, note);
             continue;
         }

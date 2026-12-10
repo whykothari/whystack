@@ -45,54 +45,26 @@ pub const PAGES: [(&str, &str, &str); 28] = [
 
 macro_rules! file {
     ($path:literal, $source:literal) => {
-        (
-            $path,
-            $source,
-            include_bytes!(concat!("../", $source)) as &[u8],
-        )
+        ($path, $source, include_bytes!(concat!("../", $source)) as &[u8])
     };
 }
 
 pub const FILES: [(&str, &str, &[u8]); 15] = [
-    file!(
-        "/fonts/inter-latin-wght.woff2",
-        "web/fonts/inter-latin-wght.woff2"
-    ),
+    file!("/fonts/inter-latin-wght.woff2", "web/fonts/inter-latin-wght.woff2"),
     file!("/site.webmanifest", "web/site.webmanifest"),
     file!("/icons/favicon.svg", "web/icons/favicon.svg"),
     file!("/icons/mark.svg", "web/icons/mark.svg"),
     file!("/icons/mark-dark.svg", "web/icons/mark-dark.svg"),
-    file!(
-        "/icons/safari-pinned-tab.svg",
-        "web/icons/safari-pinned-tab.svg"
-    ),
+    file!("/icons/safari-pinned-tab.svg", "web/icons/safari-pinned-tab.svg"),
     file!("/favicon.ico", "../../assets/brand/web/favicon.ico"),
-    file!(
-        "/icons/favicon-16.png",
-        "../../assets/brand/web/favicon-16.png"
-    ),
-    file!(
-        "/icons/favicon-32.png",
-        "../../assets/brand/web/favicon-32.png"
-    ),
-    file!(
-        "/icons/favicon-48.png",
-        "../../assets/brand/web/favicon-48.png"
-    ),
-    file!(
-        "/icons/apple-touch-icon.png",
-        "../../assets/brand/web/apple-touch-icon.png"
-    ),
+    file!("/icons/favicon-16.png", "../../assets/brand/web/favicon-16.png"),
+    file!("/icons/favicon-32.png", "../../assets/brand/web/favicon-32.png"),
+    file!("/icons/favicon-48.png", "../../assets/brand/web/favicon-48.png"),
+    file!("/icons/apple-touch-icon.png", "../../assets/brand/web/apple-touch-icon.png"),
     file!("/icons/icon-192.png", "../../assets/brand/web/icon-192.png"),
     file!("/icons/icon-512.png", "../../assets/brand/web/icon-512.png"),
-    file!(
-        "/icons/maskable-192.png",
-        "../../assets/brand/web/maskable-192.png"
-    ),
-    file!(
-        "/icons/maskable-512.png",
-        "../../assets/brand/web/maskable-512.png"
-    ),
+    file!("/icons/maskable-192.png", "../../assets/brand/web/maskable-192.png"),
+    file!("/icons/maskable-512.png", "../../assets/brand/web/maskable-512.png"),
 ];
 const LINK_CARD: &str = "../../assets/brand/repository/open-graph-light-1200x630.png";
 const FONT_LICENSE: &str = include_str!("../web/fonts/Inter-LICENSE.txt");
@@ -103,42 +75,31 @@ pub fn watch() -> bool {
 
 pub fn export(dir: &Path) -> Result<(), String> {
     std::fs::create_dir_all(dir).map_err(|e| format!("cannot make {}: {e}", dir.display()))?;
-    let write = |name: &str, text: &str| {
-        std::fs::write(dir.join(name), text).map_err(|e| format!("cannot write {name}: {e}"))
-    };
+    let write =
+        |name: &str, text: &str| std::fs::write(dir.join(name), text).map_err(|e| format!("cannot write {name}: {e}"));
     for (_, file, built_in) in PAGES {
         write(file, built_in)?;
     }
     for (path, _, built_in) in FILES {
         let file = dir.join(&path[1..]);
         if let Some(parent) = file.parent() {
-            std::fs::create_dir_all(parent)
-                .map_err(|e| format!("cannot make {}: {e}", parent.display()))?;
+            std::fs::create_dir_all(parent).map_err(|e| format!("cannot make {}: {e}", parent.display()))?;
         }
         std::fs::write(&file, built_in).map_err(|e| format!("cannot write {path}: {e}"))?;
     }
     let card = crate_dir().join(LINK_CARD);
-    std::fs::copy(&card, dir.join("link-card.png"))
-        .map_err(|e| format!("cannot copy {}: {e}", card.display()))?;
+    std::fs::copy(&card, dir.join("link-card.png")).map_err(|e| format!("cannot copy {}: {e}", card.display()))?;
     write("fonts/Inter-LICENSE.txt", FONT_LICENSE)?;
     write("install.sh", include_str!("../web/install.sh"))?;
     write("files.json", &repo::files_json(HOSTED_BRANCH)?)?;
     write("changes.json", &repo::changes_json(HOSTED_BRANCH)?)?;
-    println!(
-        "whystack-ui: wrote the hosted page of {HOSTED_BRANCH} to {}",
-        dir.display()
-    );
+    println!("whystack-ui: wrote the hosted page of {HOSTED_BRANCH} to {}", dir.display());
     Ok(())
 }
 
-pub fn file_bytes(
-    source: &str,
-    built_in: &'static [u8],
-) -> Result<Cow<'static, [u8]>, String> {
+pub fn file_bytes(source: &str, built_in: &'static [u8]) -> Result<Cow<'static, [u8]>, String> {
     if watch() {
-        std::fs::read(crate_dir().join(source))
-            .map(Cow::Owned)
-            .map_err(|e| format!("cannot read {source}: {e}\n"))
+        std::fs::read(crate_dir().join(source)).map(Cow::Owned).map_err(|e| format!("cannot read {source}: {e}\n"))
     } else {
         Ok(Cow::Borrowed(built_in))
     }
@@ -172,10 +133,7 @@ mod tests {
     #[test]
     fn each_file_has_its_own_type() {
         for (path, source, built_in) in FILES {
-            assert!(
-                !content_type(source).starts_with("text/javascript"),
-                "{path}"
-            );
+            assert!(!content_type(source).starts_with("text/javascript"), "{path}");
             assert!(!built_in.is_empty(), "{path}");
         }
     }

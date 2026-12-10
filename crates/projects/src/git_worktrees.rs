@@ -1,21 +1,14 @@
 use crate::project::{file_name, is_dir_not_link, is_empty_dir, markers};
-use whystack_base::run_program::{self, Spec};
-use whystack_stack::find_stack::short;
 use serde_json::{Value, json};
 use std::fs;
 use std::path::{Path, PathBuf};
+use whystack_base::run_program::{self, Spec};
+use whystack_stack::find_stack::short;
 
 pub fn worktree_id(dir: &Path) -> Option<String> {
     use std::os::unix::fs::MetadataExt;
-    let git_dir = run_program::run_ok(
-        Spec::new("git")
-            .arg("-C")
-            .arg(dir)
-            .args(["rev-parse", "--absolute-git-dir"]),
-    )?;
-    fs::metadata(git_dir.trim())
-        .ok()
-        .map(|m| m.ino().to_string())
+    let git_dir = run_program::run_ok(Spec::new("git").arg("-C").arg(dir).args(["rev-parse", "--absolute-git-dir"]))?;
+    fs::metadata(git_dir.trim()).ok().map(|m| m.ino().to_string())
 }
 
 pub fn project_id(dir: &Path) -> Option<String> {
@@ -47,12 +40,9 @@ pub fn worktree_gone(dir: &Path, main: &Path) -> bool {
     if fs::metadata(&up).map_or(true, |m| m.permissions().mode() & 0o111 == 0) {
         return false;
     }
-    let Some(list) = run_program::run_ok(
-        Spec::new("git")
-            .arg("-C")
-            .arg(main)
-            .args(["worktree", "list", "--porcelain"]),
-    ) else {
+    let Some(list) =
+        run_program::run_ok(Spec::new("git").arg("-C").arg(main).args(["worktree", "list", "--porcelain"]))
+    else {
         return false;
     };
     let want = format!("worktree {}", dir.display());
@@ -78,12 +68,7 @@ pub fn common_dir(dir: &Path) -> Option<PathBuf> {
     if !dot.is_file() {
         return None;
     }
-    let out = run_program::run_ok(
-        Spec::new("git")
-            .arg("-C")
-            .arg(dir)
-            .args(["rev-parse", "--git-common-dir"]),
-    )?;
+    let out = run_program::run_ok(Spec::new("git").arg("-C").arg(dir).args(["rev-parse", "--git-common-dir"]))?;
     Some(dir.join(out.trim()))
 }
 
@@ -94,21 +79,14 @@ pub fn worktree_paths(dir: &Path) -> Vec<PathBuf> {
     if !trees.is_dir() || is_empty_dir(&trees) {
         return Vec::new();
     }
-    let Some(out) = run_program::run_ok(Spec::new("git").arg("-C").arg(dir).args([
-        "worktree",
-        "list",
-        "--porcelain",
-    ])) else {
+    let Some(out) = run_program::run_ok(Spec::new("git").arg("-C").arg(dir).args(["worktree", "list", "--porcelain"]))
+    else {
         return Vec::new();
     };
     let main = fs::canonicalize(dir).ok();
     let mut paths: Vec<PathBuf> = out
         .split("\n\n")
-        .filter(|block| {
-            !block
-                .lines()
-                .any(|l| l == "bare" || l.starts_with("prunable"))
-        })
+        .filter(|block| !block.lines().any(|l| l == "bare" || l.starts_with("prunable")))
         .filter_map(|block| block.lines().find_map(|l| l.strip_prefix("worktree ")))
         .filter_map(|path| fs::canonicalize(path).ok())
         .filter(|path| Some(path) != main.as_ref() && path.is_dir())
@@ -138,9 +116,5 @@ pub fn worktrees_of(dir: &Path) -> Vec<Value> {
 
 pub fn worktree_refusal(path: &Path) -> Option<String> {
     let main = whystack_stack::repo::main_clone(path)?;
-    Some(format!(
-        "{} is a worktree. Add its project {} instead.",
-        file_name(path),
-        short(&main)
-    ))
+    Some(format!("{} is a worktree. Add its project {} instead.", file_name(path), short(&main)))
 }

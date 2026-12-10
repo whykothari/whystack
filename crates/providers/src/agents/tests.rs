@@ -26,10 +26,7 @@ fn reads_grok_models() {
         crate::agents::adapters::grok::signed_in("You are logged in as a@example.com\n* grok-4 (default)"),
         Some(true)
     );
-    assert_eq!(
-        crate::agents::adapters::grok::signed_in("Not logged in. Run grok login."),
-        Some(false)
-    );
+    assert_eq!(crate::agents::adapters::grok::signed_in("Not logged in. Run grok login."), Some(false));
     assert_eq!(crate::agents::adapters::grok::signed_in("* grok-4"), None);
 }
 
@@ -37,19 +34,10 @@ fn reads_grok_models() {
 fn says_what_to_do() {
     let codex = &AGENTS[1];
     let row = json!({ "path": "~/bin/codex", "version": "0.1", "auth": { "state": "signed_out" } });
-    assert_eq!(
-        status(codex, &row),
-        (
-            "error",
-            Some("Codex is not signed in. Run codex login.".to_string())
-        )
-    );
+    assert_eq!(status(codex, &row), ("error", Some("Codex is not signed in. Run codex login.".to_string())));
     let broken = json!({ "path": "~/bin/codex", "version": null, "auth": null });
     assert_eq!(status(codex, &broken).0, "warning");
-    assert_eq!(
-        status(codex, &json!({ "path": null, "app": null })).0,
-        "missing"
-    );
+    assert_eq!(status(codex, &json!({ "path": null, "app": null })).0, "missing");
 }
 
 #[test]

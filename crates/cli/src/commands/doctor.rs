@@ -18,6 +18,10 @@ pub fn run(args: &[String]) -> ExitCode {
     if bad > 0 {
         return fail(&format!("{bad} checks failed"), 1);
     }
-    say(&if warned > 0 { format!("no check failed, and {warned} gave a warning") } else { "all checks pass".to_string() });
+    say(&if warned > 0 {
+        format!("no check failed, and {warned} gave a warning")
+    } else {
+        "all checks pass".to_string()
+    });
     ExitCode::SUCCESS
 }

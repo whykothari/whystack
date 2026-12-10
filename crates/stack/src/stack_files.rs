@@ -16,26 +16,18 @@ pub fn names_in(dir: &Path) -> Vec<String> {
 }
 
 pub fn read_json(path: &Path) -> Result<Value, String> {
-    let text =
-        fs::read_to_string(path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+    let text = fs::read_to_string(path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
     serde_json::from_str(&text).map_err(|e| format!("{} is not valid JSON: {e}", path.display()))
 }
 
 pub fn toml_json(path: &Path) -> Result<Value, String> {
-    let text =
-        fs::read_to_string(path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
-    let value: toml::Value =
-        toml::from_str(&text).map_err(|e| format!("{} is not valid TOML: {e}", path.display()))?;
+    let text = fs::read_to_string(path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+    let value: toml::Value = toml::from_str(&text).map_err(|e| format!("{} is not valid TOML: {e}", path.display()))?;
     serde_json::to_value(value).map_err(|e| e.to_string())
 }
 
 pub fn strings(value: &Value) -> Vec<String> {
-    value
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|v| v.as_str().map(str::to_string))
-        .collect()
+    value.as_array().into_iter().flatten().filter_map(|v| v.as_str().map(str::to_string)).collect()
 }
 
 pub const MAX_FILE: usize = 512 * 1024;
@@ -47,25 +39,15 @@ pub fn parse(body: &str) -> Result<Value, String> {
 }
 
 pub fn text_of<'a>(value: &'a Value, key: &str) -> Result<&'a str, String> {
-    value[key]
-        .as_str()
-        .ok_or_else(|| format!("{key} is missing"))
+    value[key].as_str().ok_or_else(|| format!("{key} is missing"))
 }
 
 pub fn check_name(name: &str) -> Result<(), String> {
     let ok = !name.is_empty()
         && name.len() <= 64
         && !name.starts_with('-')
-        && name
-            .chars()
-            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
-    if ok {
-        Ok(())
-    } else {
-        Err(format!(
-            "{name:?} is not a valid name; use lowercase letters, digits, and dashes"
-        ))
-    }
+        && name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
+    if ok { Ok(()) } else { Err(format!("{name:?} is not a valid name; use lowercase letters, digits, and dashes")) }
 }
 
 pub fn stack_path(path: &str) -> Result<PathBuf, String> {
@@ -74,14 +56,9 @@ pub fn stack_path(path: &str) -> Result<PathBuf, String> {
         !part.is_empty()
             && *part != "."
             && *part != ".."
-            && part
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || "._-".contains(c))
+            && part.chars().all(|c| c.is_ascii_alphanumeric() || "._-".contains(c))
     };
-    if parts.len() < 2
-        || !parts.iter().all(safe)
-        || !["roles", "tools", "agents"].contains(&parts[0])
-    {
+    if parts.len() < 2 || !parts.iter().all(safe) || !["roles", "tools", "agents"].contains(&parts[0]) {
         return Err(format!("{path} is not a stack path"));
     }
     Ok(stack()?.join(path))
@@ -89,18 +66,13 @@ pub fn stack_path(path: &str) -> Result<PathBuf, String> {
 
 pub fn no_links(full: &Path) -> Result<(), String> {
     let root = root()?;
-    let rest = full
-        .strip_prefix(&root)
-        .map_err(|_| "the path is not in the stack".to_string())?;
+    let rest = full.strip_prefix(&root).map_err(|_| "the path is not in the stack".to_string())?;
     let mut at = root.clone();
     for part in rest.components() {
         at.push(part);
         match fs::symlink_metadata(&at) {
             Ok(meta) if meta.file_type().is_symlink() => {
-                return Err(format!(
-                    "{} is a link, so the page does not change what is in it",
-                    in_repo(&at)
-                ));
+                return Err(format!("{} is a link, so the page does not change what is in it", in_repo(&at)));
             }
             Ok(_) => {}
             Err(_) => break,
@@ -116,10 +88,7 @@ pub fn make_dir(dir: &Path) -> Result<(), String> {
 
 pub fn in_repo(path: &Path) -> String {
     let root = root().unwrap_or_default();
-    path.strip_prefix(&root)
-        .unwrap_or(path)
-        .display()
-        .to_string()
+    path.strip_prefix(&root).unwrap_or(path).display().to_string()
 }
 
 pub fn write_file(file: &Path, text: &str) -> Result<(), String> {
@@ -129,11 +98,9 @@ pub fn write_file(file: &Path, text: &str) -> Result<(), String> {
 
 pub fn check_syntax(path: &str, text: &str) -> Result<(), String> {
     if path.ends_with(".toml") {
-        toml::from_str::<toml::Table>(text)
-            .map_err(|e| format!("{path} is not valid TOML: {e}"))?;
+        toml::from_str::<toml::Table>(text).map_err(|e| format!("{path} is not valid TOML: {e}"))?;
     } else if path.ends_with(".json") {
-        serde_json::from_str::<Value>(text)
-            .map_err(|e| format!("{path} is not valid JSON: {e}"))?;
+        serde_json::from_str::<Value>(text).map_err(|e| format!("{path} is not valid JSON: {e}"))?;
     }
     Ok(())
 }
@@ -152,10 +119,7 @@ pub fn write_json(body: &str) -> Result<String, String> {
     let full = stack_path(path)?;
     let kind = path.rsplit('.').next().unwrap_or("");
     if !path.contains('.') || !TEXT_TYPES.contains(&kind) {
-        return Err(format!(
-            "the page edits only text files: {}",
-            TEXT_TYPES.join(", ")
-        ));
+        return Err(format!("the page edits only text files: {}", TEXT_TYPES.join(", ")));
     }
     if !full.parent().is_some_and(Path::is_dir) {
         return Err(format!("the folder of {path} does not exist"));
@@ -165,19 +129,13 @@ pub fn write_json(body: &str) -> Result<String, String> {
 }
 
 pub fn owner_dir(owner: &str) -> Result<PathBuf, String> {
-    let (kind, name) = owner
-        .split_once('/')
-        .ok_or("owner is not roles/<role> or tools/<tool>")?;
+    let (kind, name) = owner.split_once('/').ok_or("owner is not roles/<role> or tools/<tool>")?;
     if !["roles", "tools"].contains(&kind) {
         return Err("owner is not roles/<role> or tools/<tool>".to_string());
     }
     check_name(name)?;
     let dir = stack()?.join(kind).join(name);
-    if dir.is_dir() {
-        Ok(dir)
-    } else {
-        Err(format!("{owner} does not exist"))
-    }
+    if dir.is_dir() { Ok(dir) } else { Err(format!("{owner} does not exist")) }
 }
 
 pub fn yaml_quote(text: &str) -> String {
@@ -210,14 +168,7 @@ mod tests {
         assert!(check_name("pen-design").is_ok());
         assert!(check_name("Pen").is_err());
         assert!(check_name("../x").is_err());
-        for bad in [
-            "../x/SKILL.md",
-            "roles/../../x",
-            "bin/whystack",
-            "roles",
-            "roles//x",
-            "/roles/x",
-        ] {
+        for bad in ["../x/SKILL.md", "roles/../../x", "bin/whystack", "roles", "roles//x", "/roles/x"] {
             assert!(stack_path(bad).is_err(), "{bad}");
         }
     }

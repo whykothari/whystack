@@ -1,7 +1,7 @@
-use whystack_stack::find_stack::{self, short};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
+use whystack_stack::find_stack::{self, short};
 
 pub const OLD: Duration = Duration::from_secs(24 * 60 * 60);
 
@@ -17,9 +17,16 @@ fn old_entries(dir: &Path, prefix: &str, now: SystemTime) -> Vec<PathBuf> {
         .flatten()
         .filter(|e| e.file_name().to_string_lossy().starts_with(prefix))
         .filter(|e| {
-            let lock = e.path().is_dir().then(|| whystack_base::run_lock::owner_alive(&whystack_base::run_lock::lock_in(&e.path()))).flatten();
+            let lock = e
+                .path()
+                .is_dir()
+                .then(|| whystack_base::run_lock::owner_alive(&whystack_base::run_lock::lock_in(&e.path())))
+                .flatten();
             let changed = e.metadata().and_then(|m| m.modified()).ok();
-            lock.map_or_else(|| changed.is_some_and(|t| now.duration_since(t).is_ok_and(|age| age > OLD)), |alive| !alive)
+            lock.map_or_else(
+                || changed.is_some_and(|t| now.duration_since(t).is_ok_and(|age| age > OLD)),
+                |alive| !alive,
+            )
         })
         .map(|e| e.path())
         .collect();
@@ -71,15 +78,22 @@ mod tests {
         }
         let later = SystemTime::now() + OLD + Duration::from_secs(60);
         let found = leftovers(&dir, &dir, &dir, later);
-        let names: Vec<String> = found.iter().map(|f| f.path.file_name().unwrap().to_string_lossy().to_string()).collect();
+        let names: Vec<String> =
+            found.iter().map(|f| f.path.file_name().unwrap().to_string_lossy().to_string()).collect();
         assert_eq!(names, ["whystack-plan.1.0.aa", "install-9-bb.sh", ".stack-clone.77"]);
         assert!(leftovers(&dir, &dir, &dir, SystemTime::now()).is_empty());
         let lock = |name: &str| whystack_base::run_lock::lock_in(&dir.join(name));
         let held = whystack_base::run_lock::hold(&lock("whystack-plan.1.0.aa")).unwrap();
         drop(whystack_base::run_lock::hold(&lock(".stack-clone.77")).unwrap());
-        let names: Vec<String> = leftovers(&dir, &dir, &dir, later).iter().map(|f| f.path.file_name().unwrap().to_string_lossy().to_string()).collect();
+        let names: Vec<String> = leftovers(&dir, &dir, &dir, later)
+            .iter()
+            .map(|f| f.path.file_name().unwrap().to_string_lossy().to_string())
+            .collect();
         assert_eq!(names, ["install-9-bb.sh", ".stack-clone.77"], "a run that still holds its lock keeps its folder");
-        let names: Vec<String> = leftovers(&dir, &dir, &dir, SystemTime::now()).iter().map(|f| f.path.file_name().unwrap().to_string_lossy().to_string()).collect();
+        let names: Vec<String> = leftovers(&dir, &dir, &dir, SystemTime::now())
+            .iter()
+            .map(|f| f.path.file_name().unwrap().to_string_lossy().to_string())
+            .collect();
         assert_eq!(names, [".stack-clone.77"], "a free lock marks a stopped run at once");
         drop(held);
         let _ = fs::remove_dir_all(&dir);

@@ -16,9 +16,7 @@ use whystack_stack::find_stack;
 
 fn fail(message: &str) -> ! {
     eprintln!("whystack-ui: {message}");
-    eprintln!(
-        "Usage: whystack-ui [--port <number>] [--no-open] [--watch [--new-token]] [--first-run]"
-    );
+    eprintln!("Usage: whystack-ui [--port <number>] [--no-open] [--watch [--new-token]] [--first-run]");
     eprintln!("       whystack-ui --export <folder>");
     std::process::exit(2);
 }
@@ -45,15 +43,10 @@ fn main() {
                 return;
             }
             "--port" => {
-                port = args
-                    .next()
-                    .and_then(|p| p.parse().ok())
-                    .unwrap_or_else(|| fail("--port needs a number"));
+                port = args.next().and_then(|p| p.parse().ok()).unwrap_or_else(|| fail("--port needs a number"));
             }
             "--export" => {
-                let dir = args
-                    .next()
-                    .unwrap_or_else(|| fail("--export needs a folder"));
+                let dir = args.next().unwrap_or_else(|| fail("--export needs a folder"));
                 if let Err(e) = export(Path::new(&dir)) {
                     eprintln!("whystack-ui: {e}");
                     std::process::exit(1);
@@ -63,7 +56,9 @@ fn main() {
             other => fail(&format!("unknown option {other}")),
         }
     }
-    if let Some(said) = program_versions::check((program_versions::UI, program_versions::VERSION), program_versions::CLI) {
+    if let Some(said) =
+        program_versions::check((program_versions::UI, program_versions::VERSION), program_versions::CLI)
+    {
         eprintln!("whystack-ui: warning: {said}");
     }
     whystack_base::page_settings::set_port(port);
@@ -73,20 +68,14 @@ fn main() {
         whystack_base::macos_keychain::turn_off();
         run_program::set_log(|line| eprintln!("whystack-ui: {line}"));
     }
-    let kept = if watch && !new_secret {
-        saved_token()
-    } else {
-        None
-    };
+    let kept = if watch && !new_secret { saved_token() } else { None };
     let token = kept.map_or_else(new_token, Ok).unwrap_or_else(|e| {
         eprintln!("whystack-ui: {e}");
         std::process::exit(1);
     });
     TOKEN.set(token).expect("the token is set once");
     let ipv4 = TcpListener::bind((LOOPBACK, port)).unwrap_or_else(|e| {
-        eprintln!(
-            "whystack-ui: cannot listen on {LOOPBACK}:{port}: {e}. Stop the other copy, or use --port."
-        );
+        eprintln!("whystack-ui: cannot listen on {LOOPBACK}:{port}: {e}. Stop the other copy, or use --port.");
         std::process::exit(1);
     });
     let ipv6 = TcpListener::bind(("::1", port)).ok();
@@ -99,22 +88,11 @@ fn main() {
         std::process::exit(1);
     });
     let url = format!("http://{}:{port}/", page_host());
-    let watching = if watch {
-        ", watching ui/web: pages reload when it changes"
-    } else {
-        ""
-    };
+    let watching = if watch { ", watching ui/web: pages reload when it changes" } else { "" };
     println!("whystack-ui: {url}{watching} (Ctrl-C stops it)");
-    println!(
-        "whystack-ui: to sign the browser in, open {}",
-        find_stack::short(&opener_file)
-    );
+    println!("whystack-ui: to sign the browser in, open {}", find_stack::short(&opener_file));
     if open {
-        let opener = if cfg!(target_os = "macos") {
-            "open"
-        } else {
-            "xdg-open"
-        };
+        let opener = if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
         let _ = run_program::run(run_program::Spec::new(opener).arg(&opener_file));
     }
     serve(ipv4);

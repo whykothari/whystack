@@ -21,55 +21,27 @@ pub enum Source {
 }
 
 pub const CHANGELOGS: [(&str, &str); 16] = [
-    (
-        "claude",
-        "https://github.com/anthropics/claude-code/blob/main/CHANGELOG.md",
-    ),
-    (
-        "codex",
-        "https://learn.chatgpt.com/docs/changelog?type=codex-cli",
-    ),
-    (
-        "Codex.app",
-        "https://learn.chatgpt.com/docs/changelog?type=codex-app",
-    ),
-    (
-        "ChatGPT.app",
-        "https://learn.chatgpt.com/docs/changelog?type=codex-app",
-    ),
+    ("claude", "https://github.com/anthropics/claude-code/blob/main/CHANGELOG.md"),
+    ("codex", "https://learn.chatgpt.com/docs/changelog?type=codex-cli"),
+    ("Codex.app", "https://learn.chatgpt.com/docs/changelog?type=codex-app"),
+    ("ChatGPT.app", "https://learn.chatgpt.com/docs/changelog?type=codex-app"),
     ("antigravity", "https://antigravity.google/docs/changelog"),
-    (
-        "Antigravity.app",
-        "https://antigravity.google/docs/changelog",
-    ),
+    ("Antigravity.app", "https://antigravity.google/docs/changelog"),
     ("cursor", "https://cursor.com/changelog"),
     ("Cursor.app", "https://cursor.com/changelog"),
     ("vscode", "https://code.visualstudio.com/updates"),
-    (
-        "Visual Studio Code.app",
-        "https://code.visualstudio.com/updates",
-    ),
+    ("Visual Studio Code.app", "https://code.visualstudio.com/updates"),
     ("copilot", "https://github.com/github/copilot-cli/releases"),
     ("opencode", "https://opencode.ai/changelog"),
     ("muse", "https://dev.meta.ai/docs/muse-code/changelog"),
-    (
-        "Claude.app",
-        "https://support.claude.com/en/articles/12138966-release-notes",
-    ),
+    ("Claude.app", "https://support.claude.com/en/articles/12138966-release-notes"),
     ("grok", "https://x.ai/changelog/build"),
     ("Grok Bot.app", "https://x.ai/changelog/bot"),
 ];
 
 pub fn changelog(item: &Item) -> Option<&'static str> {
-    let key = if item.kind == "app" {
-        item.path.file_name()?.to_string_lossy().into_owned()
-    } else {
-        item.id.clone()
-    };
-    CHANGELOGS
-        .iter()
-        .find(|(k, _)| *k == key)
-        .map(|(_, url)| *url)
+    let key = if item.kind == "app" { item.path.file_name()?.to_string_lossy().into_owned() } else { item.id.clone() };
+    CHANGELOGS.iter().find(|(k, _)| *k == key).map(|(_, url)| *url)
 }
 
 pub fn cli_version(bin: &Path) -> Option<String> {
@@ -78,18 +50,13 @@ pub fn cli_version(bin: &Path) -> Option<String> {
 
 pub fn version_word(line: &str) -> Option<String> {
     line.split_whitespace()
-        .map(|w| {
-            w.trim_start_matches('v')
-                .trim_end_matches(|c: char| !c.is_ascii_alphanumeric())
-        })
+        .map(|w| w.trim_start_matches('v').trim_end_matches(|c: char| !c.is_ascii_alphanumeric()))
         .find(|w| w.starts_with(|c: char| c.is_ascii_digit()) && w.contains('.'))
         .map(str::to_string)
 }
 
-pub const APP_SITE: [(&str, &str); 2] = [
-    ("claude", "https://claude.com/download"),
-    ("cursor", "https://cursor.com/download"),
-];
+pub const APP_SITE: [(&str, &str); 2] =
+    [("claude", "https://claude.com/download"), ("cursor", "https://cursor.com/download")];
 
 pub fn site(item: &Item) -> Option<&'static str> {
     let id = item.id.split("-app").next().unwrap_or(&item.id);
@@ -98,11 +65,7 @@ pub fn site(item: &Item) -> Option<&'static str> {
     {
         return Some(page);
     }
-    AGENTS
-        .iter()
-        .find(|p| p.id == id)
-        .map(|p| p.site)
-        .filter(|s| !s.is_empty())
+    AGENTS.iter().find(|p| p.id == id).map(|p| p.site).filter(|s| !s.is_empty())
 }
 
 pub struct Item {
@@ -116,10 +79,7 @@ pub struct Item {
 
 pub fn source_of(real: &Path, home: &Path) -> Source {
     let text = real.to_string_lossy();
-    let after = |marker: &str| {
-        text.split_once(marker)
-            .map(|(before, rest)| (before.to_string(), rest.to_string()))
-    };
+    let after = |marker: &str| text.split_once(marker).map(|(before, rest)| (before.to_string(), rest.to_string()));
     if let Some((_, rest)) = after("/Cellar/") {
         return Source::Formula(rest.split('/').next().unwrap_or("").to_string());
     }
@@ -129,11 +89,8 @@ pub fn source_of(real: &Path, home: &Path) -> Source {
     if let Some((prefix, rest)) = after("/lib/node_modules/") {
         let mut parts = rest.split('/');
         let first = parts.next().unwrap_or("");
-        let name = if first.starts_with('@') {
-            format!("{first}/{}", parts.next().unwrap_or(""))
-        } else {
-            first.to_string()
-        };
+        let name =
+            if first.starts_with('@') { format!("{first}/{}", parts.next().unwrap_or("")) } else { first.to_string() };
         return Source::Npm(PathBuf::from(prefix), name);
     }
     if real.starts_with(home.join(".local/share/claude")) {
@@ -157,11 +114,8 @@ pub fn muse_launcher(real: &Path) -> bool {
         })
 }
 
-pub const MUSE_UPDATE_ENV: [(&str, &str); 3] = [
-    ("MUSE_NO_AUTO_UPDATE", "0"),
-    ("MUSE_SYNC_UPDATE", "1"),
-    ("MUSE_UPDATE_INTERVAL_SECONDS", "0"),
-];
+pub const MUSE_UPDATE_ENV: [(&str, &str); 3] =
+    [("MUSE_NO_AUTO_UPDATE", "0"), ("MUSE_SYNC_UPDATE", "1"), ("MUSE_UPDATE_INTERVAL_SECONDS", "0")];
 pub const SELF_UPDATE: [(&str, &str, &str); 3] = [
     ("antigravity", "update", "antigravity.google"),
     ("grok", "update", "api.x.ai"),
@@ -192,17 +146,13 @@ pub fn has_marker(path: &Path, marker: &str) -> bool {
     }
 }
 
-pub const CLI_CASKS: [(&str, &str); 2] =
-    [("antigravity", "antigravity-cli"), ("cursor", "cursor-cli")];
+pub const CLI_CASKS: [(&str, &str); 2] = [("antigravity", "antigravity-cli"), ("cursor", "cursor-cli")];
 
 pub fn cli_cask(item: &Item) -> Option<&'static str> {
     if !matches!(item.source, Source::CursorNative | Source::SelfCli(_)) {
         return None;
     }
-    CLI_CASKS
-        .iter()
-        .find(|(id, _)| *id == item.id)
-        .map(|(_, cask)| *cask)
+    CLI_CASKS.iter().find(|(id, _)| *id == item.id).map(|(_, cask)| *cask)
 }
 
 pub const MUSE_CHANNEL: &str = "https://api.meta.ai/muse-code/channels/muse-stable";
@@ -241,13 +191,8 @@ pub fn items(home: &Path, casks: &CaskApps) -> Vec<Item> {
             return;
         }
         let source = if kind == "app" {
-            let file = real
-                .file_name()
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_default();
-            casks
-                .get(&file)
-                .map_or(Source::SelfApp, |apps| cask_source(apps, bundle_id(&real).as_deref()))
+            let file = real.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            casks.get(&file).map_or(Source::SelfApp, |apps| cask_source(apps, bundle_id(&real).as_deref()))
         } else if id == "muse" && muse_launcher(&real) {
             Source::MuseLauncher
         } else {
@@ -259,14 +204,7 @@ pub fn items(home: &Path, casks: &CaskApps) -> Vec<Item> {
                 source => source,
             }
         };
-        list.push(Item {
-            id,
-            name,
-            kind,
-            path: real,
-            source,
-            with_cli: false,
-        });
+        list.push(Item { id, name, kind, path: real, source, with_cli: false });
     };
     for p in &AGENTS {
         if let Some(bin) = p.bins.iter().find_map(|b| find_bin(b)) {
@@ -274,15 +212,8 @@ pub fn items(home: &Path, casks: &CaskApps) -> Vec<Item> {
         }
         let apps = p.apps.iter().filter_map(|a| app_path(&[a]));
         for (n, app) in apps.enumerate() {
-            let name = app
-                .file_stem()
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_default();
-            let id = if n == 0 {
-                format!("{}-app", p.id)
-            } else {
-                format!("{}-app-{}", p.id, n + 1)
-            };
+            let name = app.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            let id = if n == 0 { format!("{}-app", p.id) } else { format!("{}-app-{}", p.id, n + 1) };
             add(id, name, "app", app);
         }
     }
@@ -313,18 +244,14 @@ pub fn brew_info(home: &Path) -> Option<Value> {
     for item in items(home, &HashMap::new()) {
         let name = match &item.source {
             Source::Formula(n) | Source::Cask(n) => n.clone(),
-            _ if cli_cask(&item).is_some_and(|c| known.contains(&c)) => {
-                cli_cask(&item).unwrap_or_default().to_string()
-            }
+            _ if cli_cask(&item).is_some_and(|c| known.contains(&c)) => cli_cask(&item).unwrap_or_default().to_string(),
             _ if item.kind == "app" => {
                 let token = item
                     .path
                     .file_stem()
                     .map(|n| n.to_string_lossy().to_lowercase().replace(' ', "-"))
                     .unwrap_or_default();
-                if token.is_empty()
-                    || !(caskroom.join(&token).is_dir() || known.contains(&token.as_str()))
-                {
+                if token.is_empty() || !(caskroom.join(&token).is_dir() || known.contains(&token.as_str())) {
                     continue;
                 }
                 token
@@ -339,10 +266,7 @@ pub fn brew_info(home: &Path) -> Option<Value> {
         return None;
     }
     let mut command = Spec::new(brew);
-    command
-        .args(["info", "--json=v2"])
-        .args(&names)
-        .env("HOMEBREW_NO_AUTO_UPDATE", "1");
+    command.args(["info", "--json=v2"]).args(&names).env("HOMEBREW_NO_AUTO_UPDATE", "1");
     let (ok, text) = run_capped(&mut command, QUERY_LIMIT).ok()?;
     ok.then(|| serde_json::from_str(&text).ok()).flatten()
 }

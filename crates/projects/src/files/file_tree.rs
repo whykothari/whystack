@@ -26,14 +26,7 @@ pub const SETUP_DIRS: [&str; 10] = [
     ".github/prompts",
 ];
 
-pub const SKIP: [&str; 6] = [
-    "node_modules",
-    ".git",
-    "sessions",
-    "projects",
-    "cache",
-    "worktrees",
-];
+pub const SKIP: [&str; 6] = ["node_modules", ".git", "sessions", "projects", "cache", "worktrees"];
 
 pub const NESTED: [&str; 3] = ["AGENTS.md", "CLAUDE.md", "GEMINI.md"];
 
@@ -47,25 +40,16 @@ pub const MAX_TEXT: u64 = 256 * 1024;
 
 pub fn looks_secret(name: &str) -> bool {
     let name = name.to_ascii_lowercase();
-    ["credential", "token", "secret", "password", ".env"]
-        .iter()
-        .any(|word| name.contains(word))
+    ["credential", "token", "secret", "password", ".env"].iter().any(|word| name.contains(word))
         || name == "auth.json"
-        || [".key", ".pem", ".p12"]
-            .iter()
-            .any(|end| name.ends_with(end))
+        || [".key", ".pem", ".p12"].iter().any(|end| name.ends_with(end))
 }
 
 pub fn walk(root: &Path, dir: &Path, depth: usize, out: &mut Vec<String>) {
     if depth > MAX_DEPTH || out.len() >= MAX_FILES {
         return;
     }
-    let mut entries: Vec<PathBuf> = fs::read_dir(dir)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .map(|e| e.path())
-        .collect();
+    let mut entries: Vec<PathBuf> = fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()).collect();
     entries.sort();
     for path in entries {
         let Ok(meta) = fs::symlink_metadata(&path) else {
@@ -93,12 +77,7 @@ pub fn nested_walk(root: &Path, dir: &Path, depth: usize, out: &mut Vec<String>)
     if depth > MAX_DEPTH || out.len() >= MAX_FILES {
         return;
     }
-    let mut entries: Vec<PathBuf> = fs::read_dir(dir)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .map(|e| e.path())
-        .collect();
+    let mut entries: Vec<PathBuf> = fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()).collect();
     entries.sort();
     for path in entries {
         let name = path.file_name().unwrap_or_default().to_string_lossy();
@@ -148,13 +127,7 @@ pub fn setup_files(root: &Path) -> Vec<String> {
                 let skipped = path.split('/').any(|part| SKIP.contains(&part));
                 let deep = path.split('/').count() > MAX_PARTS;
                 let gone = deleted.contains(path);
-                if path.contains('/')
-                    && !skipped
-                    && !deep
-                    && !gone
-                    && !hidden_nested(path)
-                    && out.len() < MAX_FILES
-                {
+                if path.contains('/') && !skipped && !deep && !gone && !hidden_nested(path) && out.len() < MAX_FILES {
                     out.push(path.to_string());
                 }
             }
@@ -179,8 +152,5 @@ pub fn tree_json(dir: &str) -> Result<String, String> {
 
 pub fn hidden_nested(path: &str) -> bool {
     let mut folders = path.split('/').rev().skip(1);
-    folders.any(|part| part.starts_with('.'))
-        && !SETUP_DIRS
-            .iter()
-            .any(|d| path.starts_with(&format!("{d}/")))
+    folders.any(|part| part.starts_with('.')) && !SETUP_DIRS.iter().any(|d| path.starts_with(&format!("{d}/")))
 }

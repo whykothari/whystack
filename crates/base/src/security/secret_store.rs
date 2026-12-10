@@ -59,10 +59,8 @@ fn take(service: &str, account: &str) -> Option<String> {
 #[cfg(not(any(test, feature = "testing")))]
 fn drop_row(service: &str, account: &str) {
     if let Ok(db) = crate::database::open() {
-        let _ = db.execute(
-            "DELETE FROM secrets WHERE service = ?1 AND account = ?2",
-            rusqlite::params![service, account],
-        );
+        let _ =
+            db.execute("DELETE FROM secrets WHERE service = ?1 AND account = ?2", rusqlite::params![service, account]);
     }
 }
 

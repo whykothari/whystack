@@ -1,6 +1,6 @@
-use whystack_base::run_program::{self, Spec};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
+use whystack_base::run_program::{self, Spec};
 
 pub const CLI: &str = "whystack-cli";
 pub const UI: &str = "whystack-ui";

@@ -27,11 +27,7 @@ pub fn token() -> &'static str {
 }
 
 pub fn page_host() -> &'static str {
-    if IPV6.get().copied().unwrap_or(false) {
-        PAGE_NAME
-    } else {
-        LOOPBACK
-    }
+    if IPV6.get().copied().unwrap_or(false) { PAGE_NAME } else { LOOPBACK }
 }
 
 pub fn token_name() -> String {
@@ -45,18 +41,14 @@ pub fn port() -> u16 {
 pub fn save_token() -> Result<PathBuf, String> {
     let token = TOKEN.get().ok_or("the page secret is not made yet")?;
     let dir = whystack_folders::state_dir()?;
-    std::fs::create_dir_all(&dir)
-        .map_err(|e| format!("cannot make {}: {e}", find_stack::short(&dir)))?;
+    std::fs::create_dir_all(&dir).map_err(|e| format!("cannot make {}: {e}", find_stack::short(&dir)))?;
     let url = format!("http://{}:{}/#token={token}", page_host(), port());
     let page = format!(
         "<!doctype html>\n<meta charset=\"utf-8\">\n<meta http-equiv=\"refresh\" content=\"0;url={url}\">\n\
          <title>whystack</title>\n<p><a href=\"{url}\">Open whystack-ui</a></p>\n"
     );
     let opener = dir.join(format!("ui-open-{}.html", port()));
-    for (file, text) in [
-        (dir.join(token_name()), format!("{token}\n")),
-        (opener.clone(), page),
-    ] {
+    for (file, text) in [(dir.join(token_name()), format!("{token}\n")), (opener.clone(), page)] {
         safe_write::write(&file, text, Some(0o600))
             .map_err(|e| format!("cannot write {}: {e}", find_stack::short(&file)))?;
     }
@@ -64,12 +56,7 @@ pub fn save_token() -> Result<PathBuf, String> {
 }
 
 pub fn same_secret(given: &str, token: &str) -> bool {
-    given.len() == token.len()
-        && given
-            .bytes()
-            .zip(token.bytes())
-            .fold(0u8, |acc, (a, b)| acc | (a ^ b))
-            == 0
+    given.len() == token.len() && given.bytes().zip(token.bytes()).fold(0u8, |acc, (a, b)| acc | (a ^ b)) == 0
 }
 
 #[cfg(test)]

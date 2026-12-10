@@ -1,7 +1,4 @@
-use whystack_base::whystack_folders::state_dir;
 use crate::agents::{find_bin, save, seconds_now};
-use whystack_base::run_program::{self, Spec};
-use whystack_stack::find_stack::home;
 use serde_json::{Map, Value, json};
 use std::fs::{self, File};
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write};
@@ -10,27 +7,21 @@ use std::process::Stdio;
 use std::sync::{Mutex, mpsc};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime};
+use whystack_base::run_program::{self, Spec};
+use whystack_base::whystack_folders::state_dir;
+use whystack_stack::find_stack::home;
 
 #[cfg(test)]
 mod tests;
 
 pub const LIMIT: Duration = Duration::from_secs(30);
-pub const LIST: [(&str, &str); 3] = [
-    ("claude", "Claude Code"),
-    ("codex", "Codex"),
-    ("muse", "Muse Code"),
-];
+pub const LIST: [(&str, &str); 3] = [("claude", "Claude Code"), ("codex", "Codex"), ("muse", "Muse Code")];
 pub const MAX_AGE: u64 = 5 * 60;
 pub const LOG_AGE: Duration = Duration::from_secs(60 * 60);
 pub const LOG_TAIL: u64 = 1024 * 1024;
 pub static SAVED: Mutex<()> = Mutex::new(());
 
-pub fn ask(
-    bin: &Path,
-    args: &[&str],
-    requests: &[Value],
-    wanted: impl Fn(&Value) -> bool,
-) -> Result<Value, String> {
+pub fn ask(bin: &Path, args: &[&str], requests: &[Value], wanted: impl Fn(&Value) -> bool) -> Result<Value, String> {
     ask_in(None, bin, args, requests, wanted)
 }
 
@@ -64,12 +55,9 @@ pub fn ask_in(
         }
         let start = Instant::now();
         loop {
-            let left = LIMIT
-                .checked_sub(start.elapsed())
-                .ok_or("the CLI did not answer in time")?;
-            let line = receive
-                .recv_timeout(left)
-                .map_err(|_| "the CLI stopped or did not answer in time".to_string())?;
+            let left = LIMIT.checked_sub(start.elapsed()).ok_or("the CLI did not answer in time")?;
+            let line =
+                receive.recv_timeout(left).map_err(|_| "the CLI stopped or did not answer in time".to_string())?;
             if let Ok(value) = serde_json::from_str::<Value>(&line)
                 && wanted(&value)
             {
@@ -134,23 +122,13 @@ pub fn claude() -> Result<Value, String> {
     let request = |id: &str, subtype: &str| json!({ "type": "control_request", "request_id": id, "request": { "subtype": subtype } });
     let reply = ask(
         &bin,
-        &[
-            "-p",
-            "--input-format",
-            "stream-json",
-            "--output-format",
-            "stream-json",
-            "--verbose",
-        ],
+        &["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"],
         &[request("init", "initialize"), request("usage", "get_usage")],
         |v| v["type"] == "control_response" && v["response"]["request_id"] == "usage",
     )?;
     let response = &reply["response"];
     if response["subtype"] != "success" {
-        return Err(response["error"]
-            .as_str()
-            .unwrap_or("Claude refused the usage request")
-            .to_string());
+        return Err(response["error"].as_str().unwrap_or("Claude refused the usage request").to_string());
     }
     if response["response"]["rate_limits_available"] == false {
         return Err("Claude gives no plan limits for this sign-in, such as an API key".to_string());
@@ -170,9 +148,7 @@ pub fn codex_windows(result: &Value) -> Value {
         let name = limit["limitName"].as_str();
         for slot in ["primary", "secondary"] {
             let w = &limit[slot];
-            let (Some(percent), Some(minutes)) =
-                (w["usedPercent"].as_f64(), w["windowDurationMins"].as_u64())
-            else {
+            let (Some(percent), Some(minutes)) = (w["usedPercent"].as_f64(), w["windowDurationMins"].as_u64()) else {
                 continue;
             };
             let mut label = window_label(minutes);
@@ -211,25 +187,16 @@ pub fn codex() -> Result<Value, String> {
 }
 
 pub fn folders(dir: &Path) -> Vec<PathBuf> {
-    let mut list: Vec<PathBuf> = fs::read_dir(dir)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .map(|e| e.path())
-        .filter(|p| p.is_dir())
-        .collect();
+    let mut list: Vec<PathBuf> =
+        fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.is_dir()).collect();
     list.sort();
     list.reverse();
     list
 }
 
 pub fn newest_codex_log(root: &Path) -> Option<(PathBuf, SystemTime)> {
-    let days: Vec<PathBuf> = folders(root)
-        .iter()
-        .flat_map(|year| folders(year))
-        .flat_map(|month| folders(&month))
-        .take(2)
-        .collect();
+    let days: Vec<PathBuf> =
+        folders(root).iter().flat_map(|year| folders(year)).flat_map(|month| folders(&month)).take(2).collect();
     days.iter()
         .flat_map(|day| fs::read_dir(day).into_iter().flatten().flatten())
         .map(|e| e.path())
@@ -243,18 +210,17 @@ pub fn codex_log_windows(limits: &Value, now: u64) -> Option<Value> {
     let mut windows = Vec::new();
     for slot in ["primary", "secondary"] {
         let w = &limits[slot];
-        let (Some(percent), Some(minutes)) =
-            (w["used_percent"].as_f64(), w["window_minutes"].as_u64())
-        else {
+        let (Some(percent), Some(minutes)) = (w["used_percent"].as_f64(), w["window_minutes"].as_u64()) else {
             continue;
         };
         if w["resets_at"].as_u64().is_none_or(|at| at <= now) {
             return None;
         }
-        windows.push(json!({ "label": window_label(minutes), "percent": percent, "resetsAt": w["resets_at"], "active": true }));
+        windows.push(
+            json!({ "label": window_label(minutes), "percent": percent, "resetsAt": w["resets_at"], "active": true }),
+        );
     }
-    (!windows.is_empty())
-        .then(|| json!({ "plan": limits["plan_type"], "windows": windows, "source": "log" }))
+    (!windows.is_empty()).then(|| json!({ "plan": limits["plan_type"], "windows": windows, "source": "log" }))
 }
 
 pub fn codex_from_log() -> Option<Value> {
@@ -264,8 +230,7 @@ pub fn codex_from_log() -> Option<Value> {
     }
     let mut file = File::open(&path).ok()?;
     let len = file.metadata().ok()?.len();
-    file.seek(SeekFrom::Start(len.saturating_sub(LOG_TAIL)))
-        .ok()?;
+    file.seek(SeekFrom::Start(len.saturating_sub(LOG_TAIL))).ok()?;
     let mut bytes = Vec::new();
     file.read_to_end(&mut bytes).ok()?;
     let text = String::from_utf8_lossy(&bytes);
@@ -322,22 +287,15 @@ pub fn limits_json(id: Option<&str>, fresh: bool) -> Result<String, String> {
             .iter()
             .filter(|(id, _)| find_bin(id).is_some() && crate::agents::connected_agents::usable(id))
             .map(|(id, name)| {
-                all.get(*id)
-                    .cloned()
-                    .unwrap_or_else(|| json!({ "id": id, "name": name, "pending": true }))
+                all.get(*id).cloned().unwrap_or_else(|| json!({ "id": id, "name": name, "pending": true }))
             })
             .collect();
         return Ok(json!({ "providers": providers }).to_string());
     };
-    let (id, name) = *LIST
-        .iter()
-        .find(|(known, _)| *known == id)
-        .ok_or("no such provider")?;
+    let (id, name) = *LIST.iter().find(|(known, _)| *known == id).ok_or("no such provider")?;
     crate::agents::connected_agents::require(id)?;
     let last = all.get(id);
-    let age = last
-        .and_then(|l| l["readAt"].as_u64())
-        .map(|at| seconds_now().saturating_sub(at));
+    let age = last.and_then(|l| l["readAt"].as_u64()).map(|at| seconds_now().saturating_sub(at));
     if let Some(last) = last
         && !fresh
         && age.is_some_and(|a| a < MAX_AGE)

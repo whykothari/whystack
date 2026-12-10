@@ -9,56 +9,31 @@ fn an_agent_with_no_install_gets_no_command() {
 
 #[test]
 fn a_restart_reads_the_process_group() {
-    let gone = revive(
-        "a".into(),
-        "A".into(),
-        "brew".into(),
-        "running",
-        String::new(),
-        1,
-        Some((999_999, None)),
-    );
+    let gone = revive("a".into(), "A".into(), "brew".into(), "running", String::new(), 1, Some((999_999, None)));
     assert_eq!((gone.state, gone.confirm), ("failed", false));
     assert_eq!(gone.output, CUT_SHORT);
-    let old = revive(
-        "b".into(),
-        "B".into(),
-        "brew".into(),
-        "running",
-        String::new(),
-        1,
-        None,
-    );
+    let old = revive("b".into(), "B".into(), "brew".into(), "running", String::new(), 1, None);
     assert!(old.confirm);
-    let unsure = revive(
-        "c".into(),
-        "C".into(),
-        "brew".into(),
-        "unconfirmed",
-        CUT_SHORT.into(),
-        1,
-        None,
-    );
+    let unsure = revive("c".into(), "C".into(), "brew".into(), "unconfirmed", CUT_SHORT.into(), 1, None);
     assert!(unsure.confirm);
-    let queued = revive(
-        "d".into(),
-        "D".into(),
-        "brew".into(),
-        "queued",
-        String::new(),
-        0,
-        None,
-    );
+    let queued = revive("d".into(), "D".into(), "brew".into(), "queued", String::new(), 0, None);
     assert_eq!(queued.output, NOT_STARTED);
 }
 
 #[test]
 fn picks_a_cask_only_when_it_names_the_app_bundle() {
-    let cask = |token: &str, installed: bool, artifacts: &str| CaskApp { token: token.into(), installed, artifacts: artifacts.into() };
+    let cask = |token: &str, installed: bool, artifacts: &str| CaskApp {
+        token: token.into(),
+        installed,
+        artifacts: artifacts.into(),
+    };
     let claude = r#"[{"uninstall":[{"quit":["com.anthropic.claudefordesktop"]}]},{"app":["Claude.app"]}]"#;
     let other = r#"[{"app":["Claude.app"]},{"zap":[{"trash":["~/Library/Caches/com.anthropic.claudefordesktopx"]}]}]"#;
     let id = Some("com.anthropic.claudefordesktop");
-    assert_eq!(cask_source(&[cask("other", false, other), cask("claude", false, claude)], id), Source::SiteCask("claude".into()));
+    assert_eq!(
+        cask_source(&[cask("other", false, other), cask("claude", false, claude)], id),
+        Source::SiteCask("claude".into())
+    );
     assert_eq!(cask_source(&[cask("other", false, other)], id), Source::SelfApp);
     assert_eq!(cask_source(&[cask("claude", false, claude)], None), Source::SelfApp);
     assert_eq!(cask_source(&[cask("other", true, other)], id), Source::Cask("other".into()));
@@ -103,6 +78,13 @@ fn reads_the_version_of_the_cask_that_site_cask_names() {
         { "token": "first", "version": "1.0", "artifacts": [{ "app": ["Editor.app"] }] },
         { "token": "second", "version": "2.0,9", "artifacts": [{ "app": ["Editor.app"] }] },
     ] });
-    let item = Item { id: "x-app".into(), name: "Editor".into(), kind: "app", path: "/Applications/Editor.app".into(), source: Source::SiteCask("second".into()), with_cli: false };
+    let item = Item {
+        id: "x-app".into(),
+        name: "Editor".into(),
+        kind: "app",
+        path: "/Applications/Editor.app".into(),
+        source: Source::SiteCask("second".into()),
+        with_cli: false,
+    };
     assert_eq!(cask_latest(&info, &item).as_deref(), Some("2.0"));
 }

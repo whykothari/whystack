@@ -1,15 +1,8 @@
 use super::encryption::hex;
 
 fn word(text: &str) -> String {
-    let safe = !text.is_empty()
-        && text
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || "._:@+/-".contains(c));
-    if safe {
-        text.to_string()
-    } else {
-        format!("x-{}", hex(text.as_bytes()))
-    }
+    let safe = !text.is_empty() && text.chars().all(|c| c.is_ascii_alphanumeric() || "._:@+/-".contains(c));
+    if safe { text.to_string() } else { format!("x-{}", hex(text.as_bytes())) }
 }
 
 static OFF: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -29,13 +22,8 @@ fn run(args: &[&str], input: &str) -> Option<(bool, Option<i32>, String)> {
     if is_off() || !(cfg!(target_os = "macos") && std::path::Path::new(SECURITY).is_file()) {
         return None;
     }
-    let out = run_program::run(
-        Spec::new(SECURITY)
-            .args(args)
-            .input(input)
-            .limit(std::time::Duration::from_secs(10)),
-    )
-    .ok()?;
+    let out =
+        run_program::run(Spec::new(SECURITY).args(args).input(input).limit(std::time::Duration::from_secs(10))).ok()?;
     Some((out.ok, out.code, out.stdout))
 }
 
@@ -48,9 +36,7 @@ static TEST_STORE: std::sync::Mutex<Option<std::collections::HashMap<(String, St
     std::sync::Mutex::new(None);
 
 #[cfg(any(test, feature = "testing"))]
-fn test_store<T>(
-    f: impl FnOnce(&mut std::collections::HashMap<(String, String), String>) -> T,
-) -> T {
+fn test_store<T>(f: impl FnOnce(&mut std::collections::HashMap<(String, String), String>) -> T) -> T {
     let mut store = TEST_STORE.lock().unwrap_or_else(|p| p.into_inner());
     f(store.get_or_insert_with(Default::default))
 }
@@ -64,12 +50,8 @@ pub enum SetError {
 const MAX_LINE: usize = 4096;
 
 fn set_line(service: &str, account: &str, secret: &str) -> Result<String, SetError> {
-    let line = format!(
-        "add-generic-password -U -s {} -a {} -w {}\n",
-        word(service),
-        word(account),
-        hex(secret.as_bytes())
-    );
+    let line =
+        format!("add-generic-password -U -s {} -a {} -w {}\n", word(service), word(account), hex(secret.as_bytes()));
     if line.len() >= MAX_LINE {
         return Err(SetError::TooLong);
     }
@@ -92,11 +74,7 @@ pub fn set(service: &str, account: &str, secret: &str) -> Result<(), SetError> {
     }
 
     #[cfg(not(any(test, feature = "testing")))]
-    if run(&["-i"], &line).is_some_and(|(ok, _, _)| ok) {
-        Ok(())
-    } else {
-        Err(SetError::Failed)
-    }
+    if run(&["-i"], &line).is_some_and(|(ok, _, _)| ok) { Ok(()) } else { Err(SetError::Failed) }
 }
 
 pub fn get(service: &str, account: &str) -> Option<String> {
@@ -111,22 +89,10 @@ pub fn lookup(service: &str, account: &str) -> Result<Option<String>, String> {
     return Ok(test_store(|s| s.get(&(service.into(), account.into())).cloned()));
     #[cfg(not(any(test, feature = "testing")))]
     {
-        let (ok, code, out) = run(
-            &[
-                "find-generic-password",
-                "-s",
-                &word(service),
-                "-a",
-                &word(account),
-                "-w",
-            ],
-            "",
-        )
-        .ok_or("the Keychain did not answer")?;
+        let (ok, code, out) = run(&["find-generic-password", "-s", &word(service), "-a", &word(account), "-w"], "")
+            .ok_or("the Keychain did not answer")?;
         match (ok, code) {
-            (true, _) => unhex(out.trim())
-                .map(Some)
-                .ok_or_else(|| "the Keychain item is not readable".to_string()),
+            (true, _) => unhex(out.trim()).map(Some).ok_or_else(|| "the Keychain item is not readable".to_string()),
             (false, Some(NOT_FOUND)) => Ok(None),
             _ => Err("the Keychain did not answer".to_string()),
         }
@@ -148,16 +114,7 @@ pub fn delete(service: &str, account: &str) {
         s.remove(&(service.into(), account.into()));
     });
     #[cfg(not(any(test, feature = "testing")))]
-    let _ = run(
-        &[
-            "delete-generic-password",
-            "-s",
-            &word(service),
-            "-a",
-            &word(account),
-        ],
-        "",
-    );
+    let _ = run(&["delete-generic-password", "-s", &word(service), "-a", &word(account)], "");
 }
 
 #[cfg(test)]
@@ -172,9 +129,6 @@ mod tests {
         assert_eq!(unhex(&hex("é {}".as_bytes())).as_deref(), Some("é {}"));
         let line = set_line("whystack-ui-mcp-secrets", "agent/a", &"k".repeat(1100)).unwrap();
         assert!(line.len() <= MAX_LINE && line.contains(&"6b".repeat(1100)));
-        assert_eq!(
-            set_line("s", "a", &"k".repeat(2100)),
-            Err(SetError::TooLong)
-        );
+        assert_eq!(set_line("s", "a", &"k".repeat(2100)), Err(SetError::TooLong));
     }
 }

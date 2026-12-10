@@ -3,14 +3,8 @@ use super::*;
 #[test]
 fn reads_iso_times() {
     assert_eq!(iso_seconds("1970-01-01T00:00:00Z"), Some(0));
-    assert_eq!(
-        iso_seconds("2026-11-21T11:00:00.368555+00:00"),
-        Some(1_795_258_800)
-    );
-    assert_eq!(
-        iso_seconds("2026-11-21T12:00:00+01:00"),
-        Some(1_795_258_800)
-    );
+    assert_eq!(iso_seconds("2026-11-21T11:00:00.368555+00:00"), Some(1_795_258_800));
+    assert_eq!(iso_seconds("2026-11-21T12:00:00+01:00"), Some(1_795_258_800));
     assert_eq!(iso_seconds("2026-02-30T00:00:00Z"), None);
     assert_eq!(iso_seconds("2026-11-21"), None);
 }
@@ -33,10 +27,7 @@ fn groups_claude_resets() {
     assert_eq!(out["options"][1]["label"], "Fable reset");
     assert_eq!(out["items"].as_array().map(Vec::len), Some(3));
     let no_next = json!({ "eligible": true, "grants": block["grants"] });
-    assert_eq!(
-        claude_resets(&no_next, 1_795_000_000),
-        json!({ "count": 0 })
-    );
+    assert_eq!(claude_resets(&no_next, 1_795_000_000), json!({ "count": 0 }));
 }
 
 #[test]

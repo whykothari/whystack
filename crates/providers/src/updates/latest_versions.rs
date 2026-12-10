@@ -20,10 +20,7 @@ pub fn refresh_brew_index(brew: &Path, home: &Path) {
         *tried = Some(Instant::now());
     }
     let mut command = Spec::new(brew);
-    command
-        .args(["update", "--quiet"])
-        .env("HOMEBREW_NO_ANALYTICS", "1")
-        .env("HOMEBREW_NO_INSTALL_CLEANUP", "1");
+    command.args(["update", "--quiet"]).env("HOMEBREW_NO_ANALYTICS", "1").env("HOMEBREW_NO_INSTALL_CLEANUP", "1");
     let _ = run_capped(&mut command, Duration::from_secs(60));
 }
 
@@ -41,9 +38,11 @@ pub fn cask_latest(info: &Value, item: &Item) -> Option<String> {
             Some(t) => c["token"] == t,
             None => {
                 item.kind == "app"
-                    && c["artifacts"].as_array().into_iter().flatten().any(|a| {
-                        a["app"].as_array().into_iter().flatten().any(|v| v.as_str() == Some(file.as_str()))
-                    })
+                    && c["artifacts"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .any(|a| a["app"].as_array().into_iter().flatten().any(|v| v.as_str() == Some(file.as_str())))
             }
         })
         .and_then(|c| c["version"].as_str())
@@ -91,8 +90,13 @@ pub fn names_bundle(text: &str, id: &str) -> bool {
     !id.is_empty()
         && text.match_indices(id).any(|(at, _)| {
             let after = &text[at + id.len()..];
-            let ends = |rest: &str| !part(rest.chars().next()) || rest.starts_with(".*") || rest.strip_prefix(".plist").is_some_and(|r| !part(r.chars().next()));
-            !part(text[..at].chars().next_back()) && (ends(after) || BUNDLE_SUFFIXES.iter().any(|s| after.strip_prefix(s).is_some_and(ends)))
+            let ends = |rest: &str| {
+                !part(rest.chars().next())
+                    || rest.starts_with(".*")
+                    || rest.strip_prefix(".plist").is_some_and(|r| !part(r.chars().next()))
+            };
+            !part(text[..at].chars().next_back())
+                && (ends(after) || BUNDLE_SUFFIXES.iter().any(|s| after.strip_prefix(s).is_some_and(ends)))
         })
 }
 
@@ -109,23 +113,13 @@ pub fn self_updating_cask(info: &Value, source: &Source) -> bool {
     let Source::Cask(token) = source else {
         return false;
     };
-    info["casks"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .any(|c| c["token"] == token.as_str() && c["auto_updates"] == true)
+    info["casks"].as_array().into_iter().flatten().any(|c| c["token"] == token.as_str() && c["auto_updates"] == true)
 }
 
 pub fn own_versions(info: &Value, item: &Item) -> (Option<String>, Option<String>) {
-    let installed = if item.kind == "app" {
-        app_version(&item.path)
-    } else {
-        cli_version(&item.path)
-    };
+    let installed = if item.kind == "app" { app_version(&item.path) } else { cli_version(&item.path) };
     let latest = at_least(
-        brew_versions(info, &item.source)
-            .1
-            .map(|v| v.split(',').next().unwrap_or(&v).to_string()),
+        brew_versions(info, &item.source).1.map(|v| v.split(',').next().unwrap_or(&v).to_string()),
         &installed,
     );
     (installed, latest)
@@ -141,10 +135,7 @@ pub fn brew_versions(info: &Value, source: &Source) -> (Option<String>, Option<S
             .find(|f| f["name"] == name.as_str())
             .map(|f| {
                 (
-                    f["installed"]
-                        .as_array()
-                        .and_then(|i| i.last())
-                        .and_then(|i| s(&i["version"])),
+                    f["installed"].as_array().and_then(|i| i.last()).and_then(|i| s(&i["version"])),
                     s(&f["versions"]["stable"]),
                 )
             })
@@ -181,10 +172,7 @@ pub fn npm_latest(prefix: &Path, package: &str) -> Option<String> {
 }
 
 pub fn npm_installed(prefix: &Path, package: &str) -> Option<String> {
-    let manifest = prefix
-        .join("lib/node_modules")
-        .join(package)
-        .join("package.json");
+    let manifest = prefix.join("lib/node_modules").join(package).join("package.json");
     let value: Value = serde_json::from_str(&fs::read_to_string(manifest).ok()?).ok()?;
     value["version"].as_str().map(str::to_string)
 }
@@ -248,10 +236,7 @@ pub fn update_command(item: &Item) -> Option<(Spec, String)> {
         Source::MuseLauncher => {
             let mut c = Spec::new(&item.path);
             c.envs(MUSE_UPDATE_ENV).arg("--version");
-            let env: Vec<String> = MUSE_UPDATE_ENV
-                .iter()
-                .map(|(k, v)| format!("{k}={v}"))
-                .collect();
+            let env: Vec<String> = MUSE_UPDATE_ENV.iter().map(|(k, v)| format!("{k}={v}")).collect();
             Some((c, format!("{} muse --version", env.join(" "))))
         }
         _ => None,
@@ -281,18 +266,14 @@ pub fn note(source: &Source) -> Option<&'static str> {
         Source::SiteCask(_) => Some(
             "Update installs the Homebrew cask over the app from the maker's site. Later updates also run through Homebrew.",
         ),
-        Source::Unknown => {
-            Some("whystack cannot tell how this was installed, so it does not update it.")
-        }
+        Source::Unknown => Some("whystack cannot tell how this was installed, so it does not update it."),
         _ => None,
     }
 }
 
 pub fn newer(latest: &str, installed: &str) -> bool {
     let parts = |v: &str| -> Vec<u64> {
-        v.split(['.', '_', '-', '+'])
-            .map_while(|p| p.strip_prefix('R').unwrap_or(p).parse().ok())
-            .collect()
+        v.split(['.', '_', '-', '+']).map_while(|p| p.strip_prefix('R').unwrap_or(p).parse().ok()).collect()
     };
     parts(latest) > parts(installed)
 }
@@ -315,8 +296,6 @@ where
             "the server stopped the check after {} seconds, because Homebrew, npm, or a provider did not answer",
             limit.as_secs()
         )),
-        Err(RecvTimeoutError::Disconnected) => {
-            Err("the server check stopped with an internal error".to_string())
-        }
+        Err(RecvTimeoutError::Disconnected) => Err("the server check stopped with an internal error".to_string()),
     }
 }

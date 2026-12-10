@@ -5,8 +5,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 const ANSWER_SECONDS: u64 = 120;
-use whystack_base::whystack_folders::OSASCRIPT;
 use whystack_base::run_program::{self, Spec};
+use whystack_base::whystack_folders::OSASCRIPT;
 const REST_SECONDS: u64 = 30;
 
 enum State {
@@ -30,26 +30,16 @@ pub fn start_json() -> Result<String, String> {
                 .into(),
         );
     }
-    if let Some(left) = rest_left(
-        *DENIED_AT
-            .lock()
-            .map_err(|_| "the sign-in state is broken")?,
-    ) {
+    if let Some(left) = rest_left(*DENIED_AT.lock().map_err(|_| "the sign-in state is broken")?) {
         return Err(format!("Wait {left} s before trying again."));
     }
     let mut request = REQUEST.lock().map_err(|_| "the sign-in state is broken")?;
-    if request
-        .as_ref()
-        .is_some_and(|r| matches!(r.state, State::Waiting))
-    {
+    if request.as_ref().is_some_and(|r| matches!(r.state, State::Waiting)) {
         return Err("Another sign-in dialog is open on your Mac.".into());
     }
     let id = whystack_base::encryption::random_hex(16)?;
     let code = code(&whystack_base::encryption::random_hex(2)?);
-    *request = Some(Request {
-        id: id.clone(),
-        state: State::Waiting,
-    });
+    *request = Some(Request { id: id.clone(), state: State::Waiting });
     drop(request);
     let (for_dialog, shown) = (id.clone(), code.clone());
     thread::spawn(move || {
@@ -60,11 +50,7 @@ pub fn start_json() -> Result<String, String> {
         if let Ok(mut request) = REQUEST.lock()
             && let Some(r) = request.as_mut().filter(|r| r.id == for_dialog)
         {
-            r.state = if allowed {
-                State::Allowed
-            } else {
-                State::Denied
-            };
+            r.state = if allowed { State::Allowed } else { State::Denied };
         }
     });
     Ok(serde_json::json!({ "id": id, "code": code }).to_string())
@@ -73,9 +59,7 @@ pub fn start_json() -> Result<String, String> {
 pub fn status_json(id: &str) -> Result<String, String> {
     let id = id.trim();
     let mut request = REQUEST.lock().map_err(|_| "the sign-in state is broken")?;
-    let ours = request
-        .as_ref()
-        .is_some_and(|r| !id.is_empty() && crate::page_token::same_secret(id, &r.id));
+    let ours = request.as_ref().is_some_and(|r| !id.is_empty() && crate::page_token::same_secret(id, &r.id));
     if !ours {
         return Ok(serde_json::json!({ "state": "gone" }).to_string());
     }
@@ -184,10 +168,7 @@ mod tests {
         assert_eq!(rest_left(Some(Instant::now())), Some(REST_SECONDS));
         let earlier = Instant::now() - Duration::from_secs(REST_SECONDS - 5);
         assert!(matches!(rest_left(Some(earlier)), Some(4 | 5)));
-        assert_eq!(
-            rest_left(Some(Instant::now() - Duration::from_secs(REST_SECONDS))),
-            None
-        );
+        assert_eq!(rest_left(Some(Instant::now() - Duration::from_secs(REST_SECONDS))), None);
     }
 
     #[test]

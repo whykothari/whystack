@@ -286,7 +286,12 @@ fn undo_of_a_made_file_keeps_what_the_user_added() {
     let state = dir.join("state");
     let db = whystack_base::database::open_in(&state).unwrap();
     let made = dir.join("settings.local.json");
-    let id = applied(&db, &state, &[change(&made, None, Some("{\"enabledPlugins\": {\"e@w\": true}}"))], change_history::DONE);
+    let id = applied(
+        &db,
+        &state,
+        &[change(&made, None, Some("{\"enabledPlugins\": {\"e@w\": true}}"))],
+        change_history::DONE,
+    );
     let mut value = read(&made);
     value["permissions"] = json!({ "allow": ["Bash(ls)"] });
     fs::write(&made, pretty(&value)).unwrap();
@@ -344,7 +349,8 @@ fn undo_of_a_kept_key_under_a_new_object_reports_nothing() {
     let db = whystack_base::database::open_in(&state).unwrap();
     let file = dir.join("settings.json");
     fs::write(&file, "{\"model\": \"x\"}").unwrap();
-    let mut c = change(&file, Some("{\"model\": \"x\"}"), Some("{\"model\": \"x\", \"enabledPlugins\": {\"e@w\": false}}"));
+    let mut c =
+        change(&file, Some("{\"model\": \"x\"}"), Some("{\"model\": \"x\", \"enabledPlugins\": {\"e@w\": false}}"));
     c.keep = vec![vec!["enabledPlugins".into(), "e@w".into()]];
     let id = applied(&db, &state, &[c], change_history::DONE);
     let skipped = undo_files::revert_all(&db, &state, id).unwrap();
@@ -379,10 +385,18 @@ fn each_act_gives_an_undo_that_puts_the_old_state_back() {
 fn a_claude_mcp_add_is_undone_by_a_remove() {
     let words = |w: &[&str]| w.iter().map(|s| s.to_string()).collect::<Vec<_>>();
     let undo = run_acts::undo_of_run("claude", &words(&["mcp", "add-json", "--scope", "local", "docs", "-"]), &None);
-    let remove = Act::Run { program: "claude".into(), args: words(&["mcp", "remove", "--scope", "local", "docs"]), dir: None, stdin: None };
+    let remove = Act::Run {
+        program: "claude".into(),
+        args: words(&["mcp", "remove", "--scope", "local", "docs"]),
+        dir: None,
+        stdin: None,
+    };
     assert_eq!(undo, run_acts::Undo::Act(remove));
     assert_eq!(run_acts::Undo::from_json(&undo.to_json()), Some(undo));
-    assert!(matches!(run_acts::undo_of_run("claude", &words(&["plugin", "install", "x"]), &None), run_acts::Undo::Keep(_)));
+    assert!(matches!(
+        run_acts::undo_of_run("claude", &words(&["plugin", "install", "x"]), &None),
+        run_acts::Undo::Keep(_)
+    ));
 }
 
 #[test]
@@ -390,8 +404,13 @@ fn the_check_after_none_names_each_key_that_is_not_back() {
     let dir = scratch("left-over");
     let file = dir.join("settings.json");
     fs::write(&file, r#"{"a": 1, "b": {"c": 2}}"#).unwrap();
-    let expect = |at: &[&str], value: Option<Value>| run_context::Expect { path: file.clone(), at: at.iter().map(|s| s.to_string()).collect(), value };
-    let left = plan_outcome::left_over(&[expect(&["a"], Some(json!(1))), expect(&["b", "c"], None), expect(&["d"], None)]);
+    let expect = |at: &[&str], value: Option<Value>| run_context::Expect {
+        path: file.clone(),
+        at: at.iter().map(|s| s.to_string()).collect(),
+        value,
+    };
+    let left =
+        plan_outcome::left_over(&[expect(&["a"], Some(json!(1))), expect(&["b", "c"], None), expect(&["d"], None)]);
     assert_eq!(left.len(), 1);
     assert!(left[0].contains("b.c"));
     let _ = fs::remove_dir_all(&dir);

@@ -27,11 +27,7 @@ fn open(path: &Path) -> Result<File, String> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|e| format!("cannot make {}: {e}", parent.display()))?;
     }
-    fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(path)
-        .map_err(|e| format!("cannot open the purge lock: {e}"))
+    fs::OpenOptions::new().create(true).append(true).open(path).map_err(|e| format!("cannot open the purge lock: {e}"))
 }
 
 pub fn hold(state: &Path) -> Result<Purge, String> {

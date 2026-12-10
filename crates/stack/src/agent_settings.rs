@@ -1,7 +1,7 @@
 use crate::Stack;
 use crate::check_all::Report;
-use crate::stack_files::{names_in, toml_json};
 use crate::find_stack::stack;
+use crate::stack_files::{names_in, toml_json};
 use serde_json::{Map, Value, json};
 use std::fs;
 use std::path::PathBuf;
@@ -11,9 +11,7 @@ pub const STACK_FILE: &str = "agents/stack.toml";
 pub fn stack_file() -> Result<(PathBuf, String), String> {
     let full = stack()?.join(STACK_FILE);
     if !crate::repo::is_plain_file(&stack()?, &full) {
-        return Err(format!(
-            "{STACK_FILE} is not a plain file in the stack, so the page does not read it"
-        ));
+        return Err(format!("{STACK_FILE} is not a plain file in the stack, so the page does not read it"));
     }
     let text = fs::read_to_string(&full).map_err(|e| format!("cannot read {STACK_FILE}: {e}"))?;
     Ok((full, text))
@@ -41,12 +39,7 @@ pub fn strip(value: &Value) -> Value {
 
 fn offs(s: &Value, harness: &str) -> Vec<Value> {
     let mut list: Vec<Value> = s["skills"]["off"].as_array().cloned().unwrap_or_default();
-    list.extend(
-        s[harness]["skills"]["off"]
-            .as_array()
-            .cloned()
-            .unwrap_or_default(),
-    );
+    list.extend(s[harness]["skills"]["off"].as_array().cloned().unwrap_or_default());
     list
 }
 
@@ -67,11 +60,8 @@ fn skills_off(s: &Value, harness: &str) -> Value {
     }
 }
 
-const KEPT: [(&str, &str); 3] = [
-    ("claude", "enabledPlugins"),
-    ("claude", "extraKnownMarketplaces"),
-    ("codex", "plugins"),
-];
+const KEPT: [(&str, &str); 3] =
+    [("claude", "enabledPlugins"), ("claude", "extraKnownMarketplaces"), ("codex", "plugins")];
 
 pub fn prefs_from(stack: &Value, harness: &str) -> Value {
     let mut out = Map::new();
@@ -111,7 +101,13 @@ pub fn check_stack_file(r: &mut Report) {
             };
             let gone: Vec<&str> = ["network", "claude", "codex"].into_iter().filter(|k| !value[*k].is_null()).collect();
             if !gone.is_empty() {
-                r.fail(&file, format!("has [{}]. A mode sets only skills, plugins, and MCP servers, so remove it", gone.join("], [")));
+                r.fail(
+                    &file,
+                    format!(
+                        "has [{}]. A mode sets only skills, plugins, and MCP servers, so remove it",
+                        gone.join("], [")
+                    ),
+                );
             }
         }
     }
@@ -125,14 +121,8 @@ mod tests {
     fn merges_like_jq() {
         let a = json!({ "a": { "b": 1, "c": 2 }, "d": 1 });
         let b = json!({ "a": { "b": null }, "d": { "e": 1 } });
-        assert_eq!(
-            jq_merge(&a, &b),
-            json!({ "a": { "b": null, "c": 2 }, "d": { "e": 1 } })
-        );
-        assert_eq!(
-            strip(&json!({ "a": null, "b": {}, "c": { "d": null }, "e": 1 })),
-            json!({ "b": {}, "e": 1 })
-        );
+        assert_eq!(jq_merge(&a, &b), json!({ "a": { "b": null, "c": 2 }, "d": { "e": 1 } }));
+        assert_eq!(strip(&json!({ "a": null, "b": {}, "c": { "d": null }, "e": 1 })), json!({ "b": {}, "e": 1 }));
     }
 
     #[test]

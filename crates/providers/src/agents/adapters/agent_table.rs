@@ -93,7 +93,10 @@ mod tests {
     fn install_line_is_what_the_page_shows() {
         use super::Install;
         assert_eq!(Install::Npm("@openai/codex").line().unwrap(), "npm install -g @openai/codex");
-        assert_eq!(Install::Script("https://claude.ai/install.sh").line().unwrap(), "curl -fsSL https://claude.ai/install.sh | bash");
+        assert_eq!(
+            Install::Script("https://claude.ai/install.sh").line().unwrap(),
+            "curl -fsSL https://claude.ai/install.sh | bash"
+        );
         assert_eq!(Install::None.line(), None);
     }
 }

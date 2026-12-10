@@ -1,26 +1,21 @@
 use super::*;
 use whystack_base::file_hash;
 
-pub const HEAD: &str = "# whystack project config. mode picks the mode of this repo. Other keys change the mode for this repo only.";
+pub const HEAD: &str =
+    "# whystack project config. mode picks the mode of this repo. Other keys change the mode for this repo only.";
 
 fn lines_of(text: &str) -> Vec<String> {
     text.split_inclusive('\n').map(str::to_string).collect()
 }
 
 fn first_table(lines: &[String]) -> usize {
-    lines
-        .iter()
-        .position(|l| l.trim_start().starts_with('['))
-        .unwrap_or(lines.len())
+    lines.iter().position(|l| l.trim_start().starts_with('[')).unwrap_or(lines.len())
 }
 
 fn key_line(line: &str, key: &str) -> bool {
     let rest = line.trim_start();
     let quoted = [format!("\"{key}\""), format!("'{key}'"), key.to_string()];
-    quoted.iter().any(|k| {
-        rest.strip_prefix(k.as_str())
-            .is_some_and(|after| after.trim_start().starts_with('='))
-    })
+    quoted.iter().any(|k| rest.strip_prefix(k.as_str()).is_some_and(|after| after.trim_start().starts_with('=')))
 }
 
 fn parse_table(text: &str, path: &Path) -> Result<Value, String> {
@@ -28,10 +23,7 @@ fn parse_table(text: &str, path: &Path) -> Result<Value, String> {
 }
 
 pub fn json_list(names: &[String]) -> String {
-    let parts: Vec<String> = names
-        .iter()
-        .map(|n| serde_json::to_string(n).unwrap_or_default())
-        .collect();
+    let parts: Vec<String> = names.iter().map(|n| serde_json::to_string(n).unwrap_or_default()).collect();
     format!("[{}]", parts.join(", "))
 }
 
@@ -136,20 +128,11 @@ pub fn set_mcp_off(ctx: &mut Ctx, file: &Path, names: &[String]) -> Result<(), S
 }
 
 pub fn file_sum(ctx: &mut Ctx, file: &Path) -> Option<String> {
-    ctx.view
-        .read(file)
-        .ok()
-        .flatten()
-        .map(|t| file_hash::sha1(t.as_bytes()))
+    ctx.view.read(file).ok().flatten().map(|t| file_hash::sha1(t.as_bytes()))
 }
 
 pub fn approval_sum(ctx: &mut Ctx, dir: &Path) -> String {
-    let mut all = ctx
-        .view
-        .read(&dir.join(".whystack/config.toml"))
-        .ok()
-        .flatten()
-        .unwrap_or_default();
+    let mut all = ctx.view.read(&dir.join(".whystack/config.toml")).ok().flatten().unwrap_or_default();
     for f in project::codex_files(dir) {
         let text = ctx.view.read(&dir.join(&f)).ok().flatten().unwrap_or_default();
         all.push_str(&format!("\n{f}\n{text}"));

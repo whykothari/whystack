@@ -1,7 +1,11 @@
 use super::{inherit_list, mode_name_free, write_deps};
-use crate::stack_files::{check_name, owner_dir, parse, save, stack_lock, stack_path, text_of, top_file, write_new, yaml_quote};
-use crate::plugins::{CLAUDE_MARKETPLACE, CODEX_MARKETPLACE, all_or_nothing, append_plugin, plugin_name_free, plugin_type, source_of};
 use crate::find_stack::{root, stack};
+use crate::plugins::{
+    CLAUDE_MARKETPLACE, CODEX_MARKETPLACE, all_or_nothing, append_plugin, plugin_name_free, plugin_type, source_of,
+};
+use crate::stack_files::{
+    check_name, owner_dir, parse, save, stack_lock, stack_path, text_of, top_file, write_new, yaml_quote,
+};
 use crate::text_checks::{first_table, toml_array};
 use serde_json::{Value, json};
 use std::fs;
@@ -56,10 +60,7 @@ pub fn new_role_json(body: &str) -> Result<String, String> {
     all_or_nothing(&dir, name, || {
         write_new(&dir.join("plugin.json"), &pretty(&plugin))?;
         write_new(&dir.join("mcp.json"), &pretty(&mcp))?;
-        write_new(
-            &dir.join("config").join(format!("{name}.toml")),
-            &mode_config(name),
-        )?;
+        write_new(&dir.join("config").join(format!("{name}.toml")), &mode_config(name))?;
         write_new(
             &dir.join("skills").join(name).join("SKILL.md"),
             &format!(
@@ -115,10 +116,7 @@ pub fn new_profile_json(body: &str) -> Result<String, String> {
                 yaml_quote(description)
             ),
         )?;
-        write_new(
-            &skill.join("agents/openai.yaml"),
-            "policy:\n  allow_implicit_invocation: false\n",
-        )?;
+        write_new(&skill.join("agents/openai.yaml"), "policy:\n  allow_implicit_invocation: false\n")?;
     }
     write_new(&config, &profile_config(role, name))?;
     Ok(json!({ "ok": true, "path": format!("roles/{role}/config/{name}.toml") }).to_string())
@@ -153,34 +151,17 @@ pub fn role_tools_json(body: &str) -> Result<String, String> {
     let full = stack_path(&path)?;
     let text = fs::read_to_string(&full).map_err(|e| format!("cannot read {path}: {e}"))?;
     let (old, span) = inherit_list(&text)?;
-    let mut list: Vec<String> = old
-        .into_iter()
-        .filter(|e| !tool_names.contains(e))
-        .collect();
+    let mut list: Vec<String> = old.into_iter().filter(|e| !tool_names.contains(e)).collect();
     list.extend(wanted);
     let new_text = match span {
         Some((start, end)) => {
             let one_line = !text[start..end].contains('\n');
-            format!(
-                "{}{}{}",
-                &text[..start],
-                toml_array(&list, one_line),
-                &text[end..]
-            )
+            format!("{}{}{}", &text[..start], toml_array(&list, one_line), &text[end..])
         }
         None => {
             let at = first_table(&text);
-            let sep = if at > 0 && !text[..at].ends_with('\n') {
-                "\n"
-            } else {
-                ""
-            };
-            format!(
-                "{}{sep}inherit = {}\n{}",
-                &text[..at],
-                toml_array(&list, true),
-                &text[at..]
-            )
+            let sep = if at > 0 && !text[..at].ends_with('\n') { "\n" } else { "" };
+            format!("{}{sep}inherit = {}\n{}", &text[..at], toml_array(&list, true), &text[at..])
         }
     };
     save(&full, &path, &new_text)?;

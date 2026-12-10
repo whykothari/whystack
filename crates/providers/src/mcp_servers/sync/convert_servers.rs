@@ -85,10 +85,7 @@ pub fn from_codex(server: &Value) -> Option<Server> {
             out.insert("type".into(), json!("http"));
             out.insert("url".into(), t["url"].clone());
             out.insert("headers".into(), t["http_headers"].clone());
-            out.insert(
-                "bearerTokenEnvVar".into(),
-                t["bearer_token_env_var"].clone(),
-            );
+            out.insert("bearerTokenEnvVar".into(), t["bearer_token_env_var"].clone());
             out.insert("envHeaders".into(), t["env_http_headers"].clone());
         }
     }
@@ -120,18 +117,13 @@ pub fn non_empty(value: &Value) -> bool {
 }
 
 pub fn codex_only(server: &Server) -> Option<&'static str> {
-    if Value::Object(server.clone())
-        .to_string()
-        .contains("${input:")
-    {
+    if Value::Object(server.clone()).to_string().contains("${input:") {
         return Some("it asks VS Code for an input");
     }
     if server.get("cwd").is_some_and(non_empty) {
         return Some("it starts in a folder of the Codex app");
     }
-    if server.get("envVars").is_some_and(non_empty)
-        || server.get("envHeaders").is_some_and(non_empty)
-    {
+    if server.get("envVars").is_some_and(non_empty) || server.get("envHeaders").is_some_and(non_empty) {
         return Some("it reads variables from the Codex process");
     }
     None
@@ -179,10 +171,7 @@ pub fn to_codex(name: &str, server: &Server) -> Result<Vec<String>, String> {
     let mut args = vec!["mcp".to_string(), "add".to_string(), name.to_string()];
     match server.get("type").and_then(Value::as_str) {
         Some("stdio") => {
-            let command = server
-                .get("command")
-                .and_then(Value::as_str)
-                .ok_or("it has no command")?;
+            let command = server.get("command").and_then(Value::as_str).ok_or("it has no command")?;
             if let Some(env) = server.get("env").and_then(Value::as_object) {
                 for (key, value) in env {
                     let value = value.as_str().ok_or("an env value is not text")?;
@@ -195,40 +184,20 @@ pub fn to_codex(name: &str, server: &Server) -> Result<Vec<String>, String> {
             }
             args.push("--".into());
             args.push(command.to_string());
-            for arg in server
-                .get("args")
-                .and_then(Value::as_array)
-                .into_iter()
-                .flatten()
-            {
+            for arg in server.get("args").and_then(Value::as_array).into_iter().flatten() {
                 args.push(arg.as_str().ok_or("an argument is not text")?.to_string());
             }
         }
         Some("http") => {
-            let url = server
-                .get("url")
-                .and_then(Value::as_str)
-                .ok_or("it has no URL")?;
+            let url = server.get("url").and_then(Value::as_str).ok_or("it has no URL")?;
             args.push("--url".into());
             args.push(url.to_string());
-            let headers = server
-                .get("headers")
-                .and_then(Value::as_object)
-                .cloned()
-                .unwrap_or_default();
-            let mut token = server
-                .get("bearerTokenEnvVar")
-                .and_then(Value::as_str)
-                .map(str::to_string);
+            let headers = server.get("headers").and_then(Value::as_object).cloned().unwrap_or_default();
+            let mut token = server.get("bearerTokenEnvVar").and_then(Value::as_str).map(str::to_string);
             for (key, value) in &headers {
-                let var = value
-                    .as_str()
-                    .and_then(|v| v.strip_prefix("Bearer ${"))
-                    .and_then(|v| v.strip_suffix('}'));
+                let var = value.as_str().and_then(|v| v.strip_prefix("Bearer ${")).and_then(|v| v.strip_suffix('}'));
                 match var {
-                    Some(var) if key.eq_ignore_ascii_case("authorization") => {
-                        token = Some(var.to_string())
-                    }
+                    Some(var) if key.eq_ignore_ascii_case("authorization") => token = Some(var.to_string()),
                     _ => return Err(format!("codex mcp add cannot set the header {key}")),
                 }
             }
@@ -252,8 +221,7 @@ pub fn own(agent: &str, home: &Path) -> Map<String, Value> {
             let (files, key) = crate::mcp_servers::config_files(agent, home, home);
             for file in files {
                 let text = fs::read_to_string(&file).unwrap_or_default();
-                let value: Value =
-                    serde_json::from_str(&crate::mcp_servers::strict_json(&text)).unwrap_or(Value::Null);
+                let value: Value = serde_json::from_str(&crate::mcp_servers::strict_json(&text)).unwrap_or(Value::Null);
                 for (name, server) in value[key].as_object().into_iter().flatten() {
                     if let Some(server) = from_claude(server) {
                         out.insert(name.clone(), Value::Object(server));
@@ -271,14 +239,9 @@ pub fn own(agent: &str, home: &Path) -> Map<String, Value> {
             }
         }
         "codex" => {
-            let list = CODEX
-                .lock()
-                .unwrap_or_else(|p| p.into_inner())
-                .clone()
-                .unwrap_or_default();
+            let list = CODEX.lock().unwrap_or_else(|p| p.into_inner()).clone().unwrap_or_default();
             for entry in list {
-                if let (Some(name), Some(mut server)) = (entry["name"].as_str(), from_codex(&entry))
-                {
+                if let (Some(name), Some(mut server)) = (entry["name"].as_str(), from_codex(&entry)) {
                     server.insert("enabled".into(), json!(entry["enabled"] != false));
                     out.insert(name.to_string(), Value::Object(server));
                 }
@@ -305,10 +268,7 @@ pub fn stack_servers() -> Vec<(String, Server, String)> {
             }
             let text = fs::read_to_string(&file).unwrap_or_default();
             let value: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
-            let from = format!(
-                "{group}/{}",
-                dir.file_name().unwrap_or_default().to_string_lossy()
-            );
+            let from = format!("{group}/{}", dir.file_name().unwrap_or_default().to_string_lossy());
             for (name, server) in value["mcpServers"].as_object().into_iter().flatten() {
                 if let Some(server) = from_stack(server) {
                     out.push((name.clone(), server, from.clone()));

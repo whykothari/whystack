@@ -9,10 +9,7 @@ pub fn tool_sizes(status: &[Value]) -> serde_json::Map<String, Value> {
             let tools = server["tools"].as_object().filter(|t| !t.is_empty())?;
             let bytes: usize = tools.values().map(|t| t.to_string().len()).sum();
             let names: usize = tools.keys().map(|k| k.len() + 1).sum();
-            Some((
-                name.to_string(),
-                json!({ "tools": tools.len(), "bytes": bytes, "names": names }),
-            ))
+            Some((name.to_string(), json!({ "tools": tools.len(), "bytes": bytes, "names": names })))
         })
         .collect()
 }
@@ -27,7 +24,9 @@ pub fn fingerprint(server: &Value) -> String {
     let t = if server["transport"].is_object() { &server["transport"] } else { server };
     let shape = match t["url"].as_str() {
         Some(url) => json!({ "url": url }),
-        None => json!({ "command": t["command"].as_str().unwrap_or_default(), "args": t["args"].as_array().cloned().unwrap_or_default() }),
+        None => {
+            json!({ "command": t["command"].as_str().unwrap_or_default(), "args": t["args"].as_array().cloned().unwrap_or_default() })
+        }
     };
     whystack_base::file_hash::hash_of(&Some(shape.to_string())).unwrap_or_default()
 }
@@ -42,7 +41,8 @@ pub fn current_sizes(saved: Option<Value>) -> Sizes {
         .into_iter()
         .flatten()
         .filter_map(|(name, prints)| {
-            let kept: Sizes = prints.as_object()?.iter().filter(|(_, s)| valid(s)).map(|(f, s)| (f.clone(), s.clone())).collect();
+            let kept: Sizes =
+                prints.as_object()?.iter().filter(|(_, s)| valid(s)).map(|(f, s)| (f.clone(), s.clone())).collect();
             (!kept.is_empty()).then(|| (name.clone(), Value::Object(kept)))
         })
         .collect()
@@ -57,7 +57,8 @@ pub fn keep_sizes(status: &[Value], list: &[Value]) {
     if found.is_empty() && saved.as_ref().is_none_or(|v| v["version"].as_u64() == Some(SIZES_VERSION)) {
         return;
     }
-    let prints: HashMap<&str, String> = list.iter().filter_map(|s| Some((s["name"].as_str()?, fingerprint(s)))).collect();
+    let prints: HashMap<&str, String> =
+        list.iter().filter_map(|s| Some((s["name"].as_str()?, fingerprint(s)))).collect();
     let mut all = current_sizes(saved);
     for (name, mut size) in found {
         size["at"] = json!(seconds_now());

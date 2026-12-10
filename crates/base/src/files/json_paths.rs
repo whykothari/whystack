@@ -84,12 +84,7 @@ pub fn keep_old(file: &Value, paths: &[Path]) -> Value {
 }
 
 pub fn path_of(entry: &Value) -> Path {
-    entry["path"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|k| k.as_str().map(str::to_string))
-        .collect()
+    entry["path"].as_array().into_iter().flatten().filter_map(|k| k.as_str().map(str::to_string)).collect()
 }
 
 pub fn note_wrote(old: &mut Value, file: &Value) {
@@ -156,26 +151,17 @@ fn diff(old: &Value, new: &Value, at: &mut Path, out: &mut Vec<Op>) {
                 at.push(k.clone());
                 match a.get(k) {
                     Some(o) => diff(o, v, at, out),
-                    None => out.push(Op {
-                        path: at.clone(),
-                        value: Some(v.clone()),
-                    }),
+                    None => out.push(Op { path: at.clone(), value: Some(v.clone()) }),
                 }
                 at.pop();
             }
             for k in a.keys().filter(|k| !b.contains_key(*k)) {
                 at.push(k.clone());
-                out.push(Op {
-                    path: at.clone(),
-                    value: None,
-                });
+                out.push(Op { path: at.clone(), value: None });
                 at.pop();
             }
         }
-        _ if old != new => out.push(Op {
-            path: at.clone(),
-            value: Some(new.clone()),
-        }),
+        _ if old != new => out.push(Op { path: at.clone(), value: Some(new.clone()) }),
         _ => {}
     }
 }
@@ -213,10 +199,7 @@ mod tests {
         note_wrote(&mut owned, &changed);
         let edited = json!({ "a": { "b": 7 }, "x": { "y": 3 }, "keep": 2 });
         assert_eq!(put_back(&edited, &owned), json!({ "a": { "b": 7 }, "keep": 2 }));
-        assert_eq!(
-            leaf_paths(&json!({ "a": { "b": [1] }, "c": {} })),
-            vec![p(&["a", "b"])]
-        );
+        assert_eq!(leaf_paths(&json!({ "a": { "b": [1] }, "c": {} })), vec![p(&["a", "b"])]);
     }
 
     #[test]
@@ -225,9 +208,6 @@ mod tests {
         let new = json!({ "a": 1, "b": { "c": 3, "d": 4 } });
         let found = ops(&old, &new);
         let now = json!({ "a": 1, "b": { "c": 2 }, "gone": { "x": 1 }, "act": true });
-        assert_eq!(
-            apply_ops(&now, &found),
-            json!({ "a": 1, "b": { "c": 3, "d": 4 }, "act": true })
-        );
+        assert_eq!(apply_ops(&now, &found), json!({ "a": 1, "b": { "c": 3, "d": 4 }, "act": true }));
     }
 }

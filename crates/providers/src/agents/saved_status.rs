@@ -1,10 +1,7 @@
 use super::*;
 
 pub fn seconds_now() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or_default()
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or_default()
 }
 
 pub fn cache_file() -> Result<PathBuf, String> {
@@ -13,20 +10,13 @@ pub fn cache_file() -> Result<PathBuf, String> {
 
 pub fn keep_last_good(row: &mut Value, last: Option<&Value>) {
     let Some(last) = last else { return };
-    let checked = |r: &Value| {
-        matches!(
-            r["auth"]["state"].as_str(),
-            Some("signed_in" | "signed_out")
-        )
-    };
-    let failed =
-        row["auth"]["state"] == "unknown" && checks_login(row["id"].as_str().unwrap_or(""));
+    let checked = |r: &Value| matches!(r["auth"]["state"].as_str(), Some("signed_in" | "signed_out"));
+    let failed = row["auth"]["state"] == "unknown" && checks_login(row["id"].as_str().unwrap_or(""));
     if failed && checked(last) && last["retained"] != true && row["path"] == last["path"] {
         row["auth"] = last["auth"].clone();
         row["retained"] = json!(true);
         row["status"] = json!("warning");
-        row["message"] =
-            json!("The last sign-in check failed. This shows the result of the check before it.");
+        row["message"] = json!("The last sign-in check failed. This shows the result of the check before it.");
     }
 }
 
@@ -41,9 +31,7 @@ pub fn save_with(path: &Path, text: &str, mode: Option<u32>) -> Result<(), Strin
 }
 
 pub fn load(path: &Path) -> Option<Value> {
-    fs::read_to_string(path)
-        .ok()
-        .and_then(|t| serde_json::from_str(&t).ok())
+    fs::read_to_string(path).ok().and_then(|t| serde_json::from_str(&t).ok())
 }
 
 pub fn saved() -> Option<Value> {

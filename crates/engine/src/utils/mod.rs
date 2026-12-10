@@ -7,6 +7,6 @@ pub mod run_acts;
 pub mod run_context;
 pub mod secret_values;
 pub mod staged_files;
-pub mod undo_files;
 #[cfg(test)]
 mod tests;
+pub mod undo_files;

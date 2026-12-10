@@ -1,3 +1,4 @@
+pub mod agent_table;
 pub mod antigravity;
 pub mod claude;
 pub mod codex;
@@ -5,7 +6,6 @@ pub mod copilot;
 pub mod cursor;
 pub mod grok;
 pub mod standard;
-pub mod agent_table;
 
 pub use agent_table::{Agent, Install};
 

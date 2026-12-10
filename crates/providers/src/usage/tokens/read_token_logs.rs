@@ -32,9 +32,7 @@ pub struct Rec {
 }
 
 pub fn count(v: &Value) -> u64 {
-    v.as_f64()
-        .filter(|n| n.is_finite() && *n > 0.0)
-        .map_or(0, |n| n as u64)
+    v.as_f64().filter(|n| n.is_finite() && *n > 0.0).map_or(0, |n| n as u64)
 }
 
 pub fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
@@ -52,23 +50,12 @@ pub fn parse_time(text: &str) -> Option<i64> {
         return None;
     }
     let n = |r: std::ops::Range<usize>| text.get(r)?.parse::<i64>().ok();
-    let (y, mo, d, h, mi, s) = (
-        n(0..4)?,
-        n(5..7)?,
-        n(8..10)?,
-        n(11..13)?,
-        n(14..16)?,
-        n(17..19)?,
-    );
+    let (y, mo, d, h, mi, s) = (n(0..4)?, n(5..7)?, n(8..10)?, n(11..13)?, n(14..16)?, n(17..19)?);
     let mut rest = &text[19..];
     let mut ms = 0;
     if let Some(frac) = rest.strip_prefix('.') {
         let digits = frac.bytes().take_while(u8::is_ascii_digit).count();
-        let first: String = frac[..digits]
-            .chars()
-            .chain("000".chars())
-            .take(3)
-            .collect();
+        let first: String = frac[..digits].chars().chain("000".chars()).take(3).collect();
         ms = first.parse::<i64>().ok()?;
         rest = &frac[digits..];
     }
@@ -120,22 +107,10 @@ pub fn claude_line(line: &str) -> Vec<Rec> {
     };
     let usage = &message["usage"];
     let (id, request) = (message["id"].as_str(), record["requestId"].as_str());
-    let key = (id.is_some() || request.is_some())
-        .then(|| format!("{}:{}", id.unwrap_or(""), request.unwrap_or("")));
+    let key = (id.is_some() || request.is_some()).then(|| format!("{}:{}", id.unwrap_or(""), request.unwrap_or("")));
     let fast = usage["speed"] == "fast";
-    let mut recs = vec![Rec {
-        key: key.clone(),
-        hour,
-        model: model.to_string(),
-        fast,
-        tokens: claude_tokens(usage),
-    }];
-    for (i, advisor) in usage["iterations"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .enumerate()
-    {
+    let mut recs = vec![Rec { key: key.clone(), hour, model: model.to_string(), fast, tokens: claude_tokens(usage) }];
+    for (i, advisor) in usage["iterations"].as_array().into_iter().flatten().enumerate() {
         let model = advisor["model"].as_str().unwrap_or("");
         if advisor["type"] != "advisor_message" || model.is_empty() || model == "<synthetic>" {
             continue;
@@ -238,10 +213,7 @@ impl CodexState {
                 if self.model.is_empty() || copied {
                     return None;
                 }
-                if !payload["response_id"]
-                    .as_str()
-                    .is_some_and(|r| !r.is_empty())
-                {
+                if !payload["response_id"].as_str().is_some_and(|r| !r.is_empty()) {
                     return None;
                 }
                 self.ledger = true;
@@ -285,10 +257,7 @@ impl CodexState {
 }
 
 pub fn read_claude(text: &str) -> Vec<Rec> {
-    text.lines()
-        .filter(|l| l.contains("\"usage\"") && l.contains("\"assistant\""))
-        .flat_map(claude_line)
-        .collect()
+    text.lines().filter(|l| l.contains("\"usage\"") && l.contains("\"assistant\"")).flat_map(claude_line).collect()
 }
 
 pub const CODEX_MARKS: [&str; 5] = [
@@ -301,10 +270,7 @@ pub const CODEX_MARKS: [&str; 5] = [
 
 pub fn read_codex(text: &str) -> Vec<Rec> {
     let mut state = CodexState::default();
-    text.lines()
-        .filter(|l| CODEX_MARKS.iter().any(|m| l.contains(m)))
-        .filter_map(|l| state.line(l))
-        .collect()
+    text.lines().filter(|l| CODEX_MARKS.iter().any(|m| l.contains(m))).filter_map(|l| state.line(l)).collect()
 }
 
 #[derive(Clone)]

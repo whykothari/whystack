@@ -39,16 +39,11 @@ pub fn off_blocker(agent: &str, name: &str, live: &Server, copy: Option<&Value>)
     if may_be_signed_in(live) {
         return Some("Claude may keep a sign-in for it, and claude mcp remove deletes that sign-in, so you would have to sign in again. Remove it with claude mcp remove if you mean to".into());
     }
-    if live
-        .get("definition")
-        .is_some_and(|d| d["oauth"]["clientId"].is_string())
-    {
+    if live.get("definition").is_some_and(|d| d["oauth"]["clientId"].is_string()) {
         return Some("it signs in with an OAuth client of its own, and turning it off would delete the client secret that Claude keeps, so remove it with claude mcp remove if you mean to".into());
     }
     let Some(copy) = copy.and_then(Value::as_object) else {
-        return Some(
-            "the page could not save a copy of it, so it could not turn it on again".into(),
-        );
+        return Some("the page could not save a copy of it, so it could not turn it on again".into());
     };
     if app_managed(copy) {
         return Some("an app on this computer runs it, so turn it off in that app".into());
@@ -62,9 +57,7 @@ pub fn off_blocker(agent: &str, name: &str, live: &Server, copy: Option<&Value>)
             Err(e) => Some(e),
         };
         if copy.contains_key("secrets") || risk.is_some() {
-            return Some(format!(
-                "the page could not turn it on again here, as it needs stdin: {why}"
-            ));
+            return Some(format!("the page could not turn it on again here, as it needs stdin: {why}"));
         }
     }
     None
@@ -73,10 +66,7 @@ pub fn off_blocker(agent: &str, name: &str, live: &Server, copy: Option<&Value>)
 pub const AUTH_HEADERS: [&str; 1] = ["authorization"];
 
 pub fn may_be_signed_in(live: &Server) -> bool {
-    let remote = matches!(
-        live.get("type").and_then(Value::as_str),
-        Some("http" | "sse")
-    );
+    let remote = matches!(live.get("type").and_then(Value::as_str), Some("http" | "sse"));
     let header_auth = |v: Option<&Value>| {
         v.and_then(Value::as_object).is_some_and(|h| {
             h.keys().any(|k| {
@@ -85,8 +75,8 @@ pub fn may_be_signed_in(live: &Server) -> bool {
             })
         })
     };
-    let own_auth = header_auth(live.get("headers"))
-        || header_auth(live.get("definition").and_then(|d| d.get("headers")));
+    let own_auth =
+        header_auth(live.get("headers")) || header_auth(live.get("definition").and_then(|d| d.get("headers")));
     remote && !own_auth
 }
 
@@ -116,23 +106,14 @@ pub fn claude_stdin() -> Result<(), String> {
     } else {
         Err(format!(
             "claude {} cannot read a definition on stdin; update it to {} or later",
-            version
-                .iter()
-                .map(u64::to_string)
-                .collect::<Vec<_>>()
-                .join("."),
+            version.iter().map(u64::to_string).collect::<Vec<_>>().join("."),
             CLAUDE_STDIN.map(|n| n.to_string()).join(".")
         ))
     }
 }
 
 pub fn claude_version(text: &str) -> Vec<u64> {
-    text.split_whitespace()
-        .next()
-        .unwrap_or("")
-        .split('.')
-        .map_while(|part| part.parse().ok())
-        .collect()
+    text.split_whitespace().next().unwrap_or("").split('.').map_while(|part| part.parse().ok()).collect()
 }
 
 pub fn source_for(
@@ -141,27 +122,11 @@ pub fn source_for(
     all: &Map<String, Value>,
     stacked: &[(String, Server, String)],
 ) -> Option<(String, Server)> {
-    let saved = |a: &str| {
-        all.get(a)
-            .and_then(|m| m.get(name))
-            .and_then(Value::as_object)
-            .cloned()
-            .map(|s| (a.to_string(), s))
-    };
+    let saved =
+        |a: &str| all.get(a).and_then(|m| m.get(name)).and_then(Value::as_object).cloned().map(|s| (a.to_string(), s));
     saved(agent)
-        .or_else(|| {
-            stacked
-                .iter()
-                .find(|(n, _, _)| n == name)
-                .map(|(_, s, _)| ("stack".to_string(), s.clone()))
-        })
-        .or_else(|| {
-            AGENTS
-                .iter()
-                .chain(&READ_ONLY)
-                .filter(|a| **a != agent)
-                .find_map(|a| saved(a))
-        })
+        .or_else(|| stacked.iter().find(|(n, _, _)| n == name).map(|(_, s, _)| ("stack".to_string(), s.clone())))
+        .or_else(|| AGENTS.iter().chain(&READ_ONLY).filter(|a| **a != agent).find_map(|a| saved(a)))
 }
 
 pub fn can_add(agent: &str, name: &str, server: &Server) -> Result<(), String> {
@@ -178,10 +143,7 @@ pub fn can_add(agent: &str, name: &str, server: &Server) -> Result<(), String> {
     Ok(())
 }
 
-pub fn add_switches(
-    servers: &mut Vec<(String, Map<String, Value>)>,
-    present: &[&str],
-) -> Result<(), String> {
+pub fn add_switches(servers: &mut Vec<(String, Map<String, Value>)>, present: &[&str]) -> Result<(), String> {
     let Some(home) = home() else { return Ok(()) };
     let lock = TOGGLE.lock().unwrap_or_else(|p| p.into_inner());
     set_keychain_save_failed(false);
@@ -191,10 +153,7 @@ pub fn add_switches(
         let tools = crate::plugins::enabled_tools(agent);
         stacked
             .iter()
-            .filter(|(_, _, from)| {
-                from.strip_prefix("tools/")
-                    .is_some_and(|t| tools.contains(t))
-            })
+            .filter(|(_, _, from)| from.strip_prefix("tools/").is_some_and(|t| tools.contains(t)))
             .map(|(name, _, _)| name.clone())
             .collect()
     };
@@ -205,9 +164,7 @@ pub fn add_switches(
         let mut mine = own(agent, &home);
         if *agent == "codex" {
             let tables = codex_tables(&home);
-            mine.retain(|name, server| {
-                !codex_plugins.contains(name) || codex_owns(tables.get(name), server)
-            });
+            mine.retain(|name, server| !codex_plugins.contains(name) || codex_owns(tables.get(name), server));
         }
         let saved = all.entry(agent.to_string()).or_insert_with(|| json!({}));
         if let Some(saved) = saved.as_object_mut() {
@@ -242,12 +199,7 @@ pub fn add_switches(
     drop(lock);
     let mut names: Vec<String> = servers.iter().map(|(n, _)| n.clone()).collect();
     for agent in AGENTS.iter().chain(&READ_ONLY) {
-        names.extend(
-            all.get(*agent)
-                .and_then(Value::as_object)
-                .into_iter()
-                .flat_map(|m| m.keys().cloned()),
-        );
+        names.extend(all.get(*agent).and_then(Value::as_object).into_iter().flat_map(|m| m.keys().cloned()));
     }
     names.extend(stacked.iter().map(|(n, _, _)| n.clone()));
     let mut switches = HashSet::new();
@@ -255,11 +207,7 @@ pub fn add_switches(
         if !servers.iter().any(|(n, _)| *n == name) {
             servers.push((name.clone(), Map::new()));
         }
-        let row = &mut servers
-            .iter_mut()
-            .find(|(n, _)| *n == name)
-            .expect("the row was added")
-            .1;
+        let row = &mut servers.iter_mut().find(|(n, _)| *n == name).expect("the row was added").1;
         let in_stack = stacked.iter().find(|(n, _, _)| *n == name);
         if let Some((_, _, from)) = in_stack {
             row.insert("stack".into(), json!(from));
@@ -283,9 +231,7 @@ pub fn add_switches(
                 }
                 continue;
             }
-            let cell = row
-                .entry(agent.to_string())
-                .or_insert_with(|| json!({ "state": "off", "remote": false }));
+            let cell = row.entry(agent.to_string()).or_insert_with(|| json!({ "state": "off", "remote": false }));
             if let Some(server) = mine.get(&name).and_then(Value::as_object) {
                 let on = server.get("enabled") != Some(&json!(false));
                 cell["switch"] = json!(true);
@@ -323,9 +269,8 @@ pub fn add_switches(
                 && from != agent
                 && app_managed(server)
             {
-                cell["why"] = json!(
-                    "an app on this computer runs it and adds it to each agent, so turn it on in that app"
-                );
+                cell["why"] =
+                    json!("an app on this computer runs it and adds it to each agent, so turn it on in that app");
                 cell["copy"] = json!(false);
                 continue;
             }

@@ -62,13 +62,8 @@ pub fn allowed(dir: &str) -> Result<PathBuf, String> {
 }
 
 pub fn workspace_project(dir: &str) -> Result<PathBuf, String> {
-    let full =
-        fs::canonicalize(expand(dir)?).map_err(|_| format!("{dir} is not on this computer"))?;
-    let real = |list: Vec<PathBuf>| -> Vec<PathBuf> {
-        list.iter()
-            .filter_map(|p| fs::canonicalize(p).ok())
-            .collect()
-    };
+    let full = fs::canonicalize(expand(dir)?).map_err(|_| format!("{dir} is not on this computer"))?;
+    let real = |list: Vec<PathBuf>| -> Vec<PathBuf> { list.iter().filter_map(|p| fs::canonicalize(p).ok()).collect() };
     if is_listed(&full, &real(saved().unwrap_or_default()), &real(added()?)) {
         Ok(full)
     } else {
@@ -77,15 +72,9 @@ pub fn workspace_project(dir: &str) -> Result<PathBuf, String> {
 }
 
 pub fn is_listed(dir: &Path, workspaces: &[PathBuf], projects: &[PathBuf]) -> bool {
-    let is_project = |d: &Path| {
-        workspaces.iter().any(|w| d.parent() == Some(w.as_path()))
-            || projects.iter().any(|p| p == d)
-    };
-    let listed = |d: &Path| {
-        is_project(d)
-            || d.parent()
-                .is_some_and(|p| is_project(p) && is_sub_project(p, d))
-    };
+    let is_project =
+        |d: &Path| workspaces.iter().any(|w| d.parent() == Some(w.as_path())) || projects.iter().any(|p| p == d);
+    let listed = |d: &Path| is_project(d) || d.parent().is_some_and(|p| is_project(p) && is_sub_project(p, d));
     match whystack_stack::repo::main_clone(dir) {
         Some(main) => listed(&main) && worktree_paths(&main).iter().any(|w| w == dir),
         None => listed(dir),

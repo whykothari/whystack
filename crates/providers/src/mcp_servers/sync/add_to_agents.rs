@@ -20,11 +20,7 @@ pub fn match_connectors(
             Some((name.clone(), url.to_string()))
         })
         .collect();
-    let claude_owns = |name: &str| {
-        owned
-            .iter()
-            .any(|(agent, mine)| *agent == "claude" && mine.contains_key(name))
-    };
+    let claude_owns = |name: &str| owned.iter().any(|(agent, mine)| *agent == "claude" && mine.contains_key(name));
     for (name, row) in servers.iter_mut() {
         let Some((stack_name, url, from)) = urls
             .iter()
@@ -42,10 +38,8 @@ pub fn match_connectors(
         if claude_owns(name) {
             continue;
         }
-        let off = row
-            .get_mut("claude")
-            .and_then(Value::as_object_mut)
-            .filter(|cell| cell.get("on") == Some(&json!(false)));
+        let off =
+            row.get_mut("claude").and_then(Value::as_object_mut).filter(|cell| cell.get("on") == Some(&json!(false)));
         if let Some(cell) = off {
             cell.insert("switch".into(), json!(false));
             cell.insert("why".into(), json!(format!("Claude has it as {other}")));
@@ -80,17 +74,10 @@ pub fn argv_risk(definition: &Value) -> Option<String> {
     None
 }
 
-pub fn server_to_add(
-    agent: &str,
-    name: &str,
-    all: &Map<String, Value>,
-) -> Result<(Server, bool), String> {
-    let (from, server) = source_for(agent, name, all, &stack_servers())
-        .ok_or("the page has no copy of this server")?;
+pub fn server_to_add(agent: &str, name: &str, all: &Map<String, Value>) -> Result<(Server, bool), String> {
+    let (from, server) = source_for(agent, name, all, &stack_servers()).ok_or("the page has no copy of this server")?;
     if from != agent && app_managed(&server) {
-        return Err(format!(
-            "an app on this computer runs {name}, so turn it on in that app"
-        ));
+        return Err(format!("an app on this computer runs {name}, so turn it on in that app"));
     }
     let secret = server.contains_key("secrets");
     Ok((restore(&from, name, server)?, secret))
@@ -152,19 +139,12 @@ pub fn codex_table(name: &str, server: &Server) -> Result<String, String> {
                 let (key, value) = pair.split_once('=').ok_or("an env value has no =")?;
                 env.push(format!("{} = {}", text(key), text(value)));
             }
-            "--url" => lines.push(format!(
-                "url = {}",
-                text(rest.next().ok_or("the URL is missing")?)
-            )),
-            "--bearer-token-env-var" => lines.push(format!(
-                "bearer_token_env_var = {}",
-                text(rest.next().ok_or("the variable is missing")?)
-            )),
+            "--url" => lines.push(format!("url = {}", text(rest.next().ok_or("the URL is missing")?))),
+            "--bearer-token-env-var" => {
+                lines.push(format!("bearer_token_env_var = {}", text(rest.next().ok_or("the variable is missing")?)))
+            }
             "--" => {
-                lines.push(format!(
-                    "command = {}",
-                    text(rest.next().ok_or("the command is missing")?)
-                ));
+                lines.push(format!("command = {}", text(rest.next().ok_or("the command is missing")?)));
                 let list: Vec<String> = rest.by_ref().map(|a| text(a)).collect();
                 if !list.is_empty() {
                     lines.push(format!("args = [{}]", list.join(", ")));

@@ -26,11 +26,8 @@ pub fn write_json(body: &str) -> Result<String, String> {
         _ => {}
     }
     let name = path.rsplit('/').next().unwrap_or_default();
-    let listed_by_git = path.contains('/')
-        && NESTED.contains(&name)
-        && !SETUP_DIRS
-            .iter()
-            .any(|d| path.starts_with(&format!("{d}/")));
+    let listed_by_git =
+        path.contains('/') && NESTED.contains(&name) && !SETUP_DIRS.iter().any(|d| path.starts_with(&format!("{d}/")));
     if new && listed_by_git && git_ignored(&root, path) {
         return Err(format!(
             "{path} is in a folder that git ignores, so the list cannot show it. Make it in a folder that git keeps."

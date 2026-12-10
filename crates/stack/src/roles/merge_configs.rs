@@ -17,9 +17,7 @@ pub fn merge_tables(into: &mut Map<String, Value>, from: &Map<String, Value>) {
 
 impl Stack {
     pub fn role_config(&self, name: &str, project: Option<&Path>) -> Result<Value, String> {
-        let file = self
-            .config_of(name)
-            .ok_or_else(|| format!("no config named {name} in roles/*/config"))?;
+        let file = self.config_of(name).ok_or_else(|| format!("no config named {name} in roles/*/config"))?;
         let role = Stack::role_of(&file);
         let mut files = Vec::new();
         let core = self.root.join("roles/core/config/core.toml");
@@ -43,10 +41,7 @@ impl Stack {
     }
 
     pub fn role_mcp(&self, role: &str, tools: Option<&[String]>) -> Result<Value, String> {
-        let mut files = vec![
-            self.root.join("roles/core/mcp.json"),
-            self.root.join(format!("roles/{role}/mcp.json")),
-        ];
+        let mut files = vec![self.root.join("roles/core/mcp.json"), self.root.join(format!("roles/{role}/mcp.json"))];
         let own;
         let tools = match tools {
             Some(t) => t,
@@ -67,12 +62,7 @@ impl Stack {
         Ok(Value::Object(servers))
     }
 
-    pub fn role_pick(
-        &self,
-        name: &str,
-        config: &Value,
-        project: Option<&Path>,
-    ) -> Result<Value, String> {
+    pub fn role_pick(&self, name: &str, config: &Value, project: Option<&Path>) -> Result<Value, String> {
         let role = config["role"].as_str().unwrap_or_default().to_string();
         let mut plugins = self.mode_plugins(name)?;
         if let Some(project) = project.filter(|p| p.is_file()) {
@@ -96,11 +86,7 @@ impl Stack {
         };
         let mut all: BTreeSet<String> = plugins.iter().map(|p| format!("{p}@{market}")).collect();
         all.extend(chosen.iter().cloned());
-        let off: Vec<String> = offer
-            .iter()
-            .filter(|p| !chosen.contains(p))
-            .cloned()
-            .collect();
+        let off: Vec<String> = offer.iter().filter(|p| !chosen.contains(p)).cloned().collect();
         let mcp = match config.get("mcp") {
             Some(list) => {
                 let keep = strings(list);

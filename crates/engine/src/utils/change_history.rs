@@ -1,8 +1,8 @@
-use super::*;
-use std::io::Write as _;
 use super::secret_values;
-use whystack_base::{database, encryption};
+use super::*;
 use rusqlite::{OptionalExtension, params};
+use std::io::Write as _;
+use whystack_base::{database, encryption};
 
 pub const PENDING: &str = "pending";
 pub const DONE: &str = "done";
@@ -31,9 +31,7 @@ pub struct Row {
 }
 
 pub fn now() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs() as i64)
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
 }
 
 pub fn key(state: &Path) -> Option<[u8; 32]> {
@@ -55,10 +53,9 @@ pub fn found_key(state: &Path) -> Option<[u8; 32]> {
 }
 
 fn tables(db: &Connection) -> Vec<String> {
-    let found = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name GLOB '*_history' ORDER BY name");
-    found
-        .and_then(|mut q| q.query_map([], |r| r.get(0)).map(|rows| rows.flatten().collect()))
-        .unwrap_or_default()
+    let found =
+        db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name GLOB '*_history' ORDER BY name");
+    found.and_then(|mut q| q.query_map([], |r| r.get(0)).map(|rows| rows.flatten().collect())).unwrap_or_default()
 }
 
 fn table_of(db: &Connection, id: i64) -> Result<String, String> {
@@ -77,9 +74,8 @@ fn table_of(db: &Connection, id: i64) -> Result<String, String> {
 fn next_id(db: &Connection) -> Result<i64, String> {
     let mut top = 0;
     for table in tables(db) {
-        let max: Option<i64> = db
-            .query_row(&format!("SELECT max(id) FROM {table}"), [], |r| r.get(0))
-            .map_err(database::err)?;
+        let max: Option<i64> =
+            db.query_row(&format!("SELECT max(id) FROM {table}"), [], |r| r.get(0)).map_err(database::err)?;
         top = top.max(max.unwrap_or(0));
     }
     Ok(top + 1)
@@ -194,9 +190,8 @@ const COLUMNS: &str = "id, project, kind, mode, state, started, json(acts), json
 fn rows(db: &Connection, filter: &str, project: &str) -> Result<Vec<Row>, String> {
     let mut out = Vec::new();
     for table in tables(db) {
-        let mut query = db
-            .prepare(&format!("SELECT {COLUMNS} FROM {table} WHERE project = ?1 {filter}"))
-            .map_err(database::err)?;
+        let mut query =
+            db.prepare(&format!("SELECT {COLUMNS} FROM {table} WHERE project = ?1 {filter}")).map_err(database::err)?;
         let found = query.query_map(params![project], |r| row(r, &table)).map_err(database::err)?;
         out.extend(found.flatten());
     }
@@ -218,9 +213,7 @@ pub fn newest(db: &Connection, project: &str) -> Result<Option<Row>, String> {
 pub fn pending(db: &Connection) -> Result<Vec<i64>, String> {
     let mut out = Vec::new();
     for table in tables(db) {
-        let mut query = db
-            .prepare(&format!("SELECT id FROM {table} WHERE state = ?1"))
-            .map_err(database::err)?;
+        let mut query = db.prepare(&format!("SELECT id FROM {table} WHERE state = ?1")).map_err(database::err)?;
         let found = query.query_map(params![PENDING], |r| r.get::<_, i64>(0)).map_err(database::err)?;
         out.extend(found.flatten());
     }

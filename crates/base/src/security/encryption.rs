@@ -20,17 +20,12 @@ pub fn hex(bytes: &[u8]) -> String {
 
 fn unhex(text: &str) -> Option<Vec<u8>> {
     let text = text.trim();
-    (0..text.len())
-        .step_by(2)
-        .map(|i| u8::from_str_radix(text.get(i..i + 2)?, 16).ok())
-        .collect()
+    (0..text.len()).step_by(2).map(|i| u8::from_str_radix(text.get(i..i + 2)?, 16).ok()).collect()
 }
 
 pub fn random(len: usize) -> Result<Vec<u8>, String> {
     let mut bytes = vec![0u8; len];
-    SystemRandom::new()
-        .fill(&mut bytes)
-        .map_err(|_| "the system gave no random bytes".to_string())?;
+    SystemRandom::new().fill(&mut bytes).map_err(|_| "the system gave no random bytes".to_string())?;
     Ok(bytes)
 }
 
@@ -88,8 +83,8 @@ fn os_set(account: &str, text: &str) -> Result<(), String> {
 
 #[cfg(all(not(any(test, feature = "testing")), not(target_os = "macos")))]
 fn os_get(account: &str) -> Result<Option<String>, String> {
-    let tool = crate::run_program::find("secret-tool")
-        .ok_or("secret-tool is not on this computer, so the vault is off")?;
+    let tool =
+        crate::run_program::find("secret-tool").ok_or("secret-tool is not on this computer, so the vault is off")?;
     let out = crate::run_program::run(
         crate::run_program::Spec::new(tool).args(["lookup", "service", SERVICE, "account", account]),
     )?;
@@ -118,25 +113,14 @@ fn creation_lock(_state: &Path) -> Result<bool, String> {
 
 #[cfg(all(not(any(test, feature = "testing")), not(target_os = "macos")))]
 fn os_set(account: &str, text: &str) -> Result<(), String> {
-    let tool = crate::run_program::find("secret-tool")
-        .ok_or("secret-tool is not on this computer, so the vault is off")?;
+    let tool =
+        crate::run_program::find("secret-tool").ok_or("secret-tool is not on this computer, so the vault is off")?;
     let out = crate::run_program::run(
         crate::run_program::Spec::new(tool)
-            .args([
-                "store",
-                "--label=whystack vault",
-                "service",
-                SERVICE,
-                "account",
-                account,
-            ])
+            .args(["store", "--label=whystack vault", "service", SERVICE, "account", account])
             .input(text),
     )?;
-    if out.ok {
-        Ok(())
-    } else {
-        Err("Secret Service did not save the vault key".to_string())
-    }
+    if out.ok { Ok(()) } else { Err("Secret Service did not save the vault key".to_string()) }
 }
 
 const KEY_FILE: &str = "vault.key";
@@ -162,8 +146,7 @@ fn save(state: &Path, account: &str, text: &str) -> Result<(), String> {
 }
 
 fn stored(text: Option<String>) -> Result<Option<[u8; KEY_LEN]>, String> {
-    text.map(|t| unhex(&t).and_then(|b| to_key(&b)).ok_or("the vault key is damaged".to_string()))
-        .transpose()
+    text.map(|t| unhex(&t).and_then(|b| to_key(&b)).ok_or("the vault key is damaged".to_string())).transpose()
 }
 
 pub fn find_key(state: &Path) -> Result<Option<[u8; KEY_LEN]>, String> {
@@ -230,18 +213,14 @@ pub fn forget_key(state: &Path) {
 }
 
 fn sealer(key: &[u8; KEY_LEN]) -> Result<LessSafeKey, String> {
-    UnboundKey::new(&AES_256_GCM, key)
-        .map(LessSafeKey::new)
-        .map_err(|_| "bad vault key".to_string())
+    UnboundKey::new(&AES_256_GCM, key).map(LessSafeKey::new).map_err(|_| "bad vault key".to_string())
 }
 
 pub fn seal(key: &[u8; KEY_LEN], plain: &[u8]) -> Result<(Vec<u8>, Vec<u8>), String> {
     let nonce = random(NONCE_LEN)?;
     let mut data = plain.to_vec();
     let once = Nonce::try_assume_unique_for_key(&nonce).map_err(|_| "bad nonce")?;
-    sealer(key)?
-        .seal_in_place_append_tag(once, Aad::empty(), &mut data)
-        .map_err(|_| "cannot encrypt".to_string())?;
+    sealer(key)?.seal_in_place_append_tag(once, Aad::empty(), &mut data).map_err(|_| "cannot encrypt".to_string())?;
     Ok((nonce, data))
 }
 

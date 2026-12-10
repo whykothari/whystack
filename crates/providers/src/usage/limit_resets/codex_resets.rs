@@ -28,9 +28,7 @@ pub fn codex_reset(request: &str) -> Result<&'static str, Failure> {
 pub fn confirm(id: &str) -> Option<Value> {
     for wait in [0, 1, 2, 4] {
         thread::sleep(Duration::from_secs(wait));
-        let entry: Value = limits_json(Some(id), true)
-            .ok()
-            .and_then(|t| serde_json::from_str(&t).ok())?;
+        let entry: Value = limits_json(Some(id), true).ok().and_then(|t| serde_json::from_str(&t).ok())?;
         if entry["stale"].is_null() && entry["error"].is_null() {
             return Some(entry);
         }
@@ -42,20 +40,15 @@ pub fn reset_json(body: &str) -> Result<String, String> {
     let request: Value = serde_json::from_str(body).map_err(|_| "bad request")?;
     let id = request["id"].as_str().ok_or("no provider")?;
     crate::agents::connected_agents::require(id)?;
-    let resets = saved_entry(id)
-        .map(|e| e["resets"].clone())
-        .unwrap_or(Value::Null);
+    let resets = saved_entry(id).map(|e| e["resets"].clone()).unwrap_or(Value::Null);
     let (account, name): (&'static str, &str) = match id {
         "claude" => ("claude", "Claude"),
         "codex" => ("codex", "Codex"),
         _ => return Err("no such provider".to_string()),
     };
     let grant = if id == "claude" {
-        let listed = |credit: &str| {
-            resets["options"]
-                .as_array()
-                .is_some_and(|list| list.iter().any(|o| o["id"] == credit))
-        };
+        let listed =
+            |credit: &str| resets["options"].as_array().is_some_and(|list| list.iter().any(|o| o["id"] == credit));
         match request["credit"].as_str() {
             Some(credit) if listed(credit) => Some(credit.to_string()),
             Some(_) => None,
@@ -94,8 +87,6 @@ pub fn reset_json(body: &str) -> Result<String, String> {
     }
     match confirm(id) {
         Some(limits) => Ok(json!({ "outcome": outcome, "limits": limits }).to_string()),
-        None => Err(format!(
-            "The reset was applied, but {name} could not confirm the new limits. Refresh to check."
-        )),
+        None => Err(format!("The reset was applied, but {name} could not confirm the new limits. Refresh to check.")),
     }
 }

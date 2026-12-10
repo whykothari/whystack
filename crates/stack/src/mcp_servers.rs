@@ -6,8 +6,7 @@ use serde_json::{Map, Value, json};
 pub const MCP_SCHEMA: &str = "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json";
 
 fn strings_only(v: &Value) -> bool {
-    v.as_object()
-        .is_some_and(|m| m.values().all(Value::is_string))
+    v.as_object().is_some_and(|m| m.values().all(Value::is_string))
 }
 
 fn has_plugin_path(v: &Value) -> bool {
@@ -35,14 +34,10 @@ pub fn server_ok(name: &str, v: &Value) -> bool {
     }
     let stdio = m.get("type") == Some(&json!("stdio"))
         && only_keys(m, &["type", "command", "args", "env"])
-        && m.get("command")
-            .and_then(Value::as_str)
-            .is_some_and(|c| simple_name(c, "._-"))
-        && m.get("args")
-            .is_none_or(|a| a.as_array().is_some_and(|a| a.iter().all(Value::is_string)))
-        && m.get("env").is_none_or(|e| {
-            strings_only(e) && !(e.get("PLUGIN_ROOT").is_some() || e.get("PLUGIN_DATA").is_some())
-        })
+        && m.get("command").and_then(Value::as_str).is_some_and(|c| simple_name(c, "._-"))
+        && m.get("args").is_none_or(|a| a.as_array().is_some_and(|a| a.iter().all(Value::is_string)))
+        && m.get("env")
+            .is_none_or(|e| strings_only(e) && !(e.get("PLUGIN_ROOT").is_some() || e.get("PLUGIN_DATA").is_some()))
         && !has_plugin_path(v);
     let http = m.get("type") == Some(&json!("streamable-http"))
         && only_keys(m, &["type", "url", "headers"])
@@ -50,8 +45,7 @@ pub fn server_ok(name: &str, v: &Value) -> bool {
         && m.get("headers").is_none_or(|h| {
             strings_only(h)
                 && h.as_object().is_some_and(|h| {
-                    h.keys().all(|k| is_token_name(k))
-                        && h.values().all(|v| v.as_str().is_some_and(is_header_value))
+                    h.keys().all(|k| is_token_name(k)) && h.values().all(|v| v.as_str().is_some_and(is_header_value))
                 })
         });
     stdio || http
@@ -60,11 +54,7 @@ pub fn server_ok(name: &str, v: &Value) -> bool {
 pub fn check_mcp_files(r: &mut Report) {
     let core_servers: Vec<String> = read_json(&r.stack.root.join("roles/core/mcp.json"))
         .ok()
-        .and_then(|v| {
-            v["mcpServers"]
-                .as_object()
-                .map(|m| m.keys().cloned().collect())
-        })
+        .and_then(|v| v["mcpServers"].as_object().map(|m| m.keys().cloned().collect()))
         .unwrap_or_default();
     let mut plugins = Vec::new();
     for kind in ["roles", "tools"] {
@@ -82,16 +72,12 @@ pub fn check_mcp_files(r: &mut Report) {
             continue;
         }
         let shape = read_json(&file).ok().filter(|v| {
-            v.as_object()
-                .is_some_and(|m| only_keys(m, &["$schema", "mcpServers"]))
+            v.as_object().is_some_and(|m| only_keys(m, &["$schema", "mcpServers"]))
                 && v["$schema"] == json!(MCP_SCHEMA)
                 && v["mcpServers"].is_object()
         });
         let Some(value) = shape else {
-            r.fail(
-                &file,
-                "needs one JSON object with only the Agent Plugins MCP $schema and mcpServers",
-            );
+            r.fail(&file, "needs one JSON object with only the Agent Plugins MCP $schema and mcpServers");
             continue;
         };
         let servers = value["mcpServers"].as_object().cloned().unwrap_or_default();
@@ -101,29 +87,17 @@ pub fn check_mcp_files(r: &mut Report) {
             .map(|(k, _)| Value::String(k.clone()).to_string())
             .collect();
         if !bad.is_empty() {
-            r.fail(
-                &file,
-                format!(
-                    "these servers break the MCP rules in bin/whystack check: {}",
-                    bad.join(" ")
-                ),
-            );
+            r.fail(&file, format!("these servers break the MCP rules in bin/whystack check: {}", bad.join(" ")));
         }
         if is_core {
             continue;
         }
-        let dup: Vec<String> = servers
-            .keys()
-            .filter(|k| core_servers.contains(k))
-            .map(|k| Value::String(k.clone()).to_string())
-            .collect();
+        let dup: Vec<String> =
+            servers.keys().filter(|k| core_servers.contains(k)).map(|k| Value::String(k.clone()).to_string()).collect();
         if !dup.is_empty() {
             r.fail(
                 &file,
-                format!(
-                    "these servers are already in roles/core/mcp.json, which every role gets: {}",
-                    dup.join(" ")
-                ),
+                format!("these servers are already in roles/core/mcp.json, which every role gets: {}", dup.join(" ")),
             );
         }
     }
@@ -135,25 +109,10 @@ mod tests {
 
     #[test]
     fn checks_servers() {
-        assert!(server_ok(
-            "a",
-            &json!({ "type": "stdio", "command": "npx", "args": ["x"] })
-        ));
-        assert!(!server_ok(
-            "a",
-            &json!({ "type": "stdio", "command": "/bin/x" })
-        ));
-        assert!(!server_ok(
-            "a",
-            &json!({ "type": "stdio", "command": "x", "args": ["${PLUGIN_ROOT}/a"] })
-        ));
-        assert!(server_ok(
-            "a",
-            &json!({ "type": "streamable-http", "url": "https://a.com/mcp" })
-        ));
-        assert!(!server_ok(
-            "__proto__",
-            &json!({ "type": "streamable-http", "url": "https://a.com" })
-        ));
+        assert!(server_ok("a", &json!({ "type": "stdio", "command": "npx", "args": ["x"] })));
+        assert!(!server_ok("a", &json!({ "type": "stdio", "command": "/bin/x" })));
+        assert!(!server_ok("a", &json!({ "type": "stdio", "command": "x", "args": ["${PLUGIN_ROOT}/a"] })));
+        assert!(server_ok("a", &json!({ "type": "streamable-http", "url": "https://a.com/mcp" })));
+        assert!(!server_ok("__proto__", &json!({ "type": "streamable-http", "url": "https://a.com" })));
     }
 }

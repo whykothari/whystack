@@ -1,7 +1,7 @@
-use whystack_base::run_program::{self, Spec};
-use whystack_stack::find_stack;
 use std::fs;
 use std::path::Path;
+use whystack_base::run_program::{self, Spec};
+use whystack_stack::find_stack;
 
 pub const DEFAULT_STACK: &str = "https://github.com/whykothari/whystack-default.git";
 
@@ -21,9 +21,7 @@ fn clear(dir: &Path) {
 }
 
 fn clone(url: &str, branch: Option<&str>, home: &Path, dir: &Path) -> Result<(), String> {
-    let stamp = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_nanos());
+    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
     let new = home.join(format!(".stack-clone.{}{stamp}", std::process::id()));
     fs::create_dir(&new).map_err(|e| format!("cannot make {}: {e}", new.display()))?;
     let lock = whystack_base::run_lock::hold(&whystack_base::run_lock::lock_in(&new))?;
@@ -39,7 +37,9 @@ fn clone(url: &str, branch: Option<&str>, home: &Path, dir: &Path) -> Result<(),
     );
     let failed = match cloned {
         Ok(out) if out.ok => None,
-        Ok(_) => Some(format!("cannot clone {url}. If the repo is private, sign git in to GitHub first, then try again. Nothing changed.")),
+        Ok(_) => Some(format!(
+            "cannot clone {url}. If the repo is private, sign git in to GitHub first, then try again. Nothing changed."
+        )),
         Err(e) => Some(format!("cannot clone {url}: {e}. Nothing changed.")),
     };
     if let Some(e) = failed {

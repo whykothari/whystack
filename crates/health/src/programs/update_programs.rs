@@ -1,7 +1,7 @@
-use whystack_base::run_program;
-use whystack_stack::find_stack::{self, short};
 use std::fs;
 use std::path::{Path, PathBuf};
+use whystack_base::run_program;
+use whystack_stack::find_stack::{self, short};
 
 pub const INSTALLER: &str = "https://tools.whykothari.com/whystack/install.sh";
 
@@ -17,13 +17,17 @@ pub fn self_update(exe: &Path) -> Result<Vec<String>, String> {
             short(&top)
         )]);
     }
-    let (mut spec, script) = whystack_base::install_script::fetch(INSTALLER, &whystack_base::whystack_folders::state_dir()?)?;
+    let (mut spec, script) =
+        whystack_base::install_script::fetch(INSTALLER, &whystack_base::whystack_folders::state_dir()?)?;
     let ran = run_program::run(spec.with_stderr().limit(find_stack::CLI_LIMIT));
     let _ = fs::remove_file(&script);
     let out = ran.map_err(|e| format!("cannot run the installer: {e}"))?;
     let mut said: Vec<String> = out.all().lines().map(str::to_string).collect();
     if !out.ok {
-        return Err(format!("the installer failed, so the programs can be at 2 versions. Run whystack doctor\n{}", said.join("\n")));
+        return Err(format!(
+            "the installer failed, so the programs can be at 2 versions. Run whystack doctor\n{}",
+            said.join("\n")
+        ));
     }
     said.push("updated whystack-cli, whystack-ui, and whystack-mcp together. Run whystack doctor to check".to_string());
     Ok(said)

@@ -23,24 +23,13 @@ pub fn count_all(files: &[LogFile], first_day: u64) -> Vec<Counts> {
                             let kind = SOURCES[*source].kind;
                             let cwd = (kind == Kind::Copilot).then(|| copilot_cwd(path)).flatten();
                             counts.add(&count_text(&text, kind, *time / DAY_NANOS, cwd.as_deref()));
-                            Some((
-                                *i,
-                                Entry {
-                                    size: *size,
-                                    time: *time,
-                                    offset,
-                                    counts,
-                                },
-                            ))
+                            Some((*i, Entry { size: *size, time: *time, offset, counts }))
                         })
                         .collect::<Vec<_>>()
                 })
             })
             .collect();
-        handles
-            .into_iter()
-            .flat_map(|h| h.join().unwrap_or_default())
-            .collect()
+        handles.into_iter().flat_map(|h| h.join().unwrap_or_default()).collect()
     });
     let changed = !counted.is_empty() || seen.len() != files.len();
     for (i, mut entry) in counted {
@@ -51,19 +40,13 @@ pub fn count_all(files: &[LogFile], first_day: u64) -> Vec<Counts> {
     if changed {
         let _ = store_seen(seen);
     }
-    files
-        .iter()
-        .map(|f| seen.get(&f.0).map(|e| e.counts.clone()).unwrap_or_default())
-        .collect()
+    files.iter().map(|f| seen.get(&f.0).map(|e| e.counts.clone()).unwrap_or_default()).collect()
 }
 
 pub type ByProvider = BTreeMap<&'static str, u64>;
 
 pub fn by_json(by: &ByProvider) -> Value {
-    let map: Map<String, Value> = by
-        .iter()
-        .map(|(id, n)| (id.to_string(), json!(n)))
-        .collect();
+    let map: Map<String, Value> = by.iter().map(|(id, n)| (id.to_string(), json!(n))).collect();
     Value::Object(map)
 }
 
@@ -134,21 +117,14 @@ pub fn is_server(key: &str, plugin: &str, server: &str) -> bool {
 pub fn tool_servers(tool: &Path) -> Vec<String> {
     let text = fs::read_to_string(tool.join("mcp.json")).unwrap_or_default();
     let parsed: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
-    let mut names: Vec<String> = parsed["mcpServers"]
-        .as_object()
-        .map(|servers| servers.keys().cloned().collect())
-        .unwrap_or_default();
+    let mut names: Vec<String> =
+        parsed["mcpServers"].as_object().map(|servers| servers.keys().cloned().collect()).unwrap_or_default();
     names.sort();
     names
 }
 
 pub fn sort_rows(rows: &mut [Value], key: &str) {
-    rows.sort_by(|a, b| {
-        b["total"]
-            .as_u64()
-            .cmp(&a["total"].as_u64())
-            .then(a[key].as_str().cmp(&b[key].as_str()))
-    });
+    rows.sort_by(|a, b| b["total"].as_u64().cmp(&a["total"].as_u64()).then(a[key].as_str().cmp(&b[key].as_str())));
 }
 
 pub fn result_file() -> Result<PathBuf, String> {
@@ -158,9 +134,7 @@ pub fn result_file() -> Result<PathBuf, String> {
 pub fn usage_json(fresh: bool) -> Result<String, String> {
     let file = result_file()?;
     if !fresh
-        && let Some(mut saved) = fs::read_to_string(&file)
-            .ok()
-            .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+        && let Some(mut saved) = fs::read_to_string(&file).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok())
     {
         saved["cached"] = json!(true);
         return Ok(saved.to_string());
@@ -196,18 +170,10 @@ pub fn count_usage() -> Result<Value, String> {
         let id = SOURCES[file.1].id;
         let counts = counts.since(first_day);
         for (name, n) in &counts.skills {
-            *skill_loads
-                .entry(name.clone())
-                .or_default()
-                .entry(id)
-                .or_default() += n;
+            *skill_loads.entry(name.clone()).or_default().entry(id).or_default() += n;
         }
         for (server, n) in &counts.mcp {
-            *mcp_calls
-                .entry(server.clone())
-                .or_default()
-                .entry(id)
-                .or_default() += n;
+            *mcp_calls.entry(server.clone()).or_default().entry(id).or_default() += n;
         }
     }
 
@@ -235,12 +201,18 @@ pub fn count_usage() -> Result<Value, String> {
         for (owner, dir) in list {
             let plugin = plugin_of(&market, kind, owner);
             for name in skill_names(dir) {
-                let skill = StackSkill { plugin: plugin.clone(), dir: dir.join("skills").join(&name), core: kind == "role" && owner == "core", name: name.clone() };
+                let skill = StackSkill {
+                    plugin: plugin.clone(),
+                    dir: dir.join("skills").join(&name),
+                    core: kind == "role" && owner == "core",
+                    name: name.clone(),
+                };
                 let by = loads_of(&skill);
                 for (id, n) in &by {
                     *stack_loads.entry(id).or_default() += n;
                 }
-                skills.push(json!({ "name": name, "owner": owner, "kind": kind, "by": by_json(&by), "total": sum(&by) }));
+                skills
+                    .push(json!({ "name": name, "owner": owner, "kind": kind, "by": by_json(&by), "total": sum(&by) }));
             }
         }
     }
@@ -254,7 +226,8 @@ pub fn count_usage() -> Result<Value, String> {
         let plugin = plugin_of(&market, "tool", name);
         let mut by: ByProvider = BTreeMap::new();
         for n in &names {
-            let skill = StackSkill { plugin: plugin.clone(), name: n.clone(), dir: dir.join("skills").join(n), core: false };
+            let skill =
+                StackSkill { plugin: plugin.clone(), name: n.clone(), dir: dir.join("skills").join(n), core: false };
             for (id, count) in loads_of(&skill) {
                 *by.entry(id).or_default() += count;
             }
@@ -267,7 +240,8 @@ pub fn count_usage() -> Result<Value, String> {
                 }
             }
         }
-        tool_rows.push(json!({ "name": name, "skills": names, "servers": servers, "by": by_json(&by), "total": sum(&by) }));
+        tool_rows
+            .push(json!({ "name": name, "skills": names, "servers": servers, "by": by_json(&by), "total": sum(&by) }));
     }
     sort_rows(&mut tool_rows, "name");
 
@@ -281,10 +255,7 @@ pub fn count_usage() -> Result<Value, String> {
         .iter()
         .map(|p| {
             let read = has_logs(p.id) && crate::agents::connected_agents::usable(p.id);
-            let sessions = SOURCES
-                .iter()
-                .position(|s| s.id == p.id)
-                .map(|i| files.iter().filter(|f| f.1 == i).count());
+            let sessions = SOURCES.iter().position(|s| s.id == p.id).map(|i| files.iter().filter(|f| f.1 == i).count());
             let calls: u64 = mcp_calls.values().filter_map(|by| by.get(p.id)).sum();
             json!({
                 "id": p.id,

@@ -2,18 +2,11 @@ use super::adapters::{self, DeviceAdapter};
 use super::*;
 
 fn keys(list: &[&[&str]]) -> Vec<Vec<String>> {
-    list.iter()
-        .map(|p| p.iter().map(|s| s.to_string()).collect())
-        .collect()
+    list.iter().map(|p| p.iter().map(|s| s.to_string()).collect()).collect()
 }
 
 fn hook_keys(prefs: &Value) -> Vec<Vec<String>> {
-    prefs["hooks"]
-        .as_object()
-        .into_iter()
-        .flatten()
-        .map(|(k, _)| vec!["hooks".to_string(), k.clone()])
-        .collect()
+    prefs["hooks"].as_object().into_iter().flatten().map(|(k, _)| vec!["hooks".to_string(), k.clone()]).collect()
 }
 
 fn union(a: &Value, b: &Value) -> Value {
@@ -45,9 +38,7 @@ pub fn merged(have: &Value, prefs: &Value, agent: &dyn DeviceAdapter) -> Value {
 fn pick(value: &Value, by: &Value) -> Value {
     match (by, value) {
         (Value::Object(p), Value::Object(d)) => Value::Object(
-            p.iter()
-                .map(|(k, sub)| (k.clone(), d.get(k).map_or(Value::Null, |v| pick(v, sub))))
-                .collect(),
+            p.iter().map(|(k, sub)| (k.clone(), d.get(k).map_or(Value::Null, |v| pick(v, sub)))).collect(),
         ),
         (Value::Object(p), _) => Value::Object(p.keys().map(|k| (k.clone(), Value::Null)).collect()),
         _ => value.clone(),
@@ -247,16 +238,22 @@ pub fn run(ctx: &mut Ctx, dry: bool) -> Result<bool, String> {
     }
     let plugins_ok = plugins::register(ctx, None).is_ok();
     own_plugin::install(ctx)?;
-    if root.join("agents/claude/hooks/privacy-guard.py").exists() && !home.join(".claude/hooks/private-terms.txt").is_file() {
+    if root.join("agents/claude/hooks/privacy-guard.py").exists()
+        && !home.join(".claude/hooks/private-terms.txt").is_file()
+    {
         ctx.say("add your private terms to ~/.claude/hooks/private-terms.txt, one per line, so the privacy guard can find them");
     }
     let removed = stale_links(ctx, &want, &off)?;
     if removed > 0 {
-        ctx.say(format!("removed {removed} links that whystack no longer wants, such as role skills. This computer holds core only"));
+        ctx.say(format!(
+            "removed {removed} links that whystack no longer wants, such as role skills. This computer holds core only"
+        ));
     }
     let kept: Vec<(PathBuf, PathBuf)> = device_state::owned_links(&ctx.db)?
         .into_iter()
-        .filter(|(path, target)| off.iter().any(|o| path.starts_with(o)) && fs::read_link(path).is_ok_and(|t| &t == target))
+        .filter(|(path, target)| {
+            off.iter().any(|o| path.starts_with(o)) && fs::read_link(path).is_ok_and(|t| &t == target)
+        })
         .collect();
     owned.extend(kept);
     ctx.domain.links = Some(owned);

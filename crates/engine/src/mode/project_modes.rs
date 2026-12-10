@@ -1,8 +1,8 @@
-use whystack_base::{database, encryption};
+use crate::utils::secret_values::secret_at;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Map, Value, json};
 use std::path::{Path, PathBuf};
-use crate::utils::secret_values::secret_at;
+use whystack_base::{database, encryption};
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ProjectMode {
@@ -20,10 +20,7 @@ fn text(value: &Value) -> Option<String> {
 
 impl ProjectMode {
     pub fn new(dir: &Path) -> ProjectMode {
-        ProjectMode {
-            dir: dir.to_path_buf(),
-            ..ProjectMode::default()
-        }
+        ProjectMode { dir: dir.to_path_buf(), ..ProjectMode::default() }
     }
 
     pub fn to_json(&self) -> Value {
@@ -79,11 +76,7 @@ impl ProjectMode {
     }
 
     fn olds_mut(&mut self) -> Vec<&mut Value> {
-        self.agents
-            .values_mut()
-            .filter_map(|a| a.get_mut("old"))
-            .filter(|v| !v.is_null())
-            .collect()
+        self.agents.values_mut().filter_map(|a| a.get_mut("old")).filter(|v| !v.is_null()).collect()
     }
 
     pub fn has_mode(&self) -> bool {
@@ -97,7 +90,10 @@ impl ProjectMode {
         };
         for field in out.olds_mut() {
             for entry in field.as_array_mut().into_iter().flatten() {
-                if entry["had"] == Value::Bool(true) && !encryption::is_sealed(&entry["value"]) && secret_at(&entry["path"], &entry["value"]).is_some() {
+                if entry["had"] == Value::Bool(true)
+                    && !encryption::is_sealed(&entry["value"])
+                    && secret_at(&entry["path"], &entry["value"]).is_some()
+                {
                     entry["value"] = encryption::seal_value(key, &entry["value"])?;
                 }
             }
@@ -107,7 +103,11 @@ impl ProjectMode {
 
     pub fn sealed(&self) -> bool {
         self.olds().into_iter().any(|f| {
-            encryption::is_sealed(f) || f.as_array().into_iter().flatten().any(|e| encryption::is_sealed(&e["value"]) || encryption::is_sealed(&e["wrote"]))
+            encryption::is_sealed(f)
+                || f.as_array()
+                    .into_iter()
+                    .flatten()
+                    .any(|e| encryption::is_sealed(&e["value"]) || encryption::is_sealed(&e["wrote"]))
         })
     }
 
@@ -124,7 +124,9 @@ impl ProjectMode {
             return Ok(out);
         }
         let shown = whystack_stack::find_stack::short(&self.dir);
-        let key = key().ok_or_else(|| format!("cannot read the old settings of {shown}: the vault key is not available. Nothing changed"))?;
+        let key = key().ok_or_else(|| {
+            format!("cannot read the old settings of {shown}: the vault key is not available. Nothing changed")
+        })?;
         let plain = |v: &Value| encryption::open_value(&key, v);
         for field in out.olds_mut() {
             if encryption::is_sealed(field) {
@@ -172,16 +174,10 @@ pub fn key(dir: &Path) -> String {
 
 pub fn load(db: &Connection, dir: &Path) -> Result<Option<ProjectMode>, String> {
     let found: Option<String> = db
-        .query_row(
-            "SELECT json(data) FROM project_modes WHERE dir = ?1",
-            params![key(dir)],
-            |r| r.get(0),
-        )
+        .query_row("SELECT json(data) FROM project_modes WHERE dir = ?1", params![key(dir)], |r| r.get(0))
         .optional()
         .map_err(database::err)?;
-    Ok(found
-        .and_then(|t| serde_json::from_str(&t).ok())
-        .map(|v| ProjectMode::from_json(&v)))
+    Ok(found.and_then(|t| serde_json::from_str(&t).ok()).map(|v| ProjectMode::from_json(&v)))
 }
 
 pub fn save(db: &Connection, owned: &ProjectMode, vault_key: Option<&[u8; 32]>) -> Result<(), String> {
@@ -196,18 +192,13 @@ pub fn save(db: &Connection, owned: &ProjectMode, vault_key: Option<&[u8; 32]>) 
 }
 
 pub fn remove(db: &Connection, dir: &Path) -> Result<(), String> {
-    db.execute("DELETE FROM project_modes WHERE dir = ?1", params![key(dir)])
-        .map_err(database::err)?;
+    db.execute("DELETE FROM project_modes WHERE dir = ?1", params![key(dir)]).map_err(database::err)?;
     Ok(())
 }
 
 pub fn all(db: &Connection) -> Result<Vec<ProjectMode>, String> {
-    let mut query = db
-        .prepare("SELECT json(data) FROM project_modes ORDER BY dir")
-        .map_err(database::err)?;
-    let rows = query
-        .query_map([], |r| r.get::<_, String>(0))
-        .map_err(database::err)?;
+    let mut query = db.prepare("SELECT json(data) FROM project_modes ORDER BY dir").map_err(database::err)?;
+    let rows = query.query_map([], |r| r.get::<_, String>(0)).map_err(database::err)?;
     Ok(rows
         .flatten()
         .filter_map(|t| serde_json::from_str::<Value>(&t).ok())
@@ -220,7 +211,10 @@ pub fn applied_in(state: &Path, start: &Path, stop: &Path) -> Option<(PathBuf, S
     let db = Connection::open_with_flags(&file, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).ok()?;
     let mut dir = Some(start);
     while let Some(d) = dir.filter(|d| *d != Path::new("/") && *d != stop) {
-        let row = load(&db, d).ok().flatten().filter(|row| row.id.as_deref().is_none_or(|id| whystack_projects::git_worktrees::is_project(id, d)));
+        let row = load(&db, d)
+            .ok()
+            .flatten()
+            .filter(|row| row.id.as_deref().is_none_or(|id| whystack_projects::git_worktrees::is_project(id, d)));
         let name = row.and_then(|row| row.name);
         if let Some(name) = name {
             return Some((d.to_path_buf(), name));

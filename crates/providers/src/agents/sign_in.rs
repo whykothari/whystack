@@ -25,9 +25,7 @@ pub fn login_jobs() -> Vec<Value> {
             Err(_) => job.state = "failed",
         }
     }
-    jobs.iter()
-        .map(|j| json!({ "id": j.id, "state": j.state }))
-        .collect()
+    jobs.iter().map(|j| json!({ "id": j.id, "state": j.state })).collect()
 }
 
 pub fn login_jobs_json() -> Result<String, String> {
@@ -37,10 +35,7 @@ pub fn login_jobs_json() -> Result<String, String> {
 pub fn login_json(body: &str) -> Result<String, String> {
     let value: Value = serde_json::from_str(body).map_err(|e| format!("not valid JSON: {e}"))?;
     let id = value["id"].as_str().ok_or("id is missing")?;
-    let agent = AGENTS
-        .iter()
-        .find(|p| p.id == id)
-        .ok_or_else(|| format!("no provider named {id}"))?;
+    let agent = AGENTS.iter().find(|p| p.id == id).ok_or_else(|| format!("no provider named {id}"))?;
     if agent.login.is_empty() {
         return Err(format!("the page cannot sign in to {}", agent.name));
     }
@@ -50,34 +45,20 @@ pub fn login_json(body: &str) -> Result<String, String> {
         .find_map(|name| find_bin(name))
         .ok_or_else(|| format!("cannot find the {} CLI on this computer", agent.name))?;
     let mut jobs = LOGINS.lock().unwrap_or_else(|p| p.into_inner());
-    if jobs
-        .iter()
-        .any(|j| j.id == agent.id && j.state == "waiting")
-    {
-        return Err(format!(
-            "a sign-in to {} already waits for the browser",
-            agent.name
-        ));
+    if jobs.iter().any(|j| j.id == agent.id && j.state == "waiting") {
+        return Err(format!("a sign-in to {} already waits for the browser", agent.name));
     }
     let child = run_program::spawn(Spec::new(bin).args(agent.login), Stdio::null(), Stdio::null())
         .map_err(|e| format!("cannot start the sign-in: {e}"))?;
     jobs.retain(|j| j.id != agent.id);
-    jobs.push(LoginJob {
-        id: agent.id,
-        child,
-        started: Instant::now(),
-        state: "waiting",
-    });
+    jobs.push(LoginJob { id: agent.id, child, started: Instant::now(), state: "waiting" });
     Ok(json!({ "ok": true }).to_string())
 }
 
 pub fn logout_json(body: &str) -> Result<String, String> {
     let value: Value = serde_json::from_str(body).map_err(|e| format!("not valid JSON: {e}"))?;
     let id = value["id"].as_str().ok_or("id is missing")?;
-    let agent = AGENTS
-        .iter()
-        .find(|p| p.id == id)
-        .ok_or_else(|| format!("no provider named {id}"))?;
+    let agent = AGENTS.iter().find(|p| p.id == id).ok_or_else(|| format!("no provider named {id}"))?;
     if agent.logout.is_empty() {
         return Err(format!("the page cannot sign out of {}", agent.name));
     }

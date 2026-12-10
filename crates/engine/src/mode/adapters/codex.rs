@@ -1,13 +1,13 @@
-use crate::mode::adapters::{self, ModeJob, ModeAdapter, OwnedFile};
+use crate::mode::adapters::{self, ModeAdapter, ModeJob, OwnedFile};
+use crate::mode::project_modes::ProjectMode;
 use crate::mode::{Ctx, Trust};
 use crate::staged_files;
-use whystack_providers::agents::adapters::codex::codex_config;
-use whystack_base::json_paths;
-use crate::mode::project_modes::ProjectMode;
-use whystack_projects::project;
-use whystack_stack::find_stack::short;
 use serde_json::{Map, Value, json};
 use std::path::{Path, PathBuf};
+use whystack_base::json_paths;
+use whystack_projects::project;
+use whystack_providers::agents::adapters::codex::codex_config;
+use whystack_stack::find_stack::short;
 
 pub struct Codex;
 
@@ -39,7 +39,9 @@ fn trust(ctx: &mut Ctx, dir: &Path, row: &mut ProjectMode) -> Result<(), String>
     ctx.write_json(&home, &cfg)?;
     row.set("codex", "trust", true);
     ctx.log_change(&home, "none", &format!("trusted {} for Codex", short(dir)));
-    ctx.say("Codex reads .codex/config.toml only in a trusted project, so whystack added this to ~/.codex/config.toml:");
+    ctx.say(
+        "Codex reads .codex/config.toml only in a trusted project, so whystack added this to ~/.codex/config.toml:",
+    );
     ctx.raw(format!("  [projects.\"{d}\"]"));
     ctx.raw("  trust_level = \"trusted\"");
     let files: Vec<(PathBuf, Option<String>)> = project::codex_files(dir)
@@ -50,7 +52,13 @@ fn trust(ctx: &mut Ctx, dir: &Path, row: &mut ProjectMode) -> Result<(), String>
             (path, sum)
         })
         .collect();
-    ctx.domain.trust = Some(Trust { agent: "Codex", config: home.clone(), dir: dir.to_path_buf(), files, listed: project::codex_files });
+    ctx.domain.trust = Some(Trust {
+        agent: "Codex",
+        config: home.clone(),
+        dir: dir.to_path_buf(),
+        files,
+        listed: project::codex_files,
+    });
     Ok(())
 }
 
@@ -136,7 +144,10 @@ impl ModeAdapter for Codex {
         }
         let new = ctx.env.home.join(".codex/config.toml.new");
         if new.exists() && !new.is_file() {
-            return Err("~/.codex/config.toml.new is in the way, so whystack cannot undo the mode. Remove it, then run again".into());
+            return Err(
+                "~/.codex/config.toml.new is in the way, so whystack cannot undo the mode. Remove it, then run again"
+                    .into(),
+            );
         }
         if !staged_files::writable(&ctx.env.home.join(".codex")) {
             return Err("~/.codex is read-only, so whystack cannot undo the mode. Nothing changed".into());
@@ -159,7 +170,13 @@ impl ModeAdapter for Codex {
         trust_or_say(ctx, job, row)
     }
 
-    fn unuse(&self, ctx: &mut Ctx, dir: &Path, owned: &ProjectMode, _keep: Option<&Value>) -> Result<Vec<String>, String> {
+    fn unuse(
+        &self,
+        ctx: &mut Ctx,
+        dir: &Path,
+        owned: &ProjectMode,
+        _keep: Option<&Value>,
+    ) -> Result<Vec<String>, String> {
         let home_cfg = codex_config(&ctx.env.home);
         if owned.flag("codex", "trust")
             && let Some(mut value) = ctx.read_json(&home_cfg)?

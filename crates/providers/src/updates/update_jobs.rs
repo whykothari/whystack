@@ -19,29 +19,19 @@ pub fn check_json() -> Result<String, String> {
                 let claude_npm = &claude_npm;
                 scope.spawn(move || {
                     let self_updating = self_updating_cask(info, &item.source);
-                    let with_cask = |installed: Option<String>| {
-                        (
-                            installed.clone(),
-                            at_least(cask_latest(info, item), &installed),
-                        )
-                    };
+                    let with_cask =
+                        |installed: Option<String>| (installed.clone(), at_least(cask_latest(info, item), &installed));
                     let (installed, latest) = match &item.source {
                         _ if self_updating => own_versions(info, item),
                         Source::Formula(_) | Source::Cask(_) => brew_versions(info, &item.source),
-                        Source::Npm(prefix, package) => {
-                            (npm_installed(prefix, package), npm_latest(prefix, package))
-                        }
+                        Source::Npm(prefix, package) => (npm_installed(prefix, package), npm_latest(prefix, package)),
                         Source::ClaudeNative => (
                             cli_version(&item.path),
-                            claude_npm
-                                .as_ref()
-                                .and_then(|p| npm_latest(p, "@anthropic-ai/claude-code")),
+                            claude_npm.as_ref().and_then(|p| npm_latest(p, "@anthropic-ai/claude-code")),
                         ),
                         Source::MuseLauncher => (muse_installed(&item.path), muse_latest()),
                         Source::SelfApp | Source::SiteCask(_) => with_cask(app_version(&item.path)),
-                        Source::CursorNative | Source::SelfCli(_) => {
-                            with_cask(cli_version(&item.path))
-                        }
+                        Source::CursorNative | Source::SelfCli(_) => with_cask(cli_version(&item.path)),
                         _ => (cli_version(&item.path), None),
                     };
                     let why = if self_updating {
@@ -49,8 +39,7 @@ pub fn check_json() -> Result<String, String> {
                     } else {
                         note(&item.source)
                     };
-                    let outdated =
-                        matches!((&latest, &installed), (Some(l), Some(i)) if newer(l, i));
+                    let outdated = matches!((&latest, &installed), (Some(l), Some(i)) if newer(l, i));
                     json!({
                         "id": item.id,
                         "name": item.name,
@@ -69,10 +58,7 @@ pub fn check_json() -> Result<String, String> {
                 })
             })
             .collect();
-        handles
-            .into_iter()
-            .map(|h| h.join().unwrap_or(Value::Null))
-            .collect()
+        handles.into_iter().map(|h| h.join().unwrap_or(Value::Null)).collect()
     });
     Ok(json!({
         "items": rows,
@@ -118,8 +104,7 @@ pub static TASKS: Mutex<Vec<(String, Task)>> = Mutex::new(Vec::new());
 pub static LOADED: Once = Once::new();
 
 pub const CUT_SHORT: &str = "whystack-ui stopped during this update, so the result is unknown. The installer may still be running. Wait a few minutes, then check again.";
-pub const NOT_STARTED: &str =
-    "whystack-ui closed before this update started. Start the update again.";
+pub const NOT_STARTED: &str = "whystack-ui closed before this update started. Start the update again.";
 pub const CANCELLED: &str = "You cancelled the update before it started.";
 
 pub fn lane(source: &Source, id: &str) -> String {
@@ -140,10 +125,7 @@ pub fn install_lane(install: Install, job: &str) -> String {
 pub fn npm_prefix() -> Option<PathBuf> {
     let mut command = Spec::new(find_bin("npm")?);
     command.args(["prefix", "-g"]).env("PATH", search_path());
-    let text = run_capped(&mut command, QUERY_LIMIT)
-        .ok()
-        .filter(|(ok, _)| *ok)?
-        .1;
+    let text = run_capped(&mut command, QUERY_LIMIT).ok().filter(|(ok, _)| *ok)?.1;
     Some(PathBuf::from(text.trim()))
 }
 
@@ -218,18 +200,13 @@ pub fn jobs_json() -> Result<String, String> {
 }
 
 pub fn now_ms() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_millis().try_into().unwrap_or(u64::MAX))
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis().try_into().unwrap_or(u64::MAX))
 }
 
 pub fn enqueue(id: &str, name: &str, lane: String, task: Task, busy: String) -> Result<(), String> {
     {
         let mut list = job_list();
-        if list
-            .iter()
-            .any(|j| j.id == id && matches!(j.state, "queued" | "running"))
-        {
+        if list.iter().any(|j| j.id == id && matches!(j.state, "queued" | "running")) {
             return Err(busy);
         }
         if job_queue::blocked(&list, &lane) {
@@ -283,11 +260,8 @@ pub fn finish(id: &str, state: &'static str, output: String) {
     let mut list = job_list();
     if let Some(job) = list.iter_mut().find(|j| j.id == id) {
         job.state = state;
-        job.output = if state == "failed" && brew_locked(&output) {
-            format!("{output}\n{BREW_LOCKED}")
-        } else {
-            output
-        };
+        job.output =
+            if state == "failed" && brew_locked(&output) { format!("{output}\n{BREW_LOCKED}") } else { output };
     }
     save(&list);
 }
@@ -308,10 +282,7 @@ pub fn cancel_json(body: &str) -> Result<String, String> {
     let value: Value = serde_json::from_str(body).map_err(|e| format!("not valid JSON: {e}"))?;
     let id = value["id"].as_str().ok_or("id is missing")?;
     let mut list = job_list();
-    let job = list
-        .iter_mut()
-        .find(|j| j.id == id)
-        .ok_or_else(|| format!("No queued update for {id}."))?;
+    let job = list.iter_mut().find(|j| j.id == id).ok_or_else(|| format!("No queued update for {id}."))?;
     match job.state {
         "queued" => {
             job.state = "cancelled";
@@ -330,7 +301,5 @@ pub fn cancel_json(body: &str) -> Result<String, String> {
 
 pub fn tail(text: &str) -> String {
     let count = text.chars().count();
-    text.chars()
-        .skip(count.saturating_sub(TAIL_CHARS))
-        .collect()
+    text.chars().skip(count.saturating_sub(TAIL_CHARS)).collect()
 }

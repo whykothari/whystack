@@ -19,21 +19,9 @@ pub struct Source {
 }
 
 pub const SOURCES: [Source; 3] = [
-    Source {
-        id: "claude",
-        dir: ".claude/projects",
-        kind: Kind::Claude,
-    },
-    Source {
-        id: "codex",
-        dir: ".codex/sessions",
-        kind: Kind::Codex,
-    },
-    Source {
-        id: "copilot",
-        dir: ".copilot/session-state",
-        kind: Kind::Copilot,
-    },
+    Source { id: "claude", dir: ".claude/projects", kind: Kind::Claude },
+    Source { id: "codex", dir: ".codex/sessions", kind: Kind::Codex },
+    Source { id: "copilot", dir: ".copilot/session-state", kind: Kind::Copilot },
 ];
 
 pub fn has_logs(id: &str) -> bool {
@@ -50,10 +38,7 @@ pub struct DayCounts {
 
 impl DayCounts {
     pub fn add(&mut self, other: &DayCounts) {
-        for (mine, theirs) in [
-            (&mut self.skills, &other.skills),
-            (&mut self.mcp, &other.mcp),
-        ] {
+        for (mine, theirs) in [(&mut self.skills, &other.skills), (&mut self.mcp, &other.mcp)] {
             for (name, n) in theirs {
                 *mine.entry(name.clone()).or_default() += n;
             }
@@ -118,8 +103,7 @@ pub type Seen = HashMap<PathBuf, Entry>;
 pub static SEEN: Mutex<Option<Seen>> = Mutex::new(None);
 
 pub fn nanos(time: SystemTime) -> u64 {
-    time.duration_since(UNIX_EPOCH)
-        .map_or(0, |d| u64::try_from(d.as_nanos()).unwrap_or(u64::MAX))
+    time.duration_since(UNIX_EPOCH).map_or(0, |d| u64::try_from(d.as_nanos()).unwrap_or(u64::MAX))
 }
 
 pub fn loads_json(loads: &Loads) -> Value {
@@ -127,12 +111,7 @@ pub fn loads_json(loads: &Loads) -> Value {
 }
 
 pub fn loads_of(value: &Value) -> Loads {
-    value
-        .as_object()
-        .into_iter()
-        .flatten()
-        .filter_map(|(k, v)| Some((k.clone(), v.as_u64()?)))
-        .collect()
+    value.as_object().into_iter().flatten().filter_map(|(k, v)| Some((k.clone(), v.as_u64()?))).collect()
 }
 
 pub fn counts_file() -> Result<PathBuf, String> {
@@ -157,10 +136,7 @@ pub fn load_seen() -> Seen {
                 .as_object()?
                 .iter()
                 .filter_map(|(day, c)| {
-                    let counts = DayCounts {
-                        skills: loads_of(&c["skills"]),
-                        mcp: loads_of(&c["mcp"]),
-                    };
+                    let counts = DayCounts { skills: loads_of(&c["skills"]), mcp: loads_of(&c["mcp"]) };
                     Some((day.parse().ok()?, counts))
                 })
                 .collect();
@@ -184,8 +160,7 @@ pub fn store_seen(seen: &Seen) -> Result<(), String> {
                 .days
                 .iter()
                 .map(|(day, c)| {
-                    let value =
-                        json!({ "skills": loads_json(&c.skills), "mcp": loads_json(&c.mcp) });
+                    let value = json!({ "skills": loads_json(&c.skills), "mcp": loads_json(&c.mcp) });
                     (day.to_string(), value)
                 })
                 .collect();
@@ -193,10 +168,7 @@ pub fn store_seen(seen: &Seen) -> Result<(), String> {
             (path.to_string_lossy().into_owned(), value)
         })
         .collect();
-    save(
-        &counts_file()?,
-        &json!({ "version": COUNT_VERSION, "files": files }).to_string(),
-    )
+    save(&counts_file()?, &json!({ "version": COUNT_VERSION, "files": files }).to_string())
 }
 
 pub fn logs(dir: &Path, since: SystemTime, source: usize, out: &mut Vec<LogFile>) {
@@ -214,8 +186,7 @@ pub fn logs(dir: &Path, since: SystemTime, source: usize, out: &mut Vec<LogFile>
                 logs(&path, since, source, out);
             }
         } else if meta.is_file()
-            && (path.extension().is_some_and(|x| x == "jsonl")
-                || is_zst(&path) && !path.with_extension("").exists())
+            && (path.extension().is_some_and(|x| x == "jsonl") || is_zst(&path) && !path.with_extension("").exists())
             && modified >= since
         {
             out.push((path, source, meta.len(), nanos(modified)));
@@ -248,24 +219,15 @@ pub fn mcp_server(tool: &str) -> Option<&str> {
 pub fn read_lines(path: &Path, from: u64) -> Option<(u64, String)> {
     if is_zst(path) {
         let text = decode_zst(path)?;
-        return Some((
-            fs::metadata(path).ok()?.len(),
-            String::from_utf8_lossy(&text).into_owned(),
-        ));
+        return Some((fs::metadata(path).ok()?.len(), String::from_utf8_lossy(&text).into_owned()));
     }
     let mut file = File::open(path).ok()?;
     file.seek(SeekFrom::Start(from)).ok()?;
     let mut bytes = Vec::new();
     file.read_to_end(&mut bytes).ok()?;
-    let full = bytes
-        .iter()
-        .rposition(|b| *b == b'\n')
-        .map_or(0, |at| at + 1);
+    let full = bytes.iter().rposition(|b| *b == b'\n').map_or(0, |at| at + 1);
     bytes.truncate(full);
-    Some((
-        from + full as u64,
-        String::from_utf8_lossy(&bytes).into_owned(),
-    ))
+    Some((from + full as u64, String::from_utf8_lossy(&bytes).into_owned()))
 }
 
 pub fn is_zst(path: &Path) -> bool {
@@ -279,10 +241,7 @@ pub fn decode_zst(path: &Path) -> Option<Vec<u8>> {
     let mut out = Vec::new();
     while !input.fill_buf().ok()?.is_empty() {
         let frame = ruzstd::decoding::StreamingDecoder::new(&mut input).ok()?;
-        frame
-            .take(MAX_DECODED + 1 - out.len() as u64)
-            .read_to_end(&mut out)
-            .ok()?;
+        frame.take(MAX_DECODED + 1 - out.len() as u64).read_to_end(&mut out).ok()?;
         if out.len() as u64 > MAX_DECODED {
             return None;
         }
@@ -314,15 +273,10 @@ pub fn count_record(text: &str, kind: Kind, cwd: Option<&Path>) -> DayCounts {
     let add = |loads: &mut Loads, name: &str| *loads.entry(name.to_string()).or_default() += 1;
     match kind {
         Kind::Claude => {
-            for name in names_between(text, "\"skill\":\"", '"').chain(names_between(
-                text,
-                "<command-name>/",
-                '<',
-            )) {
+            for name in names_between(text, "\"skill\":\"", '"').chain(names_between(text, "<command-name>/", '<')) {
                 add(&mut counts.skills, name);
             }
-            for server in value_after(text, "\"type\":\"tool_use\",", "name").filter_map(mcp_server)
-            {
+            for server in value_after(text, "\"type\":\"tool_use\",", "name").filter_map(mcp_server) {
                 add(&mut counts.mcp, server);
             }
         }
@@ -339,10 +293,7 @@ pub fn count_record(text: &str, kind: Kind, cwd: Option<&Path>) -> DayCounts {
         }
     }
     if kind == Kind::Codex {
-        for line in text
-            .lines()
-            .filter(|l| l.contains("\"type\":\"item_completed\""))
-        {
+        for line in text.lines().filter(|l| l.contains("\"type\":\"item_completed\"")) {
             for server in value_after(line, "\"type\":\"McpToolCall\",", "server") {
                 add(&mut counts.mcp, server);
             }

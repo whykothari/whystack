@@ -1,5 +1,5 @@
-use crate::stack_files::{parse, save, stack_lock, text_of};
 use crate::agent_settings::{STACK_FILE, stack_file};
+use crate::stack_files::{parse, save, stack_lock, text_of};
 use crate::text_checks::header;
 use serde_json::{Value, json};
 
@@ -14,9 +14,7 @@ pub fn block(text: &str, prefix: &str) -> Result<Option<(usize, usize)>, String>
             match (in_block(name), start, end) {
                 (true, None, _) => start = Some(at),
                 (true, Some(_), Some(_)) => {
-                    return Err(format!(
-                        "the [{prefix}] tables are in more than one place in {STACK_FILE}"
-                    ));
+                    return Err(format!("the [{prefix}] tables are in more than one place in {STACK_FILE}"));
                 }
                 (false, Some(_), None) => end = Some(at),
                 _ => {}
@@ -58,11 +56,7 @@ pub fn set_hooks_json(body: &str) -> Result<String, String> {
         }
     }
     let (full, text) = stack_file()?;
-    let insert = if new_part.is_empty() {
-        String::new()
-    } else {
-        format!("{new_part}\n\n")
-    };
+    let insert = if new_part.is_empty() { String::new() } else { format!("{new_part}\n\n") };
     let new_text = match block(&text, prefix)? {
         Some((s, e)) => format!("{}{insert}{}", &text[..s], &text[e..]),
         None => {
@@ -76,19 +70,11 @@ pub fn set_hooks_json(body: &str) -> Result<String, String> {
                         && text[..i].contains(&format!("[{harness}"))
                 })
                 .unwrap_or(text.len());
-            let sep = if text[..at].ends_with("\n\n") || at == 0 {
-                ""
-            } else {
-                "\n"
-            };
+            let sep = if text[..at].ends_with("\n\n") || at == 0 { "" } else { "\n" };
             format!("{}{sep}{insert}{}", &text[..at], &text[at..])
         }
     };
-    let new_text = if text.contains("\r\n") {
-        new_text.replace("\r\n", "\n").replace('\n', "\r\n")
-    } else {
-        new_text
-    };
+    let new_text = if text.contains("\r\n") { new_text.replace("\r\n", "\n").replace('\n', "\r\n") } else { new_text };
     save(&full, STACK_FILE, &new_text)?;
     Ok(json!({ "ok": true }).to_string())
 }

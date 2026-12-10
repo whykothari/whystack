@@ -1,13 +1,7 @@
 use super::*;
 
 fn seen(context: usize) -> Seen {
-    Seen {
-        old_name: "a/f".into(),
-        new_name: "b/f".into(),
-        path: "f".into(),
-        text: None,
-        context,
-    }
+    Seen { old_name: "a/f".into(), new_name: "b/f".into(), path: "f".into(), text: None, context }
 }
 
 #[test]
@@ -22,23 +16,14 @@ fn a_change_keeps_context_and_git_line_numbers() {
     let old = "1\n2\n3\n4\n5\n6\n7\n8\n9\n";
     let new = "1\n2\n3\n4\nfive\n6\n7\n8\n9\n";
     let (diff, added, removed) = unified(&seen(3), Some(old), Some(new));
-    assert_eq!(
-        diff,
-        "--- a/f\n+++ b/f\n@@ -2,7 +2,7 @@\n 2\n 3\n 4\n-5\n+five\n 6\n 7\n 8\n"
-    );
+    assert_eq!(diff, "--- a/f\n+++ b/f\n@@ -2,7 +2,7 @@\n 2\n 3\n 4\n-5\n+five\n 6\n 7\n 8\n");
     assert_eq!((added, removed), (1, 1));
 }
 
 #[test]
 fn far_changes_get_two_hunks_and_near_ones_one() {
     let lines = |swap: &[(usize, &str)]| -> String {
-        (1..=20)
-            .map(|n| {
-                swap.iter()
-                    .find(|s| s.0 == n)
-                    .map_or(format!("{n}\n"), |s| format!("{}\n", s.1))
-            })
-            .collect()
+        (1..=20).map(|n| swap.iter().find(|s| s.0 == n).map_or(format!("{n}\n"), |s| format!("{}\n", s.1))).collect()
     };
     let old = lines(&[]);
     let far = lines(&[(2, "two"), (19, "nineteen")]);
@@ -80,14 +65,8 @@ fn line(path: &Path, text: Option<&str>) -> String {
 fn preview_diffs_the_dry_run_and_writes_nothing() {
     let dir = scratch("diff");
     let lines = [
-        line(
-            &dir.join(".whystack/config.toml"),
-            Some("mode = \"engineering\"\n"),
-        ),
-        line(
-            &dir.join(".claude/settings.local.json"),
-            Some("{\n  \"a\": 1\n}\n"),
-        ),
+        line(&dir.join(".whystack/config.toml"), Some("mode = \"engineering\"\n")),
+        line(&dir.join(".claude/settings.local.json"), Some("{\n  \"a\": 1\n}\n")),
         line(&dir.join("other.txt"), Some("x\n")),
     ]
     .join("\n");
@@ -101,17 +80,11 @@ fn preview_diffs_the_dry_run_and_writes_nothing() {
         changes[0]["diff"],
         "--- a/.whystack/config.toml\n+++ b/.whystack/config.toml\n@@ -1 +1 @@\n-mode = \"design\"\n+mode = \"engineering\"\n"
     );
-    assert_eq!(
-        (changes[0]["added"].as_u64(), changes[0]["removed"].as_u64()),
-        (Some(1), Some(1))
-    );
+    assert_eq!((changes[0]["added"].as_u64(), changes[0]["removed"].as_u64()), (Some(1), Some(1)));
     assert_eq!(changes[1]["path"], ".claude/settings.local.json");
     assert_eq!(changes[1]["status"], "new");
     assert_eq!(value["output"], "whystack: messages");
-    assert_eq!(
-        fs::read_to_string(dir.join(".whystack/config.toml")).unwrap(),
-        "mode = \"design\"\n"
-    );
+    assert_eq!(fs::read_to_string(dir.join(".whystack/config.toml")).unwrap(), "mode = \"design\"\n");
     assert!(!dir.join(".claude").exists());
     let _ = fs::remove_dir_all(&dir);
 }
@@ -122,26 +95,14 @@ fn apply_stops_when_the_files_changed_after_the_preview() {
     let file = dir.join(".whystack/config.toml");
     let lines = line(&file, Some("mode = \"engineering\"\n"));
     let out = preview(&dir, || Ok((lines.clone(), String::new()))).unwrap();
-    let seen = serde_json::from_str::<Value>(&out).unwrap()["stamp"]
-        .as_str()
-        .unwrap()
-        .to_string();
+    let seen = serde_json::from_str::<Value>(&out).unwrap()["stamp"].as_str().unwrap().to_string();
     assert_eq!(seen.len(), 16);
-    assert_eq!(
-        same_as_preview(&dir, &seen, || Ok((lines.clone(), String::new()))),
-        Ok(true)
-    );
+    assert_eq!(same_as_preview(&dir, &seen, || Ok((lines.clone(), String::new()))), Ok(true));
     fs::write(&file, "mode = \"design\"\nmodel = \"opus\"\n").unwrap();
-    assert_eq!(
-        same_as_preview(&dir, &seen, || Ok((lines.clone(), String::new()))),
-        Ok(false)
-    );
+    assert_eq!(same_as_preview(&dir, &seen, || Ok((lines.clone(), String::new()))), Ok(false));
     let other = line(&file, Some("mode = \"marketing\"\n"));
     fs::write(&file, "mode = \"design\"\n").unwrap();
-    assert_eq!(
-        same_as_preview(&dir, &seen, || Ok((other, String::new()))),
-        Ok(false)
-    );
+    assert_eq!(same_as_preview(&dir, &seen, || Ok((other, String::new()))), Ok(false));
     assert!(same_as_preview(&dir, &seen, || Err("no mode named x".into())).is_err());
     let _ = fs::remove_dir_all(&dir);
 }
@@ -174,14 +135,8 @@ fn preview_hides_each_secret_of_the_dry_run() {
 fn apply_says_when_its_change_is_not_the_change_of_the_preview() {
     let dir = scratch("differs");
     let file = dir.join(".whystack/config.toml");
-    let out = preview(&dir, || {
-        Ok((line(&file, Some("mode = \"engineering\"\n")), String::new()))
-    })
-    .unwrap();
-    let seen = serde_json::from_str::<Value>(&out).unwrap()["stamp"]
-        .as_str()
-        .unwrap()
-        .to_string();
+    let out = preview(&dir, || Ok((line(&file, Some("mode = \"engineering\"\n")), String::new()))).unwrap();
+    let seen = serde_json::from_str::<Value>(&out).unwrap()["stamp"].as_str().unwrap().to_string();
     let run = |text: &'static str| {
         let file = file.clone();
         move || {
@@ -190,14 +145,11 @@ fn apply_says_when_its_change_is_not_the_change_of_the_preview() {
         }
     };
     let same: Value =
-        serde_json::from_str(&record(&dir, Some(&seen), run("mode = \"engineering\"\n")).unwrap())
-            .unwrap();
+        serde_json::from_str(&record(&dir, Some(&seen), run("mode = \"engineering\"\n")).unwrap()).unwrap();
     assert_eq!(same["differs"], Value::Null);
     fs::write(&file, "mode = \"design\"\n").unwrap();
-    let other: Value = serde_json::from_str(
-        &record(&dir, Some(&seen), run("mode = \"engineering\"\nx = 1\n")).unwrap(),
-    )
-    .unwrap();
+    let other: Value =
+        serde_json::from_str(&record(&dir, Some(&seen), run("mode = \"engineering\"\nx = 1\n")).unwrap()).unwrap();
     assert_eq!(other["differs"], true);
     let _ = fs::remove_dir_all(&dir);
 }
@@ -205,18 +157,13 @@ fn apply_says_when_its_change_is_not_the_change_of_the_preview() {
 #[test]
 fn a_secret_on_one_line_hides_the_line() {
     let json = "{\"mcpServers\":{\"p\":{\"command\":\"x\",\"env\":{\"K\":\"s3cret\"}}}}\n";
-    assert_eq!(
-        hide_json(json),
-        "(hidden: an env or header value is on this line)\n"
-    );
+    assert_eq!(hide_json(json), "(hidden: an env or header value is on this line)\n");
     let nested = "  \"p\": { \"headers\": { \"A\": \"t0ken\" } },\n";
     assert!(!hide_json(nested).contains("t0ken"));
-    let toml = "[mcp_servers]\np = { command = \"x\", env = { K = \"s3cret\" } }\nmcp_servers.q.http_headers.A = \"t0ken\"\n";
+    let toml =
+        "[mcp_servers]\np = { command = \"x\", env = { K = \"s3cret\" } }\nmcp_servers.q.http_headers.A = \"t0ken\"\n";
     let hidden = hide_toml(toml);
-    assert!(
-        !hidden.contains("s3cret") && !hidden.contains("t0ken"),
-        "{hidden}"
-    );
+    assert!(!hidden.contains("s3cret") && !hidden.contains("t0ken"), "{hidden}");
     let plain = "{\n  \"environment\": \"prod\",\n  \"envoy\": 1\n}\n";
     assert_eq!(hide_json(plain), plain);
 }
@@ -225,8 +172,7 @@ fn a_secret_on_one_line_hides_the_line() {
 fn preview_shows_a_file_that_goes_away() {
     let dir = scratch("gone");
     let lines = line(&dir.join(".whystack/config.toml"), None);
-    let value: Value =
-        serde_json::from_str(&preview(&dir, || Ok((lines, String::new()))).unwrap()).unwrap();
+    let value: Value = serde_json::from_str(&preview(&dir, || Ok((lines, String::new()))).unwrap()).unwrap();
     assert_eq!(value["changes"][0]["status"], "deleted");
     assert_eq!(value["changes"][0]["removed"], 1);
     assert!(dir.join(".whystack/config.toml").is_file());
@@ -236,14 +182,9 @@ fn preview_shows_a_file_that_goes_away() {
 #[test]
 fn preview_with_no_change_and_a_failed_run() {
     let dir = scratch("none");
-    let value: Value =
-        serde_json::from_str(&preview(&dir, || Ok((String::new(), String::new()))).unwrap())
-            .unwrap();
+    let value: Value = serde_json::from_str(&preview(&dir, || Ok((String::new(), String::new()))).unwrap()).unwrap();
     assert_eq!(value["changes"], json!([]));
-    assert_eq!(
-        preview(&dir, || Err("needs --yes".into())),
-        Err("needs --yes".to_string())
-    );
+    assert_eq!(preview(&dir, || Err("needs --yes".into())), Err("needs --yes".to_string()));
     assert!(preview(&dir, || Ok(("not json".into(), String::new()))).is_err());
     let _ = fs::remove_dir_all(&dir);
 }
@@ -251,19 +192,13 @@ fn preview_with_no_change_and_a_failed_run() {
 #[test]
 fn real_path_of_a_file_that_is_not_there_yet() {
     let dir = scratch("real");
-    assert_eq!(
-        real(&dir.join("new/folder/file")),
-        dir.join("new/folder/file")
-    );
+    assert_eq!(real(&dir.join("new/folder/file")), dir.join("new/folder/file"));
     #[cfg(unix)]
     {
         let link = dir.with_extension("link");
         let _ = fs::remove_file(&link);
         std::os::unix::fs::symlink(&dir, &link).unwrap();
-        assert_eq!(
-            real(&link.join(".codex/config.toml")),
-            dir.join(".codex/config.toml")
-        );
+        assert_eq!(real(&link.join(".codex/config.toml")), dir.join(".codex/config.toml"));
         let _ = fs::remove_file(&link);
     }
     let _ = fs::remove_dir_all(&dir);
@@ -298,16 +233,9 @@ fn file(path: &str, text: Option<&str>) -> Seen {
 #[test]
 fn changes_pair_files_by_path_and_skip_a_newline_change() {
     let before = [file("a", Some("x\n")), file("c", Some("y"))];
-    let after = [
-        file("a", Some("x")),
-        file("b", Some("new\n")),
-        file("c", Some("z")),
-    ];
+    let after = [file("a", Some("x")), file("b", Some("new\n")), file("c", Some("z"))];
     let found = changes(&before, &after);
-    let paths: Vec<&str> = found
-        .iter()
-        .map(|c| c["path"].as_str().unwrap_or(""))
-        .collect();
+    let paths: Vec<&str> = found.iter().map(|c| c["path"].as_str().unwrap_or("")).collect();
     assert_eq!(paths, ["c", "b"]);
     assert_eq!(found[1]["status"], "new");
 }
@@ -318,13 +246,7 @@ fn long_file_with_one_change_stays_small_and_fast() {
     let mut new = old.clone();
     new[25_000] = "changed".into();
     let (old, new) = (old.join("\n"), new.join("\n"));
-    let seen = Seen {
-        old_name: "a".into(),
-        new_name: "b".into(),
-        path: "p".into(),
-        text: None,
-        context: CONTEXT,
-    };
+    let seen = Seen { old_name: "a".into(), new_name: "b".into(), path: "p".into(), text: None, context: CONTEXT };
     let start = std::time::Instant::now();
     let (diff, added, removed) = unified(&seen, Some(&old), Some(&new));
     assert!(start.elapsed().as_millis() < 500);

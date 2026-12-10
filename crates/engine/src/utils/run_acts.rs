@@ -2,31 +2,16 @@ use super::*;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Act {
-    Run {
-        program: String,
-        args: Vec<String>,
-        dir: Option<PathBuf>,
-        stdin: Option<String>,
-    },
-    Link {
-        src: PathBuf,
-        dst: PathBuf,
-    },
-    Unlink {
-        path: PathBuf,
-    },
-    Try {
-        program: String,
-        args: Vec<String>,
-    },
+    Run { program: String, args: Vec<String>, dir: Option<PathBuf>, stdin: Option<String> },
+    Link { src: PathBuf, dst: PathBuf },
+    Unlink { path: PathBuf },
+    Try { program: String, args: Vec<String> },
 }
 
 impl Act {
     pub fn to_json(&self) -> Value {
         match self {
-            Act::Run {
-                program, args, dir, ..
-            } => {
+            Act::Run { program, args, dir, .. } => {
                 json!({ "run": program, "args": args, "dir": dir.as_ref().map(|d| d.display().to_string()) })
             }
             Act::Link { src, dst } => {
@@ -139,7 +124,8 @@ pub fn run_act(act: &Act, state: &Path, out: &mut Vec<Line>) -> Result<Undo, Str
             Ok(place_now(src, dst, state, out)?.map_or(undo, |from| Undo::Put { from, to: dst.clone() }))
         }
         Act::Unlink { path } => {
-            let undo = fs::read_link(path).map_or(Undo::Keep("it was no link".into()), |t| Undo::Act(Act::Link { src: t, dst: path.clone() }));
+            let undo = fs::read_link(path)
+                .map_or(Undo::Keep("it was no link".into()), |t| Undo::Act(Act::Link { src: t, dst: path.clone() }));
             fs::remove_file(path).map_err(|e| format!("cannot remove {}: {e}", short(path)))?;
             Ok(undo)
         }
@@ -198,9 +184,5 @@ pub fn place_now(src: &Path, dst: &Path, state: &Path, say: &mut Vec<Line>) -> R
 }
 
 pub fn run_text(program: &str, args: &[&str]) -> String {
-    run_program::run(Spec::new(program).args(args))
-        .ok()
-        .filter(|o| o.ok)
-        .map(|o| o.stdout)
-        .unwrap_or_default()
+    run_program::run(Spec::new(program).args(args)).ok().filter(|o| o.ok).map(|o| o.stdout).unwrap_or_default()
 }

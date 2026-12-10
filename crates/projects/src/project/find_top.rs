@@ -1,7 +1,7 @@
-use whystack_base::run_program::{self, Spec};
-use whystack_stack::find_stack::{home, short};
 use std::fs;
 use std::path::{Path, PathBuf};
+use whystack_base::run_program::{self, Spec};
+use whystack_stack::find_stack::{home, short};
 
 pub fn canon(path: &Path) -> Option<PathBuf> {
     fs::canonicalize(path).ok()
@@ -75,12 +75,7 @@ pub fn workspace_top(dir: &Path, workspaces: &[PathBuf], added: &[PathBuf]) -> O
 }
 
 pub fn git_top(dir: &Path) -> Option<PathBuf> {
-    let out = run_program::run_ok(
-        Spec::new("git")
-            .arg("-C")
-            .arg(dir)
-            .args(["rev-parse", "--show-toplevel"]),
-    )?;
+    let out = run_program::run_ok(Spec::new("git").arg("-C").arg(dir).args(["rev-parse", "--show-toplevel"]))?;
     canon(Path::new(out.trim()))
 }
 
@@ -121,30 +116,16 @@ pub fn project_top(
         }
         top
     };
-    if format!("{}/", home_dir.display()).starts_with(&format!(
-        "{}/",
-        top.display().to_string().trim_end_matches('/')
-    )) {
-        let shown = if top == home_dir {
-            "~".to_string()
-        } else {
-            top.display().to_string()
-        };
-        return Err(format!(
-            "{shown} holds the home folder, so it gets no mode. Pick a project folder"
-        ));
+    if format!("{}/", home_dir.display()).starts_with(&format!("{}/", top.display().to_string().trim_end_matches('/')))
+    {
+        let shown = if top == home_dir { "~".to_string() } else { top.display().to_string() };
+        return Err(format!("{shown} holds the home folder, so it gets no mode. Pick a project folder"));
     }
     Ok(top)
 }
 
 pub fn is_git(dir: &Path) -> bool {
-    run_program::run_ok(
-        Spec::new("git")
-            .arg("-C")
-            .arg(dir)
-            .args(["rev-parse", "--git-dir"]),
-    )
-    .is_some()
+    run_program::run_ok(Spec::new("git").arg("-C").arg(dir).args(["rev-parse", "--git-dir"])).is_some()
 }
 
 #[cfg(test)]
@@ -159,10 +140,7 @@ mod tests {
         fs::create_dir_all(ws.join("acme/site/.git")).unwrap();
         fs::create_dir_all(ws.join("acme/site/src")).unwrap();
         let ws = canon(&ws).unwrap();
-        assert_eq!(
-            workspace_top(&ws.join("notes/deep"), std::slice::from_ref(&ws), &[]),
-            Some(ws.join("notes"))
-        );
+        assert_eq!(workspace_top(&ws.join("notes/deep"), std::slice::from_ref(&ws), &[]), Some(ws.join("notes")));
         assert_eq!(
             workspace_top(&ws.join("acme/site/src"), std::slice::from_ref(&ws), &[]),
             Some(ws.join("acme/site"))

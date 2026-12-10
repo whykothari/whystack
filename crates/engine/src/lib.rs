@@ -1,14 +1,14 @@
-use whystack_base::json_paths::{self, pretty};
-use whystack_base::config_text;
-use whystack_projects::{git_worktrees, project};
-use whystack_base::run_program::{self, Spec};
-use whystack_stack::find_stack::short;
-use whystack_stack::Stack;
 use rusqlite::Connection;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+use whystack_base::config_text;
+use whystack_base::json_paths::{self, pretty};
+use whystack_base::run_program::{self, Spec};
+use whystack_projects::{git_worktrees, project};
+use whystack_stack::Stack;
+use whystack_stack::find_stack::short;
 
 pub mod device;
 pub mod mcp_servers;

@@ -3,8 +3,8 @@ pub mod codex;
 pub mod standard;
 
 use super::*;
-use whystack_stack::stack_files::strings;
 use crate::mode::ModeAsk;
+use whystack_stack::stack_files::strings;
 
 pub struct OwnedFile {
     pub rel: &'static str,
@@ -61,7 +61,13 @@ pub trait ModeAdapter: Sync {
         Ok(())
     }
 
-    fn unuse(&self, _ctx: &mut Ctx, _dir: &Path, _owned: &ProjectMode, _keep: Option<&Value>) -> Result<Vec<String>, String> {
+    fn unuse(
+        &self,
+        _ctx: &mut Ctx,
+        _dir: &Path,
+        _owned: &ProjectMode,
+        _keep: Option<&Value>,
+    ) -> Result<Vec<String>, String> {
         Ok(Vec::new())
     }
 
@@ -175,8 +181,4 @@ pub fn main_defaults(ctx: &Ctx, main: Option<&Path>) -> Result<Value, String> {
     Ok(Value::Object(out))
 }
 
-const ALL: &[&dyn ModeAdapter] = &[
-    &claude::Claude,
-    &codex::Codex,
-    &standard::Standard,
-];
+const ALL: &[&dyn ModeAdapter] = &[&claude::Claude, &codex::Codex, &standard::Standard];

@@ -1,10 +1,10 @@
 use crate::Stack;
-use crate::stack_files::names_in;
+use crate::agent_settings::check_stack_file;
 use crate::mcp_servers::check_mcp_files;
 use crate::plugins::{check_market, check_names};
 use crate::roles::{check_configs, check_picks};
-use crate::agent_settings::check_stack_file;
 use crate::skills::check_skills;
+use crate::stack_files::names_in;
 use crate::text_checks::md_links;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -18,8 +18,7 @@ pub struct Report<'a> {
 
 impl Report<'_> {
     pub fn fail(&mut self, file: &Path, message: impl AsRef<str>) {
-        self.lines
-            .push(format!("{}: {}", self.stack.short(file), message.as_ref()));
+        self.lines.push(format!("{}: {}", self.stack.short(file), message.as_ref()));
     }
 }
 
@@ -32,14 +31,10 @@ impl Stack {
                 .args(["rev-parse", "--show-toplevel"]),
         );
         let top = git.map(|t| PathBuf::from(t.trim()));
-        let same =
-            top.is_some_and(|t| fs::canonicalize(t).ok() == fs::canonicalize(&self.root).ok());
+        let same = top.is_some_and(|t| fs::canonicalize(t).ok() == fs::canonicalize(&self.root).ok());
         if same {
             let listed = whystack_base::run_program::run_ok(
-                whystack_base::run_program::Spec::new("git")
-                    .arg("-C")
-                    .arg(&self.root)
-                    .args(["ls-files", "*.md"]),
+                whystack_base::run_program::Spec::new("git").arg("-C").arg(&self.root).args(["ls-files", "*.md"]),
             )
             .unwrap_or_default();
             return listed.lines().map(str::to_string).collect();
@@ -50,10 +45,7 @@ impl Stack {
     }
 
     pub fn check(&self) -> Vec<String> {
-        let mut report = Report {
-            stack: self,
-            lines: Vec::new(),
-        };
+        let mut report = Report { stack: self, lines: Vec::new() };
         check_names(&mut report);
         check_skills(&mut report);
         check_links(&mut report);
@@ -105,13 +97,9 @@ fn check_links(r: &mut Report) {
             };
             let dir = file.parent().unwrap_or(&skill).to_path_buf();
             for link in md_links(&text) {
-                let inside = fs::canonicalize(dir.join(&link))
-                    .is_ok_and(|p| p.starts_with(&real) && p != real);
+                let inside = fs::canonicalize(dir.join(&link)).is_ok_and(|p| p.starts_with(&real) && p != real);
                 if !inside {
-                    r.fail(
-                        &file,
-                        format!("link {link} is missing or outside the skill folder"),
-                    );
+                    r.fail(&file, format!("link {link} is missing or outside the skill folder"));
                 }
             }
         }

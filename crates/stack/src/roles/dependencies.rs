@@ -7,12 +7,8 @@ use std::path::Path;
 pub const MARKET: &str = ".claude-plugin/marketplace.json";
 
 pub fn with_deps(market: &Value, want: &Value) -> Result<Value, String> {
-    let names: BTreeSet<&str> = market["plugins"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|p| p["name"].as_str())
-        .collect();
+    let names: BTreeSet<&str> =
+        market["plugins"].as_array().into_iter().flatten().filter_map(|p| p["name"].as_str()).collect();
     let unknown: BTreeSet<&str> = want
         .as_object()
         .into_iter()
@@ -51,8 +47,8 @@ pub fn write_deps(root: &Path) -> Result<String, String> {
     let file = root.join(MARKET);
     let shown = stack.short(&file);
     let market = read_json(&file)?;
-    let new = with_deps(&market, &want)
-        .map_err(|names| format!("inherit names that are no plugin in {shown}: {names}"))?;
+    let new =
+        with_deps(&market, &want).map_err(|names| format!("inherit names that are no plugin in {shown}: {names}"))?;
     let text = serde_json::to_string_pretty(&new).map_err(|e| e.to_string())? + "\n";
     let left = file.with_extension("json.new");
     if std::fs::symlink_metadata(&left).is_ok() && std::fs::remove_file(&left).is_err() {
@@ -60,9 +56,7 @@ pub fn write_deps(root: &Path) -> Result<String, String> {
     }
     whystack_base::safe_write::write(&file, text, None)
         .map_err(|_| format!("cannot write {shown}, so the dependencies did not change"))?;
-    Ok(format!(
-        "wrote the dependencies of each role in {shown} from its inherit list"
-    ))
+    Ok(format!("wrote the dependencies of each role in {shown} from its inherit list"))
 }
 
 #[cfg(test)]

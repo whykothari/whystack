@@ -1,9 +1,9 @@
 use crate::stack_files::{check_name, make_dir, no_links, owner_dir, parse, stack_lock, text_of};
-use whystack_base::run_program::{self, Spec};
 use serde_json::{Value, json};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
+use whystack_base::run_program::{self, Spec};
 
 const MAX_FILES: usize = 200;
 const MAX_BYTES: usize = 4 * 1024 * 1024;
@@ -28,28 +28,16 @@ fn safe_path(path: &str) -> Result<(), String> {
             !part.is_empty()
                 && *part != "."
                 && *part != ".."
-                && part
-                    .chars()
-                    .all(|c| c.is_ascii_alphanumeric() || "._- ".contains(c))
+                && part.chars().all(|c| c.is_ascii_alphanumeric() || "._- ".contains(c))
         });
-    if ok {
-        Ok(())
-    } else {
-        Err(format!("{path} is not a safe file name"))
-    }
+    if ok { Ok(()) } else { Err(format!("{path} is not a safe file name")) }
 }
 
 fn decode(text: &str) -> Result<Vec<u8>, String> {
     let mut out = Vec::new();
     let (mut buf, mut bits) = (0u32, 0);
-    for c in text
-        .bytes()
-        .filter(|c| !c.is_ascii_whitespace() && *c != b'=')
-    {
-        let value = BASE64
-            .iter()
-            .position(|&b| b == c)
-            .ok_or("a file is not valid base64")?;
+    for c in text.bytes().filter(|c| !c.is_ascii_whitespace() && *c != b'=') {
+        let value = BASE64.iter().position(|&b| b == c).ok_or("a file is not valid base64")?;
         buf = (buf << 6) | value as u32;
         bits += 6;
         if bits >= 8 {
@@ -64,10 +52,7 @@ fn decode(text: &str) -> Result<Vec<u8>, String> {
 fn check_size(files: &Files) -> Result<(), String> {
     let bytes: usize = files.iter().map(|(_, b)| b.len()).sum();
     if files.len() > MAX_FILES || bytes > MAX_BYTES {
-        return Err(format!(
-            "a skill can have at most {MAX_FILES} files and {} MB",
-            MAX_BYTES / 1024 / 1024
-        ));
+        return Err(format!("a skill can have at most {MAX_FILES} files and {} MB", MAX_BYTES / 1024 / 1024));
     }
     Ok(())
 }
@@ -118,10 +103,7 @@ fn source_url(source: &str) -> Result<(String, Option<String>), String> {
         }
     }
     let repo = repo.ok_or("paste owner/repo, a github.com link, or an npx skills add command")?;
-    let path = repo
-        .strip_prefix("https://github.com/")
-        .or_else(|| repo.strip_prefix("github.com/"))
-        .unwrap_or(repo);
+    let path = repo.strip_prefix("https://github.com/").or_else(|| repo.strip_prefix("github.com/")).unwrap_or(repo);
     let mut parts = path.split('/');
     let (Some(owner), Some(name)) = (parts.next(), parts.next()) else {
         return Err(format!("{repo} is not owner/repo or a github.com link"));
@@ -130,12 +112,9 @@ fn source_url(source: &str) -> Result<(String, Option<String>), String> {
     let ok = |part: &str| {
         !part.is_empty()
             && !part.starts_with('.')
-            && part
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || "._-".contains(c))
+            && part.chars().all(|c| c.is_ascii_alphanumeric() || "._-".contains(c))
     };
-    if !ok(owner) || !ok(name) || (repo.contains("://") && !repo.starts_with("https://github.com/"))
-    {
+    if !ok(owner) || !ok(name) || (repo.contains("://") && !repo.starts_with("https://github.com/")) {
         return Err(format!("{repo} is not owner/repo or a github.com link"));
     }
     Ok((format!("https://github.com/{owner}/{name}.git"), skill))
@@ -185,11 +164,7 @@ fn read_tree(dir: &Path) -> Result<Files, String> {
     paths
         .iter()
         .map(|path| {
-            let rel = path
-                .strip_prefix(dir)
-                .map_err(|e| e.to_string())?
-                .to_string_lossy()
-                .replace('\\', "/");
+            let rel = path.strip_prefix(dir).map_err(|e| e.to_string())?.to_string_lossy().replace('\\', "/");
             let bytes = fs::read(path).map_err(|e| format!("cannot read {rel}: {e}"))?;
             Ok((rel, bytes))
         })
@@ -199,25 +174,18 @@ fn read_tree(dir: &Path) -> Result<Files, String> {
 fn from_git(owner: &str, source: &str, picked: Option<&str>) -> Result<String, String> {
     let (url, skill) = source_url(source)?;
     let want = picked.filter(|p| !p.is_empty()).or(skill.as_deref());
-    let at = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_nanos());
+    let at = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_nanos());
     let tmp = std::env::temp_dir().join(format!("whystack-add-{}-{at}", std::process::id()));
     let result = (|| {
         let mut spec = Spec::new("git");
-        spec.args(["clone", "--depth", "1", "--quiet", &url])
-            .arg(&tmp)
-            .env("GIT_TERMINAL_PROMPT", "0")
-            .with_stderr();
+        spec.args(["clone", "--depth", "1", "--quiet", &url]).arg(&tmp).env("GIT_TERMINAL_PROMPT", "0").with_stderr();
         let out = run_program::run(&spec).map_err(|e| format!("cannot run git: {e}"))?;
         if !out.ok {
             return Err(format!("cannot read {url}: {}", out.stderr.trim()));
         }
         let found = find_skills(&tmp);
         let chosen = match want {
-            Some(w) => found
-                .iter()
-                .find(|(name, dir)| name == w || dir.file_name().is_some_and(|n| n == w)),
+            Some(w) => found.iter().find(|(name, dir)| name == w || dir.file_name().is_some_and(|n| n == w)),
             None if found.len() == 1 => found.first(),
             None => None,
         };
@@ -263,11 +231,7 @@ pub fn add_skill_json(body: &str) -> Result<String, String> {
         "text" => {
             let text = text_of(&value, "text")?;
             let name = front_name(text).ok_or("SKILL.md needs a name: line in its front matter")?;
-            place(
-                owner,
-                &name,
-                &vec![("SKILL.md".to_string(), text.as_bytes().to_vec())],
-            )
+            place(owner, &name, &vec![("SKILL.md".to_string(), text.as_bytes().to_vec())])
         }
         "files" => {
             let files = uploaded(&value)?;
@@ -292,8 +256,7 @@ mod tests {
 
     #[test]
     fn reads_a_skills_add_command() {
-        let (url, skill) =
-            source_url("npx skills add vercel-labs/skills --skill find-skills").unwrap();
+        let (url, skill) = source_url("npx skills add vercel-labs/skills --skill find-skills").unwrap();
         assert_eq!(url, "https://github.com/vercel-labs/skills.git");
         assert_eq!(skill.as_deref(), Some("find-skills"));
         let (url, skill) = source_url("https://github.com/a/b.git").unwrap();
@@ -308,10 +271,7 @@ mod tests {
     fn decodes_base64_and_reads_front_matter() {
         assert_eq!(decode("aGVsbG8=").unwrap(), b"hello");
         assert_eq!(decode("aGk").unwrap(), b"hi");
-        assert_eq!(
-            front_name("---\nname: \"my-skill\"\ndescription: x\n---\nbody").as_deref(),
-            Some("my-skill")
-        );
+        assert_eq!(front_name("---\nname: \"my-skill\"\ndescription: x\n---\nbody").as_deref(), Some("my-skill"));
         assert_eq!(front_name("# no front matter"), None);
         assert!(safe_path("references/a.md").is_ok());
         assert!(safe_path("../a.md").is_err());

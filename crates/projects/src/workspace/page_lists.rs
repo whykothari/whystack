@@ -21,17 +21,11 @@ pub fn workspaces_json() -> Result<String, String> {
             })
         })
         .collect();
-    Ok(
-        json!({ "workspaces": list, "added": projects, "picker": cfg!(target_os = "macos") })
-            .to_string(),
-    )
+    Ok(json!({ "workspaces": list, "added": projects, "picker": cfg!(target_os = "macos") }).to_string())
 }
 
 pub fn projects_in(workspace: &Path) -> Vec<Value> {
-    subdirs(workspace)
-        .iter()
-        .flat_map(|dir| with_sub_projects(dir))
-        .collect()
+    subdirs(workspace).iter().flat_map(|dir| with_sub_projects(dir)).collect()
 }
 
 pub fn preview_json(body: &str) -> Result<String, String> {

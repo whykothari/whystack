@@ -13,7 +13,8 @@ fn enable(home: &Path, name: &str, on: bool) -> Result<(), String> {
     let path = codex_config(home);
     let _lock = config_lock();
     let text = read_config(&path)?;
-    let parsed: toml::Table = toml::from_str(&text).map_err(|e| format!("~/.codex/config.toml is not valid TOML: {e}"))?;
+    let parsed: toml::Table =
+        toml::from_str(&text).map_err(|e| format!("~/.codex/config.toml is not valid TOML: {e}"))?;
     if !has_table(&parsed, name) {
         return Err(format!("Codex keeps {name} outside ~/.codex/config.toml, so the page cannot change it"));
     }
@@ -31,7 +32,8 @@ fn add(home: &Path, name: &str, server: &Server) -> Result<(), String> {
         new.push_str("\n\n");
     }
     new.push_str(&table);
-    let parsed: toml::Table = toml::from_str(&new).map_err(|e| format!("the new table would break ~/.codex/config.toml: {e}"))?;
+    let parsed: toml::Table =
+        toml::from_str(&new).map_err(|e| format!("the new table would break ~/.codex/config.toml: {e}"))?;
     if !has_table(&parsed, name) {
         return Err(format!("the page could not add {name} to ~/.codex/config.toml"));
     }

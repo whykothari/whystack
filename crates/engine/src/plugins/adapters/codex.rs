@@ -57,7 +57,13 @@ impl PluginAdapter for Codex {
         let repo_text = repo.display().to_string();
         let mut skip = false;
         let agents = repo.join(".agents/plugins/marketplace.json");
-        if agents.is_file() && whystack_stack::stack_files::read_json(&agents).ok().and_then(|v| v["name"].as_str().map(str::to_string)).as_deref() != Some(market) {
+        if agents.is_file()
+            && whystack_stack::stack_files::read_json(&agents)
+                .ok()
+                .and_then(|v| v["name"].as_str().map(str::to_string))
+                .as_deref()
+                != Some(market)
+        {
             ctx.say(format!("the Codex marketplace of the stack has another name than the Claude one, {market}, so whystack installs no plugins in Codex. Give both one name"));
             skip = true;
         }

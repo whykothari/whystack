@@ -1,10 +1,10 @@
-use whystack_base::whystack_folders::home_dir;
-use whystack_stack::repo;
-use whystack_stack::find_stack::{root, short};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
+use whystack_base::whystack_folders::home_dir;
+use whystack_stack::find_stack::{root, short};
+use whystack_stack::repo;
 
 pub const TOOLS: [&str; 2] = ["claude", "codex"];
 
@@ -15,10 +15,7 @@ pub const LINKS: [(&str, &str); 7] = [
     (".agents/styles", "agents/styles"),
     (".claude/statusline.sh", "agents/claude/statusline.sh"),
     (".claude/keybindings.json", "agents/claude/keybindings.json"),
-    (
-        ".claude/hooks/privacy-guard.py",
-        "agents/claude/hooks/privacy-guard.py",
-    ),
+    (".claude/hooks/privacy-guard.py", "agents/claude/hooks/privacy-guard.py"),
 ];
 
 pub const SKILL_DIRS: [&str; 2] = [".agents/skills", ".claude/skills"];
@@ -47,8 +44,7 @@ pub fn link_stack() -> Result<PathBuf, String> {
 }
 
 pub fn on_path(tool: &str) -> bool {
-    std::env::var_os("PATH")
-        .is_some_and(|dirs| std::env::split_paths(&dirs).any(|dir| dir.join(tool).is_file()))
+    std::env::var_os("PATH").is_some_and(|dirs| std::env::split_paths(&dirs).any(|dir| dir.join(tool).is_file()))
 }
 
 pub fn linked_roles() -> Result<Vec<String>, String> {
@@ -58,19 +54,11 @@ pub fn linked_roles() -> Result<Vec<String>, String> {
 pub fn linked_in(kind: &str) -> Result<Vec<String>, String> {
     let base = link_stack()?.join(kind);
     let mut found = BTreeSet::new();
-    for entry in fs::read_dir(home_dir()?.join(".agents/skills"))
-        .into_iter()
-        .flatten()
-        .flatten()
-    {
+    for entry in fs::read_dir(home_dir()?.join(".agents/skills")).into_iter().flatten().flatten() {
         let Ok(target) = fs::read_link(entry.path()) else {
             continue;
         };
-        if let Some(folder) = target
-            .strip_prefix(&base)
-            .ok()
-            .and_then(|rest| rest.iter().next())
-        {
+        if let Some(folder) = target.strip_prefix(&base).ok().and_then(|rest| rest.iter().next()) {
             found.insert(folder.to_string_lossy().into_owned());
         }
     }
@@ -79,13 +67,7 @@ pub fn linked_in(kind: &str) -> Result<Vec<String>, String> {
 
 pub fn skill_folders(role: &Path) -> Vec<PathBuf> {
     let mut folders: Vec<PathBuf> = fs::read_dir(role.join("skills"))
-        .map(|entries| {
-            entries
-                .flatten()
-                .map(|e| e.path())
-                .filter(|p| p.join("SKILL.md").is_file())
-                .collect()
-        })
+        .map(|entries| entries.flatten().map(|e| e.path()).filter(|p| p.join("SKILL.md").is_file()).collect())
         .unwrap_or_default();
     folders.sort();
     folders
@@ -109,20 +91,12 @@ pub fn machine_json() -> Result<String, String> {
         links.push(link_row(&home.join(".local/bin/whystack"), &bin));
     }
     let mut styles: Vec<PathBuf> = fs::read_dir(stack.join("agents/styles"))
-        .map(|e| {
-            e.flatten()
-                .map(|e| e.path())
-                .filter(|p| p.extension().is_some_and(|x| x == "md"))
-                .collect()
-        })
+        .map(|e| e.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "md")).collect())
         .unwrap_or_default();
     styles.sort();
     for style in styles {
         let name = style.file_name().unwrap_or_default();
-        links.push(link_row(
-            &home.join(".claude/output-styles").join(name),
-            &style,
-        ));
+        links.push(link_row(&home.join(".claude/output-styles").join(name), &style));
     }
 
     let roles = linked_roles()?;
@@ -155,15 +129,8 @@ pub fn machine_json() -> Result<String, String> {
         }
     }
 
-    let tools: Vec<Value> = TOOLS
-        .iter()
-        .map(|tool| json!({ "name": tool, "found": on_path(tool) }))
-        .collect();
-    let changed = if repo::is_git() {
-        repo::lines(&repo::git(&["status", "--porcelain"])?).len()
-    } else {
-        0
-    };
+    let tools: Vec<Value> = TOOLS.iter().map(|tool| json!({ "name": tool, "found": on_path(tool) })).collect();
+    let changed = if repo::is_git() { repo::lines(&repo::git(&["status", "--porcelain"])?).len() } else { 0 };
     Ok(json!({
         "repo": short(&root),
         "branch": repo::current_branch()?,

@@ -22,15 +22,9 @@ pub fn set_line(text: &str, header: &str, key: &str, value: Option<&str>) -> Str
         out.push_str(&format!("{head}\n{key} = {value}\n"));
         return out;
     };
-    let end = lines[start + 1..]
-        .iter()
-        .position(|l| l.trim_start().starts_with('['))
-        .map_or(lines.len(), |i| start + 1 + i);
-    let is_key = |l: &str| {
-        l.trim_start()
-            .strip_prefix(key)
-            .is_some_and(|rest| rest.trim_start().starts_with('='))
-    };
+    let end =
+        lines[start + 1..].iter().position(|l| l.trim_start().starts_with('[')).map_or(lines.len(), |i| start + 1 + i);
+    let is_key = |l: &str| l.trim_start().strip_prefix(key).is_some_and(|rest| rest.trim_start().starts_with('='));
     let at = (start + 1..end).find(|&i| is_key(&lines[i]));
     match (at, value) {
         (Some(i), Some(v)) => lines[i] = format!("{key} = {v}"),
@@ -72,9 +66,7 @@ pub fn toml_edit(
 ) -> Result<Option<String>, String> {
     let old = read_config(path)?;
     let bare = format!("{table}.{name}");
-    let is_bare = name
-        .chars()
-        .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
+    let is_bare = name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
     let keys: Vec<String> = table.split('.').chain([name]).map(str::to_string).collect();
     let header = if is_bare && old.lines().any(|l| header_of(l).as_ref() == Some(&keys)) {
         bare
@@ -83,8 +75,7 @@ pub fn toml_edit(
     };
     let literal = value.as_ref().map(Value::to_string);
     let new = set_line(&old, &header, key, literal.as_deref());
-    let parsed: Value =
-        toml::from_str(&new).map_err(|e| format!("the edit would break {}: {e}", short(path)))?;
+    let parsed: Value = toml::from_str(&new).map_err(|e| format!("the edit would break {}: {e}", short(path)))?;
     let got = &parsed[table][name][key];
     let want = value.unwrap_or(Value::Null);
     if *got != want {
@@ -92,4 +83,3 @@ pub fn toml_edit(
     }
     Ok((new != old).then_some(new))
 }
-

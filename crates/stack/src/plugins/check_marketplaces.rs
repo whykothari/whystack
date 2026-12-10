@@ -10,27 +10,23 @@ pub(crate) fn check_names(r: &mut Report) {
     }
     let other = read_json(&file).unwrap_or(Value::Null);
     if other["name"] != r.stack.market["name"] {
-        r.fail(&file, "the name differs from the name in .claude-plugin/marketplace.json. Give both marketplaces one name");
+        r.fail(
+            &file,
+            "the name differs from the name in .claude-plugin/marketplace.json. Give both marketplaces one name",
+        );
     }
 }
 
 fn source_of(p: &Map<String, Value>) -> String {
     match p.get("source") {
         Some(Value::String(s)) => s.clone(),
-        Some(Value::Object(o)) => o
-            .get("path")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_string(),
+        Some(Value::Object(o)) => o.get("path").and_then(Value::as_str).unwrap_or("").to_string(),
         _ => String::new(),
     }
 }
 
 fn name_of(p: &Map<String, Value>) -> String {
-    p.get("name")
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .to_string()
+    p.get("name").and_then(Value::as_str).unwrap_or("").to_string()
 }
 
 fn role_and_tool_rows(market: &Value) -> Vec<String> {
@@ -72,23 +68,12 @@ pub fn check_market(r: &mut Report) {
         };
         let own = read_json(&config).unwrap_or(Value::Null);
         if own["name"].as_str() != Some(name.as_str()) {
-            r.fail(
-                &file,
-                format!("{name} must match the name in {}", stack.short(&config)),
-            );
+            r.fail(&file, format!("{name} must match the name in {}", stack.short(&config)));
         }
         if own["description"] != *p.get("description").unwrap_or(&Value::Null) {
-            r.fail(
-                &file,
-                format!(
-                    "the description of {name} must match the one in {}",
-                    stack.short(&config)
-                ),
-            );
+            r.fail(&file, format!("the description of {name} must match the one in {}", stack.short(&config)));
         }
-        let want = ["role", "tool", "mod"]
-            .into_iter()
-            .find(|k| source.starts_with(&format!("./{k}s/")));
+        let want = ["role", "tool", "mod"].into_iter().find(|k| source.starts_with(&format!("./{k}s/")));
         match own["extensions"]["com.whykothari.whystack"]["plugin-type"].as_str() {
             Some(kind @ ("role" | "tool" | "mod")) => {
                 if want.is_some_and(|w| w != kind) {
@@ -101,12 +86,8 @@ pub fn check_market(r: &mut Report) {
         }
     }
     for p in stack.plugins() {
-        if source_of(p).starts_with("./roles/") && p.get("mcpServers") != Some(&json!("./mcp.json"))
-        {
-            r.fail(
-                &file,
-                format!("role plugin {} needs mcpServers ./mcp.json", name_of(p)),
-            );
+        if source_of(p).starts_with("./roles/") && p.get("mcpServers") != Some(&json!("./mcp.json")) {
+            r.fail(&file, format!("role plugin {} needs mcpServers ./mcp.json", name_of(p)));
         }
     }
     match stack.want_deps() {
@@ -115,15 +96,13 @@ pub fn check_market(r: &mut Report) {
                 .plugins()
                 .into_iter()
                 .filter(|p| want.get(name_of(p)).is_some())
-                .map(|p| {
-                    (
-                        name_of(p),
-                        p.get("dependencies").cloned().unwrap_or(json!([])),
-                    )
-                })
+                .map(|p| (name_of(p), p.get("dependencies").cloned().unwrap_or(json!([]))))
                 .collect();
             if want != Value::Object(have) {
-                r.fail(&file, "the role dependencies differ from the inherit lists in roles/*/config. Run: whystack deps");
+                r.fail(
+                    &file,
+                    "the role dependencies differ from the inherit lists in roles/*/config. Run: whystack deps",
+                );
             }
         }
         Err(e) => r.fail(&file, e),
@@ -146,8 +125,7 @@ pub fn check_market(r: &mut Report) {
             match stack.mode_plugins(config.trim_end_matches(".toml")) {
                 Err(e) => r.fail(&path, e),
                 Ok(list) => {
-                    let missing: Vec<String> =
-                        list.into_iter().filter(|p| !names.contains(p)).collect();
+                    let missing: Vec<String> = list.into_iter().filter(|p| !names.contains(p)).collect();
                     if !missing.is_empty() {
                         r.fail(
                             &path,
@@ -167,11 +145,14 @@ pub fn check_market(r: &mut Report) {
         let Some(folder) = source.strip_prefix("./tools/") else {
             continue;
         };
-        if p.get("mcpServers") != Some(&json!("./mcp.json"))
-            || name_of(p) != folder
-            || p.contains_key("dependencies")
-        {
-            r.fail(&file, format!("tool plugin {} needs mcpServers ./mcp.json, the name of its folder, and no dependencies", name_of(p)));
+        if p.get("mcpServers") != Some(&json!("./mcp.json")) || name_of(p) != folder || p.contains_key("dependencies") {
+            r.fail(
+                &file,
+                format!(
+                    "tool plugin {} needs mcpServers ./mcp.json, the name of its folder, and no dependencies",
+                    name_of(p)
+                ),
+            );
         }
     }
     let unknown: BTreeSet<String> = stack
@@ -183,25 +164,16 @@ pub fn check_market(r: &mut Report) {
     if !unknown.is_empty() {
         r.fail(
             &file,
-            format!(
-                "these dependencies are not plugins in it: {}",
-                unknown.into_iter().collect::<Vec<_>>().join(" ")
-            ),
+            format!("these dependencies are not plugins in it: {}", unknown.into_iter().collect::<Vec<_>>().join(" ")),
         );
     }
     let codex = stack.root.join(".agents/plugins/marketplace.json");
     let other = read_json(&codex).unwrap_or(Value::Null);
     let rows = role_and_tool_rows(&other);
     if role_and_tool_rows(&stack.market) != rows {
-        r.fail(
-            &codex,
-            "its role and tool plugins must match .claude-plugin/marketplace.json",
-        );
+        r.fail(&codex, "its role and tool plugins must match .claude-plugin/marketplace.json");
     }
     if other["plugins"].as_array().map_or(0, Vec::len) != rows.len() {
-        r.fail(
-            &codex,
-            "list only role and tool plugins; Codex cannot run the mods",
-        );
+        r.fail(&codex, "list only role and tool plugins; Codex cannot run the mods");
     }
 }

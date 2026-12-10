@@ -20,10 +20,7 @@ impl RunLock {
 }
 
 pub fn one_at_a_time() -> RunLock {
-    RunLock {
-        _run: RUN.lock().unwrap_or_else(|poisoned| poisoned.into_inner()),
-        file: None,
-    }
+    RunLock { _run: RUN.lock().unwrap_or_else(|poisoned| poisoned.into_inner()), file: None }
 }
 
 pub fn stack_writer() -> Result<RunLock, String> {
@@ -33,9 +30,7 @@ pub fn stack_writer() -> Result<RunLock, String> {
     }
     let path = root()?.join(LOCK_FILE);
     if fs::symlink_metadata(&path).is_ok_and(|m| !m.is_file()) {
-        return Err(format!(
-            "{LOCK_FILE} in the stack is not a plain file, so the page does not use it; remove it"
-        ));
+        return Err(format!("{LOCK_FILE} in the stack is not a plain file, so the page does not use it; remove it"));
     }
     let file = fs::OpenOptions::new()
         .create(true)

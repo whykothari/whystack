@@ -92,7 +92,8 @@ impl PluginAdapter for Claude {
             act(ctx, "claude", &["plugin", "marketplace", "update", market]);
         }
         let have = listed(run_text("claude", &["plugin", "list", "--json"]));
-        let have: Vec<String> = have.as_array().into_iter().flatten().filter_map(|p| p["id"].as_str().map(str::to_string)).collect();
+        let have: Vec<String> =
+            have.as_array().into_iter().flatten().filter_map(|p| p["id"].as_str().map(str::to_string)).collect();
         for name in job.names.iter().filter(|_| !skip) {
             let id = format!("{name}@{market}");
             if have.contains(&id) {

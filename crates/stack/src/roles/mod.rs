@@ -8,8 +8,8 @@ pub use new_role::*;
 
 use crate::Stack;
 use crate::check_all::Report;
-use crate::stack_files::{names_in, strings, toml_json};
 use crate::find_stack::stack;
+use crate::stack_files::{names_in, strings, toml_json};
 use crate::text_checks::{matching, simple_name};
 use serde_json::{Map, Value};
 use std::collections::BTreeSet;
@@ -18,19 +18,13 @@ use std::path::{Path, PathBuf};
 
 pub fn mode_names(stack: &Path) -> Result<Vec<String>, String> {
     let mut names = BTreeSet::new();
-    for role in fs::read_dir(stack.join("roles"))
-        .map_err(|e| format!("cannot read roles: {e}"))?
-        .flatten()
-    {
+    for role in fs::read_dir(stack.join("roles")).map_err(|e| format!("cannot read roles: {e}"))?.flatten() {
         let Ok(configs) = fs::read_dir(role.path().join("config")) else {
             continue;
         };
         for config in configs.flatten() {
             let path = config.path();
-            if let Some(stem) = path
-                .file_stem()
-                .filter(|_| path.extension().is_some_and(|x| x == "toml"))
-            {
+            if let Some(stem) = path.file_stem().filter(|_| path.extension().is_some_and(|x| x == "toml")) {
                 names.insert(stem.to_string_lossy().into_owned());
             }
         }
@@ -42,13 +36,7 @@ impl Stack {
     pub fn config_of(&self, name: &str) -> Option<PathBuf> {
         self.roles()
             .into_iter()
-            .map(|role| {
-                self.root
-                    .join("roles")
-                    .join(role)
-                    .join("config")
-                    .join(format!("{name}.toml"))
-            })
+            .map(|role| self.root.join("roles").join(role).join("config").join(format!("{name}.toml")))
             .find(|p| p.is_file())
     }
 
@@ -69,23 +57,13 @@ impl Stack {
             .and_then(|p| p.get("name").and_then(Value::as_str).map(str::to_string))
     }
 
-    pub fn expand(
-        &self,
-        name: &str,
-        chain: &[String],
-        out: &mut Vec<String>,
-    ) -> Result<(), String> {
+    pub fn expand(&self, name: &str, chain: &[String], out: &mut Vec<String>) -> Result<(), String> {
         if chain.iter().any(|c| c == name) {
-            return Err(format!(
-                "inherit makes a loop: {} -> {name}",
-                chain.join(" -> ")
-            ));
+            return Err(format!("inherit makes a loop: {} -> {name}", chain.join(" -> ")));
         }
         let mut chain = chain.to_vec();
         chain.push(name.to_string());
-        let file = self
-            .config_of(name)
-            .ok_or_else(|| format!("no config named {name} in roles/*/config"))?;
+        let file = self.config_of(name).ok_or_else(|| format!("no config named {name} in roles/*/config"))?;
         let role = Stack::role_of(&file);
         if name != role {
             self.expand(&role, &chain, out)?;
@@ -94,9 +72,7 @@ impl Stack {
         {
             out.push(plugin);
         }
-        let inherit = toml_json(&file)
-            .map(|v| strings(&v["inherit"]))
-            .unwrap_or_default();
+        let inherit = toml_json(&file).map(|v| strings(&v["inherit"])).unwrap_or_default();
         for entry in inherit {
             if self.config_of(&entry).is_some() {
                 self.expand(&entry, &chain, out)?;
@@ -112,32 +88,20 @@ impl Stack {
         self.expand(name, &[], &mut list)?;
         let core = self.role_plugin("core").unwrap_or_default();
         let mut seen = BTreeSet::new();
-        Ok(list
-            .into_iter()
-            .filter(|p| !p.is_empty() && *p != core && seen.insert(p.clone()))
-            .collect())
+        Ok(list.into_iter().filter(|p| !p.is_empty() && *p != core && seen.insert(p.clone())).collect())
     }
 
     pub fn want_deps(&self) -> Result<Value, String> {
         let mut out = Map::new();
         for role in self.roles() {
-            if role == "core"
-                || !self
-                    .root
-                    .join(format!("roles/{role}/config/{role}.toml"))
-                    .is_file()
-            {
+            if role == "core" || !self.root.join(format!("roles/{role}/config/{role}.toml")).is_file() {
                 continue;
             }
             let Some(plugin) = self.role_plugin(&role) else {
                 continue;
             };
-            let deps: Vec<Value> = self
-                .mode_plugins(&role)?
-                .into_iter()
-                .filter(|d| *d != plugin)
-                .map(Value::String)
-                .collect();
+            let deps: Vec<Value> =
+                self.mode_plugins(&role)?.into_iter().filter(|d| *d != plugin).map(Value::String).collect();
             out.insert(plugin, Value::Array(deps));
         }
         Ok(Value::Object(out))
@@ -147,20 +111,12 @@ impl Stack {
         let tools: BTreeSet<String> = self
             .plugins()
             .into_iter()
-            .filter(|p| {
-                p.get("source")
-                    .and_then(Value::as_str)
-                    .is_some_and(|s| s.starts_with("./tools/"))
-            })
+            .filter(|p| p.get("source").and_then(Value::as_str).is_some_and(|s| s.starts_with("./tools/")))
             .filter_map(|p| p.get("name").and_then(Value::as_str).map(str::to_string))
             .collect();
         let mut found = BTreeSet::new();
         for p in self.plugins() {
-            let Some(rest) = p
-                .get("source")
-                .and_then(Value::as_str)
-                .and_then(|s| s.strip_prefix("./roles/"))
-            else {
+            let Some(rest) = p.get("source").and_then(Value::as_str).and_then(|s| s.strip_prefix("./roles/")) else {
                 continue;
             };
             if !roles.iter().any(|r| r == rest) {
@@ -180,9 +136,7 @@ pub const RESERVED_MODES: [&str; 1] = ["none"];
 
 pub fn mode_name_free(name: &str) -> Result<(), String> {
     if RESERVED_MODES.contains(&name) {
-        return Err(format!(
-            "{name} is a word of whystack mode, so a mode cannot have that name"
-        ));
+        return Err(format!("{name} is a word of whystack mode, so a mode cannot have that name"));
     }
     let root = stack()?;
     if crate::Stack::load(&root)?.plugins().iter().any(|p| p["name"] == name) {
@@ -194,12 +148,7 @@ pub fn mode_name_free(name: &str) -> Result<(), String> {
         if role == name {
             return Err(format!("a role named {name} already exists"));
         }
-        if entry
-            .path()
-            .join("config")
-            .join(format!("{name}.toml"))
-            .exists()
-        {
+        if entry.path().join("config").join(format!("{name}.toml")).exists() {
             return Err(format!("the role {role} already has a mode named {name}"));
         }
     }
@@ -222,8 +171,7 @@ pub fn inherit_list(text: &str) -> Result<Inherit, String> {
             let close = matching(text, open).ok_or("the inherit list has no end")?;
             let bad = || "inherit must be a list of names".to_string();
             let table: toml::Table =
-                toml::from_str(&format!("inherit = {}\n", &text[open..=close]))
-                    .map_err(|_| bad())?;
+                toml::from_str(&format!("inherit = {}\n", &text[open..=close])).map_err(|_| bad())?;
             let items = table["inherit"]
                 .as_array()
                 .ok_or_else(bad)?
@@ -246,12 +194,7 @@ pub(crate) fn check_configs(r: &mut Report) {
         }
         for name in names_in(&dir).into_iter().filter(|n| n.ends_with(".toml")) {
             let cfg = name.trim_end_matches(".toml").to_string();
-            if !r
-                .stack
-                .root
-                .join(format!("roles/{role}/skills/{cfg}"))
-                .is_dir()
-            {
+            if !r.stack.root.join(format!("roles/{role}/skills/{cfg}")).is_dir() {
                 r.fail(&dir.join(&name), format!("no skill {cfg} in role {role}"));
             }
         }
@@ -279,16 +222,11 @@ pub fn check_picks(r: &mut Report) {
         .and_then(|v| v.as_object().map(|m| m.keys().cloned().collect()))
         .unwrap_or_default();
     for role in r.stack.roles().into_iter().filter(|r| r != "core") {
-        let own = r
-            .stack
-            .root
-            .join(format!("roles/{role}/config/{role}.toml"));
+        let own = r.stack.root.join(format!("roles/{role}/config/{role}.toml"));
         if !own.is_file() {
             continue;
         }
-        let offer = toml_json(&own)
-            .map(|v| strings(&v["plugins"]))
-            .unwrap_or_default();
+        let offer = toml_json(&own).map(|v| strings(&v["plugins"])).unwrap_or_default();
         let dir = r.stack.root.join(format!("roles/{role}/config"));
         for name in names_in(&dir).into_iter().filter(|n| n.ends_with(".toml")) {
             let file = dir.join(&name);
@@ -298,15 +236,9 @@ pub fn check_picks(r: &mut Report) {
             };
             let mut bad = Vec::new();
             if picked.get("tools").is_some() {
-                bad.push(
-                    "tools (gone: a mode gets each tool in inherit, as the role plugin needs them)"
-                        .to_string(),
-                );
+                bad.push("tools (gone: a mode gets each tool in inherit, as the role plugin needs them)".to_string());
             }
-            for s in list(&picked, "mcp")
-                .into_iter()
-                .filter(|s| !core_servers.contains(s))
-            {
+            for s in list(&picked, "mcp").into_iter().filter(|s| !core_servers.contains(s)) {
                 bad.push(format!("MCP server {s} (mcp picks core servers only)"));
             }
             let plugins = list(&picked, "plugins");
@@ -320,13 +252,7 @@ pub fn check_picks(r: &mut Report) {
                 }
             }
             if !bad.is_empty() {
-                r.fail(
-                    &file,
-                    format!(
-                        "picks names that role {role} does not offer: {}",
-                        bad.join(", ")
-                    ),
-                );
+                r.fail(&file, format!("picks names that role {role} does not offer: {}", bad.join(", ")));
             }
         }
     }

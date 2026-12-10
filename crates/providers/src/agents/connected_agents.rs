@@ -1,8 +1,8 @@
-use whystack_base::whystack_folders::state_dir;
 use crate::agents::{AGENTS, checks_login, save};
 use serde_json::{Value, json};
 use std::fs;
 use std::sync::Mutex;
+use whystack_base::whystack_folders::state_dir;
 
 #[cfg(test)]
 mod tests;
@@ -48,26 +48,14 @@ impl State {
                     "gone" => "gone",
                     _ => return None,
                 };
-                Some(Event {
-                    id: id.to_string(),
-                    kind,
-                })
+                Some(Event { id: id.to_string(), kind })
             })
             .collect();
-        State {
-            connected: ids("connected"),
-            seen: ids("seen"),
-            events,
-            moved: ids("moved"),
-        }
+        State { connected: ids("connected"), seen: ids("seen"), events, moved: ids("moved") }
     }
 
     pub fn to_json(&self) -> Value {
-        let events: Vec<Value> = self
-            .events
-            .iter()
-            .map(|e| json!({ "id": e.id, "kind": e.kind }))
-            .collect();
+        let events: Vec<Value> = self.events.iter().map(|e| json!({ "id": e.id, "kind": e.kind })).collect();
         json!({ "connected": self.connected, "seen": self.seen, "events": events, "moved": self.moved })
     }
 
@@ -91,10 +79,7 @@ impl State {
 
     pub fn add(&mut self, id: &str, kind: &'static str) {
         self.done(id);
-        self.events.push(Event {
-            id: id.to_string(),
-            kind,
-        });
+        self.events.push(Event { id: id.to_string(), kind });
     }
 
     pub fn done(&mut self, id: &str) {
@@ -110,15 +95,11 @@ impl State {
     }
 
     pub fn moved_from(found: &[String]) -> State {
-        let (checked, unchecked): (Vec<String>, Vec<String>) =
-            found.iter().cloned().partition(|id| checks_login(id));
+        let (checked, unchecked): (Vec<String>, Vec<String>) = found.iter().cloned().partition(|id| checks_login(id));
         State {
             connected: checked.clone(),
             seen: found.to_vec(),
-            events: unchecked
-                .into_iter()
-                .map(|id| Event { id, kind: "new" })
-                .collect(),
+            events: unchecked.into_iter().map(|id| Event { id, kind: "new" }).collect(),
             moved: checked,
         }
     }
@@ -129,12 +110,7 @@ pub fn known(id: &str) -> bool {
 }
 
 pub fn products(read: &Value) -> impl Iterator<Item = &Value> {
-    read["companies"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|c| c["products"].as_array())
-        .flatten()
+    read["companies"].as_array().into_iter().flatten().filter_map(|c| c["products"].as_array()).flatten()
 }
 
 pub fn found_ids(read: &Value) -> Vec<String> {
@@ -156,9 +132,7 @@ pub fn load() -> Option<State> {
 
 pub fn load_in(state: &std::path::Path) -> Option<State> {
     let text = fs::read_to_string(state.join(FILE)).ok()?;
-    serde_json::from_str::<Value>(&text)
-        .ok()
-        .map(|v| State::from_json(&v))
+    serde_json::from_str::<Value>(&text).ok().map(|v| State::from_json(&v))
 }
 
 pub fn current_in(state: &std::path::Path) -> Option<State> {
@@ -284,11 +258,7 @@ pub fn status_json(fresh: bool) -> Result<String, String> {
 
 pub fn ids_of(value: &Value) -> Result<Vec<String>, String> {
     let ids: Vec<String> = match (&value["ids"], &value["id"]) {
-        (Value::Array(list), _) => list
-            .iter()
-            .filter_map(Value::as_str)
-            .map(str::to_string)
-            .collect(),
+        (Value::Array(list), _) => list.iter().filter_map(Value::as_str).map(str::to_string).collect(),
         (_, Value::String(id)) => vec![id.clone()],
         _ => return Err("id is missing".to_string()),
     };
@@ -313,10 +283,7 @@ pub fn set_json(body: &str) -> Result<String, String> {
     let on = value["on"].as_bool().ok_or("on is missing")?;
     change(|state| {
         if on && let Some(id) = ids.iter().find(|id| !state.seen.contains(id)) {
-            let name = AGENTS
-                .iter()
-                .find(|p| p.id == id)
-                .map_or("it", |p| p.name);
+            let name = AGENTS.iter().find(|p| p.id == id).map_or("it", |p| p.name);
             return Err(format!("Install {name} and sign in to it first."));
         }
         for id in &ids {
@@ -348,8 +315,7 @@ pub fn setup_json(body: &str) -> Result<String, String> {
     let ids = ids_of(&value)?;
     let read = match crate::agents::saved() {
         Some(read) => read,
-        None => serde_json::from_str(&crate::agents::providers_json(true)?)
-            .map_err(|e| e.to_string())?,
+        None => serde_json::from_str(&crate::agents::providers_json(true)?).map_err(|e| e.to_string())?,
     };
     let found = found_ids(&read);
     let _lock = LOCK.lock().unwrap_or_else(|p| p.into_inner());

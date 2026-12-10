@@ -1,8 +1,8 @@
 use super::is_git;
-use whystack_base::run_program::{self, Spec};
-use whystack_stack::find_stack::short;
 use std::fs;
 use std::path::Path;
+use whystack_base::run_program::{self, Spec};
+use whystack_stack::find_stack::short;
 
 pub const LINK_CHECKS: [&str; 10] = [
     ".whystack",

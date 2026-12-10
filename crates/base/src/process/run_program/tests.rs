@@ -18,8 +18,7 @@ fn input_goes_on_stdin() {
 fn limit_stops_the_group() {
     let start = Instant::now();
     let mut spec = Spec::new("/bin/sh");
-    spec.args(["-c", "sleep 30 & sleep 30"])
-        .limit(Duration::from_millis(300));
+    spec.args(["-c", "sleep 30 & sleep 30"]).limit(Duration::from_millis(300));
     assert_eq!(run(&spec).unwrap_err(), Error::Limit(spec.limit));
     assert!(start.elapsed() < Duration::from_secs(5));
 }
@@ -38,22 +37,12 @@ fn one_log_line_for_each_act() {
     set_log(|line| LINES.lock().unwrap().push(line.to_string()));
     let _ = run(Spec::new("/bin/echo").arg("logged-act"));
     let lines = LINES.lock().unwrap();
-    assert_eq!(
-        lines
-            .iter()
-            .filter(|l| l.contains("echo logged-act"))
-            .count(),
-        1
-    );
+    assert_eq!(lines.iter().filter(|l| l.contains("echo logged-act")).count(), 1);
 }
 
 #[test]
 fn stderr_and_dir() {
-    let out = run(Spec::new("/bin/sh")
-        .args(["-c", "pwd; echo e >&2"])
-        .current_dir("/")
-        .with_stderr())
-    .unwrap();
+    let out = run(Spec::new("/bin/sh").args(["-c", "pwd; echo e >&2"]).current_dir("/").with_stderr()).unwrap();
     assert_eq!(out.stdout, "/\n");
     assert_eq!(out.stderr, "e\n");
     assert_eq!(out.all(), "/\n\ne\n");

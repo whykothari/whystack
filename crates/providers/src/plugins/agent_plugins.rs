@@ -11,14 +11,9 @@ pub struct Market {
 
 pub fn market() -> Result<Market, String> {
     let stack = root()?;
-    let text = fs::read_to_string(stack.join(MARKETPLACE))
-        .map_err(|e| format!("cannot read the marketplace: {e}"))?;
-    let value: Value = serde_json::from_str(&text)
-        .map_err(|e| format!("the marketplace is not valid JSON: {e}"))?;
-    let name = value["name"]
-        .as_str()
-        .ok_or("the marketplace has no name")?
-        .to_string();
+    let text = fs::read_to_string(stack.join(MARKETPLACE)).map_err(|e| format!("cannot read the marketplace: {e}"))?;
+    let value: Value = serde_json::from_str(&text).map_err(|e| format!("the marketplace is not valid JSON: {e}"))?;
+    let name = value["name"].as_str().ok_or("the marketplace has no name")?.to_string();
     let tools = value["plugins"]
         .as_array()
         .into_iter()
@@ -30,17 +25,11 @@ pub fn market() -> Result<Market, String> {
 }
 
 pub fn read_json(path: &Path) -> Value {
-    fs::read_to_string(path)
-        .ok()
-        .and_then(|t| serde_json::from_str(&t).ok())
-        .unwrap_or(Value::Null)
+    fs::read_to_string(path).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(Value::Null)
 }
 
 pub fn read_toml(path: &Path) -> Value {
-    fs::read_to_string(path)
-        .ok()
-        .and_then(|t| toml::from_str::<Value>(&t).ok())
-        .unwrap_or(Value::Null)
+    fs::read_to_string(path).ok().and_then(|t| toml::from_str::<Value>(&t).ok()).unwrap_or(Value::Null)
 }
 
 pub fn same_dir(a: &str, b: &Path) -> bool {
@@ -74,31 +63,17 @@ pub fn read_claude(home: &Path, m: &Market, repo: &Path) -> Agent {
     let dir = claude_home(home);
     let known = read_json(&dir.join("plugins/known_marketplaces.json"));
     let entry = &known[&m.name];
-    let path = entry["source"]["path"]
-        .as_str()
-        .or_else(|| entry["installLocation"].as_str());
+    let path = entry["source"]["path"].as_str().or_else(|| entry["installLocation"].as_str());
     let installed = read_json(&dir.join("plugins/installed_plugins.json"));
     let added = installed["plugins"]
         .as_object()
         .into_iter()
         .flatten()
-        .filter(|(_, list)| {
-            list.as_array()
-                .into_iter()
-                .flatten()
-                .any(|i| i["scope"] == "user")
-        })
+        .filter(|(_, list)| list.as_array().into_iter().flatten().any(|i| i["scope"] == "user"))
         .map(|(id, _)| id.clone())
         .collect();
-    let every = read_json(&dir.join("settings.json"))["enabledPlugins"]
-        .as_object()
-        .cloned()
-        .unwrap_or_default();
-    Agent {
-        market: market_state(path, repo),
-        added,
-        every,
-    }
+    let every = read_json(&dir.join("settings.json"))["enabledPlugins"].as_object().cloned().unwrap_or_default();
+    Agent { market: market_state(path, repo), added, every }
 }
 
 pub fn read_codex(home: &Path, m: &Market, repo: &Path) -> Agent {
@@ -108,21 +83,12 @@ pub fn read_codex(home: &Path, m: &Market, repo: &Path) -> Agent {
     let mut every = Map::new();
     for (id, table) in config["plugins"].as_object().into_iter().flatten() {
         let name = id.split('@').next().unwrap_or_default();
-        if home
-            .join(".codex/plugins/cache")
-            .join(&m.name)
-            .join(name)
-            .is_dir()
-        {
+        if home.join(".codex/plugins/cache").join(&m.name).join(name).is_dir() {
             added.insert(id.clone());
         }
         every.insert(id.clone(), json!(table["enabled"] != false));
     }
-    Agent {
-        market: market_state(path, repo),
-        added,
-        every,
-    }
+    Agent { market: market_state(path, repo), added, every }
 }
 
 pub fn added_tools(agent: &str) -> HashSet<String> {
@@ -137,11 +103,7 @@ pub fn tools_where(agent: &str, enabled: bool) -> HashSet<String> {
     let (Some(home), Ok(m), Ok(repo)) = (home(), market(), root()) else {
         return HashSet::new();
     };
-    let state = if agent == "claude" {
-        read_claude(&home, &m, &repo)
-    } else {
-        read_codex(&home, &m, &repo)
-    };
+    let state = if agent == "claude" { read_claude(&home, &m, &repo) } else { read_codex(&home, &m, &repo) };
     let suffix = format!("@{}", m.name);
     m.tools
         .into_iter()
@@ -163,21 +125,13 @@ pub fn project_value(agent: &str, dir: &Path, id: &str) -> Value {
         Value::Null
     } else {
         let value = &read_toml(&dir.join(".codex/config.toml"))["plugins"][id]["enabled"];
-        if value.is_boolean() {
-            value.clone()
-        } else {
-            Value::Null
-        }
+        if value.is_boolean() { value.clone() } else { Value::Null }
     }
 }
 
 pub fn codex_tracked(dir: &Path) -> bool {
-    run_program::run(
-        Spec::new("git")
-            .args(["ls-files", ".codex/config.toml"])
-            .current_dir(dir),
-    )
-    .is_ok_and(|o| !o.stdout.is_empty())
+    run_program::run(Spec::new("git").args(["ls-files", ".codex/config.toml"]).current_dir(dir))
+        .is_ok_and(|o| !o.stdout.is_empty())
 }
 
 pub fn codex_trusted(home: &Path, dir: &Path) -> bool {
@@ -186,11 +140,7 @@ pub fn codex_trusted(home: &Path, dir: &Path) -> bool {
 }
 
 pub fn resolve(dir: &str) -> Result<Option<PathBuf>, String> {
-    if dir == "~" || dir.is_empty() {
-        Ok(None)
-    } else {
-        whystack_projects::workspace::allowed(dir).map(Some)
-    }
+    if dir == "~" || dir.is_empty() { Ok(None) } else { whystack_projects::workspace::allowed(dir).map(Some) }
 }
 
 pub fn status_json(dir: &str) -> Result<String, String> {
@@ -202,11 +152,7 @@ pub fn status_json(dir: &str) -> Result<String, String> {
     let mut states = Vec::new();
     for agent in AGENTS {
         let found = find_bin(agent).is_some() && crate::agents::connected_agents::usable(agent);
-        let state = if agent == "claude" {
-            read_claude(&home, &m, &repo)
-        } else {
-            read_codex(&home, &m, &repo)
-        };
+        let state = if agent == "claude" { read_claude(&home, &m, &repo) } else { read_codex(&home, &m, &repo) };
         let mut info = json!({ "found": found, "market": state.market });
         if let (Some(dir), "codex") = (&project, agent) {
             info["trusted"] = json!(codex_trusted(&home, dir));
@@ -245,36 +191,24 @@ pub fn status_json(dir: &str) -> Result<String, String> {
 
 pub fn run(agent: &str, dir: &Path, args: &[&str]) -> Result<(), String> {
     crate::agents::connected_agents::require(agent)?;
-    let bin =
-        find_bin(agent).ok_or_else(|| format!("cannot find the {agent} CLI on this computer"))?;
+    let bin = find_bin(agent).ok_or_else(|| format!("cannot find the {agent} CLI on this computer"))?;
     let mut command = Spec::new(bin);
     command.current_dir(dir).args(args);
     let (ok, text) = run_capped_all(&mut command, LIMIT)?;
     if ok {
         return Ok(());
     }
-    let last = text
-        .lines()
-        .rev()
-        .map(str::trim)
-        .find(|l| !l.is_empty() && !l.starts_with("WARNING"))
-        .unwrap_or("no output");
+    let last =
+        text.lines().rev().map(str::trim).find(|l| !l.is_empty() && !l.starts_with("WARNING")).unwrap_or("no output");
     let last: String = last.chars().take(300).collect();
     Err(format!("{agent} {} failed: {last}", args.join(" ")))
 }
 
 pub fn ensure_market(agent: &str, home: &Path, m: &Market, repo: &Path) -> Result<(), String> {
-    let state = if agent == "claude" {
-        read_claude(home, m, repo).market
-    } else {
-        read_codex(home, m, repo).market
-    };
+    let state = if agent == "claude" { read_claude(home, m, repo).market } else { read_codex(home, m, repo).market };
     match state {
         "ok" => Ok(()),
-        "other" => Err(format!(
-            "{agent} has a marketplace named {} from another folder; remove it first",
-            m.name
-        )),
+        "other" => Err(format!("{agent} has a marketplace named {} from another folder; remove it first", m.name)),
         _ => {
             let path = repo.to_string_lossy();
             run(agent, home, &["plugin", "marketplace", "add", &path])
@@ -325,14 +259,8 @@ pub fn header_of(line: &str) -> Option<Vec<String>> {
                 quoted = true;
             }
             '.' | ']' => {
-                let k = if quoted {
-                    key.clone()
-                } else {
-                    key.trim().to_string()
-                };
-                let bare = k
-                    .chars()
-                    .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
+                let k = if quoted { key.clone() } else { key.trim().to_string() };
+                let bare = k.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
                 if k.is_empty() && !quoted || !quoted && !bare {
                     return None;
                 }

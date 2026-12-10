@@ -26,9 +26,7 @@ impl Env {
         let root = whystack_stack::find_stack::root()?;
         let home = whystack_stack::find_stack::home().ok_or("cannot find your home folder")?;
         let list = |name: &str| {
-            whystack_projects::workspace::list_file(name)
-                .map(|f| project::list_paths(&f))
-                .unwrap_or_default()
+            whystack_projects::workspace::list_file(name).map(|f| project::list_paths(&f)).unwrap_or_default()
         };
         Ok(Env {
             home,
@@ -49,10 +47,7 @@ impl Env {
     }
 
     pub fn market(&self) -> String {
-        self.stack.market["name"]
-            .as_str()
-            .unwrap_or("null")
-            .to_string()
+        self.stack.market["name"].as_str().unwrap_or("null").to_string()
     }
 
     pub fn plugin_hashes(&self) -> PathBuf {
@@ -128,8 +123,7 @@ impl<X: Default> Ctx<X> {
     }
 
     pub fn log_change(&mut self, path: &Path, from: &str, text: &str) {
-        self.log
-            .push((path.to_path_buf(), from.to_string(), text.to_string()));
+        self.log.push((path.to_path_buf(), from.to_string(), text.to_string()));
     }
 
     pub fn act(&mut self, act: Act) -> bool {

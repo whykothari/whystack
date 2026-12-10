@@ -1,6 +1,6 @@
 use super::*;
-use whystack_providers::agents::adapters::claude::claude_json;
 use mode_file::{approval_sum, file_sum, set_mcp_off, set_mode};
+use whystack_providers::agents::adapters::claude::claude_json;
 
 #[derive(Clone, Debug, Default)]
 pub struct ModeAsk {
@@ -44,28 +44,15 @@ pub fn find(ctx: &mut Ctx, ask: &ModeAsk) -> Result<Seen, String> {
     let dir = found?;
     let main = whystack_stack::repo::main_clone(&dir);
     let row = ctx.owned(&dir)?;
-    let stale = row
-        .as_ref()
-        .and_then(|r| r.id.clone())
-        .is_some_and(|id| !git_worktrees::is_project(&id, &dir));
+    let stale = row.as_ref().and_then(|r| r.id.clone()).is_some_and(|id| !git_worktrees::is_project(&id, &dir));
     let had = !stale && row.as_ref().is_some_and(ProjectMode::has_mode);
-    Ok(Seen {
-        dir,
-        main,
-        owned: if stale { None } else { row.clone() },
-        stale: if stale { row } else { None },
-        had,
-    })
+    Ok(Seen { dir, main, owned: if stale { None } else { row.clone() }, stale: if stale { row } else { None }, had })
 }
 
 pub fn show(ctx: &mut Ctx, seen: &Seen) {
     let project = seen.dir.join(".whystack/config.toml");
-    let picked = ctx
-        .read_json(&project)
-        .ok()
-        .flatten()
-        .and_then(|v| v["mode"].as_str().map(str::to_string))
-        .unwrap_or_default();
+    let picked =
+        ctx.read_json(&project).ok().flatten().and_then(|v| v["mode"].as_str().map(str::to_string)).unwrap_or_default();
     let name = seen.owned.as_ref().and_then(|o| o.name.clone());
     match &name {
         Some(n) => ctx.say(format!("{} uses the mode {n}", short(&seen.dir))),
@@ -95,19 +82,12 @@ pub fn run(ctx: &mut Ctx, ask: &ModeAsk, applying: bool) -> Result<Vec<String>, 
     };
     ctx.mode = Some(name.clone());
     if name != "none" && !modes(&ctx.env.stack).contains(&name) {
-        return Err(format!(
-            "no mode named {name}. The modes: {}",
-            modes(&ctx.env.stack).join(" ")
-        ));
+        return Err(format!("no mode named {name}. The modes: {}", modes(&ctx.env.stack).join(" ")));
     }
     let dir = seen.dir.clone();
     project::no_links(&dir)?;
     let mut ask = ask.clone();
-    if ask
-        .yes_for
-        .as_ref()
-        .is_some_and(|s| *s == approval_sum(ctx, &dir))
-    {
+    if ask.yes_for.as_ref().is_some_and(|s| *s == approval_sum(ctx, &dir)) {
         ask.yes = true;
     }
     if name == "none" {
@@ -117,24 +97,15 @@ pub fn run(ctx: &mut Ctx, ask: &ModeAsk, applying: bool) -> Result<Vec<String>, 
     let mut asks = Vec::new();
     let mut approvals = Vec::new();
     if ctx.view.exists(&project) {
-        let parsed = ctx
-            .read_json(&project)
-            .map_err(|_| format!("{} is not valid TOML", short(&project)))?
-            .unwrap_or(json!({}));
+        let parsed =
+            ctx.read_json(&project).map_err(|_| format!("{} is not valid TOML", short(&project)))?.unwrap_or(json!({}));
         let mut body = parsed.clone();
         json_paths::del(&mut body, &["mode".into()]);
-        let mut keys: Vec<String> = json_paths::leaf_paths(&body)
-            .iter()
-            .map(|p| p.join("."))
-            .collect();
+        let mut keys: Vec<String> = json_paths::leaf_paths(&body).iter().map(|p| p.join(".")).collect();
         keys.sort();
         keys.dedup();
         if !keys.is_empty() {
-            ctx.say(format!(
-                "{} changes the mode with: {}",
-                short(&project),
-                keys.join(", ")
-            ));
+            ctx.say(format!("{} changes the mode with: {}", short(&project), keys.join(", ")));
             if ask.check {
                 for p in json_paths::leaf_paths(&body) {
                     let value = json_paths::get(&body, &p).cloned().unwrap_or(Value::Null);
@@ -182,10 +153,7 @@ pub fn run(ctx: &mut Ctx, ask: &ModeAsk, applying: bool) -> Result<Vec<String>, 
     }
     let settings = dir.join(".claude/settings.local.json");
     if ctx.view.exists(&settings) && ctx.read_json(&settings).is_err() {
-        return Err(format!(
-            "{}/.claude/settings.local.json is not valid JSON, so nothing changed",
-            short(&dir)
-        ));
+        return Err(format!("{}/.claude/settings.local.json is not valid JSON, so nothing changed", short(&dir)));
     }
     if ask.check {
         let file = ctx.view.at(&project)?;
@@ -211,8 +179,8 @@ fn none(ctx: &mut Ctx, ask: &ModeAsk, seen: &Seen) -> Result<(), String> {
     if ask.check {
         return Ok(());
     }
-    let approved = ctx.view.exists(&project)
-        && seen.owned.as_ref().and_then(|o| o.approved.clone()) == file_sum(ctx, &project);
+    let approved =
+        ctx.view.exists(&project) && seen.owned.as_ref().and_then(|o| o.approved.clone()) == file_sum(ctx, &project);
     if let Some(row) = seen.owned.as_ref().filter(|o| o.has_mode() && (seen.main.is_none() || seen.had)) {
         stop_mode::expect_none(ctx, dir, row)?;
     }
@@ -235,10 +203,7 @@ fn none(ctx: &mut Ctx, ask: &ModeAsk, seen: &Seen) -> Result<(), String> {
             short(dir),
             short(main)
         )),
-        None => ctx.say(format!(
-            "removed the mode from {}. Start a new agent session there",
-            short(dir)
-        )),
+        None => ctx.say(format!("removed the mode from {}. Start a new agent session there", short(dir))),
     }
     Ok(())
 }

@@ -64,51 +64,31 @@ fn handle(stream: TcpStream) -> std::io::Result<()> {
     let token = token();
     let signed_in = !token.is_empty() && same_secret(&given, token);
     let (status, content_type, body) = if !own_host {
-        (
-            "403 Forbidden",
-            TEXT,
-            "This page answers only on localhost.\n".to_string(),
-        )
+        ("403 Forbidden", TEXT, "This page answers only on localhost.\n".to_string())
     } else if path.starts_with("/api/") && !signed_in {
         (
             "401 Unauthorized",
             JSON,
-            error_json(
-                "This browser is not signed in to whystack-ui. Open it again with whystack ui.",
-            ),
+            error_json("This browser is not signed in to whystack-ui. Open it again with whystack ui."),
         )
     } else if method == "POST" {
         if origin != format!("http://{host}") {
-            (
-                "403 Forbidden",
-                TEXT,
-                "Only this page can change things.\n".to_string(),
-            )
+            ("403 Forbidden", TEXT, "Only this page can change things.\n".to_string())
         } else if length > body_limit(path) {
-            (
-                "413 Content Too Large",
-                TEXT,
-                "The request body is too large.\n".to_string(),
-            )
+            ("413 Content Too Large", TEXT, "The request body is too large.\n".to_string())
         } else {
             let mut body = vec![0; length];
             reader.get_mut().set_limit(length as u64);
             reader.read_exact(&mut body)?;
             post(path, &String::from_utf8_lossy(&body))
         }
-    } else if let Some((_, source, built_in)) =
-        FILES.iter().find(|(p, _, _)| method == "GET" && *p == path)
-    {
+    } else if let Some((_, source, built_in)) = FILES.iter().find(|(p, _, _)| method == "GET" && *p == path) {
         return match file_bytes(source, built_in) {
             Ok(bytes) => send(&stream, "200 OK", content_type(source), &bytes),
             Err(e) => send(&stream, "500 Internal Server Error", TEXT, e.as_bytes()),
         };
     } else if method != "GET" {
-        (
-            "405 Method Not Allowed",
-            TEXT,
-            "Only GET and POST work here.\n".to_string(),
-        )
+        ("405 Method Not Allowed", TEXT, "Only GET and POST work here.\n".to_string())
     } else {
         route(path, query)
     };
@@ -128,11 +108,7 @@ fn send(stream: &TcpStream, status: &str, content_type: &str, body: &[u8]) -> st
 }
 
 pub fn param(query: &str, key: &str) -> Option<String> {
-    query
-        .split('&')
-        .filter_map(|pair| pair.split_once('='))
-        .find(|(k, _)| *k == key)
-        .map(|(_, v)| percent_decode(v))
+    query.split('&').filter_map(|pair| pair.split_once('=')).find(|(k, _)| *k == key).map(|(_, v)| percent_decode(v))
 }
 
 pub fn percent_decode(s: &str) -> String {

@@ -1,25 +1,19 @@
 use super::*;
-use whystack_stack::stack_files::strings;
 use mode::{ModeAsk, Seen};
 use mode_file::{file_sum, set_mode};
+use whystack_stack::stack_files::strings;
 
 pub fn unhide(ctx: &mut Ctx, dir: &Path) {
     if !project::is_git(dir) {
         return;
     }
-    let Some(path) = run_program::run_ok(Spec::new("git").arg("-C").arg(dir).args([
-        "rev-parse",
-        "--git-path",
-        "info/exclude",
-    ])) else {
+    let Some(path) =
+        run_program::run_ok(Spec::new("git").arg("-C").arg(dir).args(["rev-parse", "--git-path", "info/exclude"]))
+    else {
         return;
     };
     let path = PathBuf::from(path.trim());
-    let exclude = if path.is_absolute() {
-        path
-    } else {
-        dir.join(path)
-    };
+    let exclude = if path.is_absolute() { path } else { dir.join(path) };
     let Ok(text) = fs::read_to_string(&exclude) else {
         return;
     };
@@ -49,10 +43,7 @@ fn install_missing(ctx: &mut Ctx, pick: &Value) -> Result<(), String> {
     let unknown: Vec<&String> = ours.iter().filter(|p| !known.contains(p)).collect();
     if !unknown.is_empty() {
         let list: Vec<&str> = unknown.iter().map(|s| s.as_str()).collect();
-        ctx.say(format!(
-            "warning: these names in inherit are no plugin in the stack: {}",
-            list.join(" ")
-        ));
+        ctx.say(format!("warning: these names in inherit are no plugin in the stack: {}", list.join(" ")));
     }
     let hashes = ctx.env.plugin_hashes();
     let missing: Vec<String> = ours
@@ -61,9 +52,7 @@ fn install_missing(ctx: &mut Ctx, pick: &Value) -> Result<(), String> {
         .filter(|p| {
             ["claude", "codex"].iter().any(|tool| {
                 run_program::find(tool).is_some()
-                    && ctx
-                        .state_file(&hashes.join(format!("{tool}.{market}.{p}")))
-                        .is_none()
+                    && ctx.state_file(&hashes.join(format!("{tool}.{market}.{p}"))).is_none()
             })
         })
         .collect();
@@ -76,7 +65,9 @@ fn install_missing(ctx: &mut Ctx, pick: &Value) -> Result<(), String> {
         missing.join(" ")
     ));
     if plugins::register(ctx, Some(&missing)).is_err() {
-        ctx.say("warning: whystack could not install the plugins of this mode. Run whystack link, then pick the mode again");
+        ctx.say(
+            "warning: whystack could not install the plugins of this mode. Run whystack link, then pick the mode again",
+        );
     }
     Ok(())
 }
@@ -122,13 +113,7 @@ pub fn apply_mode(
         }
         v
     };
-    let keep: Value = Value::Object(
-        mcp.as_object()
-            .into_iter()
-            .flatten()
-            .map(|(k, v)| (k.clone(), http(v)))
-            .collect(),
-    );
+    let keep: Value = Value::Object(mcp.as_object().into_iter().flatten().map(|(k, v)| (k.clone(), http(v))).collect());
     let kept = stop_mode::unuse(ctx, &dir, seen.owned.as_ref(), Some(&keep))?;
     if let Some(main) = &seen.main
         && !seen.had
@@ -183,13 +168,13 @@ pub fn apply_mode(
         short(&dir)
     ));
     if project::is_git(&dir) {
-        ctx.say(format!(
-            "{} holds the pick. Commit it, or leave it out of git: that is your call.",
-            short(&project)
-        ));
+        ctx.say(format!("{} holds the pick. Commit it, or leave it out of git: that is your call.", short(&project)));
     } else {
         ctx.say(format!("{} holds the pick.", short(&project)));
-        ctx.say(format!("The project has no git, so start Claude in {} itself. A Claude session in a subfolder gets no mode.", short(&dir)));
+        ctx.say(format!(
+            "The project has no git, so start Claude in {} itself. A Claude session in a subfolder gets no mode.",
+            short(&dir)
+        ));
         ctx.say(format!(
             "To start Claude in a subfolder, run: claude --settings {}/.claude/settings.local.json",
             short(&dir)

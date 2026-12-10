@@ -7,10 +7,10 @@ pub use page_lists::*;
 use crate::folder_picker::pick_folder;
 use crate::git_worktrees::{worktree_paths, worktree_refusal};
 use crate::project::{is_sub_project, project_dir, project_node, subdirs, with_sub_projects};
-use whystack_stack::find_stack::{home, short};
 use serde_json::{Value, json};
 use std::fs;
 use std::path::{Path, PathBuf};
+use whystack_stack::find_stack::{home, short};
 
 pub const WORKSPACES: &str = "workspaces";
 
@@ -20,18 +20,13 @@ pub fn list_file(name: &str) -> Result<PathBuf, String> {
     if whystack_stack::find_stack::in_home() {
         return Ok(whystack_base::whystack_folders::state_dir()?.join(name));
     }
-    Ok(home()
-        .ok_or("cannot find your home folder")?
-        .join(".config/whystack")
-        .join(name))
+    Ok(home().ok_or("cannot find your home folder")?.join(".config/whystack").join(name))
 }
 
 pub fn expand(path: &str) -> Result<PathBuf, String> {
     let path = path.trim();
     let full = match path.strip_prefix('~') {
-        Some(rest) => home()
-            .ok_or("cannot find your home folder")?
-            .join(rest.trim_start_matches('/')),
+        Some(rest) => home().ok_or("cannot find your home folder")?.join(rest.trim_start_matches('/')),
         None => PathBuf::from(path),
     };
     if !full.is_absolute() {
@@ -68,11 +63,7 @@ pub fn added() -> Result<Vec<PathBuf>, String> {
 }
 
 pub fn joined(list: &[PathBuf], kept: &[String]) -> String {
-    list.iter()
-        .map(|p| short(p))
-        .chain(kept.iter().cloned())
-        .map(|l| format!("{l}\n"))
-        .collect()
+    list.iter().map(|p| short(p)).chain(kept.iter().cloned()).map(|l| format!("{l}\n")).collect()
 }
 
 pub fn store(name: &str, list: &[PathBuf], kept: &[String]) -> Result<(), String> {
