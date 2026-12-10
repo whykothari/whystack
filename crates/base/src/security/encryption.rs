@@ -38,19 +38,19 @@ fn to_key(bytes: &[u8]) -> Option<[u8; KEY_LEN]> {
 }
 
 #[cfg(any(test, feature = "testing"))]
-fn os_get(_account: &str) -> Result<Option<String>, String> {
-    Ok(TEST_KEY.lock().unwrap().clone())
+fn os_get(account: &str) -> Result<Option<String>, String> {
+    Ok(TEST_KEY.lock().unwrap().get(account).cloned())
 }
 
 #[cfg(any(test, feature = "testing"))]
-fn os_set(_account: &str, text: &str) -> Result<(), String> {
-    *TEST_KEY.lock().unwrap() = Some(text.to_string());
+fn os_set(account: &str, text: &str) -> Result<(), String> {
+    TEST_KEY.lock().unwrap().insert(account.to_string(), text.to_string());
     Ok(())
 }
 
 #[cfg(any(test, feature = "testing"))]
-fn os_forget(_account: &str) {
-    *TEST_KEY.lock().unwrap() = None;
+fn os_forget(account: &str) {
+    TEST_KEY.lock().unwrap().remove(account);
 }
 
 #[cfg(all(not(any(test, feature = "testing")), target_os = "macos"))]
@@ -68,7 +68,7 @@ fn os_forget(account: &str) {
 }
 
 #[cfg(any(test, feature = "testing"))]
-static TEST_KEY: Mutex<Option<String>> = Mutex::new(None);
+static TEST_KEY: Mutex<std::collections::BTreeMap<String, String>> = Mutex::new(std::collections::BTreeMap::new());
 
 #[cfg(all(not(any(test, feature = "testing")), target_os = "macos"))]
 fn os_get(account: &str) -> Result<Option<String>, String> {
