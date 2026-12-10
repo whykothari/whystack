@@ -101,6 +101,7 @@ const USAGE: &str = r#"Usage: whystack <command>
                  No name prints the current mode. Start a new agent session after a switch.
                  --check names each file to approve and each file that whystack cannot read, and changes nothing.
                  --only-mode skips the other settings in the project file on this computer, and changes no line of them.
+                 In a terminal, whystack asks before it trusts the project in Codex.
                  --dry-run writes nothing. It prints a JSON line with the new text of each file that the run would change.
   stats          Count how often each connected agent loaded each skill in the last 30 days.
   undo [folder | --computer]  Undo the last change that whystack made in a project, or with --computer on this computer.

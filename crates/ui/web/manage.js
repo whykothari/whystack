@@ -298,10 +298,11 @@ function roleOf(model, name) {
 
 function changeRole(project, role, rerender, yes = false) {
   const run = el("button", { type: "button", className: "primary" }, `Run whystack mode ${role}${yes ? " --yes" : ""}`);
+  const trustBox = el("input", { type: "checkbox" });
   run.onclick = async () => {
     openInspector("Change mode", el("p", { className: "muted" }, `Running whystack mode ${role}.`));
     try {
-      const result = await postJson("api/use", { dir: project.dir, role, yes: Boolean(yes) });
+      const result = await postJson("api/use", { dir: project.dir, role, yes: Boolean(yes), trustCodex: trustBox.checked });
       const output = result.output || "";
       const files = approvalFiles(output);
       const asks = !result.ok && !yes && (files.length > 0 || /--yes/.test(output));
@@ -333,6 +334,7 @@ function changeRole(project, role, rerender, yes = false) {
       Array.isArray(yes) && yes.some((f) => f.endsWith(".whystack/config.toml")) ? `It applies every key in ${yes.filter((f) => f.endsWith(".whystack/config.toml")).join(" and ")}.` : "",
       Array.isArray(yes) && yes.some((f) => f.endsWith(".codex/config.toml")) ? `It trusts the repo in Codex, so Codex reads every key in ${yes.filter((f) => f.endsWith(".codex/config.toml")).join(" and ")}.` : "",
     ].filter(Boolean).join(" ")) : null,
+    role === "none" ? null : el("label", { className: "small-text" }, trustBox, " Trust this project in Codex. Codex then reads its .codex files and runs their hooks and MCP servers."),
     run,
   );
 }

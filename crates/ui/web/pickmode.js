@@ -596,7 +596,7 @@ function mcpList(ctx, p, servers, onOff, { extra = [], choice = null, onChecked 
 function useBody(ctx, dir, role, choice, check) {
   const off = offChange(ctx);
   const merge = choice === "keep" && check?.approval;
-  return { dir, role, ...(merge ? { yesFor: check.approval } : {}), onlyMode: choice === "only", ...(off ? { mcpOff: off } : {}) };
+  return { dir, role, ...(merge ? { yesFor: check.approval } : {}), onlyMode: choice === "only", ...(off ? { mcpOff: off } : {}), trustCodex: Boolean(ctx.trust) };
 }
 
 const FILE_NOTES = {
@@ -611,7 +611,13 @@ function changeList(ctx, p, mcp, body) {
   const holder = el("div", { className: "journey-changes" }, el("p", { className: "muted small-text" }, "Checking the files…"));
   let files = null;
   const draw = () => {
-    const shown = files.filter((f) => !f.mcp || mcp || offChange(ctx));
+    const shown = files.filter((f) => (!f.mcp || mcp || offChange(ctx)) && (f.path !== "~/.codex/config.toml" || ctx.trust));
+    const asksTrust = files.some((f) => f.path === "~/.codex/config.toml");
+    const trustBox = el("input", { type: "checkbox", checked: Boolean(ctx.trust) });
+    trustBox.onchange = () => {
+      ctx.trust = trustBox.checked;
+      draw();
+    };
     const made = shown.filter((f) => !f.exists).length;
     const full = el("a", { className: "diff-link", href: previewHref(p.dir), onclick: () => previewHref(p.dir, body(), reopen),
       title: "See each line that Apply will change. Nothing changes yet." }, icon("diff"), "Full diff", icon("chevron"));
@@ -624,7 +630,8 @@ function changeList(ctx, p, mcp, body) {
           el("code", {}, el("span", { className: "muted" }, f.path.slice(0, slash)), f.path.slice(slash)),
           el("span", { className: `journey-change-mark ${f.exists ? "mod" : "add"}`, title: f.exists ? "Existing file" : "New file" },
             icon(f.exists ? "square-dot" : "square-plus"), el("span", { className: "visually-hidden" }, f.exists ? ", existing" : ", new")));
-      })));
+      })),
+      ...(asksTrust ? [el("label", { className: "small-text" }, trustBox, " Trust this project in Codex. Codex then reads its .codex files and runs their hooks and MCP servers.")] : []));
   };
   holder.redraw = () => files && draw();
   filesOf(ctx, p.dir).then((data) => {

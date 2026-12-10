@@ -435,11 +435,12 @@ export function approvalFiles(output) {
 function modeSection(dir) {
   const holder = el("div", {}, el("p", { className: "muted" }, "Reading the mode."));
   const status = el("p", { role: "status" });
+  const trustBox = el("input", { type: "checkbox" });
   const show = (...nodes) => holder.replaceChildren(...nodes, status);
   const run = async (role, yes) => {
     status.textContent = `Running whystack mode ${role}.`;
     try {
-      const result = await postJson("api/use", { dir, role, yes });
+      const result = await postJson("api/use", { dir, role, yes, trustCodex: trustBox.checked });
       const output = result.output || "";
       const files = approvalFiles(output);
       const asks = !result.ok && !yes && (files.length > 0 || /--yes/.test(output));
@@ -468,6 +469,7 @@ function modeSection(dir) {
       show(
         el("p", { className: "muted" }, "This project has no mode yet. Pick one: whystack mode writes the pick in .whystack/config.toml, writes .claude/settings.local.json and .codex/config.toml in the project, and adds MCP servers to Claude."),
         el("div", { className: "button-row" }, select, apply),
+        el("label", { className: "small-text" }, trustBox, " Trust this project in Codex. Codex then reads its .codex files and runs their hooks and MCP servers."),
       );
     })
     .catch((error) => show(el("p", { className: "warn" }, `Cannot read the mode: ${error.message}`)));

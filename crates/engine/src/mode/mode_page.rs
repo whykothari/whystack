@@ -64,6 +64,7 @@ pub fn mode_ask(value: &Value) -> Result<(PathBuf, ModeAsk), String> {
         ),
         _ => return Err("mcpOff is not a list of server names".into()),
     };
+    ask.no_trust = value["trustCodex"].as_bool() != Some(true);
     if value["onlyMode"].as_bool() == Some(true) {
         ask.only = true;
         ask.yes_for = None;

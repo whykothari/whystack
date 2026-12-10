@@ -148,6 +148,7 @@ export function projectTools(dir) {
         notes.push("Codex reads the settings of a project only when you trust the project. Trust lets the project's Codex settings, hooks, and MCP servers run.");
         trust = el("button", { type: "button" }, "Trust this project in Codex");
         trust.onclick = async () => {
+          if (!window.confirm("Trust this project in Codex? Codex then reads its .codex files and runs their hooks and MCP servers.")) return;
           trust.disabled = true;
           status.textContent = "Trusting the project in Codex.";
           try {
