@@ -62,7 +62,7 @@ The owner approved serde_json and toml on 2026-11-21, ureq on 2026-11-23, and ru
 | toml_writer | In Cargo.lock, not built | 1.2.0+spec-1.1.0 | same | MIT OR Apache-2.0 | 2025-07-08 | 2026-11-04 | 310,821,038 | 16 | epage, github:toml-rs:maintainers | forbids unsafe | none |
 | unicode-ident | In Cargo.lock, not built | 1.0.27 | same | (MIT OR Apache-2.0) AND Unicode-3.0 | 2021-10-02 | 2026-10-12 | 1,763,131,533 | 261 | dtolnay | 2 unsafe uses | none |
 
-`deny.toml` allows Apache-2.0, BSD-3-Clause, CDLA-Permissive-2.0, ISC, MIT, Unicode-3.0, and Zlib, and each crate has one of them. memchr qualifies through MIT. ring, rustls-webpki, and untrusted need ISC, subtle needs BSD-3-Clause, and webpki-roots needs CDLA-Permissive-2.0. `cargo deny check advisories` finds no open RustSec advisory.
+`deny.toml` lists the licences that whystack accepts: Apache-2.0, BSD-3-Clause, CDLA-Permissive-2.0, ISC, MIT, Unicode-3.0, and Zlib. Each crate has one of them. No built crate uses Unicode-3.0 today, and `cargo deny` warns about that. memchr qualifies through MIT. ring, rustls-webpki, and untrusted need ISC, subtle needs BSD-3-Clause, and webpki-roots needs CDLA-Permissive-2.0. `cargo deny check advisories` finds no open RustSec advisory.
 
 Watch:
 - zmij is new: its first release is 2025-12-18. dtolnay, the owner of serde_json, maintains it.
