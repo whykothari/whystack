@@ -8,6 +8,8 @@ Data from crates.io, `cargo tree`, `cargo deny check advisories`, the RustSec ad
 
 The owner approved serde_json and toml on 2026-11-21, ureq on 2026-11-23, and ruzstd on 2026-11-24. On 2026-12-02 the owner approved the `preserve_order` feature of serde_json, so whystack keeps the key order of each JSON file it writes, as jq did. It builds indexmap, hashbrown, equivalent, and foldhash. The other crates come with them. ureq has default features off, with `rustls` and `platform-verifier` on, so the computer's own certificate store checks each server. ruzstd has default features off, with only `std` on, so it brings in no other crate. 47 crates are built on macOS and 45 on Linux (`cargo tree -e normal --target <target>`). The rest are in `Cargo.lock` but turned off by the features in use or the target.
 
+The table lists each crate that a release builds for macOS or Linux, and some crates that are in Cargo.lock but not built. It leaves out the crates that Cargo.lock holds only for Windows, Android, and other targets that whystack does not ship, such as the windows-* crates, jni, schannel, walkdir, and thiserror.
+
 | Crate | Role | Locked | Latest | License | First release | Last release | Downloads | Dependents | Owners | Unsafe code | Past advisories |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | base64 | ureq: Base64 for proxy logins | 0.23.1 | same | MIT OR Apache-2.0 | 2015-12-04 | 2026-08-04 | 2,049,110,513 | 21,737 | alicemaz, marshallpierce | 63 unsafe uses | 1, fixed |
@@ -133,7 +135,7 @@ The app runs these programs. It does not ship them. A missing program turns off 
 | Lucide icons 1.70.0, copied into `web/dom.js` and `web/auth.js` | Lucide Icons and Contributors | Page icons | ISC, some icons MIT from Feather. Notices in `web/dom.js`. No package, copied by hand. |
 | bacon | crates.io, dev only | Dev server restarts on change | Not shipped |
 | cargo-deny | Embark Studios, CI | License, ban, source, and advisory checks | Action pinned to a commit, v2.1.1 |
-| actions/checkout, upload-artifact, download-artifact, upload-pages-artifact, deploy-pages | GitHub, CI | Build, release, and the hosted page | Pinned to a major version |
+| actions/checkout, upload-artifact, download-artifact, upload-pages-artifact, deploy-pages | GitHub, CI | Build, release, and the hosted page | Pinned to a commit |
 | musl-tools | Ubuntu, CI | Linux builds | apt |
 
 The web page loads no outside script, style, or font. Its CSP is `default-src 'self'`.

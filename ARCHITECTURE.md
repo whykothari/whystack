@@ -366,4 +366,4 @@ This matches the `crates/` habit of uv and Zed. Pages keep names by what the use
 - The support views of Providers (usage, tokens, limits, and the MCP list parsers) have code per agent that is not in an adapter.
 - The page has no button for `doctor`, `cleanup`, `self_update`, or `purge`. They are CLI commands only.
 - whystack-mcp is not in the version check at start, and `doctor` does not name it.
-- 3 source files in `crates/` are over 400 lines: `crates/ui/web/app.css` (1,867), `crates/engine/src/utils/tests.rs` (430), and `crates/ui/web/pickmode.js` (401). `openPickMode` alone is about 390 lines.
+- 3 source files in `crates/` are over 400 lines: `crates/ui/web/app.css` (1,867), `crates/engine/src/utils/tests.rs` (434), and `crates/ui/web/pickmode.js` (401). `openPickMode` alone is about 390 lines.
