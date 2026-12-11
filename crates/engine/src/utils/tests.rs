@@ -422,9 +422,13 @@ fn the_sum_changes_when_a_replaced_key_changes_but_not_for_other_keys() {
     let sum = |orig: &str| {
         let mut new: Value = serde_json::from_str(orig).unwrap();
         new["k"] = json!(5);
-        plan_outcome::replaced(&change(f, Some(orig), Some(&new.to_string())))
+        plan_outcome::changes_text(&[change(f, Some(orig), Some(&new.to_string()))])
     };
     let base = sum(r#"{"k":1,"other":1}"#);
     assert_ne!(base, sum(r#"{"k":3,"other":1}"#));
     assert_eq!(base, sum(r#"{"k":1,"other":2,"agent":"new"}"#));
+    let made = |new: &str| plan_outcome::changes_text(&[change(f, None, Some(new))]);
+    assert_ne!(made(r#"{"k":5}"#), made(r#"{"k":6}"#));
+    let gone = |orig: &str| plan_outcome::changes_text(&[change(f, Some(orig), None)]);
+    assert_ne!(gone(r#"{"k":1}"#), gone(r#"{"k":2}"#));
 }

@@ -123,9 +123,6 @@ pub fn apply_mode(
     set_mode(ctx, &project, name, false)?;
     unhide(ctx, &dir);
     let mut row = ProjectMode::new(&dir);
-    if ask.no_trust {
-        row.set("codex", "declined", true);
-    }
     row.name = Some(name.to_string());
     row.worktree = seen.main.clone();
     row.id = git_worktrees::project_id(&dir);

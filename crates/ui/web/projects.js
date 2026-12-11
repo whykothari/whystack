@@ -6,6 +6,13 @@ export { forgetWorkspaces, projectHref, saveWorkspaces, workspaceAdder, workspac
 export { explorer } from "./explorer.js";
 export { folderPicker } from "./folderpicker.js";
 
+export const approvalSum = (output) => output.match(/^whystack: approval: ([0-9a-f]+)$/m)?.[1] ?? null;
+export async function approvalFor(dir, role) {
+  const check = await postJson("api/use", { dir, role, check: true });
+  const sum = approvalSum(check.output || "");
+  if (!sum) throw new Error(`whystack gave no approval sum. ${check.output || ""}`.trim());
+  return sum;
+}
 export function approvalFiles(output) {
   return [...new Set(output.split("\n").map((line) => line.match(/^whystack: approve: (.+)$/)?.[1].trim()).filter(Boolean))];
 }
@@ -14,16 +21,22 @@ function modeSection(dir) {
   const status = el("p", { role: "status" });
   const trustBox = el("input", { type: "checkbox" });
   const show = (...nodes) => holder.replaceChildren(...nodes, status);
-  const run = async (role, yes) => {
+  const run = async (role, yesFor = null) => {
     status.textContent = `Running whystack mode ${role}.`;
     try {
-      const result = await postJson("api/use", { dir, role, yes, trustCodex: trustBox.checked });
+      const result = await postJson("api/use", { dir, role, trustCodex: trustBox.checked, ...(yesFor ? { yesFor } : {}) });
       const output = result.output || "";
       const files = approvalFiles(output);
-      const asks = !result.ok && !yes && (files.length > 0 || /--yes/.test(output));
+      const asks = !result.ok && !yesFor && (files.length > 0 || /--yes/.test(output));
       const named = files.join(" and ") || "the files that whystack names below";
       const again = el("button", { type: "button" }, `I read ${named}. Apply it`);
-      again.onclick = () => run(role, true);
+      again.onclick = async () => {
+        try {
+          await run(role, await approvalFor(dir, role));
+        } catch (error) {
+          status.textContent = error.message;
+        }
+      };
       status.textContent = result.ok ? `Done: the project uses ${role}. Start a new agent session in it.` : asks
         ? `The project has ${named}, so it can come from someone else. Read it in the project first.`
         : "whystack mode failed.";
@@ -42,7 +55,7 @@ function modeSection(dir) {
       const modes = data.roles.filter((r) => r !== "none");
       const select = el("select", { ariaLabel: "Mode" }, ...modes.map((m) => el("option", { value: m }, m)));
       const apply = el("button", { type: "button", className: "primary" }, "Set mode");
-      apply.onclick = () => run(select.value, false);
+      apply.onclick = () => run(select.value);
       show(
         el("p", { className: "muted" }, "This project has no mode yet. Pick one: whystack mode writes the pick in .whystack/config.toml, writes .claude/settings.local.json and .codex/config.toml in the project, and adds MCP servers to Claude."),
         el("div", { className: "button-row" }, select, apply),

@@ -1,5 +1,5 @@
 import { el, icon, postJson, toast, versionText } from "./dom.js";
-import { run, listeners, versions, ACTIVE, saved, checkAgain, unsure, loadSaved, elapsed, cancelItem } from "./updaterun.js";
+import { run, listeners, ACTIVE, saved, checkAgain, unsure, loadSaved, elapsed, cancelItem } from "./updaterun.js";
 
 export let everyItem = [];
 export const setEveryItem = (items) => { everyItem = items; };
@@ -47,7 +47,7 @@ const nameCell = (...nodes) => el("span", { role: "rowheader" }, ...nodes);
 export const chip = (text) => el("span", { className: "kind-chip" }, text);
 export const kind = (i) => (i.kind !== "app" ? "CLI" : i.withCli ? "App + CLI" : "App");
 const byName = (a, b) => a.name.localeCompare(b.name);
-function kindWords(list) {
+export function kindWords(list) {
   const apps = list.filter((i) => i.kind === "app").length;
   if (!apps) return ["CLI", "CLIs"];
   if (apps === list.length) return ["app", "apps"];

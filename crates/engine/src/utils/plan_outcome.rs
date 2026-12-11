@@ -63,11 +63,7 @@ pub struct Outcome {
 }
 
 pub fn sum_of<X: DomainState>(ctx: &Ctx<X>, changes: &[staged_files::Change]) -> String {
-    let mut all = String::new();
-    for c in changes {
-        all.push_str(&format!("{}\0{}\0", c.real.display(), c.new.as_deref().unwrap_or("\u{1}gone")));
-        all.push_str(&replaced(c));
-    }
+    let mut all = changes_text(changes);
     for a in &ctx.acts {
         all.push_str(&a.to_json().to_string());
     }
@@ -75,22 +71,31 @@ pub fn sum_of<X: DomainState>(ctx: &Ctx<X>, changes: &[staged_files::Change]) ->
     whystack_base::file_hash::sha256(all.as_bytes())
 }
 
-pub fn replaced(c: &staged_files::Change) -> String {
-    let (Some(orig), Some(new)) = (c.orig.as_deref(), c.new.as_deref()) else {
-        return c.orig.clone().unwrap_or_default();
+pub fn changes_text(changes: &[staged_files::Change]) -> String {
+    changes.iter().map(|c| format!("{}\0{}", c.real.display(), change_text(c))).collect()
+}
+
+fn change_text(c: &staged_files::Change) -> String {
+    let parse = |text: Option<&str>| match text {
+        None => Some(Value::Object(Default::default())),
+        Some(t) => config_text::parse(&c.real, t),
     };
-    let (Some(was), Some(will)) = (config_text::parse(&c.real, orig), config_text::parse(&c.real, new)) else {
-        return orig.to_string();
+    let (Some(new), Some(was), Some(will)) = (c.new.as_deref(), parse(c.orig.as_deref()), parse(c.new.as_deref()))
+    else {
+        return format!("{}\0{}\0", c.orig.as_deref().unwrap_or("\u{1}none"), c.new.as_deref().unwrap_or("\u{1}gone"));
     };
     let mut paths = json_paths::leaf_paths(&was);
     paths.extend(json_paths::leaf_paths(&will));
     paths.sort();
     paths.dedup();
-    paths
+    let value = |v: &Value, p: &[String]| json_paths::get(v, p).cloned().unwrap_or(Value::Null);
+    let made = if c.orig.is_none() { "made\0" } else { "" };
+    let keys: String = paths
         .iter()
         .filter(|p| json_paths::get(&was, p) != json_paths::get(&will, p))
-        .map(|p| format!("{}={}\0", p.join("."), json_paths::get(&was, p).cloned().unwrap_or(Value::Null)))
-        .collect()
+        .map(|p| format!("{}={}>{}\0", p.join("."), value(&was, p), value(&will, p)))
+        .collect();
+    if keys.is_empty() { format!("{made}{new}\0") } else { format!("{made}{keys}") }
 }
 
 pub fn lines(out: &[Line]) -> String {

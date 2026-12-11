@@ -1,6 +1,6 @@
 import { el, icon, getJson, postJson, openInspector, closeInspector } from "./dom.js";
-import { approvalFiles, forgetPreview, previewHref, previewStamp, projectHref, workspaceAdder } from "./projects.js";
-import { approvalSum, broke, hasMode, modeList, modeParts, pickSummary, plural, projectGroups, projectSettings, projectTag, SEARCH_FROM, settingValues, termOf, twice, warnings, worktreeTag } from "./pickparts.js";
+import { approvalFiles, approvalSum, forgetPreview, previewHref, previewStamp, projectHref, workspaceAdder } from "./projects.js";
+import { broke, hasMode, modeList, modeParts, pickSummary, plural, projectGroups, projectSettings, projectTag, SEARCH_FROM, settingValues, termOf, twice, warnings, worktreeTag } from "./pickparts.js";
 import { AGENT_LABELS, changedFold, FILE_NOTES, keepReopen, newChecks, nextSession, reopen, useBody } from "./pickfolds.js";
 
 export function openPickMode(model, kept = null, keptChecks = null) {

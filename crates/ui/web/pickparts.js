@@ -72,7 +72,6 @@ export function projectSettings(output) {
     }
   });
 }
-export const approvalSum = (output) => output.match(/^whystack: approval: ([0-9a-f]+)$/m)?.[1] ?? null;
 export function broke({ steps, output, buttons }) {
   return [
     el("h3", { className: "journey-title", tabIndex: -1 }, "Something broke"),

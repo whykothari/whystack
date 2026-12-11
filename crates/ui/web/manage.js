@@ -1,5 +1,5 @@
 import { el, icon, badge, pre, field, getJson, postJson, openInspector } from "./dom.js";
-import { explorer, saveWorkspaces, approvalFiles, folderPicker } from "./projects.js";
+import { explorer, saveWorkspaces, approvalFiles, approvalFor, folderPicker } from "./projects.js";
 import { again, asyncArea, mac, plural, projects, stat, stateBadge } from "./sources.js";
 import { mcpSection } from "./mcpsection.js";
 export { readUpdates, updatesArea } from "./updatesarea.js";
@@ -151,18 +151,25 @@ function roleOf(model, name) {
   if (!model) return null;
   return model.roles.find((role) => role.configs.some((c) => c.name === name)) ?? null;
 }
-function changeRole(project, role, rerender, yes = false) {
+function changeRole(project, role, rerender, asked = null) {
+  const yes = asked?.files ?? false;
   const run = el("button", { type: "button", className: "primary" }, `Run whystack mode ${role}${yes ? " --yes" : ""}`);
-  const trustBox = el("input", { type: "checkbox" });
+  const trustBox = el("input", { type: "checkbox", checked: Boolean(asked?.trust) });
   run.onclick = async () => {
     openInspector("Change mode", el("p", { className: "muted" }, `Running whystack mode ${role}.`));
     try {
-      const result = await postJson("api/use", { dir: project.dir, role, yes: Boolean(yes), trustCodex: trustBox.checked });
+      const result = await postJson("api/use", { dir: project.dir, role, trustCodex: trustBox.checked, ...(asked ? { yesFor: asked.sum } : {}) });
       const output = result.output || "";
       const files = approvalFiles(output);
       const asks = !result.ok && !yes && (files.length > 0 || /--yes/.test(output));
       const again = el("button", { type: "button" }, `I read ${files.join(" and ") || "the files"}. Apply it`);
-      again.onclick = () => changeRole(project, role, rerender, files);
+      again.onclick = async () => {
+        try {
+          changeRole(project, role, rerender, { files, sum: await approvalFor(project.dir, role), trust: trustBox.checked });
+        } catch (error) {
+          openInspector("Change mode", el("p", { className: "warn" }, error.message));
+        }
+      };
       openInspector("Change mode",
         el("p", { className: result.ok ? "" : "warn" }, result.ok ? "Done. Start a new agent session in the project."
           : asks ? `The repo has ${files.join(" and ") || "a file that whystack names below"}, so it can come from someone else. Read it in the project first.` : "whystack mode failed."),

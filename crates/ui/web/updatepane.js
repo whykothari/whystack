@@ -1,6 +1,6 @@
 import { el, icon, returnTo, shortVersion } from "./dom.js";
 import { run, onRun, versions, ACTIVE, ENDED, LOST, checkAgain, loadSaved, updatedCount, enqueue, retryItem, dismissRun, claimCheck, releaseCheck } from "./updaterun.js";
-import { everyItem, setEveryItem, label, sentence, ago, hint, plural, sort, queuedButton, clock, tickElapsed, stableHtml, versionTable, placeholder, spoken, next, ignoreHeldKey } from "./updaterows.js";
+import { everyItem, setEveryItem, label, sentence, ago, hint, plural, kindWords, sort, queuedButton, clock, tickElapsed, stableHtml, versionTable, placeholder, spoken, next, ignoreHeldKey } from "./updaterows.js";
 export function openUpdates(known, check, onDone, knownAt = null) {
   let data = known;
   let at = knownAt;
