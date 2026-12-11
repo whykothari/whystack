@@ -131,10 +131,17 @@ pub fn file_sum(ctx: &mut Ctx, file: &Path) -> Option<String> {
     ctx.view.read(file).ok().flatten().map(|t| file_hash::sha1(t.as_bytes()))
 }
 
+pub fn bytes_sum(ctx: &mut Ctx, file: &Path) -> Option<String> {
+    match ctx.view.read(file).ok().flatten() {
+        Some(text) => Some(file_hash::sha256(text.as_bytes())),
+        None => fs::read(file).ok().map(|bytes| file_hash::sha256(&bytes)),
+    }
+}
+
 pub fn approval_sum(ctx: &mut Ctx, dir: &Path) -> String {
     let mut all = ctx.view.read(&dir.join(".whystack/config.toml")).ok().flatten().unwrap_or_default();
     for f in project::codex_files(dir) {
-        let text = ctx.view.read(&dir.join(&f)).ok().flatten().unwrap_or_default();
+        let text = bytes_sum(ctx, &dir.join(&f)).unwrap_or_default();
         all.push_str(&format!("\n{f}\n{text}"));
     }
     file_hash::sha1(all.as_bytes())

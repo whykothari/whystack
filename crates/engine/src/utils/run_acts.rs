@@ -99,6 +99,27 @@ pub fn undo_of_run(program: &str, args: &[String], dir: &Option<PathBuf>) -> Und
     }
 }
 
+pub fn keep_if_replaced(before: &[Act], act: &Act, undo: Undo) -> Undo {
+    let server = |act: &Act, verb: &str| match act {
+        Act::Run { program, args, dir, .. }
+            if program == "claude"
+                && args.len() >= 5
+                && args[0] == "mcp"
+                && args[1] == verb
+                && args[2] == "--scope" =>
+        {
+            Some((args[3].clone(), args[4].clone(), dir.clone()))
+        }
+        _ => None,
+    };
+    match server(act, "add-json") {
+        Some(added) if before.iter().any(|a| server(a, "remove").as_ref() == Some(&added)) => {
+            Undo::Keep("the undo copy of ~/.claude.json puts the old server back".into())
+        }
+        _ => undo,
+    }
+}
+
 pub fn run_act(act: &Act, state: &Path, out: &mut Vec<Line>) -> Result<Undo, String> {
     match act {
         Act::Run { program, args, dir, stdin } => {
@@ -124,10 +145,14 @@ pub fn run_act(act: &Act, state: &Path, out: &mut Vec<Line>) -> Result<Undo, Str
             Ok(place_now(src, dst, state, out)?.map_or(undo, |from| Undo::Put { from, to: dst.clone() }))
         }
         Act::Unlink { path } => {
-            let undo = fs::read_link(path)
-                .map_or(Undo::Keep("it was no link".into()), |t| Undo::Act(Act::Link { src: t, dst: path.clone() }));
+            let Ok(target) = fs::read_link(path) else {
+                if fs::symlink_metadata(path).is_ok() {
+                    out.push(Line::Say(format!("{} is no link now, so it stays", short(path))));
+                }
+                return Ok(Undo::Keep("it was no link".into()));
+            };
             fs::remove_file(path).map_err(|e| format!("cannot remove {}: {e}", short(path)))?;
-            Ok(undo)
+            Ok(Undo::Act(Act::Link { src: target, dst: path.clone() }))
         }
         Act::Try { program, args } => {
             let mut spec = Spec::new(program);
@@ -147,8 +172,19 @@ pub fn run_undo(undo: &Undo, state: &Path, out: &mut Vec<Line>) -> Result<(), St
     match undo {
         Undo::Act(act) => run_act(act, state, out).map(drop),
         Undo::Put { from, to } => {
-            if fs::symlink_metadata(to).is_ok_and(|m| m.file_type().is_symlink()) {
-                fs::remove_file(to).map_err(|e| format!("cannot remove {}: {e}", short(to)))?;
+            match fs::symlink_metadata(to) {
+                Ok(m) if m.file_type().is_symlink() => {
+                    fs::remove_file(to).map_err(|e| format!("cannot remove {}: {e}", short(to)))?;
+                }
+                Ok(_) => {
+                    out.push(Line::Say(format!(
+                        "{} is no link now, so it stays. The old copy is in {}",
+                        short(to),
+                        short(from)
+                    )));
+                    return Ok(());
+                }
+                Err(_) => {}
             }
             fs::rename(from, to).map_err(|e| format!("cannot move {} back: {e}", short(from)))
         }

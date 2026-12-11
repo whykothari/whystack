@@ -171,9 +171,6 @@ fn remove_servers(ctx: &mut Ctx, dir: &Path, owned: &ProjectMode, keep: Option<&
     if left.is_empty() {
         return Ok(kept);
     }
-    let mut row = owned.clone();
-    row.set("claude", "mcp", left.clone());
-    ctx.set_owned(dir, Some(row));
     Err(format!(
         "Claude did not take out these MCP servers of {}: {}. Fix it, then run again",
         short(dir),

@@ -48,7 +48,7 @@ fn trust(ctx: &mut Ctx, dir: &Path, row: &mut ProjectMode) -> Result<(), String>
         .into_iter()
         .map(|f| {
             let path = dir.join(f);
-            let sum = ctx.view.read(&path).ok().flatten().map(|t| whystack_base::file_hash::sha256(t.as_bytes()));
+            let sum = crate::mode::mode_file::bytes_sum(ctx, &path);
             (path, sum)
         })
         .collect();

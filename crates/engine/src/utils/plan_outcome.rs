@@ -259,6 +259,7 @@ fn apply_inner<J: Job>(env: Env, job: &J, want: Option<&str>, out: &mut Vec<Line
     for (n, act) in plan.acts.iter().enumerate() {
         match run_acts::run_act(act, &state, &mut said) {
             Ok(undo) => {
+                let undo = run_acts::keep_if_replaced(&plan.acts[..n], act, undo);
                 if let Some(id) = id {
                     change_history::set_undo(&ctx.db, id, n, &undo)?;
                 }

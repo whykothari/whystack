@@ -72,7 +72,7 @@ impl DomainState for ModeState {
         let changed = t
             .files
             .iter()
-            .find(|(p, s)| whystack_base::file_hash::hash_of(&fs::read_to_string(p).ok()) != *s)
+            .find(|(p, s)| fs::read(p).ok().map(|b| whystack_base::file_hash::sha256(&b)) != *s)
             .map(|(p, _)| p.clone());
         let added = (t.listed)(&t.dir)
             .into_iter()

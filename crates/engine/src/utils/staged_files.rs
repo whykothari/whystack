@@ -166,10 +166,6 @@ pub struct Write {
     pub entry: Entry,
 }
 
-pub fn to_write(c: &staged_files::Change) -> Result<Write, String> {
-    to_write_from(c, None)
-}
-
 pub fn to_write_from(c: &staged_files::Change, before: Option<Option<String>>) -> Result<Write, String> {
     let path = c.real.clone();
     let now = fs::read_to_string(&path).ok();

@@ -1,5 +1,7 @@
 use crate::*;
 
+#[cfg(test)]
+mod act_tests;
 pub mod change_history;
 pub mod change_lock;
 pub mod plan_outcome;

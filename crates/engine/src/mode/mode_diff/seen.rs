@@ -53,7 +53,7 @@ pub fn snapshot_with(project: &Path, read: &dyn Fn(&Path) -> Option<String>) -> 
 }
 
 pub fn claude_file() -> Option<PathBuf> {
-    std::env::var_os("CLAUDE_CONFIG_DIR").map(PathBuf::from).or_else(home).map(|d| d.join(".claude.json"))
+    home().map(|h| whystack_providers::agents::adapters::claude::claude_json(&h))
 }
 
 pub fn claude_servers(project: &Path, read: &dyn Fn(&Path) -> Option<String>) -> Option<String> {

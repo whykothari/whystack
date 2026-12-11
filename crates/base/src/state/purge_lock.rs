@@ -8,10 +8,12 @@ pub const CLOSED: &str = "whystack purge is running, so whystack does nothing no
 
 pub struct Purge {
     _file: File,
+    path: PathBuf,
 }
 
 impl Drop for Purge {
     fn drop(&mut self) {
+        let _ = fs::remove_file(&self.path);
         PURGING.store(false, Ordering::SeqCst);
     }
 }
@@ -28,12 +30,33 @@ fn open(path: &Path) -> Result<File, String> {
     fs::OpenOptions::new().create(true).append(true).open(path).map_err(|e| format!("cannot open the purge lock: {e}"))
 }
 
+fn same(file: &File, path: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        match (file.metadata(), fs::metadata(path)) {
+            (Ok(a), Ok(b)) => a.dev() == b.dev() && a.ino() == b.ino(),
+            _ => false,
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (file, path);
+        true
+    }
+}
+
 pub fn hold(state: &Path) -> Result<Purge, String> {
     let path = path_for(state);
-    let file = open(&path)?;
-    file.lock().map_err(|e| format!("cannot take the purge lock: {e}"))?;
+    let file = loop {
+        let file = open(&path)?;
+        file.lock().map_err(|e| format!("cannot take the purge lock: {e}"))?;
+        if same(&file, &path) {
+            break file;
+        }
+    };
     PURGING.store(true, Ordering::SeqCst);
-    Ok(Purge { _file: file })
+    Ok(Purge { _file: file, path })
 }
 
 fn shared(file: File) -> Result<File, String> {
@@ -48,16 +71,28 @@ pub fn share(state: &Path) -> Result<Option<File>, String> {
     if PURGING.load(Ordering::SeqCst) {
         return Ok(None);
     }
-    shared(open(&path_for(state))?).map(Some)
+    let path = path_for(state);
+    loop {
+        let file = shared(open(&path)?)?;
+        if same(&file, &path) {
+            return Ok(Some(file));
+        }
+    }
 }
 
 pub fn gate() -> Result<(), String> {
     if PURGING.load(Ordering::SeqCst) {
         return Ok(());
     }
-    match File::open(path_for(&super::whystack_folders::state_dir()?)) {
-        Ok(file) => shared(file).map(drop),
-        Err(_) => Ok(()),
+    let path = path_for(&super::whystack_folders::state_dir()?);
+    loop {
+        let Ok(file) = File::open(&path) else {
+            return Ok(());
+        };
+        let file = shared(file)?;
+        if same(&file, &path) {
+            return Ok(());
+        }
     }
 }
 
@@ -75,6 +110,7 @@ mod tests {
         let other = fs::OpenOptions::new().append(true).open(&path).unwrap();
         assert_eq!(shared(other).unwrap_err(), CLOSED);
         drop(purge);
+        assert!(!path.exists());
         assert!(share(&state).unwrap().is_some());
         let _ = fs::remove_dir_all(state.parent().unwrap());
     }

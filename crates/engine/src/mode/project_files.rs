@@ -51,6 +51,9 @@ pub fn delete_json(body: &str) -> Result<String, String> {
     let full = root.join(path);
     no_links_between(&root, &full)?;
     let meta = fs::symlink_metadata(&full).map_err(|e| e.to_string())?;
+    if meta.file_type().is_symlink() {
+        return Err(format!("{path} is a link, so the page does not delete it"));
+    }
     if meta.is_dir() {
         return Err(format!("{path} is a folder"));
     }
