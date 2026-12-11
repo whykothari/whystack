@@ -29,14 +29,9 @@ function modeSection(dir) {
       const files = approvalFiles(output);
       const asks = !result.ok && !yesFor && (files.length > 0 || /--yes/.test(output));
       const named = files.join(" and ") || "the files that whystack names below";
+      const sum = asks ? await approvalFor(dir, role) : null;
       const again = el("button", { type: "button" }, `I read ${named}. Apply it`);
-      again.onclick = async () => {
-        try {
-          await run(role, await approvalFor(dir, role));
-        } catch (error) {
-          status.textContent = error.message;
-        }
-      };
+      again.onclick = () => run(role, sum);
       status.textContent = result.ok ? `Done: the project uses ${role}. Start a new agent session in it.` : asks
         ? `The project has ${named}, so it can come from someone else. Read it in the project first.`
         : "whystack mode failed.";

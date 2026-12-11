@@ -155,6 +155,11 @@ function changeRole(project, role, rerender, asked = null) {
   const yes = asked?.files ?? false;
   const run = el("button", { type: "button", className: "primary" }, `Run whystack mode ${role}${yes ? " --yes" : ""}`);
   const trustBox = el("input", { type: "checkbox", checked: Boolean(asked?.trust) });
+  const codexFiles = Array.isArray(yes) ? yes.filter((f) => f.endsWith(".codex/config.toml")) : [];
+  const trustNote = codexFiles.length
+    ? el("p", { className: "warn", hidden: !trustBox.checked }, `It trusts the repo in Codex, so Codex reads every key in ${codexFiles.join(" and ")}.`)
+    : null;
+  trustBox.onchange = () => trustNote && (trustNote.hidden = !trustBox.checked);
   run.onclick = async () => {
     openInspector("Change mode", el("p", { className: "muted" }, `Running whystack mode ${role}.`));
     try {
@@ -162,14 +167,9 @@ function changeRole(project, role, rerender, asked = null) {
       const output = result.output || "";
       const files = approvalFiles(output);
       const asks = !result.ok && !yes && (files.length > 0 || /--yes/.test(output));
+      const sum = asks ? await approvalFor(project.dir, role) : null;
       const again = el("button", { type: "button" }, `I read ${files.join(" and ") || "the files"}. Apply it`);
-      again.onclick = async () => {
-        try {
-          changeRole(project, role, rerender, { files, sum: await approvalFor(project.dir, role), trust: trustBox.checked });
-        } catch (error) {
-          openInspector("Change mode", el("p", { className: "warn" }, error.message));
-        }
-      };
+      again.onclick = () => changeRole(project, role, rerender, { files, sum, trust: trustBox.checked });
       openInspector("Change mode",
         el("p", { className: result.ok ? "" : "warn" }, result.ok ? "Done. Start a new agent session in the project."
           : asks ? `The repo has ${files.join(" and ") || "a file that whystack names below"}, so it can come from someone else. Read it in the project first.` : "whystack mode failed."),
@@ -194,8 +194,8 @@ function changeRole(project, role, rerender, asked = null) {
     yes ? el("p", { className: "warn" }, [
       "With --yes, whystack applies the file that the repo has.",
       Array.isArray(yes) && yes.some((f) => f.endsWith(".whystack/config.toml")) ? `It applies every key in ${yes.filter((f) => f.endsWith(".whystack/config.toml")).join(" and ")}.` : "",
-      Array.isArray(yes) && yes.some((f) => f.endsWith(".codex/config.toml")) ? `It trusts the repo in Codex, so Codex reads every key in ${yes.filter((f) => f.endsWith(".codex/config.toml")).join(" and ")}.` : "",
     ].filter(Boolean).join(" ")) : null,
+    trustNote,
     role === "none" ? null : el("label", { className: "small-text" }, trustBox, " Trust this project in Codex. Codex then reads its .codex files and runs their hooks and MCP servers."),
     run,
   );
