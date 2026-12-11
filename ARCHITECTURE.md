@@ -359,11 +359,11 @@ This matches the `crates/` habit of uv and Zed. Pages keep names by what the use
 
 - Pick a mode has no agent list yet, so the user cannot untick an agent.
 - Pick a mode cannot start an MCP sign-in.
-- Override saves no `mcp_off` today (`crates/ui/web/pickmode.js`, `offPick`).
+- Override saves no `mcp_off` today (`crates/ui/web/pickfolds.js`, `offPick`).
 - The sum today is made before Settings, so it does not cover Merge, Override, or the unticks. The Full diff preview gives a stamp of the final change, and Apply checks it, but only when the user opened Full diff (`previewStamp` in `crates/ui/web/projects.js`).
 - The link list of the computer (`crates/engine/src/device/link_stack.rs`) and the project file lists (`crates/engine/src/mode/mode_diff`, `crates/projects/src/project/refuse_links.rs`) still name agents. They are not behind a port yet.
 - The Codex trust approval is in `crates/engine/src/mode/use_mode.rs`, not in the Codex adapter. The plan summary in `crates/engine/src/utils/plan_outcome.rs` and the file kinds in `crates/engine/src/utils/change_history.rs` also name Codex or Claude.
 - The support views of Providers (usage, tokens, limits, and the MCP list parsers) have code per agent that is not in an adapter.
 - The page has no button for `doctor`, `cleanup`, `self_update`, or `purge`. They are CLI commands only.
 - whystack-mcp is not in the version check at start, and `doctor` does not name it.
-- 6 source files in `crates/`, tests included, are over 400 lines. All are web files. The largest are `crates/ui/web/app.css` (1,867), `crates/ui/web/manage.js` (1,451), `crates/ui/web/edit.js` (1,358), and `crates/ui/web/pickmode.js` (1,035).
+- 3 source files in `crates/` are over 400 lines: `crates/ui/web/app.css` (1,867), `crates/engine/src/utils/tests.rs` (430), and `crates/ui/web/pickmode.js` (401). `openPickMode` alone is about 390 lines.
