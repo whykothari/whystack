@@ -123,6 +123,9 @@ pub fn revert_all(db: &Connection, state: &Path, id: i64) -> Result<Vec<String>,
             skipped.push(format!("{}: {e}", undo.shown()));
         }
     }
+    skipped.extend(said.into_iter().map(|line| match line {
+        Line::Say(text) | Line::Raw(text) => text,
+    }));
     for entry in change_history::entries(db, id, key.as_ref())?.iter().rev() {
         revert(entry, &mut skipped)?;
     }
