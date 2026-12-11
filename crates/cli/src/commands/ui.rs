@@ -18,7 +18,7 @@ pub fn run(args: &[String]) -> ExitCode {
     let beside =
         std::env::current_exe().ok().and_then(|e| e.parent().map(|d| d.join("whystack-ui"))).filter(|p| p.is_file());
     let mut broken = None;
-    let found = run_program::find("whystack-ui").or(beside).or_else(|| {
+    let mut from_clone = || {
         let top = clone_top()?;
         run_program::find("cargo")?;
         let built = top.join("target/release/whystack-ui");
@@ -46,7 +46,8 @@ pub fn run(args: &[String]) -> ExitCode {
             }
         }
         Some(built)
-    });
+    };
+    let found = from_clone().or_else(|| run_program::find("whystack-ui")).or(beside);
     if let Some(e) = broken {
         return fail(&e, 1);
     }

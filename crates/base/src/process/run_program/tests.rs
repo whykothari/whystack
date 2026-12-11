@@ -16,11 +16,20 @@ fn input_goes_on_stdin() {
 
 #[test]
 fn limit_stops_the_group() {
+    let pid_file = std::env::temp_dir().join(format!("whystack-group-{}", std::process::id()));
     let start = Instant::now();
     let mut spec = Spec::new("/bin/sh");
-    spec.args(["-c", "sleep 30 & sleep 30"]).limit(Duration::from_millis(300));
+    spec.args(["-c", "sleep 30 & echo $! > \"$1\"; sleep 30", "sh"]).arg(&pid_file).limit(Duration::from_millis(300));
     assert_eq!(run(&spec).unwrap_err(), Error::Limit(spec.limit));
     assert!(start.elapsed() < Duration::from_secs(5));
+    let pid = std::fs::read_to_string(&pid_file).unwrap().trim().to_string();
+    let _ = std::fs::remove_file(&pid_file);
+    let alive = || Command::new("/bin/kill").args(["-0", &pid]).stderr(Stdio::null()).status().unwrap().success();
+    let gone = Instant::now();
+    while alive() && gone.elapsed() < Duration::from_secs(2) {
+        thread::sleep(Duration::from_millis(20));
+    }
+    assert!(!alive());
 }
 
 #[test]

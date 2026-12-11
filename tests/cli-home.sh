@@ -33,7 +33,7 @@ has "$work/claude.log" "plugin install whystack@whystack-plugins --scope user" &
 has "$work/claude.log" "plugin install whystack-mod@whystack-plugins --scope user" && pass "link installs the whystack-mod plugin in Claude" || fail "link installs the whystack-mod plugin in Claude"
 ! has "$work/codex.log" "whystack-mod" && pass "link adds no whystack-mod to Codex" || fail "link adds no whystack-mod to Codex"
 has "$work/codex.log" "plugin marketplace add $work/share/whystack" && pass "link adds the whystack plugins from the package folder to Codex" || fail "link adds the whystack plugins from the package folder to Codex"
-! grep -q "whykothari/whystack " "$work/claude.log" "$work/codex.log" && pass "link fetches no whystack repo from GitHub" || fail "link fetches no whystack repo from GitHub"
+! grep -Eq 'whykothari/whystack( |$|\.git)' "$work/claude.log" "$work/codex.log" && pass "link fetches no whystack repo from GitHub" || fail "link fetches no whystack repo from GitHub"
 has "$work/codex.log" "plugin add whystack@whystack-plugins" && pass "link installs the whystack plugin in Codex" || fail "link installs the whystack plugin in Codex"
 has "$HOME/.codex/config.toml" 'default_tools_approval_mode = "writes"' && pass "Codex asks before a whystack write tool" || fail "Codex asks before a whystack write tool"
 ! has "$HOME/.codex/config.toml" 'project_root_markers' && pass "link copies no Codex setting" || fail "link copies no Codex setting"

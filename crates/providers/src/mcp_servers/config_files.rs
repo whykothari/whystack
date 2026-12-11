@@ -213,6 +213,7 @@ pub fn jobs_for(dir: &Path) -> Vec<Value> {
         match job.child.try_wait() {
             Ok(Some(status)) => job.state = if status.success() { "done" } else { "failed" },
             Ok(None) if job.started.elapsed() > LOGIN_LIMIT => {
+                run_program::kill_group(job.child.id());
                 let _ = job.child.kill();
                 let _ = job.child.wait();
                 job.state = "timed_out";

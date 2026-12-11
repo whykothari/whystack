@@ -8,12 +8,10 @@ pub const CLOSED: &str = "whystack purge is running, so whystack does nothing no
 
 pub struct Purge {
     _file: File,
-    path: PathBuf,
 }
 
 impl Drop for Purge {
     fn drop(&mut self) {
-        let _ = fs::remove_file(&self.path);
         PURGING.store(false, Ordering::SeqCst);
     }
 }
@@ -35,7 +33,7 @@ pub fn hold(state: &Path) -> Result<Purge, String> {
     let file = open(&path)?;
     file.lock().map_err(|e| format!("cannot take the purge lock: {e}"))?;
     PURGING.store(true, Ordering::SeqCst);
-    Ok(Purge { _file: file, path })
+    Ok(Purge { _file: file })
 }
 
 fn shared(file: File) -> Result<File, String> {
@@ -77,7 +75,6 @@ mod tests {
         let other = fs::OpenOptions::new().append(true).open(&path).unwrap();
         assert_eq!(shared(other).unwrap_err(), CLOSED);
         drop(purge);
-        assert!(!path.exists());
         assert!(share(&state).unwrap().is_some());
         let _ = fs::remove_dir_all(state.parent().unwrap());
     }

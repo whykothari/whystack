@@ -66,6 +66,7 @@ pub fn ask_in(
             }
         }
     })();
+    run_program::kill_group(child.id());
     let _ = child.kill();
     let _ = child.wait();
     result

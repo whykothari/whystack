@@ -86,7 +86,7 @@ fn os_get(account: &str) -> Result<Option<String>, String> {
     let tool =
         crate::run_program::find("secret-tool").ok_or("secret-tool is not on this computer, so the vault is off")?;
     let out = crate::run_program::run(
-        crate::run_program::Spec::new(tool).args(["lookup", "service", SERVICE, "account", account]),
+        crate::run_program::Spec::new(tool).args(["lookup", "service", SERVICE, "account", account]).with_stderr(),
     )?;
     match (out.ok, out.code) {
         (true, _) => Ok(Some(out.stdout)),

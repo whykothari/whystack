@@ -7,6 +7,6 @@
     "url": "https://github.com/whykothari"
   },
   "repository": "https://github.com/whykothari/whystack",
-  "license": "MIT",
+  "license": "Apache-2.0",
   "mcpServers": "./mcp.json"
 }
