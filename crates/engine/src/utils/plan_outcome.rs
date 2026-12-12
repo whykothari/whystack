@@ -255,7 +255,10 @@ fn apply_inner<J: Job>(env: Env, job: &J, want: Option<&str>, out: &mut Vec<Line
             &ctx.kind,
             ctx.mode.as_deref(),
             &plan.acts,
-            J::State::before(&ctx),
+            J::State::before(&ctx).or_else(|| {
+                (!ctx.project.is_empty())
+                    .then(|| json!({ "absent": true, "id": git_worktrees::project_id(Path::new(&ctx.project)) }))
+            }),
         )?;
         for w in &first {
             change_history::add(&tx, id, &w.entry, key.as_ref())?;

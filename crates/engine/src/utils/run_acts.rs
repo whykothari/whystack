@@ -39,7 +39,7 @@ pub enum Undo {
     Keep(String),
     IfLink { path: PathBuf, now: Option<PathBuf>, then: Box<Undo> },
     IfServer { dir: PathBuf, name: String, sum: String, then: Box<Undo> },
-    Plugin { id: String, scope: String },
+    Plugin { id: String, scope: String, reinstall: bool },
 }
 
 impl Undo {
@@ -53,7 +53,7 @@ impl Undo {
             Undo::IfServer { dir, name, sum, then } => {
                 json!({ "if_server": name, "dir": dir.display().to_string(), "sum": sum, "then": then.to_json() })
             }
-            Undo::Plugin { id, scope } => json!({ "plugin": id, "scope": scope }),
+            Undo::Plugin { id, scope, reinstall } => json!({ "plugin": id, "scope": scope, "reinstall": reinstall }),
         }
     }
 
@@ -70,7 +70,8 @@ impl Undo {
             return Some(Undo::IfServer { dir, name: name.to_string(), sum: sum.to_string(), then: then()? });
         }
         if let (Some(id), Some(scope)) = (v["plugin"].as_str(), v["scope"].as_str()) {
-            return Some(Undo::Plugin { id: id.to_string(), scope: scope.to_string() });
+            let reinstall = v["reinstall"] == true;
+            return Some(Undo::Plugin { id: id.to_string(), scope: scope.to_string(), reinstall });
         }
         if let (Some(from), Some(to)) = (path("put"), path("to")) {
             return Some(Undo::Put { from, to });
@@ -84,7 +85,10 @@ impl Undo {
             Undo::Put { from, to } => format!("move {} back to {}", short(from), short(to)),
             Undo::Keep(why) => why.clone(),
             Undo::IfLink { then, .. } | Undo::IfServer { then, .. } => then.shown(),
-            Undo::Plugin { id, .. } => format!("remove the plugin {id} after a failed run, else turn it off"),
+            Undo::Plugin { id, reinstall: false, .. } => {
+                format!("remove the plugin {id} after a failed run, else turn it off")
+            }
+            Undo::Plugin { id, reinstall: true, .. } => format!("turn the plugin {id} off after a failed run"),
         }
     }
 }
@@ -116,7 +120,7 @@ pub fn undo_of_run(program: &str, args: &[String], dir: &Option<PathBuf>) -> Und
             stdin: None,
         }),
         ("claude", ["plugin", "install", id, "--scope", scope]) => {
-            Undo::Plugin { id: id.to_string(), scope: scope.to_string() }
+            Undo::Plugin { id: id.to_string(), scope: scope.to_string(), reinstall: false }
         }
         ("claude", ["mcp", "remove", ..]) => Undo::Keep("the undo copy of ~/.claude.json puts the server back".into()),
         _ => Undo::Keep("plugins and marketplaces serve all projects, so they stay".into()),
@@ -140,10 +144,8 @@ pub fn undo_after_replace(before: &[Act], act: &Act, undo: Undo) -> Undo {
     let replaced = |kind: &str, add: &str, remove: &str| {
         named(act, kind, add).filter(|added| before.iter().any(|a| named(a, kind, remove).as_ref() == Some(added)))
     };
-    if replaced("plugin", "install", "uninstall").is_some() {
-        return Undo::Keep(
-            "the plugin was there before the run, so it stays, and the undo copy puts back its setting".into(),
-        );
+    if let Some((scope, id, _)) = replaced("plugin", "install", "uninstall") {
+        return Undo::Plugin { id, scope, reinstall: true };
     }
     match replaced("mcp", "add-json", "remove") {
         Some(_) => Undo::Keep("the undo copy of ~/.claude.json puts the old server back".into()),
@@ -234,7 +236,10 @@ pub fn run_undo(undo: &Undo, state: &Path, out: &mut Vec<Line>) -> Result<(), St
             fs::rename(from, to).map_err(|e| format!("cannot move {} back: {e}", short(from)))
         }
         Undo::Keep(_) => Ok(()),
-        Undo::Plugin { id, scope } => run_act(&plugin_run("uninstall", id, scope), state, out).map(drop),
+        Undo::Plugin { id, scope, reinstall } => {
+            let verb = if *reinstall { "disable" } else { "uninstall" };
+            run_act(&plugin_run(verb, id, scope), state, out).map(drop)
+        }
         Undo::IfLink { path, now, then } => {
             let same = match now {
                 Some(now) => fs::read_link(path).is_ok_and(|t| t == *now),

@@ -100,14 +100,9 @@ impl DomainState for ModeState {
             return None;
         }
         let dir = Path::new(&ctx.project);
-        let id = git_worktrees::project_id(dir);
-        Some(match project_modes::load(&ctx.db, dir).ok().flatten() {
-            Some(mut row) => {
-                row.id = row.id.or(id);
-                row.to_json()
-            }
-            None => json!({ "absent": true, "id": id }),
-        })
+        let mut row = project_modes::load(&ctx.db, dir).ok().flatten()?;
+        row.id = row.id.or(git_worktrees::project_id(dir));
+        Some(row.to_json())
     }
 
     fn save(ctx: &Ctx, tx: &Connection, vault_key: Option<&[u8; 32]>) -> Result<(), String> {

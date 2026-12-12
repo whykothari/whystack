@@ -138,7 +138,7 @@ pub fn revert_all(db: &Connection, state: &Path, id: i64, failed_run: bool) -> R
         revert(entry, &mut skipped)?;
     }
     for undo in undos.iter().filter(|_| !failed_run) {
-        if let run_acts::Undo::Plugin { id, scope } = undo
+        if let run_acts::Undo::Plugin { id, scope, reinstall: false } = undo
             && let Err(e) = run_acts::run_act(&run_acts::plugin_run("disable", id, scope), state, &mut Vec::new())
         {
             skipped.push(format!("claude plugin disable {id}: {e}"));

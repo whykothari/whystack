@@ -38,6 +38,21 @@ fn to_key(bytes: &[u8]) -> Option<[u8; KEY_LEN]> {
 }
 
 #[cfg(any(test, feature = "testing"))]
+fn os_store() -> bool {
+    true
+}
+
+#[cfg(all(not(any(test, feature = "testing")), target_os = "macos"))]
+fn os_store() -> bool {
+    Path::new("/usr/bin/security").is_file()
+}
+
+#[cfg(all(not(any(test, feature = "testing")), not(target_os = "macos")))]
+fn os_store() -> bool {
+    crate::run_program::find("secret-tool").is_some()
+}
+
+#[cfg(any(test, feature = "testing"))]
 fn os_get(account: &str) -> Result<Option<String>, String> {
     Ok(TEST_KEY.lock().unwrap().get(account).cloned())
 }
@@ -138,8 +153,13 @@ fn load(state: &Path, account: &str) -> Result<Option<String>, String> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(format!("cannot read the vault key file: {e}")),
     };
-    if !crate::macos_keychain::is_off()
-        && let Some(os) = os_get(account).ok().flatten()
+    let os = match os_get(account) {
+        _ if crate::macos_keychain::is_off() => None,
+        Ok(os) => os,
+        Err(e) if os_store() => return Err(format!("cannot check the Keychain for a second vault key: {e}")),
+        Err(_) => None,
+    };
+    if let Some(os) = os
         && os.trim() != text.trim()
     {
         return Err(format!(

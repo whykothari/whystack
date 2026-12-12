@@ -55,6 +55,20 @@ fn undo_refuses_a_new_checkout_at_the_path_of_the_mode_owner() {
 }
 
 #[test]
+fn a_plain_project_edit_keeps_the_project_id() {
+    let dir = scratch("plain");
+    let project = dir.join("p");
+    let file = project.join(".claude/settings.local.json");
+    fs::create_dir_all(&project).unwrap();
+    let edit = Edit::project(mode::HISTORY, &project, "set a plugin").write(&file, "{}\n", 0o600);
+    assert!(apply_with(env(&dir), &edit, None).ok);
+    let db = whystack_base::database::open_in(&dir.join("state")).unwrap();
+    let row = change_history::newest(&db, &project.display().to_string()).unwrap().unwrap();
+    assert_eq!(row.before.unwrap()["id"].as_str(), whystack_projects::git_worktrees::project_id(&project).as_deref());
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn a_page_delete_removes_empty_folders_and_undo_makes_the_file_again() {
     let dir = scratch("delete");
     let project = dir.join("p");

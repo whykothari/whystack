@@ -148,11 +148,21 @@ pub fn is_server(at: &[String]) -> bool {
     at.len() >= 2 && ["mcpServers", "mcp_servers"].contains(&at[at.len() - 2].as_str())
 }
 
-fn diff(old: &Value, new: &Value, at: &mut Path, out: &mut Vec<Op>) {
-    if is_server(at) && old != new {
-        out.push(Op { path: at.clone(), value: Some(new.clone()) });
-        return;
+pub fn whole_servers(ops: &[Op], value: &Value) -> Vec<Op> {
+    let mut out: Vec<Op> = Vec::new();
+    for op in ops {
+        let op = match (1..=op.path.len()).find(|&n| is_server(&op.path[..n])) {
+            Some(n) => Op { path: op.path[..n].to_vec(), value: get(value, &op.path[..n]).cloned() },
+            None => op.clone(),
+        };
+        if !out.iter().any(|o| o.path == op.path) {
+            out.push(op);
+        }
     }
+    out
+}
+
+fn diff(old: &Value, new: &Value, at: &mut Path, out: &mut Vec<Op>) {
     match (old, new) {
         (Value::Object(a), Value::Object(b)) => {
             for (k, v) in b {
@@ -189,7 +199,7 @@ pub fn merge_ops(value: &Value, ops: &[Op]) -> Value {
     let mut out = value.clone();
     for op in ops {
         match (&op.value, get(&out, &op.path)) {
-            (Some(v @ Value::Object(_)), Some(cur @ Value::Object(_))) if !is_server(&op.path) => {
+            (Some(v @ Value::Object(_)), Some(cur @ Value::Object(_))) => {
                 let merged = merge(cur, v);
                 set(&mut out, &op.path, merged);
             }
@@ -238,9 +248,12 @@ mod tests {
     fn a_changed_server_is_one_op() {
         let old = json!({ "mcp_servers": { "x": { "command": "a", "args": ["1"] } } });
         let new = json!({ "mcp_servers": { "x": { "command": "a", "args": ["2"] } } });
+        let leaf = ops(&old, &new);
+        assert_eq!(leaf[0].path, p(&["mcp_servers", "x", "args"]));
+        let now = json!({ "mcp_servers": { "x": { "command": "b", "args": ["2"] } } });
         assert_eq!(
-            ops(&old, &new),
-            vec![Op { path: p(&["mcp_servers", "x"]), value: Some(new["mcp_servers"]["x"].clone()) }]
+            whole_servers(&leaf, &now),
+            vec![Op { path: p(&["mcp_servers", "x"]), value: Some(now["mcp_servers"]["x"].clone()) }]
         );
     }
 

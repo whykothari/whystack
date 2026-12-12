@@ -217,6 +217,7 @@ pub fn to_write_from(c: &staged_files::Change, before: Option<Option<String>>) -
                 }
                 _ => new.clone(),
             };
+            let ops = json_paths::whole_servers(&ops, &parse(&path, &text).unwrap_or(new_v));
             let old_v = match before {
                 Some(Some(text)) => parse(&path, &text).or(cur).unwrap_or(old_v),
                 Some(None) => json!({}),
