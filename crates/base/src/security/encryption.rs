@@ -146,7 +146,7 @@ fn in_file(state: &Path) -> bool {
 
 fn load(state: &Path, account: &str) -> Result<Option<String>, String> {
     if !in_file(state) {
-        return if os_store() { os_get(account) } else { Ok(None) };
+        return os_get(account);
     }
     let text = match std::fs::read_to_string(state.join(KEY_FILE)) {
         Ok(text) => text,
@@ -227,10 +227,13 @@ pub fn key_exists(state: &Path) -> Result<bool, String> {
     if off() {
         return Ok(false);
     }
-    stored_key(state)
+    load(state, &account_for(state)).map(|found| found.is_some())
 }
 
 pub fn stored_key(state: &Path) -> Result<bool, String> {
+    if !in_file(state) && !os_store() {
+        return Ok(false);
+    }
     load(state, &account_for(state)).map(|found| found.is_some())
 }
 
