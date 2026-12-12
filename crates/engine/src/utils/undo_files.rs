@@ -25,6 +25,10 @@ fn put_back(
     if now == wrote || now == old {
         return Some(old.cloned());
     }
+    if at.len() >= 2 && ["mcpServers", "mcp_servers"].contains(&at[at.len() - 2].as_str()) {
+        left.push(at.to_vec());
+        return None;
+    }
     let (Some(Value::Object(now)), Some(Value::Object(wrote))) = (now, wrote) else {
         left.push(at.to_vec());
         return None;

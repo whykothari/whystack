@@ -118,7 +118,8 @@ pub fn purge(yes: bool) -> Result<Purged, String> {
     if !found.gone.is_empty() {
         let outcome = engine::apply(&whystack_engine::mode::forget_worktrees::Forget { quiet: false }, None);
         done.said.extend(crate::texts(&outcome.out));
-        if !outcome.ok {
+        let left = database::open_in(&state).is_ok_and(|db| whystack_engine::mode::forget_worktrees::any_gone(&db));
+        if !outcome.ok || left {
             return Ok(stop(done, "cannot remove the agent entries of the gone worktrees".to_string()));
         }
     }

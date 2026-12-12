@@ -1,5 +1,5 @@
 use super::*;
-use run_acts::{Undo, keep_if_replaced, run_act, run_undo};
+use run_acts::{Undo, run_act, run_undo, undo_after_replace};
 use tests::scratch;
 
 fn words(w: &[&str]) -> Vec<String> {
@@ -26,10 +26,11 @@ fn each_act_gives_an_undo_that_puts_the_old_state_back() {
     fs::remove_file(&dst).unwrap();
     let undo = run_act(&Act::Link { src: src.clone(), dst: dst.clone() }, &state, &mut out).unwrap();
     let unlink = Undo::Act(Act::Unlink { path: dst.clone() });
-    assert_eq!(undo, Undo::IfLink { path: dst.clone(), now: src.clone(), then: Box::new(unlink) });
+    assert_eq!(undo, Undo::IfLink { path: dst.clone(), now: Some(src.clone()), then: Box::new(unlink) });
     assert_eq!(Undo::from_json(&undo.to_json()), Some(undo.clone()));
     let back = run_act(&Act::Unlink { path: dst.clone() }, &state, &mut out).unwrap();
-    assert_eq!(back, Undo::Act(Act::Link { src: src.clone(), dst: dst.clone() }));
+    let relink = Undo::Act(Act::Link { src: src.clone(), dst: dst.clone() });
+    assert_eq!(back, Undo::IfLink { path: dst.clone(), now: None, then: Box::new(relink) });
     assert_eq!(Undo::from_json(&back.to_json()), Some(back));
     let _ = fs::remove_dir_all(&dir);
 }
@@ -74,9 +75,9 @@ fn a_replaced_claude_server_is_put_back_by_the_undo_copy() {
     let remove = claude(&["mcp", "remove", "--scope", "local", "docs"]);
     let add = claude(&["mcp", "add-json", "--scope", "local", "docs", "-"]);
     let undo = run_acts::undo_of_run("claude", &words(&["mcp", "add-json", "--scope", "local", "docs", "-"]), &None);
-    assert!(matches!(keep_if_replaced(&[remove], &add, undo.clone()), Undo::Keep(_)));
+    assert!(matches!(undo_after_replace(&[remove], &add, undo.clone()), Undo::Keep(_)));
     let other = claude(&["mcp", "remove", "--scope", "local", "web"]);
-    assert_eq!(keep_if_replaced(&[other], &add, undo.clone()), undo);
+    assert_eq!(undo_after_replace(&[other], &add, undo.clone()), undo);
 }
 
 #[test]
@@ -93,4 +94,32 @@ fn an_undo_keeps_a_link_that_points_elsewhere_now() {
     run_undo(&undo, &state, &mut out).unwrap();
     assert_eq!(fs::read_link(&dst).unwrap(), mine);
     let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn an_undo_of_an_unlink_keeps_a_new_link() {
+    let dir = scratch("undo-unlink-new");
+    let state = dir.join("state");
+    let (src, mine, dst) = (dir.join("src"), dir.join("mine"), dir.join("dst"));
+    fs::write(&src, "stack").unwrap();
+    fs::write(&mine, "mine").unwrap();
+    std::os::unix::fs::symlink(&src, &dst).unwrap();
+    let mut out = Vec::new();
+    let undo = run_act(&Act::Unlink { path: dst.clone() }, &state, &mut out).unwrap();
+    std::os::unix::fs::symlink(&mine, &dst).unwrap();
+    run_undo(&undo, &state, &mut out).unwrap();
+    assert_eq!(fs::read_link(&dst).unwrap(), mine);
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_reinstalled_role_plugin_is_disabled_and_a_new_one_removed() {
+    let install = claude(&["plugin", "install", "eng@stack", "--scope", "user"]);
+    let uninstall = claude(&["plugin", "uninstall", "eng@stack", "--scope", "user"]);
+    let undo = run_acts::undo_of_run("claude", &words(&["plugin", "install", "eng@stack", "--scope", "user"]), &None);
+    assert_eq!(undo, Undo::Act(claude(&["plugin", "uninstall", "eng@stack", "--scope", "user"])));
+    assert_eq!(
+        undo_after_replace(&[uninstall], &install, undo),
+        Undo::Act(claude(&["plugin", "disable", "eng@stack", "--scope", "user"]))
+    );
 }

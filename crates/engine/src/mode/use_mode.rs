@@ -166,6 +166,7 @@ pub fn run(ctx: &mut Ctx, ask: &ModeAsk, applying: bool) -> Result<Vec<String>, 
     if !asks.is_empty() {
         return Err(NEEDS_YES.to_string());
     }
+    ctx.domain.asked = format!("asked {} from {}\0", approvals.join(","), file_sum(ctx, &project).unwrap_or_default());
     mode_steps::apply_mode(ctx, &ask, &seen, &name, codex_trust, tracked)?;
     Ok(approvals)
 }

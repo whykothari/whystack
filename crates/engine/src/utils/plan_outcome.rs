@@ -175,15 +175,22 @@ pub fn apply_with<J: Job>(env: Env, job: &J, want: Option<&str>) -> Outcome {
     }
 }
 
-fn roll_back(db: &Connection, state: &Path, id: Option<i64>, why: String) -> String {
+fn roll_back(db: &Connection, state: &Path, id: Option<i64>, why: String, done_note: &str) -> String {
     let Some(id) = id else {
-        return why;
+        return format!("{why}{done_note}");
     };
-    let done = undo_files::revert_all(db, state, id)
-        .and_then(|left| change_history::finish(db, id, change_history::ROLLED_BACK, Some(&why)).map(|_| left));
+    let done = undo_files::revert_all(db, state, id).and_then(|left| {
+        let note = match left.is_empty() {
+            true => why.clone(),
+            false => format!("{why}. Rolled back in part, with these left: {}", left.join("; ")),
+        };
+        change_history::finish(db, id, change_history::ROLLED_BACK, Some(&note)).map(|_| left)
+    });
     match done {
-        Ok(left) if left.is_empty() => why,
-        Ok(left) => format!("{why}. But whystack could not put back all of it: {}", left.join("; ")),
+        Ok(left) if left.is_empty() => format!("{why}{done_note}"),
+        Ok(left) => {
+            format!("{why}, so whystack put back what this run changed, but not all of it: {}", left.join("; "))
+        }
         Err(e) => format!("{why}. The roll back failed too: {e}"),
     }
 }
@@ -260,7 +267,7 @@ fn apply_inner<J: Job>(env: Env, job: &J, want: Option<&str>, out: &mut Vec<Line
     for (n, act) in plan.acts.iter().enumerate() {
         match run_acts::run_act(act, &state, &mut said) {
             Ok(undo) => {
-                let undo = run_acts::keep_if_replaced(&plan.acts[..n], act, undo);
+                let undo = run_acts::undo_after_replace(&plan.acts[..n], act, undo);
                 if let Some(id) = id {
                     change_history::set_undo(&ctx.db, id, n, &undo)?;
                 }
@@ -271,7 +278,8 @@ fn apply_inner<J: Job>(env: Env, job: &J, want: Option<&str>, out: &mut Vec<Line
                     &ctx.db,
                     &state,
                     id,
-                    format!("{e}, so whystack put back what this run changed. Fix it, then run again"),
+                    e,
+                    ", so whystack put back what this run changed. Fix it, then run again",
                 ));
             }
         }
@@ -279,7 +287,7 @@ fn apply_inner<J: Job>(env: Env, job: &J, want: Option<&str>, out: &mut Vec<Line
     out.extend(said);
     let mut writes = match writes_now(&before) {
         Ok(w) => w,
-        Err(e) => return Err(roll_back(&ctx.db, &state, id, e)),
+        Err(e) => return Err(roll_back(&ctx.db, &state, id, e, "")),
     };
     let last = J::State::last_write(&ctx);
     writes.sort_by_key(|w| Some(&w.path) == last.as_ref());
@@ -295,7 +303,7 @@ fn apply_inner<J: Job>(env: Env, job: &J, want: Option<&str>, out: &mut Vec<Line
             None => put(w),
         };
         if let Err(e) = done {
-            return Err(roll_back(&ctx.db, &state, id, e));
+            return Err(roll_back(&ctx.db, &state, id, e, ""));
         }
     }
     out.extend(left_over(&ctx.expect).into_iter().map(Line::Say));

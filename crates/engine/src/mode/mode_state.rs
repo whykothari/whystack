@@ -13,6 +13,7 @@ pub struct Trust {
 pub struct ModeState {
     pub owned: BTreeMap<PathBuf, Option<ProjectMode>>,
     pub trust: Option<Trust>,
+    pub asked: String,
 }
 
 impl Ctx {
@@ -49,12 +50,13 @@ impl DomainState for ModeState {
     }
 
     fn sum_part(ctx: &Ctx) -> String {
-        let mut all: String = ctx
+        let mut all = ctx.domain.asked.clone();
+        all += &ctx
             .domain
             .owned
             .iter()
             .filter_map(|(dir, row)| Some(format!("approved {}={}", dir.display(), row.as_ref()?.approved.as_deref()?)))
-            .collect();
+            .collect::<String>();
         let Some(t) = &ctx.domain.trust else {
             return all;
         };
@@ -104,7 +106,12 @@ impl DomainState for ModeState {
         for (dir, row) in &ctx.domain.owned {
             match row {
                 Some(row) => project_modes::save(tx, row, vault_key)?,
-                None => project_modes::remove(tx, dir)?,
+                None => {
+                    project_modes::remove(tx, dir)?;
+                    if ctx.kind == "forget" {
+                        change_history::drop_copies(tx, &dir.display().to_string(), None)?;
+                    }
+                }
             }
         }
         Ok(())

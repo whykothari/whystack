@@ -37,7 +37,7 @@ pub enum Undo {
     Act(Act),
     Put { from: PathBuf, to: PathBuf },
     Keep(String),
-    IfLink { path: PathBuf, now: PathBuf, then: Box<Undo> },
+    IfLink { path: PathBuf, now: Option<PathBuf>, then: Box<Undo> },
     IfServer { dir: PathBuf, name: String, sum: String, then: Box<Undo> },
 }
 
@@ -47,9 +47,8 @@ impl Undo {
             Undo::Act(act) => json!({ "act": act.to_json() }),
             Undo::Put { from, to } => json!({ "put": from.display().to_string(), "to": to.display().to_string() }),
             Undo::Keep(why) => json!({ "keep": why }),
-            Undo::IfLink { path, now, then } => {
-                json!({ "if_link": path.display().to_string(), "now": now.display().to_string(), "then": then.to_json() })
-            }
+            Undo::IfLink { path, now, then } => json!({ "if_link": path.display().to_string(),
+                "now": now.as_ref().map(|n| n.display().to_string()), "then": then.to_json() }),
             Undo::IfServer { dir, name, sum, then } => {
                 json!({ "if_server": name, "dir": dir.display().to_string(), "sum": sum, "then": then.to_json() })
             }
@@ -62,8 +61,8 @@ impl Undo {
             return Some(Undo::Keep(why.to_string()));
         }
         let then = || Undo::from_json(&v["then"]).map(Box::new);
-        if let (Some(path), Some(now)) = (path("if_link"), path("now")) {
-            return Some(Undo::IfLink { path, now, then: then()? });
+        if let Some(at) = path("if_link") {
+            return Some(Undo::IfLink { path: at, now: path("now"), then: then()? });
         }
         if let (Some(name), Some(dir), Some(sum)) = (v["if_server"].as_str(), path("dir"), v["sum"].as_str()) {
             return Some(Undo::IfServer { dir, name: name.to_string(), sum: sum.to_string(), then: then()? });
@@ -112,7 +111,7 @@ pub fn undo_of_run(program: &str, args: &[String], dir: &Option<PathBuf>) -> Und
         }),
         ("claude", ["plugin", "install", id, "--scope", scope]) => Undo::Act(Act::Run {
             program: "claude".into(),
-            args: ["plugin", "disable", id, "--scope", scope].map(str::to_string).to_vec(),
+            args: ["plugin", "uninstall", id, "--scope", scope].map(str::to_string).to_vec(),
             dir: dir.clone(),
             stdin: None,
         }),
@@ -121,23 +120,33 @@ pub fn undo_of_run(program: &str, args: &[String], dir: &Option<PathBuf>) -> Und
     }
 }
 
-pub fn keep_if_replaced(before: &[Act], act: &Act, undo: Undo) -> Undo {
-    let server = |act: &Act, verb: &str| match act {
+pub fn undo_after_replace(before: &[Act], act: &Act, undo: Undo) -> Undo {
+    let named = |act: &Act, kind: &str, verb: &str| match act {
         Act::Run { program, args, dir, .. }
             if program == "claude"
                 && args.len() >= 5
-                && args[0] == "mcp"
+                && args[0] == kind
                 && args[1] == verb
-                && args[2] == "--scope" =>
+                && (args[2] == "--scope" || args[3] == "--scope") =>
         {
-            Some((args[3].clone(), args[4].clone(), dir.clone()))
+            let (name, scope) = if args[2] == "--scope" { (&args[4], &args[3]) } else { (&args[2], &args[4]) };
+            Some((scope.clone(), name.clone(), dir.clone()))
         }
         _ => None,
     };
-    match server(act, "add-json") {
-        Some(added) if before.iter().any(|a| server(a, "remove").as_ref() == Some(&added)) => {
-            Undo::Keep("the undo copy of ~/.claude.json puts the old server back".into())
-        }
+    let replaced = |kind: &str, add: &str, remove: &str| {
+        named(act, kind, add).filter(|added| before.iter().any(|a| named(a, kind, remove).as_ref() == Some(added)))
+    };
+    if let Some((scope, id, dir)) = replaced("plugin", "install", "uninstall") {
+        return Undo::Act(Act::Run {
+            program: "claude".into(),
+            args: vec!["plugin".into(), "disable".into(), id, "--scope".into(), scope],
+            dir,
+            stdin: None,
+        });
+    }
+    match replaced("mcp", "add-json", "remove") {
+        Some(_) => Undo::Keep("the undo copy of ~/.claude.json puts the old server back".into()),
         _ => undo,
     }
 }
@@ -167,7 +176,7 @@ pub fn run_act(act: &Act, state: &Path, out: &mut Vec<Line>) -> Result<Undo, Str
             let undo = place_now(src, dst, state, out)?.map_or(undo, |from| Undo::Put { from, to: dst.clone() });
             Ok(match undo {
                 Undo::Keep(_) => undo,
-                undo => Undo::IfLink { path: dst.clone(), now: src.clone(), then: Box::new(undo) },
+                undo => Undo::IfLink { path: dst.clone(), now: Some(src.clone()), then: Box::new(undo) },
             })
         }
         Act::Unlink { path } => {
@@ -178,7 +187,8 @@ pub fn run_act(act: &Act, state: &Path, out: &mut Vec<Line>) -> Result<Undo, Str
                 return Ok(Undo::Keep("it was no link".into()));
             };
             fs::remove_file(path).map_err(|e| format!("cannot remove {}: {e}", short(path)))?;
-            Ok(Undo::Act(Act::Link { src: target, dst: path.clone() }))
+            let relink = Undo::Act(Act::Link { src: target, dst: path.clone() });
+            Ok(Undo::IfLink { path: path.clone(), now: None, then: Box::new(relink) })
         }
         Act::Try { program, args } => {
             let mut spec = Spec::new(program);
@@ -216,7 +226,11 @@ pub fn run_undo(undo: &Undo, state: &Path, out: &mut Vec<Line>) -> Result<(), St
         }
         Undo::Keep(_) => Ok(()),
         Undo::IfLink { path, now, then } => {
-            if fs::read_link(path).is_ok_and(|t| t == *now) {
+            let same = match now {
+                Some(now) => fs::read_link(path).is_ok_and(|t| t == *now),
+                None => fs::symlink_metadata(path).is_err(),
+            };
+            if same {
                 return run_undo(then, state, out);
             }
             out.push(Line::Say(format!("{} changed after whystack linked it, so it stays", short(path))));
@@ -258,7 +272,7 @@ fn guard_server(undo: Undo, args: &[String], dir: &Option<PathBuf>) -> Undo {
     };
     match server_sum(dir, name) {
         Some(sum) => Undo::IfServer { dir: dir.clone(), name: name.to_string(), sum, then: Box::new(undo) },
-        None => undo,
+        None => Undo::Keep("whystack cannot read the server it added, so undo keeps it".into()),
     }
 }
 

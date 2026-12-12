@@ -125,8 +125,12 @@ fn os_set(account: &str, text: &str) -> Result<(), String> {
 
 const KEY_FILE: &str = "vault.key";
 
+fn in_file(state: &Path) -> bool {
+    crate::macos_keychain::is_off() || state.join(KEY_FILE).is_file()
+}
+
 fn load(state: &Path, account: &str) -> Result<Option<String>, String> {
-    if !crate::macos_keychain::is_off() {
+    if !in_file(state) {
         return os_get(account);
     }
     match std::fs::read_to_string(state.join(KEY_FILE)) {
@@ -137,7 +141,7 @@ fn load(state: &Path, account: &str) -> Result<Option<String>, String> {
 }
 
 fn save(state: &Path, account: &str, text: &str) -> Result<(), String> {
-    if !crate::macos_keychain::is_off() {
+    if !in_file(state) {
         return os_set(account, text);
     }
     std::fs::create_dir_all(state).map_err(|e| format!("cannot make the state folder: {e}"))?;
