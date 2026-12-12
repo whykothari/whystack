@@ -179,7 +179,7 @@ fn roll_back(db: &Connection, state: &Path, id: Option<i64>, why: String, done_n
     let Some(id) = id else {
         return format!("{why}{done_note}");
     };
-    let done = undo_files::revert_all(db, state, id).and_then(|left| {
+    let done = undo_files::revert_all(db, state, id, true).and_then(|left| {
         let note = match left.is_empty() {
             true => why.clone(),
             false => format!("{why}. Rolled back in part, with these left: {}", left.join("; ")),

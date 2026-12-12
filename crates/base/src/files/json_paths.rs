@@ -144,7 +144,15 @@ pub fn ops(old: &Value, new: &Value) -> Vec<Op> {
     out
 }
 
+pub fn is_server(at: &[String]) -> bool {
+    at.len() >= 2 && ["mcpServers", "mcp_servers"].contains(&at[at.len() - 2].as_str())
+}
+
 fn diff(old: &Value, new: &Value, at: &mut Path, out: &mut Vec<Op>) {
+    if is_server(at) && old != new {
+        out.push(Op { path: at.clone(), value: Some(new.clone()) });
+        return;
+    }
     match (old, new) {
         (Value::Object(a), Value::Object(b)) => {
             for (k, v) in b {
@@ -181,7 +189,7 @@ pub fn merge_ops(value: &Value, ops: &[Op]) -> Value {
     let mut out = value.clone();
     for op in ops {
         match (&op.value, get(&out, &op.path)) {
-            (Some(v @ Value::Object(_)), Some(cur @ Value::Object(_))) => {
+            (Some(v @ Value::Object(_)), Some(cur @ Value::Object(_))) if !is_server(&op.path) => {
                 let merged = merge(cur, v);
                 set(&mut out, &op.path, merged);
             }
@@ -224,6 +232,16 @@ mod tests {
         let found = ops(&old, &new);
         let now = json!({ "a": 1, "b": { "c": 2 }, "gone": { "x": 1 }, "act": true });
         assert_eq!(apply_ops(&now, &found), json!({ "a": 1, "b": { "c": 3, "d": 4 }, "act": true }));
+    }
+
+    #[test]
+    fn a_changed_server_is_one_op() {
+        let old = json!({ "mcp_servers": { "x": { "command": "a", "args": ["1"] } } });
+        let new = json!({ "mcp_servers": { "x": { "command": "a", "args": ["2"] } } });
+        assert_eq!(
+            ops(&old, &new),
+            vec![Op { path: p(&["mcp_servers", "x"]), value: Some(new["mcp_servers"]["x"].clone()) }]
+        );
     }
 
     #[test]

@@ -47,9 +47,7 @@ fn undo_refuses_a_new_checkout_at_the_path_of_the_mode_owner() {
     let edit = Edit::project(mode::HISTORY, &project, "changed AGENTS.md on the page").write(&file, "new\n", 0o644);
     assert!(apply_with(env(&dir), &ProjectEdit(edit), None).ok);
     let db = whystack_base::database::open_in(&dir.join("state")).unwrap();
-    let mut row = ProjectMode::new(&project);
-    row.id = Some("gone".into());
-    mode::project_modes::save(&db, &row, None).unwrap();
+    db.execute(&format!("UPDATE {} SET before = jsonb_set(before, '$.id', 'gone')", mode::HISTORY), []).unwrap();
     drop(db);
     assert!(crate::undo(env(&dir), &project).is_err());
     assert_eq!(fs::read_to_string(&file).unwrap(), "new\n");

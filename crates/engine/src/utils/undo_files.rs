@@ -25,7 +25,7 @@ fn put_back(
     if now == wrote || now == old {
         return Some(old.cloned());
     }
-    if at.len() >= 2 && ["mcpServers", "mcp_servers"].contains(&at[at.len() - 2].as_str()) {
+    if json_paths::is_server(at) {
         left.push(at.to_vec());
         return None;
     }
@@ -118,11 +118,15 @@ pub fn revert(entry: &Entry, skipped: &mut Vec<String>) -> Result<(), String> {
     Ok(())
 }
 
-pub fn revert_all(db: &Connection, state: &Path, id: i64) -> Result<Vec<String>, String> {
+pub fn revert_all(db: &Connection, state: &Path, id: i64, failed_run: bool) -> Result<Vec<String>, String> {
     let key = change_history::found_key(state);
     let mut skipped = Vec::new();
     let mut said = Vec::new();
-    for undo in change_history::undos(db, id)?.iter().rev() {
+    let undos = change_history::undos(db, id)?;
+    for undo in undos.iter().rev() {
+        if !failed_run && matches!(undo, run_acts::Undo::Plugin { .. }) {
+            continue;
+        }
         if let Err(e) = run_acts::run_undo(undo, state, &mut said) {
             skipped.push(format!("{}: {e}", undo.shown()));
         }
@@ -132,6 +136,13 @@ pub fn revert_all(db: &Connection, state: &Path, id: i64) -> Result<Vec<String>,
     }));
     for entry in change_history::entries(db, id, key.as_ref())?.iter().rev() {
         revert(entry, &mut skipped)?;
+    }
+    for undo in undos.iter().filter(|_| !failed_run) {
+        if let run_acts::Undo::Plugin { id, scope } = undo
+            && let Err(e) = run_acts::run_act(&run_acts::plugin_run("disable", id, scope), state, &mut Vec::new())
+        {
+            skipped.push(format!("claude plugin disable {id}: {e}"));
+        }
     }
     Ok(skipped)
 }
@@ -150,7 +161,7 @@ pub fn rollback_stale(db: &Connection, state: &Path) -> Result<Vec<String>, Stri
             said.push("whystack found an apply that a crash cut short. It has no readable copy of some of its files, so it changed no file. Check the files of that apply".to_string());
             continue;
         }
-        let skipped = revert_all(db, state, id)?;
+        let skipped = revert_all(db, state, id, true)?;
         change_history::finish(db, id, change_history::ROLLED_BACK, Some("a crash left it pending"))?;
         said.push(format!(
             "whystack rolled back an apply that a crash cut short ({} files left as they are)",
@@ -194,7 +205,7 @@ pub fn undo(env: Env, project: &Path, restore: Restore, owner: Owner) -> Result<
             short(project)
         ));
     }
-    let skipped = revert_all(&db, &env.state, row.id)?;
+    let skipped = revert_all(&db, &env.state, row.id, false)?;
     let tx = db.unchecked_transaction().map_err(whystack_base::database::err)?;
     restore(&tx, &row, project, change_history::found_key(&env.state).as_ref())?;
     change_history::finish(&tx, row.id, change_history::UNDONE, None)?;

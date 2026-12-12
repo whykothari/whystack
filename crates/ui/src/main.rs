@@ -66,7 +66,9 @@ fn main() {
     WATCH.set(watch).expect("watch is set once");
     if watch {
         let state = whystack_base::whystack_folders::state_dir().unwrap_or_else(|e| fail(&e));
-        if state.join("whystack.db").is_file() && !state.join("vault.key").is_file() {
+        if !state.join("vault.key").is_file()
+            && (state.join("whystack.db").is_file() || whystack_base::encryption::key_exists(&state).unwrap_or(true))
+        {
             fail(&format!(
                 "{} uses the Keychain vault key, so --watch does not open it. Start --watch with its own HOME",
                 state.display()

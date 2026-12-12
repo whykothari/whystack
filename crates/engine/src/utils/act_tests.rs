@@ -113,13 +113,11 @@ fn an_undo_of_an_unlink_keeps_a_new_link() {
 }
 
 #[test]
-fn a_reinstalled_role_plugin_is_disabled_and_a_new_one_removed() {
+fn a_reinstalled_role_plugin_stays_and_a_new_one_has_a_plugin_undo() {
     let install = claude(&["plugin", "install", "eng@stack", "--scope", "user"]);
     let uninstall = claude(&["plugin", "uninstall", "eng@stack", "--scope", "user"]);
     let undo = run_acts::undo_of_run("claude", &words(&["plugin", "install", "eng@stack", "--scope", "user"]), &None);
-    assert_eq!(undo, Undo::Act(claude(&["plugin", "uninstall", "eng@stack", "--scope", "user"])));
-    assert_eq!(
-        undo_after_replace(&[uninstall], &install, undo),
-        Undo::Act(claude(&["plugin", "disable", "eng@stack", "--scope", "user"]))
-    );
+    assert_eq!(undo, Undo::Plugin { id: "eng@stack".into(), scope: "user".into() });
+    assert_eq!(Undo::from_json(&undo.to_json()), Some(undo.clone()));
+    assert!(matches!(undo_after_replace(&[uninstall], &install, undo), Undo::Keep(_)));
 }

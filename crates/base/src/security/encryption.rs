@@ -133,11 +133,21 @@ fn load(state: &Path, account: &str) -> Result<Option<String>, String> {
     if !in_file(state) {
         return os_get(account);
     }
-    match std::fs::read_to_string(state.join(KEY_FILE)) {
-        Ok(text) => Ok(Some(text)),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(e) => Err(format!("cannot read the vault key file: {e}")),
+    let text = match std::fs::read_to_string(state.join(KEY_FILE)) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(format!("cannot read the vault key file: {e}")),
+    };
+    if !crate::macos_keychain::is_off()
+        && let Some(os) = os_get(account).ok().flatten()
+        && os.trim() != text.trim()
+    {
+        return Err(format!(
+            "{} and the Keychain hold two different vault keys for this state folder, so whystack opens neither",
+            state.join(KEY_FILE).display()
+        ));
     }
+    Ok(Some(text))
 }
 
 fn save(state: &Path, account: &str, text: &str) -> Result<(), String> {
@@ -271,6 +281,18 @@ mod tests {
     fn account_names_the_state_folder() {
         assert_ne!(account_for(Path::new("/a")), account_for(Path::new("/b")));
         assert!(account_for(Path::new("/a")).starts_with("state-"));
+    }
+
+    #[test]
+    fn two_different_keys_open_neither() {
+        let state = std::env::temp_dir().join(format!("whystack-vault-{}", std::process::id()));
+        std::fs::create_dir_all(&state).unwrap();
+        std::fs::write(state.join(KEY_FILE), random_hex(KEY_LEN).unwrap()).unwrap();
+        os_set(&account_for(&state), &random_hex(KEY_LEN).unwrap()).unwrap();
+        assert!(load(&state, &account_for(&state)).is_err());
+        os_forget(&account_for(&state));
+        assert!(load(&state, &account_for(&state)).unwrap().is_some());
+        let _ = std::fs::remove_dir_all(&state);
     }
 
     #[test]

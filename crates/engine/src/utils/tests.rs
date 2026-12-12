@@ -74,7 +74,7 @@ fn undo_puts_back_keys_and_removes_made_files() {
     let mut value = read(&file);
     value["mine"] = json!(true);
     fs::write(&file, pretty(&value)).unwrap();
-    let skipped = undo_files::revert_all(&db, &state, id).unwrap();
+    let skipped = undo_files::revert_all(&db, &state, id, false).unwrap();
     assert!(skipped.is_empty(), "{skipped:?}");
     assert_eq!(read(&file), json!({ "a": 1, "mine": true }));
     assert!(!made.exists() && !list.exists());
@@ -90,7 +90,7 @@ fn undo_skips_a_key_that_changed_after_the_apply() {
     fs::write(&file, "{\"a\": 1}").unwrap();
     let id = applied(&db, &state, &[change(&file, Some("{\"a\": 1}"), Some("{\"a\": 2}"))], change_history::DONE);
     fs::write(&file, "{\"a\": 5}").unwrap();
-    let skipped = undo_files::revert_all(&db, &state, id).unwrap();
+    let skipped = undo_files::revert_all(&db, &state, id, false).unwrap();
     assert_eq!(skipped.len(), 1);
     assert_eq!(read(&file), json!({ "a": 5 }));
     let _ = fs::remove_dir_all(&dir);
@@ -144,7 +144,7 @@ fn undo_keeps_keys_that_an_agent_added_inside_a_new_object() {
         change_history::DONE,
     );
     fs::write(&file, "{\"projects\": {\"/p\": {\"mcp\": {\"a\": 1}, \"cost\": 3}}}").unwrap();
-    let skipped = undo_files::revert_all(&db, &state, id).unwrap();
+    let skipped = undo_files::revert_all(&db, &state, id, false).unwrap();
     assert!(skipped.is_empty(), "{skipped:?}");
     assert_eq!(read(&file), json!({ "projects": { "/p": { "cost": 3 } } }));
     let _ = fs::remove_dir_all(&dir);
@@ -158,7 +158,7 @@ fn undo_puts_back_a_null_value() {
     let file = dir.join("settings.json");
     fs::write(&file, "{\"a\": null}").unwrap();
     let id = applied(&db, &state, &[change(&file, Some("{\"a\": null}"), Some("{\"a\": 2}"))], change_history::DONE);
-    undo_files::revert_all(&db, &state, id).unwrap();
+    undo_files::revert_all(&db, &state, id, false).unwrap();
     assert_eq!(read(&file), json!({ "a": null }));
     let _ = fs::remove_dir_all(&dir);
 }
@@ -194,7 +194,7 @@ fn a_plain_copy_needs_no_key() {
     assert!(undo_files::can_undo(&db, "/p").is_some());
     let found = change_history::entries(&db, id, None).unwrap();
     assert!(!found[0].lost && found[0].data == Some(json!({ "old": "old" })));
-    undo_files::revert_all(&db, &state, id).unwrap();
+    undo_files::revert_all(&db, &state, id, false).unwrap();
     assert_eq!(fs::read_to_string(&file).unwrap(), "old");
     let _ = fs::remove_dir_all(&dir);
 }
@@ -253,7 +253,7 @@ fn undo_makes_a_removed_file_again_with_its_mode() {
     gone.mode = 0o600;
     let id = applied(&db, &state, &[gone], change_history::DONE);
     assert!(!file.exists());
-    undo_files::revert_all(&db, &state, id).unwrap();
+    undo_files::revert_all(&db, &state, id, false).unwrap();
     assert_eq!(fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o600);
     let _ = fs::remove_dir_all(&dir);
 }
@@ -299,11 +299,11 @@ fn undo_of_a_made_file_keeps_what_the_user_added() {
     let mut value = read(&made);
     value["permissions"] = json!({ "allow": ["Bash(ls)"] });
     fs::write(&made, pretty(&value)).unwrap();
-    let skipped = undo_files::revert_all(&db, &state, id).unwrap();
+    let skipped = undo_files::revert_all(&db, &state, id, false).unwrap();
     assert!(skipped.is_empty(), "{skipped:?}");
     assert_eq!(read(&made), json!({ "permissions": { "allow": ["Bash(ls)"] } }));
     let id = applied(&db, &state, &[change(&dir.join("only.json"), None, Some("{\"a\": 1}"))], change_history::DONE);
-    undo_files::revert_all(&db, &state, id).unwrap();
+    undo_files::revert_all(&db, &state, id, false).unwrap();
     assert!(!dir.join("only.json").exists());
     let _ = fs::remove_dir_all(&dir);
 }
@@ -324,7 +324,7 @@ fn undo_puts_back_the_value_from_before_an_act() {
     put(&w).unwrap();
     change_history::finish(&db, id, change_history::DONE, None).unwrap();
     assert_eq!(read(&file)["enabledPlugins"]["e@w"], false);
-    undo_files::revert_all(&db, &state, id).unwrap();
+    undo_files::revert_all(&db, &state, id, false).unwrap();
     assert_eq!(read(&file), json!({ "model": "x" }));
     let _ = fs::remove_dir_all(&dir);
 }
@@ -337,12 +337,12 @@ fn undo_leaves_a_made_file_that_the_user_emptied_or_removed() {
     let made = dir.join("config.toml");
     let id = applied(&db, &state, &[change(&made, None, Some("[a]\nb = 1\n"))], change_history::DONE);
     fs::write(&made, "# mine\n").unwrap();
-    assert!(undo_files::revert_all(&db, &state, id).unwrap().is_empty());
+    assert!(undo_files::revert_all(&db, &state, id, false).unwrap().is_empty());
     assert_eq!(fs::read_to_string(&made).unwrap(), "# mine\n");
     let gone = dir.join("gone.json");
     let id = applied(&db, &state, &[change(&gone, None, Some("{\"a\": 1}"))], change_history::DONE);
     fs::remove_file(&gone).unwrap();
-    assert!(undo_files::revert_all(&db, &state, id).unwrap().is_empty());
+    assert!(undo_files::revert_all(&db, &state, id, false).unwrap().is_empty());
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -357,7 +357,7 @@ fn undo_of_a_kept_key_under_a_new_object_reports_nothing() {
         change(&file, Some("{\"model\": \"x\"}"), Some("{\"model\": \"x\", \"enabledPlugins\": {\"e@w\": false}}"));
     c.keep = vec![vec!["enabledPlugins".into(), "e@w".into()]];
     let id = applied(&db, &state, &[c], change_history::DONE);
-    let skipped = undo_files::revert_all(&db, &state, id).unwrap();
+    let skipped = undo_files::revert_all(&db, &state, id, false).unwrap();
     assert!(skipped.is_empty(), "{skipped:?}");
     assert_eq!(read(&file), json!({ "model": "x" }));
     let _ = fs::remove_dir_all(&dir);

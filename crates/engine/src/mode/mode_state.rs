@@ -96,10 +96,18 @@ impl DomainState for ModeState {
     }
 
     fn before(ctx: &Ctx) -> Option<Value> {
-        (!ctx.project.is_empty())
-            .then(|| project_modes::load(&ctx.db, Path::new(&ctx.project)).ok().flatten())
-            .flatten()
-            .map(|o| o.to_json())
+        if ctx.project.is_empty() {
+            return None;
+        }
+        let dir = Path::new(&ctx.project);
+        let id = git_worktrees::project_id(dir);
+        Some(match project_modes::load(&ctx.db, dir).ok().flatten() {
+            Some(mut row) => {
+                row.id = row.id.or(id);
+                row.to_json()
+            }
+            None => json!({ "absent": true, "id": id }),
+        })
     }
 
     fn save(ctx: &Ctx, tx: &Connection, vault_key: Option<&[u8; 32]>) -> Result<(), String> {
@@ -127,7 +135,7 @@ pub fn restore_before(
     if row.table != HISTORY {
         return Ok(());
     }
-    match row.before.as_ref().filter(|b| !b.is_null()) {
+    match row.before.as_ref().filter(|b| !b.is_null() && b["absent"] != true) {
         Some(before) => project_modes::save(tx, &ProjectMode::from_json(before), vault_key),
         None if !project.as_os_str().is_empty() => project_modes::remove(tx, project),
         None => Ok(()),

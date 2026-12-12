@@ -25,6 +25,11 @@ pub fn run(ctx: &mut Ctx, quiet: bool, strict: bool) -> Result<(), String> {
         if !dir.is_absolute() {
             continue;
         }
+        if strict && fs::symlink_metadata(&dir).is_err() {
+            let note = (!quiet).then(|| format!("{} is gone, so whystack removed its mode record", short(&dir)));
+            failed |= forget(ctx, &row, note).is_err();
+            continue;
+        }
         if let Some(main) = &row.worktree
             && git_worktrees::worktree_gone(&dir, main)
         {

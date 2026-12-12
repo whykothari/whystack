@@ -39,6 +39,7 @@ pub enum Undo {
     Keep(String),
     IfLink { path: PathBuf, now: Option<PathBuf>, then: Box<Undo> },
     IfServer { dir: PathBuf, name: String, sum: String, then: Box<Undo> },
+    Plugin { id: String, scope: String },
 }
 
 impl Undo {
@@ -52,6 +53,7 @@ impl Undo {
             Undo::IfServer { dir, name, sum, then } => {
                 json!({ "if_server": name, "dir": dir.display().to_string(), "sum": sum, "then": then.to_json() })
             }
+            Undo::Plugin { id, scope } => json!({ "plugin": id, "scope": scope }),
         }
     }
 
@@ -67,6 +69,9 @@ impl Undo {
         if let (Some(name), Some(dir), Some(sum)) = (v["if_server"].as_str(), path("dir"), v["sum"].as_str()) {
             return Some(Undo::IfServer { dir, name: name.to_string(), sum: sum.to_string(), then: then()? });
         }
+        if let (Some(id), Some(scope)) = (v["plugin"].as_str(), v["scope"].as_str()) {
+            return Some(Undo::Plugin { id: id.to_string(), scope: scope.to_string() });
+        }
         if let (Some(from), Some(to)) = (path("put"), path("to")) {
             return Some(Undo::Put { from, to });
         }
@@ -79,6 +84,7 @@ impl Undo {
             Undo::Put { from, to } => format!("move {} back to {}", short(from), short(to)),
             Undo::Keep(why) => why.clone(),
             Undo::IfLink { then, .. } | Undo::IfServer { then, .. } => then.shown(),
+            Undo::Plugin { id, .. } => format!("remove the plugin {id} after a failed run, else turn it off"),
         }
     }
 }
@@ -109,12 +115,9 @@ pub fn undo_of_run(program: &str, args: &[String], dir: &Option<PathBuf>) -> Und
             dir: dir.clone(),
             stdin: None,
         }),
-        ("claude", ["plugin", "install", id, "--scope", scope]) => Undo::Act(Act::Run {
-            program: "claude".into(),
-            args: ["plugin", "uninstall", id, "--scope", scope].map(str::to_string).to_vec(),
-            dir: dir.clone(),
-            stdin: None,
-        }),
+        ("claude", ["plugin", "install", id, "--scope", scope]) => {
+            Undo::Plugin { id: id.to_string(), scope: scope.to_string() }
+        }
         ("claude", ["mcp", "remove", ..]) => Undo::Keep("the undo copy of ~/.claude.json puts the server back".into()),
         _ => Undo::Keep("plugins and marketplaces serve all projects, so they stay".into()),
     }
@@ -137,13 +140,10 @@ pub fn undo_after_replace(before: &[Act], act: &Act, undo: Undo) -> Undo {
     let replaced = |kind: &str, add: &str, remove: &str| {
         named(act, kind, add).filter(|added| before.iter().any(|a| named(a, kind, remove).as_ref() == Some(added)))
     };
-    if let Some((scope, id, dir)) = replaced("plugin", "install", "uninstall") {
-        return Undo::Act(Act::Run {
-            program: "claude".into(),
-            args: vec!["plugin".into(), "disable".into(), id, "--scope".into(), scope],
-            dir,
-            stdin: None,
-        });
+    if replaced("plugin", "install", "uninstall").is_some() {
+        return Undo::Keep(
+            "the plugin was there before the run, so it stays, and the undo copy puts back its setting".into(),
+        );
     }
     match replaced("mcp", "add-json", "remove") {
         Some(_) => Undo::Keep("the undo copy of ~/.claude.json puts the old server back".into()),
@@ -204,6 +204,15 @@ pub fn run_act(act: &Act, state: &Path, out: &mut Vec<Line>) -> Result<Undo, Str
     }
 }
 
+pub fn plugin_run(verb: &str, id: &str, scope: &str) -> Act {
+    Act::Run {
+        program: "claude".into(),
+        args: ["plugin", verb, id, "--scope", scope].map(str::to_string).to_vec(),
+        dir: None,
+        stdin: None,
+    }
+}
+
 pub fn run_undo(undo: &Undo, state: &Path, out: &mut Vec<Line>) -> Result<(), String> {
     match undo {
         Undo::Act(act) => run_act(act, state, out).map(drop),
@@ -225,6 +234,7 @@ pub fn run_undo(undo: &Undo, state: &Path, out: &mut Vec<Line>) -> Result<(), St
             fs::rename(from, to).map_err(|e| format!("cannot move {} back: {e}", short(from)))
         }
         Undo::Keep(_) => Ok(()),
+        Undo::Plugin { id, scope } => run_act(&plugin_run("uninstall", id, scope), state, out).map(drop),
         Undo::IfLink { path, now, then } => {
             let same = match now {
                 Some(now) => fs::read_link(path).is_ok_and(|t| t == *now),
