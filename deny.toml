@@ -1,0 +1,47 @@
+# cargo-deny policy for the whystack workspace. CI runs it when the check workflow is started by hand. Run `cargo deny check` before a merge.
+
+[graph]
+all-features = true
+# The targets that a release ships, from .github/workflows/release.yml.
+targets = [
+  "aarch64-apple-darwin",
+  "x86_64-apple-darwin",
+  "x86_64-unknown-linux-musl",
+  "aarch64-unknown-linux-musl",
+]
+
+[advisories]
+# Unmaintained crates fail too, so that a dead dependency shows before it gets a flaw.
+unmaintained = "all"
+yanked = "deny"
+
+[licenses]
+# The licences that whystack accepts in its dependencies, not only the ones in use today.
+# Before you add a licence, check https://opensource.google/documentation/reference/thirdparty/licenses
+# and ask the owner. Never add a copyleft licence such as GPL or AGPL.
+allow = [
+  # Apache-2.0: the whystack crates, and most dependencies as MIT OR Apache-2.0.
+  "Apache-2.0",
+  # BSD-3-Clause. Used by: subtle.
+  "BSD-3-Clause",
+  # CDLA-Permissive-2.0. Used by: webpki-roots.
+  "CDLA-Permissive-2.0",
+  # ISC. Used by: ring, rustls, rustls-native-certs, rustls-webpki, untrusted.
+  "ISC",
+  # MIT. Used by: bytes, libsqlite3-sys, rusqlite, ruzstd, and most dependencies as MIT OR Apache-2.0.
+  "MIT",
+  # Unicode-3.0. Used by: none today. unicode-ident needs it when a crate builds serde_derive or another proc macro.
+  "Unicode-3.0",
+  # Zlib. Used by: foldhash.
+  "Zlib",
+]
+confidence-threshold = 0.9
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

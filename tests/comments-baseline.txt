@@ -1,0 +1,5 @@
+2 crates/providers/src/mcp_servers/tests.rs
+1 crates/ui/web/app.css
+1 crates/ui/web/auth.js
+42 crates/ui/web/dom.js
+1 tests/cli.sh

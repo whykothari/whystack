@@ -1,0 +1,50 @@
+use super::agent_table::{Agent, Install};
+use crate::agents::agent_port::{AgentActs, signed};
+use crate::agents::run_capped;
+use serde_json::{Value, json};
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+use whystack_base::run_program::Spec;
+
+pub const AGENT: Agent = Agent {
+    id: "claude",
+    company: "Anthropic",
+    name: "Claude Code",
+    bins: &["claude"],
+    apps: &["Claude.app"],
+    config: ".claude",
+    mcp: true,
+    acp: "claude-acp",
+    install: Install::Script("https://claude.ai/install.sh"),
+    site: "https://claude.com/product/claude-code",
+    login: &["auth", "login"],
+    logout: &["auth", "logout"],
+};
+
+pub struct Claude;
+
+impl AgentActs for Claude {
+    fn checks_login(&self) -> bool {
+        true
+    }
+
+    fn auth(&self, bin: &Path) -> Value {
+        let unknown = json!({ "state": "unknown" });
+        let Ok((_, text)) = run_capped(Spec::new(bin).args(["auth", "status", "--json"]), Duration::from_secs(10))
+        else {
+            return unknown;
+        };
+        let Ok(status) = serde_json::from_str::<Value>(&text) else {
+            return unknown;
+        };
+        signed(status["loggedIn"].as_bool(), status["authMethod"].clone())
+    }
+}
+
+pub fn claude_settings(home: &Path) -> PathBuf {
+    home.join(AGENT.config).join("settings.json")
+}
+
+pub fn claude_json(home: &Path) -> PathBuf {
+    std::env::var_os("CLAUDE_CONFIG_DIR").map_or_else(|| home.to_path_buf(), PathBuf::from).join(".claude.json")
+}

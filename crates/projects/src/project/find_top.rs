@@ -1,0 +1,151 @@
+use std::fs;
+use std::path::{Path, PathBuf};
+use whystack_base::run_program::{self, Spec};
+use whystack_stack::find_stack::{home, short};
+
+pub fn canon(path: &Path) -> Option<PathBuf> {
+    fs::canonicalize(path).ok()
+}
+
+pub fn list_paths(file: &Path) -> Vec<PathBuf> {
+    let Ok(text) = fs::read_to_string(file) else {
+        return Vec::new();
+    };
+    let home = home().unwrap_or_default();
+    text.lines()
+        .filter_map(|line| {
+            let line = line.trim();
+            let path = if line == "~" {
+                home.clone()
+            } else if let Some(rest) = line.strip_prefix("~/") {
+                home.join(rest)
+            } else if line.starts_with('/') {
+                PathBuf::from(line)
+            } else {
+                return None;
+            };
+            canon(&path)
+        })
+        .collect()
+}
+
+fn text(path: &Path) -> String {
+    path.display().to_string()
+}
+
+fn first_part(rest: &str) -> &str {
+    rest.split('/').next().unwrap_or(rest)
+}
+
+pub fn workspace_top(dir: &Path, workspaces: &[PathBuf], added: &[PathBuf]) -> Option<PathBuf> {
+    let dir_text = text(dir);
+    let mut top = String::new();
+    for w in workspaces {
+        let w = text(w).trim_end_matches('/').to_string();
+        let Some(rest) = dir_text.strip_prefix(&format!("{w}/")) else {
+            continue;
+        };
+        if rest.is_empty() || rest.starts_with('.') {
+            continue;
+        }
+        let sub = format!("{w}/{}", first_part(rest));
+        if sub.len() > top.len() {
+            top = sub;
+        }
+    }
+    for w in added {
+        let w = text(w).trim_end_matches('/').to_string();
+        if format!("{dir_text}/").starts_with(&format!("{w}/")) && w.len() > top.len() {
+            top = w;
+        }
+    }
+    if top.is_empty() {
+        return None;
+    }
+    let top_path = PathBuf::from(&top);
+    if dir_text != top && !top_path.join(".git").exists() {
+        let rest = dir_text.strip_prefix(&format!("{top}/")).unwrap_or("");
+        let part = first_part(rest);
+        let sub = top_path.join(part);
+        if !part.starts_with('.') && sub.join(".git").exists() {
+            return Some(sub);
+        }
+    }
+    Some(top_path)
+}
+
+pub fn git_top(dir: &Path) -> Option<PathBuf> {
+    let out = run_program::run_ok(Spec::new("git").arg("-C").arg(dir).args(["rev-parse", "--show-toplevel"]))?;
+    canon(Path::new(out.trim()))
+}
+
+pub fn project_top(
+    dir: &Path,
+    workspaces: &[PathBuf],
+    added: &[PathBuf],
+    say: &mut Vec<String>,
+) -> Result<PathBuf, String> {
+    let dir = canon(dir).ok_or_else(|| format!("{} is no folder", dir.display()))?;
+    let home_dir = home().and_then(|h| canon(&h)).unwrap_or_default();
+    let found_git = git_top(&dir);
+    let top = if let Some(main) = found_git.as_deref().and_then(whystack_stack::repo::main_clone) {
+        let top = found_git.clone().unwrap_or_default();
+        say.push(format!(
+            "{} is a worktree of {}, so the mode goes only to this worktree of {}",
+            short(&top),
+            short(&main),
+            short(&main)
+        ));
+        top
+    } else if let Some(top) = workspace_top(&dir, workspaces, added) {
+        top
+    } else if let Some(top) = found_git {
+        top
+    } else {
+        let mut at = dir.clone();
+        let mut top = dir.clone();
+        while at != Path::new("/") && at != home_dir {
+            if at.join(".whystack/config.toml").is_file() {
+                top = at.clone();
+                break;
+            }
+            match at.parent() {
+                Some(up) => at = up.to_path_buf(),
+                None => break,
+            }
+        }
+        top
+    };
+    if format!("{}/", home_dir.display()).starts_with(&format!("{}/", top.display().to_string().trim_end_matches('/')))
+    {
+        let shown = if top == home_dir { "~".to_string() } else { top.display().to_string() };
+        return Err(format!("{shown} holds the home folder, so it gets no mode. Pick a project folder"));
+    }
+    Ok(top)
+}
+
+pub fn is_git(dir: &Path) -> bool {
+    run_program::run_ok(Spec::new("git").arg("-C").arg(dir).args(["rev-parse", "--git-dir"])).is_some()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn finds_the_top_in_a_workspace() {
+        let root = std::env::temp_dir().join(format!("whystack-top-{}", std::process::id()));
+        let ws = root.join("ws");
+        fs::create_dir_all(ws.join("notes/deep")).unwrap();
+        fs::create_dir_all(ws.join("acme/site/.git")).unwrap();
+        fs::create_dir_all(ws.join("acme/site/src")).unwrap();
+        let ws = canon(&ws).unwrap();
+        assert_eq!(workspace_top(&ws.join("notes/deep"), std::slice::from_ref(&ws), &[]), Some(ws.join("notes")));
+        assert_eq!(
+            workspace_top(&ws.join("acme/site/src"), std::slice::from_ref(&ws), &[]),
+            Some(ws.join("acme/site"))
+        );
+        assert_eq!(workspace_top(&ws, std::slice::from_ref(&ws), &[]), None);
+        fs::remove_dir_all(root).unwrap();
+    }
+}

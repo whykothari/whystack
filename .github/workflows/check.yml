@@ -14,8 +14,8 @@ concurrency:
 jobs:
   check:
     if: ${{ github.event_name == 'workflow_dispatch' }}
-    # The checks run on Linux, where minutes cost less. app/bin/whystack must also run on the bash 3.2 that macOS ships,
-    # so run app/bin/whystack check and app/tests/cli.sh on a Mac before you push.
+    # The checks run on Linux, where minutes cost less. bin/whystack must also run on the bash 3.2 that macOS ships,
+    # so run bin/whystack check and tests/cli.sh on a Mac before you push.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -25,24 +25,22 @@ jobs:
           repository: whykothari/whystack-default
           ref: main
           path: stack
-      # whystack mode merges the configs with chezmoi. The test uses stand-in claude and codex commands.
-      - run: /home/linuxbrew/.linuxbrew/bin/brew install chezmoi && echo /home/linuxbrew/.linuxbrew/bin >>"$GITHUB_PATH"
-      - run: bash app/tests/cli.sh
-      - run: bash app/tests/comments.sh
+      - run: bash tests/cli.sh
+      - run: bash tests/comments.sh
   # release.yml runs the Rust tests again on each target before a release.
   test:
     if: ${{ github.event_name == 'workflow_dispatch' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: cargo fmt --check --manifest-path app/ui/Cargo.toml
+      - run: cargo fmt --all --check
       # The stack is the main branch of whystack-default, in stack/.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: whykothari/whystack-default
           ref: main
           path: stack
-      - run: cargo test --locked --manifest-path app/ui/Cargo.toml
+      - run: cargo test --workspace --locked
   deps:
     if: ${{ github.event_name == 'workflow_dispatch' }}
     # The cargo-deny action runs in a Linux container, and Linux minutes cost a tenth of macOS minutes.
@@ -51,5 +49,3 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # v2.1.1 bundles cargo-deny 0.20.2.
       - uses: EmbarkStudios/cargo-deny-action@3c6349835b2b7b196a839186cb8b78e02f7b5f25 # v2.1.1
-        with:
-          manifest-path: app/ui/Cargo.toml

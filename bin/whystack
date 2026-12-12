@@ -1,0 +1,40 @@
+#!/bin/bash
+set -euo pipefail
+
+self="${BASH_SOURCE[0]}"
+here="$(cd "$(dirname "$self")" && pwd -P)"
+while [ -L "$self" ]; do
+	link="$(readlink "$self")"
+	case "$link" in
+		/*) self="$link" ;;
+		*) self="$(dirname "$self")/$link" ;;
+	esac
+done
+BIN="$(cd "$(dirname "$self")" && pwd -P)/$(basename "$self")"
+say() { printf 'whystack: %s\n' "$*" >&2; }
+
+case "${WHYSTACK_HOME:-/}" in
+	/*) ;;
+	*) say "WHYSTACK_HOME must be a full path, such as $HOME/.whystack"; exit 2 ;;
+esac
+
+top="$(dirname "$(dirname "$BIN")")"
+cli="$top/target/release/whystack-cli"
+mcp="$top/target/release/whystack-mcp"
+if [ -f "$top/crates/cli/Cargo.toml" ] && [ -f "$top/Cargo.toml" ] && command -v cargo >/dev/null; then
+	if [ ! -x "$cli" ] || [ ! -x "$mcp" ] || { [ "${2:-}" != --applied ] && [ -n "$(find "$top/crates" "$top/Cargo.toml" "$top/Cargo.lock" -path "$top/crates/ui" -prune -o \( -name '*.rs' -o -name '*.toml' -o -name Cargo.lock \) -newer "$cli" -print 2>/dev/null | head -n 1)" ]; }; then
+		say "building whystack-cli and whystack-mcp, which can take a minute"
+		(cd "$top" && cargo build --release --quiet -p whystack-cli -p whystack-mcp)
+		touch "$cli"
+	fi
+elif [ -x "$cli" ]; then
+	:
+elif [ -x "$here/whystack-cli" ]; then
+	cli="$here/whystack-cli"
+elif command -v whystack-cli >/dev/null; then
+	cli="$(command -v whystack-cli)"
+else
+	say "no whystack-cli on PATH. Install it: curl -fsSL https://tools.whykothari.com/whystack/install.sh | bash"
+	exit 1
+fi
+WHYSTACK_BIN="$BIN" exec "$cli" "$@"

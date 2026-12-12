@@ -27,7 +27,8 @@ desktop.ini
 
 # Plugin and script build output
 node_modules/
-app/ui/target/
+/target/
+crates/ui/target/
 dist/
 build/
 __pycache__/
@@ -45,7 +46,7 @@ scratch/
 .whystack.lock
 
 # The stack is its own repo, whykothari/whystack-default. Clone it here; this repo ignores it.
-stack/
+/stack
 
 # Local output of whystack-ui --export
 site/

@@ -1,0 +1,11 @@
+{
+  "name": "whystack-mod",
+  "version": "0.1.0",
+  "description": "Adds /whystack-mod and /mode to Claude Code. /whystack-mod opens a pane with the project root, the mode, the plugins, MCP servers and skills of the session, and the whystack MCP tools. /mode shows or switches the mode of the repo.",
+  "author": {
+    "name": "whykothari",
+    "url": "https://github.com/whykothari"
+  },
+  "repository": "https://github.com/whykothari/whystack",
+  "license": "Apache-2.0"
+}
