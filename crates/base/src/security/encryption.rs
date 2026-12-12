@@ -227,6 +227,10 @@ pub fn key_exists(state: &Path) -> Result<bool, String> {
     if off() {
         return Ok(false);
     }
+    stored_key(state)
+}
+
+pub fn stored_key(state: &Path) -> Result<bool, String> {
     load(state, &account_for(state)).map(|found| found.is_some())
 }
 

@@ -268,12 +268,12 @@ impl ModeAdapter for Claude {
         if row.list("claude", "mcp").is_empty() && row.list("claude", "off").is_empty() {
             return Ok(());
         }
-        if !ctx.view.exists(&file) {
+        if !ctx.view.exists(&file) && std::fs::symlink_metadata(&file).is_err() {
             return Ok(());
         }
         let Ok(Some(mut value)) = ctx.read_json(&file) else {
             ctx.say(format!(
-                "warning: {} is not valid JSON, so whystack kept the mode record of the gone folder {}",
+                "warning: {} is not valid JSON or cannot be read, so whystack kept the mode record of the gone folder {}",
                 short(&file),
                 short(&row.dir)
             ));

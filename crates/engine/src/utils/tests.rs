@@ -396,3 +396,23 @@ fn the_sum_changes_when_a_replaced_key_changes_but_not_for_other_keys() {
     let gone = |orig: &str| plan_outcome::changes_text(&[change(f, Some(orig), None)]);
     assert_ne!(gone(r#"{"k":1}"#), gone(r#"{"k":2}"#));
 }
+
+#[test]
+fn undo_keeps_a_server_field_that_changed_during_the_apply() {
+    let dir = scratch("serverfield");
+    let state = dir.join("state");
+    let db = whystack_base::database::open_in(&state).unwrap();
+    let file = dir.join("settings.json");
+    let plan = "{\"mcpServers\": {\"x\": {\"command\": \"a\", \"enabled\": true}}}";
+    fs::write(&file, "{\"mcpServers\": {\"x\": {\"command\": \"b\", \"enabled\": true}}}").unwrap();
+    let c = change(&file, Some(plan), Some("{\"mcpServers\": {\"x\": {\"command\": \"a\", \"enabled\": false}}}"));
+    let id = change_history::begin(&db, "mode_history", "/p", "mode", Some("engineering"), &[], None).unwrap();
+    let w = to_write_from(&c, Some(Some(plan.to_string()))).unwrap();
+    change_history::add(&db, id, &w.entry, change_history::key(&state).as_ref()).unwrap();
+    put(&w).unwrap();
+    change_history::finish(&db, id, change_history::DONE, None).unwrap();
+    assert_eq!(read(&file)["mcpServers"]["x"], json!({ "command": "b", "enabled": false }));
+    undo_files::revert_all(&db, &state, id, false).unwrap();
+    assert_eq!(read(&file)["mcpServers"]["x"], json!({ "command": "b", "enabled": true }));
+    let _ = fs::remove_dir_all(&dir);
+}

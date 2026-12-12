@@ -148,16 +148,34 @@ pub fn is_server(at: &[String]) -> bool {
     at.len() >= 2 && ["mcpServers", "mcp_servers"].contains(&at[at.len() - 2].as_str())
 }
 
-pub fn whole_servers(ops: &[Op], value: &Value) -> Vec<Op> {
-    let mut out: Vec<Op> = Vec::new();
+pub type Key = (Path, Option<Value>, Option<Value>);
+
+pub fn history_keys(ops: &[Op], old: &Value, written: &Value) -> Vec<Key> {
+    let mut out: Vec<Key> = Vec::new();
     for op in ops {
-        let op = match (1..=op.path.len()).find(|&n| is_server(&op.path[..n])) {
-            Some(n) => Op { path: op.path[..n].to_vec(), value: get(value, &op.path[..n]).cloned() },
-            None => op.clone(),
+        let Some(n) = (1..=op.path.len()).find(|&n| is_server(&op.path[..n])) else {
+            out.push((op.path.clone(), get(old, &op.path).cloned(), op.value.clone()));
+            continue;
         };
-        if !out.iter().any(|o| o.path == op.path) {
-            out.push(op);
+        let at = op.path[..n].to_vec();
+        if out.iter().any(|(p, ..)| *p == at) {
+            continue;
         }
+        let new = get(written, &at).cloned();
+        let back = match &new {
+            Some(server) if op.path.len() > n => {
+                let mut back = server.clone();
+                for leaf in ops.iter().filter(|o| o.path.len() > n && o.path.starts_with(&at)) {
+                    match get(old, &leaf.path) {
+                        Some(v) => set(&mut back, &leaf.path[n..], v.clone()),
+                        None => del(&mut back, &leaf.path[n..]),
+                    }
+                }
+                Some(back)
+            }
+            _ => get(old, &at).cloned(),
+        };
+        out.push((at, back, new));
     }
     out
 }
@@ -251,9 +269,10 @@ mod tests {
         let leaf = ops(&old, &new);
         assert_eq!(leaf[0].path, p(&["mcp_servers", "x", "args"]));
         let now = json!({ "mcp_servers": { "x": { "command": "b", "args": ["2"] } } });
+        let back = json!({ "command": "b", "args": ["1"] });
         assert_eq!(
-            whole_servers(&leaf, &now),
-            vec![Op { path: p(&["mcp_servers", "x"]), value: Some(now["mcp_servers"]["x"].clone()) }]
+            history_keys(&leaf, &old, &now),
+            vec![(p(&["mcp_servers", "x"]), Some(back), Some(now["mcp_servers"]["x"].clone()))]
         );
     }
 

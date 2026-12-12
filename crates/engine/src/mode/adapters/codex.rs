@@ -193,12 +193,13 @@ impl ModeAdapter for Codex {
 
     fn forget(&self, ctx: &mut Ctx, row: &ProjectMode) -> Result<(), String> {
         let home_cfg = codex_config(&ctx.env.home);
-        if !row.flag("codex", "trust") || !ctx.view.exists(&home_cfg) {
+        if !row.flag("codex", "trust") || (!ctx.view.exists(&home_cfg) && std::fs::symlink_metadata(&home_cfg).is_err())
+        {
             return Ok(());
         }
         let Ok(Some(mut value)) = ctx.read_json(&home_cfg) else {
             ctx.say(format!(
-                "warning: {} is not valid TOML, so whystack kept the mode record of the gone folder {}",
+                "warning: {} is not valid TOML or cannot be read, so whystack kept the mode record of the gone folder {}",
                 short(&home_cfg),
                 short(&row.dir)
             ));

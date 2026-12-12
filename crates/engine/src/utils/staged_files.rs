@@ -217,18 +217,17 @@ pub fn to_write_from(c: &staged_files::Change, before: Option<Option<String>>) -
                 }
                 _ => new.clone(),
             };
-            let ops = json_paths::whole_servers(&ops, &parse(&path, &text).unwrap_or(new_v));
+            let written = parse(&path, &text).unwrap_or(new_v);
             let old_v = match before {
                 Some(Some(text)) => parse(&path, &text).or(cur).unwrap_or(old_v),
                 Some(None) => json!({}),
                 None => cur.unwrap_or(old_v),
             };
-            let keys: Vec<Value> = ops
-                .iter()
-                .map(|op| {
-                    let found = json_paths::get(&old_v, &op.path).cloned();
-                    json!({ "path": op.path, "had": found.is_some(), "old": found.unwrap_or(Value::Null),
-                        "new_had": op.value.is_some(), "new": op.value.clone().unwrap_or(Value::Null) })
+            let keys: Vec<Value> = json_paths::history_keys(&ops, &old_v, &written)
+                .into_iter()
+                .map(|(at, old, new)| {
+                    json!({ "path": at, "had": old.is_some(), "old": old.unwrap_or(Value::Null),
+                        "new_had": new.is_some(), "new": new.unwrap_or(Value::Null) })
                 })
                 .collect();
             (Some(text), "keys", json!({ "keys": keys }))
