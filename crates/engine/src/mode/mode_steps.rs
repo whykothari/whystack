@@ -148,6 +148,11 @@ pub fn apply_mode(
             waiting.push(whystack_providers::agents::connected_agents::name_of(writer.id()).to_string());
         }
     }
+    if !agents.on("claude") {
+        for name in &kept {
+            row.push("claude", "mcp", name.clone());
+        }
+    }
     if !waiting.is_empty() {
         ctx.say(format!(
             "{} {} not connected to whystack, so the mode leaves {} out. Connect on the Providers page, then pick the mode again",

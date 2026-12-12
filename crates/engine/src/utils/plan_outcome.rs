@@ -180,9 +180,10 @@ fn roll_back(db: &Connection, state: &Path, id: Option<i64>, why: String) -> Str
         return why;
     };
     let done = undo_files::revert_all(db, state, id)
-        .and_then(|_| change_history::finish(db, id, change_history::ROLLED_BACK, Some(&why)));
+        .and_then(|left| change_history::finish(db, id, change_history::ROLLED_BACK, Some(&why)).map(|_| left));
     match done {
-        Ok(()) => why,
+        Ok(left) if left.is_empty() => why,
+        Ok(left) => format!("{why}. But whystack could not put back all of it: {}", left.join("; ")),
         Err(e) => format!("{why}. The roll back failed too: {e}"),
     }
 }

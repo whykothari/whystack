@@ -115,6 +115,13 @@ pub fn purge(yes: bool) -> Result<Purged, String> {
             return Ok(stop(done, format!("cannot take the mode out of {}", short(dir))));
         }
     }
+    if !found.gone.is_empty() {
+        let outcome = engine::apply(&whystack_engine::mode::forget_worktrees::Forget { quiet: false }, None);
+        done.said.extend(crate::texts(&outcome.out));
+        if !outcome.ok {
+            return Ok(stop(done, "cannot remove the agent entries of the gone worktrees".to_string()));
+        }
+    }
     for dir in &found.gone {
         done.said.push(format!("{} is gone, so whystack has no settings to put back there", short(dir)));
     }

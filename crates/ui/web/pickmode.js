@@ -37,7 +37,7 @@ export function openPickMode(model, kept = null, keptChecks = null) {
     focus(sections[n]);
   }
   function forget() {
-    state.check = state.choice = ctx.off = null;
+    state.check = state.choice = ctx.off = ctx.trust = null;
   }
   async function next() {
     const token = { busy: true };

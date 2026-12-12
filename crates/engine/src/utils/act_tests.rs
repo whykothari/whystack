@@ -19,13 +19,15 @@ fn each_act_gives_an_undo_that_puts_the_old_state_back() {
     fs::write(&dst, "mine").unwrap();
     let mut out = Vec::new();
     let undo = run_act(&Act::Link { src: src.clone(), dst: dst.clone() }, &state, &mut out).unwrap();
-    assert!(matches!(undo, Undo::Put { .. }));
+    assert!(matches!(&undo, Undo::IfLink { then, .. } if matches!(**then, Undo::Put { .. })));
     assert_eq!(Undo::from_json(&undo.to_json()), Some(undo.clone()));
     run_undo(&undo, &state, &mut out).unwrap();
     assert_eq!(fs::read_to_string(&dst).unwrap(), "mine");
     fs::remove_file(&dst).unwrap();
     let undo = run_act(&Act::Link { src: src.clone(), dst: dst.clone() }, &state, &mut out).unwrap();
-    assert_eq!(undo, Undo::Act(Act::Unlink { path: dst.clone() }));
+    let unlink = Undo::Act(Act::Unlink { path: dst.clone() });
+    assert_eq!(undo, Undo::IfLink { path: dst.clone(), now: src.clone(), then: Box::new(unlink) });
+    assert_eq!(Undo::from_json(&undo.to_json()), Some(undo.clone()));
     let back = run_act(&Act::Unlink { path: dst.clone() }, &state, &mut out).unwrap();
     assert_eq!(back, Undo::Act(Act::Link { src: src.clone(), dst: dst.clone() }));
     assert_eq!(Undo::from_json(&back.to_json()), Some(back));
@@ -75,4 +77,20 @@ fn a_replaced_claude_server_is_put_back_by_the_undo_copy() {
     assert!(matches!(keep_if_replaced(&[remove], &add, undo.clone()), Undo::Keep(_)));
     let other = claude(&["mcp", "remove", "--scope", "local", "web"]);
     assert_eq!(keep_if_replaced(&[other], &add, undo.clone()), undo);
+}
+
+#[test]
+fn an_undo_keeps_a_link_that_points_elsewhere_now() {
+    let dir = scratch("undo-repointed");
+    let state = dir.join("state");
+    let (src, mine, dst) = (dir.join("src"), dir.join("mine"), dir.join("dst"));
+    fs::write(&src, "stack").unwrap();
+    fs::write(&mine, "mine").unwrap();
+    let mut out = Vec::new();
+    let undo = run_act(&Act::Link { src: src.clone(), dst: dst.clone() }, &state, &mut out).unwrap();
+    fs::remove_file(&dst).unwrap();
+    std::os::unix::fs::symlink(&mine, &dst).unwrap();
+    run_undo(&undo, &state, &mut out).unwrap();
+    assert_eq!(fs::read_link(&dst).unwrap(), mine);
+    let _ = fs::remove_dir_all(&dir);
 }

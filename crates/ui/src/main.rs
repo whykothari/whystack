@@ -65,7 +65,15 @@ fn main() {
     whystack_base::page_settings::on_stack_change(save_token);
     WATCH.set(watch).expect("watch is set once");
     if watch {
+        let state = whystack_base::whystack_folders::state_dir().unwrap_or_else(|e| fail(&e));
+        if state.join("whystack.db").is_file() && !state.join("vault.key").is_file() {
+            fail(&format!(
+                "{} uses the Keychain vault key, so --watch does not open it. Start --watch with its own HOME",
+                state.display()
+            ));
+        }
         whystack_base::macos_keychain::turn_off();
+        whystack_base::encryption::key_for(&state).unwrap_or_else(|e| fail(&e));
         run_program::set_log(|line| eprintln!("whystack-ui: {line}"));
     }
     let kept = if watch && !new_secret { saved_token() } else { None };

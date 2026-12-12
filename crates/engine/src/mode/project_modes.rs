@@ -230,7 +230,18 @@ pub fn applied_in(state: &Path, start: &Path, stop: &Path) -> Option<(PathBuf, S
 pub fn applied(start: &Path) -> Option<(PathBuf, String)> {
     let start = std::fs::canonicalize(start).ok()?;
     let stop = whystack_stack::find_stack::home().and_then(|h| std::fs::canonicalize(h).ok())?;
-    applied_in(&whystack_base::whystack_folders::state_dir().ok()?, &start, &stop)
+    let state = whystack_base::whystack_folders::state_dir().ok()?;
+    let list = |name: &str| {
+        whystack_projects::workspace::list_file(name)
+            .map(|f| whystack_projects::project::list_paths(&f))
+            .unwrap_or_default()
+    };
+    let (workspaces, added) =
+        (list(whystack_projects::workspace::WORKSPACES), list(whystack_projects::workspace::ADDED));
+    match whystack_projects::project::project_top(&start, &workspaces, &added, &mut Vec::new()) {
+        Ok(top) if top != stop => applied_in(&state, &top, top.parent().unwrap_or(&stop)),
+        _ => applied_in(&state, &start, &stop),
+    }
 }
 
 #[cfg(test)]

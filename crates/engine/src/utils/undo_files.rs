@@ -171,6 +171,16 @@ pub fn undo(env: Env, project: &Path, restore: Restore) -> Result<Vec<Line>, Str
     let mut out: Vec<Line> = rollback_stale(&db, &env.state)?.into_iter().map(Line::Say).collect();
     let key = project.display().to_string();
     let row = can_undo(&db, &key).ok_or_else(|| format!("{} has no change to undo", short(project)))?;
+    if let Some(old) = row.before.as_ref().and_then(|b| b["id"].as_str())
+        && whystack_projects::git_worktrees::project_id(project).as_deref() != Some(old)
+        && !whystack_projects::git_worktrees::is_project(old, project)
+    {
+        change_history::drop_copies(&db, &key, None)?;
+        return Err(format!(
+            "{} is a new checkout at the path of the one that made the last change, so whystack does not undo it",
+            short(project)
+        ));
+    }
     if change_history::entries(&db, row.id, change_history::found_key(&env.state).as_ref())?.iter().any(|e| e.lost) {
         change_history::drop_copies(&db, &key, None)?;
         return Err(format!(

@@ -37,6 +37,8 @@ pub enum Undo {
     Act(Act),
     Put { from: PathBuf, to: PathBuf },
     Keep(String),
+    IfLink { path: PathBuf, now: PathBuf, then: Box<Undo> },
+    IfServer { dir: PathBuf, name: String, sum: String, then: Box<Undo> },
 }
 
 impl Undo {
@@ -45,6 +47,12 @@ impl Undo {
             Undo::Act(act) => json!({ "act": act.to_json() }),
             Undo::Put { from, to } => json!({ "put": from.display().to_string(), "to": to.display().to_string() }),
             Undo::Keep(why) => json!({ "keep": why }),
+            Undo::IfLink { path, now, then } => {
+                json!({ "if_link": path.display().to_string(), "now": now.display().to_string(), "then": then.to_json() })
+            }
+            Undo::IfServer { dir, name, sum, then } => {
+                json!({ "if_server": name, "dir": dir.display().to_string(), "sum": sum, "then": then.to_json() })
+            }
         }
     }
 
@@ -52,6 +60,13 @@ impl Undo {
         let path = |k: &str| v[k].as_str().map(PathBuf::from);
         if let Some(why) = v["keep"].as_str() {
             return Some(Undo::Keep(why.to_string()));
+        }
+        let then = || Undo::from_json(&v["then"]).map(Box::new);
+        if let (Some(path), Some(now)) = (path("if_link"), path("now")) {
+            return Some(Undo::IfLink { path, now, then: then()? });
+        }
+        if let (Some(name), Some(dir), Some(sum)) = (v["if_server"].as_str(), path("dir"), v["sum"].as_str()) {
+            return Some(Undo::IfServer { dir, name: name.to_string(), sum: sum.to_string(), then: then()? });
         }
         if let (Some(from), Some(to)) = (path("put"), path("to")) {
             return Some(Undo::Put { from, to });
@@ -64,6 +79,7 @@ impl Undo {
             Undo::Act(act) => act.shown(),
             Undo::Put { from, to } => format!("move {} back to {}", short(from), short(to)),
             Undo::Keep(why) => why.clone(),
+            Undo::IfLink { then, .. } | Undo::IfServer { then, .. } => then.shown(),
         }
     }
 }
@@ -91,6 +107,12 @@ pub fn undo_of_run(program: &str, args: &[String], dir: &Option<PathBuf>) -> Und
         ("claude", ["mcp", "add-json", "--scope", scope, name, ..]) => Undo::Act(Act::Run {
             program: "claude".into(),
             args: ["mcp", "remove", "--scope", scope, name].map(str::to_string).to_vec(),
+            dir: dir.clone(),
+            stdin: None,
+        }),
+        ("claude", ["plugin", "install", id, "--scope", scope]) => Undo::Act(Act::Run {
+            program: "claude".into(),
+            args: ["plugin", "disable", id, "--scope", scope].map(str::to_string).to_vec(),
             dir: dir.clone(),
             stdin: None,
         }),
@@ -132,7 +154,7 @@ pub fn run_act(act: &Act, state: &Path, out: &mut Vec<Line>) -> Result<Undo, Str
                 spec.input(s.clone());
             }
             match run_program::run(&spec) {
-                Ok(o) if o.ok => Ok(undo_of_run(program, args, dir)),
+                Ok(o) if o.ok => Ok(guard_server(undo_of_run(program, args, dir), args, dir)),
                 _ => Err(format!("{program} {} failed", args.first().map(String::as_str).unwrap_or(""))),
             }
         }
@@ -142,7 +164,11 @@ pub fn run_act(act: &Act, state: &Path, out: &mut Vec<Line>) -> Result<Undo, Str
                 Ok(t) => Undo::Act(Act::Link { src: t, dst: dst.clone() }),
                 Err(_) => Undo::Act(Act::Unlink { path: dst.clone() }),
             };
-            Ok(place_now(src, dst, state, out)?.map_or(undo, |from| Undo::Put { from, to: dst.clone() }))
+            let undo = place_now(src, dst, state, out)?.map_or(undo, |from| Undo::Put { from, to: dst.clone() });
+            Ok(match undo {
+                Undo::Keep(_) => undo,
+                undo => Undo::IfLink { path: dst.clone(), now: src.clone(), then: Box::new(undo) },
+            })
         }
         Act::Unlink { path } => {
             let Ok(target) = fs::read_link(path) else {
@@ -189,6 +215,50 @@ pub fn run_undo(undo: &Undo, state: &Path, out: &mut Vec<Line>) -> Result<(), St
             fs::rename(from, to).map_err(|e| format!("cannot move {} back: {e}", short(from)))
         }
         Undo::Keep(_) => Ok(()),
+        Undo::IfLink { path, now, then } => {
+            if fs::read_link(path).is_ok_and(|t| t == *now) {
+                return run_undo(then, state, out);
+            }
+            out.push(Line::Say(format!("{} changed after whystack linked it, so it stays", short(path))));
+            Ok(())
+        }
+        Undo::IfServer { dir, name, sum, then } => {
+            if server_sum(dir, name).as_deref() == Some(sum.as_str()) {
+                return run_undo(then, state, out);
+            }
+            out.push(Line::Say(format!("the Claude MCP server {name} changed after whystack added it, so it stays")));
+            Ok(())
+        }
+    }
+}
+
+fn canonical(v: &Value) -> Value {
+    match v {
+        Value::Object(m) => {
+            let sorted: std::collections::BTreeMap<&String, Value> = m.iter().map(|(k, v)| (k, canonical(v))).collect();
+            json!(sorted)
+        }
+        Value::Array(a) => Value::Array(a.iter().map(canonical).collect()),
+        other => other.clone(),
+    }
+}
+
+fn server_sum(dir: &Path, name: &str) -> Option<String> {
+    let file = whystack_providers::agents::adapters::claude::claude_json(&whystack_stack::find_stack::home()?);
+    let value: Value = serde_json::from_str(&fs::read_to_string(file).ok()?).ok()?;
+    let def = value["projects"][dir.display().to_string()]["mcpServers"].get(name)?;
+    Some(whystack_base::file_hash::sha256(canonical(def).to_string().as_bytes()))
+}
+
+fn guard_server(undo: Undo, args: &[String], dir: &Option<PathBuf>) -> Undo {
+    let words: Vec<&str> = args.iter().map(String::as_str).collect();
+    let (Undo::Act(_), ["mcp", "add-json", "--scope", "local", name, ..], Some(dir)) = (&undo, words.as_slice(), dir)
+    else {
+        return undo;
+    };
+    match server_sum(dir, name) {
+        Some(sum) => Undo::IfServer { dir: dir.clone(), name: name.to_string(), sum, then: Box::new(undo) },
+        None => undo,
     }
 }
 

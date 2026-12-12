@@ -49,10 +49,16 @@ impl DomainState for ModeState {
     }
 
     fn sum_part(ctx: &Ctx) -> String {
+        let mut all: String = ctx
+            .domain
+            .owned
+            .iter()
+            .filter_map(|(dir, row)| Some(format!("approved {}={}", dir.display(), row.as_ref()?.approved.as_deref()?)))
+            .collect();
         let Some(t) = &ctx.domain.trust else {
-            return String::new();
+            return all;
         };
-        let mut all = format!("trust {}", t.dir.display());
+        all.push_str(&format!("trust {}", t.dir.display()));
         for (p, s) in &t.files {
             all.push_str(&format!("{}={}", p.display(), s.as_deref().unwrap_or("")));
         }

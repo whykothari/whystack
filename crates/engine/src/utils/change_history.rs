@@ -147,7 +147,7 @@ pub fn add(db: &Connection, id: i64, entry: &Entry, key: Option<&[u8; 32]>) -> R
             let found = secret_values::secret_copy(&entry.path, data);
             match key {
                 Some(key) if found.old || found.new => encryption::seal_value(key, data)?,
-                None if found.old => Value::Null,
+                None if found.old || found.new => Value::Null,
                 _ => data.clone(),
             }
         }
@@ -249,7 +249,13 @@ pub fn entries(db: &Connection, id: i64, key: Option<&[u8; 32]>) -> Result<Vec<E
 }
 
 pub fn has_copies(db: &Connection, id: i64) -> bool {
-    files_of(db, id).is_ok_and(|(_, files)| !files.is_empty() && files.iter().all(|f| !f["data"].is_null()))
+    let Ok((_, files)) = files_of(db, id) else {
+        return false;
+    };
+    if files.iter().any(|f| f["data"].is_null()) {
+        return false;
+    }
+    !files.is_empty() || undos(db, id).is_ok_and(|u| u.iter().any(|u| !matches!(u, run_acts::Undo::Keep(_))))
 }
 
 pub fn drop_copies(db: &Connection, project: &str, keep: Option<i64>) -> Result<(), String> {

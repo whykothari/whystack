@@ -197,6 +197,11 @@ pub fn to_write_from(c: &staged_files::Change, before: Option<Option<String>>) -
         }
         (None, _, _) => (c.new.clone(), "made", json!({})),
         (Some(old), None, _) => (None, "gone", json!({ "old": old, "mode": c.mode })),
+        (Some(old), Some(new), Some((old_v, new_v)))
+            if old_v == new_v && c.keep.is_empty() && new != old && now.as_deref() == Some(old.as_str()) =>
+        {
+            (Some(new.clone()), "whole", json!({ "old": old }))
+        }
         (Some(_), Some(new), Some((old_v, new_v))) => {
             let mut ops = json_paths::ops(&old_v, &new_v);
             for key in &c.keep {
@@ -207,7 +212,7 @@ pub fn to_write_from(c: &staged_files::Change, before: Option<Option<String>>) -
             let cur = now.as_deref().and_then(|n| parse(&path, n));
             let text = match &cur {
                 Some(cur) if now != orig => {
-                    let merged = json_paths::apply_ops(cur, &ops);
+                    let merged = json_paths::merge_ops(cur, &ops);
                     if merged == *cur { now.clone().unwrap_or_default() } else { render(&path, &merged) }
                 }
                 _ => new.clone(),

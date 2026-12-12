@@ -44,7 +44,11 @@ fn trust(ctx: &mut Ctx, dir: &Path, row: &mut ProjectMode) -> Result<(), String>
     );
     ctx.raw(format!("  [projects.\"{d}\"]"));
     ctx.raw("  trust_level = \"trusted\"");
-    let files: Vec<(PathBuf, Option<String>)> = project::codex_files(dir)
+    let mut listed = project::codex_files(dir);
+    if !listed.iter().any(|f| f == CONFIG) && ctx.view.exists(&dir.join(CONFIG)) {
+        listed.push(CONFIG.to_string());
+    }
+    let files: Vec<(PathBuf, Option<String>)> = listed
         .into_iter()
         .map(|f| {
             let path = dir.join(f);

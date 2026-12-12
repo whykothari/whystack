@@ -130,7 +130,8 @@ pub fn run(ctx: &mut Ctx, ask: &ModeAsk, applying: bool) -> Result<Vec<String>, 
         .map_err(|_| "~/.codex/config.toml is not valid TOML, so nothing changed".to_string())?
         .and_then(|v| v["projects"][dir.display().to_string()]["trust_level"].as_str().map(str::to_string))
         .unwrap_or_default();
-    if seen.stale.as_ref().is_some_and(|s| s.flag("codex", "trust")) && codex_trust == "trusted" {
+    let ours = seen.owned.as_ref().is_some_and(|o| o.flag("codex", "trust")) && ask.no_trust;
+    if (ours || seen.stale.as_ref().is_some_and(|s| s.flag("codex", "trust"))) && codex_trust == "trusted" {
         codex_trust.clear();
     }
     let tracked = if ctx.env.agents().on("codex") { project::codex_files(&dir) } else { Vec::new() };
