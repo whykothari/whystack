@@ -1,0 +1,23 @@
+[package]
+name = "whystack-cli"
+description = "The whystack command: pick modes, link the stack, and undo changes."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "whystack-cli"
+path = "src/main.rs"
+
+[dependencies]
+serde_json = { workspace = true }
+whystack-base = { workspace = true }
+whystack-engine = { workspace = true }
+whystack-health = { workspace = true }
+whystack-projects = { workspace = true }
+whystack-providers = { workspace = true }
+whystack-stack = { workspace = true }
+
+[dev-dependencies]
+whystack-base = { workspace = true, features = ["testing"] }

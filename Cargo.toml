@@ -1,0 +1,39 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/base",
+    "crates/stack",
+    "crates/projects",
+    "crates/providers",
+    "crates/engine",
+    "crates/health",
+    "crates/mcp",
+    "crates/cli",
+    "crates/ui",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[workspace.dependencies]
+ring = "0.17.14"
+rusqlite = { version = "0.43.0", default-features = false, features = ["bundled"] }
+ruzstd = { version = "0.9.1", default-features = false, features = ["std"] }
+serde_json = { version = "1.0.157", features = ["preserve_order"] }
+toml = { version = "1.2.1", default-features = false, features = ["std", "parse", "serde"] }
+ureq = { version = "3.5.2", default-features = false, features = ["rustls", "platform-verifier"] }
+whystack-base = { path = "crates/base" }
+whystack-engine = { path = "crates/engine" }
+whystack-health = { path = "crates/health" }
+whystack-mcp = { path = "crates/mcp" }
+whystack-projects = { path = "crates/projects" }
+whystack-providers = { path = "crates/providers" }
+whystack-stack = { path = "crates/stack" }
+
+[profile.release]
+opt-level = "s"
+lto = true
+strip = true

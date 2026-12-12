@@ -9,16 +9,18 @@ My agent stack: skills, standards, and config, organized as job roles. It works 
 
 The repo holds the programs and the brand. The stack itself is a repo of its own:
 
-- `app/` manages a stack: the `whystack` command and whystack-ui, a local page. They work with any stack repo of the same shape.
+- `crates/`, `plugins/`, and `bin/` manage a stack: the `whystack` command, whystack-ui (a local page), and whystack-mcp (the server for agents). They work with any stack repo of the same shape.
 - `assets/brand/` is the brand kit: the mark, logos, app icons, and colors. whystack-ui and this README take their icons and logos from it.
 - [whystack-default](https://github.com/whykothari/whystack-default) is the default stack: roles, tools, agent config, Claude Code mods, and both marketplaces. A clone of it goes in `stack/` here, which git ignores.
 
 ```mermaid
 flowchart LR
   subgraph repo["whystack repo"]
-    subgraph app["app/"]
-      cli["bin/whystack"]
-      ui["ui/ (whystack-ui)"]
+    subgraph app["crates/ and plugins/"]
+      cli["crates/cli (whystack)"]
+      mcp["crates/mcp (whystack-mcp)"]
+      plugin["plugins/whystack (whystack plugin)"]
+      ui["crates/ui (whystack-ui)"]
     end
   end
   subgraph stack["whystack-default repo<br/>cloned into stack/ or ~/.whystack/stack"]
@@ -52,13 +54,13 @@ The computer links core only. Roles come per project. Do not also install the co
 | --- | --- |
 | Any session | Ask in plain words, or call a sub-role with a task: `/copywriter headline` in Claude, `$copywriter headline` in Codex. |
 | A project | In the project folder, run `whystack mode software-engineer`, then start a new session there. |
-| A project, from Claude | Run `/mode software-engineer` in a session. The whystack-ui mod adds `/mode`. It runs `whystack mode` in the folder of the session. `/mode` alone shows the mode. |
+| A project, from Claude | Run `/mode software-engineer` in a session. The whystack-mod plugin adds `/mode`. It runs `whystack mode` in the folder of the session. `/mode` alone shows the mode. |
 | A project, from the page | Open the project in whystack-ui and pick a mode. |
 | Stop | `whystack mode none` |
 
-Each role is a group of skills, and `config/<role>.toml` is its mode. A sub-role adds a profile in that mode: `config/<sub-role>.toml` and a skill of the same name. `whystack mode` merges core, the role file, the profile file, and the project's `.whystack/config.toml` into `.claude/settings.local.json` and `.codex/config.toml`, at the top folder of the project. That is the top of the git repo. A folder with no git can get a mode too. In a workspace of whystack-ui, each folder right inside the workspace is a project, with git or without. A project that is no git repo can hold sub-projects: each git repo right inside it. Nothing else makes a sub-project, and only that one level counts. A git repo deeper down is no project. A linked git worktree is a worktree of its project: it can have its own mode, and "none" in it gives back the default settings of the project. Outside a workspace, the top is the top of the git repo, else the nearest folder with `.whystack/config.toml`, else the folder itself. The home folder gets no mode, as it holds the config of the whole computer. The project wins. Lists replace, except `inherit` and `[network] allow`, which add up. `.whystack/config.toml` holds the mode pick and the project's own changes. whystack hides none of these files from git: you decide what to commit. A switch takes out the keys of the old mode and keeps your own. Start a new agent session after a switch. Codex finds the top of a project by `.git` or `.whystack`, set by `project_root_markers` in `agents/stack.toml` of the stack. Claude Code finds it by `.git` only and has no such key. So in a project with no git, start Claude in the top folder itself: a Claude session in a subfolder gets no mode. The Claude status line shows the mode of the project, and an arrow to a pick in `.whystack/config.toml` that is not applied yet. In a subfolder of a project with no git, it says that the mode is not loaded. `claude --settings <top>/.claude/settings.local.json` loads the mode settings in a subfolder too, but not the MCP servers of the mode.
+Each role is a group of skills, and `config/<role>.toml` is its mode. A sub-role adds a profile in that mode: `config/<sub-role>.toml` and a skill of the same name. `whystack mode` merges core, the role file, the profile file, and the project's `.whystack/config.toml` into `.claude/settings.local.json` and `.codex/config.toml`, at the top folder of the project. That is the top of the git repo. A folder with no git can get a mode too. In a workspace of whystack-ui, each folder right inside the workspace is a project, with git or without. A project that is no git repo can hold sub-projects: each git repo right inside it. Nothing else makes a sub-project, and only that one level counts. A git repo deeper down is no project. A linked git worktree is a worktree of its project: it can have its own mode, and "none" in it gives back the default settings of the project. Outside a workspace, the top is the top of the git repo, else the nearest folder with `.whystack/config.toml`, else the folder itself. The home folder gets no mode, as it holds the config of the whole computer. The project wins. Lists replace, except `inherit`, which adds up. `.whystack/config.toml` holds the mode pick and the project's own changes. whystack hides none of these files from git: you decide what to commit. A switch takes out the keys of the old mode and keeps your own. Start a new agent session after a switch. Codex finds the top of a project by `.git`, and by `.whystack` too when you add it to `project_root_markers` in `~/.codex/config.toml`. Claude Code finds it by `.git` only and has no such key. So in a project with no git, start Claude in the top folder itself: a Claude session in a subfolder gets no mode. The Claude status line shows the mode of the project, and an arrow to a pick in `.whystack/config.toml` that is not applied yet. In a subfolder of a project with no git, it says that the mode is not loaded. `claude --settings <top>/.claude/settings.local.json` loads the mode settings in a subfolder too, but not the MCP servers of the mode.
 
-`.whystack/config.toml` can change any Claude or Codex key, and the file can come from someone else, in git or from a setup script of the repo. Each file in a `.codex` folder needs the same approval before whystack trusts the repo in Codex. So `whystack mode` lists the keys of the file other than `mode`, and asks before it applies a file that this computer has not approved, tracked by git or not. With no terminal, it stops: read the file, then run `whystack mode <name> --yes`, `/mode <name> --yes`, or click "I read the file. Apply it" in whystack-ui.
+`.whystack/config.toml` can turn on plugins and MCP servers, and the file can come from someone else, in git or from a setup script of the repo. Each file in a `.codex` folder needs the same approval before whystack trusts the repo in Codex. So `whystack mode` lists the keys of the file other than `mode`, and asks before it applies a file that this computer has not approved, tracked by git or not. With no terminal, it stops: read the file, then run `whystack mode <name> --yes`, `/mode <name> --yes`, or click "I read the file. Apply it" in whystack-ui.
 
 A mode or profile can pick by name what it gets. A list that it leaves out means everything that the role offers. `whystack check` fails on a name that the role does not offer.
 
@@ -66,52 +68,52 @@ A mode or profile can pick by name what it gets. A list that it leaves out means
 # roles/marketing/config/cmo.toml
 mcp = []                        # optional: the servers of roles/core/mcp.json to keep. The role and tool servers come with their plugins
 plugins = ["canva@claude-plugins-official"] # optional; a profile picks from the list in config/<role>.toml
-[network]
-allow = ["ads.example.com"]     # optional domains for agent shell commands
-[claude]                        # optional keys for Claude, such as model or permissions
-[codex]                         # optional keys for Codex, such as model or sandbox_mode
 ```
 
 The plugins that the role file lists and the profile leaves out are off in the project.
 
 ## Stack config
 
-`agents/stack.toml` of the stack is one config for every agent harness. `whystack link` unpacks it into `~/.claude/settings.json` and `~/.codex/config.toml`. It sets only its own keys, so each computer keeps its model, permissions, projects, and env.
+whystack brings skills, plugins, MCP servers, and hooks. It does not manage agent settings, such as the theme, the model, the sandbox, or the domains that agent shell commands can reach. You set them in each agent.
 
-Agent shell commands run in a sandbox and reach only the listed domains. A role adds domains in its config. A project adds them in `[network] allow` in its `.whystack/config.toml`. `whystack allow <domain>` adds one.
+`agents/stack.toml` of the stack holds the skills that are off, the plugins, the plugin marketplaces, and the hooks. `whystack link` copies only these into `~/.claude/settings.json` and `~/.codex/config.toml`, and leaves every other key as it is. A role or a mode sets only skills, plugins, and MCP servers, so `whystack check` fails on a `[network]`, `[claude]`, or `[codex]` table in a role config.
 
 ## Commands
 
 | Command | What it does |
 | --- | --- |
-| `whystack link` | Link the agent files, and the core skills and their tools, into this computer. A role is never linked to the computer. Unpack `stack.toml`. `--dry-run` writes nothing. |
-| `whystack mode <name> [folder]` | Pick the mode of a project, with git or without. `none` removes it. No name shows the mode. `whystack use` is the old name, for one release. |
-| `whystack allow <domain> [dir]` | Let agent shell commands in a project reach a domain. |
+| `whystack link` | Link the agent files, and the core skills and their tools, into this computer. A role is never linked to the computer. Copy the skills off, plugins, and hooks of `stack.toml`. `--dry-run` writes nothing. |
+| `whystack mode <name> [folder]` | Pick the mode of a project, with git or without. `none` removes it. No name shows the mode. |
 | `whystack check` | Check every skill, config, link, and marketplace. |
 | `whystack status`, `whystack log` | Count local changes. Show the changelog of this computer. |
-| `whystack stats` | Count how often agents loaded each skill in the last 30 days. |
+| `whystack stats` | Count how often each connected agent loaded each skill in the last 30 days. |
 | `whystack init [--default \| --empty \| --from <git URL or folder>]` | Put a stack in `~/.whystack/stack`. See [A stack of your own](#a-stack-of-your-own). |
 | `whystack ui` | Open whystack-ui. In a clone with no whystack-ui on PATH, it builds one with cargo first. |
+| `whystack doctor` | Check the home, the stack, the state folder, the records, the vault key, git, and the versions of whystack-cli and whystack-ui. It changes nothing. |
+| `whystack cleanup [--dry-run]` | Remove what a stopped run left. |
+| `whystack self-update` | Get the newest whystack-cli, whystack-ui, and whystack-mcp together. In a clone, use `git pull`. |
+| `whystack purge [--yes]` | Take whystack off this computer: the mode of each project, the links to the stack, the records, and the vault key. It keeps the stack and the programs. With no `--yes` it only lists the steps. |
+| `whystack version` | Print the version. |
 
-`whystack link` puts the command in `~/.local/bin/whystack`. The installer puts it there too, in `~/.local/share/whystack`, with the skeleton that `whystack init --empty` copies. The command needs git, jq, python3 3.11 or later (for tomllib), and chezmoi.
+`whystack link` puts the command in `~/.local/bin/whystack`. The installer puts it there too, in `~/.local/share/whystack`. The command is a small bash starter for whystack-cli, which the installer puts next to it. In a clone, the starter builds whystack-cli and whystack-mcp with cargo, and `whystack link` also links `~/.local/bin/whystack-mcp`. The command needs git.
 
 ## A stack of your own
 
-`app/` works with any stack repo that keeps `roles/`, `tools/`, `agents/`, and both marketplaces at its top. `whystack init` puts one in `~/.whystack/stack`, and whystack-ui runs the same command on first run. `--default` clones whystack-default from GitHub, `--empty` makes the bare stack from `app/skeleton/`, and `--from` clones your stack or links `~/.whystack/stack` to its folder. A clone keeps its `origin`, so `git pull` in `~/.whystack/stack` gets updates. The bare stack holds:
+whystack works with any stack repo that keeps `roles/`, `tools/`, `agents/`, and both marketplaces at its top. `whystack init` puts one in `~/.whystack/stack`, and whystack-ui runs the same command on first run. `--default` clones whystack-default from GitHub, `--empty` clones the `empty` branch of whystack-default, and `--from` clones your stack or links `~/.whystack/stack` to its folder. A clone keeps its `origin`, so `git pull` in `~/.whystack/stack` gets updates. The bare stack holds:
 
 | Path | What it holds |
 | --- | --- |
 | `roles/core/` | The skills and MCP servers that every mode gets. Its plugin can have any name. The computer links it, so no role plugin depends on it. |
 | `tools/` | Empty. A tool holds the skills and MCP servers of one outside program. |
 | `agents/AGENTS.md`, `agents/claude/CLAUDE.md` | The rules that every agent reads. |
-| `agents/stack.toml` | Empty. `whystack link` sets only the keys that you add. |
+| `agents/stack.toml` | Empty. `whystack link` copies only the skills off, plugins, and hooks that you add. |
 | `.claude-plugin/`, `.agents/plugins/` | Both marketplaces, named whystack-home. |
 
 Then make roles and profiles in whystack-ui, on the Roles page. A role gets a skill and `config/<role>.toml` of the same name. A profile gets `config/<profile>.toml` and a skill that loads only when called. `whystack link` leaves out each agent file that the stack does not have, such as the status line.
 
 To install both commands and clone your stack into `~/.whystack/stack` in one step: `curl -fsSL https://tools.whykothari.com/whystack/install.sh | bash -s -- --stack <git URL>`.
 
-The installer downloads the release files from GitHub with no sign-in, so it works only while the whystack repo is public. `--default` clones whystack-default the same way, so it works only while that repo is public, or with your GitHub access to it. While it is private, install from a clone: clone the repo with your GitHub access, then run `app/bin/whystack ui`, which builds whystack-ui with cargo.
+The installer downloads the release files from GitHub with no sign-in, so it works only while the whystack repo is public. `--default` clones whystack-default the same way, so it works only while that repo is public, or with your GitHub access to it. While it is private, install from a clone: clone the repo with your GitHub access, then run `bin/whystack ui`, which builds whystack-ui with cargo.
 
 ## whystack-ui
 
@@ -122,13 +124,27 @@ whystack-ui is a local page that shows a stack and runs the `whystack` commands.
 | Manage | `127.0.0.1:4747` | The stack, the links on this computer, the agent providers it finds, projects, skill usage, and buttons for `whystack status`, `log`, `link`, and `check`. The providers list shows the last saved read at once, then reads each CLI again. Each provider card has buttons to install, sign in, sign out, and update it. The page also lists the public ACP registry. The sidebar footer has a Usage button and an update button, as in T3 Code. The update button checks the agent CLIs and desktop apps of the providers, and a pill above it names an update that is out. Each update runs through the installer that put the program there. Usage opens a modal: tokens and API cost estimates per provider, day, and model from the Claude Code and Codex session logs, with prices from the public LiteLLM list, the plan limits that `claude` and `codex` report, and the skill and tool counts. MCP servers shows each server per agent. `claude mcp list`, the Codex app-server, and `opencode mcp list` start each server and say if it answers. Antigravity lists its servers with `agy mcp list`, which says only if each one is on. Cursor, VS Code, and Copilot have no such check, so the page reads their settings files only. Sign-in runs `claude mcp` and `codex mcp` login and logout, so each agent keeps its own tokens. On a provider page, the list also holds the servers of the stack and the servers that only one agent has. Claude and Codex get a switch per server. For Claude it runs `claude mcp add-json --scope user` with the definition on stdin. When Claude refuses stdin, as inside a Claude Code session, the page passes the definition as an argument only when it has no secret field, and asks you to start whystack ui from a terminal otherwise. It runs `claude mcp remove` to turn it off; a server with an OAuth client of its own gets no off switch, as removing it deletes the client secret that Claude keeps. For Codex it sets `enabled` in `~/.codex/config.toml` and keeps the rest of the table, and a server that Codex lacks goes in as a new table there. The page keeps a copy of each server in its state folder, so an off server stays on the list. Secret values, such as headers, env values, arguments, and a URL with a query or a password, go in the Keychain, not in that copy. |
 | Hosted | The public page | The stack on main of whystack-default, install steps, recent changes, and feedback forms |
 
-On first run, whystack-ui asks "Use the default stack?": yes clones whystack-default into `~/.whystack/stack`, no starts an empty stack there, or you clone or link your own stack. The page runs `whystack init`, so the command and the page make the same home. Both commands use `stack/` of the whystack clone that they come from, else `~/.whystack/stack` (or `$WHYSTACK_HOME/stack`). A worktree of whystack uses `stack/` of the main clone. A home with the stack at its top, from before the split, gets an error: move it away and run onboarding again. It also asks for the folders that hold your projects. `--first-run` shows this page in a build from a clone, to test it with a scratch `HOME`.
+On first run, whystack-ui asks "Use the default stack?": yes clones whystack-default into `~/.whystack/stack`, no starts an empty stack there, or you clone or link your own stack. The page runs `whystack init`, so the command and the page make the same home. Both commands use `stack/` of the whystack clone that they come from, else `~/.whystack/stack` (or `$WHYSTACK_HOME/stack`). A worktree of whystack uses `stack/` of the main clone. The page also asks for the folders that hold your projects. `--first-run` shows this page in a build from a clone, to test it with a scratch `HOME`.
 
 The Projects page lists each folder in each workspace as a project, with its sub-projects. You can also add one project folder that is in no workspace, with git or without. Its explorer shows, edits, makes, and deletes only agent setup files, such as `AGENTS.md`, `CLAUDE.md`, `.mcp.json`, and the files in `.claude/` and `.codex/`. It never lists a file that looks like a secret, and it asks before a delete.
 
-To run it from a clone: `cargo run --release --manifest-path app/ui/Cargo.toml`. To work on the page: `bacon --project app/ui`. It rebuilds after a Rust change, and the page reloads after a change in `app/ui/web/`.
+To run it from a clone: `cargo run --release -p whystack-ui`. The Cargo workspace is at the top of the repo. To work on the page: `bacon --project crates/ui`. It rebuilds after a Rust change, and the page reloads after a change in `crates/ui/web/`.
 
 A `v*` tag builds the release for macOS and Linux. Each push to main of whystack deploys the hosted page. whystack-default has no CI, so after a stack push, run the pages workflow by hand. CI clones whystack-default, so it passes only while that repo is public.
+
+## Agent plugin
+
+The whystack plugin lets an agent change whystack only through the whystack MCP tools. The agent plans a change, shows it to you, and applies it after you agree. The harness asks you before each apply. With no MCP tools, the agent runs `whystack ui` and you make the change on the page. The plugin starts `whystack-mcp --write`, so `whystack-mcp` must be on PATH. `whystack mcp` is gone. After an update from an older version, run `whystack link`, which updates the plugin.
+
+The whystack-mod plugin is for Claude Code only. `/whystack-mod` opens a pane with the root, the mode, the plugins, MCP servers and skills of the session, and the whystack MCP tools. Its buttons open whystack-ui and refresh the pane. `/mode` shows or switches the mode of the repo.
+
+The package of whystack holds both plugins and their marketplace files, in `~/.local/share/whystack`. `whystack link` adds that folder as the marketplace `whystack-plugins`, with no download. It installs both plugins in Claude, and the whystack plugin in Codex. Each release gives the plugins its own version. After an upgrade, link updates a plugin whose installed version is older. If an install or update fails, link warns and goes on. To install them by hand, use the package folder or a clone:
+
+| Agent | Command |
+| --- | --- |
+| Claude Code | `claude plugin marketplace add ~/.local/share/whystack`, then `claude plugin install whystack@whystack-plugins` and `claude plugin install whystack-mod@whystack-plugins` |
+| Codex | `codex plugin marketplace add ~/.local/share/whystack`, then `codex plugin add whystack@whystack-plugins`, then add `default_tools_approval_mode = "writes"` under `[plugins."whystack@whystack-plugins".mcp_servers.whystack]` in `~/.codex/config.toml`, so Codex asks before each write tool |
+| Antigravity | `agy plugin install ~/.local/share/whystack/plugins/whystack` |
 
 ## Layout
 
@@ -137,8 +153,7 @@ Your whystack home, `~/.whystack` (`$WHYSTACK_HOME` overrides it):
 ```
 ~/.whystack/
   stack/                        the stack: a clone of whystack-default or of your own stack, a link to a stack folder, or the bare stack
-  state/                        machine files: plugin hashes, the changelog, whystack-ui data, workspaces
-  projects/<path>/              what whystack mode needs to undo the mode of each project
+  state/                        machine files: whystack.db (the mode and undo records of each project), the changelog, whystack-ui data, workspaces
 ```
 
 This repo:
@@ -146,12 +161,20 @@ This repo:
 ```
 whystack/
   stack/                        a clone of whystack-default, ignored by git. Commit stack changes from inside it
-  app/
-    bin/whystack                the whystack command, bash 3.2
-    skeleton/                   the bare stack that whystack init --empty makes
+  crates/
+    base/ stack/ projects/      the library crates, one for each domain. A crate uses only the crates before it
+    providers/ engine/ health/
+    cli/                        whystack-cli, the Rust CLI
+    mcp/                        whystack-mcp, the MCP server for agents
     ui/                         whystack-ui: Rust server in src/, page in web/
-    tests/cli.sh                the tests of the whystack command
+  plugins/
+    whystack/                   the whystack agent plugin: MCP entry and skill
+    whystack-mod/               the whystack-mod plugin for Claude Code
+  bin/whystack                  the whystack command: a bash 3.2 starter for whystack-cli
+  tests/cli.sh                  the tests of the whystack command, with its parts in cli-*.sh
+  ARCHITECTURE.md               the design of the code
   assets/brand/                 the brand kit
+  .claude-plugin/ .agents/      whystack-plugins, the marketplace of whystack and whystack-mod
   .github/                      checks, hosted page, releases, issue forms
 ```
 
@@ -167,4 +190,4 @@ To add a skill, role, tool, or MCP server, see [How to](https://github.com/whyko
 
 ## Licence
 
-[Apache 2.0](LICENSE). The brand files in `assets/brand/` and `app/ui/web/icons/` are not under Apache 2.0. All rights are reserved for them: see [assets/brand/LICENSE](assets/brand/LICENSE). Some skills and mods are adapted from other projects. Each keeps its own `LICENSE`.
+[Apache 2.0](LICENSE). The brand files in `assets/brand/` and `crates/ui/web/icons/` are not under Apache 2.0. All rights are reserved for them: see [assets/brand/LICENSE](assets/brand/LICENSE). Some skills and mods are adapted from other projects. Each keeps its own `LICENSE`.

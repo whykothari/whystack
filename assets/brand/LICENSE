@@ -1,7 +1,7 @@
 Copyright (c) 2026 Yash Kothari. All rights reserved.
 
 This licence covers every file in this folder (assets/brand/) and the
-Whystack icons in app/ui/web/icons/. The Inter font notice in
+Whystack icons in crates/ui/web/icons/. The Inter font notice in
 wordmark/Inter-LICENSE.txt keeps its own terms.
 
 These files are public so that people can see them. You get no licence

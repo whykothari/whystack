@@ -1,0 +1,162 @@
+use std::borrow::Cow;
+use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
+use whystack_stack::repo;
+
+pub static WATCH: OnceLock<bool> = OnceLock::new();
+const HOSTED_BRANCH: &str = "main";
+
+macro_rules! page {
+    ($path:literal, $file:literal) => {
+        ($path, $file, include_str!(concat!("../web/", $file)))
+    };
+}
+
+pub const PAGES: [(&str, &str, &str); 45] = [
+    page!("/", "index.html"),
+    page!("/app.css", "app.css"),
+    page!("/app.js", "app.js"),
+    page!("/auth.js", "auth.js"),
+    page!("/check.js", "check.js"),
+    page!("/dom.js", "dom.js"),
+    page!("/edit.js", "edit.js"),
+    page!("/explorer.js", "explorer.js"),
+    page!("/folderpicker.js", "folderpicker.js"),
+    page!("/forms.js", "forms.js"),
+    page!("/hosted.js", "hosted.js"),
+    page!("/manage.js", "manage.js"),
+    page!("/mcpsection.js", "mcpsection.js"),
+    page!("/md.js", "md.js"),
+    page!("/mode.js", "mode.js"),
+    page!("/model.js", "model.js"),
+    page!("/navorder.js", "navorder.js"),
+    page!("/notices.js", "notices.js"),
+    page!("/palette.js", "palette.js"),
+    page!("/pickfolds.js", "pickfolds.js"),
+    page!("/pickmode.js", "pickmode.js"),
+    page!("/pickparts.js", "pickparts.js"),
+    page!("/plugins.js", "plugins.js"),
+    page!("/projects.js", "projects.js"),
+    page!("/providers.js", "providers.js"),
+    page!("/resize.js", "resize.js"),
+    page!("/search.js", "search.js"),
+    page!("/sidefoot.js", "sidefoot.js"),
+    page!("/skillpage.js", "skillpage.js"),
+    page!("/skillrows.js", "skillrows.js"),
+    page!("/skillsarea.js", "skillsarea.js"),
+    page!("/sources.js", "sources.js"),
+    page!("/stack.js", "stack.js"),
+    page!("/toolpage.js", "toolpage.js"),
+    page!("/toolswitch.js", "toolswitch.js"),
+    page!("/updatepane.js", "updatepane.js"),
+    page!("/updaterows.js", "updaterows.js"),
+    page!("/updaterun.js", "updaterun.js"),
+    page!("/updatesarea.js", "updatesarea.js"),
+    page!("/usage.js", "usage.js"),
+    page!("/usagechart.js", "usagechart.js"),
+    page!("/usagedata.js", "usagedata.js"),
+    page!("/usagemodal.js", "usagemodal.js"),
+    page!("/welcome.js", "welcome.js"),
+    page!("/workspaces.js", "workspaces.js"),
+];
+
+macro_rules! file {
+    ($path:literal, $source:literal) => {
+        ($path, $source, include_bytes!(concat!("../", $source)) as &[u8])
+    };
+}
+
+pub const FILES: [(&str, &str, &[u8]); 15] = [
+    file!("/fonts/inter-latin-wght.woff2", "web/fonts/inter-latin-wght.woff2"),
+    file!("/site.webmanifest", "web/site.webmanifest"),
+    file!("/icons/favicon.svg", "web/icons/favicon.svg"),
+    file!("/icons/mark.svg", "web/icons/mark.svg"),
+    file!("/icons/mark-dark.svg", "web/icons/mark-dark.svg"),
+    file!("/icons/safari-pinned-tab.svg", "web/icons/safari-pinned-tab.svg"),
+    file!("/favicon.ico", "../../assets/brand/web/favicon.ico"),
+    file!("/icons/favicon-16.png", "../../assets/brand/web/favicon-16.png"),
+    file!("/icons/favicon-32.png", "../../assets/brand/web/favicon-32.png"),
+    file!("/icons/favicon-48.png", "../../assets/brand/web/favicon-48.png"),
+    file!("/icons/apple-touch-icon.png", "../../assets/brand/web/apple-touch-icon.png"),
+    file!("/icons/icon-192.png", "../../assets/brand/web/icon-192.png"),
+    file!("/icons/icon-512.png", "../../assets/brand/web/icon-512.png"),
+    file!("/icons/maskable-192.png", "../../assets/brand/web/maskable-192.png"),
+    file!("/icons/maskable-512.png", "../../assets/brand/web/maskable-512.png"),
+];
+const LINK_CARD: &str = "../../assets/brand/repository/open-graph-light-1200x630.png";
+const FONT_LICENSE: &str = include_str!("../web/fonts/Inter-LICENSE.txt");
+
+pub fn watch() -> bool {
+    WATCH.get().copied().unwrap_or(false)
+}
+
+pub fn export(dir: &Path) -> Result<(), String> {
+    std::fs::create_dir_all(dir).map_err(|e| format!("cannot make {}: {e}", dir.display()))?;
+    let write =
+        |name: &str, text: &str| std::fs::write(dir.join(name), text).map_err(|e| format!("cannot write {name}: {e}"));
+    for (_, file, built_in) in PAGES {
+        write(file, built_in)?;
+    }
+    for (path, _, built_in) in FILES {
+        let file = dir.join(&path[1..]);
+        if let Some(parent) = file.parent() {
+            std::fs::create_dir_all(parent).map_err(|e| format!("cannot make {}: {e}", parent.display()))?;
+        }
+        std::fs::write(&file, built_in).map_err(|e| format!("cannot write {path}: {e}"))?;
+    }
+    let card = crate_dir().join(LINK_CARD);
+    std::fs::copy(&card, dir.join("link-card.png")).map_err(|e| format!("cannot copy {}: {e}", card.display()))?;
+    write("fonts/Inter-LICENSE.txt", FONT_LICENSE)?;
+    write("install.sh", include_str!("../web/install.sh"))?;
+    write("files.json", &repo::files_json(HOSTED_BRANCH)?)?;
+    write("changes.json", &repo::changes_json(HOSTED_BRANCH)?)?;
+    println!("whystack-ui: wrote the hosted page of {HOSTED_BRANCH} to {}", dir.display());
+    Ok(())
+}
+
+pub fn file_bytes(source: &str, built_in: &'static [u8]) -> Result<Cow<'static, [u8]>, String> {
+    if watch() {
+        std::fs::read(crate_dir().join(source)).map(Cow::Owned).map_err(|e| format!("cannot read {source}: {e}\n"))
+    } else {
+        Ok(Cow::Borrowed(built_in))
+    }
+}
+
+pub fn crate_dir() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+}
+
+pub fn web_dir() -> PathBuf {
+    crate_dir().join("web")
+}
+
+pub fn content_type(file: &str) -> &'static str {
+    match file.rsplit('.').next() {
+        Some("html") => "text/html; charset=utf-8",
+        Some("css") => "text/css; charset=utf-8",
+        Some("woff2") => "font/woff2",
+        Some("svg") => "image/svg+xml",
+        Some("png") => "image/png",
+        Some("ico") => "image/x-icon",
+        Some("webmanifest") => "application/manifest+json",
+        _ => "text/javascript; charset=utf-8",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_file_has_its_own_type() {
+        for (path, source, built_in) in FILES {
+            assert!(!content_type(source).starts_with("text/javascript"), "{path}");
+            assert!(!built_in.is_empty(), "{path}");
+        }
+    }
+
+    #[test]
+    fn the_link_card_is_in_the_kit() {
+        assert!(crate_dir().join(LINK_CARD).is_file());
+    }
+}

@@ -1,5 +1,5 @@
 name: release
-# A tag such as v0.2.0 builds whystack-ui for macOS and Linux, on Arm and Intel, and packs the whystack command. The installers download these files.
+# A tag such as v0.2.0 builds whystack-ui, whystack-cli, and whystack-mcp for macOS and Linux, on Arm and Intel, and packs the whystack command. The installers download these files.
 on:
   push:
     tags: ["v*"]
@@ -22,9 +22,10 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y musl-tools
       - run: rustup target add ${{ matrix.target }}
       - if: matrix.test
-        run: cargo test --locked --manifest-path app/ui/Cargo.toml --target ${{ matrix.target }}
-      - run: cargo build --release --locked --manifest-path app/ui/Cargo.toml --target ${{ matrix.target }}
-      - run: tar -czf "whystack-ui-${{ matrix.target }}.tar.gz" -C "app/ui/target/${{ matrix.target }}/release" whystack-ui
+        run: cargo test --workspace --locked --target ${{ matrix.target }}
+      # Each program gets the tag as its version, so each can tell when an update left another at an older release.
+      - run: WHYSTACK_VERSION="${GITHUB_REF_NAME#v}" cargo build --release --locked -p whystack-ui -p whystack-cli -p whystack-mcp --target ${{ matrix.target }}
+      - run: tar -czf "whystack-ui-${{ matrix.target }}.tar.gz" -C "target/${{ matrix.target }}/release" whystack-ui whystack-cli whystack-mcp
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.target }}
@@ -39,11 +40,15 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           merge-multiple: true
-      # The whystack command and the skeleton that whystack init copies. One archive serves every platform.
-      # whystack init clones the default stack from GitHub, so the archive has no copy of it.
+      # The whystack command and the whystack plugins with their marketplaces, which whystack link adds from this folder. One archive serves every platform.
+      # The plugins get the tag as their version, so whystack link updates them in Claude and Codex after an upgrade.
+      # whystack init clones the default or empty stack from GitHub, so the archive has no copy of a stack.
       - run: |
           mkdir -p cli/whystack
-          cp -R src/app/bin src/app/skeleton cli/whystack/
+          cp -R src/bin src/.claude-plugin src/.agents src/plugins cli/whystack/
+          for file in cli/whystack/plugins/whystack/plugin.json cli/whystack/plugins/whystack/.claude-plugin/plugin.json cli/whystack/plugins/whystack-mod/.claude-plugin/plugin.json; do
+            jq --arg v "${GITHUB_REF_NAME#v}" '.version = $v' "$file" >"$file.new" && mv "$file.new" "$file"
+          done
           tar -czf whystack-cli.tar.gz -C cli whystack
       - run: sha256sum whystack-ui-*.tar.gz whystack-cli.tar.gz >checksums.txt
       - name: Publish the release
