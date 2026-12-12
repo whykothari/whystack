@@ -168,14 +168,16 @@ pub fn can_undo(db: &Connection, project: &str) -> Option<change_history::Row> {
 }
 
 pub type Restore = fn(&Connection, &change_history::Row, &Path, Option<&[u8; 32]>) -> Result<(), String>;
+pub type Owner = fn(&Connection, &Path) -> Option<String>;
 
-pub fn undo(env: Env, project: &Path, restore: Restore) -> Result<Vec<Line>, String> {
+pub fn undo(env: Env, project: &Path, restore: Restore, owner: Owner) -> Result<Vec<Line>, String> {
     let _lock = change_lock::lock(&env.state)?;
     let db = whystack_base::database::open_in(&env.state)?;
     let mut out: Vec<Line> = rollback_stale(&db, &env.state)?.into_iter().map(Line::Say).collect();
     let key = project.display().to_string();
     let row = can_undo(&db, &key).ok_or_else(|| format!("{} has no change to undo", short(project)))?;
-    if let Some(old) = row.before.as_ref().and_then(|b| b["id"].as_str())
+    let old = row.before.as_ref().and_then(|b| b["id"].as_str().map(str::to_string)).or_else(|| owner(&db, project));
+    if let Some(old) = old.as_deref()
         && whystack_projects::git_worktrees::project_id(project).as_deref() != Some(old)
         && !whystack_projects::git_worktrees::is_project(old, project)
     {

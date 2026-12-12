@@ -23,5 +23,7 @@ use utils::staged_files::View;
 use utils::{change_history, staged_files, undo_files};
 
 pub fn undo(env: Env, project: &Path) -> Result<Vec<Line>, String> {
-    undo_files::undo(env, project, mode::mode_state::restore_before)
+    undo_files::undo(env, project, mode::mode_state::restore_before, |db, dir| {
+        mode::project_modes::load(db, dir).ok().flatten().and_then(|row| row.id)
+    })
 }

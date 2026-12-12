@@ -10,7 +10,7 @@ use whystack_stack::roles::mode_names;
 pub fn forget_gone_worktrees() {
     let gone = whystack_base::database::open().is_ok_and(|db| super::forget_worktrees::any_gone(&db));
     if gone {
-        let _ = apply(&Forget { quiet: true }, None);
+        let _ = apply(&Forget { quiet: true, strict: false }, None);
     }
 }
 pub fn preview_json(body: &str) -> Result<String, String> {
@@ -95,7 +95,7 @@ pub fn use_json(body: &str) -> Result<String, String> {
     let mut ask = ask;
     ask.check = false;
     if whystack_base::database::open().is_ok_and(|db| super::forget_worktrees::any_gone(&db)) {
-        let _ = apply(&Forget { quiet: false }, None);
+        let _ = apply(&Forget { quiet: false, strict: false }, None);
     }
     let fresh = plan(&job, true)?;
     if let Some(seen) = value["stamp"].as_str()

@@ -16,8 +16,9 @@ fn forget(ctx: &mut Ctx, row: &ProjectMode, note: Option<String>) -> Result<(), 
     Ok(())
 }
 
-pub fn run(ctx: &mut Ctx, quiet: bool) -> Result<(), String> {
+pub fn run(ctx: &mut Ctx, quiet: bool, strict: bool) -> Result<(), String> {
     ctx.project = "forget".to_string();
+    let mut failed = false;
     for row in project_modes::all(&ctx.db)? {
         let row = row.open(|| change_history::found_key(&ctx.env.state)).unwrap_or(row);
         let dir = row.dir.clone();
@@ -29,7 +30,7 @@ pub fn run(ctx: &mut Ctx, quiet: bool) -> Result<(), String> {
         {
             let note =
                 (!quiet).then(|| format!("the worktree {} is gone, so whystack removed its mode record", short(&dir)));
-            let _ = forget(ctx, &row, note);
+            failed |= forget(ctx, &row, note).is_err();
             continue;
         }
         let Some(id) = dir.is_dir().then(|| git_worktrees::project_id(&dir)).flatten() else {
@@ -54,10 +55,13 @@ pub fn run(ctx: &mut Ctx, quiet: bool) -> Result<(), String> {
                         short(&dir)
                     )
                 });
-                let _ = forget(ctx, &row, note);
+                failed |= forget(ctx, &row, note).is_err();
             }
             _ => {}
         }
+    }
+    if strict && failed {
+        return Err("whystack could not remove the agent entries of some gone worktrees".into());
     }
     Ok(())
 }
@@ -80,6 +84,7 @@ pub fn gone_at(db: &Connection, dir: &Path) -> bool {
 #[derive(Clone, Debug)]
 pub struct Forget {
     pub quiet: bool,
+    pub strict: bool,
 }
 
 impl Job for Forget {
@@ -94,6 +99,6 @@ impl Job for Forget {
     }
 
     fn run(&self, ctx: &mut Ctx, _applying: bool) -> Result<(bool, Vec<String>), String> {
-        run(ctx, self.quiet).map(|_| (true, Vec::new()))
+        run(ctx, self.quiet, self.strict).map(|_| (true, Vec::new()))
     }
 }

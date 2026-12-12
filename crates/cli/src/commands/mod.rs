@@ -28,7 +28,7 @@ pub fn own_stack() {
 pub fn forget(quiet: bool) {
     let gone = whystack_base::database::open().is_ok_and(|db| engine::mode::forget_worktrees::any_gone(&db));
     if gone {
-        let outcome = engine::apply(&Forget { quiet }, None);
+        let outcome = engine::apply(&Forget { quiet, strict: false }, None);
         print(&outcome.out);
     }
 }

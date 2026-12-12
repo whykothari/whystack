@@ -38,6 +38,25 @@ fn a_page_edit_gets_a_record_and_an_undo() {
 }
 
 #[test]
+fn undo_refuses_a_new_checkout_at_the_path_of_the_mode_owner() {
+    let dir = scratch("owner");
+    let project = dir.join("p");
+    let file = project.join("AGENTS.md");
+    fs::create_dir_all(&project).unwrap();
+    fs::write(&file, "old\n").unwrap();
+    let edit = Edit::project(mode::HISTORY, &project, "changed AGENTS.md on the page").write(&file, "new\n", 0o644);
+    assert!(apply_with(env(&dir), &ProjectEdit(edit), None).ok);
+    let db = whystack_base::database::open_in(&dir.join("state")).unwrap();
+    let mut row = ProjectMode::new(&project);
+    row.id = Some("gone".into());
+    mode::project_modes::save(&db, &row, None).unwrap();
+    drop(db);
+    assert!(crate::undo(env(&dir), &project).is_err());
+    assert_eq!(fs::read_to_string(&file).unwrap(), "new\n");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn a_page_delete_removes_empty_folders_and_undo_makes_the_file_again() {
     let dir = scratch("delete");
     let project = dir.join("p");
