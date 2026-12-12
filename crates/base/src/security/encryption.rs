@@ -146,7 +146,7 @@ fn in_file(state: &Path) -> bool {
 
 fn load(state: &Path, account: &str) -> Result<Option<String>, String> {
     if !in_file(state) {
-        return os_get(account);
+        return if os_store() { os_get(account) } else { Ok(None) };
     }
     let text = match std::fs::read_to_string(state.join(KEY_FILE)) {
         Ok(text) => text,

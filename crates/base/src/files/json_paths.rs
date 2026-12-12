@@ -150,6 +150,21 @@ pub fn is_server(at: &[String]) -> bool {
 
 pub type Key = (Path, Option<Value>, Option<Value>);
 
+fn take_out(root: &mut Value, at: &[String], added: &Value) {
+    let (Value::Object(added), Some(Value::Object(_))) = (added, get(root, at)) else {
+        del(root, at);
+        return;
+    };
+    for (name, value) in added {
+        let mut here = at.to_vec();
+        here.push(name.clone());
+        take_out(root, &here, value);
+    }
+    if get(root, at).is_some_and(|v| v.as_object().is_some_and(Map::is_empty)) {
+        del(root, at);
+    }
+}
+
 pub fn history_keys(ops: &[Op], old: &Value, written: &Value) -> Vec<Key> {
     let mut out: Vec<Key> = Vec::new();
     for op in ops {
@@ -166,9 +181,10 @@ pub fn history_keys(ops: &[Op], old: &Value, written: &Value) -> Vec<Key> {
             Some(server) if op.path.len() > n => {
                 let mut back = server.clone();
                 for leaf in ops.iter().filter(|o| o.path.len() > n && o.path.starts_with(&at)) {
-                    match get(old, &leaf.path) {
-                        Some(v) => set(&mut back, &leaf.path[n..], v.clone()),
-                        None => del(&mut back, &leaf.path[n..]),
+                    match (get(old, &leaf.path), &leaf.value) {
+                        (Some(v), _) => set(&mut back, &leaf.path[n..], v.clone()),
+                        (None, Some(added)) => take_out(&mut back, &leaf.path[n..], added),
+                        (None, None) => del(&mut back, &leaf.path[n..]),
                     }
                 }
                 Some(back)
@@ -274,6 +290,17 @@ mod tests {
             history_keys(&leaf, &old, &now),
             vec![(p(&["mcp_servers", "x"]), Some(back), Some(now["mcp_servers"]["x"].clone()))]
         );
+    }
+
+    #[test]
+    fn a_new_server_object_keeps_what_another_process_added() {
+        let old = json!({ "mcpServers": { "x": { "command": "a" } } });
+        let new = json!({ "mcpServers": { "x": { "command": "a", "env": { "A": "1" } } } });
+        let now = json!({ "mcpServers": { "x": { "command": "a", "env": { "A": "1", "B": "2" } } } });
+        let keys = history_keys(&ops(&old, &new), &old, &now);
+        assert_eq!(keys[0].1, Some(json!({ "command": "a", "env": { "B": "2" } })));
+        let alone = history_keys(&ops(&old, &new), &old, &new);
+        assert_eq!(alone[0].1, Some(json!({ "command": "a" })));
     }
 
     #[test]

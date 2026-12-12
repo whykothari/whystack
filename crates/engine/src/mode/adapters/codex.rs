@@ -193,8 +193,7 @@ impl ModeAdapter for Codex {
 
     fn forget(&self, ctx: &mut Ctx, row: &ProjectMode) -> Result<(), String> {
         let home_cfg = codex_config(&ctx.env.home);
-        if !row.flag("codex", "trust") || (!ctx.view.exists(&home_cfg) && std::fs::symlink_metadata(&home_cfg).is_err())
-        {
+        if !row.flag("codex", "trust") || (!ctx.view.exists(&home_cfg) && adapters::absent(&home_cfg)) {
             return Ok(());
         }
         let Ok(Some(mut value)) = ctx.read_json(&home_cfg) else {

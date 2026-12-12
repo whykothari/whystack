@@ -268,7 +268,7 @@ impl ModeAdapter for Claude {
         if row.list("claude", "mcp").is_empty() && row.list("claude", "off").is_empty() {
             return Ok(());
         }
-        if !ctx.view.exists(&file) && std::fs::symlink_metadata(&file).is_err() {
+        if !ctx.view.exists(&file) && adapters::absent(&file) {
             return Ok(());
         }
         let Ok(Some(mut value)) = ctx.read_json(&file) else {

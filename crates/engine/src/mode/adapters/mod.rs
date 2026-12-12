@@ -80,6 +80,10 @@ pub fn all() -> &'static [&'static dyn ModeAdapter] {
     ALL
 }
 
+pub fn absent(path: &Path) -> bool {
+    std::fs::symlink_metadata(path).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+}
+
 pub fn valid(ctx: &mut Ctx, path: &Path) -> bool {
     !ctx.view.exists(path) || ctx.read_json(path).is_ok()
 }
