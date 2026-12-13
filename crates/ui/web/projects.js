@@ -1,8 +1,8 @@
 import { el, icon, badge, getJson, postJson, pre } from "./dom.js";
 import { projectTools } from "./toolswitch.js";
-import { projectHref } from "./workspaces.js";
+import { projectHref, projectModeHref } from "./workspaces.js";
 import { explorer } from "./explorer.js";
-export { forgetWorkspaces, projectHref, saveWorkspaces, workspaceAdder, workspacesSection } from "./workspaces.js";
+export { forgetWorkspaces, projectHref, projectModeHref, saveWorkspaces, workspaceAdder, workspacesSection } from "./workspaces.js";
 export { explorer } from "./explorer.js";
 export { folderPicker } from "./folderpicker.js";
 
@@ -42,14 +42,14 @@ function modeSection(dir) {
   };
   getJson("api/projects")
     .then((data) => {
-      const index = data.projects.findIndex((p) => p.dir === dir);
-      if (index >= 0) {
-        const project = data.projects[index];
-        return show(el("p", {}, `This project uses the mode ${project.role}. `, el("a", { href: `#/projects/${index}` }, "Change it on its project page")));
+      const project = data.projects.find((p) => p.dir === dir);
+      if (project) {
+        return show(el("p", {}, `This project uses the mode ${project.role}. `, el("a", { href: projectModeHref(dir) }, "Change it on its project page")));
       }
       const modes = data.roles.filter((r) => r !== "none");
-      const select = el("select", { ariaLabel: "Mode" }, ...modes.map((m) => el("option", { value: m }, m)));
-      const apply = el("button", { type: "button", className: "primary" }, "Set mode");
+      const select = el("select", { ariaLabel: "Mode" }, el("option", { value: "", selected: true, disabled: true }, "Pick a mode"), ...modes.map((m) => el("option", { value: m }, m)));
+      const apply = el("button", { type: "button", className: "primary", disabled: true }, "Set mode");
+      select.onchange = () => { apply.disabled = !select.value; };
       apply.onclick = () => run(select.value);
       show(
         el("p", { className: "muted" }, "This project has no mode yet. Pick one: whystack mode writes the pick in .whystack/config.toml, writes .claude/settings.local.json and .codex/config.toml in the project, and adds MCP servers to Claude."),
