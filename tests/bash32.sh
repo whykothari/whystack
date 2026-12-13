@@ -3,15 +3,19 @@ set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
+tmp="$(mktemp -d "${TMPDIR:-/tmp}/bash32.XXXXXX")"
+trap 'rm -rf "$tmp"' EXIT
+newer='declare -[aA]*A|local -[aA]*A|declare -n|local -n|\$\{[A-Za-z_][A-Za-z_0-9]*(\[[^]]*\])?(,,?|\^\^?)\}|(^|[^A-Za-z_])(mapfile|readarray|coproc)([^A-Za-z_]|$)|&>>|\|&|\$\{[A-Za-z_][A-Za-z_0-9]*@[QEPAKa]\}|\[\[ -v '
 fail=0
 for f in bin/whystack $(git ls-files 'tests/*.sh'); do
-	if ! /bin/bash -n "$f" 2>"$TMPDIR/bash32.err"; then
+	if ! /bin/bash -n "$f" 2>"$tmp/err"; then
 		echo "bash32: $f does not parse with $(/bin/bash -c 'echo $BASH_VERSION')" >&2
-		cat "$TMPDIR/bash32.err" >&2
+		cat "$tmp/err" >&2
 		fail=1
 	fi
-	if grep -nE 'declare -[aA]*A|local -[aA]*A|declare -n|local -n|\$\{[A-Za-z_][A-Za-z_0-9]*(\[[^]]*\])?(,,?|\^\^?)\}|(^|[^A-Za-z_])(mapfile|readarray|coproc)([^A-Za-z_]|$)|&>>|\|&|\$\{[A-Za-z_][A-Za-z_0-9]*@[QEPAKa]\}|\[\[ -v ' "$f" >"$TMPDIR/bash32.hits"; then
-		sed "s#^#bash32: $f:#" "$TMPDIR/bash32.hits" >&2
+	[ "$f" = tests/bash32.sh ] && continue
+	if grep -nE "$newer" "$f" >"$tmp/hits"; then
+		sed "s#^#bash32: $f:#" "$tmp/hits" >&2
 		echo "bash32: $f uses a feature that the bash 3.2 of macOS does not have" >&2
 		fail=1
 	fi
