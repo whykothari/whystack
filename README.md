@@ -174,7 +174,6 @@ whystack/
     whystack-mod/               the whystack-mod plugin for Claude Code
   bin/whystack                  the whystack command: a bash 3.2 starter for whystack-cli
   tests/cli.sh                  the tests of the whystack command, with its parts in cli-*.sh
-  ARCHITECTURE.md               the design of the code
   assets/brand/                 the brand kit
   .claude-plugin/ .agents/      whystack-plugins, the marketplace of whystack and whystack-mod
   .github/                      checks, hosted page, releases, issue forms
