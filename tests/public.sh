@@ -17,13 +17,13 @@ scan() {
 	[ "$code" -le 1 ] || { echo "public: git grep $* failed with $code" >&2; exit 2; }
 }
 base="$(git rev-parse -q --verify origin/main || true)"
-if [ -n "$base" ]; then
-	git log -p -m --no-color --format= "$base..HEAD" -- . ':!*.pdf' ':!*.png' ':!*.woff2' >"$tmp/patch" || { echo "public: git log $base..HEAD failed" >&2; exit 2; }
-	git log --no-color --format=%B "$base..HEAD" >"$tmp/messages" || { echo "public: git log $base..HEAD failed" >&2; exit 2; }
-	{ grep '^+' "$tmp/patch" || true; } | { grep -v '^+++' || true; } | cat - "$tmp/messages" >"$tmp/outgoing"
-else
-	: >"$tmp/outgoing"
+if [ -z "$base" ]; then
+	echo "public: origin/main is missing, so the commits that a push sends cannot be scanned. Run git fetch origin main." >&2
+	exit 2
 fi
+git log -p -m --no-color --format= "$base..HEAD" -- . ':!*.pdf' ':!*.png' ':!*.woff2' >"$tmp/patch" || { echo "public: git log $base..HEAD failed" >&2; exit 2; }
+git log --no-color --format=%B "$base..HEAD" >"$tmp/messages" || { echo "public: git log $base..HEAD failed" >&2; exit 2; }
+{ grep '^+' "$tmp/patch" || true; } | { grep -v '^+++' || true; } | cat - "$tmp/messages" >"$tmp/outgoing"
 both() {
 	local flags="$1"
 	shift
@@ -42,7 +42,7 @@ if both -noIiE '[a-z0-9._%+-]+@[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}' && keep iE 
 	found "a file names an email address. Use an address at example.com."
 fi
 if both -noIE 'ghp_[A-Za-z0-9]{20}|github_pat_[A-Za-z0-9_]{20}|sk-[A-Za-z0-9_-]{20}|sk-ant-[A-Za-z0-9_-]{20}|AKIA[0-9A-Z]{16}|xox[abposr]-[A-Za-z0-9-]{10}|-----BEGIN [A-Z ]*PRIVATE KEY'; then found "a file holds what looks like a secret. Keep secrets in the macOS Keychain."; fi
-if both -noIE 'whykothari/[A-Za-z0-9._-]+' && keep E ':whykothari/whystack(-default)?(\.git)?\.?$'; then
+if both -noIiE 'whykothari/[a-z0-9._-]+' && keep iE ':whykothari/whystack(-default)?(\.git)?\.?$'; then
 	found "a file names a repo other than whystack and whystack-default."
 fi
 [ "$fail" = 0 ] && echo "public: no home path, git email, other address, secret, or other repo in the tracked files or the commits not on origin/main"
