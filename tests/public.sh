@@ -18,15 +18,16 @@ scan() {
 }
 base="$(git rev-parse -q --verify origin/main || true)"
 if [ -n "$base" ]; then
-	git log -p --no-color --format= "$base..HEAD" -- . ':!Cargo.lock' | grep '^+' | grep -v '^+++' >"$tmp/outgoing" || true
+	git log -p --no-color --format= "$base..HEAD" -- . ':!*.pdf' ':!*.png' ':!*.woff2' >"$tmp/patch" || { echo "public: git log $base..HEAD failed" >&2; exit 2; }
+	{ grep '^+' "$tmp/patch" || true; } | { grep -v '^+++' || true; } >"$tmp/outgoing"
 else
 	: >"$tmp/outgoing"
 fi
 both() {
 	local flags="$1"
 	shift
-	scan "$flags" "$@" -- . ':!Cargo.lock' ':!*.pdf' ':!*.png' ':!*.woff2' >"$tmp/work"
-	scan --cached "$flags" "$@" -- . ':!Cargo.lock' ':!*.pdf' ':!*.png' ':!*.woff2' >"$tmp/index"
+	scan "$flags" "$@" -- . ':!*.pdf' ':!*.png' ':!*.woff2' >"$tmp/work"
+	scan --cached "$flags" "$@" -- . ':!*.pdf' ':!*.png' ':!*.woff2' >"$tmp/index"
 	grep -n"${flags#-n}" "$@" "$tmp/outgoing" | sed 's/^/commits not on origin\/main:/' >"$tmp/log" || true
 	sort -u "$tmp/work" "$tmp/index" "$tmp/log" >"$tmp/hits"
 	[ -s "$tmp/hits" ]

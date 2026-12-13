@@ -46,7 +46,7 @@ fi
 layers="base stack projects providers engine health"
 before=""
 for c in $layers cli mcp ui; do
-	for d in $(sed -nE 's/^whystack-([a-z]+) *=.*/\1/p' "crates/$c/Cargo.toml" | sort -u); do
+	for d in $(sed -nE 's/^whystack-([a-z]+) *(=|\.).*/\1/p' "crates/$c/Cargo.toml" | sort -u); do
 		case " $before " in
 		*" $d "*) ;;
 		*) echo "arch: crates/$c uses whystack-$d. A crate uses only the crates before it: $layers, then cli, mcp, ui." >&2; fail=1 ;;
