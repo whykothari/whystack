@@ -60,7 +60,7 @@ expect "init --default makes the home" "$whystack" init --default
 [ -d "$HOME/.whystack/stack/roles/core" ] && pass "the home has stack/roles/core" || fail "the home has stack/roles/core"
 [ -d "$HOME/.whystack/stack/.git" ] && pass "the stack is a git clone" || fail "the stack is a git clone"
 expect "check passes in the home" "$whystack" check
-typed="$HOME/.whystack/stack/roles/core/plugin.json"
+typed="$HOME/.whystack/stack/roles/core/core/plugin.json"
 cp "$typed" "$work/typed.json"
 jq '.extensions["com.whykothari.whystack"]["plugin-type"] = "tool"' "$work/typed.json" >"$typed"
 refuse "check stops a plugin-type that differs from the folder" "$whystack" check
@@ -85,39 +85,53 @@ expect "link again" "$whystack" link
 
 st="$HOME/.whystack/stack"
 case "$(readlink "$HOME/.agents/skills/unslop")" in */skills-registry/unslop) pass "a core skill links to skills-registry" ;; *) fail "a core skill links to skills-registry" ;; esac
-[ -f "$st/roles/marketing/skills/cmo/SKILL.md" ] && [ ! -L "$st/roles/marketing/skills/cmo" ] && pass "link copies the skill of a sub-role into its role" || fail "link copies the skill of a sub-role into its role"
-[ ! -e "$st/roles/marketing/skills/unslop" ] && pass "a role gets no skill that it does not list" || fail "a role gets no skill that it does not list"
+[ -f "$st/roles/marketing/cmo/skills/cmo/SKILL.md" ] && [ ! -L "$st/roles/marketing/cmo/skills/cmo" ] && pass "link copies the skill of a sub-role into its own plugin" || fail "link copies the skill of a sub-role into its own plugin"
+[ ! -e "$st/roles/marketing/marketing/skills/unslop" ] && pass "a role gets no skill that it does not list" || fail "a role gets no skill that it does not list"
+jq -e '.plugins[] | select(.name == "cmo") | .source == "./roles/marketing/cmo" and (.dependencies | index("canva") != null)' "$st/.claude-plugin/marketplace.json" >/dev/null &&
+	pass "a sub-role is a plugin with its own dependencies" || fail "a sub-role is a plugin with its own dependencies"
 [ -z "$(git -C "$st" status --porcelain)" ] && pass "link makes the same copies that git keeps" || fail "link makes the same copies that git keeps: $(git -C "$st" status --porcelain)"
 expect "refresh --check names no role after link" test -z "$("$whystack" refresh --check)"
 printf '\nmore\n' >>"$st/skills-registry/logo/SKILL.md"
-[ "$("$whystack" refresh --check)" = marketing ] && pass "refresh --check names the role whose copy is old" || fail "refresh --check names the role whose copy is old"
+"$whystack" refresh --check >"$work/stale"
+grep -qx marketing "$work/stale" && grep -qx cmo "$work/stale" && ! grep -qx engineering "$work/stale" &&
+	pass "refresh --check names each mode whose copy is old" || fail "refresh --check names each mode whose copy is old"
 expect "check warns about an old copy" "$whystack" check
-has "$work/out" "role marketing needs Refresh" && pass "the warning names the role" || fail "the warning names the role"
-echo edit >>"$st/roles/marketing/skills/cmo/SKILL.md"
-expect "refresh copies a role" "$whystack" refresh marketing
-cmp -s "$st/skills-registry/logo/SKILL.md" "$st/roles/marketing/skills/logo/SKILL.md" && pass "refresh copies the new text" || fail "refresh copies the new text"
-! has "$st/roles/marketing/skills/cmo/SKILL.md" edit && pass "refresh overwrites an edited copy" || fail "refresh overwrites an edited copy"
-refuse "refresh stops on an unknown role" "$whystack" refresh nope
+has "$work/out" "mode cmo needs Refresh" && pass "the warning names the mode" || fail "the warning names the mode"
+echo edit >>"$st/roles/marketing/cmo/skills/cmo/SKILL.md"
+expect "refresh copies a mode" "$whystack" refresh cmo
+cmp -s "$st/skills-registry/logo/SKILL.md" "$st/roles/marketing/cmo/skills/logo/SKILL.md" && pass "refresh copies the new text" || fail "refresh copies the new text"
+! has "$st/roles/marketing/cmo/skills/cmo/SKILL.md" edit && pass "refresh overwrites an edited copy" || fail "refresh overwrites an edited copy"
+! cmp -s "$st/skills-registry/logo/SKILL.md" "$st/roles/marketing/marketing/skills/logo/SKILL.md" && pass "refresh of a sub-role leaves its role" || fail "refresh of a sub-role leaves its role"
+refuse "refresh stops on an unknown mode" "$whystack" refresh nope
 refuse "refresh stops on core" "$whystack" refresh core
 git -C "$st" checkout -q -- skills-registry
-cp "$st/roles/marketing/config/cmo.toml" "$work/cmo.toml"
-printf 'skills = ["cmo", "gone"]\n' >"$st/roles/marketing/config/cmo.toml"
+cmo_toml="$st/roles/marketing/cmo/cmo.toml"
+cp "$cmo_toml" "$work/cmo.toml"
+printf 'skills = ["cmo", "gone"]\n' >"$cmo_toml"
 refuse "check stops on a skill that is not on the shelf" "$whystack" check
 has "$work/out" "skill gone (not in skills-registry/)" && pass "check names the missing skill" || fail "check names the missing skill"
-refuse "refresh stops on a skill that is not on the shelf" "$whystack" refresh marketing
-printf 'skills = ["logo"]\n' >"$st/roles/marketing/config/cmo.toml"
+refuse "refresh stops on a skill that is not on the shelf" "$whystack" refresh cmo
+printf 'skills = ["logo"]\n' >"$cmo_toml"
 refuse "check stops when a mode does not list its own skill" "$whystack" check
 has "$work/out" "skills must list cmo" && pass "check names the own skill" || fail "check names the own skill"
-cp "$work/cmo.toml" "$st/roles/marketing/config/cmo.toml"
+cp "$work/cmo.toml" "$cmo_toml"
+mkdir -p "$st/roles/marketing/config"
+refuse "check stops on the old config/ layout" "$whystack" check
+has "$work/out" "this is the old layout" && pass "check names the old config/ folder" || fail "check names the old config/ folder"
+rmdir "$st/roles/marketing/config"
+mkdir -p "$st/roles/marketing/stray"
+refuse "check stops on a mode folder with no TOML file" "$whystack" check
+has "$work/out" "needs stray.toml" && pass "check names the TOML file of the folder" || fail "check names the TOML file of the folder"
+rmdir "$st/roles/marketing/stray"
 mkdir -p "$st/mcp-registry"
 echo '{"$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json", "mcpServers": {"other": {"type": "streamable-http", "url": "https://mcp.example.com/mcp"}}}' >"$st/mcp-registry/srv.json"
 refuse "check stops on a shelf server named unlike its file" "$whystack" check
 has "$work/out" "must hold one server, named like the file" && pass "check names the shelf file" || fail "check names the shelf file"
 rm -rf "$st/mcp-registry"
-printf '\nmcp = ["nope"]\n' >>"$st/roles/marketing/config/cmo.toml"
+printf '\nmcp = ["nope"]\n' >>"$cmo_toml"
 refuse "check stops on a server that is not on the shelf" "$whystack" check
 has "$work/out" "MCP server nope (not in mcp-registry/)" && pass "check names the missing server" || fail "check names the missing server"
-cp "$work/cmo.toml" "$st/roles/marketing/config/cmo.toml"
+cp "$work/cmo.toml" "$cmo_toml"
 expect "link copies the roles again" "$whystack" link
 
 p="$work/project"
@@ -191,18 +205,20 @@ printf 'not = [valid\n' >"$b/.codex/config.toml"
 refuse "a broken Codex file stops the switch" "$whystack" mode engineering "$b"
 [ ! -f "$b/.claude/settings.local.json" ] && pass "a stopped switch writes no Claude file" || fail "a stopped switch writes no Claude file"
 
-printf '\n[network]\nallow = ["role.example"]\n' >>"$HOME/.whystack/stack/roles/engineering/config/engineering.toml"
-sub="$(ls "$HOME/.whystack/stack/roles/engineering/config/" | grep -vx engineering.toml | head -n 1)"
-sub="${sub%.toml}"
-printf '\n[network]\nallow = ["sub.example"]\n' >>"$HOME/.whystack/stack/roles/engineering/config/$sub.toml"
+printf '\n[network]\nallow = ["role.example"]\n' >>"$HOME/.whystack/stack/roles/engineering/engineering/engineering.toml"
+sub="$(ls "$HOME/.whystack/stack/roles/engineering/" | grep -vx engineering | head -n 1)"
+sub_toml="$HOME/.whystack/stack/roles/engineering/$sub/$sub.toml"
+printf '\n[network]\nallow = ["sub.example"]\n' >>"$sub_toml"
 d="$work/domains"
 new_repo "$d"
 expect "mode with a sub-role" "$whystack" mode "$sub" "$d"
-jq -e '.sandbox.network.allowedDomains | (index("role.example") != null) and (index("sub.example") != null)' "$d/.claude/settings.local.json" >/dev/null &&
-	pass "role and sub-role domains add up" || fail "role and sub-role domains add up"
+jq -e '.sandbox.network.allowedDomains | (index("role.example") == null) and (index("sub.example") != null)' "$d/.claude/settings.local.json" >/dev/null &&
+	pass "a sub-role gets no domain from its role" || fail "a sub-role gets no domain from its role"
+jq -e --arg s "$sub@whystack" '.enabledPlugins[$s] == true and (.enabledPlugins | has("engineering@whystack") | not)' "$d/.claude/settings.local.json" >/dev/null &&
+	pass "a sub-role turns on its own plugin, not the role plugin" || fail "a sub-role turns on its own plugin, not the role plugin"
 
-{ echo 'tools = []'; cat "$HOME/.whystack/stack/roles/engineering/config/$sub.toml"; } >"$work/sub.toml"
-mv "$work/sub.toml" "$HOME/.whystack/stack/roles/engineering/config/$sub.toml"
+{ echo 'tools = []'; cat "$sub_toml"; } >"$work/sub.toml"
+mv "$work/sub.toml" "$sub_toml"
 refuse "check fails on the tools key" "$whystack" check
 
 fresh "space home"
@@ -406,7 +422,7 @@ EOF2
 chmod +x "$work/bin/claude"
 cp "$work/bin/claude" "$work/claude.stateful"
 core_mcp="$work/core-mcp-now.json"
-core_toml="$HOME/.whystack/stack/roles/core/config/core.toml"
+core_toml="$HOME/.whystack/stack/roles/core/core/core.toml"
 shelf="$HOME/.whystack/stack/mcp-registry"
 cp "$core_toml" "$work/core.toml"
 echo '{"mcpServers": {}}' >"$work/core-mcp.json"

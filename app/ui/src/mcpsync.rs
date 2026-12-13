@@ -308,6 +308,14 @@ fn stack_servers() -> Vec<(String, Server, String)> {
             continue;
         };
         let mut dirs: Vec<PathBuf> = dirs.flatten().map(|d| d.path()).collect();
+        if group == "roles" {
+            dirs = dirs
+                .iter()
+                .filter_map(|d| fs::read_dir(d).ok())
+                .flat_map(|e| e.flatten().map(|m| m.path()))
+                .filter(|m| m.is_dir())
+                .collect();
+        }
         dirs.sort();
         for dir in dirs {
             let from = format!(

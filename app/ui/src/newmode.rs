@@ -1,7 +1,7 @@
 use crate::edit::{
-    CLAUDE_MARKETPLACE, CODEX_MARKETPLACE, check_name, make_dir, mode_name_free, no_links, parse,
-    plugin_name_free, save, source_of, stack_lock, text_of, toml_array, tool_plugins, top_file,
-    with_plugin, yaml_quote,
+    CLAUDE_MARKETPLACE, CODEX_MARKETPLACE, check_name, key_list, make_dir, mode_name_free,
+    mode_path, no_links, parse, plugin_name_free, save, source_of, stack_lock, text_of, toml_array,
+    tool_plugins, top_file, with_list, with_plugin, yaml_quote,
 };
 use crate::setup::stack;
 use crate::shelf::SKILLS;
@@ -22,6 +22,7 @@ pub struct Lists {
 }
 
 type Files = Vec<(String, String)>;
+type Written = Vec<(PathBuf, Option<String>)>;
 
 struct Plan {
     name: String,
@@ -51,7 +52,7 @@ fn names(value: &Value, key: &str) -> Result<Vec<String>, String> {
     Ok(out)
 }
 
-fn plugin_id(id: &str) -> bool {
+pub(crate) fn plugin_id(id: &str) -> bool {
     let part = |p: &str| {
         !p.is_empty()
             && p.chars()
@@ -69,7 +70,7 @@ fn list_line(key: &str, list: &[String], empty: &str, about: &str) -> String {
     }
 }
 
-pub fn mode_config(name: &str, lists: &Lists) -> String {
+fn config_text(head: &str, lists: &Lists) -> String {
     let skills = toml_array(&lists.skills, true);
     let inherit = toml_array(&lists.inherit, true);
     let mcp = list_line(
@@ -90,14 +91,13 @@ pub fn mode_config(name: &str, lists: &Lists) -> String {
         "\n"
     };
     format!(
-        "# The {name} mode. whystack mode {name} applies it to a project.\n\
-         # A profile in config/<profile>.toml overrides this file. Lists replace, except inherit, skills, and mcp, which add up.\n\
+        "{head}\
          \n\
-         # The plugins that this mode turns on with the role: tools, and other roles or sub-roles.\n\
-         # whystack writes them as the dependencies of the role in .claude-plugin/marketplace.json.\n\
+         # The plugins that this mode turns on: tools, and other roles or sub-roles.\n\
+         # whystack writes them as the dependencies of this mode in .claude-plugin/marketplace.json.\n\
          inherit = {inherit}\n\
          \n\
-         # The skills of this mode, by name in skills-registry/. whystack copies them into the role plugin.\n\
+         # The skills of this mode, by name in skills-registry/. whystack copies them into the plugin of this mode.\n\
          skills = {skills}\n\
          \n\
          {mcp}{gap}{plugins}\
@@ -107,41 +107,29 @@ pub fn mode_config(name: &str, lists: &Lists) -> String {
     )
 }
 
-pub fn profile_config(role: &str, name: &str, lists: &Lists) -> String {
-    let skills = toml_array(&lists.skills, true);
-    let inherit = if lists.inherit.is_empty() {
-        String::new()
-    } else {
-        format!(
-            "# More plugins for this profile: tools, and other roles or sub-roles.\ninherit = {}\n\n",
-            toml_array(&lists.inherit, true)
-        )
-    };
-    let mcp = list_line(
-        "mcp",
-        &lists.mcp,
-        "# mcp = []     # more MCP servers for this profile, by name in mcp-registry/",
-        "More MCP servers for this profile, by name in mcp-registry/.",
-    );
-    let plugins = list_line(
-        "plugins",
-        &lists.plugins,
-        &format!("# plugins = [] # a part of the plugins in config/{role}.toml"),
-        &format!("A part of the plugins in config/{role}.toml."),
-    );
-    format!(
-        "# The {name} profile of the {role} mode. whystack mode {name} applies it to a project.\n\
-         # It overrides config/{role}.toml. Lists replace, except inherit, skills, and mcp, which add up.\n\
-         \n\
-         {inherit}\
-         # The skills of this mode, by name in skills-registry/. whystack copies them into the role plugin.\n\
-         skills = {skills}\n\
-         \n\
-         {mcp}{plugins}"
+pub fn mode_config(name: &str, lists: &Lists) -> String {
+    config_text(
+        &format!(
+            "# The {name} role. whystack mode {name} applies it to a project.\n\
+             # Each sub-role is a folder next to this one: a plugin of its own, with whole lists. It inherits nothing from this file.\n"
+        ),
+        lists,
+    )
+}
+
+pub fn sub_role_config(role: &str, name: &str, lists: &Lists) -> String {
+    config_text(
+        &format!(
+            "# The {name} sub-role of {role}. A plugin of its own, with whole lists: it inherits nothing from {role}.\n\
+             # Sync with role on its page copies changes from the role that you pick.\n"
+        ),
+        lists,
     )
 }
 
 fn role_files(
+    stack: &Path,
+    role: &str,
     name: &str,
     description: &str,
     lists: &Lists,
@@ -153,7 +141,7 @@ fn role_files(
         "extensions": { "com.whykothari.whystack": { "plugin-type": "role" } },
     });
     let quote = |t: &str| Value::String(t.to_string());
-    let source = source_of("roles", name);
+    let source = source_of("roles", &format!("{role}/{name}"));
     let claude = format!(
         "    {{\n      \"name\": {},\n      \"source\": {},\n      \"description\": {},\n      \"strict\": false\n    }}",
         quote(name),
@@ -167,46 +155,29 @@ fn role_files(
     );
     let (_, claude_text) = top_file(CLAUDE_MARKETPLACE)?;
     let (_, codex_text) = top_file(CODEX_MARKETPLACE)?;
-    Ok(vec![
-        (format!("roles/{name}/plugin.json"), pretty(&plugin)),
-        (
-            format!("roles/{name}/config/{name}.toml"),
-            mode_config(name, lists),
-        ),
-        (
-            format!("{SKILLS}/{name}/SKILL.md"),
-            format!(
-                "---\nname: {name}\ndescription: {}\n---\n\n# {name}\n\nWrite the shared rules of this mode here. Name its profiles, and when to use each one.\n",
-                yaml_quote(description)
-            ),
-        ),
-        (
-            CLAUDE_MARKETPLACE.to_string(),
-            with_plugin(&claude_text, &claude)?,
-        ),
-        (
-            CODEX_MARKETPLACE.to_string(),
-            with_plugin(&codex_text, &codex)?,
-        ),
-    ])
-}
-
-fn sub_role_files(
-    stack: &Path,
-    role: &str,
-    name: &str,
-    description: &str,
-    lists: &Lists,
-) -> Vec<(String, String)> {
-    let mut files = vec![(
-        format!("roles/{role}/config/{name}.toml"),
-        profile_config(role, name, lists),
-    )];
-    if !stack.join(SKILLS).join(name).join("SKILL.md").is_file() {
+    let sub = role != name;
+    let config = if sub {
+        sub_role_config(role, name, lists)
+    } else {
+        mode_config(name, lists)
+    };
+    let mut files = vec![
+        (format!("roles/{role}/{name}/plugin.json"), pretty(&plugin)),
+        (mode_path(role, name), config),
+    ];
+    if !sub {
         files.push((
             format!("{SKILLS}/{name}/SKILL.md"),
             format!(
-                "---\nname: {name}\ndescription: {}\ndisable-model-invocation: true\n---\n\n# {name}\n\nWrite what this profile does that the {role} mode does not.\n",
+                "---\nname: {name}\ndescription: {}\n---\n\n# {name}\n\nWrite the shared rules of this role here. Name its sub-roles, and when to use each one.\n",
+                yaml_quote(description)
+            ),
+        ));
+    } else if !stack.join(SKILLS).join(name).join("SKILL.md").is_file() {
+        files.push((
+            format!("{SKILLS}/{name}/SKILL.md"),
+            format!(
+                "---\nname: {name}\ndescription: {}\ndisable-model-invocation: true\n---\n\n# {name}\n\nWrite what this sub-role does that the {role} role does not.\n",
                 yaml_quote(description)
             ),
         ));
@@ -215,7 +186,15 @@ fn sub_role_files(
             "policy:\n  allow_implicit_invocation: false\n".to_string(),
         ));
     }
-    files
+    files.push((
+        CLAUDE_MARKETPLACE.to_string(),
+        with_plugin(&claude_text, &claude)?,
+    ));
+    files.push((
+        CODEX_MARKETPLACE.to_string(),
+        with_plugin(&codex_text, &codex)?,
+    ));
+    Ok(files)
 }
 
 fn server_files(stack: &Path, value: &Value) -> Result<(Files, Vec<String>, Files), String> {
@@ -309,44 +288,44 @@ fn plan(value: &Value) -> Result<Plan, String> {
             mcp.push(server);
         }
     }
-    let lists = Lists {
+    let mut lists = Lists {
         inherit,
         skills,
         mcp,
         plugins,
     };
-    let (role, mut files, deps) = if parent.is_empty() {
+    let role = if parent.is_empty() {
         if stack.join(SKILLS).join(name).exists() {
             return Err(format!("{SKILLS}/ already has a skill named {name}"));
         }
-        let deps = !lists.inherit.is_empty();
-        (name, role_files(name, description, &lists)?, deps)
+        name
     } else {
         check_name(parent)?;
         if parent == "core" {
             return Err("core is the base of every mode, so it has no sub-roles".to_string());
         }
-        let config = stack
-            .join("roles")
-            .join(parent)
-            .join("config")
-            .join(format!("{parent}.toml"));
-        let text = fs::read_to_string(&config).map_err(|_| format!("no role named {parent}"))?;
-        let allowed = crate::shelf::names_in(&text, "plugins");
-        if let Some(bad) = lists.plugins.iter().find(|p| !allowed.contains(p)) {
-            return Err(format!(
-                "{bad} is not in the plugins of {parent}; a sub-role can turn on only a part of them"
-            ));
-        }
-        (
-            parent,
-            sub_role_files(&stack, parent, name, description, &lists),
-            false,
-        )
+        let text = fs::read_to_string(stack.join(mode_path(parent, parent)))
+            .map_err(|_| format!("no role named {parent}"))?;
+        let union = |key: &str, picked: Vec<String>| {
+            let mut out = crate::shelf::names_in(&text, key);
+            for item in picked {
+                if !out.contains(&item) {
+                    out.push(item);
+                }
+            }
+            out
+        };
+        lists.inherit = union("inherit", lists.inherit);
+        lists.skills = union("skills", lists.skills);
+        lists.mcp = union("mcp", lists.mcp);
+        parent
     };
+    let mut files = role_files(&stack, role, name, description, &lists)?;
     files.extend(server_files);
+    let deps = !lists.inherit.is_empty();
     let dirs = [
-        stack.join("roles").join(name),
+        stack.join("roles").join(role).join(name),
+        stack.join("roles").join(role),
         stack.join(SKILLS).join(name),
     ]
     .into_iter()
@@ -362,7 +341,76 @@ fn plan(value: &Value) -> Result<Plan, String> {
     })
 }
 
-fn undo(written: Vec<(PathBuf, Option<String>)>, dirs: &[PathBuf]) {
+fn role_server_plan(stack: &Path, value: &Value) -> Result<(Files, Vec<String>, Files), String> {
+    let role = text_of(value, "role")?;
+    check_name(role)?;
+    let mode = value["mode"].as_str().unwrap_or(role);
+    check_name(mode)?;
+    let (mut files, added, secrets) = server_files(stack, value)?;
+    let path = mode_path(role, mode);
+    let text =
+        fs::read_to_string(stack.join(&path)).map_err(|e| format!("cannot read {path}: {e}"))?;
+    let (mut list, _) = key_list(&text, "mcp")?;
+    let before = list.len();
+    for item in value["names"].as_array().into_iter().flatten() {
+        let name = item.as_str().ok_or("names must be a list of names")?;
+        check_name(name)?;
+        if !stack.join(MCP).join(format!("{name}.json")).is_file() {
+            return Err(format!("{MCP}/ has no entry named {name}"));
+        }
+        if !list.iter().any(|n| n == name) {
+            list.push(name.to_string());
+        }
+    }
+    list.extend(added);
+    if list.len() == before {
+        return Err("there is no new server to add".to_string());
+    }
+    files.push((path, with_list(&text, "mcp", &list)?));
+    Ok((files, list, secrets))
+}
+
+fn write_files(stack: &Path, files: &Files) -> (Written, Result<(), String>) {
+    let mut written = Vec::new();
+    for (path, text) in files {
+        let full = stack.join(path);
+        let old = fs::read_to_string(&full).ok();
+        let step = full
+            .parent()
+            .map_or(Ok(()), make_dir)
+            .and_then(|()| save(&full, path, text));
+        if let Err(e) = step {
+            return (written, Err(e));
+        }
+        written.push((full, old));
+    }
+    (written, Ok(()))
+}
+
+fn keep_secrets(secrets: &Files) -> Vec<String> {
+    secrets
+        .iter()
+        .filter(|(account, secret)| crate::keychain::set(SECRETS, account, secret).is_err())
+        .map(|(account, _)| format!("cannot keep the secret {account} in the Keychain"))
+        .collect()
+}
+
+pub fn role_servers_json(body: &str) -> Result<String, String> {
+    let value = parse(body)?;
+    let lock = stack_lock()?;
+    let stack = stack()?;
+    let (files, list, secrets) = role_server_plan(&stack, &value)?;
+    let (written, result) = write_files(&stack, &files);
+    if let Err(e) = result {
+        undo(written, &[]);
+        return Err(format!("{e}. The page put the stack back as it was"));
+    }
+    drop(lock);
+    let warnings = keep_secrets(&secrets);
+    Ok(json!({ "ok": true, "names": list, "warnings": warnings }).to_string())
+}
+
+fn undo(written: Written, dirs: &[PathBuf]) {
     for (full, old) in written.into_iter().rev() {
         let _ = match old {
             Some(text) => crate::atomic::write(&full, text, None),
@@ -405,21 +453,7 @@ pub fn mode_json(body: &str) -> Result<String, String> {
             .collect();
         return Ok(json!({ "files": files, "role": plan.role }).to_string());
     }
-    let mut written = Vec::new();
-    let mut result = Ok(());
-    for (path, text) in &plan.files {
-        let full = stack.join(path);
-        let old = fs::read_to_string(&full).ok();
-        let step = full
-            .parent()
-            .map_or(Ok(()), make_dir)
-            .and_then(|()| save(&full, path, text));
-        if let Err(e) = step {
-            result = Err(e);
-            break;
-        }
-        written.push((full, old));
-    }
+    let (written, mut result) = write_files(&stack, &plan.files);
     if result.is_ok() && plan.deps {
         result = cli_ok(crate::repo::whystack_held(&lock, &["deps"]));
     }
@@ -428,15 +462,11 @@ pub fn mode_json(body: &str) -> Result<String, String> {
         return Err(format!("{e}. The page put the stack back as it was"));
     }
     let mut warnings = Vec::new();
-    if let Err(e) = cli_ok(crate::repo::whystack_held(&lock, &["refresh", &plan.role])) {
-        warnings.push(format!("whystack refresh {} failed: {e}", plan.role));
+    if let Err(e) = cli_ok(crate::repo::whystack_held(&lock, &["refresh", &plan.name])) {
+        warnings.push(format!("whystack refresh {} failed: {e}", plan.name));
     }
     drop(lock);
-    for (account, secret) in &plan.secrets {
-        if crate::keychain::set(SECRETS, account, secret).is_err() {
-            warnings.push(format!("cannot keep the secret {account} in the Keychain"));
-        }
-    }
+    warnings.extend(keep_secrets(&plan.secrets));
     Ok(
         json!({ "ok": true, "mode": plan.name, "role": plan.role, "warnings": warnings })
             .to_string(),
@@ -469,13 +499,49 @@ mod tests {
             mcp: vec!["notion".into()],
             plugins: vec!["canva@canva-skills".into()],
         };
-        for text in [mode_config("x", &lists), profile_config("r", "x", &lists)] {
+        for text in [mode_config("x", &lists), sub_role_config("r", "x", &lists)] {
             let table: toml::Table = toml::from_str(&text).unwrap();
             assert_eq!(table["inherit"].as_array().unwrap().len(), 1, "{text}");
             assert_eq!(table["skills"].as_array().unwrap().len(), 2);
             assert_eq!(table["mcp"][0].as_str(), Some("notion"));
             assert_eq!(table["plugins"][0].as_str(), Some("canva@canva-skills"));
         }
+    }
+
+    #[test]
+    fn adds_new_and_shelf_servers_to_a_mode() {
+        let dir = std::env::temp_dir().join(format!("whystack-roleservers-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("roles/design/design")).unwrap();
+        fs::create_dir_all(dir.join("mcp-registry")).unwrap();
+        fs::write(
+            dir.join("roles/design/design/design.toml"),
+            "mcp = [\"old\"]\n",
+        )
+        .unwrap();
+        fs::write(dir.join("mcp-registry/notion.json"), "{}").unwrap();
+        let url = json!({ "type": "streamable-http", "url": "https://example.com/mcp" });
+        let body = json!({
+            "role": "design",
+            "names": ["notion", "notion"],
+            "servers": [{ "name": "docs", "definition": url, "secrets": { "TOKEN": "s3cr3t" } }],
+        });
+        let (files, list, secrets) = role_server_plan(&dir, &body).unwrap();
+        assert_eq!(list, ["old", "notion", "docs"]);
+        assert_eq!(files[0].0, "mcp-registry/docs.json");
+        assert_eq!(files[1].0, "roles/design/design/design.toml");
+        assert!(files[1].1.contains("docs"));
+        assert_eq!(secrets, [("docs/TOKEN".to_string(), "s3cr3t".to_string())]);
+        assert!(role_server_plan(&dir, &json!({ "role": "design" })).is_err());
+        assert!(role_server_plan(&dir, &json!({ "role": "design", "names": ["pr"] })).is_err());
+        assert!(
+            role_server_plan(&dir, &json!({ "role": "design", "names": ["../notion"] })).is_err()
+        );
+        let taken =
+            json!({ "role": "design", "servers": [{ "name": "notion", "definition": url }] });
+        assert!(role_server_plan(&dir, &taken).is_err());
+        assert!(role_server_plan(&dir, &json!({ "role": "none", "names": ["notion"] })).is_err());
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

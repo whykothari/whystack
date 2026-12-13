@@ -54,7 +54,7 @@ macro_rules! page {
     };
 }
 
-const PAGES: [(&str, &str, &str); 29] = [
+const PAGES: [(&str, &str, &str); 30] = [
     page!("/", "index.html"),
     page!("/app.css", "app.css"),
     page!("/app.js", "app.js"),
@@ -68,6 +68,7 @@ const PAGES: [(&str, &str, &str); 29] = [
     page!("/hosted.js", "hosted.js"),
     page!("/manage.js", "manage.js"),
     page!("/md.js", "md.js"),
+    page!("/highlight.js", "highlight.js"),
     page!("/mode.js", "mode.js"),
     page!("/model.js", "model.js"),
     page!("/navorder.js", "navorder.js"),
@@ -574,6 +575,8 @@ fn post(path: &str, body: &str) -> (&'static str, &'static str, String) {
         "/api/stack/tool" => edit::new_tool_json(body),
         "/api/stack/mode" => newmode::mode_json(body),
         "/api/stack/role/tools" => edit::role_tools_json(body),
+        "/api/stack/role/list" => edit::role_list_json(body),
+        "/api/stack/role/servers" => newmode::role_servers_json(body),
         "/api/stack/refresh" => edit::refresh_json(body),
         _ => return ("404 Not Found", TEXT, "Not found.\n".to_string()),
     })

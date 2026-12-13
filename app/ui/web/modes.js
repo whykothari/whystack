@@ -48,7 +48,7 @@ export function modesOf(model) {
   return out;
 }
 
-export const modeHref = (name, tab = null) => `#/roles/${encodeURIComponent(name)}${tab && tab !== "skills" ? `/${tab}` : ""}`;
+export const modeHref = (name, tab = null) => `#/roles/${encodeURIComponent(name)}${tab ? `/${tab}` : ""}`;
 
 let made = null;
 export function showMade(name) {
@@ -109,6 +109,11 @@ function diff(was, now) {
   for (const [k, v] of Object.entries(now)) if (!(k in was)) { add.start += v.start; add.lazy += v.lazy; }
   for (const [k, v] of Object.entries(was)) if (!(k in now)) { del.start += v.start; del.lazy += v.lazy; }
   return { add, del };
+}
+
+export function tokenTotals(parts) {
+  const t = sumOf(parts);
+  return { start: fmt(tokens(t.start)), lazy: fmt(tokens(t.lazy)), missing: Object.values(parts).filter((p) => p.missing).length };
 }
 
 export function costText(part) {

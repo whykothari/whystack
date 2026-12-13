@@ -279,16 +279,10 @@ pub fn use_names() -> Result<Vec<String>, String> {
         .map_err(|e| format!("cannot read roles: {e}"))?
         .flatten()
     {
-        let Ok(configs) = fs::read_dir(role.path().join("config")) else {
-            continue;
-        };
-        for config in configs.flatten() {
-            let path = config.path();
-            if let Some(stem) = path
-                .file_stem()
-                .filter(|_| path.extension().is_some_and(|x| x == "toml"))
-            {
-                names.insert(stem.to_string_lossy().into_owned());
+        for mode in fs::read_dir(role.path()).into_iter().flatten().flatten() {
+            let name = mode.file_name().to_string_lossy().into_owned();
+            if mode.path().join(format!("{name}.toml")).is_file() {
+                names.insert(name);
             }
         }
     }

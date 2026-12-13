@@ -129,7 +129,7 @@ export function skillLoad(skill) {
 function toolUsers(marketplace) {
   const users = new Map();
   for (const plugin of marketplace?.value?.plugins ?? []) {
-    const role = /^\.\/(?:stack\/)?roles\/([^/]+)$/.exec(plugin.source ?? "")?.[1];
+    const role = /^\.\/(?:stack\/)?roles\/[^/]+\/([^/]+)$/.exec(plugin.source ?? "")?.[1];
     if (!role) continue;
     for (const dep of plugin.dependencies ?? []) {
       const name = typeof dep === "string" ? dep : dep.name;
@@ -176,22 +176,24 @@ function buildShelf(paths, text, roles) {
 
 function buildPlugin(base, name, paths, text) {
   const prefix = `${base}/${name}/`;
-  const configs = paths
-    .map((path) => new RegExp(`^${prefix}config/([^/]+)\\.toml$`).exec(path))
+  const home = base === "roles" ? `${prefix}${name}/` : prefix;
+  const configs = base === "roles" ? paths
+    .map((path) => new RegExp(`^${prefix}(([^/]+)/\\2\\.toml)$`).exec(path))
     .filter(Boolean)
-    .map(([path, config]) => ({ name: config, path, text: text.get(path) ?? "" }))
-    .sort((a, b) => (b.name === name) - (a.name === name) || a.name.localeCompare(b.name));
-  const skillNames = paths
-    .map((path) => new RegExp(`^${prefix}skills/([^/]+)/SKILL\\.md$`).exec(path))
-    .filter(Boolean)
-    .map((match) => match[1]);
-  const skills = skillNames.sort().map((skill) => {
+    .map(([path, , config]) => ({ name: config, path, text: text.get(path) ?? "" }))
+    .sort((a, b) => (b.name === name) - (a.name === name) || a.name.localeCompare(b.name)) : [];
+  const skillDirs = new Map();
+  for (const path of paths) {
+    const match = new RegExp(`^(${base === "roles" ? `${prefix}[^/]+/` : prefix}skills/([^/]+)/)SKILL\\.md$`).exec(path);
+    if (match && (!skillDirs.has(match[2]) || match[1].startsWith(home))) skillDirs.set(match[2], match[1]);
+  }
+  const skills = [...skillDirs.keys()].sort().map((skill) => {
     const config = configs.find((c) => c.name === skill) ?? null;
     const kind = base === "tools" ? "tool" : skill === name ? "role" : config ? "sub-role" : "task";
-    return { ...buildSkill(`${prefix}skills/${skill}/`, skill, kind, paths, text), config };
+    return { ...buildSkill(skillDirs.get(skill), skill, kind, paths, text), config };
   });
-  const plugin = text.has(`${prefix}plugin.json`) ? parseJson(text.get(`${prefix}plugin.json`)) : null;
-  const mcp = text.has(`${prefix}mcp.json`) ? parseJson(text.get(`${prefix}mcp.json`)) : null;
+  const plugin = text.has(`${home}plugin.json`) ? parseJson(text.get(`${home}plugin.json`)) : null;
+  const mcp = text.has(`${home}mcp.json`) ? parseJson(text.get(`${home}mcp.json`)) : null;
   return {
     name,
     description: plugin?.value?.description ?? "",

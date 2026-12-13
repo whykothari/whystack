@@ -240,9 +240,10 @@ fn texts(reference: &str, paths: &[&String]) -> Result<Vec<Option<String>>, Stri
 fn wanted(path: &str) -> bool {
     let parts: Vec<&str> = path.split('/').collect();
     match parts.as_slice() {
-        ["roles" | "tools", _, "plugin.json" | "mcp.json"] => true,
-        ["roles", _, "config", name] => name.ends_with(".toml"),
-        ["roles" | "tools", _, "skills", _, _, ..] => true,
+        ["tools", _, "plugin.json" | "mcp.json"] => true,
+        ["roles", _, _, "plugin.json" | "mcp.json"] => true,
+        ["roles", _, mode, name] => name.strip_suffix(".toml") == Some(*mode),
+        ["tools", _, "skills", _, _, ..] | ["roles", _, _, "skills", _, _, ..] => true,
         ["skills-registry", _, _, ..] => true,
         ["mcp-registry", name] => name.ends_with(".json"),
         [".claude-plugin", "marketplace.json"] | [".agents", "plugins", "marketplace.json"] => true,
@@ -414,7 +415,8 @@ pub fn changes_json(reference: &str) -> Result<String, String> {
 fn part_of(path: &str) -> String {
     let parts: Vec<&str> = path.split('/').collect();
     match parts.as_slice() {
-        ["roles", role, "skills", skill, ..] => format!("{role}/{skill}"),
+        ["roles", _, mode, "skills", skill, ..] => format!("{mode}/{skill}"),
+        ["roles", _, mode, _, ..] => (*mode).to_string(),
         ["roles", role, ..] => (*role).to_string(),
         [first, ..] => (*first).to_string(),
         [] => String::new(),
@@ -614,10 +616,24 @@ mod tests {
     }
 
     #[test]
+    fn reads_each_mode_folder_of_a_role() {
+        assert!(wanted("roles/marketing/cmo/cmo.toml"));
+        assert!(wanted("roles/marketing/cmo/plugin.json"));
+        assert!(wanted("roles/marketing/cmo/skills/logo/SKILL.md"));
+        assert!(!wanted("roles/marketing/cmo/other.toml"));
+        assert!(!wanted("roles/marketing/config/cmo.toml"));
+        assert_eq!(
+            part_of("roles/marketing/cmo/skills/logo/SKILL.md"),
+            "cmo/logo"
+        );
+        assert_eq!(part_of("roles/marketing/cmo/cmo.toml"), "cmo");
+    }
+
+    #[test]
     fn shows_only_stack_paths() {
         assert_eq!(
-            to_page("roles/core/plugin.json").as_deref(),
-            Some("roles/core/plugin.json")
+            to_page("roles/core/core/plugin.json").as_deref(),
+            Some("roles/core/core/plugin.json")
         );
         assert_eq!(
             to_page(".claude-plugin/marketplace.json").as_deref(),

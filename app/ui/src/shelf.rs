@@ -42,13 +42,16 @@ fn add_names(out: &mut Vec<String>, names: Vec<String>) {
 }
 
 pub fn config_files(stack: &Path, role: &str) -> Vec<PathBuf> {
-    let dir = stack.join("roles").join(role).join("config");
-    let own = dir.join(format!("{role}.toml"));
+    let dir = stack.join("roles").join(role);
+    let own = dir.join(role).join(format!("{role}.toml"));
     let mut files: Vec<PathBuf> = fs::read_dir(&dir)
         .map(|e| {
             e.flatten()
-                .map(|e| e.path())
-                .filter(|p| p.extension().is_some_and(|x| x == "toml") && *p != own)
+                .map(|e| {
+                    let mode = e.file_name().to_string_lossy().into_owned();
+                    e.path().join(format!("{mode}.toml"))
+                })
+                .filter(|p| p.is_file() && *p != own)
                 .collect()
         })
         .unwrap_or_default();
@@ -78,14 +81,12 @@ pub fn skill_dirs(stack: &Path, role: &str) -> Vec<PathBuf> {
             .filter(|dir| dir.join("SKILL.md").is_file())
             .collect();
     }
-    let mut dirs: Vec<PathBuf> = fs::read_dir(stack.join("roles").join(role).join("skills"))
-        .map(|e| {
-            e.flatten()
-                .map(|e| e.path())
-                .filter(|p| p.join("SKILL.md").is_file())
-                .collect()
-        })
-        .unwrap_or_default();
+    let mut dirs: Vec<PathBuf> = config_files(stack, role)
+        .iter()
+        .filter_map(|file| fs::read_dir(file.with_file_name("skills")).ok())
+        .flat_map(|e| e.flatten().map(|e| e.path()))
+        .filter(|p| p.join("SKILL.md").is_file())
+        .collect();
     dirs.sort();
     dirs
 }
@@ -93,7 +94,7 @@ pub fn skill_dirs(stack: &Path, role: &str) -> Vec<PathBuf> {
 pub fn real_path(stack: &Path, path: &str) -> String {
     let parts: Vec<&str> = path.split('/').collect();
     match parts.as_slice() {
-        ["roles", _, "skills", skill, rest @ ..] if on(stack) => {
+        ["roles", _, _, "skills", skill, rest @ ..] if on(stack) => {
             [&[SKILLS, *skill][..], rest].concat().join("/")
         }
         _ => path.to_string(),
@@ -108,26 +109,21 @@ pub fn with_role_copies(files: Vec<Value>) -> Vec<Value> {
     {
         return files;
     }
-    let mut lists: BTreeMap<String, (Vec<String>, Vec<String>)> = BTreeMap::new();
+    let mut lists: BTreeMap<String, Vec<String>> = BTreeMap::new();
     let mut servers: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for file in &files {
         let path = path_of(file);
         let parts: Vec<&str> = path.split('/').collect();
-        if let ["roles", role, "config", name] = parts.as_slice()
-            && let Some(stem) = name.strip_suffix(".toml")
+        if let ["roles", role, mode, name] = parts.as_slice()
+            && name.strip_suffix(".toml") == Some(*mode)
         {
             let text = file["text"].as_str().unwrap_or_default();
-            let names = names_in(text, "skills");
-            let entry = lists.entry((*role).to_string()).or_default();
-            if stem == *role {
-                add_names(&mut entry.0, names);
-            } else {
-                add_names(&mut entry.1, names);
-            }
+            let key = format!("{role}/{mode}");
             add_names(
-                servers.entry((*role).to_string()).or_default(),
-                names_in(text, "mcp"),
+                lists.entry(key.clone()).or_default(),
+                names_in(text, "skills"),
             );
+            add_names(servers.entry(key).or_default(), names_in(text, "mcp"));
         }
     }
     let mut out: Vec<Value> = files
@@ -135,11 +131,11 @@ pub fn with_role_copies(files: Vec<Value>) -> Vec<Value> {
         .filter(|f| {
             let path = path_of(f);
             let parts: Vec<&str> = path.split('/').collect();
-            !matches!(parts.as_slice(), ["roles", _, "skills", ..])
+            !matches!(parts.as_slice(), ["roles", _, _, "skills", ..])
         })
         .cloned()
         .collect();
-    for (role, names) in servers {
+    for (mode, names) in servers {
         let mut merged = serde_json::Map::new();
         for name in names {
             let path = format!("{MCP}/{name}.json");
@@ -154,19 +150,17 @@ pub fn with_role_copies(files: Vec<Value>) -> Vec<Value> {
         if !merged.is_empty() {
             let text =
                 serde_json::to_string_pretty(&json!({ "mcpServers": merged })).unwrap_or_default();
-            out.retain(|f| path_of(f) != format!("roles/{role}/mcp.json"));
-            out.push(json!({ "path": format!("roles/{role}/mcp.json"), "text": text + "\n" }));
+            out.retain(|f| path_of(f) != format!("roles/{mode}/mcp.json"));
+            out.push(json!({ "path": format!("roles/{mode}/mcp.json"), "text": text + "\n" }));
         }
     }
-    for (role, (own, profiles)) in lists {
-        let mut names = own;
-        add_names(&mut names, profiles);
+    for (mode, names) in lists {
         for name in names {
             let from = format!("{SKILLS}/{name}/");
             for file in &files {
                 if let Some(rest) = path_of(file).strip_prefix(&from) {
                     out.push(json!({
-                        "path": format!("roles/{role}/skills/{name}/{rest}"),
+                        "path": format!("roles/{mode}/skills/{name}/{rest}"),
                         "text": file["text"],
                     }));
                 }
@@ -191,46 +185,44 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("shelf-{}", std::process::id()));
         fs::create_dir_all(dir.join(SKILLS)).unwrap();
         assert_eq!(
-            real_path(&dir, "roles/r/skills/x/SKILL.md"),
+            real_path(&dir, "roles/r/r/skills/x/SKILL.md"),
             "skills-registry/x/SKILL.md"
         );
-        assert_eq!(
-            real_path(&dir, "roles/r/config/r.toml"),
-            "roles/r/config/r.toml"
-        );
+        assert_eq!(real_path(&dir, "roles/r/r/r.toml"), "roles/r/r/r.toml");
         fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
     fn shows_the_listed_skills_under_each_role() {
         let files = vec![
-            json!({ "path": "roles/r/config/r.toml", "text": "skills = [\"a\"]\n" }),
-            json!({ "path": "roles/r/config/p.toml", "text": "skills = [\"b\"]\n" }),
-            json!({ "path": "roles/r/skills/old/SKILL.md", "text": "x" }),
+            json!({ "path": "roles/r/r/r.toml", "text": "skills = [\"a\"]\n" }),
+            json!({ "path": "roles/r/p/p.toml", "text": "skills = [\"b\"]\n" }),
+            json!({ "path": "roles/r/r/skills/old/SKILL.md", "text": "x" }),
             json!({ "path": "skills-registry/a/SKILL.md", "text": "A" }),
             json!({ "path": "skills-registry/b/SKILL.md", "text": "B" }),
             json!({ "path": "skills-registry/c/SKILL.md", "text": "C" }),
         ];
         let out = with_role_copies(files);
         let paths: Vec<&str> = out.iter().filter_map(|f| f["path"].as_str()).collect();
-        assert!(paths.contains(&"roles/r/skills/a/SKILL.md"));
-        assert!(paths.contains(&"roles/r/skills/b/SKILL.md"));
-        assert!(!paths.contains(&"roles/r/skills/c/SKILL.md"));
-        assert!(!paths.contains(&"roles/r/skills/old/SKILL.md"));
+        assert!(paths.contains(&"roles/r/r/skills/a/SKILL.md"));
+        assert!(paths.contains(&"roles/r/p/skills/b/SKILL.md"));
+        assert!(!paths.contains(&"roles/r/r/skills/b/SKILL.md"));
+        assert!(!paths.contains(&"roles/r/r/skills/c/SKILL.md"));
+        assert!(!paths.contains(&"roles/r/r/skills/old/SKILL.md"));
         assert!(paths.contains(&"skills-registry/c/SKILL.md"));
     }
 
     #[test]
     fn shows_the_listed_servers_of_each_role() {
         let files = vec![
-            json!({ "path": "roles/r/config/r.toml", "text": "mcp = [\"s\"]\n" }),
+            json!({ "path": "roles/r/r/r.toml", "text": "mcp = [\"s\"]\n" }),
             json!({ "path": "skills-registry/a/SKILL.md", "text": "A" }),
             json!({ "path": "mcp-registry/s.json", "text": "{\"mcpServers\":{\"s\":{\"command\":\"x\"}}}" }),
         ];
         let out = with_role_copies(files);
         let mcp = out
             .iter()
-            .find(|f| f["path"] == "roles/r/mcp.json")
+            .find(|f| f["path"] == "roles/r/r/mcp.json")
             .and_then(|f| f["text"].as_str())
             .unwrap();
         let value: Value = serde_json::from_str(mcp).unwrap();

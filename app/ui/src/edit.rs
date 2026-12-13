@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 pub const MAX_FILE: usize = 512 * 1024;
 
 const STACK_FILE: &str = "agents/stack.toml";
+const MCP: &str = "mcp-registry";
 pub(crate) const CLAUDE_MARKETPLACE: &str = ".claude-plugin/marketplace.json";
 pub(crate) const CODEX_MARKETPLACE: &str = ".agents/plugins/marketplace.json";
 pub const TEXT_TYPES: [&str; 8] = ["md", "toml", "json", "yaml", "yml", "py", "sh", "txt"];
@@ -51,7 +52,7 @@ fn stack_path(path: &str) -> Result<PathBuf, String> {
     };
     if parts.len() < 2
         || !parts.iter().all(safe)
-        || !["roles", "tools", "agents", SKILLS, "mcp-registry"].contains(&parts[0])
+        || !["roles", "tools", "agents", SKILLS, MCP].contains(&parts[0])
     {
         return Err(format!("{path} is not a stack path"));
     }
@@ -168,11 +169,15 @@ pub(crate) fn skill_folder(owner: &str, name: &str) -> Result<PathBuf, String> {
     }
 }
 
+pub(crate) fn mode_path(role: &str, mode: &str) -> String {
+    format!("roles/{role}/{mode}/{mode}.toml")
+}
+
 pub(crate) fn own_config(owner: &str) -> Option<(String, PathBuf)> {
     let role = owner.strip_prefix("roles/")?;
     let stack = stack().ok()?;
     crate::shelf::on(&stack).then(|| {
-        let path = format!("roles/{role}/config/{role}.toml");
+        let path = mode_path(role, role);
         (path.clone(), stack.join(path))
     })
 }
@@ -225,10 +230,14 @@ pub fn new_skill_json(body: &str) -> Result<String, String> {
             "policy:\n  allow_implicit_invocation: false\n",
         )?;
     }
-    if let Some((path, full)) = config {
-        add_to_list(&full, &path, "skills", name)?;
-    }
-    Ok(json!({ "ok": true, "path": format!("{owner}/skills/{name}/SKILL.md") }).to_string())
+    let path = match config {
+        Some((path, full)) => {
+            add_to_list(&full, &path, "skills", name)?;
+            format!("{SKILLS}/{name}/SKILL.md")
+        }
+        None => format!("{owner}/skills/{name}/SKILL.md"),
+    };
+    Ok(json!({ "ok": true, "path": path }).to_string())
 }
 
 pub fn skill_copy_json(owner: &str, name: &str) -> Result<String, String> {
@@ -269,11 +278,11 @@ pub fn delete_skill_json(body: &str) -> Result<String, String> {
             }
             for full in crate::shelf::config_files(&stack, role) {
                 remove_from_list(&full, &in_repo(&full), "skills", name)?;
-            }
-            let copy = stack.join("roles").join(role).join("skills").join(name);
-            if copy.is_dir() {
-                fs::remove_dir_all(&copy)
-                    .map_err(|e| format!("cannot delete {}: {e}", in_repo(&copy)))?;
+                let copy = full.with_file_name("skills").join(name);
+                if copy.is_dir() {
+                    fs::remove_dir_all(&copy)
+                        .map_err(|e| format!("cannot delete {}: {e}", in_repo(&copy)))?;
+                }
             }
         }
         let used = roles
@@ -482,12 +491,7 @@ pub(crate) fn mode_name_free(name: &str) -> Result<(), String> {
         if role == name {
             return Err(format!("a role named {name} already exists"));
         }
-        if entry
-            .path()
-            .join("config")
-            .join(format!("{name}.toml"))
-            .exists()
-        {
+        if entry.path().join(name).exists() {
             return Err(format!("the role {role} already has a mode named {name}"));
         }
     }
@@ -575,33 +579,90 @@ pub(crate) fn tool_plugins() -> Result<Vec<String>, String> {
         .collect())
 }
 
+type Change = (PathBuf, String, String, String);
+
+fn targets<'a>(
+    value: &'a Value,
+    role: &str,
+    key: &str,
+) -> Result<Vec<(String, &'a Value)>, String> {
+    let mode = value["mode"].as_str().unwrap_or(role);
+    check_name(mode)?;
+    let mut out = vec![(mode.to_string(), &value[key])];
+    for item in value["also"].as_array().into_iter().flatten() {
+        let other = text_of(item, "mode")?;
+        check_name(other)?;
+        if !out.iter().any(|(n, _)| n == other) {
+            out.push((other.to_string(), &item[key]));
+        }
+    }
+    Ok(out)
+}
+
+fn change(
+    role: &str,
+    mode: &str,
+    edit: impl FnOnce(&str) -> Result<String, String>,
+) -> Result<Change, String> {
+    let path = mode_path(role, mode);
+    let full = stack_path(&path)?;
+    let text = fs::read_to_string(&full).map_err(|e| format!("cannot read {path}: {e}"))?;
+    let new = edit(&text)?;
+    Ok((full, path, text, new))
+}
+
+fn put_back(changes: &[Change], error: String) -> String {
+    let failed: Vec<&str> = changes
+        .iter()
+        .filter(|(full, _, old, _)| crate::atomic::write(full, old, None).is_err())
+        .map(|(_, path, _, _)| path.as_str())
+        .collect();
+    if failed.is_empty() {
+        format!("{error}. The page put each file back as it was")
+    } else {
+        format!("{error}. The page could not put back {}", failed.join(", "))
+    }
+}
+
+fn save_all(changes: &[Change]) -> Result<(), String> {
+    for (at, (full, path, _, new)) in changes.iter().enumerate() {
+        if let Err(e) = save(full, path, new) {
+            return Err(put_back(&changes[..at], e));
+        }
+    }
+    Ok(())
+}
+
 pub fn role_tools_json(body: &str) -> Result<String, String> {
     let value = parse(body)?;
     let lock = stack_lock()?;
     let role = text_of(&value, "role")?;
     check_name(role)?;
-    let wanted: Vec<String> = value["tools"]
-        .as_array()
-        .ok_or("tools is missing")?
-        .iter()
-        .filter_map(|t| t.as_str().map(str::to_string))
-        .collect();
     let tool_names = tool_plugins()?;
-    if let Some(bad) = wanted.iter().find(|t| !tool_names.contains(t)) {
-        return Err(format!("{bad} is not a tool plugin in the marketplace"));
+    let mut changes = Vec::new();
+    let mut lists = Vec::new();
+    for (mode, tools) in targets(&value, role, "tools")? {
+        let wanted: Vec<String> = tools
+            .as_array()
+            .ok_or("tools is missing")?
+            .iter()
+            .filter_map(|t| t.as_str().map(str::to_string))
+            .collect();
+        if let Some(bad) = wanted.iter().find(|t| !tool_names.contains(t)) {
+            return Err(format!("{bad} is not a tool plugin in the marketplace"));
+        }
+        changes.push(change(role, &mode, |text| {
+            let (old, _) = key_list(text, "inherit")?;
+            let mut list: Vec<String> = old
+                .into_iter()
+                .filter(|e| !tool_names.contains(e))
+                .collect();
+            list.extend(wanted.iter().cloned());
+            lists.push(list.clone());
+            with_list(text, "inherit", &list)
+        })?);
     }
-    let mode = value["mode"].as_str().unwrap_or(role);
-    check_name(mode)?;
-    let path = format!("roles/{role}/config/{mode}.toml");
-    let full = stack_path(&path)?;
-    let text = fs::read_to_string(&full).map_err(|e| format!("cannot read {path}: {e}"))?;
-    let (old, _) = key_list(&text, "inherit")?;
-    let mut list: Vec<String> = old
-        .into_iter()
-        .filter(|e| !tool_names.contains(e))
-        .collect();
-    list.extend(wanted);
-    save(&full, &path, &with_list(&text, "inherit", &list)?)?;
+    save_all(&changes)?;
     let deps = crate::repo::whystack_held(&lock, &["deps"]).and_then(|out| {
         let out: Value = serde_json::from_str(&out).map_err(|e| e.to_string())?;
         if out["ok"] == true {
@@ -614,13 +675,57 @@ pub fn role_tools_json(body: &str) -> Result<String, String> {
         }
     });
     if let Err(e) = deps {
-        return Err(match crate::atomic::write(&full, &text, None) {
-            Ok(()) => format!("{e}. The page put {path} back as it was"),
-            Err(w) => format!("{e}. The page could not put {path} back: {w}"),
-        });
+        return Err(put_back(&changes, e));
     }
     drop(lock);
-    Ok(json!({ "ok": true, "inherit": list }).to_string())
+    Ok(json!({ "ok": true, "inherit": lists[0] }).to_string())
+}
+
+fn listed_names(stack: &Path, key: &str, value: &Value) -> Result<Vec<String>, String> {
+    let mut list: Vec<String> = Vec::new();
+    for item in value.as_array().ok_or("names is missing")? {
+        let name = item.as_str().ok_or("names must be a list of names")?;
+        if key == "plugins" {
+            if !crate::newmode::plugin_id(name) {
+                return Err(format!("{name} is not a plugin id; use name@marketplace"));
+            }
+            if !list.iter().any(|n| n == name) {
+                list.push(name.to_string());
+            }
+            continue;
+        }
+        check_name(name)?;
+        let (shelf, found) = match key {
+            "skills" => (SKILLS, stack.join(SKILLS).join(name).join("SKILL.md")),
+            "mcp" => (MCP, stack.join(MCP).join(format!("{name}.json"))),
+            _ => return Err(format!("{key} is not a list of a mode")),
+        };
+        if !found.is_file() {
+            return Err(format!("{shelf}/ has no entry named {name}"));
+        }
+        if !list.iter().any(|n| n == name) {
+            list.push(name.to_string());
+        }
+    }
+    Ok(list)
+}
+
+pub fn role_list_json(body: &str) -> Result<String, String> {
+    let value = parse(body)?;
+    let _lock = stack_lock()?;
+    let role = text_of(&value, "role")?;
+    check_name(role)?;
+    let key = text_of(&value, "key")?;
+    let stack = stack()?;
+    let mut changes = Vec::new();
+    let mut lists = Vec::new();
+    for (mode, names) in targets(&value, role, "names")? {
+        let list = listed_names(&stack, key, names)?;
+        changes.push(change(role, &mode, |text| with_list(text, key, &list))?);
+        lists.push(list);
+    }
+    save_all(&changes)?;
+    Ok(json!({ "ok": true, "names": lists[0] }).to_string())
 }
 
 fn first_table(text: &str) -> usize {
@@ -861,14 +966,32 @@ pub fn refresh_status_json() -> Result<String, String> {
 
 pub fn refresh_json(body: &str) -> Result<String, String> {
     let value = parse(body)?;
-    let role = text_of(&value, "role")?;
-    check_name(role)?;
-    crate::repo::whystack(&["refresh", role])
+    let modes: Vec<&str> = match value["modes"].as_array() {
+        Some(list) => list.iter().filter_map(Value::as_str).collect(),
+        None => vec![text_of(&value, "role")?],
+    };
+    if modes.is_empty() {
+        return Err("modes is empty".to_string());
+    }
+    for mode in &modes {
+        check_name(mode)?;
+    }
+    crate::repo::whystack(&[&["refresh"][..], &modes].concat())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn takes_each_mode_once() {
+        let value = json!({ "mode": "a", "names": [1], "also": [{ "mode": "b", "names": [2] }, { "mode": "a", "names": [3] }] });
+        let list = targets(&value, "r", "names").unwrap();
+        assert_eq!(list.len(), 2);
+        assert_eq!((list[1].0.as_str(), list[1].1), ("b", &json!([2])));
+        assert!(targets(&json!({ "also": [{ "mode": "../x" }] }), "r", "names").is_err());
+        assert_eq!(targets(&json!({}), "r", "names").unwrap()[0].0, "r");
+    }
 
     #[test]
     fn reads_an_inherit_list_as_toml() {
@@ -882,6 +1005,35 @@ mod tests {
             key_list("[x]\n", "inherit").unwrap().0,
             Vec::<String>::new()
         );
+    }
+
+    #[test]
+    fn takes_only_names_that_the_shelves_hold() {
+        let dir = std::env::temp_dir().join(format!("whystack-rolelist-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("skills-registry/tdd")).unwrap();
+        fs::create_dir_all(dir.join("mcp-registry")).unwrap();
+        fs::write(dir.join("skills-registry/tdd/SKILL.md"), "x").unwrap();
+        fs::write(dir.join("mcp-registry/notion.json"), "{}").unwrap();
+        assert_eq!(
+            listed_names(&dir, "skills", &json!(["tdd", "tdd"])).unwrap(),
+            ["tdd"]
+        );
+        assert_eq!(
+            listed_names(&dir, "mcp", &json!(["notion"])).unwrap(),
+            ["notion"]
+        );
+        assert!(listed_names(&dir, "skills", &json!([])).unwrap().is_empty());
+        assert!(listed_names(&dir, "skills", &json!(["pr"])).is_err());
+        assert!(listed_names(&dir, "skills", &json!(["../tdd"])).is_err());
+        assert!(listed_names(&dir, "inherit", &json!(["tdd"])).is_err());
+        assert!(listed_names(&dir, "mcp", &json!("notion")).is_err());
+        assert_eq!(
+            listed_names(&dir, "plugins", &json!(["a@b", "a@b"])).unwrap(),
+            ["a@b"]
+        );
+        assert!(listed_names(&dir, "plugins", &json!(["a"])).is_err());
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

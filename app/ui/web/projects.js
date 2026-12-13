@@ -140,7 +140,7 @@ export function workspacesSection(rerender) {
   return [el("h2", {}, "Workspaces"), status, holder];
 }
 
-function buildTree(paths) {
+export function buildTree(paths) {
   const root = { dirs: new Map(), files: [] };
   for (const path of paths) {
     const parts = path.split("/");
@@ -159,7 +159,7 @@ function tag(svg, name) {
   return svg;
 }
 
-function treeNodes(node, depth, open, opened = null, base = "") {
+export function treeNodes(node, depth, open, opened = null, base = "") {
   const pad = `padding-left:${8 + depth * 14}px`;
   const filePad = `padding-left:${8 + depth * 14 + 18}px`;
   return [
@@ -286,12 +286,7 @@ function newFileForm(dir, reload, cancel) {
   return form;
 }
 
-export function explorer(dir) {
-  const tree = el("nav", { className: "explorer-tree", ariaLabel: "Agent setup files" });
-  const viewer = el("section", { className: "explorer-view", ariaLabel: "File", tabIndex: 0 }, el("p", { className: "muted" }, "Pick a file."));
-  const reading = el("p", { className: "visually-hidden", role: "status" });
-  let current = null;
-  let ticket = 0;
+export function treeKeys(tree) {
   const rows = () => [...tree.querySelectorAll(".tree-item")].filter((row) => {
     const from = row.tagName === "SUMMARY" ? row.parentElement.parentElement : row.parentElement;
     for (let up = from?.closest("details"); up && tree.contains(up); up = up.parentElement.closest("details")) if (!up.open) return false;
@@ -325,6 +320,16 @@ export function explorer(dir) {
     event.preventDefault();
     next?.focus();
   });
+  return rove;
+}
+
+export function explorer(dir) {
+  const tree = el("nav", { className: "explorer-tree", ariaLabel: "Agent setup files" });
+  const viewer = el("section", { className: "explorer-view", ariaLabel: "File", tabIndex: 0 }, el("p", { className: "muted" }, "Pick a file."));
+  const reading = el("p", { className: "visually-hidden", role: "status" });
+  let current = null;
+  let ticket = 0;
+  const rove = treeKeys(tree);
   const mark = (path) => {
     for (const item of tree.querySelectorAll("button.tree-item")) {
       item.classList.toggle("active", item.dataset.path === path);

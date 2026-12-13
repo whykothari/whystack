@@ -6,7 +6,7 @@
   "plugins": [
     {
       "name": "core",
-      "source": "./roles/core",
+      "source": "./roles/core/core",
       "description": "The skills that every mode gets.",
       "strict": false
     }

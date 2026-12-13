@@ -8,7 +8,7 @@
       "name": "core",
       "source": {
         "source": "local",
-        "path": "./roles/core"
+        "path": "./roles/core/core"
       },
       "policy": {
         "installation": "AVAILABLE",

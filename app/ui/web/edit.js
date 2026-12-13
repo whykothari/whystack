@@ -1,6 +1,7 @@
 import { el, icon, badge, loadBadge, field, pre, getJson, postJson, focusLost, keepFocus, announce } from "./dom.js";
 import { findAll } from "./search.js";
 import { markdown, withoutFrontmatter } from "./md.js";
+import { colorArea } from "./highlight.js";
 import { skillLoad, OFF_TABLES, offLists } from "./model.js";
 import { mcpSection, TOOLS_KEY, readUsage, readUsageAgain } from "./manage.js";
 import { pluginSwitches } from "./toolswitch.js";
@@ -149,7 +150,7 @@ export function editor(path, text, refresh, label = path, close = () => {}) {
     area.dispatchEvent(new Event("input"));
     close();
   };
-  return el("div", { className: "editor" }, el("div", { className: "editor-head" }, el("code", { title: path }, label), el("div", { className: "button-row" }, save, discard)), area, status);
+  return el("div", { className: "editor" }, el("div", { className: "editor-head" }, el("code", { title: path }, label), el("div", { className: "button-row" }, save, discard)), colorArea(area, path), status);
 }
 
 function section(title, ...nodes) {
@@ -322,7 +323,7 @@ function sortSkills(list) {
   });
 }
 
-function askModal(title, body, buttons) {
+export function askModal(title, body, buttons) {
   return new Promise((resolve) => {
     let answer = null;
     const dialog = el("dialog", { className: "app-modal ask-modal", ariaLabelledby: "ask-title" },

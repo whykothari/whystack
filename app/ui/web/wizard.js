@@ -43,13 +43,7 @@ function nameCheck(model, modes, shelf) {
     if (used(v)) return `skills-registry/ has a skill named ${v}. A role needs a new skill of its own name.`;
     return null;
   };
-  const fix = (v) => {
-    const base = (v.toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/-+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60)) || "my-mode";
-    let name = base;
-    for (let n = 2; used(name); n++) name = `${base}-${n}`;
-    return name;
-  };
-  return { problem, fix };
+  return { problem };
 }
 
 function info(text) {
@@ -100,10 +94,11 @@ function definitionOf(text) {
   return Object.entries(servers).filter(([, d]) => d && typeof d === "object" && (d.command || d.url));
 }
 
-function addServers(ctx) {
-  const { name, taken, onAdd } = ctx;
+export function addServers(ctx) {
+  const { name, taken, onAdd, shelf = [], inputs = false } = ctx;
   const picks = new Map();
-  let side = "installed";
+  let side = shelf.length ? "stack" : "installed";
+  let asking = false;
   let installed = null;
   let publicList = null;
   let publicError = null;
@@ -123,13 +118,26 @@ function addServers(ctx) {
   const list = el("div", { className: "modal-body server-pick-list" });
   const count = el("p", { className: "muted", role: "status" });
   const addButton = el("button", { type: "button", className: "primary" });
+  const tools = el("div", { className: "server-modal-tools" }, sideButtons, search, menu);
+  const cancel = el("button", { type: "button" });
   const dialog = el("dialog", { className: "app-modal server-modal", ariaLabel: `Add servers to ${name}` },
     el("header", { className: "modal-head" }, el("h2", {}, `Add servers to ${name}`), close),
-    el("div", { className: "server-modal-tools" }, sideButtons, search, menu),
+    tools,
     list,
-    el("footer", { className: "modal-foot" }, count,
-      el("button", { type: "button", onclick: () => dialog.close() }, "Cancel"),
-      addButton));
+    el("footer", { className: "modal-foot" }, count, cancel, addButton));
+  const inputRows = () => [
+    el("p", { className: "muted" }, "Type the values that these servers need. A token goes to the macOS Keychain, and the stack file holds only ${NAME}."),
+    ...[...picks.values()].filter((pick) => pick.inputs?.length).map((pick) => el("div", { className: "custom-form" },
+      el("h3", {}, pick.title ?? pick.name),
+      ...pick.inputs.map((input) => {
+        const field = el("input", { type: input.secret ? "password" : "text", autocomplete: "off", spellcheck: false, value: pick.secrets?.[input.name] ?? "", placeholder: input.name, ariaLabel: `${input.name} for ${pick.name}` });
+        field.dataset.focusKey = `input:${pick.name}:${input.name}`;
+        field.oninput = () => {
+          pick.secrets = { ...(pick.secrets ?? {}), [input.name]: field.value };
+        };
+        return el("label", {}, el("span", { className: "muted" }, input.name, input.secret ? " · goes to the Keychain" : ""), field);
+      }))),
+  ];
   const unique = (base) => {
     let n = base;
     for (let i = 2; taken(n) || [...picks.values()].some((p) => p.name === n); i++) n = `${base}-${i}`;
@@ -196,15 +204,25 @@ function addServers(ctx) {
       status);
   };
   const draw = () => keepFocus(dialog, () => {
-    sideButtons.replaceChildren(
+    sideButtons.replaceChildren(...[
+      shelf.length ? el("button", { type: "button", ariaPressed: String(side === "stack"), onclick: () => { side = "stack"; draw(); } }, `Stack · ${shelf.length}`) : null,
       el("button", { type: "button", ariaPressed: String(side === "installed"), onclick: () => { side = "installed"; draw(); } }, `Installed · ${installed?.length ?? "…"}`),
-      el("button", { type: "button", ariaPressed: String(side === "public"), onclick: () => { side = "public"; draw(); if (!publicList) find(); } }, "Public"));
-    search.placeholder = side === "installed" ? "Search installed servers" : "Search the public MCP registry";
+      el("button", { type: "button", ariaPressed: String(side === "public"), onclick: () => { side = "public"; draw(); if (!publicList) find(); } }, "Public"),
+    ].filter(Boolean));
+    search.placeholder = { stack: "Search the servers of the stack", installed: "Search installed servers", public: "Search the public MCP registry" }[side];
     search.ariaLabel = search.placeholder;
+    tools.hidden = asking;
+    cancel.textContent = asking ? "Back" : "Cancel";
     const q = search.value.trim().toLowerCase();
     let rows;
-    if (custom) {
+    if (asking) {
+      rows = inputRows();
+    } else if (custom) {
       rows = [customForm()];
+    } else if (side === "stack") {
+      const shown = shelf.filter((s) => !q || s.includes(q));
+      rows = shown.length ? shown.map((s) => addRow(`stack:${s}`, { name: s }, "In mcp-registry/ of the stack", [], () => ({ name: s, source: "stack", inputs: [] })))
+        : [el("p", { className: "muted" }, "No server of the stack matches.")];
     } else if (side === "installed") {
       const shown = (installed ?? []).filter((s) => !q || s.name.toLowerCase().includes(q));
       rows = installed === null ? [el("p", { className: "muted" }, "Reading the servers on this Mac.")]
@@ -219,7 +237,7 @@ function addServers(ctx) {
     }
     list.replaceChildren(...rows);
     count.textContent = `${picks.size} selected`;
-    addButton.textContent = `Add to ${name} (${picks.size})`;
+    addButton.textContent = asking ? `Add to ${name}` : `Add to ${name} (${picks.size})`;
     addButton.disabled = picks.size === 0;
   });
   const find = () => {
@@ -244,8 +262,19 @@ function addServers(ctx) {
     }
   };
   addButton.onclick = () => {
+    if (inputs && !asking && [...picks.values()].some((pick) => pick.inputs?.length)) {
+      asking = true;
+      draw();
+      list.querySelector("input")?.focus();
+      return;
+    }
     onAdd([...picks.values()]);
     dialog.close();
+  };
+  cancel.onclick = () => {
+    if (!asking) return dialog.close();
+    asking = false;
+    draw();
   };
   close.onclick = () => dialog.close();
   const back = returnTo(document.activeElement);
@@ -345,22 +374,17 @@ export function wizardPanel(model, modes, refresh, parentPreset) {
     const checkLine = el("p", { className: "name-check", id: "wizard-name-check", role: "status" });
     const drawCheck = () => {
       const p = check.problem(state.name);
-      const f = state.name ? check.fix(state.name) : null;
-      checkLine.className = `name-check small-text ${!state.name ? "muted" : p ? "warn" : "ok"}`;
+      name.ariaInvalid = state.name && p ? "true" : null;
+      checkLine.className = `name-check field-hint${state.name && p ? " warn" : ""}`;
       checkLine.replaceChildren(...[
-        !state.name ? el("span", {}, "Lowercase letters, digits, and dashes.") : p ? el("span", {}, p) : el("span", {}, icon("check"), `${state.name} is free.`),
-        state.name && p && f && f !== state.name ? el("button", { type: "button", className: "link-button", onclick: () => {
-          state.name = f;
-          name.value = f;
-          drawCheck();
-          name.focus();
-        } }, `Use ${f}`) : null,
-      ].filter(Boolean));
+        el("span", {}, state.name && p ? p : "Lowercase letters, digits, and dashes."),
+      ]);
       next.disabled = !valid();
     };
     const description = el("input", { type: "text", value: state.description, maxLength: MAX_DESCRIPTION, placeholder: "The kind of work, in one line", autocomplete: "off", id: "wizard-description" });
-    description.setAttribute("aria-labelledby", "wizard-description-label");
-    const counter = el("span", { className: "muted small-text" });
+    description.required = true;
+    description.setAttribute("aria-describedby", "wizard-description-count");
+    const counter = el("span", { className: "field-count", id: "wizard-description-count" });
     description.oninput = () => {
       state.description = description.value;
       counter.textContent = `${description.value.length}/${MAX_DESCRIPTION}`;
@@ -368,7 +392,7 @@ export function wizardPanel(model, modes, refresh, parentPreset) {
     };
     counter.textContent = `${state.description.length}/${MAX_DESCRIPTION}`;
     const parentSelect = el("select", { id: "wizard-parent" },
-      el("option", { value: "", selected: !state.parent }, "None, make a role"),
+      el("option", { value: "", selected: !state.parent }, "Select a parent role"),
       ...roles.map((r) => el("option", { value: r.name, selected: r.name === state.parent }, r.name)));
     parentSelect.onchange = () => {
       state.parent = parentSelect.value;
@@ -383,16 +407,15 @@ export function wizardPanel(model, modes, refresh, parentPreset) {
       draw();
     };
     const next = el("button", { type: "button", className: "primary", onclick: () => valid() && go(1) }, "Next");
+    const field = (id, label, control, { optional = false, extra = [], hint = null } = {}) => el("div", { className: "form-field" },
+      el("div", { className: "field-head" },
+        el("label", { htmlFor: id }, label, optional ? el("span", { className: "field-optional" }, " (Optional)") : el("span", { className: "field-star", ariaHidden: "true" }, " *")), ...extra),
+      control, hint);
     const node = el("div", { className: "form wizard-form" },
-      el("label", {}, el("span", { className: "muted" }, "Name, required"), name),
-      checkLine,
-      el("div", { className: "label-row" }, el("span", { className: "muted", id: "wizard-description-label" }, "Description, required"),
-        info("Shows in the roles list and the mode picker. Agents do not read it."), counter),
-      description,
-      el("label", {}, el("span", { className: "muted" }, "Parent role, optional"), parentSelect),
-      el("p", { className: "meta" }, state.parent ? `A sub-role of ${state.parent} gets all of ${state.parent}, and adds to it.` : "With no parent, the mode is a role of its own."),
-      el("label", {}, el("span", { className: "muted" }, "Template, optional"), templateSelect),
-      el("p", { className: "meta" }, "A template copies the tools, servers, skills, and plugins of a mode. You can change each one on the next steps."),
+      field("wizard-name", "Name", name, { hint: checkLine, extra: [el("span", { className: "field-count", ariaHidden: "true" }, el("span", { className: "field-star" }, "* "), "Required")] }),
+      field("wizard-description", "Description", description, { extra: [info("Shows in the roles list and the mode picker. Agents do not read it."), counter] }),
+      field("wizard-parent", "Parent Role", parentSelect, { optional: true }),
+      field("wizard-template", "Template", templateSelect, { optional: true }),
       el("div", { className: "journey-foot" }, next));
     drawCheck();
     return node;
@@ -408,7 +431,7 @@ export function wizardPanel(model, modes, refresh, parentPreset) {
       draw();
     };
     const row = (tool, note = null) => pickRow(tool.name, firstSentence(tool.description), costText(c.tool(tool.name)),
-      locked.has(tool.name) ? lock(`from ${p.name}`) : sw(tool.name, state.tools.has(tool.name), () => toggle(tool.name)),
+      locked.has(tool.name) ? lock(`copied from ${p.name}`) : sw(tool.name, state.tools.has(tool.name), () => toggle(tool.name)),
       note ? el("span", { className: "pick-note small-text" }, note) : null);
     const q = state.toolQuery.trim().toLowerCase();
     const search = el("input", { type: "search", className: "search", placeholder: "Search all tools", ariaLabel: "Search all tools", value: state.toolQuery, spellcheck: false, dataset: { focusKey: "tool-search" } });
@@ -440,12 +463,11 @@ export function wizardPanel(model, modes, refresh, parentPreset) {
     const more = sorted.filter((x) => !first.includes(x));
     const pluginRows = first.map(pluginRow);
     return el("div", {},
-      el("p", { className: "muted" }, "Turn on the tools that this mode needs. Each tool brings its skills and MCP servers."),
       search,
       q ? group("Search", `${plural(model.tools.filter((t) => `${t.name} ${t.description}`.toLowerCase().includes(q)).length, "tool")}`,
         model.tools.filter((t) => `${t.name} ${t.description}`.toLowerCase().includes(q)).map((t) => row(t))) ?? el("p", { className: "muted" }, "No tool matches.")
         : el("div", {},
-          group("On", null, on.map((t) => row(t))) ?? el("p", { className: "muted small-text" }, "No tool is on yet."),
+          group("On", null, on.map((t) => row(t))) ?? el("section", { className: "pick-group" }, el("h3", {}, "On"), el("p", { className: "muted small-text" }, "No tool is on yet.")),
           group("Suggested", null, [
             ...matched.slice(0, SUGGEST).map((t) => row(t, "based on name and description")),
             ...suggested.filter((t) => !matched.includes(t)).map((t) => row(t, `used in ${plural(used(t), "role")}`)),
@@ -453,7 +475,7 @@ export function wizardPanel(model, modes, refresh, parentPreset) {
           others.length ? el("details", { className: "more" }, el("summary", {}, `Show all tools (${others.length} more)`), el("div", { className: "rows" }, ...others.map((t) => row(t)))) : null),
       el("section", { className: "pick-group" },
         el("h3", {}, p ? `Outside plugins of ${p.name}` : "Outside plugins on this Mac"),
-        el("p", { className: "meta" }, p ? "A sub-role can turn on only a part of them." : "Plugins from other marketplaces. The mode turns them on in each project."),
+        el("p", { className: "meta" }, p ? "The sub-role gets a copy of them. Turn off each one that it does not need." : "Plugins from other marketplaces. The mode turns them on in each project."),
         outside === null && !p ? el("p", { className: "muted small-text" }, "Reading Claude and Codex.")
           : pluginRows.length ? el("div", { className: "rows" }, ...pluginRows) : el("p", { className: "muted small-text" }, "None."),
         more.length ? el("details", { className: "more" }, el("summary", {}, `Show all outside plugins (${more.length} more)`), el("div", { className: "rows" }, ...more.map(pluginRow))) : null),
@@ -471,7 +493,7 @@ export function wizardPanel(model, modes, refresh, parentPreset) {
       lockedRows.push(pickRow(name, null, costText(c.server(name)), lock(from)));
     };
     for (const t of [...(p?.tools ?? []), ...state.tools]) for (const s of model.tools.find((x) => x.name === t)?.mcpServers ?? []) lockRow(s, `from tool ${t}`);
-    for (const s of p?.mcp ?? []) lockRow(s, `from ${p.name}`);
+    for (const s of p?.mcp ?? []) lockRow(s, `copied from ${p.name}`);
     const toggle = (name) => {
       if (state.mcp.has(name)) state.mcp.delete(name);
       else state.mcp.add(name);
@@ -495,7 +517,7 @@ export function wizardPanel(model, modes, refresh, parentPreset) {
         fields.length ? el("span", { className: "token-fields" }, ...fields) : null);
     });
     const taken = (n) => registry.includes(n) || state.servers.some((s) => s.name === n) || seen.has(n);
-    const add = el("button", { type: "button", className: "add-server" }, icon("plus"), "Add a server");
+    const add = el("button", { type: "button", className: "quiet add-server" }, icon("plus"), "Add a server");
     add.onclick = () => addServers({
       name: state.name, taken,
       onAdd: (picked) => {
@@ -559,8 +581,7 @@ export function wizardPanel(model, modes, refresh, parentPreset) {
   const pluginList = () => {
     const p = parent();
     if (!p) return [...(state.plugins ?? [])];
-    if (!state.plugins || p.plugins.every((id) => state.plugins.has(id))) return [];
-    return p.plugins.filter((id) => state.plugins.has(id));
+    return p.plugins.filter((id) => !state.plugins || state.plugins.has(id));
   };
   const body = (dry) => ({
     dry,
@@ -664,8 +685,7 @@ export function wizardPanel(model, modes, refresh, parentPreset) {
     const title = state.parent ? `New sub-role of ${state.parent}` : "New role";
     keepFocus(panel, () => panel.replaceChildren(
       el("div", { className: "mode-head" },
-        el("div", { className: "mode-head-text" }, el("h2", { className: "wizard-title", tabIndex: -1 }, title),
-          el("p", { className: "muted" }, "Nothing changes in the stack before Apply.")),
+        el("div", { className: "mode-head-text" }, el("h2", { className: "wizard-title", tabIndex: -1 }, title)),
         state.step > 0 && state.step < 4 ? chip(STEPS[state.step].toLowerCase()) : null),
       bar(),
       el("section", { className: "wizard-step", ariaLabel: STEPS[state.step] }, step)));

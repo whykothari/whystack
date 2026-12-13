@@ -184,6 +184,7 @@ function editRoute(area, parts, model) {
       if (a === "new") return [rolesArea(model, refreshModel, "new", b ?? null), "New role"];
       return a ? [rolesArea(model, refreshModel, a, b ?? null), a] : [rolesArea(model, refreshModel)];
     case "plugins":
+      if (a === "new") return [pluginsArea(model, refreshModel, "tool"), "New tool"];
       if (a === "type") return c ? [pluginsArea(model, refreshModel, b, c), c.replace(/^@/, "")] : [pluginsArea(model, refreshModel, b)];
       return a ? [pluginsArea(model, refreshModel, null, a), a.replace(/^@/, "")] : [pluginsArea(model, refreshModel)];
     case "hooks":
@@ -252,6 +253,9 @@ function render() {
   const pageKey = parts.join("/");
   if (moved && pageKey === shownPage) return;
   const sameArea = shownPage !== null && shownPage.split("/")[0] === parts[0] && parts.length > 1;
+  const sameRole = moved && sameArea && parts[0] === "roles" && parts[1] !== "new" && shownPage.split("/")[1] === parts[1];
+  const main = document.getElementById("main");
+  const held = sameRole ? main.scrollTop : null;
   shownPage = pageKey;
   const area = areaFor(parts);
   const { crumbs: trail, nodes } = route(parts, area);
@@ -266,9 +270,20 @@ function render() {
   const title = trail.at(-1)?.label ?? AREAS[area]?.name ?? "";
   document.title = title && title !== "Welcome" ? `${title} · whystack` : "whystack";
   if (moved) {
+    view.style.minHeight = "";
     if (sameArea && (parts[0] === "providers" || parts[0] === "plugins")) focusDetail();
-    else {
-      document.getElementById("main").scrollTop = 0;
+    else if (held !== null) {
+      const end = view.getBoundingClientRect().bottom - main.getBoundingClientRect().top + main.scrollTop + parseFloat(getComputedStyle(main).paddingBottom);
+      const lack = held + main.clientHeight - Math.min(main.scrollHeight, end);
+      if (lack > 0) view.style.minHeight = `${view.offsetHeight + lack}px`;
+      main.scrollTop = held;
+      view.querySelector(".tabs .tab.active")?.focus({ preventScroll: true });
+    } else if (parts[0] === "plugins" && parts[1] === "new") {
+      const heading = document.getElementById("new-tool");
+      heading?.scrollIntoView({ block: "start" });
+      heading?.nextElementSibling?.querySelector("input")?.focus({ preventScroll: true });
+    } else {
+      main.scrollTop = 0;
       focusPage();
     }
   }
