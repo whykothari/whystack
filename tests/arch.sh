@@ -1,0 +1,58 @@
+#!/bin/bash
+set -euo pipefail
+
+root="$(cd "$(dirname "$0")/.." && pwd)"
+baseline="$root/tests/arch-baseline.txt"
+cd "$root"
+sources() { git ls-files "$@" | grep -E '\.rs$' | grep -vE '(^|/)tests(\.rs|/)'; }
+count() { grep -ciE "$1" "$2" || true; }
+current() {
+	for f in $(sources crates/engine/src crates/projects/src crates/health/src crates/stack/src | grep -v '/adapters/'); do
+		n="$(count '(^|[^a-z0-9])(claude|codex|cursor|copilot|antigravity|agy|grok|opencode|gemini)([^a-z0-9]|$)' "$f")"
+		[ "$n" -gt 0 ] && printf 'agent-name %s %s\n' "$n" "$f"
+	done
+	for f in $(sources crates | grep -vE '^crates/(engine|base)/'); do
+		n="$(count '(fs::write|fs::rename|fs::remove_file|fs::remove_dir|fs::remove_dir_all|fs::copy|fs::create_dir|fs::create_dir_all|unix::fs::symlink|safe_write::write|File::create|OpenOptions)\b' "$f")"
+		[ "$n" -gt 0 ] && printf 'write %s %s\n' "$n" "$f"
+	done
+	true
+}
+if [ "${1:-}" = "--update" ]; then
+	current >"$baseline"
+	echo "arch: baseline updated, $(grep -c . "$baseline" || true) files hold old exceptions"
+	exit 0
+fi
+[ -f "$baseline" ] || : >"$baseline"
+now="$(current)"
+fail=0
+while IFS=' ' read -r rule n f; do
+	[ -n "$rule" ] || continue
+	allowed="$(awk -v r="$rule" -v f="$f" '$1 == r && $3 == f { print $2 }' "$baseline")"
+	allowed="${allowed:-0}"
+	if [ "$n" -gt "$allowed" ]; then
+		case "$rule" in
+		agent-name) echo "arch: $f names an agent $n times, the limit is $allowed. Put agent knowledge in an adapters/ file." >&2 ;;
+		write) echo "arch: $f writes or removes files $n times, the limit is $allowed. Only Engine and base write files: call an Engine job." >&2 ;;
+		esac
+		fail=1
+	fi
+done <<EOF2
+$now
+EOF2
+if [ "$fail" = 0 ] && [ "$now" != "$(cat "$baseline")" ]; then
+	echo "arch: an old exception got smaller. Run tests/arch.sh --update and commit the new baseline." >&2
+	fail=1
+fi
+layers="base stack projects providers engine health"
+before=""
+for c in $layers cli mcp ui; do
+	for d in $(sed -nE 's/^whystack-([a-z]+) *(=|\.).*/\1/p; s/^\[(dev-|build-)?dependencies\.whystack-([a-z]+)\].*/\2/p' "crates/$c/Cargo.toml" | sort -u); do
+		case " $before " in
+		*" $d "*) ;;
+		*) echo "arch: crates/$c uses whystack-$d. A crate uses only the crates before it: $layers, then cli, mcp, ui." >&2; fail=1 ;;
+		esac
+	done
+	case " $layers " in *" $c "*) before="$before $c" ;; esac
+done
+[ "$fail" = 0 ] && echo "arch: crate layers hold, no new agent name outside adapters, and no new file write outside Engine and base"
+exit "$fail"

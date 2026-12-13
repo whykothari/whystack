@@ -86,6 +86,8 @@ whystack brings skills, plugins, MCP servers, and hooks. It does not manage agen
 | `whystack mode <name> [folder]` | Pick the mode of a project, with git or without. `none` removes it. No name shows the mode. |
 | `whystack check` | Check every skill, config, link, and marketplace. |
 | `whystack status`, `whystack log` | Count local changes. Show the changelog of this computer. |
+| `whystack deps` | Write the dependencies of each role in `.claude-plugin/marketplace.json` from `inherit` in its config. |
+| `whystack undo [folder \| --computer]` | Undo the last change that whystack made in a project, or with `--computer` on this computer. |
 | `whystack stats` | Count how often each connected agent loaded each skill in the last 30 days. |
 | `whystack init [--default \| --empty \| --from <git URL or folder>]` | Put a stack in `~/.whystack/stack`. See [A stack of your own](#a-stack-of-your-own). |
 | `whystack ui` | Open whystack-ui. In a clone with no whystack-ui on PATH, it builds one with cargo first. |
@@ -172,7 +174,6 @@ whystack/
     whystack-mod/               the whystack-mod plugin for Claude Code
   bin/whystack                  the whystack command: a bash 3.2 starter for whystack-cli
   tests/cli.sh                  the tests of the whystack command, with its parts in cli-*.sh
-  ARCHITECTURE.md               the design of the code
   assets/brand/                 the brand kit
   .claude-plugin/ .agents/      whystack-plugins, the marketplace of whystack and whystack-mod
   .github/                      checks, hosted page, releases, issue forms
