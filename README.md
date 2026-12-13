@@ -86,6 +86,8 @@ whystack brings skills, plugins, MCP servers, and hooks. It does not manage agen
 | `whystack mode <name> [folder]` | Pick the mode of a project, with git or without. `none` removes it. No name shows the mode. |
 | `whystack check` | Check every skill, config, link, and marketplace. |
 | `whystack status`, `whystack log` | Count local changes. Show the changelog of this computer. |
+| `whystack deps` | Write the dependencies of each role in `.claude-plugin/marketplace.json` from `inherit` in its config. |
+| `whystack undo [folder \| --computer]` | Undo the last change that whystack made in a project, or with `--computer` on this computer. |
 | `whystack stats` | Count how often each connected agent loaded each skill in the last 30 days. |
 | `whystack init [--default \| --empty \| --from <git URL or folder>]` | Put a stack in `~/.whystack/stack`. See [A stack of your own](#a-stack-of-your-own). |
 | `whystack ui` | Open whystack-ui. In a clone with no whystack-ui on PATH, it builds one with cargo first. |

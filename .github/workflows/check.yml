@@ -27,7 +27,13 @@ jobs:
           path: stack
       - run: bash tests/cli.sh
       - run: bash tests/comments.sh
-  # release.yml runs the Rust tests again on each target before a release.
+      - run: bash tests/bash32.sh
+      - run: bash tests/lines.sh
+      - run: bash tests/arch.sh
+      - run: bash tests/public.sh
+      - run: bash tests/docs.sh
+      - run: bash tests/dependencies.sh
+  # release.yml runs the Rust tests again before a release, on each target that its runner can run.
   test:
     if: ${{ github.event_name == 'workflow_dispatch' }}
     runs-on: ubuntu-latest

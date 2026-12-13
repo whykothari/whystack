@@ -7,7 +7,7 @@ cd "$root"
 
 count() {
 	case "$1" in
-	*.rs | *.js) style=slash ;;
+	*.rs | *.js | *.ts) style=slash ;;
 	*.css) style=block ;;
 	*.html) style=html ;;
 	*) style=hash ;;
@@ -27,7 +27,7 @@ count() {
 }
 
 files() {
-	git ls-files bin tests crates plugins | grep -E '\.(rs|js|css|html|sh)$|^bin/whystack$'
+	git ls-files bin tests crates plugins | grep -E '\.(rs|js|ts|css|html|sh|toml)$|^bin/whystack$'
 }
 
 current() {
