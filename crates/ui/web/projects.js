@@ -2,6 +2,7 @@ import { el, icon, badge, getJson, postJson, pre } from "./dom.js";
 import { projectTools } from "./toolswitch.js";
 import { projectHref, projectModeHref } from "./workspaces.js";
 import { explorer } from "./explorer.js";
+import { projects } from "./sources.js";
 export { forgetWorkspaces, projectHref, projectModeHref, saveWorkspaces, workspaceAdder, workspacesSection } from "./workspaces.js";
 export { explorer } from "./explorer.js";
 export { folderPicker } from "./folderpicker.js";
@@ -25,6 +26,7 @@ function modeSection(dir) {
     status.textContent = `Running whystack mode ${role}.`;
     try {
       const result = await postJson("api/use", { dir, role, trustCodex: trustBox.checked, ...(yesFor ? { yesFor } : {}) });
+      if (result.ok) projects.forget();
       const output = result.output || "";
       const files = approvalFiles(output);
       const asks = !result.ok && !yesFor && (files.length > 0 || /--yes/.test(output));

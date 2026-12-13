@@ -11,7 +11,17 @@ found() {
 	cut -d: -f1,2 "$tmp/hits" | sed 's/^/public:   /' >&2
 	fail=1
 }
-both() { { git grep "$@" || true; git grep --cached "$@" || true; } | sort -u >"$tmp/hits"; [ -s "$tmp/hits" ]; }
+scan() {
+	local code=0
+	git grep "$@" || code=$?
+	[ "$code" -le 1 ] || { echo "public: git grep $* failed with $code" >&2; exit 2; }
+}
+both() {
+	scan "$@" >"$tmp/work"
+	scan --cached "$@" >"$tmp/index"
+	sort -u "$tmp/work" "$tmp/index" >"$tmp/hits"
+	[ -s "$tmp/hits" ]
+}
 text() { both -noIE "$@" -- . ':!Cargo.lock' ':!*.pdf' ':!*.png' ':!*.woff2'; }
 keep() { grep -vE "$1" "$tmp/hits" >"$tmp/left" && mv "$tmp/left" "$tmp/hits"; }
 me="$(id -un)"

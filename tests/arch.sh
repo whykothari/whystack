@@ -12,7 +12,7 @@ current() {
 		[ "$n" -gt 0 ] && printf 'agent-name %s %s\n' "$n" "$f"
 	done
 	for f in $(sources crates | grep -vE '^crates/(engine|base)/'); do
-		n="$(count '(fs::write|fs::rename|fs::remove_file|fs::remove_dir|safe_write::write|File::create)\b' "$f")"
+		n="$(count '(fs::write|fs::rename|fs::remove_file|fs::remove_dir|fs::remove_dir_all|safe_write::write|File::create)\b' "$f")"
 		[ "$n" -gt 0 ] && printf 'write %s %s\n' "$n" "$f"
 	done
 	true
