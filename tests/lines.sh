@@ -19,8 +19,10 @@ fi
 [ -f "$baseline" ] || : >"$baseline"
 now="$(current)"
 fail=0
-while IFS= read -r row; do
-	[ -n "$row" ] || continue
+set -f
+IFS='
+'
+for row in $now; do
 	n="${row%% *}"
 	f="${row#* }"
 	allowed="$(awk -v f="$f" '$2 == f { print $1 }' "$baseline")"
@@ -29,9 +31,10 @@ while IFS= read -r row; do
 		echo "lines: $f has $n lines, the limit is $allowed. Split it into files of $limit lines or fewer." >&2
 		fail=1
 	fi
-done <<EOF2
-$now
-EOF2
+done
+IFS=' 	
+'
+set +f
 if [ "$fail" = 0 ] && [ "$now" != "$(cat "$baseline")" ]; then
 	echo "lines: a file in the baseline got shorter. Run tests/lines.sh --update and commit the new baseline." >&2
 	fail=1

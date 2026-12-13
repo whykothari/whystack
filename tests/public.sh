@@ -23,7 +23,7 @@ if [ -z "$base" ]; then
 fi
 git log -p -m --no-color --format= "$base..HEAD" -- . ':!*.pdf' ':!*.png' ':!*.woff2' >"$tmp/patch" || { echo "public: git log $base..HEAD failed" >&2; exit 2; }
 git log --no-color --format=%B "$base..HEAD" >"$tmp/messages" || { echo "public: git log $base..HEAD failed" >&2; exit 2; }
-{ grep '^+' "$tmp/patch" || true; } | { grep -v '^+++' || true; } | cat - "$tmp/messages" >"$tmp/outgoing"
+awk '/^diff --git / { head = 1; next } /^@@/ { head = 0; next } !head && /^\+/' "$tmp/patch" | cat - "$tmp/messages" >"$tmp/outgoing"
 both() {
 	local flags="$1"
 	shift
