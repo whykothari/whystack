@@ -18,8 +18,9 @@ scan() {
 }
 base="$(git rev-parse -q --verify origin/main || true)"
 if [ -n "$base" ]; then
-	git log -p --no-color --format= "$base..HEAD" -- . ':!*.pdf' ':!*.png' ':!*.woff2' >"$tmp/patch" || { echo "public: git log $base..HEAD failed" >&2; exit 2; }
-	{ grep '^+' "$tmp/patch" || true; } | { grep -v '^+++' || true; } >"$tmp/outgoing"
+	git log -p -m --no-color --format= "$base..HEAD" -- . ':!*.pdf' ':!*.png' ':!*.woff2' >"$tmp/patch" || { echo "public: git log $base..HEAD failed" >&2; exit 2; }
+	git log --no-color --format=%B "$base..HEAD" >"$tmp/messages" || { echo "public: git log $base..HEAD failed" >&2; exit 2; }
+	{ grep '^+' "$tmp/patch" || true; } | { grep -v '^+++' || true; } | cat - "$tmp/messages" >"$tmp/outgoing"
 else
 	: >"$tmp/outgoing"
 fi

@@ -12,7 +12,7 @@ current() {
 		[ "$n" -gt 0 ] && printf 'agent-name %s %s\n' "$n" "$f"
 	done
 	for f in $(sources crates | grep -vE '^crates/(engine|base)/'); do
-		n="$(count '(fs::write|fs::rename|fs::remove_file|fs::remove_dir|fs::remove_dir_all|fs::copy|safe_write::write|File::create)\b' "$f")"
+		n="$(count '(fs::write|fs::rename|fs::remove_file|fs::remove_dir|fs::remove_dir_all|fs::copy|safe_write::write|File::create|OpenOptions)\b' "$f")"
 		[ "$n" -gt 0 ] && printf 'write %s %s\n' "$n" "$f"
 	done
 	true
@@ -46,7 +46,7 @@ fi
 layers="base stack projects providers engine health"
 before=""
 for c in $layers cli mcp ui; do
-	for d in $(sed -nE 's/^whystack-([a-z]+) *(=|\.).*/\1/p' "crates/$c/Cargo.toml" | sort -u); do
+	for d in $(sed -nE 's/^whystack-([a-z]+) *(=|\.).*/\1/p; s/^\[(dev-|build-)?dependencies\.whystack-([a-z]+)\].*/\2/p' "crates/$c/Cargo.toml" | sort -u); do
 		case " $before " in
 		*" $d "*) ;;
 		*) echo "arch: crates/$c uses whystack-$d. A crate uses only the crates before it: $layers, then cli, mcp, ui." >&2; fail=1 ;;

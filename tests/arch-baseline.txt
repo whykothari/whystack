@@ -48,6 +48,7 @@ write 1 crates/providers/src/updates/saved_jobs.rs
 write 3 crates/providers/src/updates/tests_more.rs
 write 3 crates/stack/src/find_stack.rs
 write 6 crates/stack/src/plugins/mod.rs
+write 1 crates/stack/src/repo/write_lock.rs
 write 2 crates/stack/src/roles/dependencies.rs
 write 1 crates/stack/src/roles/new_role.rs
 write 9 crates/stack/src/skills/add_from_url.rs
