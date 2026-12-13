@@ -1,0 +1,15 @@
+[package]
+name = "whystack-stack"
+description = "The stack: its rules, its checks, its edits, and where it is on the computer."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde_json = { workspace = true }
+toml = { workspace = true }
+whystack-base = { workspace = true }
+
+[dev-dependencies]
+whystack-base = { workspace = true, features = ["testing"] }

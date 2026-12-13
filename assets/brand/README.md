@@ -71,4 +71,4 @@ On Linux, `sha256sum -c SHA256SUMS` provides the equivalent check.
 
 ## License
 
-The kit carries forward Whystack's existing MIT license in `LICENSE`. The Inter notice is included at `wordmark/Inter-LICENSE.txt`.
+All rights are reserved. These files are public to view, but nobody may use them without written permission. See `LICENSE`. The Inter notice is included at `wordmark/Inter-LICENSE.txt`.
