@@ -5,7 +5,7 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
 ledger=crates/ui/DEPENDENCIES.md
 built="$(for t in aarch64-apple-darwin x86_64-apple-darwin x86_64-unknown-linux-musl aarch64-unknown-linux-musl; do
-	cargo tree --workspace --locked --offline -e normal,build --target "$t" --prefix none --format '{p}' 2>/dev/null || cargo tree --workspace --locked -e normal,build --target "$t" --prefix none --format '{p}' || exit 1
+	cargo tree --workspace --locked --offline -e normal,build,dev --target "$t" --prefix none --format '{p}' 2>/dev/null || cargo tree --workspace --locked -e normal,build,dev --target "$t" --prefix none --format '{p}' || exit 1
 done | awk '{ print $1 }' | grep -v '^whystack' | sort -u)"
 rows="$(awk -F'|' '/^\| *Crate *\|/ { c = 1; next } !/^\|/ { c = 0 } c && $2 !~ /^ *-+ *$/ { gsub(/ /, "", $2); print $2 }' "$ledger" | sort -u)"
 locked="$(awk 'BEGIN { RS = "" } { match($0, /name = "[^"]+"/); print substr($0, RSTART + 8, RLENGTH - 9) }' Cargo.lock | sort -u)"
@@ -18,5 +18,5 @@ for c in $(comm -13 <(printf '%s\n' "$locked") <(printf '%s\n' "$rows")); do
 	echo "dependencies: $ledger has a row for the crate $c, which is not in Cargo.lock. Remove the row." >&2
 	fail=1
 done
-[ "$fail" = 0 ] && echo "dependencies: each of the $(printf '%s\n' "$built" | grep -c .) crates in the build has a row in $ledger"
+[ "$fail" = 0 ] && echo "dependencies: each of the $(printf '%s\n' "$built" | grep -c .) crates in the build and the tests has a row in $ledger"
 exit "$fail"
