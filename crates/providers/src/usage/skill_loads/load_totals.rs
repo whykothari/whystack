@@ -86,7 +86,7 @@ pub struct StackSkill {
 }
 
 pub fn plugin_of(market: &Value, kind: &str, owner: &str) -> String {
-    let source = format!("./{kind}s/{owner}");
+    let source = if kind == "role" { format!("./roles/{owner}/{owner}") } else { format!("./{kind}s/{owner}") };
     market["plugins"]
         .as_array()
         .into_iter()
@@ -200,10 +200,18 @@ pub fn count_usage() -> Result<Value, String> {
     for (kind, list) in [("role", &roles), ("tool", &tools)] {
         for (owner, dir) in list {
             let plugin = plugin_of(&market, kind, owner);
-            for name in skill_names(dir) {
+            let found: Vec<(String, PathBuf)> = if kind == "role" {
+                whystack_stack::registry::skill_dirs(&root, owner)
+                    .into_iter()
+                    .map(|d| (d.file_name().unwrap_or_default().to_string_lossy().into_owned(), d))
+                    .collect()
+            } else {
+                skill_names(dir).into_iter().map(|n| (n.clone(), dir.join("skills").join(n))).collect()
+            };
+            for (name, skill_dir) in found {
                 let skill = StackSkill {
                     plugin: plugin.clone(),
-                    dir: dir.join("skills").join(&name),
+                    dir: skill_dir,
                     core: kind == "role" && owner == "core",
                     name: name.clone(),
                 };

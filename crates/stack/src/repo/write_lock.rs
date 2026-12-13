@@ -6,7 +6,7 @@ pub const LOCK_FILE: &str = ".whystack.lock";
 
 pub const LOCK_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
 
-pub const WRITERS: [&str; 4] = ["link", "deps", "mode", "init"];
+pub const WRITERS: [&str; 5] = ["link", "deps", "mode", "init", "refresh"];
 
 pub struct RunLock {
     pub _run: MutexGuard<'static, ()>,

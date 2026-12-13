@@ -1,13 +1,25 @@
-import { el, icon, pre, postJson } from "./dom.js";
+import { el, icon, pre, getJson, postJson } from "./dom.js";
+import { colorArea } from "./highlight.js";
 
+export const SHELF = "skills-registry";
+export function usedText(skill) {
+  if (!skill.usedBy.length) return "no mode";
+  return [...new Set(skill.usedBy.map((u) => (u.role === "core" ? "core, every mode" : u.mode)))].join(", ");
+}
 export function allSkills(model) {
+  if (model.shelf) {
+    return [
+      ...model.shelfSkills.map((s) => ({ ...s, owner: SHELF, ownerName: usedText(s) })),
+      ...model.tools.flatMap((tool) => tool.skills.map((s) => ({ ...s, owner: `tools/${tool.name}`, ownerName: tool.name }))),
+    ];
+  }
   return [
     ...model.roles.flatMap((role) => role.skills.map((s) => ({ ...s, owner: `roles/${role.name}`, ownerName: role.name }))),
     ...model.tools.flatMap((tool) => tool.skills.map((s) => ({ ...s, owner: `tools/${tool.name}`, ownerName: tool.name }))),
   ];
 }
 export function skillHref(skill) {
-  return `#/skills/${skill.owner}/${skill.name}`;
+  return skill.owner === SHELF ? `#/skills/${skill.name}` : `#/skills/${skill.owner}/${skill.name}`;
 }
 export function message() {
   return el("p", { className: "small-text", role: "status" });
@@ -115,9 +127,10 @@ export function editor(path, text, refresh, label = path, close = () => {}) {
     area.dispatchEvent(new Event("input"));
     close();
   };
-  return el("div", { className: "editor" }, el("div", { className: "editor-head" }, el("code", { title: path }, label), el("div", { className: "button-row" }, save, discard)), area, status);
+  return el("div", { className: "editor" }, el("div", { className: "editor-head" }, el("code", { title: path }, label), el("div", { className: "button-row" }, save, discard)), colorArea(area, path), status);
 }
 export const plural = (n, one) => `${n} ${n === 1 ? one : `${one}s`}`;
+export const staleRoles = () => getJson("api/stack/refresh").then((data) => data.stale ?? []).catch(() => []);
 export function section(title, ...nodes) {
   return [el("h2", {}, title), ...nodes];
 }
@@ -143,44 +156,4 @@ export function nameField(sample, input = {}) {
     return false;
   };
   return [name, box];
-}
-export function makeForm({ what, placeholder, button, post, done, refresh }) {
-  const [name, nameBox] = nameField(`my-${what}`, { pattern: "[a-z0-9][a-z0-9\\-]*" });
-  const description = el("input", { type: "text", placeholder, required: true, ariaRequired: "true", autocomplete: "off" });
-  const status = message();
-  const submit = el("button", { type: "submit", className: "primary" }, button);
-  const form = el("form", { className: "form", noValidate: true },
-    nameBox,
-    el("label", {}, el("span", { className: "muted" }, "Description, one line, required"), description),
-    submit,
-    status);
-  description.oninput = () => {
-    if (description.ariaInvalid !== "true" || !description.value.trim()) return;
-    description.removeAttribute("aria-invalid");
-    say(status, "");
-  };
-  form.onsubmit = async (event) => {
-    event.preventDefault();
-    if (!name.check()) return;
-    if (!description.value.trim()) {
-      say(status, "Type a one-line description.", "warn");
-      description.ariaInvalid = "true";
-      description.focus();
-      return;
-    }
-    if (submit.ariaDisabled === "true") return;
-    submit.ariaDisabled = "true";
-    say(status, `Making the ${what}.`);
-    try {
-      const [path, body] = post(name.value.trim(), description.value);
-      await postJson(path, body);
-      const [note, href] = done(name.value.trim());
-      await refresh(note);
-      if (href) location.hash = href;
-    } catch (error) {
-      say(status, error.message, "warn");
-    }
-    submit.ariaDisabled = null;
-  };
-  return form;
 }

@@ -5,7 +5,7 @@ expect "init --default makes the home" "$whystack" init --default
 [ -d "$HOME/.whystack/stack/roles/core" ] && pass "the home has stack/roles/core" || fail "the home has stack/roles/core"
 [ -d "$HOME/.whystack/stack/.git" ] && pass "the stack is a git clone" || fail "the stack is a git clone"
 expect "check passes in the home" "$whystack" check
-typed="$HOME/.whystack/stack/roles/core/plugin.json"
+typed="$HOME/.whystack/stack/roles/core/core/plugin.json"
 cp "$typed" "$work/typed.json"
 jq '.extensions["com.whykothari.whystack"]["plugin-type"] = "tool"' "$work/typed.json" >"$typed"
 refuse "check stops a plugin-type that differs from the folder" "$whystack" check
@@ -175,17 +175,16 @@ printf 'not = [valid\n' >"$b/.codex/config.toml"
 refuse "a broken Codex file stops the switch" "$whystack" mode engineering "$b"
 [ ! -f "$b/.claude/settings.local.json" ] && pass "a stopped switch writes no Claude file" || fail "a stopped switch writes no Claude file"
 
-eng="$HOME/.whystack/stack/roles/engineering/config/engineering.toml"
+eng="$HOME/.whystack/stack/roles/engineering/engineering/engineering.toml"
 cp "$eng" "$work/engineering.toml"
 printf '\n[network]\nallow = ["role.example"]\n' >>"$eng"
 refuse "check fails on a [network] table in a role" "$whystack" check
 has "$work/out" "A mode sets only skills, plugins, and MCP servers" && pass "check names the old table" || fail "check names the old table"
 mv "$work/engineering.toml" "$eng"
-sub="$(ls "$HOME/.whystack/stack/roles/engineering/config/" | grep -vx engineering.toml | head -n 1)"
-sub="${sub%.toml}"
+sub="$(ls "$HOME/.whystack/stack/roles/engineering/" | grep -vx engineering | head -n 1)"
 
-{ echo 'tools = []'; cat "$HOME/.whystack/stack/roles/engineering/config/$sub.toml"; } >"$work/sub.toml"
-mv "$work/sub.toml" "$HOME/.whystack/stack/roles/engineering/config/$sub.toml"
+{ echo 'tools = []'; cat "$HOME/.whystack/stack/roles/engineering/$sub/$sub.toml"; } >"$work/sub.toml"
+mv "$work/sub.toml" "$HOME/.whystack/stack/roles/engineering/$sub/$sub.toml"
 refuse "check fails on the tools key" "$whystack" check
 
 fresh "space home"

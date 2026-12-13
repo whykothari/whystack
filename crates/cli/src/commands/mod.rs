@@ -7,6 +7,7 @@ pub mod link;
 pub mod log;
 pub mod mode;
 pub mod purge;
+pub mod refresh;
 pub mod self_update;
 pub mod stats;
 pub mod status;

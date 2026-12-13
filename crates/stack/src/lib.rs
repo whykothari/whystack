@@ -4,6 +4,7 @@ pub mod find_stack;
 pub mod hooks;
 pub mod mcp_servers;
 pub mod plugins;
+pub mod registry;
 pub mod repo;
 pub mod roles;
 pub mod skills;

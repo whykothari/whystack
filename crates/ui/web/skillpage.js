@@ -1,6 +1,6 @@
 import { el, icon, postJson } from "./dom.js";
 import { markdown, withoutFrontmatter } from "./md.js";
-import { allSkills, dropDraft, editor, message, nameField, plural, savedAs, say, skillHref, toDisk } from "./forms.js";
+import { allSkills, dropDraft, editor, message, nameField, plural, savedAs, say, skillHref, toDisk, SHELF } from "./forms.js";
 import { askModal, deleteSkills, skillFacts } from "./skillrows.js";
 import { openFolders, readCounts, reopenLater, skillKey } from "./skillsarea.js";
 
@@ -27,7 +27,7 @@ const asBase64 = (file) => new Promise((resolve, reject) => {
   reader.onerror = () => reject(reader.error);
   reader.readAsDataURL(file);
 });
-export function addSkillModal(refresh, opener) {
+export function addSkillModal(model, refresh, opener) {
   let way = "git";
   let chosen = [];
   const source = el("input", { type: "text", placeholder: "npx skills add owner/repo --skill name", autocomplete: "off", spellcheck: false, ariaLabel: "Command, owner/repo, or GitHub link" });
@@ -79,19 +79,24 @@ export function addSkillModal(refresh, opener) {
     return el("label", {}, input, label);
   }));
   Object.entries(panels).forEach(([key, panel]) => (panel.hidden = key !== way));
+  const where = el("select", {},
+    ...model.roles.map((role) => el("option", { value: `roles/${role.name}` }, role.name === "core" ? "core, every mode" : role.name)),
+    el("option", { value: SHELF }, `No mode, only ${SHELF}/`));
   const cancel = el("button", { type: "button" }, "Cancel");
   const submit = el("button", { type: "submit", className: "primary" }, "Add skill");
   const dialog = el("dialog", { className: "app-modal ask-modal add-modal", ariaLabelledby: "add-title" },
     el("form", { method: "dialog", noValidate: true },
       el("h2", { id: "add-title" }, "Add a skill"),
-      el("p", { className: "meta add-where" }, "It goes to roles/core."),
+      model.shelf
+        ? el("label", { className: "add-where" }, el("span", { className: "muted" }, "List it in"), where)
+        : el("p", { className: "meta add-where" }, "It goes to roles/core."),
       tabs, ...Object.values(panels), status,
       el("div", { className: "button-row add-foot" }, cancel, submit)));
   const form = dialog.querySelector("form");
   cancel.onclick = () => dialog.close();
   form.onsubmit = async (event) => {
     event.preventDefault();
-    let body = { owner: "roles/core", way };
+    let body = { owner: model.shelf ? where.value : "roles/core", way };
     if (way === "git") {
       if (!source.value.trim()) return say(status, "Paste a command, owner/repo, or a GitHub link.", "warn");
       body = { ...body, source: source.value.trim(), skill: pick.hidden ? "" : pick.value };
@@ -114,7 +119,7 @@ export function addSkillModal(refresh, opener) {
       }
       dialog.close();
       await refresh(`Added the skill ${result.name}.`);
-      location.hash = `#/skills/${result.owner}/${result.name}`;
+      location.hash = skillHref(result);
     } catch (error) {
       say(status, error.message, "warn");
     } finally {

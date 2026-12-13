@@ -1,5 +1,6 @@
 import { el, getJson } from "./dom.js";
 import { frontmatter, listIn } from "./model.js";
+import { serverKey } from "./pickfolds.js";
 
 const SERVER = /^mcp-registry\/([^/]+)\.json$/;
 
@@ -65,7 +66,6 @@ export const subRolesOf = (modes, name) => modes.filter((m) => m.parent === name
 
 const utf8 = new TextEncoder();
 const lineBytes = (name, description) => utf8.encode(`- ${name}: ${description}\n`).length;
-export const serverKey = (name) => name.replace(/^plugin:[^:]+:/, "").replace(/^claude\.ai /, "").toLowerCase();
 
 let sizes = null;
 export function readSizes() {
@@ -99,7 +99,7 @@ export function costs(model, sizeMap) {
 const tokens = (bytes) => Math.round(bytes / 4);
 const fmt = (n) => (Math.round(n / 10) * 10).toLocaleString();
 
-export function sumOf(parts) {
+function sumOf(parts) {
   return Object.values(parts).reduce((t, p) => ({ start: t.start + p.start, lazy: t.lazy + p.lazy }), { start: 0, lazy: 0 });
 }
 

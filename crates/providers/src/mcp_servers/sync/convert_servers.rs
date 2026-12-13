@@ -252,33 +252,6 @@ pub fn own(agent: &str, home: &Path) -> Map<String, Value> {
     out
 }
 
-pub fn stack_servers() -> Vec<(String, Server, String)> {
-    let Ok(root) = stack() else { return Vec::new() };
-    let mut out = Vec::new();
-    for group in ["roles", "tools"] {
-        let Ok(dirs) = fs::read_dir(root.join(group)) else {
-            continue;
-        };
-        let mut dirs: Vec<PathBuf> = dirs.flatten().map(|d| d.path()).collect();
-        dirs.sort();
-        for dir in dirs {
-            let file = dir.join("mcp.json");
-            if !whystack_stack::repo::is_plain_file(&root, &file) {
-                continue;
-            }
-            let text = fs::read_to_string(&file).unwrap_or_default();
-            let value: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
-            let from = format!("{group}/{}", dir.file_name().unwrap_or_default().to_string_lossy());
-            for (name, server) in value["mcpServers"].as_object().into_iter().flatten() {
-                if let Some(server) = from_stack(server) {
-                    out.push((name.clone(), server, from.clone()));
-                }
-            }
-        }
-    }
-    out
-}
-
 pub fn catalog_file() -> Result<PathBuf, String> {
     Ok(state_dir()?.join("mcp-servers.json"))
 }

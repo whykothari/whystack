@@ -3,8 +3,8 @@ import { approvalFiles, approvalSum, forgetPreview, previewHref, previewStamp, p
 import { broke, hasMode, modeList, modeParts, pickSummary, plural, projectGroups, projectSettings, projectTag, SEARCH_FROM, settingValues, termOf, twice, warnings, worktreeTag } from "./pickparts.js";
 import { AGENT_LABELS, changedFold, FILE_NOTES, keepReopen, newChecks, nextSession, reopen, useBody } from "./pickfolds.js";
 
-export function openPickMode(model, kept = null, keptChecks = null) {
-  const state = kept ?? { groups: null, modes: [], project: null, mode: null, run: null, check: null, choice: null, configOpen: false, step: 0, query: "", picker: false, error: null };
+export function openPickMode(model, kept = null, keptChecks = null, preset = null) {
+  const state = kept ?? { groups: null, modes: [], project: null, mode: null, preset, run: null, check: null, choice: null, configOpen: false, step: 0, query: "", picker: false, error: null };
   const ctx = keptChecks ?? newChecks();
   const body = el("div", { className: "journey" });
   const bar = el("ol", { className: "journey-bar", ariaLabel: "Steps" });
@@ -346,7 +346,7 @@ export function openPickMode(model, kept = null, keptChecks = null) {
       state.project = p;
       state.run = null;
       forget();
-      state.mode = hasMode(p) && state.modes.some((m) => m.name === p.role) ? p.role : null;
+      state.mode = [state.preset, hasMode(p) ? p.role : null].find((name) => name && state.modes.some((m) => m.name === name)) ?? null;
     }
     go(1);
   }

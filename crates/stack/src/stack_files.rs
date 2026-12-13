@@ -51,6 +51,8 @@ pub fn check_name(name: &str) -> Result<(), String> {
 }
 
 pub fn stack_path(path: &str) -> Result<PathBuf, String> {
+    let stack = stack()?;
+    let path = &crate::registry::real_path(&stack, path);
     let parts: Vec<&str> = path.split('/').collect();
     let safe = |part: &&str| {
         !part.is_empty()
@@ -58,10 +60,11 @@ pub fn stack_path(path: &str) -> Result<PathBuf, String> {
             && *part != ".."
             && part.chars().all(|c| c.is_ascii_alphanumeric() || "._-".contains(c))
     };
-    if parts.len() < 2 || !parts.iter().all(safe) || !["roles", "tools", "agents"].contains(&parts[0]) {
+    let tops = ["roles", "tools", "agents", crate::registry::SKILLS, crate::registry::MCP];
+    if parts.len() < 2 || !parts.iter().all(safe) || !tops.contains(&parts[0]) {
         return Err(format!("{path} is not a stack path"));
     }
-    Ok(stack()?.join(path))
+    Ok(stack.join(path))
 }
 
 pub fn no_links(full: &Path) -> Result<(), String> {

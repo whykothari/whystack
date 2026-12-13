@@ -26,23 +26,13 @@ pub fn get_text(url: &str, max_bytes: u64, timeout: Duration) -> Result<String, 
 }
 
 pub fn get_bytes(url: &str, max_bytes: u64, timeout: Duration) -> Result<Vec<u8>, String> {
-    let mut response = agent()
-        .get(url)
-        .config()
-        .timeout_global(Some(timeout))
-        .build()
-        .call()
-        .map_err(|e| e.to_string())?;
+    let mut response =
+        agent().get(url).config().timeout_global(Some(timeout)).build().call().map_err(|e| e.to_string())?;
     let status = response.status();
     if !status.is_success() {
         return Err(format!("HTTP {}", status.as_u16()));
     }
-    response
-        .body_mut()
-        .with_config()
-        .limit(max_bytes)
-        .read_to_vec()
-        .map_err(|e| e.to_string())
+    response.body_mut().with_config().limit(max_bytes).read_to_vec().map_err(|e| e.to_string())
 }
 
 pub fn call(

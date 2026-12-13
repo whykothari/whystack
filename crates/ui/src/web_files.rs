@@ -12,7 +12,7 @@ macro_rules! page {
     };
 }
 
-pub const PAGES: [(&str, &str, &str); 45] = [
+pub const PAGES: [(&str, &str, &str); 56] = [
     page!("/", "index.html"),
     page!("/app.css", "app.css"),
     page!("/app.js", "app.js"),
@@ -23,12 +23,14 @@ pub const PAGES: [(&str, &str, &str); 45] = [
     page!("/explorer.js", "explorer.js"),
     page!("/folderpicker.js", "folderpicker.js"),
     page!("/forms.js", "forms.js"),
+    page!("/highlight.js", "highlight.js"),
     page!("/hosted.js", "hosted.js"),
     page!("/manage.js", "manage.js"),
     page!("/mcpsection.js", "mcpsection.js"),
     page!("/md.js", "md.js"),
     page!("/mode.js", "mode.js"),
     page!("/model.js", "model.js"),
+    page!("/modes.js", "modes.js"),
     page!("/navorder.js", "navorder.js"),
     page!("/notices.js", "notices.js"),
     page!("/palette.js", "palette.js"),
@@ -39,7 +41,13 @@ pub const PAGES: [(&str, &str, &str); 45] = [
     page!("/projects.js", "projects.js"),
     page!("/providers.js", "providers.js"),
     page!("/resize.js", "resize.js"),
+    page!("/rolefiles.js", "rolefiles.js"),
+    page!("/rolelists.js", "rolelists.js"),
+    page!("/roles.css", "roles.css"),
+    page!("/roles.js", "roles.js"),
+    page!("/roletable.js", "roletable.js"),
     page!("/search.js", "search.js"),
+    page!("/serveradd.js", "serveradd.js"),
     page!("/sidefoot.js", "sidefoot.js"),
     page!("/skillpage.js", "skillpage.js"),
     page!("/skillrows.js", "skillrows.js"),
@@ -57,6 +65,9 @@ pub const PAGES: [(&str, &str, &str); 45] = [
     page!("/usagedata.js", "usagedata.js"),
     page!("/usagemodal.js", "usagemodal.js"),
     page!("/welcome.js", "welcome.js"),
+    page!("/wizard.js", "wizard.js"),
+    page!("/wizardparts.js", "wizardparts.js"),
+    page!("/wizardsteps.js", "wizardsteps.js"),
     page!("/workspaces.js", "workspaces.js"),
 ];
 

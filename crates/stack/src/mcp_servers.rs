@@ -52,21 +52,28 @@ pub fn server_ok(name: &str, v: &Value) -> bool {
 }
 
 pub fn check_mcp_files(r: &mut Report) {
-    let core_servers: Vec<String> = read_json(&r.stack.root.join("roles/core/mcp.json"))
-        .ok()
-        .and_then(|v| v["mcpServers"].as_object().map(|m| m.keys().cloned().collect()))
-        .unwrap_or_default();
-    let mut plugins = Vec::new();
-    for kind in ["roles", "tools"] {
-        for name in names_in(&r.stack.root.join(kind)) {
-            let dir = r.stack.root.join(kind).join(&name);
-            if dir.is_dir() {
-                plugins.push((kind == "roles" && name == "core", dir));
+    for role in names_in(&r.stack.root.join("roles")) {
+        for mode in names_in(&r.stack.root.join("roles").join(&role)) {
+            let file = r.stack.root.join(format!("roles/{role}/{mode}/mcp.json"));
+            if file.is_file() {
+                r.fail(&file, "move its servers to mcp-registry/<name>.json, and name them in mcp in the config");
             }
         }
     }
-    for (is_core, dir) in plugins {
-        let file = dir.join("mcp.json");
+    let mut files = Vec::new();
+    for name in names_in(&r.stack.root.join("tools")) {
+        let dir = r.stack.root.join("tools").join(&name);
+        if dir.is_dir() {
+            files.push((dir.join("mcp.json"), None));
+        }
+    }
+    let registry = r.stack.root.join(crate::registry::MCP);
+    for name in names_in(&registry) {
+        if let Some(stem) = name.strip_suffix(".json") {
+            files.push((registry.join(&name), Some(stem.to_string())));
+        }
+    }
+    for (file, one) in files {
         if !file.is_file() {
             r.fail(&file, "the plugin has no mcp.json");
             continue;
@@ -81,6 +88,11 @@ pub fn check_mcp_files(r: &mut Report) {
             continue;
         };
         let servers = value["mcpServers"].as_object().cloned().unwrap_or_default();
+        if let Some(stem) = one
+            && servers.keys().collect::<Vec<_>>() != [&stem]
+        {
+            r.fail(&file, "must hold one server, named like the file");
+        }
         let bad: Vec<String> = servers
             .iter()
             .filter(|(k, v)| !server_ok(k, v))
@@ -88,17 +100,6 @@ pub fn check_mcp_files(r: &mut Report) {
             .collect();
         if !bad.is_empty() {
             r.fail(&file, format!("these servers break the MCP rules in bin/whystack check: {}", bad.join(" ")));
-        }
-        if is_core {
-            continue;
-        }
-        let dup: Vec<String> =
-            servers.keys().filter(|k| core_servers.contains(k)).map(|k| Value::String(k.clone()).to_string()).collect();
-        if !dup.is_empty() {
-            r.fail(
-                &file,
-                format!("these servers are already in roles/core/mcp.json, which every role gets: {}", dup.join(" ")),
-            );
         }
     }
 }

@@ -72,7 +72,7 @@ const RULES = {
 
 const TYPES = { toml: "toml", json: "json", jsonc: "json", yaml: "yaml", yml: "yaml", md: "md", markdown: "md", txt: "txt", sh: "sh", bash: "sh", zsh: "sh", py: "py", js: "js", mjs: "js", cjs: "js", jsx: "js", ts: "js", tsx: "js" };
 
-export const languageOf = (path) => TYPES[/\.([a-z0-9]+)$/i.exec(path ?? "")?.[1]?.toLowerCase()] ?? null;
+const languageOf = (path) => TYPES[/\.([a-z0-9]+)$/i.exec(path ?? "")?.[1]?.toLowerCase()] ?? null;
 
 function tokens(line, rules) {
   const out = [];

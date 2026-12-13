@@ -121,7 +121,7 @@ A worktree is a kind of its own. It is a child of its project, the main checkout
 
 ### Low level
 
-- Stack parts: `crates/stack/src` has one folder for each part of a stack: `roles/`, `skills/`, `plugins/`, and `hooks/`. `hooks/` reads and edits the `[claude.hooks]` and `[codex.hooks]` tables of `agents/stack.toml`, and gives `whystack link` the hooks of each agent.
+- Stack parts: `crates/stack/src` has one folder for each part of a stack: `roles/`, `skills/`, `plugins/`, `registry/`, and `hooks/`. `registry/` reads `skills-registry/` and `mcp-registry/`, and copies the skills that each mode lists into its plugin. `hooks/` reads and edits the `[claude.hooks]` and `[codex.hooks]` tables of `agents/stack.toml`, and gives `whystack link` the hooks of each agent.
 - Engine domains: `crates/engine/src` has one folder per domain, and `utils/` for the tools that two or more domains use. Each domain has its jobs, its own history table, and its own `adapters/` folder. Each job is a `Job`, so `engine::plan` and `engine::apply` run every domain the same way, and `engine::undo` undoes the newest record of a project in any domain.
   - `mode/`: the mode of a project or a worktree, and the forget of gone worktrees. It keeps `project_modes`.
   - `device/`: the links from the agent folders to the stack, the copy of the skills off, plugins, and hooks of `agents/stack.toml`, and the whystack plugin. The `device_links` table lists each link that whystack made, with its target. link and purge remove only a link on that list that still points to its target, or a link into a known stack folder. They never remove a broken link of another tool.
@@ -367,4 +367,4 @@ This matches the `crates/` habit of uv and Zed. Pages keep names by what the use
 - The page has no button for `doctor`, `cleanup`, `self_update`, or `purge`. They are CLI commands only.
 - whystack-mcp is not in the version check at start, and `doctor` does not name it.
 - The workspace list files (`crates/projects/src/workspace`) are written with `safe_write`, not through an Engine `Edit`, so a list edit has no record and no Undo.
-- 2 source files in `crates/` are over 400 lines: `crates/ui/web/app.css` (1,867) and `crates/ui/web/pickmode.js` (401). `openPickMode` alone is about 390 lines.
+- 2 source files in `crates/` are over 400 lines: `crates/ui/web/app.css` (1,891) and `crates/ui/web/pickmode.js` (401). `openPickMode` alone is about 390 lines.

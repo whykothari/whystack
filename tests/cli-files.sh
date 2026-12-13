@@ -92,8 +92,12 @@ exit 0
 EOF2
 chmod +x "$work/bin/claude"
 cp "$work/bin/claude" "$work/claude.stateful"
-core_mcp="$HOME/.whystack/stack/roles/core/mcp.json"
-cp "$core_mcp" "$work/core-mcp.json"
+core_toml="$HOME/.whystack/stack/roles/core/core/core.toml"
+core_mcp="$HOME/.whystack/stack/mcp-registry/plain.json"
+cp "$core_toml" "$work/core.toml"
+{ echo 'mcp = ["plain"]'; cat "$work/core.toml"; } >"$core_toml"
+mkdir -p "${core_mcp%/*}"
+echo '{"mcpServers": {}}' >"$work/core-mcp.json"
 k="$work/mcp-keep"
 new_repo "$k"
 echo '{"mcpServers": {"plain": {"type": "http", "url": "https://mcp.example.com/mcp"}}}' >"$core_mcp"
@@ -318,6 +322,7 @@ expect "mode none after the dry runs" "$whystack" mode none "$y"
 "$whystack" mode none "$work/dry-pick" >/dev/null 2>&1
 rm -f "$HOME/.claude.json"
 perl -0pi -e 's/\n\[mcp_servers\.pencil\]\ncommand = "pencil-mcp"\n//' "$HOME/.codex/config.toml"
-cp "$work/core-mcp.json" "$core_mcp"
+rm -f "$core_mcp"
+cp "$work/core.toml" "$core_toml"
 cp "$work/claude.ok" "$work/bin/claude"
 

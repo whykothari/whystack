@@ -15,10 +15,12 @@ mod add_switches;
 mod add_to_agents;
 mod convert_servers;
 mod move_secrets;
+mod stack_servers;
 pub use add_switches::*;
 pub use add_to_agents::*;
 pub use convert_servers::*;
 pub use move_secrets::*;
+pub use stack_servers::*;
 
 #[cfg(test)]
 mod tests;

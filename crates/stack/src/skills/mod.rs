@@ -1,13 +1,16 @@
 mod add_from_url;
 mod deleted_skills;
+mod registry_skills;
 
 pub use add_from_url::*;
 pub use deleted_skills::*;
+pub use registry_skills::*;
 
 use crate::Stack;
 use crate::check_all::Report;
+use crate::roles::add_to_list;
 use crate::stack_files::{
-    check_name, make_dir, names_in, no_links, owner_dir, parse, stack_lock, text_of, write_file, yaml_quote,
+    check_name, make_dir, names_in, no_links, parse, stack_lock, text_of, write_file, yaml_quote,
 };
 use crate::text_checks::frontmatter;
 use serde_json::json;
@@ -30,14 +33,29 @@ impl Stack {
         out
     }
 
-    pub fn role_skills(&self, roles: &[String]) -> Vec<PathBuf> {
-        let mut out = self.skills_in("roles", roles);
-        out.extend(self.skills_in("tools", &self.role_tools(roles)));
+    pub fn role_skills(&self, modes: &[String]) -> Vec<PathBuf> {
+        let mut out = Vec::new();
+        for mode in modes {
+            if let Some(config) = self.config_of(mode) {
+                out.extend(
+                    crate::registry::mode_listed(&config, "skills")
+                        .into_iter()
+                        .map(|n| self.root.join(crate::registry::SKILLS).join(n))
+                        .filter(|d| d.join("SKILL.md").is_file()),
+                );
+            }
+        }
+        out.extend(self.skills_in("tools", &self.role_tools(modes)));
         out
     }
 
     pub fn all_skills(&self) -> Vec<PathBuf> {
-        let mut all: BTreeSet<PathBuf> = self.role_skills(&self.roles()).into_iter().collect();
+        let registry = self.root.join(crate::registry::SKILLS);
+        let mut all: BTreeSet<PathBuf> = names_in(&registry)
+            .into_iter()
+            .map(|n| registry.join(n))
+            .filter(|d| d.join("SKILL.md").is_file())
+            .collect();
         all.extend(self.skills_in("tools", &self.tools()));
         all.into_iter().collect()
     }
@@ -54,10 +72,16 @@ pub fn new_skill_json(body: &str) -> Result<String, String> {
     if description.is_empty() || description.contains('\n') {
         return Err("give a description of one line".to_string());
     }
-    let skills = owner_dir(owner)?.join("skills");
-    let folder = skills.join(name);
+    let folder = skill_folder(owner, name)?;
+    let config = own_config(owner);
     if folder.exists() {
-        return Err(format!("{owner} already has a skill named {name}"));
+        let holder = if config.is_some() { format!("{}/", crate::registry::SKILLS) } else { owner.to_string() };
+        return Err(format!("{holder} already has a skill named {name}"));
+    }
+    if let Some((path, full)) = &config
+        && !full.is_file()
+    {
+        return Err(format!("{path} does not exist"));
     }
     let invoke = if call_only { "disable-model-invocation: true\n" } else { "" };
     let text = format!(
@@ -70,7 +94,14 @@ pub fn new_skill_json(body: &str) -> Result<String, String> {
         make_dir(&folder.join("agents"))?;
         write_file(&folder.join("agents/openai.yaml"), "policy:\n  allow_implicit_invocation: false\n")?;
     }
-    Ok(json!({ "ok": true, "path": format!("{owner}/skills/{name}/SKILL.md") }).to_string())
+    let path = match config {
+        Some((path, full)) => {
+            add_to_list(&full, &path, "skills", name)?;
+            format!("{}/{name}/SKILL.md", crate::registry::SKILLS)
+        }
+        None => format!("{owner}/skills/{name}/SKILL.md"),
+    };
+    Ok(json!({ "ok": true, "path": path }).to_string())
 }
 
 pub fn delete_skill_json(body: &str) -> Result<String, String> {
@@ -79,10 +110,13 @@ pub fn delete_skill_json(body: &str) -> Result<String, String> {
     let owner = text_of(&value, "owner")?;
     let name = text_of(&value, "name")?;
     check_name(name)?;
-    let folder = owner_dir(owner)?.join("skills").join(name);
+    let folder = skill_folder(owner, name)?;
     no_links(&folder)?;
     if !folder.join("SKILL.md").is_file() {
         return Err(format!("{owner} has no skill named {name}"));
+    }
+    if drop_from_modes(owner, name)? {
+        return Ok(json!({ "ok": true }).to_string());
     }
     put_skill(&folder, owner, name)?;
     Ok(json!({ "ok": true }).to_string())
