@@ -11,12 +11,13 @@ found() {
 	cut -d: -f1,2 "$tmp/hits" | sed 's/^/public:   /' >&2
 	fail=1
 }
-text() { git grep -noIE "$@" -- . ':!Cargo.lock' ':!*.pdf' ':!*.png' ':!*.woff2' >"$tmp/hits"; }
+both() { { git grep "$@" || true; git grep --cached "$@" || true; } | sort -u >"$tmp/hits"; [ -s "$tmp/hits" ]; }
+text() { both -noIE "$@" -- . ':!Cargo.lock' ':!*.pdf' ':!*.png' ':!*.woff2'; }
 keep() { grep -vE "$1" "$tmp/hits" >"$tmp/left" && mv "$tmp/left" "$tmp/hits"; }
 me="$(id -un)"
 if text "/(Users|home)/$me([/\"' ]|$)"; then found "a path names the home folder of this Mac. Use a made-up path, such as /Users/me."; fi
 mail="$(git config user.email || true)"
-if [ -n "$mail" ] && git grep -nIF "$mail" -- . >"$tmp/hits"; then found "a file names the git email of this Mac."; fi
+if [ -n "$mail" ] && both -nIF "$mail" -- .; then found "a file names the git email of this Mac."; fi
 if text '[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[a-z]{2,}' && keep '@(([a-z0-9-]+\.)*example(\.com)?|github\.com|users\.noreply\.github\.com)$|@[0-9]x\.png$'; then
 	found "a file names an email address. Use an address at example.com."
 fi

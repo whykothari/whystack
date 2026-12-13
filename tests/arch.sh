@@ -4,10 +4,10 @@ set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 baseline="$root/tests/arch-baseline.txt"
 cd "$root"
-sources() { git ls-files "$@" | grep -E '\.rs$' | grep -vE '(^|/)tests(\.rs|/)|/adapters/'; }
+sources() { git ls-files "$@" | grep -E '\.rs$' | grep -vE '(^|/)tests(\.rs|/)'; }
 count() { grep -ciE "$1" "$2" || true; }
 current() {
-	for f in $(sources crates/engine/src crates/projects/src crates/health/src crates/stack/src); do
+	for f in $(sources crates/engine/src crates/projects/src crates/health/src crates/stack/src | grep -v '/adapters/'); do
 		n="$(count '(^|[^a-z0-9_])(claude|codex|cursor|copilot|antigravity|agy|grok|opencode|gemini)([^a-z0-9_]|$)' "$f")"
 		[ "$n" -gt 0 ] && printf 'agent-name %s %s\n' "$n" "$f"
 	done
