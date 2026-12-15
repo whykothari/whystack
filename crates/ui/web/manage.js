@@ -1,5 +1,5 @@
 import { el, icon, badge, pre, field, getJson, postJson, openInspector } from "./dom.js";
-import { explorer, saveWorkspaces, approvalFiles, approvalFor, folderPicker } from "./projects.js";
+import { explorer, saveWorkspaces, approvalFiles, approvalFor, folderPicker, projectModeHref } from "./projects.js";
 import { again, asyncArea, mac, plural, projects, stat, stateBadge } from "./sources.js";
 import { mcpSection } from "./mcpsection.js";
 export { readUpdates, updatesArea } from "./updatesarea.js";
@@ -132,8 +132,8 @@ export function macArea(rerender) {
     ];
   }, rerender);
 }
-function projectCard(project, index) {
-  return el("a", { className: "card", href: `#/projects/${index}` },
+function projectCard(project) {
+  return el("a", { className: "card", href: projectModeHref(project.dir) },
     el("h3", {}, project.name || project.dir),
     el("p", { className: "muted clamp" }, project.dir),
     el("div", { className: "badges" }, badge(project.role), project.worktree ? badge(`worktree of ${project.worktree}`) : null,
@@ -200,8 +200,8 @@ function changeRole(project, role, rerender, asked = null) {
     run,
   );
 }
-export function projectPage(index, model, rerender) {
-  const find = (data) => data?.projects[Number(index)] ?? null;
+export function projectPage(dir, model, rerender) {
+  const find = (data) => data?.projects.find((p) => p.dir === dir) ?? null;
   return asyncArea(projects, (data) => find(data)?.name || "Project", "", (data) => {
     const project = find(data);
     if (!project) return [el("p", {}, "No such project."), el("a", { href: "#/projects" }, "Back to Projects")];

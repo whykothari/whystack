@@ -1,12 +1,12 @@
 # Dependencies
 
-whystack-ui uses Rust std, the crates below, and the outside programs below. Each new crate needs the owner's approval before it goes in `Cargo.toml`. Add its row here first, and ask. Update this sheet when you update `Cargo.lock`, or when the app starts to call a new program.
+The whystack programs use Rust std, the crates below, and the outside programs below. Each new crate needs the owner's approval before it goes in `Cargo.toml`. Add its row here first, and ask. Update this sheet when you update `Cargo.lock`, or when the app starts to call a new program.
 
 Data from crates.io, `cargo tree`, `cargo deny check advisories`, the RustSec advisory database, and the source in the cargo registry, on 2026-11-21. The ureq rows are from 2026-11-23. The ruzstd row and the past advisories are from 2026-11-24. The serde, serde_core, serde_derive, and serde_json rows are from 2026-12-09.
 
 ## Crates
 
-The owner approved serde_json and toml on 2026-11-21, ureq on 2026-11-23, and ruzstd on 2026-11-24. On 2026-12-02 the owner approved the `preserve_order` feature of serde_json, so whystack keeps the key order of each JSON file it writes, as jq did. It builds indexmap, hashbrown, equivalent, and foldhash. The other crates come with them. ureq has default features off, with `rustls` and `platform-verifier` on, so the computer's own certificate store checks each server. ruzstd has default features off, with only `std` on, so it brings in no other crate. 47 crates are built on macOS and 45 on Linux (`cargo tree -e normal --target <target>`). The rest are in `Cargo.lock` but turned off by the features in use or the target.
+The owner approved serde_json and toml on 2026-11-21, ureq on 2026-11-23, and ruzstd on 2026-11-24. On 2026-12-02 the owner approved the `preserve_order` feature of serde_json, so whystack keeps the key order of each JSON file it writes, as jq did. It builds indexmap, hashbrown, equivalent, and foldhash. The other crates come with them. ureq has default features off, with `rustls` and `platform-verifier` on, so the computer's own certificate store checks each server. ruzstd has default features off, with only `std` on, so it brings in no other crate. `tests/dependencies.sh` checks that each built crate has a row. The rest are in `Cargo.lock` but turned off by the features in use or the target.
 
 The table lists each crate that a release builds for macOS or Linux, and some crates that are in Cargo.lock but not built. It leaves out the crates that Cargo.lock holds only for Windows, Android, and other targets that whystack does not ship, such as the windows-* crates, jni, schannel, walkdir, and thiserror.
 

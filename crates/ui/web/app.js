@@ -108,7 +108,10 @@ function route(parts, area) {
         if (parts[3] === "preview") return page(projectAtPage(dir, { preview: true }), [...areaCrumbs, crumb, { label: "Preview", href: location.hash }]);
         return page(projectAtPage(dir), [...areaCrumbs, crumb]);
       }
-      if (parts[1]) return page(projectPage(parts[1], state.model, render), [...areaCrumbs, { label: "Project", href: `#/projects/${parts[1]}` }]);
+      if (parts[1] === "mode" && parts[2]) {
+        const dir = decodeURIComponent(parts[2]);
+        return page(projectPage(dir, state.model, render), [...areaCrumbs, { label: dir.split("/").filter(Boolean).at(-1) ?? dir, href: location.hash }]);
+      }
       return page([...projectsArea(render), ...workspacesSection(render)]);
     case "updates":
       return page(updatesArea(render));

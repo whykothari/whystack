@@ -11,6 +11,9 @@ export function forgetWorkspaces() {
 export function projectHref(dir) {
   return `#/projects/at/${encodeURIComponent(dir)}`;
 }
+export function projectModeHref(dir) {
+  return `#/projects/mode/${encodeURIComponent(dir)}`;
+}
 function projectCard(project) {
   const mode = project.worktree ? (project.mode ? badge(project.mode) : project.picked ? badge(`${project.picked}, a copy of ${project.main}`) : badge("no mode")) : null;
   return el("a", { className: "card", href: projectHref(project.dir) },
