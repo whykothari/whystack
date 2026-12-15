@@ -6,9 +6,10 @@ baseline="$root/tests/arch-baseline.txt"
 cd "$root"
 sources() { git ls-files "$@" | grep -E '\.rs$' | grep -vE '(^|/)tests(\.rs|/)'; }
 count() { grep -ciE "$1" "$2" || true; }
+words() { sed -E 's/([a-z0-9])([A-Z])/\1 \2/g' "$1" | grep -ciE '(^|[^a-z0-9])(claude|codex|cursor|copilot|antigravity|agy|grok|opencode|gemini)([^a-z0-9]|$)' || true; }
 current() {
 	for f in $(sources crates/engine/src crates/projects/src crates/health/src crates/stack/src | grep -v '/adapters/'); do
-		n="$(count '(^|[^a-z0-9])(claude|codex|cursor|copilot|antigravity|agy|grok|opencode|gemini)([^a-z0-9]|$)' "$f")"
+		n="$(words "$f")"
 		[ "$n" -gt 0 ] && printf 'agent-name %s %s\n' "$n" "$f"
 	done
 	for f in $(sources crates | grep -vE '^crates/(engine|base)/'); do

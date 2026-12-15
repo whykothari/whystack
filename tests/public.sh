@@ -29,7 +29,10 @@ both() {
 	shift
 	scan "$flags" "$@" -- . ':!*.pdf' ':!*.png' ':!*.woff2' >"$tmp/work"
 	scan --cached "$flags" "$@" -- . ':!*.pdf' ':!*.png' ':!*.woff2' >"$tmp/index"
-	grep -n"${flags#-n}" "$@" "$tmp/outgoing" | sed 's/^/commits not on origin\/main:/' >"$tmp/log" || true
+	local code=0
+	grep -n"${flags#-n}" "$@" "$tmp/outgoing" >"$tmp/found" || code=$?
+	[ "$code" -le 1 ] || { echo "public: grep $* on the commits not on origin/main failed with $code" >&2; exit 2; }
+	sed 's/^/commits not on origin\/main:/' "$tmp/found" >"$tmp/log"
 	sort -u "$tmp/work" "$tmp/index" "$tmp/log" >"$tmp/hits"
 	[ -s "$tmp/hits" ]
 }

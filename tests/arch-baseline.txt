@@ -3,6 +3,7 @@ agent-name 1 crates/engine/src/device/own_plugin.rs
 agent-name 10 crates/engine/src/mode/mode_diff/seen.rs
 agent-name 4 crates/engine/src/mode/mode_diff/unified.rs
 agent-name 1 crates/engine/src/mode/mode_file.rs
+agent-name 1 crates/engine/src/mode/mode_page.rs
 agent-name 11 crates/engine/src/mode/mode_steps.rs
 agent-name 3 crates/engine/src/mode/project_modes.rs
 agent-name 20 crates/engine/src/mode/use_mode.rs

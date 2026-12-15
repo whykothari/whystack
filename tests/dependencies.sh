@@ -4,9 +4,10 @@ set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
 ledger=crates/ui/DEPENDENCIES.md
+members="$(awk '/^\[package\]/ { p = 1; next } /^\[/ { p = 0 } p && /^name = / { gsub(/"/, "", $3); print $3 }' crates/*/Cargo.toml | sort -u)"
 built="$(for t in aarch64-apple-darwin x86_64-apple-darwin x86_64-unknown-linux-musl aarch64-unknown-linux-musl; do
 	cargo tree --workspace --locked --offline -e normal,build,dev --target "$t" --prefix none --format '{p}' 2>/dev/null || cargo tree --workspace --locked -e normal,build,dev --target "$t" --prefix none --format '{p}' || exit 1
-done | awk '{ print $1 }' | grep -v '^whystack' | sort -u)"
+done | awk '{ print $1 }' | grep -vxF "$members" | sort -u)"
 rows="$(awk -F'|' '/^\| *Crate *\|/ { c = 1; next } !/^\|/ { c = 0 } c && $2 !~ /^ *-+ *$/ { gsub(/ /, "", $2); print $2 }' "$ledger" | sort -u)"
 locked="$(awk 'BEGIN { RS = "" } { match($0, /name = "[^"]+"/); print substr($0, RSTART + 8, RLENGTH - 9) }' Cargo.lock | sort -u)"
 fail=0
