@@ -7,7 +7,7 @@ cd "$root"
 limit=400
 current() {
 	git ls-files bin tests crates plugins | grep -E '\.(rs|js|ts|css|html|sh)$|^bin/whystack$' | while IFS= read -r f; do
-		n="$(wc -l <"$f" | tr -d ' ')"
+		n="$(wc -l <"$f" | tr -d ' ')" || { echo "lines: cannot read $f" >&2; exit 2; }
 		if [ "$n" -gt "$limit" ]; then printf '%s %s\n' "$n" "$f"; fi
 	done
 }
