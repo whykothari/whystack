@@ -11,11 +11,9 @@ found() {
 	cut -d: -f1,2 "$tmp/hits" | sed 's/^/public:   /' >&2
 	fail=1
 }
-fresh() { : >"$1" || { echo "public: cannot write $1" >&2; exit 2; }; }
 scan() {
 	local out="$1" code=0
 	shift
-	fresh "$out"
 	git grep "$@" >"$out" || code=$?
 	[ "$code" -le 1 ] || { echo "public: git grep $* failed with $code" >&2; exit 2; }
 }
@@ -33,7 +31,6 @@ both() {
 	scan "$tmp/work" "$flags" "$@" -- . ':!*.pdf' ':!*.png' ':!*.woff2'
 	scan "$tmp/index" --cached "$flags" "$@" -- . ':!*.pdf' ':!*.png' ':!*.woff2'
 	local code=0
-	fresh "$tmp/found"
 	grep -n"${flags#-n}" "$@" "$tmp/outgoing" >"$tmp/found" || code=$?
 	[ "$code" -le 1 ] || { echo "public: grep $* on the commits not on origin/main failed with $code" >&2; exit 2; }
 	sed 's/^/commits not on origin\/main:/' "$tmp/found" >"$tmp/log" || { echo "public: sed failed on the commits not on origin/main" >&2; exit 2; }
@@ -42,7 +39,6 @@ both() {
 }
 keep() {
 	local code=0
-	fresh "$tmp/left"
 	grep -v"$1" "$2" "$tmp/hits" >"$tmp/left" || code=$?
 	[ "$code" -le 1 ] || { echo "public: grep -v$1 on the hits failed with $code" >&2; exit 2; }
 	mv "$tmp/left" "$tmp/hits" || exit 2
