@@ -6,7 +6,7 @@ baseline="$root/tests/lines-baseline.txt"
 cd "$root"
 limit=400
 current() {
-	git ls-files bin tests crates plugins | grep -E '\.(rs|js|ts|css|html|sh)$|^bin/whystack$' | while IFS= read -r f; do
+	git ls-files bin tests crates plugins | grep -E '\.(rs|js|ts|css|html|sh)$|^bin/whystack$' | grep -v '^crates/ui/web/vendor/' | while IFS= read -r f; do
 		n="$(wc -l <"$f" | tr -d ' ')"
 		if [ "$n" -gt "$limit" ]; then printf '%s %s\n' "$n" "$f"; fi
 	done

@@ -29,3 +29,19 @@
 .hl-url, .hl-link { text-decoration: underline; text-underline-offset: 2px; }
 .hl-section, .hl-keyword { color: var(--hl-red); }
 .hl-punct, .hl-strong, .hl-em { color: var(--hl-brown); }
+
+.code-box.ace > textarea { display: none; }
+.code-box .ace_editor { font: 13px/19.5px var(--mono); }
+.ace-whystack { color: var(--text); background: var(--bg); }
+.ace-whystack .ace_gutter { color: var(--muted); background: var(--bg); }
+.ace-whystack .ace_gutter-active-line, .ace-whystack .ace_marker-layer .ace_active-line { background: var(--hover); }
+.ace-whystack .ace_cursor { color: var(--text); }
+.ace-whystack .ace_marker-layer .ace_selection { background: color-mix(in srgb, var(--hl-blue) 28%, transparent); }
+.ace-whystack .ace_marker-layer .ace_selected-word { border: 1px solid var(--control-border); }
+.ace-whystack .ace_marker-layer .ace_bracket { margin: -1px 0 0 -1px; border: 1px solid var(--control-border); }
+.ace-whystack .ace_comment { color: var(--muted); }
+.ace-whystack .ace_variable, .ace-whystack .ace_heading, .ace-whystack .ace_entity.ace_name, .lang-toml .ace_identifier { color: var(--hl-blue); }
+.ace-whystack .ace_string, .ace-whystack .ace_markup.ace_raw { color: var(--hl-green); }
+.ace-whystack .ace_constant, .ace-whystack .ace_support.ace_date, .ace-whystack .ace_markup.ace_underline { color: var(--hl-purple); }
+.ace-whystack .ace_keyword, .ace-whystack .ace_storage { color: var(--hl-red); }
+.ace-whystack .ace_strong, .ace-whystack .ace_emphasis, .ace-whystack .ace_markup.ace_list { color: var(--hl-brown); }

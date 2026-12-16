@@ -1,5 +1,5 @@
 import { el, icon, pre, getJson, postJson } from "./dom.js";
-import { colorArea } from "./highlight.js";
+import { codeArea } from "./codearea.js";
 
 export const SHELF = "skills-registry";
 export function usedText(skill) {
@@ -127,7 +127,7 @@ export function editor(path, text, refresh, label = path, close = () => {}) {
     area.dispatchEvent(new Event("input"));
     close();
   };
-  return el("div", { className: "editor" }, el("div", { className: "editor-head" }, el("code", { title: path }, label), el("div", { className: "button-row" }, save, discard)), colorArea(area, path), status);
+  return el("div", { className: "editor" }, el("div", { className: "editor-head" }, el("code", { title: path }, label), el("div", { className: "button-row" }, save, discard)), codeArea(area, path), status);
 }
 export const plural = (n, one) => `${n} ${n === 1 ? one : `${one}s`}`;
 export const staleRoles = () => getJson("api/stack/refresh").then((data) => data.stale ?? []).catch(() => []);

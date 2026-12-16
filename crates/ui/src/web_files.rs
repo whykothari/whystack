@@ -12,12 +12,13 @@ macro_rules! page {
     };
 }
 
-pub const PAGES: [(&str, &str, &str); 57] = [
+pub const PAGES: [(&str, &str, &str); 58] = [
     page!("/", "index.html"),
     page!("/app.css", "app.css"),
     page!("/app.js", "app.js"),
     page!("/auth.js", "auth.js"),
     page!("/check.js", "check.js"),
+    page!("/codearea.js", "codearea.js"),
     page!("/dom.js", "dom.js"),
     page!("/edit.js", "edit.js"),
     page!("/editor.css", "editor.css"),
@@ -78,7 +79,7 @@ macro_rules! file {
     };
 }
 
-pub const FILES: [(&str, &str, &[u8]); 15] = [
+pub const FILES: [(&str, &str, &[u8]); 24] = [
     file!("/fonts/inter-latin-wght.woff2", "web/fonts/inter-latin-wght.woff2"),
     file!("/site.webmanifest", "web/site.webmanifest"),
     file!("/icons/favicon.svg", "web/icons/favicon.svg"),
@@ -94,9 +95,19 @@ pub const FILES: [(&str, &str, &[u8]); 15] = [
     file!("/icons/icon-512.png", "../../assets/brand/web/icon-512.png"),
     file!("/icons/maskable-192.png", "../../assets/brand/web/maskable-192.png"),
     file!("/icons/maskable-512.png", "../../assets/brand/web/maskable-512.png"),
+    file!("/vendor/ace/ace.css", "web/vendor/ace/ace.css"),
+    file!("/vendor/ace/ace.js", "web/vendor/ace/ace.js"),
+    file!("/vendor/ace/mode-javascript.js", "web/vendor/ace/mode-javascript.js"),
+    file!("/vendor/ace/mode-json.js", "web/vendor/ace/mode-json.js"),
+    file!("/vendor/ace/mode-markdown.js", "web/vendor/ace/mode-markdown.js"),
+    file!("/vendor/ace/mode-python.js", "web/vendor/ace/mode-python.js"),
+    file!("/vendor/ace/mode-sh.js", "web/vendor/ace/mode-sh.js"),
+    file!("/vendor/ace/mode-toml.js", "web/vendor/ace/mode-toml.js"),
+    file!("/vendor/ace/mode-yaml.js", "web/vendor/ace/mode-yaml.js"),
 ];
 const LINK_CARD: &str = "../../assets/brand/repository/open-graph-light-1200x630.png";
 const FONT_LICENSE: &str = include_str!("../web/fonts/Inter-LICENSE.txt");
+const ACE_LICENSE: &str = include_str!("../web/vendor/ace/LICENSE");
 
 pub fn watch() -> bool {
     WATCH.get().copied().unwrap_or(false)
@@ -119,6 +130,7 @@ pub fn export(dir: &Path) -> Result<(), String> {
     let card = crate_dir().join(LINK_CARD);
     std::fs::copy(&card, dir.join("link-card.png")).map_err(|e| format!("cannot copy {}: {e}", card.display()))?;
     write("fonts/Inter-LICENSE.txt", FONT_LICENSE)?;
+    write("vendor/ace/LICENSE", ACE_LICENSE)?;
     write("install.sh", include_str!("../web/install.sh"))?;
     write("files.json", &repo::files_json(HOSTED_BRANCH)?)?;
     write("changes.json", &repo::changes_json(HOSTED_BRANCH)?)?;
@@ -151,7 +163,8 @@ pub fn content_type(file: &str) -> &'static str {
         Some("png") => "image/png",
         Some("ico") => "image/x-icon",
         Some("webmanifest") => "application/manifest+json",
-        _ => "text/javascript; charset=utf-8",
+        Some("js") => "text/javascript; charset=utf-8",
+        _ => "application/octet-stream",
     }
 }
 
@@ -162,7 +175,7 @@ mod tests {
     #[test]
     fn each_file_has_its_own_type() {
         for (path, source, built_in) in FILES {
-            assert!(!content_type(source).starts_with("text/javascript"), "{path}");
+            assert_ne!(content_type(source), "application/octet-stream", "{path}");
             assert!(!built_in.is_empty(), "{path}");
         }
     }

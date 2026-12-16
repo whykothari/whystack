@@ -72,7 +72,7 @@ const RULES = {
 
 const TYPES = { toml: "toml", json: "json", jsonc: "json", yaml: "yaml", yml: "yaml", md: "md", markdown: "md", txt: "txt", sh: "sh", bash: "sh", zsh: "sh", py: "py", js: "js", mjs: "js", cjs: "js", jsx: "js", ts: "js", tsx: "js" };
 
-const languageOf = (path) => TYPES[/\.([a-z0-9]+)$/i.exec(path ?? "")?.[1]?.toLowerCase()] ?? null;
+export const languageOf = (path) => TYPES[/\.([a-z0-9]+)$/i.exec(path ?? "")?.[1]?.toLowerCase()] ?? null;
 
 function tokens(line, rules) {
   const out = [];
@@ -187,6 +187,7 @@ export function colorArea(area, path) {
   const colors = el("pre", { className: "code-colors", ariaHidden: "true" });
   const box = el("div", { className: "code-box" }, area, colors);
   const draw = () => {
+    if (!colors.parentNode) return;
     const plain = area.value.length > LIMIT;
     box.classList.toggle("plain", plain);
     if (plain) colors.replaceChildren();
