@@ -4,7 +4,7 @@ repo="$(cd "$(dirname "$0")/.." && pwd)"
 usage="$(sed -n '/^const USAGE/,/^"#;/p' "$repo/crates/cli/src/main.rs")"
 commands="$(printf '%s\n' "$usage" | sed -nE 's/^  ([a-z][a-z-]*)( .*)?$/\1/p' | sort -u)"
 [ -n "$commands" ] || { echo "docs: found no command in the CLI usage text" >&2; exit 1; }
-rows="$(awk '/^## / { on = ($0 == "## Commands") } on && /^\| `whystack / { split($0, cell, " \\| "); print cell[1] }' "$repo/README.md")"
+rows="$(awk '/^## / { on = ($0 == "## Commands") } on && /^\| `whystack / { gsub(/\\\|/, "\001"); split($0, cell, "|"); print "|" cell[2] }' "$repo/README.md")"
 missing=""
 for c in $commands; do
   printf '%s\n' "$rows" | grep -q "^| \`whystack $c[\` ]\|, \`whystack $c[\` ]" || missing="$missing $c"
