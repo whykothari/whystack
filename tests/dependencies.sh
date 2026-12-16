@@ -13,11 +13,13 @@ done | sed 's/ (\*)$//' | grep -vxF "$members" | awk '{ print $1 }' | sort -u)"
 rows="$(awk -F'|' '/^\| *Crate *\|/ { c = 1; next } !/^\|/ { c = 0 } c && $2 !~ /^ *-+ *$/ { gsub(/ /, "", $2); print $2 }' "$ledger" | sort -u)"
 locked="$(awk 'BEGIN { RS = "" } { match($0, /name = "[^"]+"/); print substr($0, RSTART + 8, RLENGTH - 9) }' Cargo.lock | sort -u)"
 fail=0
-for c in $(comm -23 <(printf '%s\n' "$built") <(printf '%s\n' "$rows")); do
+unlisted="$(comm -23 <(printf '%s\n' "$built") <(printf '%s\n' "$rows"))" || { echo "dependencies: comm failed on the build list" >&2; exit 1; }
+stale="$(comm -13 <(printf '%s\n' "$locked") <(printf '%s\n' "$rows"))" || { echo "dependencies: comm failed on Cargo.lock" >&2; exit 1; }
+for c in $unlisted; do
 	echo "dependencies: the build uses the crate $c, but $ledger has no row for it. Ask before you add a crate, then add its row." >&2
 	fail=1
 done
-for c in $(comm -13 <(printf '%s\n' "$locked") <(printf '%s\n' "$rows")); do
+for c in $stale; do
 	echo "dependencies: $ledger has a row for the crate $c, which is not in Cargo.lock. Remove the row." >&2
 	fail=1
 done

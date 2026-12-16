@@ -8,7 +8,7 @@ sources() { git ls-files "$@" | grep -E '\.rs$' | grep -vE '(^|/)tests(\.rs|/)';
 unread() { echo "arch: cannot read $1" >&2; exit 2; }
 current() {
 	for f in $(sources crates/engine/src crates/projects/src crates/health/src crates/stack/src | grep -v '/adapters/'); do
-		text="$(sed -E 's/([a-z0-9])([A-Z])/\1 \2/g; s/([Oo])pen Code([^a-z]|$)/\1penCode\2/g' "$f")" || unread "$f"
+		text="$(sed -E 's/([a-z0-9])(Claude|Codex|Cursor|Co[Pp]ilot|Anti[Gg]ravity|Agy|Grok|Open[Cc]ode|Gemini)/\1 \2/g; s/(Claude|Codex|Cursor|Co[Pp]ilot|Anti[Gg]ravity|Agy|Grok|Open[Cc]ode|Gemini|claude|codex|cursor|copilot|antigravity|agy|grok|opencode|gemini)([A-Z])/\1 \2/g' "$f")" || unread "$f"
 		n="$(printf '%s\n' "$text" | grep -ciE '(^|[^a-z0-9])(claude|codex|cursor|copilot|antigravity|agy|grok|opencode|gemini)([^a-z0-9]|$)')" || [ "$?" = 1 ] || unread "$f"
 		[ "$n" -gt 0 ] && printf 'agent-name %s %s\n' "$n" "$f"
 	done
@@ -53,7 +53,7 @@ fi
 layers="base stack projects providers engine health"
 before=""
 for c in $layers cli mcp ui; do
-	uses="$(sed -nE 's/^whystack-([a-z]+) *(=|\.).*/\1/p; s/^\[(dev-|build-)?dependencies\.whystack-([a-z]+)\].*/\2/p' "crates/$c/Cargo.toml" | sort -u)" || unread "crates/$c/Cargo.toml"
+	uses="$(sed -nE 's/^[[:space:]]*whystack-([a-z]+)[[:space:]]*(=|\.).*/\1/p; s/^[[:space:]]*\[[[:space:]]*(dev-|build-)?dependencies\.whystack-([a-z]+)[[:space:]]*\].*/\2/p' "crates/$c/Cargo.toml" | sort -u)" || unread "crates/$c/Cargo.toml"
 	for d in $uses; do
 		case " $before " in
 		*" $d "*) ;;
