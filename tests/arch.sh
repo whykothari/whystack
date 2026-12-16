@@ -5,15 +5,15 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 baseline="$root/tests/arch-baseline.txt"
 cd "$root"
 sources() { git ls-files "$@" | grep -E '\.rs$' | grep -vE '(^|/)tests(\.rs|/)'; }
-count() { grep -ciE "$1" "$2" || true; }
-words() { sed -E 's/([a-z0-9])([A-Z])/\1 \2/g; s/([Oo])pen Code([^a-z]|$)/\1penCode\2/g' "$1" | grep -ciE '(^|[^a-z0-9])(claude|codex|cursor|copilot|antigravity|agy|grok|opencode|gemini)([^a-z0-9]|$)' || true; }
+unread() { echo "arch: cannot read $1" >&2; exit 2; }
 current() {
 	for f in $(sources crates/engine/src crates/projects/src crates/health/src crates/stack/src | grep -v '/adapters/'); do
-		n="$(words "$f")"
+		text="$(sed -E 's/([a-z0-9])([A-Z])/\1 \2/g; s/([Oo])pen Code([^a-z]|$)/\1penCode\2/g' "$f")" || unread "$f"
+		n="$(printf '%s\n' "$text" | grep -ciE '(^|[^a-z0-9])(claude|codex|cursor|copilot|antigravity|agy|grok|opencode|gemini)([^a-z0-9]|$)')" || [ "$?" = 1 ] || unread "$f"
 		[ "$n" -gt 0 ] && printf 'agent-name %s %s\n' "$n" "$f"
 	done
 	for f in $(sources crates | grep -vE '^crates/(engine|base)/'); do
-		n="$(count '(fs::write|fs::rename|fs::remove_file|fs::remove_dir|fs::remove_dir_all|fs::copy|fs::create_dir|fs::create_dir_all|unix::fs::symlink|safe_write::write|File::create|OpenOptions)\b' "$f")"
+		n="$(grep -ciE '(fs::write|fs::rename|fs::remove_file|fs::remove_dir|fs::remove_dir_all|fs::copy|fs::create_dir|fs::create_dir_all|unix::fs::symlink|safe_write::write|File::create|OpenOptions)\b' "$f")" || [ "$?" = 1 ] || unread "$f"
 		[ "$n" -gt 0 ] && printf 'write %s %s\n' "$n" "$f"
 	done
 	true

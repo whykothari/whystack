@@ -4,7 +4,9 @@ set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
 ledger=crates/ui/DEPENDENCIES.md
-members="$(awk '/^\[package\]/ { p = 1; next } /^\[/ { p = 0 } p && /^name = / { gsub(/"/, "", $3); print $3 }' crates/*/Cargo.toml | sort -u)"
+members="$(cargo tree --workspace --locked --offline --depth 0 --prefix none --format '{p}' 2>/dev/null || cargo tree --workspace --locked --depth 0 --prefix none --format '{p}')" || exit 1
+members="$(printf '%s\n' "$members" | awk 'NF { print $1 }' | sort -u)"
+[ -n "$members" ] || { echo "dependencies: cargo tree listed no workspace crate" >&2; exit 1; }
 built="$(for t in aarch64-apple-darwin x86_64-apple-darwin x86_64-unknown-linux-musl aarch64-unknown-linux-musl; do
 	cargo tree --workspace --locked --offline -e normal,build,dev --target "$t" --prefix none --format '{p}' 2>/dev/null || cargo tree --workspace --locked -e normal,build,dev --target "$t" --prefix none --format '{p}' || exit 1
 done | awk '{ print $1 }' | grep -vxF "$members" | sort -u)"
