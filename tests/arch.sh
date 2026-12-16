@@ -53,7 +53,7 @@ fi
 layers="base stack projects providers engine health"
 before=""
 for c in $layers cli mcp ui; do
-	uses="$(sed -nE 's/^[[:space:]]*whystack-([a-z]+)[[:space:]]*(=|\.).*/\1/p; s/^[[:space:]]*\[[[:space:]]*(target\..*\.)?(dev-|build-)?dependencies\.whystack-([a-z]+)[[:space:]]*\].*/\3/p' "crates/$c/Cargo.toml" | sort -u)" || unread "crates/$c/Cargo.toml"
+	uses="$(sed -nE 's/^[[:space:]]*whystack-([a-z]+)[[:space:]]*(=|\.).*/\1/p; s/^[[:space:]]*\[[[:space:]]*(target\..*\.)?(dev-|build-)?dependencies\.whystack-([a-z]+)[[:space:]]*\].*/\3/p; s/.*(^|[{,[:space:]])package[[:space:]]*=[[:space:]]*"whystack-([a-z]+)".*/\2/p' "crates/$c/Cargo.toml" | sort -u)" || unread "crates/$c/Cargo.toml"
 	for d in $uses; do
 		case " $before " in
 		*" $d "*) ;;
