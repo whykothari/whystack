@@ -3,7 +3,8 @@ use super::*;
 pub fn part_of(path: &str) -> String {
     let parts: Vec<&str> = path.split('/').collect();
     match parts.as_slice() {
-        ["roles", role, "skills", skill, ..] => format!("{role}/{skill}"),
+        ["roles", _, mode, "skills", skill, ..] => format!("{mode}/{skill}"),
+        ["roles", _, mode, _, ..] => (*mode).to_string(),
         ["roles", role, ..] => (*role).to_string(),
         [first, ..] => (*first).to_string(),
         [] => String::new(),

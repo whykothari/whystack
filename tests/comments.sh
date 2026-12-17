@@ -27,7 +27,7 @@ count() {
 }
 
 files() {
-	git ls-files bin tests crates plugins | grep -E '\.(rs|js|ts|css|html|sh|toml)$|^bin/whystack$'
+	git ls-files bin tests crates plugins | grep -E '\.(rs|js|ts|css|html|sh|toml)$|^bin/whystack$' | grep -v '^crates/ui/web/vendor/'
 }
 
 current() {

@@ -1,7 +1,7 @@
 use crate::Stack;
 use crate::check_all::Report;
 use crate::find_stack::stack;
-use crate::stack_files::{names_in, toml_json};
+use crate::stack_files::toml_json;
 use serde_json::{Map, Value, json};
 use std::fs;
 use std::path::PathBuf;
@@ -66,8 +66,19 @@ const KEPT: [(&str, &str); 3] =
 pub fn prefs_from(stack: &Value, harness: &str) -> Value {
     let mut out = Map::new();
     for (h, key) in &KEPT {
-        if *h == harness && !stack[harness][*key].is_null() {
-            out.insert((*key).to_string(), stack[harness][*key].clone());
+        if *h != harness {
+            continue;
+        }
+        let mut value = stack[harness][*key].clone();
+        if *key == "extraKnownMarketplaces" {
+            value = match (crate::registry::known_marketplaces(stack), value) {
+                (Value::Null, own) => own,
+                (added, Value::Null) => added,
+                (added, own) => jq_merge(&added, &own),
+            };
+        }
+        if !value.is_null() {
+            out.insert((*key).to_string(), value);
         }
     }
     strip(&jq_merge(&Value::Object(out), &skills_off(stack, harness)))
@@ -92,23 +103,24 @@ pub fn check_stack_file(r: &mut Report) {
     if text.contains("/Users/") || text.contains("/home/") {
         r.fail(&file, "holds a device path; use ~/ instead");
     }
-    for role in r.stack.roles() {
-        let dir = r.stack.root.join(format!("roles/{role}/config"));
-        for name in names_in(&dir).into_iter().filter(|n| n.ends_with(".toml")) {
-            let file = dir.join(name);
-            let Ok(value) = toml_json(&file) else {
-                continue;
-            };
-            let gone: Vec<&str> = ["network", "claude", "codex"].into_iter().filter(|k| !value[*k].is_null()).collect();
-            if !gone.is_empty() {
-                r.fail(
-                    &file,
-                    format!(
-                        "has [{}]. A mode sets only skills, plugins, and MCP servers, so remove it",
-                        gone.join("], [")
-                    ),
-                );
-            }
+    for e in
+        crate::registry::added_registries(&toml_json(&file).unwrap_or_default()).into_iter().filter_map(Result::err)
+    {
+        r.fail(&file, e);
+    }
+    for mode in crate::roles::mode_names(&r.stack.root).unwrap_or_default() {
+        let Some(file) = r.stack.config_of(&mode) else {
+            continue;
+        };
+        let Ok(value) = toml_json(&file) else {
+            continue;
+        };
+        let gone: Vec<&str> = ["network", "claude", "codex"].into_iter().filter(|k| !value[*k].is_null()).collect();
+        if !gone.is_empty() {
+            r.fail(
+                &file,
+                format!("has [{}]. A mode sets only skills, plugins, and MCP servers, so remove it", gone.join("], [")),
+            );
         }
     }
 }

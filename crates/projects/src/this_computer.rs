@@ -4,6 +4,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use whystack_base::whystack_folders::home_dir;
 use whystack_stack::find_stack::{root, short};
+use whystack_stack::registry::PLUGINS;
 use whystack_stack::repo;
 
 pub const TOOLS: [&str; 2] = ["claude", "codex"];
@@ -52,7 +53,9 @@ pub fn linked_roles() -> Result<Vec<String>, String> {
 }
 
 pub fn linked_in(kind: &str) -> Result<Vec<String>, String> {
-    let base = link_stack()?.join(kind);
+    let stack = link_stack()?;
+    let base = stack.join(kind);
+    let registry = stack.join(whystack_stack::registry::SKILLS);
     let mut found = BTreeSet::new();
     for entry in fs::read_dir(home_dir()?.join(".agents/skills")).into_iter().flatten().flatten() {
         let Ok(target) = fs::read_link(entry.path()) else {
@@ -60,6 +63,8 @@ pub fn linked_in(kind: &str) -> Result<Vec<String>, String> {
         };
         if let Some(folder) = target.strip_prefix(&base).ok().and_then(|rest| rest.iter().next()) {
             found.insert(folder.to_string_lossy().into_owned());
+        } else if kind == "roles" && target.starts_with(&registry) {
+            found.insert("core".to_string());
         }
     }
     Ok(found.into_iter().collect())
@@ -103,10 +108,15 @@ pub fn machine_json() -> Result<String, String> {
     let owners = roles
         .iter()
         .map(|role| ("roles", role.clone()))
-        .chain(linked_in("tools")?.into_iter().map(|tool| ("tools", tool)));
+        .chain(linked_in(PLUGINS)?.into_iter().map(|tool| (PLUGINS, tool)));
     let mut skills = Vec::new();
     for (kind, owner) in owners {
-        for folder in skill_folders(&stack.join(kind).join(&owner)) {
+        let folders = if kind == "roles" {
+            whystack_stack::registry::skill_dirs(&stack, &owner)
+        } else {
+            skill_folders(&stack.join(kind).join(&owner))
+        };
+        for folder in folders {
             let name = folder.file_name().unwrap_or_default();
             for dir in SKILL_DIRS {
                 let mut row = link_row(&home.join(dir).join(name), &folder);

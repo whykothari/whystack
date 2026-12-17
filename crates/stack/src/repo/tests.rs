@@ -75,7 +75,18 @@ fn keeps_the_newest_time_of_each_file() {
 
 #[test]
 fn shows_only_stack_paths() {
-    assert_eq!(to_page("roles/core/plugin.json").as_deref(), Some("roles/core/plugin.json"));
+    assert_eq!(to_page("roles/core/core/plugin.json").as_deref(), Some("roles/core/core/plugin.json"));
     assert_eq!(to_page(".claude-plugin/marketplace.json").as_deref(), Some(".claude-plugin/marketplace.json"));
     assert_eq!(to_page("README.md"), None);
+}
+
+#[test]
+fn reads_each_mode_folder_of_a_role() {
+    assert!(wanted("roles/marketing/cmo/cmo.toml"));
+    assert!(wanted("roles/marketing/cmo/plugin.json"));
+    assert!(wanted("roles/marketing/cmo/skills/logo/SKILL.md"));
+    assert!(!wanted("roles/marketing/cmo/other.toml"));
+    assert!(!wanted("roles/marketing/config/cmo.toml"));
+    assert_eq!(part_of("roles/marketing/cmo/skills/logo/SKILL.md"), "cmo/logo");
+    assert_eq!(part_of("roles/marketing/cmo/cmo.toml"), "cmo");
 }

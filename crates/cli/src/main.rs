@@ -2,7 +2,8 @@ mod commands;
 mod terminal;
 
 use commands::{
-    check, cleanup, deps, doctor, init, link, log, mode, purge, self_update, stats, status, ui, undo, version,
+    check, cleanup, deps, doctor, init, link, log, mode, purge, refresh, registry, self_update, stats, status, ui,
+    undo, version,
 };
 use std::process::ExitCode;
 use terminal::fail;
@@ -71,6 +72,8 @@ fn main() -> ExitCode {
         }
         Some("link") => !rest.iter().any(|a| a == "--dry-run"),
         Some("undo" | "deps") => true,
+        Some("refresh") => !rest.iter().any(|a| a == "--check"),
+        Some("registry") => rest.first().is_some_and(|a| a != "list"),
         _ => false,
     };
     if writes && let Err(e) = state_writable() {
@@ -83,6 +86,8 @@ fn main() -> ExitCode {
         Some("undo") => undo::run(rest),
         Some("check") => check::run(),
         Some("deps") => deps::run(),
+        Some("refresh") => refresh::run(rest),
+        Some("registry") => registry::run(rest),
         Some("log") => log::run(rest.first().map(String::as_str)),
         Some("stats") => stats::run(),
         Some(other) => fail(&format!("{other} is no command. Run whystack help"), 2),
@@ -95,7 +100,7 @@ const USAGE: &str = r#"Usage: whystack <command>
   status         Count the files changed in the stack. --quiet prints nothing when clean.
   log [part]     Show the changelog of this device. Parts: agents stack skills styles claude codex mods.
   check          Check skills, links, role configs, agents/stack.toml, MCP files, and both marketplaces.
-  deps           Write the dependencies of each role in .claude-plugin/marketplace.json from inherit in its config.
+  deps           Write the dependencies of each mode in .claude-plugin/marketplace.json from inherit in its config.
   mode <name> [folder] [--yes] [--only-mode] [--check] [--dry-run]  Pick the mode of a project: a role, or a sub-role such as software-engineer. It writes
                  .whystack/config.toml at the top of the project and sets up the agents there. "none" removes it.
                  In a workspace, the top is the folder right inside it. A project that you added in
@@ -121,10 +126,16 @@ const USAGE: &str = r#"Usage: whystack <command>
                  and the vault key. It keeps the stack and the programs. With no --yes it only lists the steps.
   version        Print the version. --version does the same.
   init [--default | --empty | --from <git URL or folder>]
-                 Put a stack in ~/.whystack/stack. --default clones whystack-default from GitHub. --empty makes
-                 roles/core, tools/, agents/, and both marketplaces. --from clones your stack, or links to a stack folder.
+                 Put a stack in ~/.whystack/stack. --default copies whystack-default from GitHub, as a
+                 stack of your own with its own git history and no origin. --empty makes a stack with only core. --from clones your stack, or links to a stack folder.
+  refresh [mode...] [--check]  Copy the skills that each mode lists from skill-registry/ into its plugin, over the old copies.
+                 No mode means every mode. --check names each mode whose copies differ, and changes nothing.
+  registry list | add <owner/repo or git URL> [--ref <ref>] [--name <name>] | remove <name> [--yes] | update [name]
+                 The registries that the Add menus read. whystack is built in. The list of the others is in
+                 agents/stack.toml, and the copies are in the state folder. A folder on this computer cannot be a registry.
   ui [options]   Open whystack-ui, the page that shows and edits the stack. In a clone, it builds whystack-ui once.
   link           Link the agent files, the core skills and the skills of the tools that core uses, and unpack agents/stack.toml.
+                 It also copies the skills that each mode lists into the plugin of the mode, as refresh does.
                  A role is never linked to the computer. Pick one per project with whystack mode.
                  --dry-run shows what the unpack changes and writes nothing.
 

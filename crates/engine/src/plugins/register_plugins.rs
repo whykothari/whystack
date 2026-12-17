@@ -62,7 +62,7 @@ pub fn register<X: Default>(ctx: &mut Ctx<X>, only: Option<&[String]>) -> Result
         .filter_map(|p| {
             let source = p.get("source")?.as_str()?;
             let name = p.get("name")?.as_str()?;
-            ((source.starts_with("./roles/") || source.starts_with("./tools/")) && name != core)
+            ((source.starts_with("./roles/") || source.starts_with("./plugin-registry/")) && name != core)
                 .then(|| (name.to_string(), source.to_string()))
         })
         .collect();

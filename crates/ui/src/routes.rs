@@ -9,7 +9,7 @@ use whystack_providers::{
     mcp_servers, plugins as agent_plugins, updates,
     usage::{limit_resets, plan_limits, skill_loads, tokens},
 };
-use whystack_stack::{find_stack, hooks, plugins, repo, roles, skills, stack_files};
+use whystack_stack::{find_stack, hooks, plugins, registry, repo, roles, skills, stack_files};
 
 const MAX_BODY: usize = 4 * 1024;
 
@@ -38,6 +38,11 @@ pub fn route(path: &str, query: &str) -> (&'static str, &'static str, String) {
         "/api/providers" => agents::providers_json(get("fresh").is_some()),
         "/api/connections" => connected_agents::status_json(get("fresh").is_some()),
         "/api/stack/hooks" => hooks::hooks_json(),
+        "/api/stack/refresh" => registry::refresh_status_json(),
+        "/api/registries" => engine::registries::page_json(),
+        "/api/stack/skill/copy" => {
+            skills::skill_copy_json(&get("owner").unwrap_or_default(), &get("name").unwrap_or_default())
+        }
         "/api/skills/sources" => agent_plugins::skill_sources_json(&get("names").unwrap_or_default()),
         "/api/workspaces" => workspace::workspaces_json(),
         "/api/project/tree" => files::tree_json(&get("dir").unwrap_or_default()),
@@ -47,6 +52,9 @@ pub fn route(path: &str, query: &str) -> (&'static str, &'static str, String) {
         "/api/mcp" => mcp_servers::status_json(&get("dir").unwrap_or_default(), get("fresh").is_some()),
         "/api/mcp/jobs" => mcp_servers::jobs_json(&get("dir").unwrap_or_default()),
         "/api/mcp/sizes" => mcp_servers::sizes_json(),
+        "/api/mcp/registry" => {
+            mcp_servers::public_registry::search_json(&get("q").unwrap_or_default(), get("fresh").is_some())
+        }
         "/api/plugins" => agent_plugins::status_json(&get("dir").unwrap_or_default()),
         "/api/providers/jobs" => agents::login_jobs_json(),
         "/api/acp" => acp_registry::registry_json(get("fresh").is_some()),
@@ -115,9 +123,15 @@ pub fn post(path: &str, body: &str) -> (&'static str, &'static str, String) {
         "/api/stack/skill/delete" => skills::delete_skill_json(body),
         "/api/stack/hooks" => hooks::set_hooks_json(body),
         "/api/stack/tool" => plugins::new_tool_json(body),
-        "/api/stack/role" => roles::new_role_json(body),
-        "/api/stack/profile" => roles::new_profile_json(body),
+        "/api/stack/mode" => roles::mode_json(body, &mcp_servers::sync::stack_copy),
         "/api/stack/role/tools" => roles::role_tools_json(body),
+        "/api/stack/role/list" => roles::role_list_json(body),
+        "/api/stack/role/servers" => roles::role_servers_json(body, &mcp_servers::sync::stack_copy),
+        "/api/stack/refresh" => registry::refresh_json(body),
+        "/api/registries/add" => engine::registries::add_json(body),
+        "/api/registries/remove" => engine::registries::remove_json(body),
+        "/api/registries/update" => engine::registries::update_json(body),
+        "/api/registries/pick" => engine::registries::pick_json(body),
         _ => return ("404 Not Found", TEXT, "Not found.\n".to_string()),
     })
 }

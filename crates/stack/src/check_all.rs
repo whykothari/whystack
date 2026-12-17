@@ -46,6 +46,18 @@ impl Stack {
 
     pub fn check(&self) -> Vec<String> {
         let mut report = Report { stack: self, lines: Vec::new() };
+        let renames = crate::registry::old_names(&self.root);
+        if !renames.is_empty() {
+            report.lines.push(format!(
+                "this stack has the old folder names: {}. Change the same names in both marketplaces, then run whystack link",
+                renames.join(", ")
+            ));
+            return report.lines;
+        }
+        if !crate::registry::on(&self.root) {
+            report.lines.push(crate::roles::OLD_LAYOUT.to_string());
+            return report.lines;
+        }
         check_names(&mut report);
         check_skills(&mut report);
         check_links(&mut report);
@@ -105,7 +117,7 @@ fn check_links(r: &mut Report) {
         }
     }
     for doc in r.stack.md_files() {
-        if doc.starts_with("roles/") || doc.starts_with("tools/") {
+        if ["roles/", "plugin-registry/", "skill-registry/"].iter().any(|p| doc.starts_with(p)) {
             continue;
         }
         let file = r.stack.root.join(&doc);

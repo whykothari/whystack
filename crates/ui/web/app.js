@@ -9,10 +9,12 @@ import { setupPalette } from "./palette.js";
 import { navOrder, dragToReorder, ordered } from "./navorder.js";
 import { installArea, changesArea as historyArea, feedbackArea } from "./hosted.js";
 
-const [edit, plugins, projects, manage, sidefoot, usage, notices] = local
-  ? await Promise.all([import("./edit.js"), import("./plugins.js"), import("./projects.js"), import("./manage.js"), import("./sidefoot.js"), import("./usagemodal.js"), import("./notices.js")])
-  : [{}, {}, {}, {}, {}, {}, {}];
-const { rolesArea, rolePage, skillsArea, newSkillPage, skillPage, hooksArea, hasDrafts } = edit;
+const [edit, plugins, projects, manage, sidefoot, usage, notices, roles, registries] = local
+  ? await Promise.all([import("./edit.js"), import("./plugins.js"), import("./projects.js"), import("./manage.js"), import("./sidefoot.js"), import("./usagemodal.js"), import("./notices.js"), import("./roles.js"), import("./registries.js")])
+  : [{}, {}, {}, {}, {}, {}, {}, {}, {}];
+const { rolesArea } = roles;
+const { registriesArea } = registries;
+const { skillsArea, newSkillPage, skillPage, hooksArea, hasDrafts } = edit;
 const { pluginsArea } = plugins;
 const { workspacesSection, projectAtPage } = projects;
 const { macArea, providersArea, projectsArea, projectPage, updatesArea, setupPage, prefetchUsage } = manage;
@@ -26,6 +28,7 @@ const AREAS = {
   skills: { name: "Skills", icon: "bolt" },
   plugins: { name: "Plugins", icon: "link" },
   hooks: { name: "Hooks", icon: "hook" },
+  registries: { name: "Registries", icon: "download" },
   mac: { name: "This computer", icon: "mac" },
   providers: { name: "Providers", icon: "plug" },
   projects: { name: "Projects", icon: "folder" },
@@ -39,7 +42,7 @@ const AREAS = {
 
 const VIEWS = {
   hosted: { name: "Hosted", areas: ["welcome", "stack", "install", "changes", "feedback"] },
-  manage: { name: "Manage", areas: ["welcome", "mac", "projects", "roles", "plugins", "skills", "hooks", "providers"] },
+  manage: { name: "Manage", areas: ["welcome", "mac", "projects", "roles", "plugins", "skills", "hooks", "registries", "providers"] },
   setup: { name: "Setup", areas: ["setup"] },
 };
 
@@ -128,7 +131,7 @@ function route(parts, area) {
   return stackRoute(parts, state.model);
 }
 
-const EDIT_AREAS = ["roles", "skills", "plugins", "hooks"];
+const EDIT_AREAS = ["roles", "skills", "plugins", "hooks", "registries"];
 
 async function refreshModel(note) {
   const { files, times } = await getJson(filesUrl);
@@ -157,8 +160,10 @@ function paletteEntries() {
     { label: "New skill", hint: "action", href: "#/skills/new" },
     ...model.roles.map((r) => ({ label: r.name, hint: "role", href: `#/roles/${r.name}` })),
     ...model.tools.map((t) => ({ label: t.name, hint: "tool plugin", href: `#/plugins/${encodeURIComponent(t.name)}` })),
-    ...skills("roles", model.roles),
-    ...skills("tools", model.tools),
+    ...(model.shelf
+      ? model.shelfSkills.map((s) => ({ label: s.name, hint: "skill in skill-registry", href: `#/skills/${s.name}` }))
+      : skills("roles", model.roles)),
+    ...skills("plugin-registry", model.tools),
     ...moves,
   ];
 }
@@ -181,15 +186,21 @@ function editRoute(area, parts, model) {
   const [, a, b, c, ...more] = parts.map(decodeURIComponent);
   switch (area) {
     case "roles":
-      return a ? [rolePage(a, model, refreshModel), a] : [rolesArea(model, refreshModel)];
+      if (a === "new") return [rolesArea(model, refreshModel, "new", b ?? null), "New role"];
+      return a ? [rolesArea(model, refreshModel, a, b ?? null), a] : [rolesArea(model, refreshModel)];
     case "plugins":
+      if (a === "new") return [pluginsArea(model, refreshModel, "tool"), "New tool"];
       if (a === "type") return c ? [pluginsArea(model, refreshModel, b, c), c.replace(/^@/, "")] : [pluginsArea(model, refreshModel, b)];
       return a ? [pluginsArea(model, refreshModel, null, a), a.replace(/^@/, "")] : [pluginsArea(model, refreshModel)];
     case "hooks":
       return [hooksArea(model, refreshModel)];
+    case "registries":
+      return [registriesArea(refreshModel)];
     case "skills":
       if (a === "new") return [newSkillPage(model, refreshModel, b && c ? `${b}/${c}` : null), "New skill"];
-      if (a && b && c) return [skillPage(`${a}/${b}`, c, more.join("/"), model, refreshModel), c];
+      if (a === "roles" && c && model.shelf) return [skillPage("skill-registry", c, more.join("/"), model, refreshModel), c];
+      if ((a === "roles" || a === "plugin-registry") && b && c) return [skillPage(`${a}/${b}`, c, more.join("/"), model, refreshModel), c];
+      if (a && a !== "roles" && a !== "plugin-registry") return [skillPage("skill-registry", a, [b, c, ...more].filter(Boolean).join("/"), model, refreshModel), a];
       return [skillsArea(model, refreshModel)];
   }
   return [[]];
@@ -249,6 +260,9 @@ function render() {
   const pageKey = parts.join("/");
   if (moved && pageKey === shownPage) return;
   const sameArea = shownPage !== null && shownPage.split("/")[0] === parts[0] && parts.length > 1;
+  const sameRole = moved && sameArea && parts[0] === "roles" && parts[1] !== "new" && shownPage.split("/")[1] === parts[1];
+  const main = document.getElementById("main");
+  const held = sameRole ? main.scrollTop : null;
   shownPage = pageKey;
   const area = areaFor(parts);
   const { crumbs: trail, nodes } = route(parts, area);
@@ -263,9 +277,20 @@ function render() {
   const title = trail.at(-1)?.label ?? AREAS[area]?.name ?? "";
   document.title = title && title !== "Welcome" ? `${title} · whystack` : "whystack";
   if (moved) {
+    view.style.minHeight = "";
     if (sameArea && (parts[0] === "providers" || parts[0] === "plugins")) focusDetail();
-    else {
-      document.getElementById("main").scrollTop = 0;
+    else if (held !== null) {
+      const end = view.getBoundingClientRect().bottom - main.getBoundingClientRect().top + main.scrollTop + parseFloat(getComputedStyle(main).paddingBottom);
+      const lack = held + main.clientHeight - Math.min(main.scrollHeight, end);
+      if (lack > 0) view.style.minHeight = `${view.offsetHeight + lack}px`;
+      main.scrollTop = held;
+      view.querySelector(".tabs .tab.active")?.focus({ preventScroll: true });
+    } else if (parts[0] === "plugins" && parts[1] === "new") {
+      const heading = document.getElementById("new-tool");
+      heading?.scrollIntoView({ block: "start" });
+      heading?.nextElementSibling?.querySelector("input")?.focus({ preventScroll: true });
+    } else {
+      main.scrollTop = 0;
       focusPage();
     }
   }

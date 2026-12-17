@@ -92,6 +92,9 @@ fn main() {
     if let Some(ipv6) = ipv6 {
         thread::spawn(move || serve(ipv6));
     }
+    if find_stack::root().is_ok() {
+        thread::spawn(whystack_engine::registries::refresh_old);
+    }
     let opener_file = save_token().unwrap_or_else(|e| {
         eprintln!("whystack-ui: {e}");
         std::process::exit(1);

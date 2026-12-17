@@ -1,0 +1,20 @@
+{
+  "name": "whystack-home",
+  "interface": {
+    "displayName": "whystack-home"
+  },
+  "plugins": [
+    {
+      "name": "core",
+      "source": {
+        "source": "local",
+        "path": "./roles/core/core"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity"
+    }
+  ]
+}

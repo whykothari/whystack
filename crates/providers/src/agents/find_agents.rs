@@ -72,14 +72,26 @@ pub fn app_path(names: &[&str]) -> Option<PathBuf> {
     roots.iter().flat_map(|root| names.iter().map(move |name| root.join(name))).find(|path| path.is_dir())
 }
 
+pub fn agent_bin(agent: &Agent) -> Option<PathBuf> {
+    agent.bins.iter().find_map(|name| {
+        find_bin(name).or_else(|| {
+            let apps = agent.apps.iter().filter_map(|app| app_path(&[app]));
+            apps.flat_map(|app| {
+                ["app".to_string(), format!("{name}-cli")]
+                    .map(|dir| app.join("Contents/Resources").join(dir).join("bin").join(name))
+            })
+            .find(|inside| inside.is_file())
+        })
+    })
+}
+
+pub fn bin_of(id: &str) -> Option<PathBuf> {
+    AGENTS.iter().find(|a| a.id == id).and_then(agent_bin)
+}
+
 pub fn detect(agent: &Agent, home: &Path) -> Value {
     let app = app_path(agent.apps);
-    let bin = agent.bins.iter().find_map(|name| {
-        find_bin(name).or_else(|| {
-            let inside = app.as_ref()?.join("Contents/Resources/app/bin").join(name);
-            inside.is_file().then_some(inside)
-        })
-    });
+    let bin = agent_bin(agent);
     let config = (!agent.config.is_empty()).then(|| home.join(agent.config)).filter(|dir| dir.is_dir());
     json!({
         "id": agent.id,

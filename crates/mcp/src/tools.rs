@@ -184,6 +184,7 @@ fn show(args: &Value) -> Result<String, String> {
 
 fn plan(args: &Value) -> Result<String, String> {
     let action = text(args, "action")?;
+    let _held = if action == "link" { Some(whystack_stack::repo::stack_writer()?) } else { None };
     let plan = job(&action, args)?.plan()?;
     if let Some(e) = &plan.error {
         return Err(format!("{}\n{e}", engine::lines(&plan.out)));
@@ -199,6 +200,7 @@ fn plan(args: &Value) -> Result<String, String> {
 fn apply(name: &str, args: &Value) -> Result<String, String> {
     let sum = text(args, "sum")?;
     let action = name.trim_end_matches("_apply");
+    let _held = if action == "link" { Some(whystack_stack::repo::stack_writer()?) } else { None };
     let outcome = job(action, args)?.apply(&sum);
     let said = engine::lines(&outcome.out);
     if outcome.stale {

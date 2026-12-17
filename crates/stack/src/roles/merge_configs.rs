@@ -1,5 +1,5 @@
 use crate::Stack;
-use crate::stack_files::{read_json, strings, toml_json};
+use crate::stack_files::{strings, toml_json};
 use serde_json::{Map, Value, json};
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -15,51 +15,38 @@ pub fn merge_tables(into: &mut Map<String, Value>, from: &Map<String, Value>) {
     }
 }
 
+fn union_lists(into: &Map<String, Value>, new: &mut Map<String, Value>) {
+    for key in ["inherit", "skills"] {
+        if let (Some(Value::Array(old)), Some(Value::Array(add))) = (into.get(key), new.get(key)) {
+            let mut list = old.clone();
+            list.extend(add.iter().filter(|n| !old.contains(n)).cloned());
+            new.insert(key.to_string(), Value::Array(list));
+        }
+    }
+}
+
 impl Stack {
     pub fn role_config(&self, name: &str, project: Option<&Path>) -> Result<Value, String> {
-        let file = self.config_of(name).ok_or_else(|| format!("no config named {name} in roles/*/config"))?;
+        let file = self.config_of(name).ok_or_else(|| format!("no mode named {name} in roles/*/{name}/{name}.toml"))?;
         let role = Stack::role_of(&file);
         let mut files = Vec::new();
-        let core = self.root.join("roles/core/config/core.toml");
-        if core.is_file() {
+        if let Some(core) = self.config_of("core").filter(|c| *c != file) {
             files.push(core);
         }
-        files.push(self.root.join(format!("roles/{role}/config/{role}.toml")));
         files.push(file);
         if let Some(project) = project.filter(|p| p.is_file()) {
             files.push(project.to_path_buf());
         }
         let mut config = Map::new();
         for path in files {
-            if let Value::Object(table) = toml_json(&path)? {
+            if let Value::Object(mut table) = toml_json(&path)? {
+                union_lists(&config, &mut table);
                 merge_tables(&mut config, &table);
             }
         }
         config.shift_remove("mode");
         config.insert("role".into(), Value::String(role));
         Ok(Value::Object(config))
-    }
-
-    pub fn role_mcp(&self, role: &str, tools: Option<&[String]>) -> Result<Value, String> {
-        let mut files = vec![self.root.join("roles/core/mcp.json"), self.root.join(format!("roles/{role}/mcp.json"))];
-        let own;
-        let tools = match tools {
-            Some(t) => t,
-            None => {
-                own = self.role_tools(&[role.to_string()]);
-                &own
-            }
-        };
-        for tool in tools {
-            files.push(self.root.join(format!("tools/{tool}/mcp.json")));
-        }
-        let mut servers = Map::new();
-        for file in files {
-            if let Value::Object(found) = read_json(&file)?["mcpServers"].clone() {
-                servers.extend(found);
-            }
-        }
-        Ok(Value::Object(servers))
     }
 
     pub fn role_pick(&self, name: &str, config: &Value, project: Option<&Path>) -> Result<Value, String> {
@@ -77,31 +64,33 @@ impl Stack {
             plugins.retain(|p| !p.is_empty() && seen.insert(p.clone()));
         }
         let market = self.market["name"].as_str().unwrap_or("null").to_string();
-        let servers = self.role_mcp("core", Some(&[]))?;
-        let offer = toml_json(&self.root.join(format!("roles/{role}/config/{role}.toml")))?;
-        let offer = strings(&offer["plugins"]);
-        let chosen = match config.get("plugins") {
-            Some(list) => strings(list),
-            None => offer.clone(),
+        let offer = match self.config_of(&role) {
+            Some(file) => strings(&toml_json(&file)?["plugins"]),
+            None => Vec::new(),
         };
+        let chosen = strings(&config["plugins"]);
         let mut all: BTreeSet<String> = plugins.iter().map(|p| format!("{p}@{market}")).collect();
         all.extend(chosen.iter().cloned());
         let off: Vec<String> = offer.iter().filter(|p| !chosen.contains(p)).cloned().collect();
-        let mcp = match config.get("mcp") {
-            Some(list) => {
-                let keep = strings(list);
-                Value::Object(
-                    servers
-                        .as_object()
-                        .into_iter()
-                        .flatten()
-                        .filter(|(k, _)| keep.contains(k))
-                        .map(|(k, v)| (k.clone(), v.clone()))
-                        .collect(),
-                )
-            }
-            None => servers,
-        };
-        Ok(json!({ "role": role, "plugins": all, "offPlugins": off, "mcp": mcp }))
+        Ok(json!({ "role": role, "plugins": all, "offPlugins": off }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn adds_up_the_lists_and_replaces_the_rest() {
+        let mut config = Map::new();
+        let mut core = json!({ "skills": ["a"], "inherit": ["t"], "x": 1 }).as_object().cloned().unwrap();
+        union_lists(&config, &mut core);
+        merge_tables(&mut config, &core);
+        let mut mode = json!({ "skills": ["b", "a"], "plugins": ["p@m"], "x": 2 }).as_object().cloned().unwrap();
+        union_lists(&config, &mut mode);
+        merge_tables(&mut config, &mode);
+        assert_eq!(config["skills"], json!(["a", "b"]));
+        assert_eq!(config["inherit"], json!(["t"]));
+        assert_eq!(config["x"], json!(2));
     }
 }

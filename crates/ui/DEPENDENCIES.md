@@ -133,6 +133,7 @@ The app runs these programs. It does not ship them. A missing program turns off 
 | --- | --- | --- | --- |
 | Inter font, `web/fonts/inter-latin-wght.woff2` | Rasmus Andersson | Page text | SIL Open Font License, `web/fonts/Inter-LICENSE.txt` |
 | Lucide icons 1.70.0, copied into `web/dom.js` and `web/auth.js` | Lucide Icons and Contributors | Page icons | ISC, some icons MIT from Feather. Notices in `web/dom.js`. No package, copied by hand. |
+| Ace editor 1.45.2, `web/vendor/ace/` | Ajax.org B.V. and contributors, npm package ace-builds | Code editor of the file editors: ace.js, ace.css, and the TOML, JSON, YAML, Markdown, shell, Python, and JavaScript modes, loaded when an editor opens | BSD-3-Clause, `web/vendor/ace/LICENSE`. Released 2026-10-21, no dependencies, no known advisories on 2026-12-16. Copied by hand from the npm tarball, sha512 checked. The owner approved it on 2026-12-16. |
 | bacon | crates.io, dev only | Dev server restarts on change | Not shipped |
 | cargo-deny | Embark Studios, CI | License, ban, source, and advisory checks | Action pinned to a commit, v2.1.1 |
 | actions/checkout, upload-artifact, download-artifact, upload-pages-artifact, deploy-pages | GitHub, CI | Build, release, and the hosted page | Pinned to a commit |

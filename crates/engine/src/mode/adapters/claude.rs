@@ -11,29 +11,26 @@ use whystack_providers::agents::adapters::claude::claude_json;
 use whystack_stack::find_stack::short;
 use whystack_stack::stack_files::strings;
 
+const CODEX_ONLY: [&str; 1] = ["openai-curated"];
+
 pub struct Claude;
 
-pub fn claude_cli(ctx: &mut Ctx, dir: Option<&Path>, args: &[&str], stdin: Option<&str>) -> bool {
+fn remove(ctx: &mut Ctx, dir: &Path, name: &str) -> bool {
     let file = claude_json(&ctx.env.home);
     let Ok(copy) = ctx.view.at(&file) else {
         return false;
     };
     let config = copy.parent().map(Path::to_path_buf).unwrap_or_default();
+    let args = ["mcp", "remove", "--scope", "local", name];
     let mut spec = Spec::new("claude");
-    spec.args(args).env("CLAUDE_CONFIG_DIR", &config);
-    if let Some(dir) = dir {
-        spec.current_dir(dir);
-    }
-    if let Some(text) = stdin {
-        spec.input(text);
-    }
+    spec.args(args).env("CLAUDE_CONFIG_DIR", &config).current_dir(dir);
     let ok = run_program::run(&spec).is_ok_and(|o| o.ok);
     if ok {
         ctx.acts.push(Act::Run {
             program: "claude".into(),
-            args: args.iter().map(|a| a.to_string()).collect(),
-            dir: dir.map(Path::to_path_buf),
-            stdin: stdin.map(str::to_string),
+            args: args.map(str::to_string).to_vec(),
+            dir: Some(dir.to_path_buf()),
+            stdin: None,
         });
     }
     ok
@@ -47,70 +44,6 @@ fn off_path(dir: &str) -> Vec<String> {
 
 fn server<'a>(value: &'a Option<Value>, dir: &str, name: &str) -> Option<&'a Value> {
     value.as_ref().and_then(|v| v["projects"][dir]["mcpServers"].get(name).filter(|s| !s.is_null()))
-}
-
-pub fn plain_url(def: &Value) -> bool {
-    let Some(map) = def.as_object() else {
-        return false;
-    };
-    if map.keys().any(|k| !["type", "command", "url"].contains(&k.as_str())) {
-        return false;
-    }
-    let url = def["url"].as_str().unwrap_or("");
-    if url.contains(['?', '@', '#']) {
-        return false;
-    }
-    let rest = match url.find("://") {
-        Some(i)
-            if url[..i].chars().next().is_some_and(|c| c.is_ascii_alphabetic())
-                && url[..i].chars().all(|c| c.is_ascii_alphanumeric() || "+.-".contains(c)) =>
-        {
-            &url[i + 3..]
-        }
-        _ => url,
-    };
-    let path = rest.find('/').map_or("", |i| &rest[i..]);
-    let path = path.trim_end_matches('/');
-    ["", "/mcp", "/sse", "/mcp/sse", "/v1/mcp", "/v1/sse", "/mcp/v1"].contains(&path)
-}
-
-fn add(ctx: &mut Ctx, dir: &Path, name: &str, def: &Value) -> bool {
-    let text = def.to_string();
-    if claude_cli(ctx, Some(dir), &["mcp", "add-json", "--scope", "local", name, "-"], Some(&text)) {
-        return true;
-    }
-    if plain_url(def) && claude_cli(ctx, Some(dir), &["mcp", "add-json", "--scope", "local", name, text.as_str()], None)
-    {
-        return true;
-    }
-    ctx.say(format!(
-        "Claude did not read the MCP server {name} on stdin. It can hold a secret, so run whystack mode from a terminal to add it"
-    ));
-    false
-}
-
-fn remove(ctx: &mut Ctx, dir: &Path, name: &str) -> bool {
-    claude_cli(ctx, Some(dir), &["mcp", "remove", "--scope", "local", name], None)
-}
-
-fn add_servers(ctx: &mut Ctx, job: &ModeJob, row: &mut ProjectMode) {
-    let d = job.dir.display().to_string();
-    for (name, def) in job.mcp.as_object().cloned().unwrap_or_default() {
-        let file = claude_json(&ctx.env.home);
-        let now = ctx.read_json(&file).ok().flatten();
-        if job.kept.contains(&name) {
-            row.push("claude", "mcp", name);
-        } else if server(&now, &d, &name).is_some() {
-            ctx.say(format!(
-                "Claude has an MCP server {name} in {} already, so whystack keeps it and adds none",
-                short(job.dir)
-            ));
-        } else if add(ctx, job.dir, &name, &def) {
-            row.push("claude", "mcp", name);
-        } else {
-            ctx.say(format!("warning: Claude did not add the MCP server {name}"));
-        }
-    }
 }
 
 fn leave_off(ctx: &mut Ctx, dir: &Path, off: &[String]) -> Vec<String> {
@@ -147,19 +80,11 @@ fn leave_off(ctx: &mut Ctx, dir: &Path, off: &[String]) -> Vec<String> {
     add
 }
 
-fn remove_servers(ctx: &mut Ctx, dir: &Path, owned: &ProjectMode, keep: Option<&Value>) -> Result<Vec<String>, String> {
+fn remove_servers(ctx: &mut Ctx, dir: &Path, owned: &ProjectMode) -> Result<(), String> {
     let d = dir.display().to_string();
     let file = claude_json(&ctx.env.home);
-    let mut kept = Vec::new();
     let mut left = Vec::new();
     for name in &owned.list("claude", "mcp") {
-        let now = ctx.read_json(&file).ok().flatten();
-        if let Some(want) = keep.and_then(|k| k.get(name))
-            && server(&now, &d, name) == Some(want)
-        {
-            kept.push(name.clone());
-            continue;
-        }
         if remove(ctx, dir, name) {
             continue;
         }
@@ -169,7 +94,7 @@ fn remove_servers(ctx: &mut Ctx, dir: &Path, owned: &ProjectMode, keep: Option<&
         }
     }
     if left.is_empty() {
-        return Ok(kept);
+        return Ok(());
     }
     Err(format!(
         "Claude did not take out these MCP servers of {}: {}. Fix it, then run again",
@@ -188,7 +113,13 @@ impl ModeAdapter for Claude {
     }
 
     fn values(&self, pick: &Value) -> Value {
-        match adapters::plugin_map(pick, json!(true), json!(false)) {
+        let mut pick = pick.clone();
+        for key in ["plugins", "offPlugins"] {
+            let kept =
+                strings(&pick[key]).into_iter().filter(|p| !CODEX_ONLY.iter().any(|m| p.ends_with(&format!("@{m}"))));
+            pick[key] = json!(kept.collect::<Vec<_>>());
+        }
+        match adapters::plugin_map(&pick, json!(true), json!(false)) {
             Some(map) => json!({ "enabledPlugins": map }),
             None => json!({}),
         }
@@ -226,7 +157,6 @@ impl ModeAdapter for Claude {
             "keys",
             Some(json!(keys.as_object().map(|m| m.keys().cloned().collect::<Vec<_>>()).unwrap_or_default())),
         );
-        add_servers(ctx, job, row);
         row.set("claude", "off", leave_off(ctx, job.dir, job.mcp_off));
         Ok(())
     }
@@ -244,14 +174,8 @@ impl ModeAdapter for Claude {
             .collect()
     }
 
-    fn unuse(
-        &self,
-        ctx: &mut Ctx,
-        dir: &Path,
-        owned: &ProjectMode,
-        keep: Option<&Value>,
-    ) -> Result<Vec<String>, String> {
-        let kept = remove_servers(ctx, dir, owned, keep)?;
+    fn unuse(&self, ctx: &mut Ctx, dir: &Path, owned: &ProjectMode) -> Result<(), String> {
+        remove_servers(ctx, dir, owned)?;
         let file = claude_json(&ctx.env.home);
         if !owned.list("claude", "off").is_empty()
             && let Some(mut value) = ctx.read_json(&file)?
@@ -263,7 +187,7 @@ impl ModeAdapter for Claude {
                 ctx.write_json(&file, &value)?;
             }
         }
-        Ok(kept)
+        Ok(())
     }
 
     fn forget(&self, ctx: &mut Ctx, row: &ProjectMode) -> Result<(), String> {
@@ -313,17 +237,5 @@ impl ModeAdapter for Claude {
             return Err("forget".into());
         }
         Ok(())
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn knows_a_plain_url() {
-        assert!(plain_url(&json!({ "type": "http", "url": "https://mcp.example.com/mcp" })));
-        assert!(!plain_url(&json!({ "type": "http", "url": "https://mcp.example.com/s/tok3n/mcp" })));
-        assert!(!plain_url(&json!({ "command": "x", "env": { "K": "v" } })));
     }
 }

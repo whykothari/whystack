@@ -82,9 +82,6 @@ f="${CLAUDE_CONFIG_DIR:-$HOME}/.claude.json"
 [ -f "$f" ] || echo '{}' >"$f"
 case "$*" in
 	*"list --json"*) echo '[]' ;;
-	"mcp add-json --scope local "*)
-		if [ "$6" = - ]; then [ -f "$HOME/refuse-stdin" ] && exit 1; def="$(cat)"; else def="$6"; fi
-		jq --arg d "$PWD" --arg s "$5" --argjson v "$def" '.projects[$d].mcpServers[$s] = $v' "$f" >"$f.t" && mv "$f.t" "$f" ;;
 	"mcp remove --scope local "*)
 		jq --arg d "$PWD" --arg s "$5" 'del(.projects[$d].mcpServers[$s])' "$f" >"$f.t" && mv "$f.t" "$f" ;;
 esac
@@ -92,34 +89,18 @@ exit 0
 EOF2
 chmod +x "$work/bin/claude"
 cp "$work/bin/claude" "$work/claude.stateful"
-core_mcp="$HOME/.whystack/stack/roles/core/mcp.json"
-cp "$core_mcp" "$work/core-mcp.json"
-k="$work/mcp-keep"
+k="$work/mcp-old"
 new_repo "$k"
-echo '{"mcpServers": {"plain": {"type": "http", "url": "https://mcp.example.com/mcp"}}}' >"$core_mcp"
-expect "mode adds the core server" "$whystack" mode engineering "$k"
-expect "the same mode again" "$whystack" mode engineering "$k"
-row "$k" agents.claude.mcp | grep -q plain && pass "a kept server stays whystack's" || fail "a kept server stays whystack's"
-[ "$(grep -c 'mcp add-json --scope local plain' "$HOME/claude.log")" = 1 ] && pass "a kept server is added once" || fail "a kept server is added once"
-expect "mode none after a kept server" "$whystack" mode none "$k"
+expect "mode for the old server test" "$whystack" mode engineering "$k"
+row_set "$k" agents.claude.mcp '["plain"]'
+jq -n --arg d "$k" '{projects: {($d): {mcpServers: {plain: {command: "x"}}}}}' >"$HOME/.claude.json"
+printf 'mode = "engineering"\nmcp = ["plain"]\n' >"$k/.whystack/config.toml"
+expect "a switch with an old server" "$whystack" mode --yes design "$k"
 jq -e --arg d "$k" '.projects[$d].mcpServers.plain == null' "$HOME/.claude.json" >/dev/null &&
-	pass "mode none takes out a kept server" || fail "mode none takes out a kept server"
-
-touch "$HOME/refuse-stdin"
-expect "mode with a plain URL and no stdin" "$whystack" mode engineering "$k"
-jq -e --arg d "$k" '.projects[$d].mcpServers.plain != null' "$HOME/.claude.json" >/dev/null &&
-	pass "a plain URL goes as an argument" || fail "a plain URL goes as an argument"
-expect "mode none for the token test" "$whystack" mode none "$k"
-echo '{"mcpServers": {"plain": {"type": "http", "url": "https://mcp.example.com/s/tok3n/mcp"}}}' >"$core_mcp"
-expect "mode with a token in the URL path and no stdin" "$whystack" mode engineering "$k"
-! has "$HOME/claude.log" tok3n && pass "a token in the URL path never goes as an argument" || fail "a token in the URL path never goes as an argument"
-expect "mode none after the token test" "$whystack" mode none "$k"
-rm -f "$HOME/refuse-stdin" "$HOME/.claude.json"
-
-echo '{' >"$core_mcp"
-refuse "mode stops on a bad core mcp.json" "$whystack" mode engineering "$k"
-cp "$work/core-mcp.json" "$core_mcp"
-cp "$work/claude.ok" "$work/bin/claude"
+	pass "a switch takes out a server of an older whystack" || fail "a switch takes out a server of an older whystack"
+has "$work/out" "name the plugin in inherit" && pass "the mode says that mcp in the project file is gone" || fail "the mode says that mcp in the project file is gone"
+"$whystack" mode none "$k" >/dev/null 2>&1
+rm -f "$HOME/.claude.json"
 
 o="$work/mcp-off"
 new_repo "$o"
@@ -241,7 +222,6 @@ dry_matches() {
 		{ fail "$name: the dry run shows what the real run writes"; jq -r '.path, .text' "$work/dry-a" >"$work/dry-c"; jq -r '.path, .text' "$work/dry-b" >"$work/dry-d"; diff "$work/dry-c" "$work/dry-d" | sed 's/^/     /' | head -n 40 || true; }
 }
 cp "$work/claude.stateful" "$work/bin/claude"
-echo '{"mcpServers": {"plain": {"type": "http", "url": "https://mcp.example.com/mcp"}}}' >"$core_mcp"
 has "$HOME/.codex/config.toml" '[mcp_servers.pencil]' || printf '\n[mcp_servers.pencil]\ncommand = "pencil-mcp"\n' >>"$HOME/.codex/config.toml"
 jq -n '{own: 1, projects: {"/elsewhere": {mcpServers: {other: {command: "x"}}}}}' >"$HOME/.claude.json"
 y="$work/dry-pick"
@@ -249,43 +229,9 @@ new_repo "$y"
 expect "a mode before the dry runs" "$whystack" mode engineering "$y" --mcp-off '["pencil"]'
 dry_matches "a plain switch" "$y" design "$y"
 dry_matches "a switch with --mcp-off" "$y" engineering "$y" --mcp-off '["pencil", "claude.ai Gmail"]'
-dry_matches "mode none" "$y" none "$y"
-touch "$HOME/refuse-stdin"
-jq '.mcpServers.secret = {command: "x", env: {K: "v"}}' "$core_mcp" >"$work/t" && cp "$work/t" "$core_mcp"
-dry_matches "Claude refuses stdin" "$y" design "$y"
 jq -r 'select(.path | endswith("/.claude.json")) | .text' "$work/dry.json" | jq -e --arg d "$y" 'keys == ["projects"] and (.projects | keys) == [$d]' >/dev/null &&
 	pass "the dry run shows only this project in .claude.json" || fail "the dry run shows only this project in .claude.json"
-jq -r 'select(.path | endswith("/.claude.json")) | .text' "$work/dry.json" | jq -e '[.projects[].mcpServers // {} | keys[]] | index("plain") != null and index("secret") == null' >/dev/null &&
-	pass "the dry run shows no server that Claude refuses" || fail "the dry run shows no server that Claude refuses"
-has "$work/dry.err" "Claude did not read the MCP server secret on stdin" && pass "the dry run says that Claude refused" || fail "the dry run says that Claude refused"
-rm -f "$HOME/refuse-stdin"
-echo '{"mcpServers": {"plain": {"type": "http", "url": "https://mcp.example.com/mcp"}}}' >"$core_mcp"
-"$whystack" mode none "$y" >/dev/null 2>&1
-echo '{"mcpServers": {"plain": {"type": "http", "url": "https://mcp.example.com/mcp"}}}' >"$core_mcp"
-if [ "${WHYSTACK_REAL_CLAUDE:-}" = 1 ]; then
-	if [ -z "$real_claude" ]; then
-		fail "the real claude CLI is on PATH"
-	else
-		cp "$work/bin/claude" "$work/claude.before-real"
-		rm -f "$work/bin/claude" && ln -s "$real_claude" "$work/bin/claude"
-		export CLAUDE_CONFIG_DIR="$HOME/claude-config"
-		mkdir -p "$CLAUDE_CONFIG_DIR"
-		jq '.mcpServers.secret = {command: "x", env: {K: "v"}}' "$core_mcp" >"$work/t" && cp "$work/t" "$core_mcp"
-		dry_matches "the real claude CLI" "$y" design "$y"
-		if jq -r 'select(.path | endswith("/.claude.json")) | .text' "$work/dry.json" |
-			jq -e '[.projects[].mcpServers // {} | keys[]] | index("secret") != null' >/dev/null; then
-			pass "the real claude CLI reads a server with a secret on stdin"
-		elif has "$work/dry.err" "Claude did not read the MCP server secret on stdin"; then
-			pass "the real claude CLI refuses stdin in this shell, and whystack says so"
-		else
-			fail "the real claude CLI adds or refuses the server with a secret"
-		fi
-		"$whystack" mode none "$y" >/dev/null 2>&1
-		echo '{"mcpServers": {"plain": {"type": "http", "url": "https://mcp.example.com/mcp"}}}' >"$core_mcp"
-		unset CLAUDE_CONFIG_DIR
-		rm -f "$work/bin/claude" && cp "$work/claude.before-real" "$work/bin/claude"
-	fi
-fi
+dry_matches "mode none" "$y" none "$y"
 r="$work/dry-readonly"
 new_repo "$r"
 chmod a-w "$r"
@@ -318,6 +264,5 @@ expect "mode none after the dry runs" "$whystack" mode none "$y"
 "$whystack" mode none "$work/dry-pick" >/dev/null 2>&1
 rm -f "$HOME/.claude.json"
 perl -0pi -e 's/\n\[mcp_servers\.pencil\]\ncommand = "pencil-mcp"\n//' "$HOME/.codex/config.toml"
-cp "$work/core-mcp.json" "$core_mcp"
 cp "$work/claude.ok" "$work/bin/claude"
 

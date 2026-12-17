@@ -69,14 +69,14 @@ mod tests {
         let market = json!({ "name": "m", "plugins": [
             { "name": "eng", "source": "./roles/eng", "dependencies": ["old"], "strict": false },
             { "name": "des", "source": "./roles/des" },
-            { "name": "t", "source": "./tools/t" },
+            { "name": "t", "source": "./plugin-registry/t" },
         ]});
         let want = json!({ "eng": [], "des": ["t"] });
         let out = with_deps(&market, &want).unwrap();
         let text = serde_json::to_string(&out).unwrap();
         assert_eq!(
             text,
-            r#"{"name":"m","plugins":[{"name":"eng","source":"./roles/eng","strict":false},{"name":"des","source":"./roles/des","dependencies":["t"]},{"name":"t","source":"./tools/t"}]}"#
+            r#"{"name":"m","plugins":[{"name":"eng","source":"./roles/eng","strict":false},{"name":"des","source":"./roles/des","dependencies":["t"]},{"name":"t","source":"./plugin-registry/t"}]}"#
         );
         assert_eq!(with_deps(&market, &json!({ "des": ["x", "t"] })).unwrap_err(), "x");
     }

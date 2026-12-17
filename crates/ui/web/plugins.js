@@ -7,7 +7,7 @@ const CODEX = ".agents/plugins/marketplace.json";
 const EXTENSION = "com.whykothari.whystack";
 const KINDS = [
   { type: "role", folder: "roles", name: "Role" },
-  { type: "tool", folder: "tools", name: "Tool" },
+  { type: "tool", folder: "plugin-registry", name: "Tool" },
   { type: "mod", folder: "mods", name: "Mod" },
 ];
 const OTHER = { type: "other", folder: null, name: "Other" };

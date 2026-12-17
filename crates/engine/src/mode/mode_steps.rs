@@ -46,13 +46,24 @@ fn install_missing(ctx: &mut Ctx, pick: &Value) -> Result<(), String> {
         ctx.say(format!("warning: these names in inherit are no plugin in the stack: {}", list.join(" ")));
     }
     let hashes = ctx.env.plugin_hashes();
+    let repo = ctx.env.repo().to_path_buf();
+    let sources: Vec<(String, String)> = ctx
+        .env
+        .stack
+        .plugins()
+        .iter()
+        .filter_map(|p| Some((p.get("name")?.as_str()?.to_string(), p.get("source")?.as_str()?.to_string())))
+        .collect();
     let missing: Vec<String> = ours
         .into_iter()
         .filter(|p| known.contains(p))
         .filter(|p| {
+            let source = sources.iter().find(|(n, _)| n == p).map(|(_, s)| s.clone()).unwrap_or_default();
+            let now = plugins::plugin_hash(&repo.join(source));
             ["claude", "codex"].iter().any(|tool| {
                 run_program::find(tool).is_some()
-                    && ctx.state_file(&hashes.join(format!("{tool}.{market}.{p}"))).is_none()
+                    && ctx.state_file(&hashes.join(format!("{tool}.{market}.{p}"))).map(|t| t.trim().to_string())
+                        != Some(now.clone())
             })
         })
         .collect();
@@ -94,27 +105,21 @@ pub fn apply_mode(
             skipped.join("], [")
         ));
     }
+    if !own["mcp"].is_null() {
+        ctx.say("whystack skips mcp in .whystack/config.toml. An MCP server comes with its plugin, so name the plugin in inherit");
+    }
     if let Some(off) = &ask.mcp_off {
         cfg["mcp_off"] = json!(off);
     }
     let pick = stack.role_pick(name, &cfg, settings_from)?;
     install_missing(ctx, &pick)?;
     let defaults = adapters::main_defaults(ctx, seen.main.as_deref())?;
-    let mcp = pick["mcp"].clone();
     if let Some(row) = seen.owned.as_ref().filter(|o| o.has_mode()) {
         stop_mode::undo_ready(ctx, &dir, row)?;
     }
     set_mode(ctx, &project, name, true)?;
     mode::set_off(ctx, ask, &project)?;
-    let http = |v: &Value| {
-        let mut v = v.clone();
-        if v["type"] == "streamable-http" {
-            v["type"] = json!("http");
-        }
-        v
-    };
-    let keep: Value = Value::Object(mcp.as_object().into_iter().flatten().map(|(k, v)| (k.clone(), http(v))).collect());
-    let kept = stop_mode::unuse(ctx, &dir, seen.owned.as_ref(), Some(&keep))?;
+    stop_mode::unuse(ctx, &dir, seen.owned.as_ref())?;
     if let Some(main) = &seen.main
         && !seen.had
     {
@@ -132,9 +137,7 @@ pub fn apply_mode(
         dir: &dir,
         ask,
         values: &values,
-        mcp: &keep,
         mcp_off: &mcp_off,
-        kept: &kept,
         defaults: &defaults,
         codex_trust: &codex_trust,
         tracked: &tracked,
@@ -146,11 +149,6 @@ pub fn apply_mode(
             writer.apply(ctx, &job, &mut row)?;
         } else if agents.waiting(writer.id()) {
             waiting.push(whystack_providers::agents::connected_agents::name_of(writer.id()).to_string());
-        }
-    }
-    if !agents.on("claude") {
-        for name in &kept {
-            row.push("claude", "mcp", name.clone());
         }
     }
     if !waiting.is_empty() {

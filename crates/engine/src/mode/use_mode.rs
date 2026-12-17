@@ -25,14 +25,7 @@ pub struct Seen {
 pub const NEEDS_YES: &str = "read each file named above, then run again with --yes";
 
 pub fn modes(stack: &Stack) -> Vec<String> {
-    let mut names: Vec<String> = stack
-        .roles()
-        .iter()
-        .flat_map(|r| whystack_stack::stack_files::names_in(&stack.root.join(format!("roles/{r}/config"))))
-        .filter_map(|n| n.strip_suffix(".toml").map(str::to_string))
-        .collect();
-    names.sort();
-    names
+    whystack_stack::roles::mode_names(&stack.root).unwrap_or_default()
 }
 
 pub fn find(ctx: &mut Ctx, ask: &ModeAsk) -> Result<Seen, String> {
@@ -186,7 +179,7 @@ fn none(ctx: &mut Ctx, ask: &ModeAsk, seen: &Seen) -> Result<(), String> {
     if let Some(row) = seen.owned.as_ref().filter(|o| o.has_mode() && (seen.main.is_none() || seen.had)) {
         stop_mode::expect_none(ctx, dir, row)?;
     }
-    stop_mode::unuse(ctx, dir, seen.owned.as_ref(), None)?;
+    stop_mode::unuse(ctx, dir, seen.owned.as_ref())?;
     if let Some(main) = &seen.main
         && !seen.had
     {

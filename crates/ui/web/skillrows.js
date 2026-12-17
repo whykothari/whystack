@@ -1,7 +1,7 @@
 import { el, icon, badge, loadBadge, getJson, postJson } from "./dom.js";
 import { markdown, withoutFrontmatter } from "./md.js";
 import { skillLoad, OFF_TABLES, offLists } from "./model.js";
-import { message, plural, say, skillHref } from "./forms.js";
+import { message, plural, say, skillHref, SHELF, usedText } from "./forms.js";
 import { LOAD_TEXT, picked, ROUGH, skillKey, sortSkills, tokens, tokenText, usageCounts, usesBy, usesOf } from "./skillsarea.js";
 import { fileMenu, fileTree } from "./skillpage.js";
 
@@ -90,6 +90,7 @@ export function deleteSkills(skills, refresh, status, done) {
     const one = skills.length === 1;
     const sure = await askModal(one ? `Delete ${skills[0].name}?` : `Delete ${plural(skills.length, "skill")}?`,
       [el("p", {}, one ? "Are you sure you want to delete this skill?" : "Are you sure you want to delete these skills?"),
+        skills.some((s) => s.owner === SHELF) ? el("p", { className: "meta" }, "Each mode that lists it loses it too.") : null,
         el("ul", { className: "ask-list" }, ...sortSkills(skills).map((s) => el("li", {}, el("span", { className: "ask-name" }, s.name),
           el("span", { className: "ask-meta" }, usageCounts ? `${s.ownerName} · ${plural(usesOf(s) ?? 0, "use")}` : s.ownerName))))],
       [{ label: "Cancel", value: false }, { label: "Delete", value: true, tone: "danger" }]);
@@ -185,7 +186,7 @@ function skillDetails(skill, model) {
     ["Updated", updated ? new Date(updated * 1000).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" }) : null],
     ["Model", text(fm.model)],
     ["Arguments", text(fm["argument-hint"])],
-    ["Source", skill.owner],
+    skill.owner === SHELF ? ["Used by", usedText(skill)] : ["Source", skill.owner],
   ].filter(([, v]) => v);
   return el("dl", { className: "overview-source" }, ...rows.map(([k, v]) => el("div", {}, el("dt", {}, k), el("dd", {}, v))));
 }

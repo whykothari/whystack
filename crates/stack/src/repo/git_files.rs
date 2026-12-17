@@ -46,7 +46,7 @@ pub fn is_top(path: &str) -> bool {
     path.starts_with(".claude-plugin/") || path.starts_with(".agents/plugins/")
 }
 
-pub const STACK_FOLDERS: [&str; 4] = ["roles", "tools", "agents", "mods"];
+pub const STACK_FOLDERS: [&str; 5] = ["roles", "plugin-registry", "agents", "mods", "skill-registry"];
 
 pub fn to_page(path: &str) -> Option<String> {
     let first = path.split('/').next().unwrap_or("");
@@ -138,9 +138,11 @@ pub fn texts(reference: &str, paths: &[&String]) -> Result<Vec<Option<String>>, 
 pub fn wanted(path: &str) -> bool {
     let parts: Vec<&str> = path.split('/').collect();
     match parts.as_slice() {
-        ["roles" | "tools", _, "plugin.json" | "mcp.json"] => true,
-        ["roles", _, "config", name] => name.ends_with(".toml"),
-        ["roles" | "tools", _, "skills", _, _, ..] => true,
+        ["plugin-registry", _, "plugin.json" | "mcp.json"] => true,
+        ["roles", _, _, "plugin.json" | "mcp.json"] => true,
+        ["roles", _, mode, name] => name.strip_suffix(".toml") == Some(*mode),
+        ["plugin-registry", _, "skills", _, _, ..] | ["roles", _, _, "skills", _, _, ..] => true,
+        ["skill-registry", _, _, ..] => true,
         [".claude-plugin", "marketplace.json"] | [".agents", "plugins", "marketplace.json"] => true,
         ["mods", _, ".claude-plugin", "plugin.json"] | ["mods", _, "hooks", "hooks.json"] => true,
         ["agents", ..] => true,
@@ -149,8 +151,15 @@ pub fn wanted(path: &str) -> bool {
 }
 
 pub fn files_json(reference: &str) -> Result<String, String> {
-    let scope =
-        ["roles", "tools", "agents", "mods", ".claude-plugin/marketplace.json", ".agents/plugins/marketplace.json"];
+    let scope = [
+        "roles",
+        "plugin-registry",
+        "agents",
+        "mods",
+        "skill-registry",
+        ".claude-plugin/marketplace.json",
+        ".agents/plugins/marketplace.json",
+    ];
     let all = paths(reference, &scope)?;
     let read: Vec<&String> = all.iter().filter(|path| wanted(path) && !path.contains('\n')).collect();
     let mut found = texts(reference, &read)?.into_iter();
@@ -161,6 +170,7 @@ pub fn files_json(reference: &str) -> Result<String, String> {
             json!({ "path": path, "text": text })
         })
         .collect();
+    let files = crate::registry::with_role_copies(files);
     Ok(json!({ "ref": reference, "files": files, "times": file_times(reference) }).to_string())
 }
 
@@ -169,7 +179,7 @@ fn file_times(reference: &str) -> serde_json::Map<String, Value> {
         return serde_json::Map::new();
     }
     let rev = if reference == WORKTREE { "HEAD" } else { reference };
-    let log = git(&["log", "--format=@%ct", "--name-only", rev, "--", "roles", "tools"]);
+    let log = git(&["log", "--format=@%ct", "--name-only", rev, "--", "roles", "plugin-registry", "skill-registry"]);
     parse_times(&String::from_utf8_lossy(&log.unwrap_or_default()))
 }
 
@@ -244,6 +254,7 @@ pub fn changes_json(reference: &str) -> Result<String, String> {
         "--",
         "roles",
         "agents",
+        "skill-registry",
     ])?;
     let text = String::from_utf8_lossy(&out);
     let commits: Vec<Value> = text

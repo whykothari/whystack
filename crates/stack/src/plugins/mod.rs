@@ -1,8 +1,12 @@
+mod adapters;
 mod check_marketplaces;
 
+pub use adapters::*;
 pub use check_marketplaces::*;
 
 use crate::find_stack::stack;
+use crate::mcp_servers::MCP_SCHEMA;
+use crate::registry::PLUGINS;
 use crate::roles::mode_name_free;
 use crate::stack_files::{
     check_name, no_links, parse, read_json, save, stack_lock, text_of, top_file, write_new, yaml_quote,
@@ -18,6 +22,8 @@ pub const CODEX_MARKETPLACE: &str = ".agents/plugins/marketplace.json";
 
 pub const PLUGIN_TYPES: [&str; 3] = ["role", "tool", "mod"];
 
+pub const PLUGIN_SCHEMA: &str = "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json";
+
 pub fn plugin_type(stack: &Path, entry: &Value) -> String {
     let source =
         entry["source"].as_str().or_else(|| entry["source"]["path"].as_str()).unwrap_or("").trim_start_matches("./");
@@ -32,7 +38,7 @@ pub fn plugin_type(stack: &Path, entry: &Value) -> String {
     }
     match source.split('/').next() {
         Some("roles") => "role",
-        Some("tools") => "tool",
+        Some(PLUGINS) => "tool",
         Some("mods") => "mod",
         _ => "",
     }
@@ -76,14 +82,17 @@ pub fn plugin_spans(text: &str) -> Result<(Vec<(usize, usize)>, usize), String> 
     Ok((spans, close))
 }
 
-pub fn append_plugin(path: &str, entry: &str) -> Result<(), String> {
-    let (full, text) = top_file(path)?;
-    let (spans, close) = plugin_spans(&text)?;
-    let new_text = match spans.last() {
+pub fn with_plugin(text: &str, entry: &str) -> Result<String, String> {
+    let (spans, close) = plugin_spans(text)?;
+    Ok(match spans.last() {
         Some(&(_, end)) => format!("{},\n{entry}{}", &text[..end], &text[end..]),
         None => format!("{}\n{entry}\n  {}", text[..close].trim_end(), &text[close..]),
-    };
-    save(&full, path, &new_text)
+    })
+}
+
+pub fn append_plugin(path: &str, entry: &str) -> Result<(), String> {
+    let (full, text) = top_file(path)?;
+    save(&full, path, &with_plugin(&text, entry)?)
 }
 
 pub fn remove_plugin(path: &str, name: &str) -> Result<(), String> {
@@ -141,27 +150,16 @@ pub fn new_tool_json(body: &str) -> Result<String, String> {
     if description.is_empty() || description.contains('\n') {
         return Err("give a description of one line".to_string());
     }
-    let dir = stack()?.join("tools").join(name);
+    let dir = stack()?.join("plugin-registry").join(name);
     if dir.exists() {
         return Err(format!("a tool named {name} already exists"));
     }
     mode_name_free(name)?;
     plugin_name_free(name)?;
-    let source = source_of("tools", name);
-    let desc = Value::String(description.to_string());
     let plugin = json!({ "name": name, "description": description, "version": "0.1.0", "extensions": { "com.whykothari.whystack": { "plugin-type": "tool" } } });
-    let mcp = json!({ "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json", "mcpServers": {} });
+    let mcp = json!({ "$schema": MCP_SCHEMA, "mcpServers": {} });
     let pretty = |v: &Value| serde_json::to_string_pretty(v).unwrap_or_default() + "\n";
-    let claude = format!(
-        "    {{\n      \"name\": {},\n      \"source\": {},\n      \"description\": {desc},\n      \"strict\": false,\n      \"mcpServers\": \"./mcp.json\"\n    }}",
-        Value::String(name.to_string()),
-        Value::String(source.clone())
-    );
-    let codex = format!(
-        "    {{\n      \"name\": {},\n      \"source\": {{\n        \"source\": \"local\",\n        \"path\": {}\n      }},\n      \"policy\": {{\n        \"installation\": \"AVAILABLE\",\n        \"authentication\": \"ON_INSTALL\"\n      }},\n      \"category\": \"Productivity\"\n    }}",
-        Value::String(name.to_string()),
-        Value::String(source)
-    );
+    let (claude, codex) = market_entry(name, &source_of(PLUGINS, name), description, true);
     all_or_nothing(&dir, name, || {
         write_new(&dir.join("plugin.json"), &pretty(&plugin))?;
         write_new(&dir.join("mcp.json"), &pretty(&mcp))?;
@@ -179,7 +177,7 @@ pub fn new_tool_json(body: &str) -> Result<String, String> {
         append_plugin(CLAUDE_MARKETPLACE, &claude)?;
         append_plugin(CODEX_MARKETPLACE, &codex)
     })?;
-    Ok(json!({ "ok": true, "path": format!("tools/{name}") }).to_string())
+    Ok(json!({ "ok": true, "path": format!("plugin-registry/{name}") }).to_string())
 }
 
 #[cfg(test)]
@@ -206,14 +204,14 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(dir.join("roles/x")).unwrap();
         fs::create_dir_all(dir.join("mods/y/.claude-plugin")).unwrap();
-        fs::create_dir_all(dir.join("tools/z")).unwrap();
+        fs::create_dir_all(dir.join("plugin-registry/z")).unwrap();
         let typed = |t: &str| json!({ "extensions": { "com.whykothari.whystack": { "plugin-type": t } } }).to_string();
         fs::write(dir.join("roles/x/plugin.json"), typed("tool")).unwrap();
         fs::write(dir.join("mods/y/.claude-plugin/plugin.json"), typed("mod")).unwrap();
-        fs::write(dir.join("tools/z/plugin.json"), typed("other")).unwrap();
+        fs::write(dir.join("plugin-registry/z/plugin.json"), typed("other")).unwrap();
         assert_eq!(plugin_type(&dir, &json!({ "source": "./roles/x" })), "tool");
         assert_eq!(plugin_type(&dir, &json!({ "source": { "path": "./mods/y" } })), "mod");
-        assert_eq!(plugin_type(&dir, &json!({ "source": "./tools/z" })), "tool");
+        assert_eq!(plugin_type(&dir, &json!({ "source": "./plugin-registry/z" })), "tool");
         assert_eq!(plugin_type(&dir, &json!({ "source": "./roles/none" })), "role");
         assert_eq!(plugin_type(&dir, &json!({ "source": "./other/w" })), "");
         fs::remove_dir_all(&dir).unwrap();
