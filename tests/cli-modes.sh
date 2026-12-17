@@ -71,8 +71,8 @@ EOF
 	esac
 done
 expect "mode none in a plain folder" "$whystack" mode none "$w"
-jq -e '.enabledPlugins // {} | has("design@whystack") | not' "$w/.claude/settings.local.json" >/dev/null &&
-	pass "none takes out the plugins in a plain folder" || fail "none takes out the plugins in a plain folder"
+[ ! -e "$w/.claude/settings.local.json" ] &&
+	pass "none deletes the Claude file that the mode made in a plain folder" || fail "none deletes the Claude file that the mode made in a plain folder"
 "$whystack" mode "$w" >"$work/out" 2>&1
 has "$work/out" "uses no mode" && pass "the plain folder uses no mode" || fail "the plain folder uses no mode"
 

@@ -113,8 +113,14 @@ expect "--yes applies it" "$whystack" mode --yes design "$p" </dev/null
 jq -e 'has("model") | not' "$p/.claude/settings.local.json" >/dev/null && pass "a mode skips the project [claude] table" || fail "a mode skips the project [claude] table"
 has "$work/out" "whystack skips [claude]" && pass "the mode names the skipped table" || fail "the mode names the skipped table"
 expect "mode none removes the mode" "$whystack" mode none "$p"
-jq -e '.enabledPlugins // {} | has("design@whystack") | not' "$p/.claude/settings.local.json" >/dev/null &&
-	pass "none takes out the plugins" || fail "none takes out the plugins"
+[ ! -e "$p/.claude/settings.local.json" ] && pass "none deletes the empty Claude file that the mode made" || fail "none deletes the empty Claude file that the mode made"
+own="$work/own-claude-file"
+new_repo "$own"
+mkdir -p "$own/.claude"
+echo '{}' >"$own/.claude/settings.local.json"
+expect "mode in a project with its own empty Claude file" "$whystack" mode engineering "$own"
+expect "mode none in that project" "$whystack" mode none "$own"
+[ -f "$own/.claude/settings.local.json" ] && pass "none keeps an empty Claude file that the project had" || fail "none keeps an empty Claude file that the project had"
 
 rpc() { jq -cn --arg m "$1" --argjson a "$2" '{jsonrpc: "2.0", id: 1, method: "tools/call", params: {name: $m, arguments: $a}}'; }
 mcp_text() { "$work/bin/whystack-mcp" "$@" | jq -r '.result.content[0].text // .error.message'; }

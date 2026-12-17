@@ -215,7 +215,11 @@ impl ModeAdapter for Claude {
 
     fn apply(&self, ctx: &mut Ctx, job: &ModeJob, row: &mut ProjectMode) -> Result<(), String> {
         let keys = &job.values["claude"];
-        let old = adapters::write_keys(ctx, &job.dir.join(SETTINGS), keys, job.default_of("claude"))?;
+        let file = job.dir.join(SETTINGS);
+        if !ctx.view.exists(&file) {
+            row.set("claude", "made", true);
+        }
+        let old = adapters::write_keys(ctx, &file, keys, job.default_of("claude"))?;
         row.set("claude", "old", Some(old));
         row.set(
             "claude",
