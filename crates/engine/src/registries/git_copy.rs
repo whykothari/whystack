@@ -1,3 +1,4 @@
+use super::adapters::marketplaces::CATALOG;
 use super::read_entries::shape;
 use serde_json::{Value, json};
 use std::fs::{self, File};
@@ -11,7 +12,7 @@ use whystack_stack::registry::Added;
 pub const STAGING: &str = ".registry-clone.";
 const MAX_AGE: u64 = 24 * 60 * 60;
 const RETRY: u64 = 60 * 60;
-const LIMIT: Duration = Duration::from_secs(120);
+const LIMIT: Duration = Duration::from_secs(300);
 static REFRESHING: AtomicBool = AtomicBool::new(false);
 
 #[derive(Default, Clone)]
@@ -98,11 +99,19 @@ pub fn stage(url: &str, git_ref: Option<&str>) -> Result<Staged, String> {
     let lock = run_lock::hold(&run_lock::lock_in(&top))?;
     let mut staged = Staged { top, commit: String::new(), _lock: lock };
     git(&["init", "--quiet", "--template="], &dir)?;
-    git(&["fetch", "--quiet", "--depth", "1", "--", url, git_ref.unwrap_or("HEAD")], &dir)
-        .map_err(|e| format!("cannot read {url}: {e}"))?;
+    git(&["remote", "add", "origin", url], &dir)?;
+    git(&["config", "core.sparseCheckout", "true"], &dir)?;
+    let sparse = dir.join(".git").join("info");
+    fs::create_dir_all(&sparse).map_err(|e| format!("cannot make {}: {e}", sparse.display()))?;
+    safe_write::write(&sparse.join("sparse-checkout"), CATALOG, None)
+        .map_err(|e| format!("cannot write the sparse list: {e}"))?;
+    let fetch = ["fetch", "--quiet", "--depth", "1", "--filter=blob:none", "origin", git_ref.unwrap_or("HEAD")];
+    git(&fetch, &dir).map_err(|e| format!("cannot read {url}: {e}"))?;
     git(&["checkout", "--quiet", "--detach", "FETCH_HEAD"], &dir)?;
     staged.commit = git(&["rev-parse", "HEAD"], &dir)?;
-    shape(&dir)?;
+    if !shape(&dir)?.marketplace {
+        git(&["sparse-checkout", "disable"], &dir).map_err(|e| format!("cannot read {url}: {e}"))?;
+    }
     Ok(staged)
 }
 

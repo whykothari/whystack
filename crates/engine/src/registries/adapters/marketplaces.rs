@@ -7,3 +7,12 @@ pub const OFFICIAL: [(&str, &str); 2] = [
     ("claude-plugins-official", "https://github.com/anthropics/claude-plugins-official"),
     ("openai-curated", "https://github.com/openai/plugins"),
 ];
+
+pub const CATALOG: &str = "/.claude-plugin/marketplace.json
+/.agents/plugins/marketplace.json
+plugin.json
+mcp.json
+.mcp.json
+/skills/*/SKILL.md
+/skill-registry/*/SKILL.md
+";
