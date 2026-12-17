@@ -13,8 +13,8 @@ current() {
 		[ "$n" -gt 0 ] && printf 'agent-name %s %s\n' "$n" "$f"
 	done
 	for f in $(sources crates | grep -vE '^crates/(engine|base)/'); do
-		text="$(awk '/^[[:space:]]*(pub )?use / && /\{/ && !/\}/ { buf = $0; j = 1; next } j { buf = buf " " $0; if (/\}/) { print buf; j = 0 } next } { print }' "$f")" || unread "$f"
-		n="$(printf '%s\n' "$text" | grep -ciE '(fs::write|fs::rename|fs::remove_file|fs::remove_dir|fs::remove_dir_all|fs::copy|fs::create_dir|fs::create_dir_all|unix::fs::symlink|safe_write::write|File::create|File::create_new|OpenOptions|fs::\{[^}]*\b(write|rename|remove_file|remove_dir|remove_dir_all|copy|create_dir|create_dir_all|symlink))\b')" || [ "$?" = 1 ] || unread "$f"
+		text="$(awk '/^[[:space:]]*(pub )?use / && !/;/ { buf = $0; j = 1; next } j { buf = buf " " $0; if (/;/) { print buf; j = 0 } next } { print }' "$f")" || unread "$f"
+		n="$(printf '%s\n' "$text" | grep -ciE '(fs::write|fs::rename|fs::remove_file|fs::remove_dir|fs::remove_dir_all|fs::copy|fs::create_dir|fs::create_dir_all|fs::symlink|safe_write::write|File::create|File::create_new|OpenOptions|fs::\{[^}]*\b(write|rename|remove_file|remove_dir|remove_dir_all|copy|create_dir|create_dir_all|symlink))\b')" || [ "$?" = 1 ] || unread "$f"
 		[ "$n" -gt 0 ] && printf 'write %s %s\n' "$n" "$f"
 	done
 	true
