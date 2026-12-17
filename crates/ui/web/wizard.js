@@ -1,7 +1,7 @@
 import { el, icon, keepFocus } from "./dom.js";
 import { readUsage } from "./manage.js";
 import { readPlugins } from "./toolswitch.js";
-import { shelfSkills, shelfServers, costs, readSizes, tokenChip, subRolesOf } from "./modes.js";
+import { shelfSkills, shelfServers, costs, readSizes, tokenChip, tokenTotals, subRolesOf } from "./modes.js";
 import { MAX_DESCRIPTION, STEPS, fresh, nameCheck, nameStep, toolsStep } from "./wizardparts.js";
 import { previewStep, serversStep, skillsStep } from "./wizardsteps.js";
 
@@ -68,6 +68,7 @@ export function wizardPanel(model, modes, refresh, parentPreset) {
   const w = {
     model, modes, roles, core, shelf, check, registry, parent, templates, cost, go, valid, useTemplate, refresh,
     outside: null, usage: null, draw,
+    totals: () => tokenTotals(items(true)),
     reset: () => {
       state = null;
     },
@@ -100,7 +101,7 @@ export function wizardPanel(model, modes, refresh, parentPreset) {
     keepFocus(panel, () => panel.replaceChildren(
       el("div", { className: "mode-head" },
         el("div", { className: "mode-head-text" }, el("h2", { className: "wizard-title", tabIndex: -1 }, title)),
-        state.step > 0 && state.step < 4 ? chip(STEPS[state.step].toLowerCase()) : null),
+        state.step > 0 ? chip(STEPS[state.step].toLowerCase()) : null),
       bar(),
       el("section", { className: "wizard-step", ariaLabel: STEPS[state.step] }, step)));
   }

@@ -206,9 +206,9 @@ input[type="checkbox"], input[type="radio"] { width: 16px; height: 16px; margin:
 .stage-row { flex: 1; min-height: 0; display: flex; }
 .workspace { flex: 1; min-width: 0; display: flex; flex-direction: column; position: relative; }
 
-main { flex: 1; min-width: 0; min-height: 0; overflow: auto; scrollbar-gutter: stable; padding: 32px 40px 48px; container: main / inline-size; }
+main { flex: 1; min-width: 0; min-height: 0; overflow: auto; scrollbar-gutter: stable; padding: 24px 24px 40px; container: main / inline-size; }
 
-.crumbs, .notices, #view { max-width: 1040px; margin-inline: auto; }
+.crumbs, .notices, #view { max-width: 1280px; margin-inline: auto; }
 
 .crumbs { color: var(--muted); margin-bottom: 16px; font-size: 13px; }
 .crumbs a { display: inline-block; padding-block: 4px; text-decoration: none; }
@@ -249,7 +249,7 @@ h4 { font-size: 13px; font-weight: 600; color: var(--text); margin: 20px 0 6px; 
 .small-text.gap { margin-top: 14px; }
 .warn { color: var(--warn); background: var(--warn-bg); padding: 8px 12px; border-radius: 8px; }
 
-.signin { --l-bg: var(--lv2-bg); --l-bd: var(--lv2-bd); --l-ti: var(--lv2-ti); --l-bo: var(--lv2-bo); --l-tg: var(--lv2-tg); --l-tgt: var(--lv2-tgt); --l-btn: var(--lv2-btn); --l-btt: var(--lv2-btt); --l-ic: var(--lv2-ic); display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; max-width: 1040px; min-height: 44px; margin: 0 auto 16px; padding: 6px 8px 6px 10px; border-radius: 10px; font-size: 13px; color: var(--text); }
+.signin { --l-bg: var(--lv2-bg); --l-bd: var(--lv2-bd); --l-ti: var(--lv2-ti); --l-bo: var(--lv2-bo); --l-tg: var(--lv2-tg); --l-tgt: var(--lv2-tgt); --l-btn: var(--lv2-btn); --l-btt: var(--lv2-btt); --l-ic: var(--lv2-ic); display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; max-width: 1280px; min-height: 44px; margin: 0 auto 16px; padding: 6px 8px 6px 10px; border-radius: 10px; font-size: 13px; color: var(--text); }
 body > .signin { margin: 12px; }
 .first-run .signin { max-width: 560px; }
 .signin > .icon { width: 16px; height: 16px; margin: 0 3px; color: var(--l-ic); }

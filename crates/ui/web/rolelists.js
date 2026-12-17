@@ -271,7 +271,7 @@ export function modeLists(model, modes, mode, refresh, title) {
           return "";
         }
       };
-      const create = () => addServers({ name: mode.name, inputs: true, onAdd: addPicked, taken: (n) => shelfServers(model).includes(n) || brought.has(n) });
+      const create = () => addServers({ name: mode.name, inputs: true, onAdd: addPicked, stack: registry, taken: (n) => shelfServers(model).includes(n) || brought.has(n) });
       return fill(
         head([
           pick.button,

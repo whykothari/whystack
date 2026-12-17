@@ -21,10 +21,22 @@ function definitionOf(text) {
   return Object.entries(servers).filter(([, d]) => d && typeof d === "object" && (d.command || d.url));
 }
 
+const TAG_TIPS = {
+  hosted: "Runs on the maker's server. The agent connects to it by URL.",
+  "runs on Mac": "A package that the agent starts on this Mac.",
+  token: "Needs a token or key.",
+};
+
+function tagBadge(t) {
+  const b = badge(t, t === "token" ? "warning" : "muted");
+  if (TAG_TIPS[t]) b.title = TAG_TIPS[t];
+  return b;
+}
+
 export function addServers(ctx) {
-  const { name, taken, onAdd, shelf = [], inputs = false } = ctx;
+  const { name, taken, onAdd, stack = [], inputs = false } = ctx;
   const picks = new Map();
-  let side = shelf.length ? "stack" : "installed";
+  let side = "installed";
   let asking = false;
   let installed = null;
   let publicList = null;
@@ -34,7 +46,7 @@ export function addServers(ctx) {
   const close = el("button", { type: "button", className: "icon-button", ariaLabel: "Close", title: "Close (Esc)" }, icon("close"));
   const sideButtons = el("div", { className: "pill-pair", role: "group", ariaLabel: "Where to look" });
   const search = el("input", { type: "search", className: "search", spellcheck: false, autocomplete: "off" });
-  const menu = el("details", { className: "custom-menu" }, el("summary", { className: "button" }, "Custom", el("span", { ariaHidden: "true" }, " ⌄")),
+  const menu = el("details", { className: "custom-menu" }, el("summary", { className: "button" }, "Custom", icon("chevron")),
     el("div", { className: "custom-menu-list" },
       ...[["url", "Server URL"], ["command", "Command"], ["json", "Paste JSON"]].map(([id, label]) => el("button", { type: "button", onclick: () => {
         custom = id;
@@ -42,7 +54,7 @@ export function addServers(ctx) {
         draw();
         list.querySelector("input, textarea")?.focus();
       } }, label))));
-  const list = el("div", { className: "modal-body server-pick-list" });
+  const list = el("div", { className: "modal-body server-pick-list server-cards" });
   const count = el("p", { className: "muted", role: "status" });
   const addButton = el("button", { type: "button", className: "primary" });
   const tools = el("div", { className: "server-modal-tools" }, sideButtons, search, menu);
@@ -83,7 +95,7 @@ export function addServers(ctx) {
     return el("div", { className: "row server-pick" },
       serverIcon(server),
       el("span", { className: "pick-text" },
-        el("span", { className: "pick-name" }, server.title ?? server.name, ...tags.map((t) => badge(t, t === "token" ? "warning" : "muted"))),
+        el("span", { className: "pick-name" }, server.title ?? server.name), tags.length ? el("span", { className: "pick-tags" }, ...tags.map((t) => tagBadge(t))) : null,
         sub ? el("span", { className: "muted small-text clamp" }, sub) : null),
       button);
   };
@@ -132,11 +144,10 @@ export function addServers(ctx) {
   };
   const draw = () => keepFocus(dialog, () => {
     sideButtons.replaceChildren(...[
-      shelf.length ? el("button", { type: "button", ariaPressed: String(side === "stack"), onclick: () => { side = "stack"; draw(); } }, `Stack · ${shelf.length}`) : null,
-      el("button", { type: "button", ariaPressed: String(side === "installed"), onclick: () => { side = "installed"; draw(); } }, `Installed · ${installed?.length ?? "…"}`),
+      el("button", { type: "button", ariaPressed: String(side === "installed"), onclick: () => { side = "installed"; draw(); } }, `Installed · ${installed ? installed.length + stack.length : "…"}`),
       el("button", { type: "button", ariaPressed: String(side === "public"), onclick: () => { side = "public"; draw(); if (!publicList) find(); } }, "Public"),
     ].filter(Boolean));
-    search.placeholder = { stack: "Search the servers of the stack", installed: "Search installed servers", public: "Search the public MCP registry" }[side];
+    search.placeholder = { installed: "Search the servers of the stack and this Mac", public: "Search the public MCP registry" }[side];
     search.ariaLabel = search.placeholder;
     tools.hidden = asking;
     cancel.textContent = asking ? "Back" : "Cancel";
@@ -146,19 +157,17 @@ export function addServers(ctx) {
       rows = inputRows();
     } else if (custom) {
       rows = [customForm()];
-    } else if (side === "stack") {
-      const shown = shelf.filter((s) => !q || s.includes(q));
-      rows = shown.length ? shown.map((s) => addRow(`stack:${s}`, { name: s }, "In mcp-registry/ of the stack", [], () => ({ name: s, source: "stack", inputs: [] })))
-        : [el("p", { className: "muted" }, "No server of the stack matches.")];
     } else if (side === "installed") {
-      const shown = (installed ?? []).filter((s) => !q || s.name.toLowerCase().includes(q));
-      rows = installed === null ? [el("p", { className: "muted" }, "Reading the servers on this Mac.")]
-        : shown.length ? shown.map((s) => addRow(`mac:${s.name}`, s, s.agents, [], () => ({ name: unique(s.name.toLowerCase().replace(/[^a-z0-9-]+/g, "-")), source: "mac", installed: true, from: s.name, inputs: [] })))
-          : [el("p", { className: "muted" }, installed.length ? "No installed server matches." : "No server on this Mac is outside the stack.")];
+      const inStack = stack.filter((s) => !q || s.includes(q)).map((s) => addRow(`stack:${s}`, { name: s }, "In the stack, mcp-registry/", ["stack"], () => ({ name: s, source: "stack", inputs: [] })));
+      const onMac = (installed ?? []).filter((s) => !q || s.name.toLowerCase().includes(q))
+        .map((s) => addRow(`mac:${s.name}`, s, `On this Mac · ${s.agents}`, ["Mac"], () => ({ name: unique(s.name.toLowerCase().replace(/[^a-z0-9-]+/g, "-")), source: "mac", installed: true, from: s.name, inputs: [] })));
+      rows = [...inStack, ...onMac];
+      if (installed === null) rows.push(el("p", { className: "muted" }, "Reading the servers on this Mac."));
+      else if (!rows.length) rows = [el("p", { className: "muted" }, stack.length || installed.length ? "No server matches." : "No server in the stack or on this Mac.")];
     } else {
       rows = publicError ? [el("p", { className: "warn" }, publicError)]
         : publicList === null ? [el("p", { className: "muted" }, "Searching the public MCP registry.")]
-          : publicList.length ? publicList.map((s) => addRow(`reg:${s.id}`, s, s.description, [s.inputs.some((i) => i.secret) ? "token" : null, s.remote ? "remote" : "local"].filter(Boolean),
+          : publicList.length ? publicList.map((s) => addRow(`reg:${s.id}`, s, s.description, [s.inputs.some((i) => i.secret) ? "token" : null, s.remote ? "hosted" : "runs on Mac"].filter(Boolean),
             () => ({ name: unique(s.name), source: "registry", definition: s.definition, inputs: s.inputs, icon: s.icon, title: s.title })))
             : [el("p", { className: "muted" }, "No server in the registry matches.")];
     }

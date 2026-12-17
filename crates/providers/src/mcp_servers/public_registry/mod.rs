@@ -3,9 +3,10 @@ mod server_shape;
 use crate::agents::{save, seconds_now};
 use serde_json::{Map, Value, json};
 use server_shape::slim;
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::thread;
+use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
 const SEARCH_URL: &str = "https://registry.modelcontextprotocol.io/v0/servers";
@@ -23,6 +24,11 @@ const ICON_TYPES: [(&str, &str); 6] = [
     ("ico", "image/x-icon"),
     ("svg", "image/svg+xml"),
 ];
+
+fn sources() -> &'static Mutex<BTreeMap<String, String>> {
+    static SOURCES: OnceLock<Mutex<BTreeMap<String, String>>> = OnceLock::new();
+    SOURCES.get_or_init(|| Mutex::new(BTreeMap::new()))
+}
 
 fn cache_dir() -> Result<PathBuf, String> {
     Ok(whystack_base::whystack_folders::state_dir()?.join("cache").join("mcp-registry"))
@@ -77,22 +83,17 @@ fn fetch_icon(dir: &Path, source: &str) -> Option<String> {
 }
 
 fn with_icons(servers: &mut [Value]) {
-    let Ok(dir) = cache_dir().map(|d| d.join("icons")) else {
-        return;
-    };
-    let sources: Vec<Option<String>> = servers.iter().map(|s| s["iconSource"].as_str().map(str::to_string)).collect();
-    let files: Vec<Option<String>> = thread::scope(|scope| {
-        let handles: Vec<_> = sources
-            .iter()
-            .map(|source| {
-                let dir = &dir;
-                scope.spawn(move || source.as_deref().and_then(|s| fetch_icon(dir, s)))
-            })
-            .collect();
-        handles.into_iter().map(|h| h.join().ok().flatten()).collect()
-    });
-    for (server, file) in servers.iter_mut().zip(files) {
-        server["icon"] = file.map_or(Value::Null, |f| json!(format!("{ICON_PATH}{f}")));
+    let dir = cache_dir().map(|d| d.join("icons")).ok();
+    let mut known = sources().lock().unwrap_or_else(|e| e.into_inner());
+    for server in servers.iter_mut() {
+        let Some(source) = server["iconSource"].as_str().map(str::to_string) else {
+            server["icon"] = Value::Null;
+            continue;
+        };
+        let base = hash(&source);
+        let file = dir.as_deref().and_then(|d| cached_icon(d, &source)).unwrap_or_else(|| base.clone());
+        known.insert(base, source);
+        server["icon"] = json!(format!("{ICON_PATH}{file}"));
     }
 }
 
@@ -144,7 +145,9 @@ pub fn search_json(q: &str, fresh: bool) -> Result<String, String> {
         && !fresh
         && age.is_some_and(|a| a < MAX_AGE)
     {
-        return Ok(json!({ "servers": saved["servers"], "at": saved["at"], "cached": true }).to_string());
+        let mut servers = saved["servers"].as_array().cloned().unwrap_or_default();
+        with_icons(&mut servers);
+        return Ok(json!({ "servers": servers, "at": saved["at"], "cached": true }).to_string());
     }
     match fetch(&q) {
         Ok(servers) => {
@@ -176,13 +179,20 @@ pub fn search_json(q: &str, fresh: bool) -> Result<String, String> {
 }
 
 pub fn icon(path: &str) -> Option<(&'static str, Vec<u8>)> {
-    let file = path.strip_prefix(ICON_PATH)?;
+    let asked = path.strip_prefix(ICON_PATH)?;
+    let dir = cache_dir().ok()?.join("icons");
+    let file = if asked.contains('.') {
+        asked.to_string()
+    } else {
+        let source = sources().lock().unwrap_or_else(|e| e.into_inner()).get(asked).cloned()?;
+        fetch_icon(&dir, &source)?
+    };
     let (base, ext) = file.split_once('.')?;
     if base.len() != 16 || !base.chars().all(|c| c.is_ascii_hexdigit()) {
         return None;
     }
     let kind = ICON_TYPES.iter().find(|(e, _)| *e == ext)?.1;
-    let bytes = fs::read(cache_dir().ok()?.join("icons").join(file)).ok()?;
+    let bytes = fs::read(dir.join(&file)).ok()?;
     (icon_kind(&bytes) == Some(ext)).then_some((kind, bytes))
 }
 

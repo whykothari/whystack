@@ -212,7 +212,7 @@ a.role-item-main:focus-visible::after { outline: 2px solid var(--focus); outline
 .preview-label { color: var(--muted); font-size: 13px; }
 .preview-text { overflow-wrap: anywhere; }
 .preview-diffs { display: grid; gap: 8px; }
-.app-modal.server-modal { width: min(46rem, calc(100vw - 32px)); height: min(44rem, calc(100dvh - 48px)); }
+.app-modal.server-modal { width: min(64rem, calc(100vw - 32px)); height: min(44rem, calc(100dvh - 48px)); }
 .server-modal-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 20px; border-bottom: 1px solid var(--border); }
 .server-modal-tools .search { flex: 1 1 12rem; margin: 0; }
 .pill-pair { display: inline-flex; padding: 2px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); }
@@ -271,3 +271,15 @@ a.role-item-main:focus-visible::after { outline: 2px solid var(--focus); outline
 .ask-head { margin: 6px 0 0; font-size: 13px; font-weight: 600; }
 .ask-pick { display: flex; align-items: center; gap: 8px; min-width: 0; cursor: pointer; }
 .ask-pick .ask-name { max-width: none; }
+.server-cards { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
+.server-cards > p, .server-cards > .custom-form { grid-column: 1 / -1; }
+.server-cards > .row.server-pick { grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto 1fr; align-items: start; gap: 6px 10px; padding: 12px; border: 1px solid var(--border); border-radius: 10px; }
+.server-cards > .row.server-pick > button { grid-column: 1 / -1; justify-self: end; align-self: end; }
+.server-cards .pick-text { display: grid; gap: 4px; }
+.pick-tags { display: flex; flex-wrap: wrap; gap: 4px; }
+.custom-menu > summary .icon { width: 14px; height: 14px; margin-left: 4px; transform: rotate(90deg); }
+.step-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
+.step-head > p { margin: 0; }
+.step-head > .add-server { margin: 0; flex: none; }
+.preview-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.diff-sums, .diff-count { font: 12px var(--mono); }

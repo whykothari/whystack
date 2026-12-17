@@ -41,19 +41,19 @@ export function serversStep(w) {
   const taken = (n) => registry.includes(n) || state.servers.some((s) => s.name === n) || seen.has(n);
   const add = el("button", { type: "button", className: "quiet add-server" }, icon("plus"), "Add a server");
   add.onclick = () => addServers({
-    name: state.name, taken,
+    name: state.name, taken, stack: registry.filter((s) => !seen.has(s) && !state.mcp.has(s)),
     onAdd: (picked) => {
+      for (const s of picked.filter((x) => x.source === "stack")) state.mcp.add(s.name);
+      picked = picked.filter((x) => x.source !== "stack");
       state.servers.push(...picked);
       draw();
-      toast(`${plural(picked.length, "server")} added`);
+      if (picked.length) toast(`${plural(picked.length, "server")} added`);
     },
   });
   const rows = [...lockedRows, ...newRows, ...shelfRows];
   return el("div", {},
-    el("p", { className: "muted" }, "The MCP servers of this mode. Tools bring their own servers. Add others for this mode only."),
+    el("div", { className: "step-head" }, el("p", { className: "muted" }, "The MCP servers of this mode. Tools bring their own servers. Add others for this mode only."), add),
     rows.length ? el("div", { className: "rows server-list" }, ...rows) : el("p", { className: "muted small-text" }, "No server yet."),
-    add,
-    el("p", { className: "meta" }, "Nothing is written before Apply. A token goes to the macOS Keychain at Apply, and the stack file holds only ${NAME}."),
     el("div", { className: "journey-foot" }, el("button", { type: "button", onclick: () => go(1) }, "Back"), el("button", { type: "button", className: "primary", onclick: () => go(3) }, "Next")));
 }
 
@@ -122,8 +122,16 @@ function body(w, dry) {
   };
 }
 
+const changeCounts = (added, removed) => [el("span", { className: "token-add" }, `+${added}`), " ", el("span", { className: "token-del" }, `\u2212${removed}`)];
+
+function tokenLine(t) {
+  return el("div", { className: "preview-line" },
+    el("span", { className: "preview-label" }, "Tokens"),
+    el("span", { className: "preview-text" }, `about ${t.start} at start · about ${t.lazy} lazy${t.missing ? ` · ${plural(t.missing, "part")} not counted yet` : ""}`));
+}
+
 export function previewStep(w) {
-  const { state, refresh, parent, go } = w;
+  const { state, refresh, parent, go, totals } = w;
   const line = (n, label, text) => el("div", { className: "preview-line" },
     el("span", { className: "preview-label" }, label), el("span", { className: "preview-text" }, text),
     el("button", { type: "button", className: "link-button", onclick: () => go(n) }, "Edit", el("span", { className: "visually-hidden" }, ` ${label}`)));
@@ -132,12 +140,17 @@ export function previewStep(w) {
   const status = el("p", { className: "small-text", role: "status" });
   const apply = el("button", { type: "button", className: "primary" }, "Apply");
   const missing = state.servers.flatMap((s) => (s.inputs ?? []).filter((i) => i.secret && !s.secrets?.[i.name]).map((i) => `${s.name} ${i.name}`));
+  const sums = el("span", { className: "diff-sums" });
   const drawFiles = (files) => {
+    const counted = files.map((f) => ({ ...f, lines: lineDiff(f.before, f.after) }));
+    const total = (kind, list) => list.filter((l) => l.kind === kind).length;
+    sums.replaceChildren(...changeCounts(counted.reduce((s, f) => s + total("add", f.lines), 0), counted.reduce((s, f) => s + total("del", f.lines), 0)));
     holder.replaceChildren(
       el("p", { className: "muted small-text" }, `${plural(files.length, "file")} that Apply writes · ${files.filter((f) => f.new).length} new`),
-      el("div", { className: "preview-diffs" }, ...files.map((f) => el("details", { className: "diff-file" },
-        el("summary", {}, icon("chevron"), el("span", { className: "diff-path" }, f.path), el("span", { className: "diff-count muted" }, f.new ? "new" : "changed")),
-        el("div", { className: "diff" }, ...lineDiff(f.before, f.after).map((l) => (l.kind === "hunk"
+      el("div", { className: "preview-diffs" }, ...counted.map((f) => el("details", { className: "diff-file" },
+        el("summary", {}, icon("chevron"), el("span", { className: "diff-path" }, f.path),
+          el("span", { className: "diff-count" }, f.new ? el("span", { className: "muted" }, "new ") : null, ...changeCounts(total("add", f.lines), total("del", f.lines)))),
+        el("div", { className: "diff" }, ...f.lines.map((l) => (l.kind === "hunk"
           ? el("div", { className: "diff-row diff-hunk" }, el("span", { className: "diff-hunk-text" }, l.text))
           : el("div", { className: `diff-row${l.kind === "same" ? "" : ` diff-${l.kind}`}` },
             el("span", { className: "diff-sign" }, l.kind === "add" ? "+" : l.kind === "del" ? "−" : " "),
@@ -182,9 +195,10 @@ export function previewStep(w) {
       line(0, "Name", `${state.name} · ${p ? `sub-role of ${p.name}` : "role"}${state.template ? ` · from ${state.template}` : ""} · ${state.description.trim()}`),
       line(1, "Tools", `${list([...state.tools])}${pluginList(w).length ? ` · plugins: ${pluginList(w).join(", ")}` : ""}`),
       line(2, "Servers", list([...state.mcp, ...state.servers.map((s) => s.name)])),
-      line(3, "Skills", list([state.name, ...state.skills]))),
+      line(3, "Skills", list([state.name, ...state.skills])),
+      tokenLine(totals())),
     missing.length ? el("p", { className: "small-text warn" }, `No token typed for ${missing.join(", ")}. The server cannot sign in until you add it.`) : null,
-    el("h3", {}, "Full diff"),
+    el("div", { className: "preview-head" }, el("h3", {}, "Full diff"), sums),
     holder,
     el("div", { className: "journey-foot" }, el("button", { type: "button", onclick: () => go(3) }, "Back"), apply),
     status);
