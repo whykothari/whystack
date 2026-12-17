@@ -2,7 +2,14 @@ use super::*;
 use adapters::{ModeAdapter, OwnedFile};
 
 fn owned_files(owned: &ProjectMode) -> Vec<(OwnedFile, &Value)> {
-    adapters::all().iter().filter_map(|w| Some((w.settings()?, w.old(owned)?))).collect()
+    adapters::all()
+        .iter()
+        .filter_map(|w| {
+            let mut file = w.settings()?;
+            file.remove_empty |= owned.flag(w.id(), "made");
+            Some((file, w.old(owned)?))
+        })
+        .collect()
 }
 
 pub fn expect_none(ctx: &mut Ctx, dir: &Path, owned: &ProjectMode) -> Result<(), String> {

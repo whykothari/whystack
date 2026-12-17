@@ -51,7 +51,18 @@ pub fn route(path: &str, query: &str) -> (&'static str, &'static str, String) {
         "/api/providers/jobs" => agents::login_jobs_json(),
         "/api/acp" => acp_registry::registry_json(get("fresh").is_some()),
         "/api/updates" => updates::updates_json(),
-        "/api/limits" => plan_limits::limits_json(get("id").as_deref(), get("fresh").is_some()),
+        "/api/limits" => {
+            let id = get("id");
+            if let Some(id) = id.as_deref() {
+                if !plan_limits::LIST.iter().any(|(known, _)| *known == id) {
+                    return ("404 Not Found", JSON, error_json("no such provider"));
+                }
+                if let Err(e) = connected_agents::require(id) {
+                    return ("409 Conflict", JSON, error_json(&e));
+                }
+            }
+            plan_limits::limits_json(id.as_deref(), get("fresh").is_some())
+        }
         "/api/updates/jobs" => updates::jobs_json(),
         _ => return ("404 Not Found", TEXT, "Not found.\n".to_string()),
     };
@@ -139,4 +150,14 @@ pub fn mode_json() -> String {
 
 pub fn error_json(message: &str) -> String {
     serde_json::json!({ "error": message }).to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn limits_of_an_unknown_agent_is_not_found() {
+        assert_eq!(route("/api/limits", "id=no-such-agent").0, "404 Not Found");
+    }
 }
