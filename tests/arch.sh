@@ -50,7 +50,7 @@ if [ "$fail" = 0 ] && [ "$now" != "$(cat "$baseline")" ]; then
 	echo "arch: an old exception got smaller. Run tests/arch.sh --update and commit the new baseline." >&2
 	fail=1
 fi
-edges="$(cargo tree --workspace --locked --offline --no-dedupe -e normal,build,dev --target all --depth 1 --prefix depth --format '{p}' 2>/dev/null || cargo tree --workspace --locked --no-dedupe -e normal,build,dev --target all --depth 1 --prefix depth --format '{p}')" || { echo "arch: cargo tree failed, so the crate layers cannot be read" >&2; exit 2; }
+edges="$(cargo tree --workspace --locked --offline --all-features --no-dedupe -e normal,build,dev --target all --depth 1 --prefix depth --format '{p}' 2>/dev/null || cargo tree --workspace --locked --all-features --no-dedupe -e normal,build,dev --target all --depth 1 --prefix depth --format '{p}')" || { echo "arch: cargo tree failed, so the crate layers cannot be read" >&2; exit 2; }
 layers="base stack projects providers engine health"
 before=""
 for c in $layers cli mcp ui; do
