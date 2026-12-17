@@ -12,7 +12,7 @@ function names(s,   t, n, i, c) {
 function code(s,   t, n, i, p, m, k, c) {
 	n = split(s, t, /[^A-Za-z_:]+/)
 	for (i = 1; i <= n; i++) {
-		if (t[i] ~ /(^|::)File::create(_new)?$/ || t[i] ~ /(^|::)OpenOptions(::|$)/) { c++; continue }
+		if (t[i] ~ /(^|::)File::create(_new)?$/ || t[i] ~ /(^|::)(OpenOptions|DirBuilder)(::|$)/) { c++; continue }
 		m = split(t[i], p, "::")
 		for (k = 1; k < m; k++) if ((p[k] in mod) && (p[k + 1] in call)) c++
 	}
