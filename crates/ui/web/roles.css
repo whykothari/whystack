@@ -176,7 +176,6 @@ a.role-item-main:focus-visible::after { outline: 2px solid var(--focus); outline
 .wizard .pick-name { font: 500 13px/1.4 var(--mono); }
 .wizard .preview-line { padding: 6px 12px 6px 16px; }
 .wizard .journey-bar { margin-top: 12px; }
-.journey-bar.five { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 .wizard-step { padding-top: 12px; }
 .wizard-step > div > p.muted:first-child { margin: 0 0 8px; }
 .wizard-step .search { display: block; box-sizing: border-box; width: 100%; min-height: 32px; margin: 4px 0 0; font-size: 13px; }
@@ -244,7 +243,6 @@ a.role-item-main:focus-visible::after { outline: 2px solid var(--focus); outline
   .pick-cost { grid-column: 1; grid-row: 2; }
   .preview-line { grid-template-columns: minmax(0, 1fr) auto; }
   .preview-label { grid-column: 1 / -1; }
-  .journey-bar.five .journey-bar-text { font-size: 11px; }
 }
 @container main (max-width: 760px) {
   .roles-split { grid-template-columns: minmax(0, 1fr); }

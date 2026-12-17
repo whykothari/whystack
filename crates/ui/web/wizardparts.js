@@ -1,7 +1,7 @@
 import { el, icon, badge } from "./dom.js";
 import { costText } from "./modes.js";
 
-export const STEPS = ["Name", "Tools", "Servers", "Skills", "Preview"];
+export const STEPS = ["Name", "Plugins", "Skills", "Preview"];
 export const MAX_DESCRIPTION = 120;
 export const SUGGEST = 6;
 const STOP = new Set(["the", "and", "for", "with", "that", "this", "from", "into", "your", "you", "are", "its", "role", "mode", "work", "what", "when", "how", "use", "uses", "who", "all", "can", "does", "each", "one"]);
@@ -130,7 +130,7 @@ export function nameStep(w) {
   return node;
 }
 
-export function toolsStep(w) {
+export function toolsStep(w, servers) {
   const { state, model, roles, outside, parent, cost, draw, go } = w;
   const p = parent();
   const c = cost();
@@ -144,7 +144,7 @@ export function toolsStep(w) {
     locked.has(tool.name) ? lock(`copied from ${p.name}`) : sw(tool.name, state.tools.has(tool.name), () => toggle(tool.name)),
     note ? el("span", { className: "pick-note small-text" }, note) : null);
   const q = state.toolQuery.trim().toLowerCase();
-  const search = el("input", { type: "search", className: "search", placeholder: "Search all tools", ariaLabel: "Search all tools", value: state.toolQuery, spellcheck: false, dataset: { focusKey: "tool-search" } });
+  const search = el("input", { type: "search", className: "search", placeholder: "Search all plugins", ariaLabel: "Search all plugins", value: state.toolQuery, spellcheck: false, dataset: { focusKey: "tool-search" } });
   search.oninput = () => {
     state.toolQuery = search.value;
     draw();
@@ -174,15 +174,16 @@ export function toolsStep(w) {
   const pluginRows = first.map(pluginRow);
   return el("div", {},
     search,
-    q ? group("Search", `${plural(model.tools.filter((t) => `${t.name} ${t.description}`.toLowerCase().includes(q)).length, "tool")}`,
-      model.tools.filter((t) => `${t.name} ${t.description}`.toLowerCase().includes(q)).map((t) => row(t))) ?? el("p", { className: "muted" }, "No tool matches.")
+    q ? group("Search", `${plural(model.tools.filter((t) => `${t.name} ${t.description}`.toLowerCase().includes(q)).length, "plugin")}`,
+      model.tools.filter((t) => `${t.name} ${t.description}`.toLowerCase().includes(q)).map((t) => row(t))) ?? el("p", { className: "muted" }, "No plugin matches.")
       : el("div", {},
-        group("On", null, on.map((t) => row(t))) ?? el("section", { className: "pick-group" }, el("h3", {}, "On"), el("p", { className: "muted small-text" }, "No tool is on yet.")),
+        group("On", null, on.map((t) => row(t))) ?? el("section", { className: "pick-group" }, el("h3", {}, "On"), el("p", { className: "muted small-text" }, "No plugin is on yet.")),
         group("Suggested", null, [
           ...matched.slice(0, SUGGEST).map((t) => row(t, "based on name and description")),
           ...suggested.filter((t) => !matched.includes(t)).map((t) => row(t, `used in ${plural(used(t), "role")}`)),
         ]),
-        others.length ? el("details", { className: "more" }, el("summary", {}, `Show all tools (${others.length} more)`), el("div", { className: "rows" }, ...others.map((t) => row(t)))) : null),
+        others.length ? el("details", { className: "more" }, el("summary", {}, `Show all plugins (${others.length} more)`), el("div", { className: "rows" }, ...others.map((t) => row(t)))) : null),
+    servers,
     el("section", { className: "pick-group" },
       el("h3", {}, p ? `Outside plugins of ${p.name}` : "Outside plugins on this Mac"),
       el("p", { className: "meta" }, p ? "The sub-role gets a copy of them. Turn off each one that it does not need." : "Plugins from other marketplaces. The mode turns them on in each project."),

@@ -2,8 +2,8 @@ import { el, icon, keepFocus } from "./dom.js";
 import { readUsage } from "./manage.js";
 import { readPlugins } from "./toolswitch.js";
 import { shelfSkills, costs, readSizes, tokenChip, subRolesOf } from "./modes.js";
-import { MAX_DESCRIPTION, STEPS, fresh, nameCheck, nameStep, toolsStep } from "./wizardparts.js";
-import { previewStep, serversStep, skillsStep } from "./wizardsteps.js";
+import { MAX_DESCRIPTION, STEPS, fresh, nameCheck, nameStep } from "./wizardparts.js";
+import { pluginsStep, previewStep, skillsStep } from "./wizardsteps.js";
 
 let state = null;
 
@@ -48,7 +48,7 @@ export function wizardPanel(model, modes, refresh, parentPreset) {
   const go = (n) => {
     state.step = n;
     state.reached = Math.max(state.reached, n);
-    if (n === 4) state.preview = null;
+    if (n === 3) state.preview = null;
     draw();
     panel.querySelector(".wizard-title")?.focus();
   };
@@ -74,7 +74,7 @@ export function wizardPanel(model, modes, refresh, parentPreset) {
   };
 
   function bar() {
-    return el("ol", { className: "journey-bar five", ariaLabel: "Steps" }, ...STEPS.map((label, i) => {
+    return el("ol", { className: "journey-bar", ariaLabel: "Steps" }, ...STEPS.map((label, i) => {
       const done = i < state.step;
       const current = i === state.step;
       const reach = i <= state.reached && (i === 0 || valid());
@@ -92,7 +92,7 @@ export function wizardPanel(model, modes, refresh, parentPreset) {
   }
 
   function draw() {
-    const step = [nameStep, toolsStep, serversStep, skillsStep, previewStep][state.step](w);
+    const step = [nameStep, pluginsStep, skillsStep, previewStep][state.step](w);
     const title = state.parent ? `New sub-role of ${state.parent}` : "New role";
     keepFocus(panel, () => panel.replaceChildren(
       el("div", { className: "mode-head" },
@@ -114,7 +114,7 @@ export function wizardPanel(model, modes, refresh, parentPreset) {
   });
   Promise.resolve(readUsage()).then((data) => {
     w.usage = data;
-    if (state && panel.isConnected && state.step === 3) draw();
+    if (state && panel.isConnected && state.step === 2) draw();
   }).catch(() => {});
   draw();
   return panel;
