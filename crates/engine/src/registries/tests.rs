@@ -67,3 +67,21 @@ fn refreshes_after_a_day_and_waits_after_a_failure() {
     assert!(is_old(&record(Some(0), Some(0)), day + 60));
     assert!(!is_old(&record(Some(0), Some(day)), day + 60));
 }
+
+#[test]
+fn keeps_the_first_registry_of_a_name() {
+    use serde_json::json;
+    let names = ["claude-plugins-official".to_string(), "openai-curated".to_string()];
+    let mut lists = vec![
+        vec![json!({ "kind": "plugin", "name": "figma" })],
+        vec![
+            json!({ "kind": "plugin", "name": "figma" }),
+            json!({ "kind": "mcp", "name": "figma", "from": "figma" }),
+            json!({ "kind": "plugin", "name": "spreadsheets" }),
+        ],
+    ];
+    super::dedupe(&mut lists, &names);
+    assert_eq!(lists[0][0]["alsoIn"], json!(["openai-curated"]));
+    let left: Vec<&str> = lists[1].iter().map(|e| e["name"].as_str().unwrap()).collect();
+    assert_eq!(left, ["spreadsheets"], "the copy and its server go, the other plugin stays");
+}

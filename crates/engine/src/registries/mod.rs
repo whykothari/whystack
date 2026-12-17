@@ -7,6 +7,7 @@ pub use copy_entry::pick;
 pub use git_copy::{STAGING, cache_dir, refresh_old};
 pub use read_entries::{Entry, Kind, entries};
 
+use adapters::marketplaces::OFFICIAL;
 use git_copy::{Record, fetch, record_of, remove_copy};
 use serde_json::{Value, json};
 use whystack_stack::Stack;
@@ -25,10 +26,25 @@ pub fn default_stack() -> String {
     std::env::var("WHYSTACK_DEFAULT_STACK").unwrap_or_else(|_| DEFAULT_STACK.to_string())
 }
 
+pub fn built_in() -> Vec<Added> {
+    let own = Added { name: BUILT_IN.to_string(), url: default_stack(), git_ref: None, marketplace: false };
+    let official = OFFICIAL.iter().map(|(name, url)| Added {
+        name: name.to_string(),
+        url: url.to_string(),
+        git_ref: None,
+        marketplace: true,
+    });
+    std::iter::once(own).chain(official).collect()
+}
+
+pub fn is_built_in(name: &str) -> bool {
+    name == BUILT_IN || OFFICIAL.iter().any(|(n, _)| *n == name)
+}
+
 pub fn all() -> Result<Vec<Added>, String> {
     let settings = toml_json(&root()?.join(STACK_FILE)).unwrap_or(Value::Null);
-    let mut list = vec![Added { name: BUILT_IN.to_string(), url: default_stack(), git_ref: None, marketplace: false }];
-    list.extend(added_registries(&settings).into_iter().flatten().filter(|r| r.name != BUILT_IN));
+    let mut list = built_in();
+    list.extend(added_registries(&settings).into_iter().flatten().filter(|r| !is_built_in(&r.name)));
     Ok(list)
 }
 
@@ -98,8 +114,8 @@ pub enum Removed {
 }
 
 pub fn remove(name: &str, yes: bool) -> Result<Removed, String> {
-    if name == BUILT_IN {
-        return Err(format!("{BUILT_IN} is built in, so whystack keeps it"));
+    if is_built_in(name) {
+        return Err(format!("{name} is built in, so whystack keeps it"));
     }
     find(name)?;
     let used = users(name)?;
@@ -113,16 +129,56 @@ pub fn remove(name: &str, yes: bool) -> Result<Removed, String> {
     Ok(Removed::Done)
 }
 
+fn dedupe(lists: &mut [Vec<Value>], names: &[String]) {
+    let mut first: std::collections::HashMap<(String, String), (usize, usize)> = Default::default();
+    for at in 0..lists.len() {
+        let mut gone: Vec<String> = Vec::new();
+        let mut kept = Vec::new();
+        for entry in std::mem::take(&mut lists[at]) {
+            let text = |key: &str| entry[key].as_str().unwrap_or_default().to_string();
+            if let Some(parent) = entry["from"].as_str() {
+                if !gone.iter().any(|g| g == parent) {
+                    kept.push(entry);
+                }
+                continue;
+            }
+            match first.get(&(text("kind"), text("name"))) {
+                Some(&(row, index)) => {
+                    let alsoin = &mut lists[row][index]["alsoIn"];
+                    let mut known = alsoin.as_array().cloned().unwrap_or_default();
+                    known.push(json!(names[at]));
+                    *alsoin = json!(known);
+                    gone.push(text("name"));
+                }
+                None => {
+                    first.insert((text("kind"), text("name")), (at, kept.len()));
+                    kept.push(entry);
+                }
+            }
+        }
+        lists[at] = kept;
+    }
+}
+
 pub fn list_json() -> Result<String, String> {
     let stack = Stack::load(&root()?)?;
-    let rows: Vec<Value> = all()?
-        .into_iter()
+    let rows = all()?;
+    let names: Vec<String> = rows.iter().map(|r| r.name.clone()).collect();
+    let mut lists: Vec<Vec<Value>> = rows
+        .iter()
         .map(|r| {
+            let list = git_copy::copy_of(r).map(|dir| entries(&dir)).unwrap_or_default();
+            list.iter().map(|e| e.to_json(&stack, &r.name)).collect()
+        })
+        .collect();
+    dedupe(&mut lists, &names);
+    let rows: Vec<Value> = rows
+        .into_iter()
+        .zip(lists)
+        .map(|(r, entries)| {
             let record = record_of(&r);
-            let list = git_copy::copy_of(&r).map(|dir| entries(&dir)).unwrap_or_default();
-            let entries: Vec<Value> = list.iter().map(|e| e.to_json(&stack, &r.name)).collect();
             json!({
-                "name": r.name, "source": r.url, "ref": r.git_ref, "builtIn": r.name == BUILT_IN,
+                "name": r.name, "source": r.url, "ref": r.git_ref, "builtIn": is_built_in(&r.name),
                 "marketplace": r.marketplace, "commit": record.commit, "fetchedAt": record.at,
                 "error": record.error, "entries": entries,
             })
