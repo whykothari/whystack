@@ -107,7 +107,7 @@ function roleList(model, modes) {
   });
   if (model.shelf) {
     staleRoles().then((list) => {
-      for (const item of families.flat()) if (list.includes(item.dataset.mode)) item.querySelector(".role-mark").replaceWith(badge("needs Refresh", "warning"));
+      for (const item of families.flat()) if (list.includes(item.dataset.mode)) item.querySelector(".role-mark").replaceWith(badge("needs Sync", "warning"));
     });
   }
   return el("div", { className: "role-list" },

@@ -14,28 +14,29 @@ function useOnProject(model, mode) {
   return el("button", { type: "button", className: "quiet", ariaLabel: `Use ${mode.name} on a project`, title: "Use on a project", onclick: () => openPickMode(model, null, null, mode.name) }, icon("use"), "Use");
 }
 
-function refreshButton(mode, refresh) {
-  const button = el("button", { type: "button", className: "icon-button role-refresh", ariaLabel: `Refresh ${mode.name}`, title: "Refresh: copy the skills again from skill-registry/" }, icon("sync"));
-  button.dataset.key = "role-refresh";
-  button.onclick = whileBusy(button, async () => {
-    const result = await postJson("api/stack/refresh", { modes: [mode.name] }).catch((error) => ({ ok: false, output: error.message }));
-    await refresh(result.ok === false ? `whystack refresh failed: ${result.output || "no output"}` : `Refreshed ${mode.name}.`);
-  });
-  return button;
-}
-
 const LISTS = [["tools", "Plugins"], ["skills", "Skills"], ["plugins", "Outside plugins"]];
 
-function syncButton(model, modes, mode, refresh) {
+async function copySkills(mode, refresh, done) {
+  const result = await postJson("api/stack/refresh", { modes: [mode.name] }).catch((error) => ({ ok: false, output: error.message }));
+  await refresh(result.ok === false ? `${done} whystack refresh failed: ${result.output || "no output"}` : done);
+}
+
+function syncButton(modes, mode, refresh) {
   const role = modes.find((m) => m.name === mode.parent);
-  const button = el("button", { type: "button", className: "quiet", title: `Copy changes from ${mode.parent} to ${mode.name}` }, icon("sync"), "Sync with role");
+  const tip = role ? `Copy changes from ${role.name}, and skills from skill-registry/` : "Copy skills again from skill-registry/";
+  const button = el("button", { type: "button", className: "quiet", ariaLabel: `Sync ${mode.name}`, title: tip }, icon("sync"), "Sync");
+  button.dataset.key = "role-sync";
   button.onclick = whileBusy(button, async () => {
+    if (!role) {
+      await copySkills(mode, refresh, `Synced ${mode.name}.`);
+      return;
+    }
     const changes = LISTS.flatMap(([key, label]) => [
       ...without(role[key], mode[key]).map((name) => ({ key, label, name, add: true })),
       ...without(mode[key], role[key]).filter((name) => name !== mode.name).map((name) => ({ key, label, name, add: false })),
     ]);
     if (!changes.length) {
-      await askModal(`${mode.name} matches ${role.name}`, [el("p", {}, `${mode.name} has each plugin and skill of ${role.name}, and no other.`)], [{ label: "Close", value: null, tone: "primary" }]);
+      await copySkills(mode, refresh, `${mode.name} matches ${role.name}. Copied the skills again.`);
       return;
     }
     const checks = changes.map((c) => el("input", { type: "checkbox", checked: c.add, ariaLabel: `${c.add ? "Add" : "Remove"} ${c.name}` }));
@@ -59,9 +60,7 @@ function syncButton(model, modes, mode, refresh) {
         if (key === "tools") await postJson("api/stack/role/tools", { role: mode.role.name, mode: mode.name, tools: next(key) });
         else await postJson("api/stack/role/list", { role: mode.role.name, mode: mode.name, key, names: next(key) });
       }
-      const result = await postJson("api/stack/refresh", { modes: [mode.name] }).catch((error) => ({ ok: false, output: error.message }));
-      const done = `Synced ${mode.name} with ${role.name}: ${plural(picked.length, "change")}.`;
-      await refresh(result.ok === false ? `${done} whystack refresh failed: ${result.output || "no output"}` : done);
+      await copySkills(mode, refresh, `Synced ${mode.name} with ${role.name}: ${plural(picked.length, "change")}.`);
     } catch (error) {
       await refresh(`Sync stopped: ${error.message}`);
     }
@@ -113,7 +112,7 @@ function modePanel(model, modes, mode, tab, refresh) {
   const stale = el("span");
   if (model.shelf && !core) {
     staleRoles().then((list) => {
-      if (list.includes(mode.name)) stale.replaceWith(badge("needs Refresh", "warning"));
+      if (list.includes(mode.name)) stale.replaceWith(badge("needs Sync", "warning"));
     });
   }
   const body = open === "files" ? filesTab(model, mode, refresh)
@@ -125,7 +124,7 @@ function modePanel(model, modes, mode, tab, refresh) {
     el("div", { className: "mode-head" },
       el("div", { className: "mode-head-text" },
         el("div", { className: "mode-title" }, title, kind, stale, roleTokens(model, modes, mode),
-          model.shelf && !core ? refreshButton(mode, refresh) : null, mode.parent ? syncButton(model, modes, mode, refresh) : null, core ? null : useOnProject(model, mode)),
+          model.shelf && !core ? syncButton(modes, mode, refresh) : null, core ? null : useOnProject(model, mode)),
         el("p", { className: "muted" }, mode.description || "No description."))),
     el("nav", { className: "tabs", ariaLabel: `Parts of ${mode.name}` }, ...tabs.map(([id, label]) => el("a", {
       className: `tab${id === open ? " active" : ""}`, href: modeHref(mode.name, id === tabs[0][0] ? null : id), ariaCurrent: id === open ? "page" : null, dataset: { label },

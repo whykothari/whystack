@@ -114,7 +114,7 @@ export function filesTab(model, mode, refresh) {
     const tools = el("div", { className: "explorer-tools" }, ...(source ? [el("a", { className: "button", href: file === "SKILL.md" ? `#/skills/${name}` : `#/skills/${name}/${file}`, title: `Edit skill-registry/${name}/${file}` }, icon("pencil"), "Edit in Skills")] : []));
     viewer.replaceChildren(...[
       el("div", { className: "explorer-path" }, el("span", {}, path), tools),
-      source ? el("p", { className: "muted explorer-note" }, `A copy of skill-registry/${name}/${file}. Refresh writes it again.`) : null,
+      source ? el("p", { className: "muted explorer-note" }, `A copy of skill-registry/${name}/${file}. Sync writes it again.`) : null,
       shown,
     ].filter(Boolean));
     if (kind === "md" && text) addPreview(tools, shown, () => text);
