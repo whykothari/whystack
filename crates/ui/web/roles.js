@@ -8,7 +8,7 @@ import { filesTab, projectsTab } from "./rolefiles.js";
 import { modeLists, without, withAll } from "./rolelists.js";
 import { listPage } from "./roletable.js";
 
-const TABS = [["tools", "Plugins"], ["mcp", "MCPs"], ["skills", "Skills"], ["projects", "Projects"], ["files", "Files"]];
+const TABS = [["tools", "Plugins"], ["skills", "Skills"], ["projects", "Projects"], ["files", "Files"]];
 
 function useOnProject(model, mode) {
   return el("button", { type: "button", className: "quiet", ariaLabel: `Use ${mode.name} on a project`, title: "Use on a project", onclick: () => openPickMode(model, null, null, mode.name) }, icon("use"), "Use");

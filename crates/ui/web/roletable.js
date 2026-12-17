@@ -7,10 +7,6 @@ import { readProjects } from "./rolefiles.js";
 
 const skillTotal = (modes, mode) => new Set([...(modes.find((m) => m.name === "core")?.skills ?? []), ...mode.skills]).size;
 const pluginTotal = (mode) => new Set([...mode.tools, ...mode.plugins]).size;
-const mcpTotal = (model, mode) => {
-  const fromTools = mode.tools.flatMap((name) => model.tools.find((t) => t.name === name)?.mcpServers ?? []);
-  return new Set(fromTools).size;
-};
 const aboutOf = (mode) => {
   const text = firstSentence(mode.description).replace(/^The [\w-]+ role:\s*/i, "");
   return text.charAt(0).toUpperCase() + text.slice(1);
@@ -85,7 +81,6 @@ function roleList(model, modes) {
       projects,
       num("Plugins", isCore ? "–" : String(pluginTotal(mode))),
       num("Skills", String(isCore ? mode.skills.length : skillTotal(modes, mode))),
-      num("MCP servers", String(mcpTotal(model, mode))),
       el("span", { className: "role-act" }, ...(isCore ? [] : rowMenu(model, mode))));
     item.dataset.mode = mode.name;
     item.onclick = (event) => {
@@ -112,10 +107,10 @@ function roleList(model, modes) {
   }
   return el("div", { className: "role-list" },
     el("div", { className: "role-row role-head", ariaHidden: "true" },
-      el("span", {}, "Mode"), el("span", { className: "role-num" }, "Projects"), el("span", { className: "role-num" }, "Plugins"), el("span", { className: "role-num" }, "Skills"), el("span", { className: "role-num" }, "MCPs"), el("span")),
+      el("span", {}, "Mode"), el("span", { className: "role-num" }, "Projects"), el("span", { className: "role-num" }, "Plugins"), el("span", { className: "role-num" }, "Skills"), el("span")),
     el("div", { role: "list", ariaLabel: "Roles and sub-roles" },
       ...families.map((rows) => el("div", { className: "role-family", role: "none" }, ...rows))),
-    el("div", { className: "button-row role-add" }, el("a", { className: "button quiet", href: "#/roles/new" }, icon("plus"), "New role")));
+    el("a", { className: "role-add", href: "#/roles/new" }, icon("plus"), "New role"));
 }
 
 export function listPage(model, modes) {

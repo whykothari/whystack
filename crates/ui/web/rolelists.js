@@ -1,4 +1,4 @@
-import { el, icon, postJson } from "./dom.js";
+import { badge, el, icon, postJson } from "./dom.js";
 import { message, say, askModal } from "./edit.js";
 import { subRolesOf } from "./modes.js";
 import { addServers } from "./serveradd.js";
@@ -60,11 +60,11 @@ function addMenu(label, options, onPick, create = null, more = null) {
   const opener = el("button", { type: "button", className: "quiet", ariaLabel: label, title: label, ariaExpanded: "false" }, icon("plus"), "Add");
   const search = el("input", { type: "search", className: "search", placeholder: "Search", ariaLabel: `Search. ${label}`, autocomplete: "off", spellcheck: false });
   const list = el("div", { className: "add-list" });
-  const top = create ? el(create.href ? "a" : "button", { className: "role-menu-item add-item add-create", ...(create.href ? { href: create.href } : { type: "button", ariaHasPopup: "dialog" }), onclick: () => {
+  const tops = [create].flat().filter(Boolean).map((c) => el(c.href ? "a" : "button", { className: "role-menu-item add-item add-create", ...(c.href ? { href: c.href } : { type: "button", ariaHasPopup: "dialog" }), onclick: () => {
     menu.hidePopover();
-    create.onclick?.();
-  } }, el("span", { className: "add-name" }, icon("plus"), create.label)) : null;
-  const menu = el("div", { className: "role-menu add-menu", popover: "auto", role: "dialog", ariaLabel: label }, ...[search, top, list].filter(Boolean));
+    c.onclick?.();
+  } }, el("span", { className: "add-name" }, icon("plus"), c.label)));
+  const menu = el("div", { className: "role-menu add-menu", popover: "auto", role: "dialog", ariaLabel: label }, search, ...tops, list);
   let outside = [];
   let note = "";
   const draw = () => {
@@ -218,10 +218,11 @@ export function modeLists(model, modes, mode, refresh, title) {
       : el("span", { className: "role-item-main" }, el("span", { className: "role-item-name" }, name), about ? el("span", { className: "role-item-about" }, about) : null),
     el("span", { className: "role-item-source" }, el("span", { className: "visually-hidden" }, "Source: "), source),
     href ? el("span", { className: "role-item-go" }, icon("chevron")) : null);
+  const rank = (row) => (row.dataset.self ? 0 : row.querySelector(".role-lock") ? 2 : 1);
   const list = (items, empty) => (items.length
     ? el("div", { className: "rows role-items" },
       el("div", { className: "role-cols" }, el("span", { ariaHidden: "true" }, "Name"), el("span", { ariaHidden: "true" }, "Source")),
-      el("div", { className: "role-rows", role: "list" }, ...items))
+      el("div", { className: "role-rows", role: "list" }, ...items.sort((a, b) => rank(a) - rank(b))))
     : el("p", { className: "muted" }, empty));
   const from = (name, noun) => `This ${noun} comes from ${name}`;
   const removed = (names, noun) => `Removed ${names.length > 3 ? plural(names.length, noun) : names.join(", ")} from ${mode.name}.`;
@@ -259,38 +260,38 @@ export function modeLists(model, modes, mode, refresh, title) {
   };
   const toolOf = (name) => model.tools.find((t) => t.name === name);
   const skillOf = (name) => model.shelfSkills.find((s) => s.name === name);
-  const skillItem = (name, pick, source) => item(name, about(skillOf(name)?.description), model.shelf ? `#/skills/${name}` : null, model.shelf && pick, source);
-  const toolItem = (name, pick, source) => item(name, about(toolOf(name)?.description), `#/plugins/${encodeURIComponent(name)}`, pick, source);
+  const skillItem = (name, pick, source) => {
+    const row = item(name, about(skillOf(name)?.description), model.shelf ? `#/skills/${name}` : null, model.shelf && pick, source);
+    if (name === mode.name) row.dataset.self = "true";
+    return row;
+  };
+  const serverOnly = (tool) => tool?.mcpServers.length === 1 && !tool.skills.length;
+  const toolItem = (name, pick, source) => {
+    const row = item(name, about(toolOf(name)?.description), `#/plugins/${encodeURIComponent(name)}`, pick, source);
+    if (serverOnly(toolOf(name))) row.querySelector(".role-item-name").append(" ", badge("MCP"));
+    return row;
+  };
 
   return {
     tools: () => {
       const rows = list([
         ...mode.tools.map((name) => toolItem(name, true)),
         ...mode.plugins.map((name) => item(name, "Outside plugin", null, "This is not managed by the stack")),
-      ], "This mode turns on no plugin of its own.");
-      const pick = picker(rows, "plugin", (names) => setTools(mode.tools.filter((t) => !names.includes(t)), removed(names, "plugin")));
-      return fill(
-        head([
-          pick.button,
-          ...addMenu(`Add a plugin to ${mode.name}`, model.tools.filter((t) => !mode.tools.includes(t.name)).map((t) => ({ name: t.name, about: about(t.description) })),
-            addPlugin, { label: "Create a new plugin", href: "#/plugins/new" }, async () => (await registryChoices("plugin")).filter(newPlugin)),
-        ]),
-        rows);
-    },
-    mcp: () => {
-      const alone = (tool) => tool.mcpServers.length === 1 && !tool.skills.length;
-      const rows = list(mode.tools.map(toolOf).filter(Boolean).flatMap((tool) => tool.mcpServers.map((server) => item(server, "", `#/plugins/${encodeURIComponent(tool.name)}`,
-        alone(tool) || `This is part of the ${tool.name} plugin`, `${tool.name} plugin`))), "This mode has no MCP server. Each one comes with a plugin.");
-      const pick = picker(rows, "MCP server", (names) => setTools(mode.tools.filter((t) => !(toolOf(t) && alone(toolOf(t)) && names.includes(toolOf(t).mcpServers[0]))), removed(names, "MCP server")));
+      ], "This mode turns on no plugin or MCP server of its own.");
+      const pick = picker(rows, "plugin or MCP server", (names) => setTools(mode.tools.filter((t) => !names.includes(t)), removed(names, "plugin")));
       const names = takenNames(model, modes);
       const create = () => addServers({ name: mode.name, inputs: true, onAdd: addNew, taken: (n) => names.has(n) });
+      const pickEntry = (name, entry) => (entry?.from ? addPlugin(entry.from, { ...entry, kind: "plugin", name: entry.from }) : addPlugin(name, entry));
+      const outside = async () => {
+        const [plugins, servers] = await Promise.all([registryChoices("plugin"), registryChoices("mcp")]);
+        return [...plugins, ...servers].filter(newPlugin);
+      };
       return fill(
         head([
           pick.button,
-          ...addMenu(`Add an MCP server to ${mode.name}`,
-            model.tools.filter((t) => !mode.tools.includes(t.name)).flatMap((t) => t.mcpServers.map((server) => ({ name: server, about: about(t.description), from: t.name }))),
-            (name, entry) => addPlugin(entry.from, entry.registry ? { ...entry, kind: "plugin", name: entry.from } : undefined),
-            { label: "Add a new MCP server", onclick: create }, async () => (await registryChoices("mcp")).filter(newPlugin)),
+          ...addMenu(`Add a plugin or MCP server to ${mode.name}`,
+            model.tools.filter((t) => !mode.tools.includes(t.name)).map((t) => ({ name: t.name, about: about(t.description) })), pickEntry,
+            [{ label: "Create a new plugin", href: "#/plugins/new" }, { label: "Add a new MCP server", onclick: create }], outside),
         ]),
         rows);
     },
