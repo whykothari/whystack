@@ -25,7 +25,7 @@ flowchart LR
   end
   subgraph stack["whystack-default repo<br/>cloned into stack/ or ~/.whystack/stack"]
     roles["roles/<br/>core, design,<br/>engineering, marketing"]
-    tools["tools/"]
+    tools["plugin-registry/"]
     agents["agents/<br/>AGENTS.md, stack.toml"]
     mods["mods/"]
     market[".claude-plugin/ .agents/<br/>marketplaces"]
@@ -66,7 +66,7 @@ A mode names its skills and MCP servers, and can pick outside plugins by name. `
 
 ```toml
 # roles/marketing/cmo/cmo.toml
-skills = ["marketing", "cmo"]   # the skills of this mode, by name in skills-registry/ of the stack
+skills = ["marketing", "cmo"]   # the skills of this mode, by name in skill-registry/ of the stack
 mcp = []                        # optional: more MCP servers, by name in mcp-registry/ of the stack. Tool servers come with their plugins
 plugins = ["canva@claude-plugins-official"] # optional outside plugins, as name@marketplace
 ```
@@ -84,7 +84,7 @@ whystack brings skills, plugins, MCP servers, and hooks. It does not manage agen
 | Command | What it does |
 | --- | --- |
 | `whystack link` | Link the agent files, and the core skills and their tools, into this computer. A role is never linked to the computer. Copy the listed skills of each mode into its plugin. Copy the skills off, plugins, and hooks of `stack.toml`. `--dry-run` writes nothing. |
-| `whystack refresh [mode...] [--check]` | Copy the listed skills of each mode again from `skills-registry/`. `--check` only names the modes whose copies differ. |
+| `whystack refresh [mode...] [--check]` | Copy the listed skills of each mode again from `skill-registry/`. `--check` only names the modes whose copies differ. |
 | `whystack mode <name> [folder]` | Pick the mode of a project, with git or without. `none` removes it. No name shows the mode. |
 | `whystack check` | Check every skill, config, link, and marketplace. |
 | `whystack status`, `whystack log` | Count local changes. Show the changelog of this computer. |
@@ -92,6 +92,7 @@ whystack brings skills, plugins, MCP servers, and hooks. It does not manage agen
 | `whystack undo [folder \| --computer]` | Undo the last change that whystack made in a project, or with `--computer` on this computer. |
 | `whystack stats` | Count how often each connected agent loaded each skill in the last 30 days. |
 | `whystack init [--default \| --empty \| --from <git URL or folder>]` | Put a stack in `~/.whystack/stack`. See [A stack of your own](#a-stack-of-your-own). |
+| `whystack registry list \| add \| remove \| update` | Manage the registries that the Add menus read. See [Registries](#registries). |
 | `whystack ui` | Open whystack-ui. In a clone with no whystack-ui on PATH, it builds one with cargo first. |
 | `whystack doctor` | Check the home, the stack, the state folder, the records, the vault key, git, and the versions of whystack-cli and whystack-ui. It changes nothing. |
 | `whystack cleanup [--dry-run]` | Remove what a stopped run left. |
@@ -103,22 +104,34 @@ whystack brings skills, plugins, MCP servers, and hooks. It does not manage agen
 
 ## A stack of your own
 
-whystack works with any stack repo that keeps `roles/`, `tools/`, `agents/`, and both marketplaces at its top. `whystack init` puts one in `~/.whystack/stack`, and whystack-ui runs the same command on first run. `--default` clones whystack-default from GitHub, `--empty` clones the `empty` branch of whystack-default, and `--from` clones your stack or links `~/.whystack/stack` to its folder. A clone keeps its `origin`, so `git pull` in `~/.whystack/stack` gets updates. The bare stack holds:
+whystack works with any stack repo that keeps `roles/`, `skill-registry/`, `mcp-registry/`, `plugin-registry/`, `agents/`, and both marketplaces at its top. `whystack init` puts one in `~/.whystack/stack`, and whystack-ui runs the same command on first run. `--default` copies whystack-default from GitHub. `--empty` writes a bare stack and needs no network. Both give you a git repo of your own, with one commit and no `origin`. `--from` clones your stack, which keeps its `origin`, or links `~/.whystack/stack` to its folder. The bare stack holds:
 
 | Path | What it holds |
 | --- | --- |
 | `roles/core/core/` | `core.toml` names the skills and MCP servers that every mode gets. Its plugin can have any name. The computer links it, so no role plugin depends on it. |
-| `skills-registry/`, `mcp-registry/` | The skills and MCP servers that modes name. |
-| `tools/` | Empty. A tool holds the skills and MCP servers of one outside program. |
+| `skill-registry/`, `mcp-registry/` | The skills and MCP servers that modes name. |
+| `plugin-registry/` | Empty. A tool holds the skills and MCP servers of one outside program. |
 | `agents/AGENTS.md`, `agents/claude/CLAUDE.md` | The rules that every agent reads. |
 | `agents/stack.toml` | Empty. `whystack link` copies only the skills off, plugins, and hooks that you add. |
 | `.claude-plugin/`, `.agents/plugins/` | Both marketplaces, named whystack-home. |
 
-Then make modes in whystack-ui: on the Roles page, click New role. The wizard picks the tools, MCP servers, and skills, and shows each file diff before Apply. A role gets a skill in `skills-registry/` and `roles/<role>/<role>/<role>.toml` of the same name. A sub-role gets `roles/<role>/<sub-role>/` with a copy of the role lists, and a skill that loads only when called. `whystack link` leaves out each agent file that the stack does not have, such as the status line.
+Then make modes in whystack-ui: on the Roles page, click New role. The wizard picks the tools, MCP servers, and skills, and shows each file diff before Apply. A role gets a skill in `skill-registry/` and `roles/<role>/<role>/<role>.toml` of the same name. A sub-role gets `roles/<role>/<sub-role>/` with a copy of the role lists, and a skill that loads only when called. `whystack link` leaves out each agent file that the stack does not have, such as the status line.
 
 To install both commands and clone your stack into `~/.whystack/stack` in one step: `curl -fsSL https://tools.whykothari.com/whystack/install.sh | bash -s -- --stack <git URL>`.
 
-The installer downloads the release files from GitHub with no sign-in, so it works only while the whystack repo is public. `--default` clones whystack-default the same way, so it works only while that repo is public, or with your GitHub access to it. While it is private, install from a clone: clone the repo with your GitHub access, then run `bin/whystack ui`, which builds whystack-ui with cargo.
+The installer downloads the release files from GitHub with no sign-in, so it works only while the whystack repo is public. `--default` copies whystack-default the same way, so it works only while that repo is public, or with your GitHub access to it. While it is private, install from a clone: clone the repo with your GitHub access, then run `bin/whystack ui`, which builds whystack-ui with cargo.
+
+### Registries
+
+A registry is a git repo that new plugins, skills, and MCP servers come from. whystack-default is the built-in registry `whystack`. `whystack registry add <owner/repo or git URL>` adds another one: a stack, a Claude or Codex marketplace, or a repo with `skills/`. The list is in `[registries]` in `agents/stack.toml`, so it moves with your stack.
+
+| You pick | What whystack does |
+| --- | --- |
+| A skill, plugin, or MCP server of a stack | Copies it into `skill-registry/`, `plugin-registry/`, or `mcp-registry/` of your stack. Skills and plugins get the source and commit in `SOURCE.toml`. Later changes in the registry do not change your copy. |
+| A plugin of a marketplace | Writes its name, `name@marketplace`, in the mode. The agent installs it. Run `whystack link` after you add the registry. |
+| An MCP server that a plugin brings | Adds that plugin. |
+
+whystack keeps a shallow copy of each registry in `~/.whystack/state/cache/registries/<name>/`. whystack-ui refreshes a copy older than 24 hours in the background. `whystack registry update` and the Refresh button do it at once. When a refresh fails, the old copy stays, and the Registries page shows its age and the error. `whystack mode` never reads the network.
 
 ## whystack-ui
 
@@ -129,7 +142,7 @@ whystack-ui is a local page that shows a stack and runs the `whystack` commands.
 | Manage | `127.0.0.1:4747` | The stack, the links on this computer, the agent providers it finds, projects, skill usage, and buttons for `whystack status`, `log`, `link`, and `check`. The providers list shows the last saved read at once, then reads each CLI again. Each provider card has buttons to install, sign in, sign out, and update it. The page also lists the public ACP registry. The sidebar footer has a Usage button and an update button, as in T3 Code. The update button checks the agent CLIs and desktop apps of the providers, and a pill above it names an update that is out. Each update runs through the installer that put the program there. Usage opens a modal: tokens and API cost estimates per provider, day, and model from the Claude Code and Codex session logs, with prices from the public LiteLLM list, the plan limits that `claude` and `codex` report, and the skill and tool counts. MCP servers shows each server per agent. `claude mcp list`, the Codex app-server, and `opencode mcp list` start each server and say if it answers. Antigravity lists its servers with `agy mcp list`, which says only if each one is on. Cursor, VS Code, and Copilot have no such check, so the page reads their settings files only. Sign-in runs `claude mcp` and `codex mcp` login and logout, so each agent keeps its own tokens. On a provider page, the list also holds the servers of the stack and the servers that only one agent has. Claude and Codex get a switch per server. For Claude it runs `claude mcp add-json --scope user` with the definition on stdin. When Claude refuses stdin, as inside a Claude Code session, the page passes the definition as an argument only when it has no secret field, and asks you to start whystack ui from a terminal otherwise. It runs `claude mcp remove` to turn it off; a server with an OAuth client of its own gets no off switch, as removing it deletes the client secret that Claude keeps. For Codex it sets `enabled` in `~/.codex/config.toml` and keeps the rest of the table, and a server that Codex lacks goes in as a new table there. The page keeps a copy of each server in its state folder, so an off server stays on the list. Secret values, such as headers, env values, arguments, and a URL with a query or a password, go in the Keychain, not in that copy. |
 | Hosted | The public page | The stack on main of whystack-default, install steps, recent changes, and feedback forms |
 
-On first run, whystack-ui asks "Use the default stack?": yes clones whystack-default into `~/.whystack/stack`, no starts an empty stack there, or you clone or link your own stack. The page runs `whystack init`, so the command and the page make the same home. Both commands use `stack/` of the whystack clone that they come from, else `~/.whystack/stack` (or `$WHYSTACK_HOME/stack`). A worktree of whystack uses `stack/` of the main clone. The page also asks for the folders that hold your projects. `--first-run` shows this page in a build from a clone, to test it with a scratch `HOME`.
+On first run, whystack-ui asks "Use the default stack?": yes copies whystack-default into `~/.whystack/stack`, no starts an empty stack there, or you clone or link your own stack. The page runs `whystack init`, so the command and the page make the same home. Both commands use `stack/` of the whystack clone that they come from, else `~/.whystack/stack` (or `$WHYSTACK_HOME/stack`). A worktree of whystack uses `stack/` of the main clone. The page also asks for the folders that hold your projects. `--first-run` shows this page in a build from a clone, to test it with a scratch `HOME`.
 
 The Projects page lists each folder in each workspace as a project, with its sub-projects. You can also add one project folder that is in no workspace, with git or without. Its explorer shows, edits, makes, and deletes only agent setup files, such as `AGENTS.md`, `CLAUDE.md`, `.mcp.json`, and the files in `.claude/` and `.codex/`. It never lists a file that looks like a secret, and it asks before a delete.
 

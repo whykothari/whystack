@@ -13,6 +13,7 @@ use whystack_stack::find_stack::short;
 pub mod device;
 pub mod mcp_servers;
 pub mod mode;
+pub mod new_stack;
 pub mod plugins;
 pub mod registries;
 pub mod utils;

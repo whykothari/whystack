@@ -2,6 +2,8 @@
 fresh new
 refuse "init with no terminal and no choice stops" "$whystack" init </dev/null
 expect "init --default makes the home" "$whystack" init --default
+[ "$(git -C "$HOME/.whystack/stack" rev-list --count HEAD)" = 1 ] && pass "the stack has its own history" || fail "the stack has its own history"
+[ -z "$(git -C "$HOME/.whystack/stack" remote)" ] && pass "the stack has no origin" || fail "the stack has no origin"
 [ -d "$HOME/.whystack/stack/roles/core" ] && pass "the home has stack/roles/core" || fail "the home has stack/roles/core"
 [ -d "$HOME/.whystack/stack/.git" ] && pass "the stack is a git clone" || fail "the stack is a git clone"
 expect "check passes in the home" "$whystack" check
