@@ -4,6 +4,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use whystack_base::whystack_folders::home_dir;
 use whystack_stack::find_stack::{root, short};
+use whystack_stack::registry::PLUGINS;
 use whystack_stack::repo;
 
 pub const TOOLS: [&str; 2] = ["claude", "codex"];
@@ -107,7 +108,7 @@ pub fn machine_json() -> Result<String, String> {
     let owners = roles
         .iter()
         .map(|role| ("roles", role.clone()))
-        .chain(linked_in("tools")?.into_iter().map(|tool| ("tools", tool)));
+        .chain(linked_in(PLUGINS)?.into_iter().map(|tool| (PLUGINS, tool)));
     let mut skills = Vec::new();
     for (kind, owner) in owners {
         let folders = if kind == "roles" {

@@ -60,7 +60,7 @@ fn config_text(head: &str, lists: &Lists) -> String {
          # whystack writes them as the dependencies of this mode in .claude-plugin/marketplace.json.\n\
          inherit = {inherit}\n\
          \n\
-         # The skills of this mode, by name in skills-registry/. whystack copies them into the plugin of this mode.\n\
+         # The skills of this mode, by name in skill-registry/. whystack copies them into the plugin of this mode.\n\
          skills = {skills}\n\
          \n\
          {mcp}{gap}{plugins}"

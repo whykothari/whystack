@@ -46,7 +46,7 @@ pub fn is_top(path: &str) -> bool {
     path.starts_with(".claude-plugin/") || path.starts_with(".agents/plugins/")
 }
 
-pub const STACK_FOLDERS: [&str; 6] = ["roles", "tools", "agents", "mods", "skills-registry", "mcp-registry"];
+pub const STACK_FOLDERS: [&str; 6] = ["roles", "plugin-registry", "agents", "mods", "skill-registry", "mcp-registry"];
 
 pub fn to_page(path: &str) -> Option<String> {
     let first = path.split('/').next().unwrap_or("");
@@ -138,11 +138,11 @@ pub fn texts(reference: &str, paths: &[&String]) -> Result<Vec<Option<String>>, 
 pub fn wanted(path: &str) -> bool {
     let parts: Vec<&str> = path.split('/').collect();
     match parts.as_slice() {
-        ["tools", _, "plugin.json" | "mcp.json"] => true,
+        ["plugin-registry", _, "plugin.json" | "mcp.json"] => true,
         ["roles", _, _, "plugin.json" | "mcp.json"] => true,
         ["roles", _, mode, name] => name.strip_suffix(".toml") == Some(*mode),
-        ["tools", _, "skills", _, _, ..] | ["roles", _, _, "skills", _, _, ..] => true,
-        ["skills-registry", _, _, ..] => true,
+        ["plugin-registry", _, "skills", _, _, ..] | ["roles", _, _, "skills", _, _, ..] => true,
+        ["skill-registry", _, _, ..] => true,
         ["mcp-registry", name] => name.ends_with(".json"),
         [".claude-plugin", "marketplace.json"] | [".agents", "plugins", "marketplace.json"] => true,
         ["mods", _, ".claude-plugin", "plugin.json"] | ["mods", _, "hooks", "hooks.json"] => true,
@@ -154,10 +154,10 @@ pub fn wanted(path: &str) -> bool {
 pub fn files_json(reference: &str) -> Result<String, String> {
     let scope = [
         "roles",
-        "tools",
+        "plugin-registry",
         "agents",
         "mods",
-        "skills-registry",
+        "skill-registry",
         "mcp-registry",
         ".claude-plugin/marketplace.json",
         ".agents/plugins/marketplace.json",
@@ -181,8 +181,17 @@ fn file_times(reference: &str) -> serde_json::Map<String, Value> {
         return serde_json::Map::new();
     }
     let rev = if reference == WORKTREE { "HEAD" } else { reference };
-    let log =
-        git(&["log", "--format=@%ct", "--name-only", rev, "--", "roles", "tools", "skills-registry", "mcp-registry"]);
+    let log = git(&[
+        "log",
+        "--format=@%ct",
+        "--name-only",
+        rev,
+        "--",
+        "roles",
+        "plugin-registry",
+        "skill-registry",
+        "mcp-registry",
+    ]);
     parse_times(&String::from_utf8_lossy(&log.unwrap_or_default()))
 }
 
@@ -257,7 +266,7 @@ pub fn changes_json(reference: &str) -> Result<String, String> {
         "--",
         "roles",
         "agents",
-        "skills-registry",
+        "skill-registry",
         "mcp-registry",
     ])?;
     let text = String::from_utf8_lossy(&out);

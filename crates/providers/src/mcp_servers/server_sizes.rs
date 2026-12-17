@@ -71,7 +71,7 @@ pub fn keep_sizes(status: &[Value], list: &[Value]) {
 
 pub fn stack_prints(root: &Path) -> HashMap<String, String> {
     let mut out = HashMap::new();
-    for tool in fs::read_dir(root.join("tools")).into_iter().flatten().flatten() {
+    for tool in fs::read_dir(root.join("plugin-registry")).into_iter().flatten().flatten() {
         let text = fs::read_to_string(tool.path().join("mcp.json")).unwrap_or_default();
         let parsed: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
         for (name, server) in parsed["mcpServers"].as_object().into_iter().flatten() {

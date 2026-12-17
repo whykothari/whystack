@@ -111,7 +111,7 @@ impl Stack {
         let tools: BTreeSet<String> = self
             .plugins()
             .into_iter()
-            .filter(|p| p.get("source").and_then(Value::as_str).is_some_and(|s| s.starts_with("./tools/")))
+            .filter(|p| p.get("source").and_then(Value::as_str).is_some_and(|s| s.starts_with("./plugin-registry/")))
             .filter_map(|p| p.get("name").and_then(Value::as_str).map(str::to_string))
             .collect();
         let names: Vec<String> = modes.iter().filter_map(|m| self.role_plugin(m)).collect();

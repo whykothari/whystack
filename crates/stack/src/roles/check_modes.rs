@@ -6,7 +6,7 @@ use crate::text_checks::simple_name;
 use serde_json::Value;
 use std::path::Path;
 
-pub const OLD_LAYOUT: &str = "this stack has the old layout: move the folders in roles/*/skills/ into skills-registry/, and list them in skills in each config";
+pub const OLD_LAYOUT: &str = "this stack has the old layout: move the folders in roles/*/skills/ into skill-registry/, and list them in skills in each config";
 
 pub(crate) fn check_configs(r: &mut Report) {
     let roles = r.stack.roles();

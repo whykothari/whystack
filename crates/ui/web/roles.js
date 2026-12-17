@@ -15,7 +15,7 @@ function useOnProject(model, mode) {
 }
 
 function refreshButton(mode, refresh) {
-  const button = el("button", { type: "button", className: "icon-button role-refresh", ariaLabel: `Refresh ${mode.name}`, title: "Refresh: copy the skills again from skills-registry/" }, icon("sync"));
+  const button = el("button", { type: "button", className: "icon-button role-refresh", ariaLabel: `Refresh ${mode.name}`, title: "Refresh: copy the skills again from skill-registry/" }, icon("sync"));
   button.dataset.key = "role-refresh";
   button.onclick = whileBusy(button, async () => {
     const result = await postJson("api/stack/refresh", { modes: [mode.name] }).catch((error) => ({ ok: false, output: error.message }));

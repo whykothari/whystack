@@ -153,7 +153,7 @@ fn stale_links(ctx: &mut Ctx, want: &[PathBuf], off: &[PathBuf]) -> Result<usize
                 continue;
             }
             let t = target.display().to_string();
-            let root = ["/stack/", "/roles/", "/tools/", "/skills-registry/"]
+            let root = ["/stack/", "/roles/", "/plugin-registry/", "/skill-registry/", "/tools/", "/skills-registry/"]
                 .iter()
                 .find_map(|cut| t.find(cut).map(|i| t[..i].to_string()))
                 .unwrap_or_default();

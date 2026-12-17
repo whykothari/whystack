@@ -78,9 +78,9 @@ mod tests {
             json!({ "path": "roles/r/r/r.toml", "text": "skills = [\"a\"]\n" }),
             json!({ "path": "roles/r/p/p.toml", "text": "skills = [\"b\"]\n" }),
             json!({ "path": "roles/r/r/skills/old/SKILL.md", "text": "x" }),
-            json!({ "path": "skills-registry/a/SKILL.md", "text": "A" }),
-            json!({ "path": "skills-registry/b/SKILL.md", "text": "B" }),
-            json!({ "path": "skills-registry/c/SKILL.md", "text": "C" }),
+            json!({ "path": "skill-registry/a/SKILL.md", "text": "A" }),
+            json!({ "path": "skill-registry/b/SKILL.md", "text": "B" }),
+            json!({ "path": "skill-registry/c/SKILL.md", "text": "C" }),
         ];
         let out = with_role_copies(files);
         let paths: Vec<&str> = out.iter().filter_map(|f| f["path"].as_str()).collect();
@@ -89,14 +89,14 @@ mod tests {
         assert!(!paths.contains(&"roles/r/r/skills/b/SKILL.md"));
         assert!(!paths.contains(&"roles/r/r/skills/c/SKILL.md"));
         assert!(!paths.contains(&"roles/r/r/skills/old/SKILL.md"));
-        assert!(paths.contains(&"skills-registry/c/SKILL.md"));
+        assert!(paths.contains(&"skill-registry/c/SKILL.md"));
     }
 
     #[test]
     fn shows_the_listed_servers_of_each_mode() {
         let files = vec![
             json!({ "path": "roles/r/r/r.toml", "text": "mcp = [\"s\"]\n" }),
-            json!({ "path": "skills-registry/a/SKILL.md", "text": "A" }),
+            json!({ "path": "skill-registry/a/SKILL.md", "text": "A" }),
             json!({ "path": "mcp-registry/s.json", "text": "{\"mcpServers\":{\"s\":{\"command\":\"x\"}}}" }),
         ];
         let out = with_role_copies(files);

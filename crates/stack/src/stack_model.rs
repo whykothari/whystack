@@ -22,7 +22,7 @@ impl Stack {
     }
 
     pub fn tools(&self) -> Vec<String> {
-        names_in(&self.root.join("tools"))
+        names_in(&self.root.join("plugin-registry"))
     }
 
     pub fn short(&self, path: &Path) -> String {

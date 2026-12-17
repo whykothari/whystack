@@ -1,17 +1,28 @@
+mod added;
 mod refresh;
 mod role_copies;
 
+pub use added::*;
 pub use refresh::*;
 pub use role_copies::*;
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
-pub const SKILLS: &str = "skills-registry";
+pub const PLUGINS: &str = "plugin-registry";
+pub const SKILLS: &str = "skill-registry";
 pub const MCP: &str = "mcp-registry";
 
 pub fn on(stack: &Path) -> bool {
     stack.join(SKILLS).is_dir()
+}
+
+pub fn old_names(stack: &Path) -> Vec<String> {
+    [("tools", PLUGINS), ("skills-registry", SKILLS)]
+        .into_iter()
+        .filter(|(old, _)| stack.join(old).is_dir())
+        .map(|(old, new)| format!("rename {old}/ to {new}/"))
+        .collect()
 }
 
 pub fn safe(name: &str) -> bool {

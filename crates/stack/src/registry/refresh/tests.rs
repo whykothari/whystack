@@ -4,11 +4,11 @@ use super::*;
 fn copies_the_listed_skills_and_finds_old_copies() {
     let dir = std::env::temp_dir().join(format!("whystack-refresh-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(dir.join("skills-registry/a/refs")).unwrap();
-    fs::write(dir.join("skills-registry/a/SKILL.md"), "A").unwrap();
-    fs::write(dir.join("skills-registry/a/refs/x.md"), "X").unwrap();
-    fs::write(dir.join("skills-registry/a/run.sh"), "echo").unwrap();
-    fs::set_permissions(dir.join("skills-registry/a/run.sh"), std::os::unix::fs::PermissionsExt::from_mode(0o755))
+    fs::create_dir_all(dir.join("skill-registry/a/refs")).unwrap();
+    fs::write(dir.join("skill-registry/a/SKILL.md"), "A").unwrap();
+    fs::write(dir.join("skill-registry/a/refs/x.md"), "X").unwrap();
+    fs::write(dir.join("skill-registry/a/run.sh"), "echo").unwrap();
+    fs::set_permissions(dir.join("skill-registry/a/run.sh"), std::os::unix::fs::PermissionsExt::from_mode(0o755))
         .unwrap();
     fs::create_dir_all(dir.join("roles/r/r/skills/old")).unwrap();
     fs::write(dir.join("roles/r/r/r.toml"), "skills = [\"a\"]\n").unwrap();
@@ -23,7 +23,7 @@ fn copies_the_listed_skills_and_finds_old_copies() {
     );
     assert_eq!(mode & 0o111, 0o111);
     assert!(!mode_stale(&stack, "r"));
-    fs::write(dir.join("skills-registry/a/SKILL.md"), "B").unwrap();
+    fs::write(dir.join("skill-registry/a/SKILL.md"), "B").unwrap();
     assert!(mode_stale(&stack, "r"));
     fs::write(dir.join("roles/r/r/r.toml"), "skills = [\"gone\"]\n").unwrap();
     assert!(copy_mode_skills(&stack, "r").is_err());

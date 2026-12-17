@@ -1,4 +1,5 @@
 use crate::check_all::Report;
+use crate::registry::PLUGINS;
 use crate::stack_files::{names_in, read_json, strings};
 use serde_json::{Map, Value, json};
 use std::collections::BTreeSet;
@@ -36,7 +37,7 @@ fn role_and_tool_rows(market: &Value) -> Vec<String> {
         .flatten()
         .filter_map(Value::as_object)
         .map(|p| (name_of(p), source_of(p)))
-        .filter(|(_, s)| s.starts_with("./roles/") || s.starts_with("./tools/"))
+        .filter(|(_, s)| s.starts_with("./roles/") || s.starts_with("./plugin-registry/"))
         .map(|(n, s)| format!("{n} {s}"))
         .collect();
     rows.sort();
@@ -53,7 +54,7 @@ pub fn check_market(r: &mut Report) {
             folders.push(format!("roles/{role}/{mode}"));
         }
     }
-    for kind in ["tools", "mods"] {
+    for kind in [PLUGINS, "mods"] {
         folders.extend(names_in(&stack.root.join(kind)).into_iter().map(|name| format!("{kind}/{name}")));
     }
     for folder in folders.into_iter().filter(|f| stack.root.join(f).is_dir()) {
@@ -65,7 +66,7 @@ pub fn check_market(r: &mut Report) {
     for p in stack.plugins() {
         let (name, source) = (name_of(p), source_of(p));
         let rest = source.trim_start_matches("./");
-        let config = if source.starts_with("./roles/") || source.starts_with("./tools/") {
+        let config = if source.starts_with("./roles/") || source.starts_with("./plugin-registry/") {
             stack.root.join(rest).join("plugin.json")
         } else {
             stack.root.join(rest).join(".claude-plugin/plugin.json")
@@ -139,7 +140,7 @@ pub fn check_market(r: &mut Report) {
     }
     for p in stack.plugins() {
         let source = source_of(p);
-        let Some(folder) = source.strip_prefix("./tools/") else {
+        let Some(folder) = source.strip_prefix("./plugin-registry/") else {
             continue;
         };
         if p.get("mcpServers") != Some(&json!("./mcp.json")) || name_of(p) != folder || p.contains_key("dependencies") {

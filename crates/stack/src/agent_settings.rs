@@ -66,8 +66,19 @@ const KEPT: [(&str, &str); 3] =
 pub fn prefs_from(stack: &Value, harness: &str) -> Value {
     let mut out = Map::new();
     for (h, key) in &KEPT {
-        if *h == harness && !stack[harness][*key].is_null() {
-            out.insert((*key).to_string(), stack[harness][*key].clone());
+        if *h != harness {
+            continue;
+        }
+        let mut value = stack[harness][*key].clone();
+        if *key == "extraKnownMarketplaces" {
+            value = match (crate::registry::known_marketplaces(stack), value) {
+                (Value::Null, own) => own,
+                (added, Value::Null) => added,
+                (added, own) => jq_merge(&added, &own),
+            };
+        }
+        if !value.is_null() {
+            out.insert((*key).to_string(), value);
         }
     }
     strip(&jq_merge(&Value::Object(out), &skills_off(stack, harness)))
@@ -91,6 +102,11 @@ pub fn check_stack_file(r: &mut Report) {
     let text = fs::read_to_string(&file).unwrap_or_default();
     if text.contains("/Users/") || text.contains("/home/") {
         r.fail(&file, "holds a device path; use ~/ instead");
+    }
+    for e in
+        crate::registry::added_registries(&toml_json(&file).unwrap_or_default()).into_iter().filter_map(Result::err)
+    {
+        r.fail(&file, e);
     }
     for mode in crate::roles::mode_names(&r.stack.root).unwrap_or_default() {
         let Some(file) = r.stack.config_of(&mode) else {

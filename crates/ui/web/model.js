@@ -147,14 +147,14 @@ export function listIn(text, key) {
 }
 
 function buildShelf(paths, text, roles) {
-  const names = paths.map((path) => /^skills-registry\/([^/]+)\/SKILL\.md$/.exec(path)?.[1]).filter(Boolean).sort();
+  const names = paths.map((path) => /^skill-registry\/([^/]+)\/SKILL\.md$/.exec(path)?.[1]).filter(Boolean).sort();
   return names.map((name) => {
     const usedBy = roles.flatMap((role) => role.configs
       .filter((config) => listIn(config.text, "skills").includes(name))
       .map((config) => ({ role: role.name, mode: config.name })));
     const kind = roles.some((r) => r.name === name) ? "role"
       : roles.some((r) => r.configs.some((c) => c.name === name && c.name !== r.name)) ? "sub-role" : "task";
-    return { ...buildSkill(`skills-registry/${name}/`, name, kind, paths, text), usedBy };
+    return { ...buildSkill(`skill-registry/${name}/`, name, kind, paths, text), usedBy };
   });
 }
 
@@ -173,7 +173,7 @@ function buildPlugin(base, name, paths, text) {
   }
   const skills = [...skillDirs.keys()].sort().map((skill) => {
     const config = configs.find((c) => c.name === skill) ?? null;
-    const kind = base === "tools" ? "tool" : skill === name ? "role" : config ? "sub-role" : "task";
+    const kind = base === "plugin-registry" ? "tool" : skill === name ? "role" : config ? "sub-role" : "task";
     return { ...buildSkill(skillDirs.get(skill), skill, kind, paths, text), config };
   });
   const plugin = text.has(`${home}plugin.json`) ? parseJson(text.get(`${home}plugin.json`)) : null;
@@ -195,8 +195,8 @@ export function buildModel(files) {
   const folders = (base) => [...new Set(paths.filter((p) => p.startsWith(`${base}/`) && p.split("/").length > 2).map((p) => p.split("/")[1]))];
   const marketplacePath = ".claude-plugin/marketplace.json";
   const users = toolUsers(text.has(marketplacePath) ? parseJson(text.get(marketplacePath)) : null);
-  const tools = folders("tools")
-    .map((name) => ({ ...buildPlugin("tools", name, paths, text), usedBy: users.get(name) ?? [] }))
+  const tools = folders("plugin-registry")
+    .map((name) => ({ ...buildPlugin("plugin-registry", name, paths, text), usedBy: users.get(name) ?? [] }))
     .sort((a, b) => a.name.localeCompare(b.name));
   const roles = folders("roles")
     .map((name) => {
@@ -205,7 +205,7 @@ export function buildModel(files) {
     })
     .sort((a, b) => (b.name === "core") - (a.name === "core") || (a.configs.length > 0) - (b.configs.length > 0) || a.name.localeCompare(b.name));
 
-  const shelf = paths.some((path) => path.startsWith("skills-registry/"));
+  const shelf = paths.some((path) => path.startsWith("skill-registry/"));
   const shelfSkills = shelf ? buildShelf(paths, text, roles) : [];
   const claudePath = "agents/claude/settings.json";
   const codexPath = "agents/codex/config.toml";

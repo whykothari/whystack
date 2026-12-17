@@ -1,7 +1,7 @@
 import { el, icon, pre, getJson, postJson } from "./dom.js";
 import { codeArea } from "./codearea.js";
 
-export const SHELF = "skills-registry";
+export const SHELF = "skill-registry";
 export function usedText(skill) {
   if (!skill.usedBy.length) return "no mode";
   return [...new Set(skill.usedBy.map((u) => (u.role === "core" ? "core, every mode" : u.mode)))].join(", ");
@@ -10,12 +10,12 @@ export function allSkills(model) {
   if (model.shelf) {
     return [
       ...model.shelfSkills.map((s) => ({ ...s, owner: SHELF, ownerName: usedText(s) })),
-      ...model.tools.flatMap((tool) => tool.skills.map((s) => ({ ...s, owner: `tools/${tool.name}`, ownerName: tool.name }))),
+      ...model.tools.flatMap((tool) => tool.skills.map((s) => ({ ...s, owner: `plugin-registry/${tool.name}`, ownerName: tool.name }))),
     ];
   }
   return [
     ...model.roles.flatMap((role) => role.skills.map((s) => ({ ...s, owner: `roles/${role.name}`, ownerName: role.name }))),
-    ...model.tools.flatMap((tool) => tool.skills.map((s) => ({ ...s, owner: `tools/${tool.name}`, ownerName: tool.name }))),
+    ...model.tools.flatMap((tool) => tool.skills.map((s) => ({ ...s, owner: `plugin-registry/${tool.name}`, ownerName: tool.name }))),
   ];
 }
 export function skillHref(skill) {

@@ -88,7 +88,7 @@ export function skillsStep(w) {
   const folded = (label, names) => (names.length ? el("details", { className: "more" }, el("summary", {}, label),
     el("div", { className: "chips" }, ...names.map((n) => el("span", { className: "chip static" }, n)))) : null);
   return el("div", {},
-    el("p", { className: "muted" }, `Pick skills from skills-registry/. The mode names each one in its config. ${state.name || "The mode"} gets a skill of its own name too.`),
+    el("p", { className: "muted" }, `Pick skills from skill-registry/. The mode names each one in its config. ${state.name || "The mode"} gets a skill of its own name too.`),
     search,
     q ? group("Search", null, candidates.filter((s) => `${s.name} ${s.description}`.toLowerCase().includes(q)).map(row)) ?? el("p", { className: "muted" }, "No skill matches.")
       : el("div", {},

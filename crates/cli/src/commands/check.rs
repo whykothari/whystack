@@ -13,7 +13,7 @@ pub fn run() -> ExitCode {
     }
     for mode in whystack_stack::registry::stale_modes(&stack) {
         say(&format!(
-            "warning: mode {mode} needs Refresh: its copied skills differ from skills-registry/. Run: whystack refresh {mode}"
+            "warning: mode {mode} needs Refresh: its copied skills differ from skill-registry/. Run: whystack refresh {mode}"
         ));
     }
     if !lines.is_empty() {

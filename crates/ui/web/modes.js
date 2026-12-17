@@ -13,7 +13,7 @@ export function shelfServers(model) {
 }
 
 function skillAbout(model, name) {
-  const meta = frontmatter(model.text.get(`skills-registry/${name}/SKILL.md`) ?? "");
+  const meta = frontmatter(model.text.get(`skill-registry/${name}/SKILL.md`) ?? "");
   if (meta.description) return meta.description;
   for (const role of model.roles) {
     const skill = role.skills.find((s) => s.name === name);

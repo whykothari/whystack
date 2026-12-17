@@ -2,7 +2,7 @@ use super::*;
 
 fn server_files(root: &Path) -> Vec<(PathBuf, String)> {
     let mut files = Vec::new();
-    for group in ["roles", "tools"] {
+    for group in ["roles", whystack_stack::registry::PLUGINS] {
         let Ok(dirs) = fs::read_dir(root.join(group)) else {
             continue;
         };

@@ -302,7 +302,13 @@ pub fn changelog(state: &Path, log: &[(PathBuf, String, String)]) {
 pub fn part_of(path: &Path) -> &'static str {
     let p = path.display().to_string();
     let has = |s: &str| p.contains(s);
-    if has("roles/") || has("tools/") || has("/.agents/skills/") || has("/.claude/skills/") {
+    if has("roles/")
+        || has("plugin-registry/")
+        || has("skill-registry/")
+        || has("tools/")
+        || has("/.agents/skills/")
+        || has("/.claude/skills/")
+    {
         "skills"
     } else if p.ends_with("agents/stack.toml") {
         "stack"

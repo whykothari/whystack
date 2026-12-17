@@ -8,6 +8,7 @@ pub use registry_skills::*;
 
 use crate::Stack;
 use crate::check_all::Report;
+use crate::registry::PLUGINS;
 use crate::roles::add_to_list;
 use crate::stack_files::{
     check_name, make_dir, names_in, no_links, parse, stack_lock, text_of, write_file, yaml_quote,
@@ -45,7 +46,7 @@ impl Stack {
                 );
             }
         }
-        out.extend(self.skills_in("tools", &self.role_tools(modes)));
+        out.extend(self.skills_in(PLUGINS, &self.role_tools(modes)));
         out
     }
 
@@ -56,7 +57,7 @@ impl Stack {
             .map(|n| registry.join(n))
             .filter(|d| d.join("SKILL.md").is_file())
             .collect();
-        all.extend(self.skills_in("tools", &self.tools()));
+        all.extend(self.skills_in(PLUGINS, &self.tools()));
         all.into_iter().collect()
     }
 }

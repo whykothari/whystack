@@ -60,7 +60,7 @@ pub fn stack_path(path: &str) -> Result<PathBuf, String> {
             && *part != ".."
             && part.chars().all(|c| c.is_ascii_alphanumeric() || "._-".contains(c))
     };
-    let tops = ["roles", "tools", "agents", crate::registry::SKILLS, crate::registry::MCP];
+    let tops = ["roles", crate::registry::PLUGINS, "agents", crate::registry::SKILLS, crate::registry::MCP];
     if parts.len() < 2 || !parts.iter().all(safe) || !tops.contains(&parts[0]) {
         return Err(format!("{path} is not a stack path"));
     }
@@ -132,9 +132,9 @@ pub fn write_json(body: &str) -> Result<String, String> {
 }
 
 pub fn owner_dir(owner: &str) -> Result<PathBuf, String> {
-    let (kind, name) = owner.split_once('/').ok_or("owner is not roles/<role> or tools/<tool>")?;
-    if !["roles", "tools"].contains(&kind) {
-        return Err("owner is not roles/<role> or tools/<tool>".to_string());
+    let (kind, name) = owner.split_once('/').ok_or("owner is not roles/<role> or plugin-registry/<tool>")?;
+    if !["roles", crate::registry::PLUGINS].contains(&kind) {
+        return Err("owner is not roles/<role> or plugin-registry/<tool>".to_string());
     }
     check_name(name)?;
     let dir = stack()?.join(kind).join(name);

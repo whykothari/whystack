@@ -61,8 +61,8 @@ pub fn check_mcp_files(r: &mut Report) {
         }
     }
     let mut files = Vec::new();
-    for name in names_in(&r.stack.root.join("tools")) {
-        let dir = r.stack.root.join("tools").join(&name);
+    for name in names_in(&r.stack.root.join("plugin-registry")) {
+        let dir = r.stack.root.join("plugin-registry").join(&name);
         if dir.is_dir() {
             files.push((dir.join("mcp.json"), None));
         }
