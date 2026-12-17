@@ -159,6 +159,7 @@ a.role-item-main:focus-visible::after { outline: 2px solid var(--focus); outline
 .add-create { margin-bottom: 4px; border-bottom: 1px solid var(--border); border-radius: 6px 6px 0 0; }
 .add-create .add-name { display: flex; align-items: center; gap: 6px; font-family: inherit; }
 .add-create .icon { width: 16px; height: 16px; }
+.add-from { font-size: 12px; color: var(--muted); }
 .add-none { margin: 0; padding: 7px 10px; font-size: 13px; }
 .made-note { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 12px; padding: 8px 12px; border-radius: 8px; background: var(--diff-add-bg); color: var(--diff-add-text); }
 .made-note > button { margin-left: auto; }
@@ -283,3 +284,12 @@ a.role-item-main:focus-visible::after { outline: 2px solid var(--focus); outline
 .step-head > .add-server { margin: 0; flex: none; }
 .preview-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
 .diff-sums, .diff-count { font: 12px var(--mono); }
+.registry { display: grid; gap: 8px; margin-top: 24px; }
+.registry details { margin: 0; }
+.registry p { margin: 0; overflow-wrap: anywhere; }
+.row.registry-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px; }
+.registry-main { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.registry-form input { flex: 1 1 160px; min-width: 0; padding: 6px 10px; border: 1px solid var(--control-border); border-radius: 8px; background: var(--bg); color: inherit; font: inherit; }
+.registry .product-head { justify-content: flex-start; }
+.registry .product-head h2 { margin: 0; }
+.row.registry-row span { max-width: none; font-family: inherit; }

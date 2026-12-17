@@ -39,6 +39,7 @@ pub fn route(path: &str, query: &str) -> (&'static str, &'static str, String) {
         "/api/connections" => connected_agents::status_json(get("fresh").is_some()),
         "/api/stack/hooks" => hooks::hooks_json(),
         "/api/stack/refresh" => registry::refresh_status_json(),
+        "/api/registries" => engine::registries::page_json(),
         "/api/stack/skill/copy" => {
             skills::skill_copy_json(&get("owner").unwrap_or_default(), &get("name").unwrap_or_default())
         }
@@ -116,6 +117,10 @@ pub fn post(path: &str, body: &str) -> (&'static str, &'static str, String) {
         "/api/stack/role/list" => roles::role_list_json(body),
         "/api/stack/role/servers" => roles::role_servers_json(body, &mcp_servers::sync::stack_copy),
         "/api/stack/refresh" => registry::refresh_json(body),
+        "/api/registries/add" => engine::registries::add_json(body),
+        "/api/registries/remove" => engine::registries::remove_json(body),
+        "/api/registries/update" => engine::registries::update_json(body),
+        "/api/registries/pick" => engine::registries::pick_json(body),
         _ => return ("404 Not Found", TEXT, "Not found.\n".to_string()),
     })
 }

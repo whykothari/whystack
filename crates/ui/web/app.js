@@ -9,10 +9,11 @@ import { setupPalette } from "./palette.js";
 import { navOrder, dragToReorder, ordered } from "./navorder.js";
 import { installArea, changesArea as historyArea, feedbackArea } from "./hosted.js";
 
-const [edit, plugins, projects, manage, sidefoot, usage, notices, roles] = local
-  ? await Promise.all([import("./edit.js"), import("./plugins.js"), import("./projects.js"), import("./manage.js"), import("./sidefoot.js"), import("./usagemodal.js"), import("./notices.js"), import("./roles.js")])
-  : [{}, {}, {}, {}, {}, {}, {}, {}];
+const [edit, plugins, projects, manage, sidefoot, usage, notices, roles, registries] = local
+  ? await Promise.all([import("./edit.js"), import("./plugins.js"), import("./projects.js"), import("./manage.js"), import("./sidefoot.js"), import("./usagemodal.js"), import("./notices.js"), import("./roles.js"), import("./registries.js")])
+  : [{}, {}, {}, {}, {}, {}, {}, {}, {}];
 const { rolesArea } = roles;
+const { registriesArea } = registries;
 const { skillsArea, newSkillPage, skillPage, hooksArea, hasDrafts } = edit;
 const { pluginsArea } = plugins;
 const { workspacesSection, projectAtPage } = projects;
@@ -27,6 +28,7 @@ const AREAS = {
   skills: { name: "Skills", icon: "bolt" },
   plugins: { name: "Plugins", icon: "link" },
   hooks: { name: "Hooks", icon: "hook" },
+  registries: { name: "Registries", icon: "download" },
   mac: { name: "This computer", icon: "mac" },
   providers: { name: "Providers", icon: "plug" },
   projects: { name: "Projects", icon: "folder" },
@@ -40,7 +42,7 @@ const AREAS = {
 
 const VIEWS = {
   hosted: { name: "Hosted", areas: ["welcome", "stack", "install", "changes", "feedback"] },
-  manage: { name: "Manage", areas: ["welcome", "mac", "projects", "roles", "plugins", "skills", "hooks", "providers"] },
+  manage: { name: "Manage", areas: ["welcome", "mac", "projects", "roles", "plugins", "skills", "hooks", "registries", "providers"] },
   setup: { name: "Setup", areas: ["setup"] },
 };
 
@@ -129,7 +131,7 @@ function route(parts, area) {
   return stackRoute(parts, state.model);
 }
 
-const EDIT_AREAS = ["roles", "skills", "plugins", "hooks"];
+const EDIT_AREAS = ["roles", "skills", "plugins", "hooks", "registries"];
 
 async function refreshModel(note) {
   const { files, times } = await getJson(filesUrl);
@@ -159,9 +161,9 @@ function paletteEntries() {
     ...model.roles.map((r) => ({ label: r.name, hint: "role", href: `#/roles/${r.name}` })),
     ...model.tools.map((t) => ({ label: t.name, hint: "tool plugin", href: `#/plugins/${encodeURIComponent(t.name)}` })),
     ...(model.shelf
-      ? model.shelfSkills.map((s) => ({ label: s.name, hint: "skill in skills-registry", href: `#/skills/${s.name}` }))
+      ? model.shelfSkills.map((s) => ({ label: s.name, hint: "skill in skill-registry", href: `#/skills/${s.name}` }))
       : skills("roles", model.roles)),
-    ...skills("tools", model.tools),
+    ...skills("plugin-registry", model.tools),
     ...moves,
   ];
 }
@@ -192,11 +194,13 @@ function editRoute(area, parts, model) {
       return a ? [pluginsArea(model, refreshModel, null, a), a.replace(/^@/, "")] : [pluginsArea(model, refreshModel)];
     case "hooks":
       return [hooksArea(model, refreshModel)];
+    case "registries":
+      return [registriesArea(refreshModel)];
     case "skills":
       if (a === "new") return [newSkillPage(model, refreshModel, b && c ? `${b}/${c}` : null), "New skill"];
-      if (a === "roles" && c && model.shelf) return [skillPage("skills-registry", c, more.join("/"), model, refreshModel), c];
-      if ((a === "roles" || a === "tools") && b && c) return [skillPage(`${a}/${b}`, c, more.join("/"), model, refreshModel), c];
-      if (a && a !== "roles" && a !== "tools") return [skillPage("skills-registry", a, [b, c, ...more].filter(Boolean).join("/"), model, refreshModel), a];
+      if (a === "roles" && c && model.shelf) return [skillPage("skill-registry", c, more.join("/"), model, refreshModel), c];
+      if ((a === "roles" || a === "plugin-registry") && b && c) return [skillPage(`${a}/${b}`, c, more.join("/"), model, refreshModel), c];
+      if (a && a !== "roles" && a !== "plugin-registry") return [skillPage("skill-registry", a, [b, c, ...more].filter(Boolean).join("/"), model, refreshModel), a];
       return [skillsArea(model, refreshModel)];
   }
   return [[]];

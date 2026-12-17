@@ -3,6 +3,7 @@ import { message, say, askModal } from "./edit.js";
 import { subRolesOf, shelfServers } from "./modes.js";
 import { addServers } from "./serveradd.js";
 import { firstSentence, plural } from "./wizardparts.js";
+import { registryChoices, copyEntry } from "./registries.js";
 
 export const without = (list, gone) => list.filter((n) => !gone.includes(n));
 export const withAll = (list, more) => [...list, ...more.filter((n) => !list.includes(n))];
@@ -55,7 +56,7 @@ function lockTip(name, reason) {
   return el("span", { className: "role-pick-hit" }, button, tip);
 }
 
-function addMenu(label, options, onPick, create = null) {
+function addMenu(label, options, onPick, create = null, more = null) {
   const opener = el("button", { type: "button", className: "quiet", ariaLabel: label, title: label, ariaExpanded: "false" }, icon("plus"), "Add");
   const search = el("input", { type: "search", className: "search", placeholder: "Search", ariaLabel: `Search. ${label}`, autocomplete: "off", spellcheck: false });
   const list = el("div", { className: "add-list" });
@@ -64,21 +65,30 @@ function addMenu(label, options, onPick, create = null) {
     create.onclick?.();
   } }, el("span", { className: "add-name" }, icon("plus"), create.label)) : null;
   const menu = el("div", { className: "role-menu add-menu", popover: "auto", role: "dialog", ariaLabel: label }, ...[search, top, list].filter(Boolean));
+  let outside = [];
+  let note = "";
   const draw = () => {
     const q = search.value.trim().toLowerCase();
-    const hits = options.filter((o) => !q || o.name.includes(q) || o.about.toLowerCase().includes(q));
+    const known = [...options, ...outside];
+    const hits = known.filter((o) => !q || [o.name, o.about, o.registry ?? "", o.from ?? ""].join(" ").toLowerCase().includes(q));
+    const tag = (o) => el("span", { className: "add-from" }, o.from ? `${o.registry} registry, in the plugin ${o.from}` : `${o.registry} registry`);
     list.replaceChildren(...(hits.length
       ? hits.map((o) => el("button", { type: "button", className: "role-menu-item add-item", onclick: () => {
         menu.hidePopover();
-        onPick(o.name);
-      } }, el("span", { className: "add-name" }, o.name), o.about ? el("span", { className: "add-about" }, o.about) : null))
-      : [el("p", { className: "muted add-none" }, options.length ? "No match." : "Nothing left to add.")]));
+        onPick(o.name, o);
+      } }, el("span", { className: "add-name" }, o.name), o.registry ? tag(o) : null, o.about ? el("span", { className: "add-about" }, o.about) : null))
+      : [el("p", { className: "muted add-none" }, known.length ? "No match." : "Nothing left to add.")]),
+      note ? el("p", { className: "muted add-none" }, note) : "");
   };
   search.oninput = draw;
   menu.addEventListener("beforetoggle", (event) => {
     if (event.newState !== "open") return;
     search.value = "";
     draw();
+    more?.().then((found) => {
+      outside = found;
+      note = "";
+    }).catch((error) => (note = `Cannot read the registries: ${error.message}`)).then(() => menu.matches(":popover-open") && draw());
     const box = opener.getBoundingClientRect();
     const below = window.innerHeight - box.bottom > 320;
     menu.style.setProperty("top", below ? `${Math.round(box.bottom + 4)}px` : "auto");
@@ -150,16 +160,22 @@ export function modeLists(model, modes, mode, refresh, title) {
     return pickSubRoles(touched, done);
   };
   const also = (picked, key, field, apply) => picked.map((sub) => ({ mode: sub.name, [field]: apply(sub[key]) }));
-  const setList = async (key, names, done) => {
+  const bring = async (entry) => {
+    if (!entry?.registry || entry.marketplace || entry.copied) return;
+    await copyEntry(entry);
+    entry.copied = true;
+  };
+  const setList = async (key, names, done, entry = null) => {
     const apply = change(key, names);
     const picked = await alsoFor(key, apply, done);
     if (!picked) return;
     run(saving, async () => {
+      await bring(entry);
       await postJson("api/stack/role/list", { role: mode.role.name, mode: mode.name, key, names, also: also(picked, key, "names", apply) });
       await copySkills(picked);
     }, applied(done));
   };
-  const addPicked = async (picked) => {
+  const addPicked = async (picked, entry = null) => {
     const names = picked.map((s) => s.name);
     const done = `Added ${picked.length > 3 ? plural(picked.length, "MCP server") : names.join(", ")} to ${mode.name}.`;
     const apply = (list) => withAll(list, names);
@@ -167,6 +183,7 @@ export function modeLists(model, modes, mode, refresh, title) {
     if (!subsPicked) return;
     let warnings = [];
     run(saving, async () => {
+      await bring(entry);
       const result = await postJson("api/stack/role/servers", {
         role: mode.role.name, mode: mode.name,
         names: picked.filter((s) => s.source === "stack").map((s) => s.name),
@@ -178,15 +195,24 @@ export function modeLists(model, modes, mode, refresh, title) {
       await copySkills(subsPicked);
     }, () => applied([done, ...warnings].join(" ")));
   };
-  const setTools = async (tools, done) => {
-    const known = tools.filter((t) => model.tools.some((k) => k.name === t));
+  const setTools = async (tools, done, entry = null) => {
+    const known = tools.filter((t) => t === entry?.name || model.tools.some((k) => k.name === t));
     const apply = change("tools", known);
     const picked = await alsoFor("tools", apply, done);
     if (!picked) return;
-    run("Saving, then running whystack deps.", () => postJson("api/stack/role/tools", {
-      role: mode.role.name, mode: mode.name, tools: known, also: also(picked, "tools", "tools", apply),
-    }), done);
+    run("Saving, then running whystack deps.", async () => {
+      await bring(entry);
+      await postJson("api/stack/role/tools", {
+        role: mode.role.name, mode: mode.name, tools: known, also: also(picked, "tools", "tools", apply),
+      });
+    }, done);
   };
+  const addPlugin = (name, entry) => {
+    const done = `Added ${name} to ${mode.name}.`;
+    if (entry?.marketplace) return setList("plugins", [...mode.plugins, `${name}@${entry.registry}`], done);
+    return setTools([...mode.tools, name], done, entry);
+  };
+  const newPlugin = (e) => !mode.plugins.includes(`${e.from ?? e.name}@${e.registry}`);
   const item = (name, about, href, pick = false, source = mode.name) => el("div", { className: "row role-item", role: "listitem" },
     pick === true ? el("label", { className: "role-pick-hit" }, el("input", { type: "checkbox", className: "role-pick", value: name, ariaLabel: `Select ${name}` }))
       : pick ? lockTip(name, pick) : null,
@@ -252,7 +278,7 @@ export function modeLists(model, modes, mode, refresh, title) {
         head([
           pick.button,
           ...addMenu(`Add a plugin to ${mode.name}`, model.tools.filter((t) => !mode.tools.includes(t.name)).map((t) => ({ name: t.name, about: about(t.description) })),
-            (name) => setTools([...mode.tools, name], `Added ${name} to ${mode.name}.`), { label: "Create a new plugin", href: "#/plugins/new" }),
+            addPlugin, { label: "Create a new plugin", href: "#/plugins/new" }, async () => (await registryChoices("plugin")).filter(newPlugin)),
         ]),
         rows);
     },
@@ -276,7 +302,8 @@ export function modeLists(model, modes, mode, refresh, title) {
         head([
           pick.button,
           ...addMenu(`Add an MCP server to ${mode.name}`, registry.map((name) => ({ name, about: serverAbout(name) })),
-            (name) => addPicked([{ name, source: "stack" }]), { label: "Add a new MCP server", onclick: create }),
+            (name, entry) => (entry.from ? addPlugin(entry.from, { ...entry, kind: "plugin", name: entry.from }) : addPicked([{ name, source: "stack" }], entry)),
+            { label: "Add a new MCP server", onclick: create }, async () => (await registryChoices("mcp")).filter((e) => !e.from || newPlugin(e))),
         ]),
         rows);
     },
@@ -292,7 +319,8 @@ export function modeLists(model, modes, mode, refresh, title) {
         head([
           pick.button,
           ...(model.shelf ? addMenu(`Add a skill to ${mode.name}`, model.shelfSkills.filter((s) => !taken.has(s.name) && !modes.some((m) => m.name === s.name)).map((s) => ({ name: s.name, about: about(s.description) })),
-            (name) => setList("skills", [...mode.skills, name], `Added ${name} to ${mode.name}.`), newSkill) : [newSkill && el("a", { className: "button quiet", href: newSkill.href }, icon("plus"), newSkill.label)]),
+            (name, entry) => setList("skills", [...mode.skills, name], `Added ${name} to ${mode.name}.`, entry), newSkill,
+            async () => (await registryChoices("skill")).filter((e) => !modes.some((m) => m.name === e.name))) : [newSkill && el("a", { className: "button quiet", href: newSkill.href }, icon("plus"), newSkill.label)]),
         ]),
         rows);
     },

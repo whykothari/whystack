@@ -14,6 +14,7 @@ pub mod device;
 pub mod mcp_servers;
 pub mod mode;
 pub mod plugins;
+pub mod registries;
 pub mod utils;
 
 pub use utils::plan_outcome::*;
