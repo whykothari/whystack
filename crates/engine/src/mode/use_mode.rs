@@ -179,7 +179,7 @@ fn none(ctx: &mut Ctx, ask: &ModeAsk, seen: &Seen) -> Result<(), String> {
     if let Some(row) = seen.owned.as_ref().filter(|o| o.has_mode() && (seen.main.is_none() || seen.had)) {
         stop_mode::expect_none(ctx, dir, row)?;
     }
-    stop_mode::unuse(ctx, dir, seen.owned.as_ref(), None)?;
+    stop_mode::unuse(ctx, dir, seen.owned.as_ref())?;
     if let Some(main) = &seen.main
         && !seen.had
     {

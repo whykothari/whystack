@@ -69,19 +69,13 @@ pub fn undo_ready(ctx: &mut Ctx, dir: &Path, owned: &ProjectMode) -> Result<(), 
     files_ready(ctx, dir, owned)
 }
 
-pub fn unuse(
-    ctx: &mut Ctx,
-    dir: &Path,
-    owned: Option<&ProjectMode>,
-    keep: Option<&Value>,
-) -> Result<Vec<String>, String> {
+pub fn unuse(ctx: &mut Ctx, dir: &Path, owned: Option<&ProjectMode>) -> Result<(), String> {
     let Some(owned) = owned.filter(|o| o.has_mode()) else {
-        return Ok(Vec::new());
+        return Ok(());
     };
     undo_ready(ctx, dir, owned)?;
-    let mut kept = Vec::new();
     for writer in adapters::all() {
-        kept.extend(writer.unuse(ctx, dir, owned, keep)?);
+        writer.unuse(ctx, dir, owned)?;
     }
     for (file, old) in owned_files(owned) {
         if ctx.view.exists(&dir.join(file.rel)) {
@@ -89,7 +83,7 @@ pub fn unuse(
         }
     }
     ctx.set_owned(dir, None);
-    Ok(kept)
+    Ok(())
 }
 
 fn seed_old(

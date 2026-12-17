@@ -1,6 +1,6 @@
 use super::mode_names;
 use crate::check_all::Report;
-use crate::registry::{MCP, SKILLS};
+use crate::registry::SKILLS;
 use crate::stack_files::{names_in, strings, toml_json};
 use crate::text_checks::simple_name;
 use serde_json::Value;
@@ -60,23 +60,17 @@ pub fn is_plugin_ref(text: &str) -> bool {
     text.split_once('@').is_some_and(|(a, b)| ok(a) && ok(b))
 }
 
-fn offer(dir: &Path, suffix: &str) -> Vec<String> {
-    names_in(dir)
-        .into_iter()
-        .filter_map(|n| match suffix {
-            "" => dir.join(&n).join("SKILL.md").is_file().then_some(n),
-            _ => n.strip_suffix(suffix).filter(|_| dir.join(&n).is_file()).map(str::to_string),
-        })
-        .collect()
+fn skills_in(dir: &Path) -> Vec<String> {
+    names_in(dir).into_iter().filter(|n| dir.join(n).join("SKILL.md").is_file()).collect()
 }
 
-fn missing(picked: &Value, skills: &[String], servers: &[String], core: bool) -> Vec<String> {
+fn missing(picked: &Value, skills: &[String], core: bool) -> Vec<String> {
     let mut bad = Vec::new();
     if !core && picked.get("tools").is_some() {
         bad.push("tools (gone: a mode gets each tool in inherit, as its plugin needs them)".to_string());
     }
-    for s in list(picked, "mcp").into_iter().filter(|s| !servers.contains(s)) {
-        bad.push(format!("MCP server {s} (not in {MCP}/)"));
+    for s in list(picked, "mcp") {
+        bad.push(format!("MCP server {s} in mcp (gone: name its plugin in inherit)"));
     }
     for s in list(picked, "skills").into_iter().filter(|s| !skills.contains(s)) {
         bad.push(format!("skill {s} (not in {SKILLS}/)"));
@@ -90,8 +84,7 @@ fn missing(picked: &Value, skills: &[String], servers: &[String], core: bool) ->
 }
 
 pub fn check_picks(r: &mut Report) {
-    let skills = offer(&r.stack.root.join(SKILLS), "");
-    let servers = offer(&r.stack.root.join(MCP), ".json");
+    let skills = skills_in(&r.stack.root.join(SKILLS));
     for mode in mode_names(&r.stack.root).unwrap_or_default() {
         let Some(file) = r.stack.config_of(&mode) else {
             continue;
@@ -100,7 +93,7 @@ pub fn check_picks(r: &mut Report) {
             r.fail(&file, "is not valid TOML");
             continue;
         };
-        let bad = missing(&picked, &skills, &servers, mode == "core");
+        let bad = missing(&picked, &skills, mode == "core");
         if !bad.is_empty() {
             r.fail(&file, format!("names what the stack does not have: {}", bad.join(", ")));
         }
@@ -115,11 +108,10 @@ mod tests {
     #[test]
     fn names_each_pick_that_the_stack_lacks() {
         let skills = vec!["a".to_string()];
-        let servers = vec!["s".to_string()];
-        let picked = json!({ "skills": ["a", "b"], "mcp": ["s", "t"], "plugins": ["x@y", "z"], "tools": [] });
-        let bad = missing(&picked, &skills, &servers, false);
+        let picked = json!({ "skills": ["a", "b"], "mcp": ["s"], "plugins": ["x@y", "z"], "tools": [] });
+        let bad = missing(&picked, &skills, false);
         assert_eq!(bad.len(), 4, "{bad:?}");
-        assert_eq!(missing(&picked, &skills, &servers, true).len(), 2);
+        assert_eq!(missing(&picked, &skills, true).len(), 2);
         assert!(is_plugin_ref("a@b"));
         assert!(!is_plugin_ref("a"));
     }

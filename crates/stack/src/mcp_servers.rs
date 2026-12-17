@@ -56,7 +56,7 @@ pub fn check_mcp_files(r: &mut Report) {
         for mode in names_in(&r.stack.root.join("roles").join(&role)) {
             let file = r.stack.root.join(format!("roles/{role}/{mode}/mcp.json"));
             if file.is_file() {
-                r.fail(&file, "move its servers to mcp-registry/<name>.json, and name them in mcp in the config");
+                r.fail(&file, "move each server to a plugin in plugin-registry/<name>/, and name the plugin in inherit in the config");
             }
         }
     }
@@ -64,16 +64,17 @@ pub fn check_mcp_files(r: &mut Report) {
     for name in names_in(&r.stack.root.join("plugin-registry")) {
         let dir = r.stack.root.join("plugin-registry").join(&name);
         if dir.is_dir() {
-            files.push((dir.join("mcp.json"), None));
+            files.push(dir.join("mcp.json"));
         }
     }
-    let registry = r.stack.root.join(crate::registry::MCP);
-    for name in names_in(&registry) {
-        if let Some(stem) = name.strip_suffix(".json") {
-            files.push((registry.join(&name), Some(stem.to_string())));
-        }
+    let old = r.stack.root.join("mcp-registry");
+    for name in names_in(&old).into_iter().filter(|n| n.ends_with(".json")) {
+        r.fail(
+            &old.join(name),
+            "mcp-registry/ is gone. Make the server a plugin: plugin-registry/<name>/ with plugin.json and mcp.json",
+        );
     }
-    for (file, one) in files {
+    for file in files {
         if !file.is_file() {
             r.fail(&file, "the plugin has no mcp.json");
             continue;
@@ -88,11 +89,6 @@ pub fn check_mcp_files(r: &mut Report) {
             continue;
         };
         let servers = value["mcpServers"].as_object().cloned().unwrap_or_default();
-        if let Some(stem) = one
-            && servers.keys().collect::<Vec<_>>() != [&stem]
-        {
-            r.fail(&file, "must hold one server, named like the file");
-        }
         let bad: Vec<String> = servers
             .iter()
             .filter(|(k, v)| !server_ok(k, v))

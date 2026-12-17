@@ -1,16 +1,14 @@
 use super::adapters::marketplaces::MARKETPLACES;
 use super::git_copy::{copy_of, record_of};
 use super::read_entries::{Kind, entries, json_in, market, source_folder, stack_shaped};
-use serde_json::{Value, json};
 use std::fs;
 use std::path::Path;
 use whystack_base::json_paths::pretty;
 use whystack_base::run_program::{self, Spec};
 use whystack_base::toml_text::quote;
 use whystack_stack::find_stack::root;
-use whystack_stack::mcp_servers::{MCP_SCHEMA, server_ok};
 use whystack_stack::plugins::{all_or_nothing, append_plugin, plugin_name_free, plugin_names};
-use whystack_stack::registry::{Added, MCP, SKILLS};
+use whystack_stack::registry::{Added, SKILLS};
 use whystack_stack::roles::mode_name_free;
 use whystack_stack::stack_files::{check_name, make_dir, no_links, save, stack_lock, strings};
 
@@ -101,21 +99,6 @@ fn copy_plugin(row: &Added, copy: &Path, stack: &Path, name: &str) -> Result<(),
     })
 }
 
-fn copy_server(copy: &Path, stack: &Path, name: &str) -> Result<(), String> {
-    let path = format!("{MCP}/{name}.json");
-    let to = stack.join(&path);
-    if to.exists() {
-        return Err(format!("{path} is already in the stack"));
-    }
-    let server: Value = json_in(copy, &path)["mcpServers"][name].clone();
-    if !server_ok(name, &server) {
-        return Err(format!("{name} breaks the MCP rules of whystack check, so whystack does not copy it"));
-    }
-    make_dir(&stack.join(MCP))?;
-    let file = json!({ "$schema": MCP_SCHEMA, "mcpServers": { name: server } });
-    save(&to, &path, &format!("{}\n", pretty(&file).trim_end()))
-}
-
 pub fn pick(registry: &str, kind: Kind, name: &str) -> Result<(), String> {
     check_name(name)?;
     let row = super::find(registry)?;
@@ -130,12 +113,9 @@ pub fn pick(registry: &str, kind: Kind, name: &str) -> Result<(), String> {
     }
     let _lock = stack_lock()?;
     let stack = root()?;
-    match kind {
-        Kind::Plugin => copy_plugin(&row, &copy, &stack, name),
-        Kind::Skill => {
-            let folder = entry.folder.as_deref().unwrap_or_default();
-            copy_new(&row, &copy, folder, &stack.join(SKILLS).join(name))
-        }
-        Kind::Mcp => copy_server(&copy, &stack, name),
+    if kind == Kind::Plugin {
+        return copy_plugin(&row, &copy, &stack, name);
     }
+    let folder = entry.folder.as_deref().unwrap_or_default();
+    copy_new(&row, &copy, folder, &stack.join(SKILLS).join(name))
 }

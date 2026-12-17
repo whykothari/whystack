@@ -66,24 +66,6 @@ fn trust(ctx: &mut Ctx, dir: &Path, row: &mut ProjectMode) -> Result<(), String>
     Ok(())
 }
 
-fn servers(pick: &Value) -> Map<String, Value> {
-    pick["mcp"]
-        .as_object()
-        .cloned()
-        .unwrap_or_default()
-        .into_iter()
-        .map(|(k, mut v)| {
-            if let Value::Object(m) = &mut v {
-                m.remove("type");
-                if let Some(h) = m.remove("headers") {
-                    m.insert("http_headers".into(), h);
-                }
-            }
-            (k, v)
-        })
-        .collect()
-}
-
 fn off_map(ctx: &mut Ctx, file: &Path, off: &[String]) -> Result<Map<String, Value>, String> {
     let mut have: Vec<String> = Vec::new();
     for src in [codex_config(&ctx.env.home), file.to_path_buf()] {
@@ -124,10 +106,6 @@ impl ModeAdapter for Codex {
 
     fn values(&self, pick: &Value) -> Value {
         let mut keys = Map::new();
-        let servers = servers(pick);
-        if !servers.is_empty() {
-            keys.insert("mcp_servers".into(), Value::Object(servers));
-        }
         if let Some(map) = adapters::plugin_map(pick, json!({ "enabled": true }), json!({ "enabled": false })) {
             keys.insert("plugins".into(), map);
         }
@@ -174,13 +152,7 @@ impl ModeAdapter for Codex {
         trust_or_say(ctx, job, row)
     }
 
-    fn unuse(
-        &self,
-        ctx: &mut Ctx,
-        dir: &Path,
-        owned: &ProjectMode,
-        _keep: Option<&Value>,
-    ) -> Result<Vec<String>, String> {
+    fn unuse(&self, ctx: &mut Ctx, dir: &Path, owned: &ProjectMode) -> Result<(), String> {
         let home_cfg = codex_config(&ctx.env.home);
         if owned.flag("codex", "trust")
             && let Some(mut value) = ctx.read_json(&home_cfg)?
@@ -188,7 +160,7 @@ impl ModeAdapter for Codex {
         {
             ctx.write_json(&home_cfg, &value)?;
         }
-        Ok(Vec::new())
+        Ok(())
     }
 
     fn forget(&self, ctx: &mut Ctx, row: &ProjectMode) -> Result<(), String> {

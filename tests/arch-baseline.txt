@@ -4,7 +4,7 @@ agent-name 10 crates/engine/src/mode/mode_diff/seen.rs
 agent-name 4 crates/engine/src/mode/mode_diff/unified.rs
 agent-name 1 crates/engine/src/mode/mode_file.rs
 agent-name 1 crates/engine/src/mode/mode_page.rs
-agent-name 11 crates/engine/src/mode/mode_steps.rs
+agent-name 9 crates/engine/src/mode/mode_steps.rs
 agent-name 3 crates/engine/src/mode/project_modes.rs
 agent-name 20 crates/engine/src/mode/use_mode.rs
 agent-name 1 crates/engine/src/plugins/switch_plugins.rs
@@ -23,11 +23,11 @@ agent-name 7 crates/stack/src/agent_settings.rs
 agent-name 6 crates/stack/src/hooks/edit_blocks.rs
 agent-name 3 crates/stack/src/hooks/mod.rs
 agent-name 7 crates/stack/src/plugins/check_marketplaces.rs
-agent-name 12 crates/stack/src/plugins/mod.rs
+agent-name 11 crates/stack/src/plugins/mod.rs
 agent-name 4 crates/stack/src/repo/git_files.rs
 agent-name 1 crates/stack/src/roles/dependencies.rs
 agent-name 2 crates/stack/src/roles/mode_lists.rs
-agent-name 10 crates/stack/src/roles/new_mode_files.rs
+agent-name 1 crates/stack/src/roles/new_mode_files.rs
 agent-name 4 crates/stack/src/skills/mod.rs
 agent-name 1 crates/stack/src/stack_model.rs
 agent-name 2 crates/stack/src/text_checks.rs

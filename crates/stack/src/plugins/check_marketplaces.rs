@@ -94,7 +94,7 @@ pub fn check_market(r: &mut Report) {
         if source_of(p).starts_with("./roles/") && p.contains_key("mcpServers") {
             r.fail(
                 &file,
-                format!("role plugin {} must not set mcpServers. Name its servers in mcp in its config", name_of(p)),
+                format!("role plugin {} must not set mcpServers. Put each server in a plugin in plugin-registry/, and name it in inherit", name_of(p)),
             );
         }
     }

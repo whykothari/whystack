@@ -21,16 +21,6 @@ fn server_files(root: &Path) -> Vec<(PathBuf, String)> {
             files.push((dir.join("mcp.json"), from));
         }
     }
-    let registry = whystack_stack::registry::MCP;
-    let mut found: Vec<PathBuf> =
-        fs::read_dir(root.join(registry)).map(|e| e.flatten().map(|d| d.path()).collect()).unwrap_or_default();
-    found.sort();
-    for file in found {
-        if let Some(stem) = file.file_name().and_then(|n| n.to_str()).and_then(|n| n.strip_suffix(".json")) {
-            let from = format!("{registry}/{stem}");
-            files.push((file, from));
-        }
-    }
     files
 }
 

@@ -16,9 +16,7 @@ pub struct ModeJob<'a> {
     pub dir: &'a Path,
     pub ask: &'a ModeAsk,
     pub values: &'a Value,
-    pub mcp: &'a Value,
     pub mcp_off: &'a [String],
-    pub kept: &'a [String],
     pub defaults: &'a Value,
     pub codex_trust: &'a str,
     pub tracked: &'a [String],
@@ -61,14 +59,8 @@ pub trait ModeAdapter: Sync {
         Ok(())
     }
 
-    fn unuse(
-        &self,
-        _ctx: &mut Ctx,
-        _dir: &Path,
-        _owned: &ProjectMode,
-        _keep: Option<&Value>,
-    ) -> Result<Vec<String>, String> {
-        Ok(Vec::new())
+    fn unuse(&self, _ctx: &mut Ctx, _dir: &Path, _owned: &ProjectMode) -> Result<(), String> {
+        Ok(())
     }
 
     fn forget(&self, _ctx: &mut Ctx, _row: &ProjectMode) -> Result<(), String> {

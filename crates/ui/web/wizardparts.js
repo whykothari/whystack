@@ -13,7 +13,7 @@ export const overlap = (a, text) => [...words(text)].filter((w) => a.has(w)).len
 export function fresh(parent) {
   return {
     step: 0, reached: 0, name: "", description: "", parent: parent ?? "", template: "",
-    tools: new Set(), plugins: null, mcp: new Set(), servers: [], skills: new Set(),
+    tools: new Set(), plugins: null, servers: [], skills: new Set(),
     toolQuery: "", skillQuery: "", preview: null,
   };
 }
@@ -26,8 +26,10 @@ function marketNames(model) {
   }
 }
 
+export const takenNames = (model, modes) => new Set(["none", ...modes.map((m) => m.name), ...marketNames(model), ...model.tools.map((t) => t.name)]);
+
 export function nameCheck(model, modes, shelf, parentOf) {
-  const taken = new Set(["none", ...modes.map((m) => m.name), ...marketNames(model), ...model.tools.map((t) => t.name)]);
+  const taken = takenNames(model, modes);
   const skills = new Set(shelf.map((s) => s.name));
   const used = (v) => taken.has(v) || (!parentOf() && skills.has(v));
   const problem = (v) => {

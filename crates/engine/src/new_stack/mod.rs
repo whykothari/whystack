@@ -24,7 +24,7 @@ pub fn own_history(dir: &Path) -> Result<(), String> {
 }
 
 pub fn write_empty(dir: &Path) -> Result<(), String> {
-    let keeps = ["skill-registry", "mcp-registry", "plugin-registry"].map(|d| (format!("{d}/.gitkeep"), ""));
+    let keeps = ["skill-registry", "plugin-registry"].map(|d| (format!("{d}/.gitkeep"), ""));
     for (path, text) in EMPTY.map(|(p, t)| (p.to_string(), t)).into_iter().chain(keeps) {
         let full = dir.join(&path);
         let made = full.parent().map_or(Ok(()), fs::create_dir_all).and_then(|()| fs::write(&full, text));

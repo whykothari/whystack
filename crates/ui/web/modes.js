@@ -2,14 +2,8 @@ import { el, getJson } from "./dom.js";
 import { frontmatter, listIn } from "./model.js";
 import { serverKey } from "./pickfolds.js";
 
-const SERVER = /^mcp-registry\/([^/]+)\.json$/;
-
 export function shelfSkills(model) {
   return model.shelfSkills.map((s) => ({ name: s.name, description: s.description, auto: s.claude === "auto" }));
-}
-
-export function shelfServers(model) {
-  return [...model.text.keys()].map((p) => SERVER.exec(p)?.[1]).filter(Boolean).sort();
 }
 
 function skillAbout(model, name) {
@@ -36,7 +30,6 @@ export function modesOf(model) {
       inherit,
       tools: inherit.filter((n) => toolNames.has(n)),
       skills: listIn(text, "skills"),
-      mcp: listIn(text, "mcp"),
       plugins: listIn(text, "plugins"),
     };
   };

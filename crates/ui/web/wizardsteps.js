@@ -1,10 +1,10 @@
 import { el, icon, postJson, toast } from "./dom.js";
 import { costText, lineDiff, modeHref, showMade } from "./modes.js";
 import { addServers } from "./serveradd.js";
-import { SUGGEST, firstSentence, group, lock, overlap, pickRow, plural, sw, words } from "./wizardparts.js";
+import { SUGGEST, firstSentence, group, lock, overlap, pickRow, plural, sw, takenNames, words } from "./wizardparts.js";
 
 export function serversStep(w) {
-  const { state, model, registry, parent, cost, draw, go } = w;
+  const { state, model, modes, parent, cost, draw, go } = w;
   const p = parent();
   const c = cost();
   const lockedRows = [];
@@ -15,13 +15,6 @@ export function serversStep(w) {
     lockedRows.push(pickRow(name, null, costText(c.server(name)), lock(from)));
   };
   for (const t of [...(p?.tools ?? []), ...state.tools]) for (const s of model.tools.find((x) => x.name === t)?.mcpServers ?? []) lockRow(s, `from tool ${t}`);
-  for (const s of p?.mcp ?? []) lockRow(s, `copied from ${p.name}`);
-  const toggle = (name) => {
-    if (state.mcp.has(name)) state.mcp.delete(name);
-    else state.mcp.add(name);
-    draw();
-  };
-  const shelfRows = registry.filter((s) => !seen.has(s)).map((s) => pickRow(s, "only this role · in mcp-registry/", costText(c.server(s)), sw(s, state.mcp.has(s), () => toggle(s))));
   const newRows = state.servers.map((s) => {
     const fields = (s.inputs ?? []).map((input) => {
       const field = el("input", { type: input.secret ? "password" : "text", autocomplete: "off", spellcheck: false, value: s.secrets?.[input.name] ?? "", placeholder: input.name, ariaLabel: `${input.name} for ${s.name}` });
@@ -35,24 +28,23 @@ export function serversStep(w) {
       state.servers = state.servers.filter((x) => x !== s);
       draw();
     });
-    return pickRow(s.name, `Only this role · ${s.source === "mac" ? "from this Mac" : s.source === "registry" ? "from the registry" : "custom"}`, costText(c.server(s.name)), remove,
+    return pickRow(s.name, `New plugin · ${s.source === "mac" ? "from this Mac" : s.source === "registry" ? "from the registry" : "custom"}`, costText(c.server(s.name)), remove,
       fields.length ? el("span", { className: "token-fields" }, ...fields) : null);
   });
-  const taken = (n) => registry.includes(n) || state.servers.some((s) => s.name === n) || seen.has(n);
+  const names = takenNames(model, modes);
+  const taken = (n) => n === state.name || names.has(n) || state.servers.some((s) => s.name === n) || seen.has(n);
   const add = el("button", { type: "button", className: "quiet add-server" }, icon("plus"), "Add a server");
   add.onclick = () => addServers({
-    name: state.name, taken, stack: registry.filter((s) => !seen.has(s) && !state.mcp.has(s)),
+    name: state.name, taken,
     onAdd: (picked) => {
-      for (const s of picked.filter((x) => x.source === "stack")) state.mcp.add(s.name);
-      picked = picked.filter((x) => x.source !== "stack");
       state.servers.push(...picked);
       draw();
-      if (picked.length) toast(`${plural(picked.length, "server")} added`);
+      toast(`${plural(picked.length, "server")} added`);
     },
   });
-  const rows = [...lockedRows, ...newRows, ...shelfRows];
+  const rows = [...lockedRows, ...newRows];
   return el("div", {},
-    el("div", { className: "step-head" }, el("p", { className: "muted" }, "The MCP servers of this mode. Tools bring their own servers. Add others for this mode only."), add),
+    el("div", { className: "step-head" }, el("p", { className: "muted" }, "The MCP servers of this mode. Each one comes with a plugin. A server that you add here becomes a new plugin in plugin-registry/."), add),
     rows.length ? el("div", { className: "rows server-list" }, ...rows) : el("p", { className: "muted small-text" }, "No server yet."),
     el("div", { className: "journey-foot" }, el("button", { type: "button", onclick: () => go(1) }, "Back"), el("button", { type: "button", className: "primary", onclick: () => go(3) }, "Next")));
 }
@@ -116,7 +108,6 @@ function body(w, dry) {
     parent: state.parent,
     inherit: [...state.tools],
     plugins: pluginList(w),
-    mcp: [...state.mcp],
     skills: [...state.skills],
     servers: state.servers.map((s) => ({ name: s.name, installed: s.source === "mac", definition: s.definition ?? null, secrets: dry ? {} : s.secrets ?? {} })),
   };
@@ -192,7 +183,7 @@ export function previewStep(w) {
     el("div", { className: "preview-lines" },
       line(0, "Name", `${state.name} · ${p ? `sub-role of ${p.name}` : "role"}${state.template ? ` · from ${state.template}` : ""} · ${state.description.trim()}`),
       line(1, "Tools", `${list([...state.tools])}${pluginList(w).length ? ` · plugins: ${pluginList(w).join(", ")}` : ""}`),
-      line(2, "Servers", list([...state.mcp, ...state.servers.map((s) => s.name)])),
+      line(2, "Servers", list(state.servers.map((s) => s.name))),
       line(3, "Skills", list([state.name, ...state.skills])),
       tokenLine(tokens())),
     missing.length ? el("p", { className: "small-text warn" }, `No token typed for ${missing.join(", ")}. The server cannot sign in until you add it.`) : null,

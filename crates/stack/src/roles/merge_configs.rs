@@ -1,5 +1,5 @@
 use crate::Stack;
-use crate::stack_files::{read_json, strings, toml_json};
+use crate::stack_files::{strings, toml_json};
 use serde_json::{Map, Value, json};
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -16,7 +16,7 @@ pub fn merge_tables(into: &mut Map<String, Value>, from: &Map<String, Value>) {
 }
 
 fn union_lists(into: &Map<String, Value>, new: &mut Map<String, Value>) {
-    for key in ["inherit", "skills", "mcp"] {
+    for key in ["inherit", "skills"] {
         if let (Some(Value::Array(old)), Some(Value::Array(add))) = (into.get(key), new.get(key)) {
             let mut list = old.clone();
             list.extend(add.iter().filter(|n| !old.contains(n)).cloned());
@@ -49,20 +49,6 @@ impl Stack {
         Ok(Value::Object(config))
     }
 
-    pub fn registry_servers(&self, names: &[String]) -> Result<Value, String> {
-        let mut servers = Map::new();
-        for name in names.iter().filter(|n| crate::registry::safe(n)) {
-            let file = self.root.join(crate::registry::MCP).join(format!("{name}.json"));
-            if !file.is_file() {
-                continue;
-            }
-            if let Value::Object(found) = read_json(&file)?["mcpServers"].clone() {
-                servers.extend(found);
-            }
-        }
-        Ok(Value::Object(servers))
-    }
-
     pub fn role_pick(&self, name: &str, config: &Value, project: Option<&Path>) -> Result<Value, String> {
         let role = config["role"].as_str().unwrap_or_default().to_string();
         let mut plugins = self.mode_plugins(name)?;
@@ -86,8 +72,7 @@ impl Stack {
         let mut all: BTreeSet<String> = plugins.iter().map(|p| format!("{p}@{market}")).collect();
         all.extend(chosen.iter().cloned());
         let off: Vec<String> = offer.iter().filter(|p| !chosen.contains(p)).cloned().collect();
-        let mcp = self.registry_servers(&strings(&config["mcp"]))?;
-        Ok(json!({ "role": role, "plugins": all, "offPlugins": off, "mcp": mcp }))
+        Ok(json!({ "role": role, "plugins": all, "offPlugins": off }))
     }
 }
 
@@ -98,14 +83,14 @@ mod tests {
     #[test]
     fn adds_up_the_lists_and_replaces_the_rest() {
         let mut config = Map::new();
-        let mut core = json!({ "skills": ["a"], "mcp": ["s"], "x": 1 }).as_object().cloned().unwrap();
+        let mut core = json!({ "skills": ["a"], "inherit": ["t"], "x": 1 }).as_object().cloned().unwrap();
         union_lists(&config, &mut core);
         merge_tables(&mut config, &core);
         let mut mode = json!({ "skills": ["b", "a"], "plugins": ["p@m"], "x": 2 }).as_object().cloned().unwrap();
         union_lists(&config, &mut mode);
         merge_tables(&mut config, &mode);
         assert_eq!(config["skills"], json!(["a", "b"]));
-        assert_eq!(config["mcp"], json!(["s"]));
+        assert_eq!(config["inherit"], json!(["t"]));
         assert_eq!(config["x"], json!(2));
     }
 }

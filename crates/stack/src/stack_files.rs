@@ -60,7 +60,7 @@ pub fn stack_path(path: &str) -> Result<PathBuf, String> {
             && *part != ".."
             && part.chars().all(|c| c.is_ascii_alphanumeric() || "._-".contains(c))
     };
-    let tops = ["roles", crate::registry::PLUGINS, "agents", crate::registry::SKILLS, crate::registry::MCP];
+    let tops = ["roles", crate::registry::PLUGINS, "agents", crate::registry::SKILLS];
     if parts.len() < 2 || !parts.iter().all(safe) || !tops.contains(&parts[0]) {
         return Err(format!("{path} is not a stack path"));
     }

@@ -1,7 +1,7 @@
 import { el, icon, keepFocus } from "./dom.js";
 import { readUsage } from "./manage.js";
 import { readPlugins } from "./toolswitch.js";
-import { shelfSkills, shelfServers, costs, readSizes, tokenChip, subRolesOf } from "./modes.js";
+import { shelfSkills, costs, readSizes, tokenChip, subRolesOf } from "./modes.js";
 import { MAX_DESCRIPTION, STEPS, fresh, nameCheck, nameStep, toolsStep } from "./wizardparts.js";
 import { previewStep, serversStep, skillsStep } from "./wizardsteps.js";
 
@@ -17,7 +17,6 @@ export function wizardPanel(model, modes, refresh, parentPreset) {
   const core = modes.find((m) => m.name === "core");
   const shelf = shelfSkills(model);
   const check = nameCheck(model, modes, shelf, () => state.parent);
-  const registry = shelfServers(model);
   const parent = () => roles.find((m) => m.name === state.parent) ?? null;
   const templates = () => (state.parent ? subRolesOf(modes, state.parent) : roles);
   let sizes = {};
@@ -31,12 +30,10 @@ export function wizardPanel(model, modes, refresh, parentPreset) {
     if (p) {
       for (const t of p.tools) Object.assign(parts, c.tool(t));
       for (const s of p.skills) Object.assign(parts, c.skill(s));
-      for (const s of p.mcp) Object.assign(parts, c.server(s));
     }
     if (!withPicks) return parts;
     Object.assign(parts, c.skill(state.name || "new-mode", state.description));
     for (const t of state.tools) Object.assign(parts, c.tool(t));
-    for (const s of state.mcp) Object.assign(parts, c.server(s));
     for (const s of state.servers) Object.assign(parts, c.server(s.name));
     for (const s of state.skills) Object.assign(parts, c.skill(s));
     return parts;
@@ -60,13 +57,12 @@ export function wizardPanel(model, modes, refresh, parentPreset) {
     state.template = name;
     const t = modes.find((m) => m.name === name);
     state.tools = new Set(t ? t.tools : []);
-    state.mcp = new Set(t ? t.mcp.filter((s) => registry.includes(s)) : []);
     state.skills = new Set(t ? t.skills.filter((s) => s !== t.name && shelf.some((x) => x.name === s)) : []);
     state.plugins = t && t.plugins.length ? new Set(t.plugins) : null;
   };
 
   const w = {
-    model, modes, roles, core, shelf, check, registry, parent, templates, cost, go, valid, useTemplate, refresh,
+    model, modes, roles, core, shelf, check, parent, templates, cost, go, valid, useTemplate, refresh,
     outside: null, usage: null, draw,
     tokens: () => chip("preview-tokens"),
     reset: () => {

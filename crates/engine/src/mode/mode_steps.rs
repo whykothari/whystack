@@ -105,27 +105,21 @@ pub fn apply_mode(
             skipped.join("], [")
         ));
     }
+    if !own["mcp"].is_null() {
+        ctx.say("whystack skips mcp in .whystack/config.toml. An MCP server comes with its plugin, so name the plugin in inherit");
+    }
     if let Some(off) = &ask.mcp_off {
         cfg["mcp_off"] = json!(off);
     }
     let pick = stack.role_pick(name, &cfg, settings_from)?;
     install_missing(ctx, &pick)?;
     let defaults = adapters::main_defaults(ctx, seen.main.as_deref())?;
-    let mcp = pick["mcp"].clone();
     if let Some(row) = seen.owned.as_ref().filter(|o| o.has_mode()) {
         stop_mode::undo_ready(ctx, &dir, row)?;
     }
     set_mode(ctx, &project, name, true)?;
     mode::set_off(ctx, ask, &project)?;
-    let http = |v: &Value| {
-        let mut v = v.clone();
-        if v["type"] == "streamable-http" {
-            v["type"] = json!("http");
-        }
-        v
-    };
-    let keep: Value = Value::Object(mcp.as_object().into_iter().flatten().map(|(k, v)| (k.clone(), http(v))).collect());
-    let kept = stop_mode::unuse(ctx, &dir, seen.owned.as_ref(), Some(&keep))?;
+    stop_mode::unuse(ctx, &dir, seen.owned.as_ref())?;
     if let Some(main) = &seen.main
         && !seen.had
     {
@@ -143,9 +137,7 @@ pub fn apply_mode(
         dir: &dir,
         ask,
         values: &values,
-        mcp: &keep,
         mcp_off: &mcp_off,
-        kept: &kept,
         defaults: &defaults,
         codex_trust: &codex_trust,
         tracked: &tracked,
@@ -157,11 +149,6 @@ pub fn apply_mode(
             writer.apply(ctx, &job, &mut row)?;
         } else if agents.waiting(writer.id()) {
             waiting.push(whystack_providers::agents::connected_agents::name_of(writer.id()).to_string());
-        }
-    }
-    if !agents.on("claude") {
-        for name in &kept {
-            row.push("claude", "mcp", name.clone());
         }
     }
     if !waiting.is_empty() {

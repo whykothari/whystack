@@ -1,8 +1,8 @@
 import { el, icon, postJson } from "./dom.js";
 import { message, say, askModal } from "./edit.js";
-import { subRolesOf, shelfServers } from "./modes.js";
+import { subRolesOf } from "./modes.js";
 import { addServers } from "./serveradd.js";
-import { firstSentence, plural } from "./wizardparts.js";
+import { firstSentence, plural, takenNames } from "./wizardparts.js";
 import { registryChoices, copyEntry } from "./registries.js";
 
 export const without = (list, gone) => list.filter((n) => !gone.includes(n));
@@ -175,25 +175,22 @@ export function modeLists(model, modes, mode, refresh, title) {
       await copySkills(picked);
     }, applied(done));
   };
-  const addPicked = async (picked, entry = null) => {
+  const addNew = async (picked) => {
     const names = picked.map((s) => s.name);
     const done = `Added ${picked.length > 3 ? plural(picked.length, "MCP server") : names.join(", ")} to ${mode.name}.`;
     const apply = (list) => withAll(list, names);
-    const subsPicked = await alsoFor("mcp", apply, done);
+    const subsPicked = await alsoFor("tools", apply, done);
     if (!subsPicked) return;
     let warnings = [];
-    run(saving, async () => {
-      await bring(entry);
+    run("Making a plugin of each server, then running whystack deps.", async () => {
       const result = await postJson("api/stack/role/servers", {
         role: mode.role.name, mode: mode.name,
-        names: picked.filter((s) => s.source === "stack").map((s) => s.name),
-        servers: picked.filter((s) => s.source !== "stack").map((s) => ({ name: s.name, installed: s.source === "mac", definition: s.definition ?? null, secrets: s.secrets ?? {} })),
+        servers: picked.map((s) => ({ name: s.name, installed: s.source === "mac", definition: s.definition ?? null, secrets: s.secrets ?? {} })),
       });
       warnings = result.warnings ?? [];
-      const [first, ...rest] = also(subsPicked, "mcp", "names", apply);
-      if (first) await postJson("api/stack/role/list", { role: mode.role.name, key: "mcp", ...first, also: rest });
-      await copySkills(subsPicked);
-    }, () => applied([done, ...warnings].join(" ")));
+      const [first, ...rest] = also(subsPicked, "tools", "tools", apply);
+      if (first) await postJson("api/stack/role/tools", { role: mode.role.name, ...first, also: rest });
+    }, () => [done, ...warnings].join(" "));
   };
   const setTools = async (tools, done, entry = null) => {
     const known = tools.filter((t) => t === entry?.name || model.tools.some((k) => k.name === t));
@@ -264,8 +261,6 @@ export function modeLists(model, modes, mode, refresh, title) {
   const skillOf = (name) => model.shelfSkills.find((s) => s.name === name);
   const skillItem = (name, pick, source) => item(name, about(skillOf(name)?.description), model.shelf ? `#/skills/${name}` : null, model.shelf && pick, source);
   const toolItem = (name, pick, source) => item(name, about(toolOf(name)?.description), `#/plugins/${encodeURIComponent(name)}`, pick, source);
-  const serverItems = (tools) => tools.flatMap((t) => (toolOf(t)?.mcpServers ?? []).map((server) => item(server, "", `#/plugins/${encodeURIComponent(t)}`,
-    `This is part of the ${t} plugin`, `${t} plugin`)));
 
   return {
     tools: () => {
@@ -283,27 +278,19 @@ export function modeLists(model, modes, mode, refresh, title) {
         rows);
     },
     mcp: () => {
-      const registry = shelfServers(model).filter((name) => !mode.mcp.includes(name));
-      const rows = list([
-        ...mode.mcp.map((name) => item(name, "In mcp-registry/", null, true)),
-        ...serverItems(mode.tools),
-      ], "This mode has no MCP server of its own. A plugin can bring one.");
-      const pick = picker(rows, "MCP server", (names) => setList("mcp", mode.mcp.filter((n) => !names.includes(n)), removed(names, "MCP server")));
-      const brought = new Set(mode.tools.flatMap((t) => toolOf(t)?.mcpServers ?? []));
-      const serverAbout = (name) => {
-        try {
-          return about(JSON.parse(model.text.get(`mcp-registry/${name}.json`) ?? "{}").description ?? "");
-        } catch {
-          return "";
-        }
-      };
-      const create = () => addServers({ name: mode.name, inputs: true, onAdd: addPicked, stack: registry, taken: (n) => shelfServers(model).includes(n) || brought.has(n) });
+      const alone = (tool) => tool.mcpServers.length === 1 && !tool.skills.length;
+      const rows = list(mode.tools.map(toolOf).filter(Boolean).flatMap((tool) => tool.mcpServers.map((server) => item(server, "", `#/plugins/${encodeURIComponent(tool.name)}`,
+        alone(tool) || `This is part of the ${tool.name} plugin`, `${tool.name} plugin`))), "This mode has no MCP server. Each one comes with a plugin.");
+      const pick = picker(rows, "MCP server", (names) => setTools(mode.tools.filter((t) => !(toolOf(t) && alone(toolOf(t)) && names.includes(toolOf(t).mcpServers[0]))), removed(names, "MCP server")));
+      const names = takenNames(model, modes);
+      const create = () => addServers({ name: mode.name, inputs: true, onAdd: addNew, taken: (n) => names.has(n) });
       return fill(
         head([
           pick.button,
-          ...addMenu(`Add an MCP server to ${mode.name}`, registry.map((name) => ({ name, about: serverAbout(name) })),
-            (name, entry) => (entry.from ? addPlugin(entry.from, { ...entry, kind: "plugin", name: entry.from }) : addPicked([{ name, source: "stack" }], entry)),
-            { label: "Add a new MCP server", onclick: create }, async () => (await registryChoices("mcp")).filter((e) => !e.from || newPlugin(e))),
+          ...addMenu(`Add an MCP server to ${mode.name}`,
+            model.tools.filter((t) => !mode.tools.includes(t.name)).flatMap((t) => t.mcpServers.map((server) => ({ name: server, about: about(t.description), from: t.name }))),
+            (name, entry) => addPlugin(entry.from, entry.registry ? { ...entry, kind: "plugin", name: entry.from } : undefined),
+            { label: "Add a new MCP server", onclick: create }, async () => (await registryChoices("mcp")).filter(newPlugin)),
         ]),
         rows);
     },

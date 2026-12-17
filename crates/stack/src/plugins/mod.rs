@@ -1,8 +1,11 @@
+mod adapters;
 mod check_marketplaces;
 
+pub use adapters::*;
 pub use check_marketplaces::*;
 
 use crate::find_stack::stack;
+use crate::mcp_servers::MCP_SCHEMA;
 use crate::registry::PLUGINS;
 use crate::roles::mode_name_free;
 use crate::stack_files::{
@@ -18,6 +21,8 @@ pub const CLAUDE_MARKETPLACE: &str = ".claude-plugin/marketplace.json";
 pub const CODEX_MARKETPLACE: &str = ".agents/plugins/marketplace.json";
 
 pub const PLUGIN_TYPES: [&str; 3] = ["role", "tool", "mod"];
+
+pub const PLUGIN_SCHEMA: &str = "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json";
 
 pub fn plugin_type(stack: &Path, entry: &Value) -> String {
     let source =
@@ -151,21 +156,10 @@ pub fn new_tool_json(body: &str) -> Result<String, String> {
     }
     mode_name_free(name)?;
     plugin_name_free(name)?;
-    let source = source_of(PLUGINS, name);
-    let desc = Value::String(description.to_string());
     let plugin = json!({ "name": name, "description": description, "version": "0.1.0", "extensions": { "com.whykothari.whystack": { "plugin-type": "tool" } } });
-    let mcp = json!({ "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json", "mcpServers": {} });
+    let mcp = json!({ "$schema": MCP_SCHEMA, "mcpServers": {} });
     let pretty = |v: &Value| serde_json::to_string_pretty(v).unwrap_or_default() + "\n";
-    let claude = format!(
-        "    {{\n      \"name\": {},\n      \"source\": {},\n      \"description\": {desc},\n      \"strict\": false,\n      \"mcpServers\": \"./mcp.json\"\n    }}",
-        Value::String(name.to_string()),
-        Value::String(source.clone())
-    );
-    let codex = format!(
-        "    {{\n      \"name\": {},\n      \"source\": {{\n        \"source\": \"local\",\n        \"path\": {}\n      }},\n      \"policy\": {{\n        \"installation\": \"AVAILABLE\",\n        \"authentication\": \"ON_INSTALL\"\n      }},\n      \"category\": \"Productivity\"\n    }}",
-        Value::String(name.to_string()),
-        Value::String(source)
-    );
+    let (claude, codex) = market_entry(name, &source_of(PLUGINS, name), description, true);
     all_or_nothing(&dir, name, || {
         write_new(&dir.join("plugin.json"), &pretty(&plugin))?;
         write_new(&dir.join("mcp.json"), &pretty(&mcp))?;

@@ -34,7 +34,7 @@ function tagBadge(t) {
 }
 
 export function addServers(ctx) {
-  const { name, taken, onAdd, stack = [], inputs = false } = ctx;
+  const { name, taken, onAdd, inputs = false } = ctx;
   const picks = new Map();
   let side = "installed";
   let asking = false;
@@ -144,10 +144,10 @@ export function addServers(ctx) {
   };
   const draw = () => keepFocus(dialog, () => {
     sideButtons.replaceChildren(...[
-      el("button", { type: "button", ariaPressed: String(side === "installed"), onclick: () => { side = "installed"; draw(); } }, `Installed · ${installed ? installed.length + stack.length : "…"}`),
+      el("button", { type: "button", ariaPressed: String(side === "installed"), onclick: () => { side = "installed"; draw(); } }, `Installed · ${installed ? installed.length : "…"}`),
       el("button", { type: "button", ariaPressed: String(side === "public"), onclick: () => { side = "public"; draw(); if (!publicList) find(); } }, "Public"),
     ].filter(Boolean));
-    search.placeholder = { installed: "Search the servers of the stack and this Mac", public: "Search the public MCP registry" }[side];
+    search.placeholder = { installed: "Search the servers of this Mac", public: "Search the public MCP registry" }[side];
     search.ariaLabel = search.placeholder;
     tools.hidden = asking;
     cancel.textContent = asking ? "Back" : "Cancel";
@@ -158,12 +158,10 @@ export function addServers(ctx) {
     } else if (custom) {
       rows = [customForm()];
     } else if (side === "installed") {
-      const inStack = stack.filter((s) => !q || s.includes(q)).map((s) => addRow(`stack:${s}`, { name: s }, "In the stack, mcp-registry/", ["stack"], () => ({ name: s, source: "stack", inputs: [] })));
-      const onMac = (installed ?? []).filter((s) => !q || s.name.toLowerCase().includes(q))
+      rows = (installed ?? []).filter((s) => !q || s.name.toLowerCase().includes(q))
         .map((s) => addRow(`mac:${s.name}`, s, `On this Mac · ${s.agents}`, ["Mac"], () => ({ name: unique(s.name.toLowerCase().replace(/[^a-z0-9-]+/g, "-")), source: "mac", installed: true, from: s.name, inputs: [] })));
-      rows = [...inStack, ...onMac];
       if (installed === null) rows.push(el("p", { className: "muted" }, "Reading the servers on this Mac."));
-      else if (!rows.length) rows = [el("p", { className: "muted" }, stack.length || installed.length ? "No server matches." : "No server in the stack or on this Mac.")];
+      else if (!rows.length) rows = [el("p", { className: "muted" }, installed.length ? "No server matches." : "No server on this Mac outside the stack.")];
     } else {
       rows = publicError ? [el("p", { className: "warn" }, publicError)]
         : publicList === null ? [el("p", { className: "muted" }, "Searching the public MCP registry.")]

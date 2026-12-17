@@ -1,6 +1,6 @@
-use crate::plugins::{CLAUDE_MARKETPLACE, CODEX_MARKETPLACE, source_of, with_plugin};
+use crate::plugins::PLUGIN_SCHEMA;
 use crate::registry::{SKILLS, mode_path};
-use crate::stack_files::{top_file, yaml_quote};
+use crate::stack_files::yaml_quote;
 use crate::text_checks::toml_array;
 use serde_json::{Value, json};
 use std::path::Path;
@@ -9,7 +9,6 @@ use std::path::Path;
 pub struct Lists {
     pub inherit: Vec<String>,
     pub skills: Vec<String>,
-    pub mcp: Vec<String>,
     pub plugins: Vec<String>,
 }
 
@@ -40,19 +39,12 @@ fn list_line(key: &str, list: &[String], empty: &str, about: &str) -> String {
 fn config_text(head: &str, lists: &Lists) -> String {
     let skills = toml_array(&lists.skills, true);
     let inherit = toml_array(&lists.inherit, true);
-    let mcp = list_line(
-        "mcp",
-        &lists.mcp,
-        "# mcp = []     # the MCP servers of this mode, by name in mcp-registry/. Tools bring their own.",
-        "The MCP servers of this mode, by name in mcp-registry/. Tools bring their own.",
-    );
     let plugins = list_line(
         "plugins",
         &lists.plugins,
         "# plugins = [] # outside plugins that this mode turns on, such as \"name@marketplace\".",
         "Outside plugins that this mode turns on, as name@marketplace.",
     );
-    let gap = if lists.mcp.is_empty() && lists.plugins.is_empty() { "" } else { "\n" };
     format!(
         "{head}\
          \n\
@@ -63,7 +55,7 @@ fn config_text(head: &str, lists: &Lists) -> String {
          # The skills of this mode, by name in skill-registry/. whystack copies them into the plugin of this mode.\n\
          skills = {skills}\n\
          \n\
-         {mcp}{gap}{plugins}"
+         {plugins}"
     )
 }
 
@@ -85,22 +77,6 @@ pub fn sub_role_config(role: &str, name: &str, lists: &Lists) -> String {
         ),
         lists,
     )
-}
-
-fn entries(name: &str, source: &str, description: &str) -> (String, String) {
-    let quote = |t: &str| Value::String(t.to_string());
-    let claude = format!(
-        "    {{\n      \"name\": {},\n      \"source\": {},\n      \"description\": {},\n      \"strict\": false\n    }}",
-        quote(name),
-        quote(source),
-        quote(description)
-    );
-    let codex = format!(
-        "    {{\n      \"name\": {},\n      \"source\": {{\n        \"source\": \"local\",\n        \"path\": {}\n      }},\n      \"policy\": {{\n        \"installation\": \"AVAILABLE\",\n        \"authentication\": \"ON_INSTALL\"\n      }},\n      \"category\": \"Productivity\"\n    }}",
-        quote(name),
-        quote(source)
-    );
-    (claude, codex)
 }
 
 fn skill_files(stack: &Path, role: &str, name: &str, description: &str) -> Files {
@@ -128,23 +104,18 @@ fn skill_files(stack: &Path, role: &str, name: &str, description: &str) -> Files
     ]
 }
 
-pub fn role_files(stack: &Path, role: &str, name: &str, description: &str, lists: &Lists) -> Result<Files, String> {
+pub fn role_files(stack: &Path, role: &str, name: &str, description: &str, lists: &Lists) -> Files {
     let pretty = |v: &Value| serde_json::to_string_pretty(v).unwrap_or_default() + "\n";
     let plugin = json!({
-        "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+        "$schema": PLUGIN_SCHEMA,
         "name": name, "version": "0.1.0", "description": description,
         "extensions": { "com.whykothari.whystack": { "plugin-type": "role" } },
     });
-    let (claude, codex) = entries(name, &source_of("roles", &format!("{role}/{name}")), description);
-    let (_, claude_text) = top_file(CLAUDE_MARKETPLACE)?;
-    let (_, codex_text) = top_file(CODEX_MARKETPLACE)?;
     let config = if role == name { mode_config(name, lists) } else { sub_role_config(role, name, lists) };
     let mut files =
         vec![(format!("roles/{role}/{name}/plugin.json"), pretty(&plugin)), (mode_path(role, name), config)];
     files.extend(skill_files(stack, role, name, description));
-    files.push((CLAUDE_MARKETPLACE.to_string(), with_plugin(&claude_text, &claude)?));
-    files.push((CODEX_MARKETPLACE.to_string(), with_plugin(&codex_text, &codex)?));
-    Ok(files)
+    files
 }
 
 #[cfg(test)]
@@ -157,7 +128,6 @@ mod tests {
         let text = mode_config("x", &lists);
         assert!(text.contains("inherit = []\n"));
         assert!(text.contains("skills = [\"x\"]\n"));
-        assert!(text.contains("# mcp = []"));
         assert!(text.contains("# plugins = []"));
         assert!(toml::from_str::<toml::Table>(&text).is_ok());
     }
@@ -167,14 +137,12 @@ mod tests {
         let lists = Lists {
             inherit: vec!["figma".into()],
             skills: vec!["x".into(), "tdd".into()],
-            mcp: vec!["notion".into()],
             plugins: vec!["canva@canva-skills".into()],
         };
         for text in [mode_config("x", &lists), sub_role_config("r", "x", &lists)] {
             let table: toml::Table = toml::from_str(&text).unwrap();
             assert_eq!(table["inherit"].as_array().unwrap().len(), 1, "{text}");
             assert_eq!(table["skills"].as_array().unwrap().len(), 2);
-            assert_eq!(table["mcp"][0].as_str(), Some("notion"));
             assert_eq!(table["plugins"][0].as_str(), Some("canva@canva-skills"));
         }
     }

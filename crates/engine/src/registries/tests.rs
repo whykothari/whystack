@@ -25,14 +25,13 @@ fn reads_a_stack() {
             ("plugin-registry/t/plugin.json", r#"{"name":"t","version":"1.0.0","description":"T"}"#),
             ("plugin-registry/t/mcp.json", SERVER),
             ("skill-registry/a/SKILL.md", "---\nname: a\ndescription: A skill\n---\n"),
-            ("mcp-registry/s.json", SERVER),
         ],
     );
     let found: Vec<String> = entries(&dir)
         .into_iter()
         .map(|e| format!("{} {} {}", e.kind.text(), e.name, e.from.unwrap_or_default()).trim_end().to_string())
         .collect();
-    assert_eq!(found, ["plugin t", "mcp s t", "skill a", "mcp s"], "a role plugin is no entry");
+    assert_eq!(found, ["plugin t", "mcp s t", "skill a"], "a role plugin is no entry");
     assert!(!shape(&dir).unwrap().marketplace);
     fs::remove_dir_all(dir).unwrap();
 }

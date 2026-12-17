@@ -1,9 +1,10 @@
 use super::new_mode_files::{Files, Lists, names, role_files};
+use super::new_servers::{CopyServer, NewServers, new_servers};
 use super::{is_plugin_ref, key_list, mode_name_free, tool_plugins, with_list, write_deps};
 use crate::Stack;
 use crate::find_stack::stack;
-use crate::plugins::plugin_name_free;
-use crate::registry::{MCP, SKILLS, copy_mode_skills, mode_path, names_in, on};
+use crate::plugins::{market_entry, market_files, plugin_name_free, source_of};
+use crate::registry::{SKILLS, copy_mode_skills, mode_path, names_in, on};
 use crate::stack_files::{check_name, make_dir, no_links, parse, save, stack_lock, text_of};
 use serde_json::{Value, json};
 use std::fs;
@@ -11,8 +12,6 @@ use std::path::{Path, PathBuf};
 
 const MAX_DESCRIPTION: usize = 120;
 pub const SECRETS: &str = "whystack-mcp-registry";
-
-pub type CopyServer<'a> = &'a dyn Fn(&str) -> Result<Value, String>;
 
 type Written = Vec<(PathBuf, Option<String>)>;
 
@@ -25,42 +24,7 @@ struct Plan {
     deps: bool,
 }
 
-fn server_files(stack: &Path, value: &Value, copy: CopyServer) -> Result<(Files, Vec<String>, Files), String> {
-    let mut files = Vec::new();
-    let mut added: Vec<String> = Vec::new();
-    let mut secrets = Vec::new();
-    for server in value["servers"].as_array().into_iter().flatten() {
-        let name = text_of(server, "name")?;
-        check_name(name)?;
-        let copied = if server["installed"] == true { Some(copy(name)?) } else { None };
-        let definition = copied
-            .as_ref()
-            .unwrap_or(&server["definition"])
-            .as_object()
-            .ok_or_else(|| format!("the server {name} has no definition"))?;
-        let path = format!("{MCP}/{name}.json");
-        if stack.join(&path).exists() || added.iter().any(|n| n == name) {
-            return Err(format!("{MCP}/ already has a server named {name}"));
-        }
-        let text =
-            serde_json::to_string_pretty(&json!({ "mcpServers": { name: definition } })).unwrap_or_default() + "\n";
-        for (key, secret) in server["secrets"].as_object().into_iter().flatten() {
-            let secret = secret.as_str().unwrap_or_default();
-            if secret.is_empty() {
-                continue;
-            }
-            if text.contains(secret) {
-                return Err(format!("the definition of {name} holds the value of {key}; write ${{{key}}} there"));
-            }
-            secrets.push((format!("{name}/{key}"), secret.to_string()));
-        }
-        files.push((path, text));
-        added.push(name.to_string());
-    }
-    Ok((files, added, secrets))
-}
-
-fn picked_lists(stack: &Path, value: &Value, name: &str, added: Vec<String>) -> Result<Lists, String> {
+fn picked_lists(stack: &Path, value: &Value, name: &str) -> Result<Lists, String> {
     let inherit = names(value, "inherit")?;
     let tools = tool_plugins()?;
     if let Some(bad) = inherit.iter().find(|t| !tools.contains(t)) {
@@ -79,18 +43,7 @@ fn picked_lists(stack: &Path, value: &Value, name: &str, added: Vec<String>) -> 
             skills.push(skill);
         }
     }
-    let mut mcp = names(value, "mcp")?;
-    for server in &mcp {
-        if !added.contains(server) && !stack.join(MCP).join(format!("{server}.json")).is_file() {
-            return Err(format!("{MCP}/ has no server named {server}"));
-        }
-    }
-    for server in added {
-        if !mcp.contains(&server) {
-            mcp.push(server);
-        }
-    }
-    Ok(Lists { inherit, skills, mcp, plugins })
+    Ok(Lists { inherit, skills, plugins })
 }
 
 fn plan(value: &Value, copy: CopyServer) -> Result<Plan, String> {
@@ -110,8 +63,9 @@ fn plan(value: &Value, copy: CopyServer) -> Result<Plan, String> {
     mode_name_free(name)?;
     plugin_name_free(name)?;
     let parent = value["parent"].as_str().unwrap_or_default().trim();
-    let (server_files, added, secrets) = server_files(&stack, value, copy)?;
-    let mut lists = picked_lists(&stack, value, name, added)?;
+    let added = new_servers(&stack, value, copy)?;
+    let mut lists = picked_lists(&stack, value, name)?;
+    crate::registry::add_names(&mut lists.inherit, added.names.clone());
     let role = if parent.is_empty() {
         if stack.join(SKILLS).join(name).exists() {
             return Err(format!("{SKILLS}/ already has a skill named {name}"));
@@ -131,45 +85,47 @@ fn plan(value: &Value, copy: CopyServer) -> Result<Plan, String> {
         };
         lists.inherit = union("inherit", lists.inherit);
         lists.skills = union("skills", lists.skills);
-        lists.mcp = union("mcp", lists.mcp);
         parent
     };
-    let mut files = role_files(&stack, role, name, description, &lists)?;
-    files.extend(server_files);
-    let dirs =
-        [stack.join("roles").join(role).join(name), stack.join("roles").join(role), stack.join(SKILLS).join(name)]
-            .into_iter()
-            .filter(|d| !d.exists())
-            .collect();
-    Ok(Plan { name: name.to_string(), role: role.to_string(), files, dirs, secrets, deps: !lists.inherit.is_empty() })
+    let mut dirs = added.dirs(&stack);
+    dirs.extend([
+        stack.join("roles").join(role).join(name),
+        stack.join("roles").join(role),
+        stack.join(SKILLS).join(name),
+    ]);
+    dirs.retain(|d| !d.exists());
+    let mut files = role_files(&stack, role, name, description, &lists);
+    files.extend(added.files);
+    let mut entries = added.entries;
+    entries.push(market_entry(name, &source_of("roles", &format!("{role}/{name}")), description, false));
+    files.extend(market_files(&stack, &entries)?);
+    Ok(Plan {
+        name: name.to_string(),
+        role: role.to_string(),
+        files,
+        dirs,
+        secrets: added.secrets,
+        deps: !lists.inherit.is_empty(),
+    })
 }
 
-fn role_server_plan(stack: &Path, value: &Value, copy: CopyServer) -> Result<(Files, Vec<String>, Files), String> {
+fn role_server_plan(stack: &Path, value: &Value, copy: CopyServer) -> Result<(Files, NewServers), String> {
     let role = text_of(value, "role")?;
     check_name(role)?;
     let mode = value["mode"].as_str().unwrap_or(role);
     check_name(mode)?;
-    let (mut files, added, secrets) = server_files(stack, value, copy)?;
-    let path = mode_path(role, mode);
-    let text = fs::read_to_string(stack.join(&path)).map_err(|e| format!("cannot read {path}: {e}"))?;
-    let (mut list, _) = key_list(&text, "mcp")?;
-    let before = list.len();
-    for item in value["names"].as_array().into_iter().flatten() {
-        let name = item.as_str().ok_or("names must be a list of names")?;
-        check_name(name)?;
-        if !stack.join(MCP).join(format!("{name}.json")).is_file() {
-            return Err(format!("{MCP}/ has no entry named {name}"));
-        }
-        if !list.iter().any(|n| n == name) {
-            list.push(name.to_string());
-        }
-    }
-    list.extend(added);
-    if list.len() == before {
+    let added = new_servers(stack, value, copy)?;
+    if added.names.is_empty() {
         return Err("there is no new server to add".to_string());
     }
-    files.push((path, with_list(&text, "mcp", &list)?));
-    Ok((files, list, secrets))
+    let path = mode_path(role, mode);
+    let text = fs::read_to_string(stack.join(&path)).map_err(|e| format!("cannot read {path}: {e}"))?;
+    let (mut list, _) = key_list(&text, "inherit")?;
+    crate::registry::add_names(&mut list, added.names.clone());
+    let mut files = added.files.clone();
+    files.extend(market_files(stack, &added.entries)?);
+    files.push((path, with_list(&text, "inherit", &list)?));
+    Ok((files, added))
 }
 
 fn write_files(stack: &Path, files: &Files) -> (Written, Result<(), String>) {
@@ -212,15 +168,15 @@ pub fn role_servers_json(body: &str, copy: CopyServer) -> Result<String, String>
     let value = parse(body)?;
     let lock = stack_lock()?;
     let stack = stack()?;
-    let (files, list, secrets) = role_server_plan(&stack, &value, copy)?;
+    let (files, added) = role_server_plan(&stack, &value, copy)?;
     let (written, result) = write_files(&stack, &files);
-    if let Err(e) = result {
-        undo(written, &[]);
+    if let Err(e) = result.and_then(|()| write_deps(&stack).map(|_| ())) {
+        undo(written, &added.dirs(&stack));
         return Err(format!("{e}. The page put the stack back as it was"));
     }
     drop(lock);
-    let warnings = keep_secrets(&secrets);
-    Ok(json!({ "ok": true, "names": list, "warnings": warnings }).to_string())
+    let warnings = keep_secrets(&added.secrets);
+    Ok(json!({ "ok": true, "names": added.names, "warnings": warnings }).to_string())
 }
 
 pub fn mode_json(body: &str, copy: CopyServer) -> Result<String, String> {

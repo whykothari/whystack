@@ -1,7 +1,7 @@
 use super::{is_plugin_ref, write_deps};
 use crate::find_stack::{root, stack};
 use crate::plugins::{CLAUDE_MARKETPLACE, plugin_type};
-use crate::registry::{MCP, SKILLS, mode_path};
+use crate::registry::{SKILLS, mode_path};
 use crate::stack_files::{check_name, parse, save, stack_lock, stack_path, text_of, top_file};
 use crate::text_checks::{first_table, matching, toml_array};
 use serde_json::{Value, json};
@@ -172,13 +172,11 @@ fn listed_names(stack: &Path, key: &str, value: &Value) -> Result<Vec<String>, S
             }
         } else {
             check_name(name)?;
-            let (shelf, found) = match key {
-                "skills" => (SKILLS, stack.join(SKILLS).join(name).join("SKILL.md")),
-                "mcp" => (MCP, stack.join(MCP).join(format!("{name}.json"))),
-                _ => return Err(format!("{key} is not a list of a mode")),
-            };
-            if !found.is_file() {
-                return Err(format!("{shelf}/ has no entry named {name}"));
+            if key != "skills" {
+                return Err(format!("{key} is not a list of a mode"));
+            }
+            if !stack.join(SKILLS).join(name).join("SKILL.md").is_file() {
+                return Err(format!("{SKILLS}/ has no entry named {name}"));
             }
         }
         if !list.iter().any(|n| n == name) {

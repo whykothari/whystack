@@ -11,7 +11,6 @@ use std::path::{Path, PathBuf};
 
 pub const PLUGINS: &str = "plugin-registry";
 pub const SKILLS: &str = "skill-registry";
-pub const MCP: &str = "mcp-registry";
 
 pub fn on(stack: &Path) -> bool {
     stack.join(SKILLS).is_dir()

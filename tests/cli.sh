@@ -3,7 +3,6 @@ set -euo pipefail
 exec </dev/null
 
 repo="$(cd "$(dirname "$0")/.." && pwd -P)"
-real_claude="$(command -v claude || true)"
 work="$(mktemp -d "${TMPDIR:-/tmp}/whystack-test.XXXXXX")"
 trap 'rm -rf "$work"' EXIT
 work="$(cd "$work" && pwd -P)"

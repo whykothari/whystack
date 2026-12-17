@@ -5,32 +5,47 @@ fn no_copy(name: &str) -> Result<Value, String> {
 }
 
 #[test]
-fn adds_new_and_registry_servers_to_a_mode() {
+fn makes_a_plugin_of_each_new_server() {
     let dir = std::env::temp_dir().join(format!("whystack-roleservers-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(dir.join("roles/design/design")).unwrap();
-    fs::create_dir_all(dir.join("mcp-registry")).unwrap();
-    fs::write(dir.join("roles/design/design/design.toml"), "mcp = [\"old\"]\n").unwrap();
-    fs::write(dir.join("mcp-registry/notion.json"), "{}").unwrap();
-    let url = json!({ "type": "streamable-http", "url": "https://example.com/mcp" });
-    let body = json!({
-        "role": "design",
-        "names": ["notion", "notion"],
-        "servers": [{ "name": "docs", "definition": url, "secrets": { "TOKEN": "s3cr3t" } }],
-    });
-    let (files, list, secrets) = role_server_plan(&dir, &body, &no_copy).unwrap();
-    assert_eq!(list, ["old", "notion", "docs"]);
-    assert_eq!(files[0].0, "mcp-registry/docs.json");
-    assert_eq!(files[1].0, "roles/design/design/design.toml");
-    assert!(files[1].1.contains("docs"));
-    assert_eq!(secrets, [("docs/TOKEN".to_string(), "s3cr3t".to_string())]);
+    for folder in ["roles/design/design", ".claude-plugin", ".agents/plugins"] {
+        fs::create_dir_all(dir.join(folder)).unwrap();
+    }
+    fs::write(dir.join("roles/design/design/design.toml"), "inherit = [\"notion\"]\n").unwrap();
+    for file in [".claude-plugin/marketplace.json", ".agents/plugins/marketplace.json"] {
+        fs::write(dir.join(file), "{\"name\": \"m\", \"plugins\": [{\"name\": \"notion\"}]}").unwrap();
+    }
+    let url = json!({ "type": "http", "url": "https://example.com/mcp" });
+    let one = |name: &str, definition: &Value| json!({ "role": "design", "servers": [{ "name": name, "definition": definition, "secrets": { "TOKEN": "s3cr3t" } }] });
+    let (files, added) = role_server_plan(&dir, &one("docs", &url), &no_copy).unwrap();
+    assert_eq!(added.names, ["docs"]);
+    let paths: Vec<&str> = files.iter().map(|(path, _)| path.as_str()).collect();
+    assert_eq!(
+        paths,
+        [
+            "plugin-registry/docs/plugin.json",
+            "plugin-registry/docs/mcp.json",
+            ".claude-plugin/marketplace.json",
+            ".agents/plugins/marketplace.json",
+            "roles/design/design/design.toml"
+        ]
+    );
+    let mcp: Value = serde_json::from_str(&files[1].1).unwrap();
+    assert_eq!(mcp["mcpServers"]["docs"]["type"], "streamable-http");
+    let market: Value = serde_json::from_str(&files[2].1).unwrap();
+    assert_eq!(market["plugins"][1]["mcpServers"], "./mcp.json");
+    assert!(files[4].1.contains("inherit = [\"notion\", \"docs\"]"));
+    assert_eq!(added.secrets, [("docs/TOKEN".to_string(), "s3cr3t".to_string())]);
+    for (name, definition) in [
+        ("notion", url.clone()),
+        ("design", url.clone()),
+        ("app", json!({ "command": "/Applications/X.app/mcp" })),
+        ("leak", json!({ "type": "http", "url": "https://example.com/s3cr3t" })),
+    ] {
+        assert!(role_server_plan(&dir, &one(name, &definition), &no_copy).is_err(), "{name}");
+    }
     assert!(role_server_plan(&dir, &json!({ "role": "design" }), &no_copy).is_err());
-    assert!(role_server_plan(&dir, &json!({ "role": "design", "names": ["pr"] }), &no_copy).is_err());
-    assert!(role_server_plan(&dir, &json!({ "role": "design", "names": ["../notion"] }), &no_copy).is_err());
-    let taken = json!({ "role": "design", "servers": [{ "name": "notion", "definition": url }] });
-    assert!(role_server_plan(&dir, &taken, &no_copy).is_err());
     let installed = json!({ "role": "design", "servers": [{ "name": "x", "installed": true }] });
     assert!(role_server_plan(&dir, &installed, &no_copy).is_err());
-    assert!(role_server_plan(&dir, &json!({ "role": "none", "names": ["notion"] }), &no_copy).is_err());
     let _ = fs::remove_dir_all(&dir);
 }

@@ -9,7 +9,7 @@ const skillTotal = (modes, mode) => new Set([...(modes.find((m) => m.name === "c
 const pluginTotal = (mode) => new Set([...mode.tools, ...mode.plugins]).size;
 const mcpTotal = (model, mode) => {
   const fromTools = mode.tools.flatMap((name) => model.tools.find((t) => t.name === name)?.mcpServers ?? []);
-  return new Set([...fromTools, ...mode.mcp]).size;
+  return new Set(fromTools).size;
 };
 const aboutOf = (mode) => {
   const text = firstSentence(mode.description).replace(/^The [\w-]+ role:\s*/i, "");

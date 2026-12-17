@@ -24,7 +24,7 @@ function refreshButton(mode, refresh) {
   return button;
 }
 
-const LISTS = [["tools", "Plugins"], ["mcp", "MCP servers"], ["skills", "Skills"], ["plugins", "Outside plugins"]];
+const LISTS = [["tools", "Plugins"], ["skills", "Skills"], ["plugins", "Outside plugins"]];
 
 function syncButton(model, modes, mode, refresh) {
   const role = modes.find((m) => m.name === mode.parent);
@@ -35,7 +35,7 @@ function syncButton(model, modes, mode, refresh) {
       ...without(mode[key], role[key]).filter((name) => name !== mode.name).map((name) => ({ key, label, name, add: false })),
     ]);
     if (!changes.length) {
-      await askModal(`${mode.name} matches ${role.name}`, [el("p", {}, `${mode.name} has each plugin, MCP server, and skill of ${role.name}, and no other.`)], [{ label: "Close", value: null, tone: "primary" }]);
+      await askModal(`${mode.name} matches ${role.name}`, [el("p", {}, `${mode.name} has each plugin and skill of ${role.name}, and no other.`)], [{ label: "Close", value: null, tone: "primary" }]);
       return;
     }
     const checks = changes.map((c) => el("input", { type: "checkbox", checked: c.add, ariaLabel: `${c.add ? "Add" : "Remove"} ${c.name}` }));
@@ -93,7 +93,6 @@ function roleTokens(model, modes, mode) {
     for (const m of [core, mode].filter(Boolean)) {
       for (const t of m.tools) Object.assign(parts, c.tool(t));
       for (const name of m.skills) Object.assign(parts, c.skill(name));
-      for (const name of m.mcp) Object.assign(parts, c.server(name));
     }
     const t = tokenTotals(parts);
     value.textContent = `+${t.start}`;

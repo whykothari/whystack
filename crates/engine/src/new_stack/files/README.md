@@ -6,11 +6,10 @@ An agent stack: skills, modes, and agent config for every agent that reads Agent
 
 | Folder | What it holds |
 | --- | --- |
-| `roles/core/core/` | `core.toml` names the skills and MCP servers that every mode gets. |
-| `roles/<role>/<mode>/` | A mode: `<mode>.toml` names its skills, MCP servers, and plugins. whystack copies the skills in. |
+| `roles/core/core/` | `core.toml` names the skills and plugins that every mode gets. |
+| `roles/<role>/<mode>/` | A mode: `<mode>.toml` names its skills and plugins. whystack copies the skills in. |
 | `skill-registry/` | Each skill, one folder each. |
-| `mcp-registry/` | Each MCP server that is not in a plugin, one `<name>.json` each. |
-| `plugin-registry/<plugin>/` | The skills and MCP servers of one outside program or service. |
+| `plugin-registry/<plugin>/` | The skills and MCP servers of one outside program or service. Each MCP server is in a plugin. |
 | `agents/AGENTS.md` | The rules that every agent reads on every computer. |
 | `agents/stack.toml` | The agent settings that whystack sets on every computer. |
 

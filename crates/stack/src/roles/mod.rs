@@ -4,6 +4,7 @@ mod merge_configs;
 mod mode_lists;
 mod new_mode;
 mod new_mode_files;
+mod new_servers;
 
 pub use check_modes::*;
 pub use dependencies::*;
@@ -11,6 +12,7 @@ pub use merge_configs::*;
 pub use mode_lists::*;
 pub use new_mode::*;
 pub use new_mode_files::*;
+pub use new_servers::*;
 
 use crate::Stack;
 use crate::find_stack::stack;
@@ -134,11 +136,14 @@ impl Stack {
 pub const RESERVED_MODES: [&str; 1] = ["none"];
 
 pub fn mode_name_free(name: &str) -> Result<(), String> {
+    mode_name_free_in(&stack()?, name)
+}
+
+pub fn mode_name_free_in(root: &Path, name: &str) -> Result<(), String> {
     if RESERVED_MODES.contains(&name) {
         return Err(format!("{name} is a word of whystack mode, so a mode cannot have that name"));
     }
-    let root = stack()?;
-    if crate::Stack::load(&root)?.plugins().iter().any(|p| p["name"] == name) {
+    if crate::Stack::load(root)?.plugins().iter().any(|p| p["name"] == name) {
         return Err(format!("a plugin named {name} already exists"));
     }
     let roles = root.join("roles");

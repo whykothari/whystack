@@ -3,7 +3,7 @@ use serde_json::{Value, json};
 use std::fs;
 use std::path::Path;
 use whystack_stack::Stack;
-use whystack_stack::registry::{MCP, PLUGINS, SKILLS, registry_name_ok};
+use whystack_stack::registry::{PLUGINS, SKILLS, registry_name_ok};
 use whystack_stack::repo::is_plain_file;
 use whystack_stack::stack_files::{check_name, names_in};
 use whystack_stack::text_checks::frontmatter;
@@ -61,7 +61,7 @@ pub fn market(root: &Path) -> Value {
 }
 
 pub fn stack_shaped(root: &Path) -> bool {
-    [PLUGINS, SKILLS, MCP].iter().any(|d| root.join(d).is_dir())
+    [PLUGINS, SKILLS].iter().any(|d| root.join(d).is_dir())
 }
 
 pub fn shape(root: &Path) -> Result<Shape, String> {
@@ -73,7 +73,7 @@ pub fn shape(root: &Path) -> Result<Shape, String> {
     }
     if !marketplace && entries(root).is_empty() {
         return Err(format!(
-            "it has no marketplace file, and nothing in {PLUGINS}/, {SKILLS}/, {MCP}/, or skills/, so it is not a registry"
+            "it has no marketplace file, and nothing in {PLUGINS}/, {SKILLS}/, or skills/, so it is not a registry"
         ));
     }
     Ok(Shape { name, marketplace })
@@ -156,15 +156,6 @@ pub fn entries(root: &Path) -> Vec<Entry> {
             out.push(Entry { kind: Kind::Skill, name, version: None, description, from: None, folder: Some(folder) });
         }
     }
-    for file in names_in(&root.join(MCP)) {
-        let Some(name) = file.strip_suffix(".json").filter(|n| check_name(n).is_ok()) else {
-            continue;
-        };
-        if servers(&json_in(root, &format!("{MCP}/{file}"))) == [name] {
-            let (name, description) = (name.to_string(), String::new());
-            out.push(Entry { kind: Kind::Mcp, name, version: None, description, from: None, folder: None });
-        }
-    }
     out
 }
 
@@ -173,9 +164,8 @@ impl Entry {
         let has = |name: &str| stack.plugins().iter().any(|p| p.get("name").and_then(Value::as_str) == Some(name));
         match (self.kind, &self.from) {
             (Kind::Skill, _) => stack.root.join(SKILLS).join(&self.name).is_dir(),
-            (Kind::Plugin, _) => has(&self.name),
-            (Kind::Mcp, Some(plugin)) => has(plugin),
-            (Kind::Mcp, None) => stack.root.join(MCP).join(format!("{}.json", self.name)).is_file(),
+            (_, Some(plugin)) => has(plugin),
+            (_, None) => has(&self.name),
         }
     }
 
