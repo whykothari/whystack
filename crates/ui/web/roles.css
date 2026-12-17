@@ -34,7 +34,7 @@
 .roles-split { grid-template-columns: 240px minmax(0, 1fr); }
 .roles-split.folded { grid-template-columns: 28px minmax(0, 1fr); column-gap: 6px; }
 .rail-col { min-width: 0; }
-.rail-head { display: flex; align-items: center; gap: 4px; min-height: 32px; padding-left: 12px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.rail-head { display: flex; align-items: center; justify-content: space-between; gap: 4px; min-height: 32px; padding-left: 12px; font-size: 12px; font-weight: 600; color: var(--muted); }
 .roles-split.folded .rail-head { min-height: 28px; padding-left: 0; }
 .roles-split.folded .rail-head > span, .roles-split.folded .mode-rail { display: none; }
 .mode-rail { gap: 2px; border: 0; overflow: visible; }
