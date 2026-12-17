@@ -75,7 +75,7 @@ fn finds_skill_names() {
 #[test]
 fn matches_stack_skills_and_servers_by_full_id() {
     let home = Path::new("/h");
-    let market = json!({ "name": "whystack", "plugins": [{ "name": "whystack", "source": "./roles/core" }] });
+    let market = json!({ "name": "whystack", "plugins": [{ "name": "whystack", "source": "./roles/core/core" }] });
     assert_eq!(plugin_of(&market, "role", "core"), "whystack");
     assert_eq!(plugin_of(&market, "tool", "figma"), "figma");
     let core =

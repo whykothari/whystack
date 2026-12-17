@@ -2,7 +2,7 @@ import { el, icon, badge, keepFocus, announce } from "./dom.js";
 import { findAll } from "./search.js";
 import { skillLoad, OFF_TABLES, offLists } from "./model.js";
 import { readUsage, readUsageAgain } from "./manage.js";
-import { allSkills, message, plural, say } from "./forms.js";
+import { allSkills, message, plural, say, SHELF } from "./forms.js";
 import { deleteSkills, firstSentence, offBadges, showSources, skillPanel } from "./skillrows.js";
 import { addSkillModal } from "./skillpage.js";
 
@@ -34,10 +34,15 @@ export const LOAD_TEXT = { auto: "Auto", call: "Manual", mixed: "Mixed" };
 const LOAD_LONG = { auto: "Auto, starts by itself", call: "Manual, starts when you call it" };
 export let usageCounts = null;
 let usageFailed = false;
+function countsOf(data) {
+  const counts = new Map(data.skills.map((s) => [`${s.kind}s/${s.owner}/${s.name}`, s]));
+  for (const s of data.skills) if (s.kind === "role") counts.set(`${SHELF}/${s.name}`, s);
+  return counts;
+}
 export function readCounts(redraw) {
   if (usageCounts || usageFailed) return;
   readUsage().then((data) => {
-    usageCounts = new Map(data.skills.map((s) => [`${s.kind}s/${s.owner}/${s.name}`, s]));
+    usageCounts = countsOf(data);
     redraw();
   }, () => {
     usageFailed = true;
@@ -124,14 +129,14 @@ export function skillsArea(model, refresh) {
     checkBefore = null;
   }
   const add = el("button", { type: "button", className: "skill-add", title: "Add a skill" }, icon("plus"), "Add");
-  add.onclick = () => addSkillModal(refresh, add);
+  add.onclick = () => addSkillModal(model, refresh, add);
   const check = el("button", { type: "button", className: "icon-button skill-check", ariaLabel: "Check for skill changes", title: "Check for skill changes" }, icon("sync"));
   check.onclick = async () => {
     check.classList.add("busy");
     check.disabled = true;
     checkBefore = skillPrints(model);
     await readUsageAgain().then((data) => {
-      usageCounts = new Map(data.skills.map((s) => [`${s.kind}s/${s.owner}/${s.name}`, s]));
+      usageCounts = countsOf(data);
     }, () => {});
     try {
       await refresh();

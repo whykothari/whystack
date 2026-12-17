@@ -11,6 +11,10 @@ pub fn run(args: &[String]) -> ExitCode {
         }
     }
     if !dry {
+        let _held = match whystack_stack::repo::stack_writer() {
+            Ok(held) => held,
+            Err(e) => return fail(&e, 1),
+        };
         return done(engine::apply(&Link { dry: false }, None));
     }
     match engine::plan(&Link { dry: true }, false) {

@@ -309,9 +309,9 @@ has "$work/out" "holds the home folder" && pass "mode names the home folder" || 
 fresh empty
 fixture="$work/empty-fixture"
 git init -q -b empty "$fixture"
-mkdir -p "$fixture/roles/core" "$fixture/.claude-plugin"
+mkdir -p "$fixture/roles/core/core" "$fixture/.claude-plugin"
 printf '{"name": "whystack-home"}\n' >"$fixture/.claude-plugin/marketplace.json"
-printf '{"name": "core"}\n' >"$fixture/roles/core/plugin.json"
+printf '{"name": "core"}\n' >"$fixture/roles/core/core/plugin.json"
 git -C "$fixture" add -A
 git -C "$fixture" -c user.name=t -c user.email=t@example.com commit -q -m empty
 git -C "$fixture" checkout -q -b main

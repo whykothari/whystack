@@ -76,14 +76,17 @@ pub fn plugin_spans(text: &str) -> Result<(Vec<(usize, usize)>, usize), String> 
     Ok((spans, close))
 }
 
-pub fn append_plugin(path: &str, entry: &str) -> Result<(), String> {
-    let (full, text) = top_file(path)?;
-    let (spans, close) = plugin_spans(&text)?;
-    let new_text = match spans.last() {
+pub fn with_plugin(text: &str, entry: &str) -> Result<String, String> {
+    let (spans, close) = plugin_spans(text)?;
+    Ok(match spans.last() {
         Some(&(_, end)) => format!("{},\n{entry}{}", &text[..end], &text[end..]),
         None => format!("{}\n{entry}\n  {}", text[..close].trim_end(), &text[close..]),
-    };
-    save(&full, path, &new_text)
+    })
+}
+
+pub fn append_plugin(path: &str, entry: &str) -> Result<(), String> {
+    let (full, text) = top_file(path)?;
+    save(&full, path, &with_plugin(&text, entry)?)
 }
 
 pub fn remove_plugin(path: &str, name: &str) -> Result<(), String> {

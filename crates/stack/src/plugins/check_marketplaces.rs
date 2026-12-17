@@ -47,15 +47,19 @@ pub fn check_market(r: &mut Report) {
     let stack = r.stack;
     let file = stack.root.join(".claude-plugin/marketplace.json");
     let listed: Vec<String> = stack.plugins().into_iter().map(source_of).collect();
-    for kind in ["roles", "tools", "mods"] {
-        for name in names_in(&stack.root.join(kind)) {
-            if !stack.root.join(kind).join(&name).is_dir() {
-                continue;
-            }
-            let source = format!("./{kind}/{name}");
-            if !listed.contains(&source) {
-                r.fail(&file, format!("no plugin entry for {source}"));
-            }
+    let mut folders = Vec::new();
+    for role in names_in(&stack.root.join("roles")) {
+        for mode in names_in(&stack.root.join("roles").join(&role)) {
+            folders.push(format!("roles/{role}/{mode}"));
+        }
+    }
+    for kind in ["tools", "mods"] {
+        folders.extend(names_in(&stack.root.join(kind)).into_iter().map(|name| format!("{kind}/{name}")));
+    }
+    for folder in folders.into_iter().filter(|f| stack.root.join(f).is_dir()) {
+        let source = format!("./{folder}");
+        if !listed.contains(&source) {
+            r.fail(&file, format!("no plugin entry for {source}"));
         }
     }
     for p in stack.plugins() {
@@ -86,8 +90,11 @@ pub fn check_market(r: &mut Report) {
         }
     }
     for p in stack.plugins() {
-        if source_of(p).starts_with("./roles/") && p.get("mcpServers") != Some(&json!("./mcp.json")) {
-            r.fail(&file, format!("role plugin {} needs mcpServers ./mcp.json", name_of(p)));
+        if source_of(p).starts_with("./roles/") && p.contains_key("mcpServers") {
+            r.fail(
+                &file,
+                format!("role plugin {} must not set mcpServers. Name its servers in mcp in its config", name_of(p)),
+            );
         }
     }
     match stack.want_deps() {
@@ -101,41 +108,31 @@ pub fn check_market(r: &mut Report) {
             if want != Value::Object(have) {
                 r.fail(
                     &file,
-                    "the role dependencies differ from the inherit lists in roles/*/config. Run: whystack deps",
+                    "the mode dependencies differ from the inherit lists in roles/*/<mode>/<mode>.toml. Run: whystack deps",
                 );
             }
         }
         Err(e) => r.fail(&file, e),
     }
     let names: Vec<String> = stack.plugins().into_iter().map(name_of).collect();
-    let mut modes: Vec<(String, String)> = Vec::new();
-    for role in stack.roles() {
-        let dir = stack.root.join(format!("roles/{role}/config"));
-        for config in names_in(&dir).into_iter().filter(|n| n.ends_with(".toml")) {
-            let path = dir.join(&config);
-            let mode = config.trim_end_matches(".toml").to_string();
-            if let Some((_, other)) = modes.iter().find(|(m, _)| *m == mode) {
-                r.fail(&path, format!("the mode {mode} is also in roles/{other}/config. Give each mode its own name"));
-            }
-            let own = format!("./roles/{role}");
-            if stack.plugins().into_iter().any(|p| name_of(p) == mode && !(mode == role && source_of(p) == own)) {
-                r.fail(&path, format!("the mode {mode} has the name of a plugin, so inherit cannot tell them apart. Give the mode another name"));
-            }
-            modes.push((mode, role.clone()));
-            match stack.mode_plugins(config.trim_end_matches(".toml")) {
-                Err(e) => r.fail(&path, e),
-                Ok(list) => {
-                    let missing: Vec<String> = list.into_iter().filter(|p| !names.contains(p)).collect();
-                    if !missing.is_empty() {
-                        r.fail(
-                            &path,
-                            format!(
-                                "inherit names that are no plugin in {}: {}",
-                                stack.short(&file),
-                                missing.join(" ")
-                            ),
-                        );
-                    }
+    for mode in crate::roles::mode_names(&stack.root).unwrap_or_default() {
+        let Some(path) = stack.config_of(&mode) else {
+            continue;
+        };
+        let role = crate::Stack::role_of(&path);
+        let own = format!("./roles/{role}/{mode}");
+        if stack.plugins().into_iter().any(|p| name_of(p) == mode && source_of(p) != own) {
+            r.fail(&path, format!("the mode {mode} has the name of a plugin, so inherit cannot tell them apart. Give the mode another name"));
+        }
+        match stack.mode_plugins(&mode) {
+            Err(e) => r.fail(&path, e),
+            Ok(list) => {
+                let missing: Vec<String> = list.into_iter().filter(|p| !names.contains(p)).collect();
+                if !missing.is_empty() {
+                    r.fail(
+                        &path,
+                        format!("inherit names that are no plugin in {}: {}", stack.short(&file), missing.join(" ")),
+                    );
                 }
             }
         }

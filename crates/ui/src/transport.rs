@@ -82,6 +82,10 @@ fn handle(stream: TcpStream) -> std::io::Result<()> {
             reader.read_exact(&mut body)?;
             post(path, &String::from_utf8_lossy(&body))
         }
+    } else if let Some((kind, bytes)) =
+        (method == "GET").then(|| whystack_providers::mcp_servers::public_registry::icon(path)).flatten()
+    {
+        return send_icon(&stream, kind, &bytes);
     } else if let Some((_, source, built_in)) = FILES.iter().find(|(p, _, _)| method == "GET" && *p == path) {
         return match file_bytes(source, built_in) {
             Ok(bytes) => send(&stream, "200 OK", content_type(source), &bytes),
@@ -102,6 +106,18 @@ fn send(stream: &TcpStream, status: &str, content_type: &str, body: &[u8]) -> st
         out,
         "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\n\
          Referrer-Policy: no-referrer\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n",
+        body.len()
+    )?;
+    out.write_all(body)
+}
+
+fn send_icon(stream: &TcpStream, content_type: &str, body: &[u8]) -> std::io::Result<()> {
+    let mut out = stream;
+    write!(
+        out,
+        "HTTP/1.1 200 OK\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\n\
+         Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; sandbox\r\n\
+         Referrer-Policy: no-referrer\r\nCache-Control: max-age=86400\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n",
         body.len()
     )?;
     out.write_all(body)

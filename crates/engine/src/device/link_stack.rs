@@ -153,7 +153,7 @@ fn stale_links(ctx: &mut Ctx, want: &[PathBuf], off: &[PathBuf]) -> Result<usize
                 continue;
             }
             let t = target.display().to_string();
-            let root = ["/stack/", "/roles/", "/tools/"]
+            let root = ["/stack/", "/roles/", "/tools/", "/skills-registry/"]
                 .iter()
                 .find_map(|cut| t.find(cut).map(|i| t[..i].to_string()))
                 .unwrap_or_default();
@@ -191,7 +191,7 @@ fn places(ctx: &Ctx) -> Result<Vec<(PathBuf, PathBuf)>, String> {
     for style in whystack_stack::stack_files::names_in(&a("agents/styles")).into_iter().filter(|s| s.ends_with(".md")) {
         out.push((a(&format!("agents/styles/{style}")), h(&format!(".claude/output-styles/{style}"))));
     }
-    let roles: Vec<String> = if root.join("roles/core").is_dir() { vec!["core".into()] } else { vec![] };
+    let roles: Vec<String> = if ctx.env.stack.config_of("core").is_some() { vec!["core".into()] } else { vec![] };
     let mut names = Vec::new();
     for skill in ctx.env.stack.role_skills(&roles) {
         let name = skill.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
@@ -291,6 +291,9 @@ impl Job for Link {
     }
 
     fn run(&self, ctx: &mut Ctx, _applying: bool) -> Result<(bool, Vec<String>), String> {
+        if !self.dry && whystack_stack::registry::on(&ctx.env.stack.root) {
+            whystack_stack::registry::refresh(&ctx.env.stack, &[])?;
+        }
         run(ctx, self.dry).map(|ok| (ok, Vec::new()))
     }
 }

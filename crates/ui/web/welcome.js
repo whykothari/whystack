@@ -22,7 +22,8 @@ const FLOW = [
 
 function glance(model) {
   if (!model) return [el("p", { className: "muted" }, "Reading the repo.")];
-  const auto = [...model.roles, ...model.tools].flatMap((r) => r.skills).filter((s) => s.claude === "auto" && s.codex === "auto").length;
+  const skills = model.shelf ? [...model.shelfSkills, ...model.tools.flatMap((t) => t.skills)] : [...model.roles, ...model.tools].flatMap((r) => r.skills);
+  const auto = skills.filter((s) => s.claude === "auto" && s.codex === "auto").length;
   const stats = [
     [model.roles.length, "roles"],
     [model.tools.length, model.tools.length === 1 ? "tool" : "tools"],

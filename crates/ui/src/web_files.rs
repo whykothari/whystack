@@ -12,23 +12,27 @@ macro_rules! page {
     };
 }
 
-pub const PAGES: [(&str, &str, &str); 45] = [
+pub const PAGES: [(&str, &str, &str); 58] = [
     page!("/", "index.html"),
     page!("/app.css", "app.css"),
     page!("/app.js", "app.js"),
     page!("/auth.js", "auth.js"),
     page!("/check.js", "check.js"),
+    page!("/codearea.js", "codearea.js"),
     page!("/dom.js", "dom.js"),
     page!("/edit.js", "edit.js"),
+    page!("/editor.css", "editor.css"),
     page!("/explorer.js", "explorer.js"),
     page!("/folderpicker.js", "folderpicker.js"),
     page!("/forms.js", "forms.js"),
+    page!("/highlight.js", "highlight.js"),
     page!("/hosted.js", "hosted.js"),
     page!("/manage.js", "manage.js"),
     page!("/mcpsection.js", "mcpsection.js"),
     page!("/md.js", "md.js"),
     page!("/mode.js", "mode.js"),
     page!("/model.js", "model.js"),
+    page!("/modes.js", "modes.js"),
     page!("/navorder.js", "navorder.js"),
     page!("/notices.js", "notices.js"),
     page!("/palette.js", "palette.js"),
@@ -39,7 +43,13 @@ pub const PAGES: [(&str, &str, &str); 45] = [
     page!("/projects.js", "projects.js"),
     page!("/providers.js", "providers.js"),
     page!("/resize.js", "resize.js"),
+    page!("/rolefiles.js", "rolefiles.js"),
+    page!("/rolelists.js", "rolelists.js"),
+    page!("/roles.css", "roles.css"),
+    page!("/roles.js", "roles.js"),
+    page!("/roletable.js", "roletable.js"),
     page!("/search.js", "search.js"),
+    page!("/serveradd.js", "serveradd.js"),
     page!("/sidefoot.js", "sidefoot.js"),
     page!("/skillpage.js", "skillpage.js"),
     page!("/skillrows.js", "skillrows.js"),
@@ -57,6 +67,9 @@ pub const PAGES: [(&str, &str, &str); 45] = [
     page!("/usagedata.js", "usagedata.js"),
     page!("/usagemodal.js", "usagemodal.js"),
     page!("/welcome.js", "welcome.js"),
+    page!("/wizard.js", "wizard.js"),
+    page!("/wizardparts.js", "wizardparts.js"),
+    page!("/wizardsteps.js", "wizardsteps.js"),
     page!("/workspaces.js", "workspaces.js"),
 ];
 
@@ -66,7 +79,7 @@ macro_rules! file {
     };
 }
 
-pub const FILES: [(&str, &str, &[u8]); 15] = [
+pub const FILES: [(&str, &str, &[u8]); 24] = [
     file!("/fonts/inter-latin-wght.woff2", "web/fonts/inter-latin-wght.woff2"),
     file!("/site.webmanifest", "web/site.webmanifest"),
     file!("/icons/favicon.svg", "web/icons/favicon.svg"),
@@ -82,9 +95,19 @@ pub const FILES: [(&str, &str, &[u8]); 15] = [
     file!("/icons/icon-512.png", "../../assets/brand/web/icon-512.png"),
     file!("/icons/maskable-192.png", "../../assets/brand/web/maskable-192.png"),
     file!("/icons/maskable-512.png", "../../assets/brand/web/maskable-512.png"),
+    file!("/vendor/ace/ace.css", "web/vendor/ace/ace.css"),
+    file!("/vendor/ace/ace.js", "web/vendor/ace/ace.js"),
+    file!("/vendor/ace/mode-javascript.js", "web/vendor/ace/mode-javascript.js"),
+    file!("/vendor/ace/mode-json.js", "web/vendor/ace/mode-json.js"),
+    file!("/vendor/ace/mode-markdown.js", "web/vendor/ace/mode-markdown.js"),
+    file!("/vendor/ace/mode-python.js", "web/vendor/ace/mode-python.js"),
+    file!("/vendor/ace/mode-sh.js", "web/vendor/ace/mode-sh.js"),
+    file!("/vendor/ace/mode-toml.js", "web/vendor/ace/mode-toml.js"),
+    file!("/vendor/ace/mode-yaml.js", "web/vendor/ace/mode-yaml.js"),
 ];
 const LINK_CARD: &str = "../../assets/brand/repository/open-graph-light-1200x630.png";
 const FONT_LICENSE: &str = include_str!("../web/fonts/Inter-LICENSE.txt");
+const ACE_LICENSE: &str = include_str!("../web/vendor/ace/LICENSE");
 
 pub fn watch() -> bool {
     WATCH.get().copied().unwrap_or(false)
@@ -107,6 +130,7 @@ pub fn export(dir: &Path) -> Result<(), String> {
     let card = crate_dir().join(LINK_CARD);
     std::fs::copy(&card, dir.join("link-card.png")).map_err(|e| format!("cannot copy {}: {e}", card.display()))?;
     write("fonts/Inter-LICENSE.txt", FONT_LICENSE)?;
+    write("vendor/ace/LICENSE", ACE_LICENSE)?;
     write("install.sh", include_str!("../web/install.sh"))?;
     write("files.json", &repo::files_json(HOSTED_BRANCH)?)?;
     write("changes.json", &repo::changes_json(HOSTED_BRANCH)?)?;
@@ -139,7 +163,8 @@ pub fn content_type(file: &str) -> &'static str {
         Some("png") => "image/png",
         Some("ico") => "image/x-icon",
         Some("webmanifest") => "application/manifest+json",
-        _ => "text/javascript; charset=utf-8",
+        Some("js") => "text/javascript; charset=utf-8",
+        _ => "application/octet-stream",
     }
 }
 
@@ -150,7 +175,7 @@ mod tests {
     #[test]
     fn each_file_has_its_own_type() {
         for (path, source, built_in) in FILES {
-            assert!(!content_type(source).starts_with("text/javascript"), "{path}");
+            assert_ne!(content_type(source), "application/octet-stream", "{path}");
             assert!(!built_in.is_empty(), "{path}");
         }
     }

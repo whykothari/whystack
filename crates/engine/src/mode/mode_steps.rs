@@ -46,13 +46,24 @@ fn install_missing(ctx: &mut Ctx, pick: &Value) -> Result<(), String> {
         ctx.say(format!("warning: these names in inherit are no plugin in the stack: {}", list.join(" ")));
     }
     let hashes = ctx.env.plugin_hashes();
+    let repo = ctx.env.repo().to_path_buf();
+    let sources: Vec<(String, String)> = ctx
+        .env
+        .stack
+        .plugins()
+        .iter()
+        .filter_map(|p| Some((p.get("name")?.as_str()?.to_string(), p.get("source")?.as_str()?.to_string())))
+        .collect();
     let missing: Vec<String> = ours
         .into_iter()
         .filter(|p| known.contains(p))
         .filter(|p| {
+            let source = sources.iter().find(|(n, _)| n == p).map(|(_, s)| s.clone()).unwrap_or_default();
+            let now = plugins::plugin_hash(&repo.join(source));
             ["claude", "codex"].iter().any(|tool| {
                 run_program::find(tool).is_some()
-                    && ctx.state_file(&hashes.join(format!("{tool}.{market}.{p}"))).is_none()
+                    && ctx.state_file(&hashes.join(format!("{tool}.{market}.{p}"))).map(|t| t.trim().to_string())
+                        != Some(now.clone())
             })
         })
         .collect();
