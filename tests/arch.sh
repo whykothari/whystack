@@ -50,10 +50,11 @@ if [ "$fail" = 0 ] && [ "$now" != "$(cat "$baseline")" ]; then
 	echo "arch: an old exception got smaller. Run tests/arch.sh --update and commit the new baseline." >&2
 	fail=1
 fi
+edges="$(cargo tree --workspace --locked --offline --no-dedupe -e normal,build,dev --target all --depth 1 --prefix depth --format '{p}' 2>/dev/null || cargo tree --workspace --locked --no-dedupe -e normal,build,dev --target all --depth 1 --prefix depth --format '{p}')" || { echo "arch: cargo tree failed, so the crate layers cannot be read" >&2; exit 2; }
 layers="base stack projects providers engine health"
 before=""
 for c in $layers cli mcp ui; do
-	uses="$(sed -nE 's/^[[:space:]]*whystack-([a-z]+)[[:space:]]*(=|\.).*/\1/p; s/^[[:space:]]*\[[[:space:]]*(target\..*\.)?(dev-|build-)?dependencies\.whystack-([a-z]+)[[:space:]]*\].*/\3/p; s/.*(^|[{,[:space:]])package[[:space:]]*=[[:space:]]*"whystack-([a-z]+)".*/\2/p' "crates/$c/Cargo.toml" | sort -u)" || unread "crates/$c/Cargo.toml"
+	uses="$(printf '%s\n' "$edges" | awk -v c="whystack-$c" '/^0/ { cur = substr($1, 2) } /^1whystack-/ && cur == c { print substr($1, 11) }' | sort -u)"
 	for d in $uses; do
 		case " $before " in
 		*" $d "*) ;;
