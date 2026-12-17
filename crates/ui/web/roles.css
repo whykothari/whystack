@@ -214,6 +214,7 @@ a.role-item-main:focus-visible::after { outline: 2px solid var(--focus); outline
 .preview-text { overflow-wrap: anywhere; }
 .preview-diffs { display: grid; gap: 8px; }
 .app-modal.server-modal { width: min(64rem, calc(100vw - 32px)); height: min(44rem, calc(100dvh - 48px)); }
+.server-modal .modal-body { position: relative; }
 .server-modal-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 20px; border-bottom: 1px solid var(--border); }
 .server-modal-tools .search { flex: 1 1 12rem; margin: 0; }
 .pill-pair { display: inline-flex; padding: 2px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); }
