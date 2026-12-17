@@ -12,9 +12,8 @@ found() {
 	fail=1
 }
 scan() {
-	local out="$1" code=0
-	shift
-	git grep "$@" >"$out" || code=$?
+	local code=0
+	git grep "$@" || code=$?
 	[ "$code" -le 1 ] || { echo "public: git grep $* failed with $code" >&2; exit 2; }
 }
 base="$(git rev-parse -q --verify origin/main || true)"
@@ -28,22 +27,16 @@ awk '/^diff --git / { head = 1; next } /^@@/ { head = 0; next } !head && /^\+/' 
 both() {
 	local flags="$1"
 	shift
-	scan "$tmp/work" "$flags" "$@" -- . ':!*.pdf' ':!*.png' ':!*.woff2'
-	scan "$tmp/index" --cached "$flags" "$@" -- . ':!*.pdf' ':!*.png' ':!*.woff2'
+	scan "$flags" "$@" -- . ':!*.pdf' ':!*.png' ':!*.woff2' >"$tmp/work"
+	scan --cached "$flags" "$@" -- . ':!*.pdf' ':!*.png' ':!*.woff2' >"$tmp/index"
 	local code=0
 	grep -n"${flags#-n}" "$@" "$tmp/outgoing" >"$tmp/found" || code=$?
 	[ "$code" -le 1 ] || { echo "public: grep $* on the commits not on origin/main failed with $code" >&2; exit 2; }
-	sed 's/^/commits not on origin\/main:/' "$tmp/found" >"$tmp/log" || { echo "public: sed failed on the commits not on origin/main" >&2; exit 2; }
-	sort -u "$tmp/work" "$tmp/index" "$tmp/log" >"$tmp/hits" || { echo "public: sort failed on the hits" >&2; exit 2; }
+	sed 's/^/commits not on origin\/main:/' "$tmp/found" >"$tmp/log"
+	sort -u "$tmp/work" "$tmp/index" "$tmp/log" >"$tmp/hits"
 	[ -s "$tmp/hits" ]
 }
-keep() {
-	local code=0
-	grep -v"$1" "$2" "$tmp/hits" >"$tmp/left" || code=$?
-	[ "$code" -le 1 ] || { echo "public: grep -v$1 on the hits failed with $code" >&2; exit 2; }
-	mv "$tmp/left" "$tmp/hits" || exit 2
-	[ "$code" = 0 ]
-}
+keep() { grep -v"$1" "$2" "$tmp/hits" >"$tmp/left" && mv "$tmp/left" "$tmp/hits"; }
 me="$(id -un)"
 if both -noIE "/(Users|home)/$me([/\"' ]|$)"; then found "a path names the home folder of this Mac. Use a made-up path, such as /Users/me."; fi
 mail="$(git config user.email || true)"

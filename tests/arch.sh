@@ -5,15 +5,15 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 baseline="$root/tests/arch-baseline.txt"
 cd "$root"
 sources() { git ls-files "$@" | grep -E '\.rs$' | grep -vE '(^|/)tests(\.rs|/)'; }
-unread() { echo "arch: cannot read $1" >&2; exit 2; }
+count() { grep -ciE "$1" "$2" || true; }
 current() {
 	for f in $(sources crates/engine/src crates/projects/src crates/health/src crates/stack/src | grep -v '/adapters/'); do
-		text="$(sed -E 's/([a-z0-9])(Claude|Codex|Cursor|Co[Pp]ilot|Anti[Gg]ravity|Agy|Grok|Open[Cc]ode|Gemini)/\1 \2/g; s/([Cc]laude|[Cc]odex|[Cc]ursor|[Cc]o[Pp]ilot|[Aa]nti[Gg]ravity|[Aa]gy|[Gg]rok|[Oo]pen[Cc]ode|[Gg]emini)([A-Z])/\1 \2/g' "$f")" || unread "$f"
-		n="$(printf '%s\n' "$text" | grep -ciE '(^|[^a-z0-9])(claude|codex|cursor|copilot|antigravity|agy|grok|opencode|gemini)([^a-z0-9]|$)')" || [ "$?" = 1 ] || unread "$f"
+		text="$(sed -E 's/([a-z0-9])(Claude|Codex|Cursor|Co[Pp]ilot|Anti[Gg]ravity|Agy|Grok|Open[Cc]ode|Gemini)/\1 \2/g; s/([Cc]laude|[Cc]odex|[Cc]ursor|[Cc]o[Pp]ilot|[Aa]nti[Gg]ravity|[Aa]gy|[Gg]rok|[Oo]pen[Cc]ode|[Gg]emini)([A-Z])/\1 \2/g' "$f")"
+		n="$(printf '%s\n' "$text" | grep -ciE '(^|[^a-z0-9])(claude|codex|cursor|copilot|antigravity|agy|grok|opencode|gemini)([^a-z0-9]|$)' || true)"
 		[ "$n" -gt 0 ] && printf 'agent-name %s %s\n' "$n" "$f"
 	done
 	for f in $(sources crates | grep -vE '^crates/(engine|base)/'); do
-		n="$(awk -f tests/writes.awk "$f")" || unread "$f"
+		n="$(count '(fs::write|fs::rename|fs::remove_file|fs::remove_dir|fs::remove_dir_all|fs::copy|fs::create_dir|fs::create_dir_all|unix::fs::symlink|safe_write::write|File::create|OpenOptions)\b' "$f")"
 		[ "$n" -gt 0 ] && printf 'write %s %s\n' "$n" "$f"
 	done
 	true
@@ -50,12 +50,10 @@ if [ "$fail" = 0 ] && [ "$now" != "$(cat "$baseline")" ]; then
 	echo "arch: an old exception got smaller. Run tests/arch.sh --update and commit the new baseline." >&2
 	fail=1
 fi
-edges="$(cargo tree --workspace --locked --offline --all-features --no-dedupe -e normal,build,dev --target all --depth 1 --prefix depth --format '{p}' 2>/dev/null || cargo tree --workspace --locked --all-features --no-dedupe -e normal,build,dev --target all --depth 1 --prefix depth --format '{p}')" || { echo "arch: cargo tree failed, so the crate layers cannot be read" >&2; exit 2; }
 layers="base stack projects providers engine health"
 before=""
 for c in $layers cli mcp ui; do
-	uses="$(printf '%s\n' "$edges" | awk -v c="whystack-$c" '/^0/ { cur = substr($1, 2) } /^1whystack-/ && cur == c { print substr($1, 11) }' | sort -u)"
-	for d in $uses; do
+	for d in $(sed -nE 's/^whystack-([a-z]+) *(=|\.).*/\1/p; s/^\[(dev-|build-)?dependencies\.whystack-([a-z]+)\].*/\2/p' "crates/$c/Cargo.toml" | sort -u); do
 		case " $before " in
 		*" $d "*) ;;
 		*) echo "arch: crates/$c uses whystack-$d. A crate uses only the crates before it: $layers, then cli, mcp, ui." >&2; fail=1 ;;

@@ -33,10 +33,10 @@ agent-name 2 crates/stack/src/text_checks.rs
 write 2 crates/cli/src/main.rs
 write 3 crates/health/src/doctor/run_doctor.rs
 write 9 crates/health/src/home/make_home.rs
-write 2 crates/health/src/home/mod.rs
+write 1 crates/health/src/home/mod.rs
 write 3 crates/health/src/home/remove_leftovers.rs
 write 6 crates/health/src/home/remove_whystack.rs
-write 5 crates/health/src/programs/program_versions.rs
+write 4 crates/health/src/programs/program_versions.rs
 write 6 crates/health/src/programs/update_programs.rs
 write 4 crates/projects/src/project/find_top.rs
 write 3 crates/projects/src/project/mod.rs
