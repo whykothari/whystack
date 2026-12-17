@@ -11,6 +11,8 @@ use whystack_providers::agents::adapters::claude::claude_json;
 use whystack_stack::find_stack::short;
 use whystack_stack::stack_files::strings;
 
+const CODEX_ONLY: [&str; 1] = ["openai-curated"];
+
 pub struct Claude;
 
 fn remove(ctx: &mut Ctx, dir: &Path, name: &str) -> bool {
@@ -111,7 +113,13 @@ impl ModeAdapter for Claude {
     }
 
     fn values(&self, pick: &Value) -> Value {
-        match adapters::plugin_map(pick, json!(true), json!(false)) {
+        let mut pick = pick.clone();
+        for key in ["plugins", "offPlugins"] {
+            let kept =
+                strings(&pick[key]).into_iter().filter(|p| !CODEX_ONLY.iter().any(|m| p.ends_with(&format!("@{m}"))));
+            pick[key] = json!(kept.collect::<Vec<_>>());
+        }
+        match adapters::plugin_map(&pick, json!(true), json!(false)) {
             Some(map) => json!({ "enabledPlugins": map }),
             None => json!({}),
         }

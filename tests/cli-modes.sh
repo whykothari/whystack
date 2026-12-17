@@ -340,6 +340,7 @@ expect "registry remove --yes removes it" "$whystack" registry remove demo --yes
 has "$stack/agents/stack.toml" "[registries.demo]" && fail "the registry is gone from stack.toml" || pass "the registry is gone from stack.toml"
 [ ! -e "$HOME/.whystack/state/cache/registries/demo" ] && pass "its copy is gone" || fail "its copy is gone"
 refuse "the built-in registry stays" "$whystack" registry remove whystack
+refuse "an official marketplace stays" "$whystack" registry remove openai-curated
 mkdir "$stack/tools"
 refuse "check names an old folder name" "$whystack" check
 has "$work/out" "rename tools/ to plugin-registry/" && pass "check gives the new name" || fail "check gives the new name"

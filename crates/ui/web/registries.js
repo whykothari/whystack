@@ -37,7 +37,8 @@ function entryRow(entry, registry, act) {
   return el("div", { className: "row registry-row" },
     el("span", { className: "registry-main" },
       el("strong", {}, entry.name, entry.version ? el("span", { className: "muted small-text" }, ` ${entry.version}`) : null),
-      entry.description ? el("span", { className: "muted small-text" }, firstSentence(entry.description)) : null),
+      entry.description ? el("span", { className: "muted small-text" }, firstSentence(entry.description)) : null,
+      entry.alsoIn ? el("span", { className: "muted small-text" }, `Also in ${entry.alsoIn.join(", ")}. whystack uses this one.`) : null),
     end);
 }
 

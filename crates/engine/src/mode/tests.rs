@@ -153,3 +153,12 @@ fn a_written_value_is_no_old_secret() {
     let sealed = row.seal(Some(&[1u8; 32])).unwrap();
     assert!(!sealed.sealed());
 }
+
+#[test]
+fn gives_claude_no_codex_only_plugin() {
+    use crate::mode::adapters::ModeAdapter;
+    let pick =
+        json!({ "plugins": ["a@claude-plugins-official", "b@openai-curated"], "offPlugins": ["c@openai-curated"] });
+    let values = crate::mode::adapters::claude::Claude.values(&pick);
+    assert_eq!(values, json!({ "enabledPlugins": { "a@claude-plugins-official": true } }));
+}

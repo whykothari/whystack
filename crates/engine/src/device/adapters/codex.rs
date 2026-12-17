@@ -2,6 +2,8 @@ use super::super::own_plugin::{ID, MARKET, try_run, version};
 use super::*;
 use crate::utils::run_acts::run_text;
 
+const CLAUDE_OFFICIAL: (&str, &str) = ("claude-plugins-official", "anthropics/claude-plugins-official");
+
 pub struct Codex;
 
 impl DeviceAdapter for Codex {
@@ -15,8 +17,12 @@ impl DeviceAdapter for Codex {
 
     fn install_plugin(&self, ctx: &mut Ctx, top: &str) -> Result<(), String> {
         let listed = run_text("codex", &["plugin", "marketplace", "list"]);
-        if !listed.lines().any(|l| l.split_whitespace().next() == Some(MARKET)) {
+        let has = |name: &str| listed.lines().any(|l| l.split_whitespace().next() == Some(name));
+        if !has(MARKET) {
             try_run(ctx, "codex", &["plugin", "marketplace", "add", top]);
+        }
+        if !has(CLAUDE_OFFICIAL.0) {
+            try_run(ctx, "codex", &["plugin", "marketplace", "add", CLAUDE_OFFICIAL.1]);
         }
         let file = self.settings(&ctx.env.home);
         let cache = ctx.env.home.join(".codex/plugins/cache").join(MARKET).join("whystack");
