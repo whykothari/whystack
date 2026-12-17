@@ -71,7 +71,7 @@
 .role-token-value { font-weight: 600; font-variant-numeric: tabular-nums; }
 .role-token-label { color: var(--muted); }
 .skill-head .button-row:has(.role-new) { flex: none; }
-.role-add { display: flex; align-items: center; gap: 8px; min-height: 50px; margin-top: 8px; padding: 3px 12px; color: var(--muted); text-decoration: none; border: 1px dashed var(--strong-border); border-radius: var(--radius); }
+.role-add { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 50px; margin-top: 8px; padding: 3px 12px; color: var(--muted); text-decoration: none; border: 1px dashed var(--strong-border); border-radius: var(--radius); }
 .role-add:hover { color: var(--text); background: var(--hover); }
 .role-add:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .role-list { margin-top: 16px; }
