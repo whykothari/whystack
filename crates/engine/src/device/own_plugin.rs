@@ -28,8 +28,10 @@ pub fn install(ctx: &mut Ctx) -> Result<(), String> {
     };
     let agents = ctx.env.agents();
     for agent in adapters::all() {
-        if agents.on(agent.id()) && run_program::find(agent.id()).is_some() {
-            agent.install_plugin(ctx, &top)?;
+        if agents.on(agent.id())
+            && let Some(bin) = whystack_providers::agents::bin_of(agent.id())
+        {
+            agent.install_plugin(ctx, &bin.display().to_string(), &top)?;
         }
     }
     Ok(())

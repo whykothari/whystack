@@ -12,7 +12,7 @@ pub trait DeviceAdapter: Sync {
         &[]
     }
 
-    fn install_plugin(&self, ctx: &mut Ctx, top: &str) -> Result<(), String>;
+    fn install_plugin(&self, ctx: &mut Ctx, bin: &str, top: &str) -> Result<(), String>;
 }
 
 static ALL: [&dyn DeviceAdapter; 2] = [&claude::Claude, &codex::Codex];
