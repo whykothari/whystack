@@ -8,7 +8,8 @@ sources() { git ls-files "$@" | grep -E '\.rs$' | grep -vE '(^|/)tests(\.rs|/)';
 count() { grep -ciE "$1" "$2" || true; }
 current() {
 	for f in $(sources crates/engine/src crates/projects/src crates/health/src crates/stack/src | grep -v '/adapters/'); do
-		n="$(count '(^|[^a-z0-9])(claude|codex|cursor|copilot|antigravity|agy|grok|opencode|gemini)([^a-z0-9]|$)' "$f")"
+		text="$(sed -E 's/([a-z0-9])(Claude|Codex|Cursor|Co[Pp]ilot|Anti[Gg]ravity|Agy|Grok|Open[Cc]ode|Gemini)/\1 \2/g; s/([Cc]laude|[Cc]odex|[Cc]ursor|[Cc]o[Pp]ilot|[Aa]nti[Gg]ravity|[Aa]gy|[Gg]rok|[Oo]pen[Cc]ode|[Gg]emini)([A-Z])/\1 \2/g' "$f")"
+		n="$(printf '%s\n' "$text" | grep -ciE '(^|[^a-z0-9])(claude|codex|cursor|copilot|antigravity|agy|grok|opencode|gemini)([^a-z0-9]|$)' || true)"
 		[ "$n" -gt 0 ] && printf 'agent-name %s %s\n' "$n" "$f"
 	done
 	for f in $(sources crates | grep -vE '^crates/(engine|base)/'); do
@@ -25,8 +26,13 @@ fi
 [ -f "$baseline" ] || : >"$baseline"
 now="$(current)"
 fail=0
-while IFS=' ' read -r rule n f; do
-	[ -n "$rule" ] || continue
+set -f
+IFS='
+'
+for row in $now; do
+	IFS=' '
+	set -- $row
+	rule="$1" n="$2" f="$3"
 	allowed="$(awk -v r="$rule" -v f="$f" '$1 == r && $3 == f { print $2 }' "$baseline")"
 	allowed="${allowed:-0}"
 	if [ "$n" -gt "$allowed" ]; then
@@ -36,9 +42,10 @@ while IFS=' ' read -r rule n f; do
 		esac
 		fail=1
 	fi
-done <<EOF2
-$now
-EOF2
+done
+IFS=' 	
+'
+set +f
 if [ "$fail" = 0 ] && [ "$now" != "$(cat "$baseline")" ]; then
 	echo "arch: an old exception got smaller. Run tests/arch.sh --update and commit the new baseline." >&2
 	fail=1

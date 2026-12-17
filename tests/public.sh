@@ -23,13 +23,16 @@ if [ -z "$base" ]; then
 fi
 git log -p -m --no-color --format= "$base..HEAD" -- . ':!*.pdf' ':!*.png' ':!*.woff2' >"$tmp/patch" || { echo "public: git log $base..HEAD failed" >&2; exit 2; }
 git log --no-color --format=%B "$base..HEAD" >"$tmp/messages" || { echo "public: git log $base..HEAD failed" >&2; exit 2; }
-{ grep '^+' "$tmp/patch" || true; } | { grep -v '^+++' || true; } | cat - "$tmp/messages" >"$tmp/outgoing"
+awk '/^diff --git / { head = 1; next } /^@@/ { head = 0; next } !head && /^\+/' "$tmp/patch" | cat - "$tmp/messages" >"$tmp/outgoing"
 both() {
 	local flags="$1"
 	shift
 	scan "$flags" "$@" -- . ':!*.pdf' ':!*.png' ':!*.woff2' >"$tmp/work"
 	scan --cached "$flags" "$@" -- . ':!*.pdf' ':!*.png' ':!*.woff2' >"$tmp/index"
-	grep -n"${flags#-n}" "$@" "$tmp/outgoing" | sed 's/^/commits not on origin\/main:/' >"$tmp/log" || true
+	local code=0
+	grep -n"${flags#-n}" "$@" "$tmp/outgoing" >"$tmp/found" || code=$?
+	[ "$code" -le 1 ] || { echo "public: grep $* on the commits not on origin/main failed with $code" >&2; exit 2; }
+	sed 's/^/commits not on origin\/main:/' "$tmp/found" >"$tmp/log"
 	sort -u "$tmp/work" "$tmp/index" "$tmp/log" >"$tmp/hits"
 	[ -s "$tmp/hits" ]
 }

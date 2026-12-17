@@ -4,9 +4,10 @@ repo="$(cd "$(dirname "$0")/.." && pwd)"
 usage="$(sed -n '/^const USAGE/,/^"#;/p' "$repo/crates/cli/src/main.rs")"
 commands="$(printf '%s\n' "$usage" | sed -nE 's/^  ([a-z][a-z-]*)( .*)?$/\1/p' | sort -u)"
 [ -n "$commands" ] || { echo "docs: found no command in the CLI usage text" >&2; exit 1; }
+rows="$(awk '/^## / { on = ($0 == "## Commands") } on && /^\|/ { split($0, cell, "|"); print cell[2] }' "$repo/README.md")"
 missing=""
 for c in $commands; do
-  grep -q "^|.*\`whystack $c[\` ]" "$repo/README.md" || missing="$missing $c"
+  printf '%s\n' "$rows" | grep -q "\`whystack $c[\` ]" || missing="$missing $c"
 done
 if [ -n "$missing" ]; then
   echo "docs: README.md has no Commands row for:$missing" >&2
