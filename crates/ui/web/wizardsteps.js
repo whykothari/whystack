@@ -48,6 +48,13 @@ function serverSection(w) {
   const groups = serverGroups(w);
   const twice = groups.filter((g) => g.from.length > 1)
     .map((g) => `${g.name} runs two times: ${g.from.map((f) => f.tool?.name ?? f.server.name).join(" and ")} each carry it with skills.`);
+  const about = (from) => `From ${from.map((f) => (f.tool ? `plugin ${f.tool.name}` : "a new plugin")).join(", ")}`;
+  const redo = () => {
+    state.preview = null;
+    draw();
+  };
+  const live = new Set(groups.map((g) => g.name));
+  state.serversOff = (state.serversOff ?? []).filter((g) => !live.has(g.name));
   const rows = groups.map((g) => {
     const locked = g.from.find((f) => f.locked);
     const bundled = g.from.find((f) => f.tool && !serverOnly(f.tool));
@@ -56,15 +63,24 @@ function serverSection(w) {
         if (f.tool) state.tools.delete(f.tool.name);
         else state.servers = state.servers.filter((x) => x !== f.server);
       }
-      state.preview = null;
-      draw();
+      state.serversOff.push(g);
+      redo();
     });
-    return pickRow(g.name, `From ${g.from.map((f) => (f.tool ? `plugin ${f.tool.name}` : "a new plugin")).join(", ")}`, null, control);
+    return pickRow(g.name, about(g.from), null, control);
   });
+  const offRows = state.serversOff.map((g) => pickRow(g.name, about(g.from), null, sw(g.name, false, () => {
+    for (const f of g.from) {
+      if (f.tool) state.tools.add(f.tool.name);
+      else state.servers.push(f.server);
+    }
+    state.serversOff = state.serversOff.filter((x) => x !== g);
+    redo();
+  })));
+  const all = [...rows, ...offRows];
+  if (!all.length) return null;
   return el("section", { className: "pick-group" },
     el("h3", {}, "MCP servers"),
-    el("p", { className: "meta" }, "Each server installs one time. Turn one off to remove its plugin."),
-    rows.length ? el("div", { className: "rows server-list" }, ...rows) : el("p", { className: "muted small-text" }, "None."),
+    el("div", { className: "rows server-list" }, ...all),
     ...(state.repeats ?? []).map((text) => el("p", { className: "small-text muted" }, text)),
     ...twice.map((text) => el("p", { className: "small-text warn" }, text)));
 }
