@@ -152,11 +152,12 @@ export function tokenChip(id) {
     const n = sumOf(now);
     const missing = Object.values(now).filter((p) => p.missing).length;
     button.ariaLabel = `Tokens at start: about ${fmt(tokens(n.start))}. Lazy: about ${fmt(tokens(n.lazy))}.`;
-    tip.replaceChildren(
+    tip.replaceChildren(...[
       el("span", {}, `Start ${fmt(tokens(w.start))} → ${fmt(tokens(n.start))} ${sign(a, d) || "±0"}`),
       el("span", {}, `Lazy ${fmt(tokens(w.lazy))} → ${fmt(tokens(n.lazy))} ${sign(la, ld) || "±0"}`),
       missing ? el("span", { className: "muted" }, `${missing === 1 ? "1 server is" : `${missing} servers are`} not counted yet. A status check with Codex counts them.`) : null,
-      el("span", { className: "muted" }, "This is an estimate based on bytes ÷ 4. Real token use varies by model."));
+      el("span", { className: "muted" }, "This is an estimate based on bytes ÷ 4. Real token use varies by model."),
+    ].filter(Boolean));
   };
   return node;
 }

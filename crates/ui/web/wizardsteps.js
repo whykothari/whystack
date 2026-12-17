@@ -124,14 +124,12 @@ function body(w, dry) {
 
 const changeCounts = (added, removed) => [el("span", { className: "token-add" }, `+${added}`), " ", el("span", { className: "token-del" }, `\u2212${removed}`)];
 
-function tokenLine(t) {
-  return el("div", { className: "preview-line" },
-    el("span", { className: "preview-label" }, "Tokens"),
-    el("span", { className: "preview-text" }, `about ${t.start} at start · about ${t.lazy} lazy${t.missing ? ` · ${plural(t.missing, "part")} not counted yet` : ""}`));
+function tokenLine(chip) {
+  return el("div", { className: "preview-line" }, el("span", { className: "preview-label" }, "Tokens"), chip);
 }
 
 export function previewStep(w) {
-  const { state, refresh, parent, go, totals } = w;
+  const { state, refresh, parent, go, tokens } = w;
   const line = (n, label, text) => el("div", { className: "preview-line" },
     el("span", { className: "preview-label" }, label), el("span", { className: "preview-text" }, text),
     el("button", { type: "button", className: "link-button", onclick: () => go(n) }, "Edit", el("span", { className: "visually-hidden" }, ` ${label}`)));
@@ -196,7 +194,7 @@ export function previewStep(w) {
       line(1, "Tools", `${list([...state.tools])}${pluginList(w).length ? ` · plugins: ${pluginList(w).join(", ")}` : ""}`),
       line(2, "Servers", list([...state.mcp, ...state.servers.map((s) => s.name)])),
       line(3, "Skills", list([state.name, ...state.skills])),
-      tokenLine(totals())),
+      tokenLine(tokens())),
     missing.length ? el("p", { className: "small-text warn" }, `No token typed for ${missing.join(", ")}. The server cannot sign in until you add it.`) : null,
     el("div", { className: "preview-head" }, el("h3", {}, "Full diff"), sums),
     holder,

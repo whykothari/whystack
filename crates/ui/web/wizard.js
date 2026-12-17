@@ -1,7 +1,7 @@
 import { el, icon, keepFocus } from "./dom.js";
 import { readUsage } from "./manage.js";
 import { readPlugins } from "./toolswitch.js";
-import { shelfSkills, shelfServers, costs, readSizes, tokenChip, tokenTotals, subRolesOf } from "./modes.js";
+import { shelfSkills, shelfServers, costs, readSizes, tokenChip, subRolesOf } from "./modes.js";
 import { MAX_DESCRIPTION, STEPS, fresh, nameCheck, nameStep, toolsStep } from "./wizardparts.js";
 import { previewStep, serversStep, skillsStep } from "./wizardsteps.js";
 
@@ -68,7 +68,7 @@ export function wizardPanel(model, modes, refresh, parentPreset) {
   const w = {
     model, modes, roles, core, shelf, check, registry, parent, templates, cost, go, valid, useTemplate, refresh,
     outside: null, usage: null, draw,
-    totals: () => tokenTotals(items(true)),
+    tokens: () => chip("preview-tokens"),
     reset: () => {
       state = null;
     },
