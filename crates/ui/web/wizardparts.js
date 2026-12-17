@@ -168,27 +168,23 @@ export function toolsStep(w, servers) {
   };
   const tags = (x) => [x.claude ? badge("Claude") : null, x.codex ? badge("Codex") : null].filter(Boolean);
   const pluginRow = (x) => pickRow(x.id, null, null, sw(x.id, pluginOn(x.id), () => flip(x.id)), el("span", { className: "inline-badges" }, ...tags(x)));
-  const sorted = [...plugins].sort((a, b) => pluginOn(b.id) - pluginOn(a.id) || Boolean(b.claude && b.codex) - Boolean(a.claude && a.codex) || a.id.localeCompare(b.id));
-  const first = sorted.filter((x, i) => pluginOn(x.id) || i < SUGGEST);
-  const more = sorted.filter((x) => !first.includes(x));
-  const pluginRows = first.map(pluginRow);
+  const pluginsOn = plugins.filter((x) => pluginOn(x.id)).sort((a, b) => a.id.localeCompare(b.id));
+  const pluginsOff = plugins.filter((x) => !pluginOn(x.id)).sort((a, b) => Boolean(b.claude && b.codex) - Boolean(a.claude && a.codex) || a.id.localeCompare(b.id));
+  const hits = (text) => text.toLowerCase().includes(q);
+  const found = [...model.tools.filter((t) => hits(`${t.name} ${t.description}`)).map((t) => row(t)), ...plugins.filter((x) => hits(x.id)).map(pluginRow)];
+  const onRows = [...on.map((t) => row(t)), ...pluginsOn.map(pluginRow)];
+  const restRows = [...others.map((t) => row(t)), ...pluginsOff.map(pluginRow)];
   return el("div", {},
     search,
-    q ? group("Search", `${plural(model.tools.filter((t) => `${t.name} ${t.description}`.toLowerCase().includes(q)).length, "plugin")}`,
-      model.tools.filter((t) => `${t.name} ${t.description}`.toLowerCase().includes(q)).map((t) => row(t))) ?? el("p", { className: "muted" }, "No plugin matches.")
+    q ? group("Search", plural(found.length, "plugin"), found) ?? el("p", { className: "muted" }, "No plugin matches.")
       : el("div", {},
-        group("On", null, on.map((t) => row(t))) ?? el("section", { className: "pick-group" }, el("h3", {}, "On"), el("p", { className: "muted small-text" }, "No plugin is on yet.")),
+        group("On", null, onRows) ?? el("section", { className: "pick-group" }, el("h3", {}, "On"), el("p", { className: "muted small-text" }, "No plugin is on yet.")),
         group("Suggested", null, [
           ...matched.slice(0, SUGGEST).map((t) => row(t, "based on name and description")),
           ...suggested.filter((t) => !matched.includes(t)).map((t) => row(t, `used in ${plural(used(t), "role")}`)),
         ]),
-        others.length ? el("details", { className: "more" }, el("summary", {}, `Show all plugins (${others.length} more)`), el("div", { className: "rows" }, ...others.map((t) => row(t)))) : null),
+        restRows.length ? el("details", { className: "more" }, el("summary", {}, `Show all plugins (${restRows.length} more)`), el("div", { className: "rows" }, ...restRows)) : null,
+        outside === null && !p ? el("p", { className: "muted small-text" }, "Reading the plugins of Claude and Codex.") : null),
     servers,
-    el("section", { className: "pick-group" },
-      el("h3", {}, p ? `Outside plugins of ${p.name}` : "Outside plugins on this Mac"),
-      el("p", { className: "meta" }, p ? "The sub-role gets a copy of them. Turn off each one that it does not need." : "Plugins from other marketplaces. The mode turns them on in each project."),
-      outside === null && !p ? el("p", { className: "muted small-text" }, "Reading Claude and Codex.")
-        : pluginRows.length ? el("div", { className: "rows" }, ...pluginRows) : el("p", { className: "muted small-text" }, "None."),
-      more.length ? el("details", { className: "more" }, el("summary", {}, `Show all outside plugins (${more.length} more)`), el("div", { className: "rows" }, ...more.map(pluginRow))) : null),
     el("div", { className: "journey-foot" }, el("button", { type: "button", onclick: () => go(0) }, "Back"), el("button", { type: "button", className: "primary", onclick: () => go(2) }, "Next")));
 }
