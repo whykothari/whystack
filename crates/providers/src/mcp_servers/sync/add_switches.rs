@@ -153,7 +153,9 @@ pub fn add_switches(servers: &mut Vec<(String, Map<String, Value>)>, present: &[
         let tools = crate::plugins::enabled_tools(agent);
         stacked
             .iter()
-            .filter(|(_, _, from)| from.strip_prefix("plugin-registry/").is_some_and(|t| tools.contains(t)))
+            .filter(|(_, _, from)| {
+                from.strip_prefix(&format!("{}/", whystack_stack::registry::PLUGINS)).is_some_and(|t| tools.contains(t))
+            })
             .map(|(name, _, _)| name.clone())
             .collect()
     };
@@ -218,7 +220,7 @@ pub fn add_switches(servers: &mut Vec<(String, Map<String, Value>)>, present: &[
             .map(|(tool, _)| tool)
             .filter(|tool| claude_tools.contains(*tool));
         if let Some(tool) = claude_plugin {
-            row.insert("stack".into(), json!(format!("plugin-registry/{tool}")));
+            row.insert("stack".into(), json!(format!("{}/{tool}", whystack_stack::registry::PLUGINS)));
         }
         for (agent, mine) in &owned {
             let plugin = match *agent {

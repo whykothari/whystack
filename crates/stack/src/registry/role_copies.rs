@@ -54,9 +54,9 @@ mod tests {
             json!({ "path": "roles/r/r/r.toml", "text": "skills = [\"a\"]\n" }),
             json!({ "path": "roles/r/p/p.toml", "text": "skills = [\"b\"]\n" }),
             json!({ "path": "roles/r/r/skills/old/SKILL.md", "text": "x" }),
-            json!({ "path": "skill-registry/a/SKILL.md", "text": "A" }),
-            json!({ "path": "skill-registry/b/SKILL.md", "text": "B" }),
-            json!({ "path": "skill-registry/c/SKILL.md", "text": "C" }),
+            json!({ "path": "skills/a/SKILL.md", "text": "A" }),
+            json!({ "path": "skills/b/SKILL.md", "text": "B" }),
+            json!({ "path": "skills/c/SKILL.md", "text": "C" }),
         ];
         let out = with_role_copies(files);
         let paths: Vec<&str> = out.iter().filter_map(|f| f["path"].as_str()).collect();
@@ -65,6 +65,6 @@ mod tests {
         assert!(!paths.contains(&"roles/r/r/skills/b/SKILL.md"));
         assert!(!paths.contains(&"roles/r/r/skills/c/SKILL.md"));
         assert!(!paths.contains(&"roles/r/r/skills/old/SKILL.md"));
-        assert!(paths.contains(&"skill-registry/c/SKILL.md"));
+        assert!(paths.contains(&"skills/c/SKILL.md"));
     }
 }

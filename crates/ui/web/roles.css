@@ -285,6 +285,7 @@ a.role-item-main:focus-visible::after { outline: 2px solid var(--focus); outline
 .preview-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
 .diff-sums, .diff-count { font: 12px var(--mono); }
 .registry { display: grid; gap: 8px; margin-top: 24px; }
+.registry-compare { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 16px; }
 .registry details { margin: 0; }
 .registry p { margin: 0; overflow-wrap: anywhere; }
 .row.registry-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px; }

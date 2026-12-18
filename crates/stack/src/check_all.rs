@@ -13,6 +13,7 @@ pub const PASS: &str = "all skills, links, configs, the stack, MCP files, and ma
 
 pub struct Report<'a> {
     pub stack: &'a Stack,
+    pub(crate) installed: crate::registry::lock::Rows,
     pub lines: Vec<String>,
 }
 
@@ -45,7 +46,11 @@ impl Stack {
     }
 
     pub fn check(&self) -> Vec<String> {
-        let mut report = Report { stack: self, lines: Vec::new() };
+        let installed = match crate::registry::lock::read(&self.root) {
+            Ok(rows) => rows,
+            Err(e) => return vec![e],
+        };
+        let mut report = Report { stack: self, installed, lines: Vec::new() };
         let renames = crate::registry::old_names(&self.root);
         if !renames.is_empty() {
             report.lines.push(format!(
@@ -117,7 +122,10 @@ fn check_links(r: &mut Report) {
         }
     }
     for doc in r.stack.md_files() {
-        if ["roles/", "plugin-registry/", "skill-registry/"].iter().any(|p| doc.starts_with(p)) {
+        if matches!(
+            doc.split_once('/'),
+            Some(("roles" | crate::registry::PLUGINS | crate::registry::SKILLS | crate::registry::HOOKS, _))
+        ) {
             continue;
         }
         let file = r.stack.root.join(&doc);

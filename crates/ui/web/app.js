@@ -161,9 +161,9 @@ function paletteEntries() {
     ...model.roles.map((r) => ({ label: r.name, hint: "role", href: `#/roles/${r.name}` })),
     ...model.tools.map((t) => ({ label: t.name, hint: "tool plugin", href: `#/plugins/${encodeURIComponent(t.name)}` })),
     ...(model.shelf
-      ? model.shelfSkills.map((s) => ({ label: s.name, hint: "skill in skill-registry", href: `#/skills/${s.name}` }))
+      ? model.shelfSkills.map((s) => ({ label: s.name, hint: "stack skill", href: `#/skills/${s.name}` }))
       : skills("roles", model.roles)),
-    ...skills("plugin-registry", model.tools),
+    ...skills("plugins", model.tools),
     ...moves,
   ];
 }
@@ -198,9 +198,9 @@ function editRoute(area, parts, model) {
       return [registriesArea(refreshModel)];
     case "skills":
       if (a === "new") return [newSkillPage(model, refreshModel, b && c ? `${b}/${c}` : null), "New skill"];
-      if (a === "roles" && c && model.shelf) return [skillPage("skill-registry", c, more.join("/"), model, refreshModel), c];
-      if ((a === "roles" || a === "plugin-registry") && b && c) return [skillPage(`${a}/${b}`, c, more.join("/"), model, refreshModel), c];
-      if (a && a !== "roles" && a !== "plugin-registry") return [skillPage("skill-registry", a, [b, c, ...more].filter(Boolean).join("/"), model, refreshModel), a];
+      if (a === "roles" && c && model.shelf) return [skillPage("skills", c, more.join("/"), model, refreshModel), c];
+      if ((a === "roles" || a === "plugins") && b && c) return [skillPage(`${a}/${b}`, c, more.join("/"), model, refreshModel), c];
+      if (a && a !== "roles" && a !== "plugins") return [skillPage("skills", a, [b, c, ...more].filter(Boolean).join("/"), model, refreshModel), a];
       return [skillsArea(model, refreshModel)];
   }
   return [[]];

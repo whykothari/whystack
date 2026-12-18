@@ -1,5 +1,4 @@
 use super::adapters::marketplaces::CATALOG;
-use super::read_entries::shape;
 use serde_json::{Value, json};
 use std::fs::{self, File};
 use std::path::{Path, PathBuf};
@@ -8,6 +7,11 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use whystack_base::run_program::{self, Spec};
 use whystack_base::{run_lock, safe_write};
 use whystack_stack::registry::Added;
+
+pub fn hold_cache() -> std::sync::MutexGuard<'static, ()> {
+    static CACHE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    CACHE.lock().unwrap_or_else(|e| e.into_inner())
+}
 
 pub const STAGING: &str = ".registry-clone.";
 const MAX_AGE: u64 = 24 * 60 * 60;
@@ -27,7 +31,7 @@ pub struct Record {
 
 pub struct Staged {
     top: PathBuf,
-    commit: String,
+    pub commit: String,
     _lock: File,
 }
 
@@ -36,7 +40,7 @@ fn now() -> u64 {
 }
 
 pub fn cache_dir() -> Result<PathBuf, String> {
-    Ok(whystack_base::whystack_folders::state_dir()?.join("cache").join("registries"))
+    Ok(whystack_base::whystack_folders::home_dir_of("cache")?.join("registries"))
 }
 
 fn record_file(name: &str) -> Result<PathBuf, String> {
@@ -89,7 +93,23 @@ fn git(args: &[&str], dir: &Path) -> Result<String, String> {
     if out.ok { Ok(out.stdout.trim().to_string()) } else { Err(out.stderr.trim().to_string()) }
 }
 
+pub fn tree(dir: &Path, folder: &str) -> Result<String, String> {
+    git(&["rev-parse", "--verify", &format!("HEAD:{folder}")], dir)
+}
+
 pub fn stage(url: &str, git_ref: Option<&str>) -> Result<Staged, String> {
+    checkout(url, git_ref, CATALOG)
+}
+
+pub fn expand(dir: &Path, folder: &str) -> Result<(), String> {
+    git(&["sparse-checkout", "add", &pattern(folder)], dir).map(|_| ())
+}
+
+pub fn pattern(folder: &str) -> String {
+    if folder.is_empty() { "/*".into() } else { format!("/{folder}/") }
+}
+
+pub fn checkout(url: &str, git_ref: Option<&str>, patterns: &str) -> Result<Staged, String> {
     let cache = cache_dir()?;
     fs::create_dir_all(&cache).map_err(|e| format!("cannot make {}: {e}", cache.display()))?;
     let stamp = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_nanos());
@@ -101,17 +121,17 @@ pub fn stage(url: &str, git_ref: Option<&str>) -> Result<Staged, String> {
     git(&["init", "--quiet", "--template="], &dir)?;
     git(&["remote", "add", "origin", url], &dir)?;
     git(&["config", "core.sparseCheckout", "true"], &dir)?;
+    git(&["config", "core.sparseCheckoutCone", "false"], &dir)?;
+    git(&["config", "remote.origin.promisor", "true"], &dir)?;
+    git(&["config", "remote.origin.partialclonefilter", "blob:none"], &dir)?;
     let sparse = dir.join(".git").join("info");
     fs::create_dir_all(&sparse).map_err(|e| format!("cannot make {}: {e}", sparse.display()))?;
-    safe_write::write(&sparse.join("sparse-checkout"), CATALOG, None)
+    safe_write::write(&sparse.join("sparse-checkout"), patterns, None)
         .map_err(|e| format!("cannot write the sparse list: {e}"))?;
     let fetch = ["fetch", "--quiet", "--depth", "1", "--filter=blob:none", "origin", git_ref.unwrap_or("HEAD")];
     git(&fetch, &dir).map_err(|e| format!("cannot read {url}: {e}"))?;
     git(&["checkout", "--quiet", "--detach", "FETCH_HEAD"], &dir)?;
     staged.commit = git(&["rev-parse", "HEAD"], &dir)?;
-    if !shape(&dir)?.marketplace {
-        git(&["sparse-checkout", "disable"], &dir).map_err(|e| format!("cannot read {url}: {e}"))?;
-    }
     Ok(staged)
 }
 
@@ -121,6 +141,7 @@ impl Staged {
     }
 
     pub fn keep(self, row: &Added) -> Result<Record, String> {
+        let _cache = hold_cache();
         let place = cache_dir()?.join(&row.name);
         let old = self.top.join("old");
         if place.exists() {

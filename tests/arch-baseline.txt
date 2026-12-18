@@ -1,4 +1,4 @@
-agent-name 11 crates/engine/src/device/link_stack.rs
+agent-name 4 crates/engine/src/device/link_stack.rs
 agent-name 1 crates/engine/src/device/own_plugin.rs
 agent-name 10 crates/engine/src/mode/mode_diff/seen.rs
 agent-name 4 crates/engine/src/mode/mode_diff/unified.rs
@@ -9,7 +9,7 @@ agent-name 3 crates/engine/src/mode/project_modes.rs
 agent-name 20 crates/engine/src/mode/use_mode.rs
 agent-name 1 crates/engine/src/plugins/switch_plugins.rs
 agent-name 14 crates/engine/src/utils/act_tests.rs
-agent-name 6 crates/engine/src/utils/change_history.rs
+agent-name 5 crates/engine/src/utils/change_history.rs
 agent-name 1 crates/engine/src/utils/plan_outcome.rs
 agent-name 9 crates/engine/src/utils/run_acts.rs
 agent-name 1 crates/engine/src/utils/secret_values.rs
@@ -18,7 +18,7 @@ agent-name 1 crates/projects/src/files/can_write.rs
 agent-name 11 crates/projects/src/files/file_tree.rs
 agent-name 1 crates/projects/src/project/mod.rs
 agent-name 12 crates/projects/src/project/refuse_links.rs
-agent-name 8 crates/projects/src/this_computer.rs
+agent-name 7 crates/projects/src/this_computer.rs
 agent-name 7 crates/stack/src/agent_settings.rs
 agent-name 6 crates/stack/src/hooks/edit_blocks.rs
 agent-name 3 crates/stack/src/hooks/mod.rs

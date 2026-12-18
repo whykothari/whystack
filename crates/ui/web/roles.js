@@ -23,7 +23,7 @@ async function copySkills(mode, refresh, done) {
 
 function syncButton(modes, mode, refresh) {
   const role = modes.find((m) => m.name === mode.parent);
-  const tip = role ? `Copy changes from ${role.name}, and skills from skill-registry/` : "Copy skills again from skill-registry/";
+  const tip = role ? `Copy changes from ${role.name}, and skills from skills/` : "Copy skills again from skills/";
   const button = el("button", { type: "button", className: "quiet", ariaLabel: `Sync ${mode.name}`, title: tip }, icon("sync"), "Sync");
   button.dataset.key = "role-sync";
   button.onclick = whileBusy(button, async () => {

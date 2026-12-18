@@ -76,7 +76,7 @@ function addMenu(label, options, onPick, create = null, more = null) {
       ? hits.map((o) => el("button", { type: "button", className: "role-menu-item add-item", onclick: () => {
         menu.hidePopover();
         onPick(o.name, o);
-      } }, el("span", { className: "add-name" }, o.name), o.registry ? tag(o) : null, o.about ? el("span", { className: "add-about" }, o.about) : null))
+      } }, el("span", { className: "add-name" }, o.name, o.registry ? " " : null, o.registry ? tag(o) : null), o.about ? el("span", { className: "add-about" }, o.about) : null))
       : [el("p", { className: "muted add-none" }, known.length ? "No match." : "Nothing left to add.")]),
       note ? el("p", { className: "muted add-none" }, note) : "");
   };
@@ -128,7 +128,7 @@ export function modeLists(model, modes, mode, refresh, title) {
     box.ariaBusy = "true";
     say(status, text);
     try {
-      await work();
+      if (await work() === false) return say(status, "");
       title.focus({ preventScroll: true });
       await refresh(typeof done === "function" ? done() : done);
     } catch (error) {
@@ -137,9 +137,10 @@ export function modeLists(model, modes, mode, refresh, title) {
         await refresh(`Saved, but whystack refresh failed: ${error.message}`);
         return;
       }
+      say(status, error.message, "warn");
+    } finally {
       for (const b of buttons) b.disabled = false;
       box.ariaBusy = "false";
-      say(status, error.message, "warn");
     }
   };
   const saving = core ? "Saving." : "Saving, then running whystack refresh.";
@@ -161,16 +162,16 @@ export function modeLists(model, modes, mode, refresh, title) {
   };
   const also = (picked, key, field, apply) => picked.map((sub) => ({ mode: sub.name, [field]: apply(sub[key]) }));
   const bring = async (entry) => {
-    if (!entry?.registry || entry.marketplace || entry.copied) return;
-    await copyEntry(entry);
-    entry.copied = true;
+    if (!entry?.registry || entry.copied) return true;
+    entry.copied = await copyEntry(entry);
+    return entry.copied;
   };
   const setList = async (key, names, done, entry = null) => {
     const apply = change(key, names);
     const picked = await alsoFor(key, apply, done);
     if (!picked) return;
     run(saving, async () => {
-      await bring(entry);
+      if (!await bring(entry)) return false;
       await postJson("api/stack/role/list", { role: mode.role.name, mode: mode.name, key, names, also: also(picked, key, "names", apply) });
       await copySkills(picked);
     }, applied(done));
@@ -198,7 +199,7 @@ export function modeLists(model, modes, mode, refresh, title) {
     const picked = await alsoFor("tools", apply, done);
     if (!picked) return;
     run("Saving, then running whystack deps.", async () => {
-      await bring(entry);
+      if (!await bring(entry)) return false;
       await postJson("api/stack/role/tools", {
         role: mode.role.name, mode: mode.name, tools: known, also: also(picked, "tools", "tools", apply),
       });
@@ -209,7 +210,7 @@ export function modeLists(model, modes, mode, refresh, title) {
     if (entry?.marketplace) return setList("plugins", [...mode.plugins, `${name}@${entry.registry}`], done);
     return setTools([...mode.tools, name], done, entry);
   };
-  const newPlugin = (e) => !mode.plugins.includes(`${e.from ?? e.name}@${e.registry}`);
+  const newPlugin = (e) => e.marketplace ? !mode.plugins.includes(`${e.from ?? e.name}@${e.registry}`) : !mode.tools.includes(e.from ?? e.name);
   const item = (name, about, href, pick = false, source = mode.name) => el("div", { className: "row role-item", role: "listitem" },
     pick === true ? el("label", { className: "role-pick-hit" }, el("input", { type: "checkbox", className: "role-pick", value: name, ariaLabel: `Select ${name}` }))
       : pick ? lockTip(name, pick) : null,
@@ -308,7 +309,7 @@ export function modeLists(model, modes, mode, refresh, title) {
           pick.button,
           ...(model.shelf ? addMenu(`Add a skill to ${mode.name}`, model.shelfSkills.filter((s) => !taken.has(s.name) && !modes.some((m) => m.name === s.name)).map((s) => ({ name: s.name, about: about(s.description) })),
             (name, entry) => setList("skills", [...mode.skills, name], `Added ${name} to ${mode.name}.`, entry), newSkill,
-            async () => (await registryChoices("skill")).filter((e) => !modes.some((m) => m.name === e.name))) : [newSkill && el("a", { className: "button quiet", href: newSkill.href }, icon("plus"), newSkill.label)]),
+            async () => (await registryChoices("skill")).filter((e) => !taken.has(e.name) && !modes.some((m) => m.name === e.name))) : [newSkill && el("a", { className: "button quiet", href: newSkill.href }, icon("plus"), newSkill.label)]),
         ]),
         rows);
     },

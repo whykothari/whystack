@@ -1,4 +1,5 @@
 mod added;
+pub mod lock;
 mod refresh;
 mod role_copies;
 
@@ -9,17 +10,22 @@ pub use role_copies::*;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-pub const PLUGINS: &str = "plugin-registry";
-pub const SKILLS: &str = "skill-registry";
+pub const PLUGINS: &str = "plugins";
+pub const HOOKS: &str = "hooks";
+pub const STYLES: &str = "output-styles";
+pub const SKILLS: &str = "skills";
 
 pub fn on(stack: &Path) -> bool {
     stack.join(SKILLS).is_dir()
 }
 
 pub fn old_names(stack: &Path) -> Vec<String> {
-    [("tools", PLUGINS), ("skills-registry", SKILLS)]
+    [("tools", PLUGINS), ("skills-registry", SKILLS), ("plugin-registry", PLUGINS), ("skill-registry", SKILLS)]
         .into_iter()
-        .filter(|(old, _)| stack.join(old).is_dir())
+        .filter(|(old, _)| {
+            stack.join(old).is_dir()
+                && (*old != "tools" || fs::read_dir(stack.join(old)).is_ok_and(|mut entries| entries.next().is_some()))
+        })
         .map(|(old, new)| format!("rename {old}/ to {new}/"))
         .collect()
 }

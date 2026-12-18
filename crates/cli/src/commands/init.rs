@@ -26,7 +26,7 @@ pub fn run(args: &[String]) -> ExitCode {
     let kind = match parse(args) {
         Ok(Some(kind)) => kind,
         Ok(None) if std::io::stdin().is_terminal() => {
-            print!("Use the default stack? It has roles such as engineering, design, and marketing. [Y/n] ");
+            print!("Install the starter roles in your stack? Choose no for an empty stack. [Y/n] ");
             let _ = std::io::Write::flush(&mut std::io::stdout());
             let mut reply = String::new();
             let _ = std::io::stdin().read_line(&mut reply);

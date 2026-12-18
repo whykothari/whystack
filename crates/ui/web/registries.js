@@ -2,7 +2,7 @@ import { el, icon, badge, getJson, postJson, toast } from "./dom.js";
 import { message, say, askModal } from "./edit.js";
 import { plural, firstSentence } from "./wizardparts.js";
 
-const KINDS = [["plugin", "Plugins"], ["skill", "Skills"], ["mcp", "MCP servers"]];
+const KINDS = [["plugin", "Plugins"], ["skill", "Skills"], ["mcp", "MCP servers"], ["role", "Roles"]];
 
 const kept = { registries: [], search: "", opened: new Set() };
 
@@ -11,11 +11,70 @@ export const readRegistries = () => getJson("api/registries");
 export async function registryChoices(kind) {
   const { registries } = await readRegistries();
   return registries.flatMap((r) => r.entries
-    .filter((e) => e.kind === kind && !e.inStack)
+    .filter((e) => e.kind === kind)
     .map((e) => ({ ...e, registry: r.name, marketplace: r.marketplace, about: firstSentence(e.description) })));
 }
 
-export const copyEntry = (entry) => postJson("api/registries/pick", { registry: entry.registry, kind: entry.kind, name: entry.name });
+const undoable = new Map();
+const itemKey = (kind, name) => `${kind}:${name}`;
+
+function comparison(title, item) {
+  return el("div", { className: "registry-main" },
+    el("strong", {}, title),
+    el("span", {}, item.shop ?? "yours"),
+    el("span", { className: "muted small-text" }, item.commit?.slice(0, 7) || "Unknown version"),
+    el("p", {}, item.description || "No description."));
+}
+
+export async function copyEntry({ registry, kind, name }) {
+  const pick = { registry, kind, name };
+  const { clash } = await postJson("api/registries/pick", pick);
+  const key = itemKey(kind, name);
+  if (!clash) {
+    undoable.delete(key);
+    return true;
+  }
+  const replace = await askModal(`${name} is already in your stack`, [
+    el("div", { className: "registry-compare" }, comparison("Installed", clash.installed), comparison("New", clash.incoming)),
+  ], [{ label: "Keep", value: false }, { label: "Replace", value: true, tone: "warn" }]);
+  if (!replace) return false;
+  await postJson("api/registries/pick", { ...pick, replace: true });
+  undoable.set(key, { shop: registry, entry: name, kind: clash.incoming.kind, name });
+  return true;
+}
+
+function catalog(registry, updates) {
+  const entries = registry.entries.map((e) => ({ ...e }));
+  const attach = (item, action) => {
+    if (item.shop !== registry.name) return;
+    const kind = item.kind === "skills" ? "skill" : item.kind === "roles" ? "role" : "plugin";
+    let row = entries.find((e) => e.kind === kind && e.name === item.entry && !e.from);
+    if (!row) {
+      row = { kind, name: item.entry, id: `${item.entry}@${registry.name}`, inStack: true };
+      entries.push(row);
+    }
+    row[action] = item;
+  };
+  for (const item of updates) attach(item, "update");
+  for (const item of undoable.values()) attach(item, "undo");
+  return { ...registry, entries };
+}
+
+function itemButton(entry, action, act) {
+  const item = entry[action];
+  const { kind, name } = item;
+  const undo = action === "undo";
+  const label = undo ? "Undo" : "Update";
+  const work = async () => {
+    const result = await postJson(`api/registries/item/${action}`, { kind, name });
+    const key = itemKey(entry.kind, name);
+    if (undo) undoable.delete(key);
+    else if (result.changed !== false) undoable.set(key, item);
+  };
+  return el("button", { type: "button", ariaLabel: `${label} ${name}`,
+    onclick: () => act(undo ? `Restoring ${name}.` : `Updating ${name}.`, work, undo ? `Restored ${name}.` : `Updated ${name}.`) },
+  icon(undo ? "undo" : "sync"), label);
+}
 
 function age(at) {
   if (!at) return "No copy yet";
@@ -27,18 +86,21 @@ function age(at) {
 function entryRow(entry, registry, act) {
   const id = `${entry.kind}:${entry.id}:${entry.from ?? ""}`;
   let end;
-  if (entry.inStack) end = badge("in your stack");
+  if (entry.update || entry.undo) {
+    end = el("div", { className: "button-row" }, badge("in your stack"),
+      entry.update && itemButton(entry, "update", act), entry.undo && itemButton(entry, "undo", act));
+  }
   else if (entry.from) end = el("span", { className: "muted small-text" }, `Comes with ${entry.from}`);
-  else if (registry.marketplace && entry.kind === "plugin") end = el("a", { href: "#/roles", className: "small-text" }, "Add it to a role");
   else {
-    end = el("button", { type: "button", ariaLabel: `Add ${entry.name} to your stack`, onclick: () => act(`Adding ${entry.name}.`, () => copyEntry({ ...entry, registry: registry.name }), `Added ${entry.name} to your stack.`) }, icon("plus"), "Add");
-    end.dataset.focusKey = id;
+    const add = el("button", { type: "button", ariaLabel: `Add ${entry.name} to your stack`, onclick: () => act(`Adding ${entry.name}.`, () => copyEntry({ ...entry, registry: registry.name }), `Added ${entry.name} to your stack.`) }, icon("plus"), "Add");
+    add.dataset.focusKey = id;
+    end = el("div", { className: "button-row" }, entry.inStack ? badge("Name in use") : null,
+      registry.marketplace && entry.kind === "plugin" ? el("a", { href: "#/roles", className: "small-text" }, "Add it to a role") : null, add);
   }
   return el("div", { className: "row registry-row" },
     el("span", { className: "registry-main" },
       el("strong", {}, entry.name, entry.version ? el("span", { className: "muted small-text" }, ` ${entry.version}`) : null),
-      entry.description ? el("span", { className: "muted small-text" }, firstSentence(entry.description)) : null,
-      entry.alsoIn ? el("span", { className: "muted small-text" }, `Also in ${entry.alsoIn.join(", ")}. whystack uses this one.`) : null),
+      entry.description ? el("span", { className: "muted small-text" }, firstSentence(entry.description)) : null),
     end);
 }
 
@@ -118,7 +180,7 @@ export function registriesArea(refreshModel) {
 
   async function load() {
     const data = await readRegistries();
-    kept.registries = data.registries;
+    kept.registries = data.registries.map((r) => catalog(r, data.updates ?? []));
     draw();
     if (data.refreshing) setTimeout(() => body.isConnected && !busy && load().catch(() => {}), 2000);
   }

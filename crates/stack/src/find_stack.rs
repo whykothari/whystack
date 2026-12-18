@@ -58,7 +58,7 @@ pub fn own_cli() -> Option<PathBuf> {
 fn own_stack() -> Option<PathBuf> {
     let repo = Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().nth(2)?;
     let repo = crate::repo::main_clone(repo).unwrap_or_else(|| repo.to_path_buf());
-    fs::canonicalize(repo.join("stack")).ok().filter(|dir| is_stack(dir))
+    fs::canonicalize(repo.join("registry")).ok().filter(|dir| is_stack(dir))
 }
 
 pub fn forget_own() {
@@ -106,7 +106,7 @@ pub fn cli_root(exe: &Path) -> Result<PathBuf, String> {
             ]))
         })
         .map(|t| PathBuf::from(t.trim().trim_end_matches("/.git")));
-    if let Some(stack) = clone.map(|c| c.join("stack")).filter(|s| is_stack(s)) {
+    if let Some(stack) = clone.map(|c| c.join("registry")).filter(|s| is_stack(s)) {
         return Ok(stack);
     }
     let home = whystack_home().ok_or("cannot find your home folder")?;
@@ -195,7 +195,7 @@ mod tests {
         let top = std::env::temp_dir().join(format!("whystack-clone-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&top);
         let (clone, bin) = (top.join("clone"), top.join("bin"));
-        std::fs::create_dir_all(clone.join("stack/roles")).unwrap();
+        std::fs::create_dir_all(clone.join("registry/roles")).unwrap();
         std::fs::create_dir_all(clone.join("target/release")).unwrap();
         std::fs::create_dir_all(&bin).unwrap();
         whystack_base::run_program::run_ok(
@@ -206,7 +206,7 @@ mod tests {
         std::fs::write(&program, "").unwrap();
         std::os::unix::fs::symlink(&program, bin.join("whystack-mcp")).unwrap();
         let found = cli_root(&bin.join("whystack-mcp")).unwrap();
-        assert_eq!(std::fs::canonicalize(found).unwrap(), std::fs::canonicalize(clone.join("stack")).unwrap());
+        assert_eq!(std::fs::canonicalize(found).unwrap(), std::fs::canonicalize(clone.join("registry")).unwrap());
         let _ = std::fs::remove_dir_all(&top);
     }
 }

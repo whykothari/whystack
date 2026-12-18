@@ -51,6 +51,12 @@ pub fn state_dir() -> Result<PathBuf, String> {
     }
 }
 
+pub fn ensure_state_dir() -> Result<PathBuf, String> {
+    let dir = state_dir()?;
+    fs::create_dir_all(&dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
+    Ok(dir)
+}
+
 pub fn home_dir_of(name: &str) -> Result<PathBuf, String> {
     whystack_home().map(|dir| dir.join(name)).ok_or_else(|| "cannot find your home folder".to_string())
 }

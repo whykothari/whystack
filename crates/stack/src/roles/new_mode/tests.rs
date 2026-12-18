@@ -23,8 +23,8 @@ fn makes_a_plugin_of_each_new_server() {
     assert_eq!(
         paths,
         [
-            "plugin-registry/docs/plugin.json",
-            "plugin-registry/docs/mcp.json",
+            "plugins/docs/plugin.json",
+            "plugins/docs/mcp.json",
             ".claude-plugin/marketplace.json",
             ".agents/plugins/marketplace.json",
             "roles/design/design/design.toml"

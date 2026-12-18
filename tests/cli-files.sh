@@ -171,10 +171,10 @@ has "$work/outside" keep && pass "deps leaves the link target alone" || fail "de
 [ ! -L "$HOME/.whystack/stack/.claude-plugin/marketplace.json" ] && pass "the marketplace stays a file" || fail "the marketplace stays a file"
 WHYSTACK_LOCKED= expect "a second deps gets the lock" "$whystack" deps
 mkdir -p "$work/lockdir"
-mv "$HOME/.whystack/stack/.whystack.lock" "$work/lockdir/"
-mkdir "$HOME/.whystack/stack/.whystack.lock"
+mv "$HOME/.whystack/state/write.lock" "$work/lockdir/"
+mkdir "$HOME/.whystack/state/write.lock"
 WHYSTACK_LOCKED= refuse "deps stops on a lock folder" "$whystack" deps
-rmdir "$HOME/.whystack/stack/.whystack.lock"
+rmdir "$HOME/.whystack/state/write.lock"
 
 v="$work/new-private"
 new_repo "$v"
