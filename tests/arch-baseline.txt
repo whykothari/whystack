@@ -49,7 +49,6 @@ write 3 crates/providers/src/mcp_servers/sync/add_switches.rs
 write 1 crates/providers/src/updates/install_update.rs
 write 1 crates/providers/src/updates/saved_jobs.rs
 write 4 crates/providers/src/updates/tests_more.rs
-write 7 crates/stack/src/find_stack.rs
 write 9 crates/stack/src/plugins/mod.rs
 write 5 crates/stack/src/registry/refresh.rs
 write 1 crates/stack/src/repo/write_lock.rs

@@ -337,6 +337,7 @@ fn checks_installed_plugins_and_mods() {
         json!([{"name":"demo","source":"./extras/p"},{"name":"theme","source":"./mods/theme"}]),
         &[
             ("extras/p/.codex-plugin/plugin.json", r#"{"name":"demo"}"#),
+            ("extras/p/skills/edit/SKILL.md", "---\nname: demo-edit\ndescription: d\n---\n"),
             ("mods/theme/.claude-plugin/plugin.json", r#"{"name":"theme"}"#),
         ],
     );
@@ -347,5 +348,7 @@ fn checks_installed_plugins_and_mods() {
     let stack = whystack_stack::Stack::load(Path::new("stack")).unwrap();
     assert_eq!(stack.check(), Vec::<String>::new());
     lock::drop(&stack.root, "plugins", "demo").unwrap();
-    assert!(stack.check().iter().any(|line| line.contains("the plugin has no mcp.json")));
+    let lines = stack.check();
+    assert!(lines.iter().any(|line| line.contains("the plugin has no mcp.json")));
+    assert!(lines.iter().any(|line| line.contains("must match the folder name")));
 }

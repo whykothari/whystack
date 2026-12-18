@@ -91,6 +91,7 @@ function entryRow(entry, registry, act) {
       entry.update && itemButton(entry, "update", act), entry.undo && itemButton(entry, "undo", act));
   }
   else if (entry.from) end = el("span", { className: "muted small-text" }, `Comes with ${entry.from}`);
+  else if (entry.installed) end = badge("in your stack");
   else {
     const add = el("button", { type: "button", ariaLabel: `Add ${entry.name} to your stack`, onclick: () => act(`Adding ${entry.name}.`, () => copyEntry({ ...entry, registry: registry.name }), `Added ${entry.name} to your stack.`) }, icon("plus"), "Add");
     add.dataset.focusKey = id;

@@ -18,6 +18,14 @@ pub struct Report<'a> {
 }
 
 impl Report<'_> {
+    pub fn shop_skill(&self, skill: &Path) -> bool {
+        skill.strip_prefix(&self.stack.root).is_ok_and(|rel| {
+            self.installed.keys().any(|key| {
+                ["plugins/", "hooks/", "mods/"].iter().any(|top| key.starts_with(top)) && rel.starts_with(key)
+            })
+        })
+    }
+
     pub fn fail(&mut self, file: &Path, message: impl AsRef<str>) {
         self.lines.push(format!("{}: {}", self.stack.short(file), message.as_ref()));
     }
@@ -103,7 +111,8 @@ fn md_in(dir: &Path, out: &mut Vec<PathBuf>) {
 }
 
 fn check_links(r: &mut Report) {
-    for skill in r.stack.all_skills() {
+    let skills: Vec<_> = r.stack.all_skills().into_iter().filter(|s| !r.shop_skill(s)).collect();
+    for skill in skills {
         let real = fs::canonicalize(&skill).unwrap_or_else(|_| skill.clone());
         let mut files = Vec::new();
         md_in(&skill, &mut files);

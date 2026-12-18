@@ -139,11 +139,18 @@ pub fn list_json() -> Result<String, String> {
     let stack = Stack::load(&root()?)?;
     let rows = all()?;
     let updates = items::updates(&stack.root, &rows)?;
+    let locked = whystack_stack::registry::lock::read(&stack.root).unwrap_or_default();
     let lists: Vec<Vec<Value>> = rows
         .iter()
         .map(|r| {
             let list = git_copy::copy_of(r).map(|dir| entries(&dir)).unwrap_or_default();
-            list.iter().map(|e| e.to_json(&stack, &r.name)).collect()
+            list.iter()
+                .map(|e| {
+                    let mut value = e.to_json(&stack, &r.name);
+                    value["installed"] = json!(locked.values().any(|row| row.shop == r.name && row.entry == e.name));
+                    value
+                })
+                .collect()
         })
         .collect();
     let rows: Vec<Value> = rows
