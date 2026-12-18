@@ -78,6 +78,9 @@ impl Source {
     fn put(&self, from: &Path, to: &Path) -> Result<(), String> {
         let mut left = MAX_FILES;
         copy_folder(from, to, &mut left)?;
+        if self.folder.starts_with("roles/") {
+            return Ok(());
+        }
         note_source(&self.url, &self.commit, &self.folder, to)
     }
 

@@ -125,16 +125,16 @@ expect "link with Claude not connected" "$whystack" link
 [ ! -s "$work/claude.log" ] && pass "link leaves Claude alone when it is not connected" || fail "link leaves Claude alone when it is not connected"
 [ -L "$HOME/.claude/CLAUDE.md" ] && [ -L "$HOME/.claude/skills/unslop" ] && pass "link keeps its Claude links when Claude is not connected" || fail "link keeps its Claude links when Claude is not connected"
 connect "$XDG_STATE_HOME/whystack" "$HOME/.whystack/state"
-line="$HOME/.whystack/stack/mods/statusline/statusline.sh"
-if [ -f "$line" ] && [ -L "$HOME/.claude/statusline.sh" ]; then
-	mv "$line" "$work/statusline.sh"
+line="$HOME/.whystack/stack/agents/AGENTS.md"
+if [ -f "$line" ] && [ -L "$HOME/.agents/AGENTS.md" ]; then
+	mv "$line" "$work/AGENTS.md"
 	expect "link after the stack drops a file" "$whystack" link
-	[ ! -L "$HOME/.claude/statusline.sh" ] && pass "link removes a link that it made when the stack drops its file" || fail "link removes a link that it made when the stack drops its file"
-	mv "$work/statusline.sh" "$line"
+	[ ! -L "$HOME/.agents/AGENTS.md" ] && pass "link removes a link that it made when the stack drops its file" || fail "link removes a link that it made when the stack drops its file"
+	mv "$work/AGENTS.md" "$line"
 	expect "link after the stack gets the file back" "$whystack" link
-	[ -L "$HOME/.claude/statusline.sh" ] && pass "link makes the link again" || fail "link makes the link again"
+	[ -L "$HOME/.agents/AGENTS.md" ] && pass "link makes the link again" || fail "link makes the link again"
 else
-	fail "the stack has mods/statusline/statusline.sh and link made its link"
+	fail "the stack has agents/AGENTS.md and link made its link"
 fi
 
 p="$work/project"

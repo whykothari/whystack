@@ -108,6 +108,7 @@ pub fn write_default(dir: &Path) -> Result<(), String> {
     for (file, entries) in MARKETPLACES.into_iter().zip(markets) {
         let path = dir.join(file);
         let mut market = read_json(&path)?;
+        market["name"] = read_json(&copy.dir().join(file))?["name"].clone();
         market["plugins"] = serde_json::Value::Array(entries);
         fs::write(path, whystack_base::json_paths::pretty(&market)).map_err(|e| format!("cannot write {file}: {e}"))?;
     }
