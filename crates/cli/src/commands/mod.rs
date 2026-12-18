@@ -21,9 +21,9 @@ use whystack_engine::{self as engine, mode::Forget};
 use whystack_stack::find_stack;
 
 pub fn own_stack() {
-    match find_stack::cli_root(&std::env::current_exe().unwrap_or_default()) {
+    match find_stack::cli_root() {
         Ok(stack) => find_stack::set_root(&stack),
-        Err(_) => find_stack::forget_own(),
+        Err(_) => find_stack::load(),
     }
 }
 

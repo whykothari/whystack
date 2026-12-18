@@ -26,7 +26,7 @@ use whystack_stack::roles::{key_list, mode_names};
 use whystack_stack::stack_files::{parse, save, stack_lock, text_of, toml_json, top_file};
 
 pub const BUILT_IN: &str = "whystack";
-pub const DEFAULT_STACK: &str = "https://github.com/whykothari/whystack-default.git";
+pub const DEFAULT_STACK: &str = "https://github.com/whykothari/whystack-registry.git";
 
 pub fn default_stack() -> String {
     std::env::var("WHYSTACK_DEFAULT_STACK").unwrap_or_else(|_| DEFAULT_STACK.to_string())
