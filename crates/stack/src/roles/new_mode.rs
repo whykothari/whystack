@@ -128,7 +128,7 @@ fn role_server_plan(stack: &Path, value: &Value, copy: CopyServer) -> Result<(Fi
     Ok((files, added))
 }
 
-fn write_files(stack: &Path, files: &Files) -> (Written, Result<(), String>) {
+pub(super) fn write_files(stack: &Path, files: &Files) -> (Written, Result<(), String>) {
     let mut written = Vec::new();
     for (path, text) in files {
         let full = stack.join(path);
@@ -142,7 +142,7 @@ fn write_files(stack: &Path, files: &Files) -> (Written, Result<(), String>) {
     (written, Ok(()))
 }
 
-fn undo(written: Written, dirs: &[PathBuf]) {
+pub(super) fn undo(written: Written, dirs: &[PathBuf]) {
     for (full, old) in written.into_iter().rev() {
         let _ = match old {
             Some(text) => whystack_base::safe_write::write(&full, text, None).map_err(|e| e.to_string()),
@@ -156,7 +156,7 @@ fn undo(written: Written, dirs: &[PathBuf]) {
     }
 }
 
-fn keep_secrets(secrets: &Files) -> Vec<String> {
+pub(super) fn keep_secrets(secrets: &Files) -> Vec<String> {
     secrets
         .iter()
         .filter(|(account, secret)| whystack_base::secret_store::set(SECRETS, account, secret).is_err())

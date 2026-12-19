@@ -62,6 +62,18 @@ pub fn tool_servers(stack: &Path, value: &Value, copy: CopyServer) -> Result<(Fi
     let old = std::fs::read_to_string(stack.join(&path)).map_err(|e| format!("cannot read {path}: {e}"))?;
     let mut file: Value = serde_json::from_str(&old).map_err(|e| format!("{path} is not valid JSON: {e}"))?;
     let mut secrets = Files::new();
+    put_servers(&mut file, tool, value, copy, &mut secrets)?;
+    let text = serde_json::to_string_pretty(&file).unwrap_or_default() + "\n";
+    Ok((vec![(path, text)], secrets))
+}
+
+pub fn put_servers(
+    file: &mut Value,
+    tool: &str,
+    value: &Value,
+    copy: CopyServer,
+    secrets: &mut Files,
+) -> Result<(), String> {
     for server in value["servers"].as_array().into_iter().flatten() {
         let name = text_of(server, "name")?;
         check_name(name)?;
@@ -73,11 +85,10 @@ pub fn tool_servers(stack: &Path, value: &Value, copy: CopyServer) -> Result<(Fi
         }
         let copied = if server["installed"] == true { Some(copy(name)?) } else { None };
         let definition = plugin_server(name, copied.as_ref().unwrap_or(&server["definition"]))?;
-        secrets_of(name, server, &definition.to_string(), &mut secrets)?;
+        secrets_of(name, server, &definition.to_string(), secrets)?;
         file["mcpServers"][name] = definition;
     }
-    let text = serde_json::to_string_pretty(&file).unwrap_or_default() + "\n";
-    Ok((vec![(path, text)], secrets))
+    Ok(())
 }
 
 pub fn new_servers(stack: &Path, value: &Value, copy: CopyServer) -> Result<NewServers, String> {

@@ -15,7 +15,7 @@ const [edit, plugins, projects, manage, sidefoot, usage, notices, roles, registr
 const { rolesArea } = roles;
 const { registriesArea } = registries;
 const { skillsArea, newSkillPage, skillPage, hooksArea, hasDrafts } = edit;
-const { pluginsArea, newToolPage } = plugins;
+const { pluginsArea } = plugins;
 const { workspacesSection, projectAtPage } = projects;
 const { macArea, providersArea, projectsArea, projectPage, updatesArea, setupPage, prefetchUsage } = manage;
 const { setupFooter } = sidefoot;
@@ -189,7 +189,7 @@ function editRoute(area, parts, model) {
       if (a === "new") return [rolesArea(model, refreshModel, "new", b ?? null), "New role"];
       return a ? [rolesArea(model, refreshModel, a, b ?? null), a] : [rolesArea(model, refreshModel)];
     case "plugins":
-      if (a === "new") return [newToolPage(refreshModel), "New tool"];
+      if (a === "new") return [pluginsArea(model, refreshModel, null, "new"), "New plugin"];
       if (a === "type") return c ? [pluginsArea(model, refreshModel, b, c, more[0] ?? null), c.replace(/^@/, "")] : [pluginsArea(model, refreshModel, b)];
       return a ? [pluginsArea(model, refreshModel, null, a, b ?? null), a.replace(/^@/, "")] : [pluginsArea(model, refreshModel)];
     case "hooks":
@@ -287,10 +287,6 @@ function render() {
       if (lack > 0) view.style.minHeight = `${view.offsetHeight + lack}px`;
       main.scrollTop = held;
       view.querySelector(".tabs .tab.active")?.focus({ preventScroll: true });
-    } else if (parts[0] === "plugins" && parts[1] === "new") {
-      const heading = document.getElementById("new-tool");
-      heading?.scrollIntoView({ block: "start" });
-      heading?.nextElementSibling?.querySelector("input")?.focus({ preventScroll: true });
     } else {
       main.scrollTop = 0;
       focusPage();

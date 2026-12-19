@@ -2,4 +2,4 @@ export { draftArea, dropDraft, editor, hasDrafts, message, savedAs, saveKey, sav
 export { askModal } from "./skillrows.js";
 export { skillsArea } from "./skillsarea.js";
 export { newSkillPage, skillPage } from "./skillpage.js";
-export { hooksArea, newToolForm, outsideDetail, outsideServers, toolParts } from "./toolpage.js";
+export { hooksArea, outsideDetail, outsideServers, toolParts } from "./toolpage.js";

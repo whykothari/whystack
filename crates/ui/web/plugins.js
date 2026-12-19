@@ -1,5 +1,6 @@
-import { el, icon, badge, toast, postJson } from "./dom.js";
-import { toolParts, outsideDetail, outsideServers, newToolForm } from "./edit.js";
+import { el, icon, badge } from "./dom.js";
+import { toolParts, outsideDetail, outsideServers } from "./edit.js";
+import { pluginWizard } from "./pluginwizard.js";
 import { fileBox } from "./rolefiles.js";
 import { markdown, withoutFrontmatter } from "./md.js";
 import { modePanel } from "./roles.js";
@@ -8,8 +9,6 @@ import { lastToolCheck } from "./manage.js";
 import { firstSentence } from "./wizardparts.js";
 import { findAll, byName } from "./search.js";
 import { sortHeads, sortBy } from "./sortcol.js";
-import { addMenu } from "./rolelists.js";
-import { registryChoices, copyEntry } from "./registries.js";
 
 const CLAUDE = ".claude-plugin/marketplace.json";
 const EXTENSION = "com.whykothari.whystack";
@@ -190,57 +189,36 @@ function listRow(name, about, href, tag, parts) {
 const outsideOf = (s) => ({ name: `@${s.name}`, label: s.name, description: "MCP server in an agent, not in the stack", kind: { type: "outside" }, skills: 0, mcp: [s], hooks: [] });
 
 
-function roleStep(model, refresh, opener, plugin) {
-  const id = `${plugin.name}@${plugin.registry}`;
-  const modes = modesOf(model).filter((m) => !m.plugins.includes(id));
-  const [, menu] = addMenu(`Add ${plugin.name} to a role`, modes.map((m) => ({ name: m.name, about: m.parent ? `Sub-role of ${m.parent}` : "Role" })), async (name) => {
-    const mode = modes.find((m) => m.name === name);
-    try {
-      await postJson("api/stack/role/list", { role: mode.role.name, mode: mode.name, key: "plugins", names: [...mode.plugins, id], also: [] });
-      await refresh(`Added ${plugin.name} to ${name}.`);
-    } catch (error) {
-      await refresh(`Cannot add ${plugin.name} to ${name}: ${error.message}`);
-    }
+function newPlugin() {
+  const item = (href, text) => el("a", { className: "role-menu-item", role: "menuitem", href }, text);
+  const menu = el("div", { className: "role-menu", popover: "auto", role: "menu", ariaLabel: "New plugin" },
+    item("#/registries", "Marketplace"), item("#/plugins/new", "Add custom plugin"));
+  let from = null;
+  const place = () => {
+    const box = from.getBoundingClientRect();
+    if (box.bottom < 0 || box.top > innerHeight) return menu.hidePopover();
+    const below = innerHeight - box.bottom > 100;
+    menu.style.setProperty("top", below ? `${Math.round(box.bottom + 4)}px` : "auto");
+    menu.style.setProperty("bottom", below ? "auto" : `${Math.round(innerHeight - box.top + 4)}px`);
+    menu.style.setProperty("left", `${Math.round(Math.max(8, Math.min(box.left, innerWidth - 188)))}px`);
+  };
+  menu.addEventListener("beforetoggle", (event) => event.newState === "open" && from && place());
+  menu.addEventListener("toggle", (event) => {
+    const open = event.newState === "open";
+    from?.setAttribute("aria-expanded", String(open));
+    document[open ? "addEventListener" : "removeEventListener"]("scroll", place, true);
+    if (open) menu.querySelector(".role-menu-item")?.focus();
   });
-  menu.addEventListener("beforetoggle", (event) => {
-    if (event.newState !== "open") return;
-    const box = opener.getBoundingClientRect();
-    menu.style.setProperty("top", `${Math.round(box.bottom + 4)}px`);
-    menu.style.setProperty("bottom", "auto");
-    menu.style.setProperty("left", `${Math.round(Math.max(8, Math.min(box.left, innerWidth - 288)))}px`);
-  });
-  return menu;
-}
-
-function pluginAdd(model, refresh, className, text) {
-  const steps = el("div");
-  const toStack = async (plugin) => {
-    toast(`Adding ${plugin.name} to your stack.`);
-    try {
-      await copyEntry(plugin);
-    } catch (error) {
-      toast(`Cannot add ${plugin.name}: ${error.message}`);
-      return;
-    }
-    location.hash = hrefOf(plugin);
-    await refresh(`Added ${plugin.name} to your stack.`);
+  menu.addEventListener("click", (event) => event.target.closest("a") && menu.hidePopover());
+  const opener = (className, ...text) => {
+    const node = el("button", { type: "button", className, ariaHasPopup: "menu", ariaExpanded: "false" }, ...text);
+    node.popoverTargetElement = menu;
+    node.addEventListener("click", () => {
+      from = node;
+    });
+    return node;
   };
-  const pick = (name, entry) => {
-    const plugin = entry.from ? { ...entry, kind: "plugin", name: entry.from } : entry;
-    if (!plugin.marketplace) return toStack(plugin);
-    const menu = roleStep(model, refresh, opener, plugin);
-    steps.replaceChildren(menu);
-    menu.showPopover();
-  };
-  const more = async () => {
-    const [plugins, servers] = await Promise.all([registryChoices("plugin"), registryChoices("mcp")]);
-    return [...plugins, ...servers];
-  };
-  const [opener, menu] = addMenu("Add a plugin", [], pick,
-    [{ label: "Create a new plugin", href: "#/plugins/new" }, { label: "Browse the registries", href: "#/registries" }], more);
-  opener.className = className;
-  opener.replaceChildren(...text);
-  return [opener, menu, steps];
+  return { menu, opener };
 }
 
 function pluginRail(list, selected, add) {
@@ -282,14 +260,14 @@ function rolePage(model, refresh, plugin, tab, list) {
 
 function detailPage(model, refresh, list, name, tab) {
   const plugin = list.find((p) => p.name === name);
-  const panel = name.startsWith("@") ? outsideDetail(name.slice(1), () => {})
+  const panel = name === "new" ? pluginWizard(model, refresh) : name.startsWith("@") ? outsideDetail(name.slice(1), () => {})
     : plugin ? rolePage(model, refresh, plugin, tab, list) ?? pluginDetail(plugin, list, model, refresh, tab)
       : el("div", { className: "split-detail" }, el("h2", {}, name), el("p", { className: "muted" }, "The marketplace has no plugin with this name."));
   const fold = el("button", { type: "button", className: "icon-button rail-fold" }, icon("panel"));
   fold.setAttribute("aria-controls", "plugin-rail");
-  const tail = pluginAdd(model, refresh, "small crumb-tail", [icon("plus"), "Add plugin"]);
+  const add = newPlugin();
   const split = el("div", { className: "split roles-split" },
-    el("div", { className: "rail-col" }, el("div", { className: "rail-head" }, el("span", {}, "Plugins"), el("div", { className: "rail-tools" }, fold)), pluginRail(list, name, pluginAdd(model, refresh, "row new-row", [el("span", {}, icon("plus"), "Add plugin")]))),
+    el("div", { className: "rail-col" }, el("div", { className: "rail-head" }, el("span", {}, "Plugins"), el("div", { className: "rail-tools" }, fold)), pluginRail(list, name, [add.opener("row new-row", el("span", {}, icon("plus"), "New plugin")), add.menu])),
     panel);
   const setFold = () => {
     split.classList.toggle("folded", rail.folded);
@@ -302,12 +280,7 @@ function detailPage(model, refresh, list, name, tab) {
     setFold();
   };
   setFold();
-  return [el("h1", { className: "visually-hidden" }, "Plugins"), ...tail, split];
-}
-
-export function newToolPage(refresh) {
-  const form = newToolForm(refresh);
-  return [el("h1", { id: "new-tool" }, "New tool"), ...form.nodes.slice(1)];
+  return [el("h1", { className: "visually-hidden" }, "Plugins"), add.opener("small crumb-tail", icon("plus"), "New plugin"), split];
 }
 
 export function pluginsArea(model, refresh, type = null, selected = null, tab = null) {
@@ -340,14 +313,16 @@ export function pluginsArea(model, refresh, type = null, selected = null, tab = 
     fill();
   };
   fill();
+  const add = newPlugin();
   return [
     el("h1", {}, "Plugins"),
     untyped ? el("p", { className: "meta warn" }, `${untyped === 1 ? "1 plugin has" : `${untyped} plugins have`} no plugin-type in plugin.json, so whystack uses the folder.`) : null,
-    el("div", { className: "plugin-bar" }, chips, search, ...pluginAdd(model, refresh, "plugin-add", [icon("plus"), "Add plugin"])),
+    el("div", { className: "plugin-bar" }, chips, search, add.opener("plugin-add", icon("plus"), "New plugin")),
     count,
     el("div", { className: "role-list plugin-list" },
       head,
       rows,
-      el("a", { className: "role-add", href: "#/plugins/new" }, icon("plus"), "New tool")),
+      add.opener("role-add", icon("plus"), "New plugin")),
+    add.menu,
   ];
 }

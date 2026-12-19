@@ -2,6 +2,7 @@
 .plugin-bar .chips { flex: none; }
 .plugin-bar .search { flex: 1 1 180px; width: auto; min-width: 140px; }
 .plugin-bar > .plugin-add { flex: none; }
+button.role-add { width: 100%; background: none; font: inherit; }
 .plugin-list .role-row { grid-template-columns: minmax(0, 1fr) 72px 56px 48px 52px; padding-right: 12px; }
 .plugin-type { display: flex; }
 .plain-rows { border-bottom: 1px solid var(--border); }
@@ -67,7 +68,8 @@
 .set-all .icon { width: 12px; height: 12px; transform: rotate(90deg); }
 .set-all-menu { width: 160px; }
 .crumbs:has(> .crumb-tail) { display: flex; align-items: center; }
-.crumbs > .crumb-tail { position: relative; z-index: 4; margin-left: auto; }
+.crumbs { position: relative; z-index: 4; }
+.crumbs > .crumb-tail { margin-left: auto; }
 .crumbs > .crumb-tail::before { content: none; }
 .roles-split > .split-detail { padding-left: 16px; }
 .roles-split > .rail-col { position: sticky; top: 0; max-height: calc(100vh - 80px); overflow-x: hidden; overflow-y: auto; }

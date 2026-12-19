@@ -2,7 +2,7 @@ import { el, icon, badge, getJson, postJson, focusLost } from "./dom.js";
 import { offLists } from "./model.js";
 import { mcpSection, TOOLS_KEY } from "./manage.js";
 import { pluginSwitches } from "./toolswitch.js";
-import { applyBar, draftArea, drafts, editor, message, nameField, saveKey, saveTextOnClick, saveWhenChanged, say } from "./forms.js";
+import { applyBar, draftArea, drafts, editor, message, saveKey, saveTextOnClick, saveWhenChanged } from "./forms.js";
 import { ownerSkills } from "./skillrows.js";
 import { readProjects } from "./rolefiles.js";
 import { modeHref, modesOf } from "./modes.js";
@@ -120,47 +120,6 @@ export function outsideDetail(name, onData) {
     ...mcpSection({ dir: "~" }, SWITCH_LINE, null, { key: TOOLS_KEY, pick: (s) => s.name === name, layout: "agents", title: "On this computer", auto: true, onData, empty: "No agent lists this server now." }));
 }
 export const outsideServers = (data) => (data?.servers ?? []).filter((s) => !s.stack && (s.claude || s.codex));
-export function newToolForm(refresh) {
-  const [name, nameBox] = nameField("my-tool");
-  const description = el("input", { type: "text", placeholder: "The outside program or service, and what agents do with it", autocomplete: "off", required: true, ariaRequired: "true" });
-  const status = message();
-  const form = el("form", { className: "form", noValidate: true },
-    nameBox,
-    el("label", {}, el("span", { className: "muted" }, "Description, required"), description),
-    el("button", { type: "submit", className: "primary" }, "Make the tool"),
-    status);
-  description.oninput = () => {
-    if (description.ariaInvalid !== "true" || !description.value.trim()) return;
-    description.removeAttribute("aria-invalid");
-    say(status, "");
-  };
-  form.onsubmit = async (event) => {
-    event.preventDefault();
-    if (!name.check()) return;
-    if (!description.value.trim()) {
-      say(status, "Type the outside program or service, and what agents do with it.", "warn");
-      description.ariaInvalid = "true";
-      description.focus();
-      return;
-    }
-    say(status, "Making the tool.");
-    try {
-      await postJson("api/stack/tool", { name: name.value.trim(), description: description.value });
-      await refresh(`Made the tool ${name.value.trim()}.`);
-      location.hash = `#/plugins/${name.value.trim()}`;
-    } catch (error) {
-      say(status, error.message, "warn");
-    }
-  };
-  return {
-    focus: () => name.focus({ preventScroll: true }),
-    nodes: [
-      el("h2", { id: "new-tool" }, "New tool"),
-      form,
-      el("p", { className: "meta" }, "A new tool gets plugin.json with plugin-type tool, an empty mcp.json, one skill, and an entry in both marketplaces."),
-    ],
-  };
-}
 function tomlValue(line, key) {
   const m = new RegExp(`^\\s*${key}\\s*=\\s*("(?:[^"\\\\]|\\\\.)*"|'[^']*')`).exec(line);
   if (!m) return null;
