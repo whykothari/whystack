@@ -97,22 +97,10 @@ fn with_icons(servers: &mut [Value]) {
     }
 }
 
-fn query_part(q: &str) -> String {
-    q.bytes()
-        .map(|b| {
-            if b.is_ascii_alphanumeric() || b"-._~".contains(&b) {
-                (b as char).to_string()
-            } else {
-                format!("%{b:02X}")
-            }
-        })
-        .collect()
-}
-
 fn fetch(q: &str) -> Result<Vec<Value>, String> {
     let mut url = format!("{SEARCH_URL}?version=latest&limit={LIMIT}");
     if !q.is_empty() {
-        url.push_str(&format!("&search={}", query_part(q)));
+        url.push_str(&format!("&search={}", whystack_base::web_request::query_part(q)));
     }
     let body = whystack_base::web_request::get_text(&url, MAX_INDEX, Duration::from_secs(20))
         .map_err(|e| format!("cannot search the MCP registry: {e}"))?;

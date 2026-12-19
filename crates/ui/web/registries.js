@@ -105,10 +105,12 @@ export function updatesBox(area, refresh) {
   return box;
 }
 
-const TABS = [["all", "All"], ["plugin", "Plugins"], ["skill", "Skills"], ["mcp", "MCP"], ["role", "Roles"]];
+const TABS = [["all", "All"], ["plugin", "Plugins"], ["skill", "Skills"], ["mcp", "MCP"]];
 const KIND_LABEL = { plugin: "Plugin", skill: "Skill", mcp: "MCP server", role: "Role" };
 const PAGE_OF = { skill: "skills", role: "roles" };
 const SHOWN = 6;
+const SCANS = { ath: "Agent Trust Hub", socket: "Socket", snyk: "Snyk" };
+const RISK_TONE = { safe: "on", low: "on", medium: "warning", high: "warning", critical: "warning" };
 const view = { q: "", tab: "all", open: new Set() };
 
 const pageOf = (entry) => `#/${PAGE_OF[entry.kind] ?? "plugins"}/${encodeURIComponent(entry.name)}`;
@@ -149,6 +151,8 @@ export function marketplaceArea(refresh) {
   const search = el("input", { type: "search", className: "search", value: view.q, placeholder: "Search plugins, skills, and MCP servers", ariaLabel: "Search the marketplaces", spellcheck: false });
   const tabs = el("div", { className: "market-tabs", role: "group", ariaLabel: "Item type" });
   let data = { registries: [], updates: [] };
+  let found = { q: "", skills: [], error: "" };
+  let timer = null;
   let busy = false;
 
   const act = async (text, work, done, after) => {
@@ -195,6 +199,59 @@ export function marketplaceArea(refresh) {
       entry.from ? el("span", { className: "muted small-text" }, `In ${entry.from}`) : install);
   };
 
+  const reviewSkill = async (item) => {
+    say(status, `Checking ${item.skill}.`);
+    let review;
+    try {
+      review = await postJson("api/skills-sh/review", { source: item.source, skill: item.skill });
+      say(status, "");
+    } catch (error) {
+      return say(status, error.message, "warn");
+    }
+    const audited = review.audits.length > 0;
+    const tick = el("input", { type: "checkbox" });
+    const go = await askModal(`Install ${item.skill}?`, [
+      el("p", { className: "muted" }, `From ${item.source} at ${review.commit.slice(0, 7)}. whystack copies it from GitHub, not from skills.sh.`),
+      audited
+        ? el("div", { className: "market-audits" }, ...review.audits.map((a) => badge(`${SCANS[a.provider] ?? a.provider}: ${a.risk}`, RISK_TONE[a.risk] ?? "muted")))
+        : el("p", { className: "small-text warn" }, "skills.sh has no security audit for this skill yet."),
+      review.blocked ? el("p", { className: "small-text warn" }, "An audit marks it as high risk, so whystack does not install it.") : null,
+      review.page ? el("a", { href: review.page, target: "_blank", rel: "noopener", className: "small-text" }, "View source", icon("external")) : null,
+      el("pre", { className: "market-skill-text" }, review.text),
+      audited || review.blocked ? null : el("label", { className: "market-tick" }, tick, "I read the source"),
+    ], review.blocked ? [{ label: "Close", value: false }] : [{ label: "Cancel", value: false }, { label: "Install", value: true, tone: "primary" }]);
+    if (!go) return;
+    if (!audited && !tick.checked) return say(status, "Tick I read the source to install a skill with no audit.", "warn");
+    act(`Installing ${item.skill}.`, async () => {
+      const { registry } = await postJson("api/skills-sh/source", { source: item.source, skill: item.skill, reviewed: tick.checked });
+      return copyEntry({ registry, kind: "skill", name: item.skill });
+    }, `Installed ${item.skill}.`, () => (location.hash = `#/skills/${encodeURIComponent(item.skill)}`));
+  };
+
+  const foundRow = (item) => el("div", { className: "market-row" }, mark(item.skill),
+    el("span", { className: "market-main" },
+      el("strong", {}, item.skill),
+      el("span", { className: "meta" }, `Skill · ${item.source} · ${item.installs.toLocaleString()} installs`)),
+    el("button", { type: "button", className: "icon-button market-add", ariaLabel: `Install ${item.skill} from skills.sh`, title: "Install", onclick: () => reviewSkill(item) }, icon("plus")));
+
+  const searchSkillsSh = () => {
+    clearTimeout(timer);
+    const q = view.q;
+    if (q.length < 2) {
+      found = { q, skills: [], error: "" };
+      return;
+    }
+    timer = setTimeout(async () => {
+      try {
+        const answer = await getJson(`api/skills-sh/search?q=${encodeURIComponent(q)}`);
+        if (view.q === q) found = { q, skills: answer.skills, error: "" };
+      } catch (error) {
+        found = { q, skills: [], error: error.message };
+      }
+      if (body.isConnected) draw();
+    }, 400);
+  };
+
   const section = (key, title, rows, extra) => {
     if (!rows.length) return null;
     const all = view.open.has(key) || view.q || view.tab !== "all";
@@ -219,7 +276,13 @@ export function marketplaceArea(refresh) {
     const shops = data.registries.map((r) => section(r.name, `From ${r.name}`,
       r.entries.filter((e) => !e.installed && matches(e, r.name)).map((e) => entryRow(e, r.name)),
       r.error ? el("p", { className: "small-text warn" }, `The last refresh failed, so this is the old copy. ${r.error}`) : null));
-    const parts = [section("installed", "Installed", installed), ...shops].filter(Boolean);
+    const fromSkillsSh = found.q === view.q && (view.tab === "all" || view.tab === "skill")
+      ? found.error
+        ? el("section", { className: "market-section", ariaLabel: "From skills.sh" }, el("h2", {}, "From skills.sh"),
+          el("p", { className: "small-text warn" }, `${found.error}. `, el("a", { href: `https://skills.sh/?q=${encodeURIComponent(view.q)}`, target: "_blank", rel: "noopener" }, "Search on skills.sh")))
+        : section("skills.sh", "From skills.sh", found.skills.map(foundRow))
+      : null;
+    const parts = [section("installed", "Installed", installed), ...shops, fromSkillsSh].filter(Boolean);
     body.replaceChildren(...(parts.length ? parts : [el("p", { className: "muted" }, "Nothing matches.")]));
   };
 
@@ -305,9 +368,11 @@ export function marketplaceArea(refresh) {
 
   search.oninput = () => {
     view.q = search.value.trim().toLowerCase();
+    searchSkillsSh();
     draw();
   };
   load();
+  searchSkillsSh();
   const [opener, menu] = moreMenu([["Add a marketplace…", addMarketplace], ["Manage marketplaces…", manageMarketplaces]]);
   return [
     el("div", { className: "market-head" }, el("h1", {}, "Marketplace"), opener, menu),

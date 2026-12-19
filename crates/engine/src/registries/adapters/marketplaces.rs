@@ -21,5 +21,33 @@ mcp.json
 /roles/*/*/plugin.json
 /output-styles/*.md
 /mods/*/.claude-plugin/plugin.json
-/skills/*/SKILL.md
+SKILL.md
 ";
+
+pub const SKILL_HOMES: [&str; 25] = [
+    "skills",
+    "skills/.curated",
+    "skills/.experimental",
+    "skills/.system",
+    ".aider-desk/skills",
+    ".agents/skills",
+    "data/skills",
+    ".bob/skills",
+    ".claude/skills",
+    ".codeartsdoer/skills",
+    ".codebuddy/skills",
+    ".codemaker/skills",
+    ".continue/skills",
+    "agent/skills",
+    ".forge/skills",
+    ".inferencesh/skills",
+    ".jazz/skills",
+    ".kode/skills",
+    ".lingma/skills",
+    ".moxby/skills",
+    ".terramind/skills",
+    ".tinycloud/skills",
+    ".trae/skills",
+    ".neovate/skills",
+    ".adal/skills",
+];

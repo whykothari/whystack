@@ -1,3 +1,4 @@
+use super::Kind;
 use super::adapters::marketplaces::MANIFESTS;
 use super::{copy_entry, git_copy, read_entries::source_folder};
 use serde_json::{Value, json};
@@ -88,10 +89,15 @@ pub fn updates(stack: &Path, shops: &[Added]) -> Result<Vec<Value>, String> {
                 Some(commit)
             };
             let offered = match kind {
-                SKILLS | "roles" => {
-                    let path = format!("{kind}/{}", row.entry);
-                    let dir = copy.join(&path);
-                    if !dir.is_dir() || (kind == SKILLS && !dir.join("SKILL.md").is_file()) {
+                SKILLS => {
+                    let found =
+                        super::entries(&copy).into_iter().find(|e| e.kind == Kind::Skill && e.name == row.entry);
+                    let Some(path) = found.and_then(|e| e.folder) else { continue };
+                    local(&path)
+                }
+                "roles" => {
+                    let path = format!("roles/{}", row.entry);
+                    if !copy.join(&path).is_dir() {
                         continue;
                     }
                     local(&path)

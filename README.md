@@ -163,6 +163,10 @@ whystack-ui refreshes a copy older than 24 hours in the background. `whystack re
 
 The Marketplace page lists the items of every registry. + installs an item and opens its page. Manage marketplaces in the ⋯ menu refreshes or removes a registry.
 
+When you search on the Marketplace page, whystack also searches [skills.sh](https://skills.sh) from your computer. Install first shows the skills.sh security audits (Agent Trust Hub, Socket, Snyk), the source at its commit, and the SKILL.md text. whystack refuses a skill that an audit marks high or critical. A skill with no audit installs only after you tick "I read the source". whystack copies the skill from GitHub, not from skills.sh, and adds its repository as a marketplace. skills.sh sees your search words and the repository that you check.
+
+A registry can keep skills where the skills CLI looks for them: `skills/`, `skills/<category>/`, `.claude/skills/`, `.agents/skills/`, and the other agent folders, or a `SKILL.md` at the top.
+
 When a registry has a newer version of an installed item, the Marketplace page and the Plugins, Hooks, Skills, or Roles page show an Update button. After an update, Undo shows there once.
 
 ## whystack-ui

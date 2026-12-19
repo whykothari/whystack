@@ -54,7 +54,7 @@ fn note_source(url: &str, commit: &str, folder: &str, to: &Path) -> Result<(), S
     whystack_base::safe_write::write(&file, text, None).map_err(|e| format!("cannot write {SOURCE}: {e}"))
 }
 
-fn page(url: &str, folder: &str, commit: &str) -> Option<String> {
+pub(super) fn page(url: &str, folder: &str, commit: &str) -> Option<String> {
     let repo = url.strip_prefix("https://")?.trim_end_matches(".git");
     if !repo.starts_with("github.com/") {
         return Some(format!("https://{repo}"));

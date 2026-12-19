@@ -4,6 +4,7 @@ mod copy_entry;
 mod git_copy;
 mod items;
 mod read_entries;
+mod skills_sh;
 
 pub(crate) use adapters::marketplaces::MARKETPLACES;
 pub(crate) use copy_entry::install_starter;
@@ -12,6 +13,9 @@ pub(crate) use git_copy::stage;
 pub use git_copy::{STAGING, cache_dir, refresh_old};
 pub use items::{item_undo, item_undo_json, item_update, item_update_json};
 pub use read_entries::{Entry, Kind, entries};
+pub use skills_sh::{
+    review_json as skills_sh_review_json, search_json as skills_sh_search_json, source_json as skills_sh_source_json,
+};
 
 use adapters::marketplaces::OFFICIAL;
 use git_copy::{Record, fetch, record_of, remove_copy};
@@ -79,6 +83,10 @@ fn repo_name(url: &str) -> String {
 }
 
 pub fn add(address: &str, git_ref: Option<&str>, name: Option<&str>) -> Result<Added, String> {
+    add_with(address, git_ref, name, None)
+}
+
+fn add_with(address: &str, git_ref: Option<&str>, name: Option<&str>, spare: Option<&str>) -> Result<Added, String> {
     let (url, at) = git_address(address)?;
     let git_ref = git_ref.map(str::to_string).or(at);
     if git_ref.as_deref().is_some_and(|r| !ref_ok(r)) {
@@ -91,7 +99,12 @@ pub fn add(address: &str, git_ref: Option<&str>, name: Option<&str>) -> Result<A
     let new = git_copy::stage(&url, git_ref.as_deref())?;
     let shape = read_entries::shape(&new.dir())?;
     let own = shape.name.unwrap_or_else(|| repo_name(&url));
-    let name = name.unwrap_or(&own).to_string();
+    let taken = |n: &str| known.iter().any(|r| r.name == n);
+    let name = match (name, spare) {
+        (Some(name), _) => name.to_string(),
+        (None, Some(spare)) if !shape.marketplace && taken(&own) => spare.to_string(),
+        _ => own.clone(),
+    };
     if !registry_name_ok(&name) {
         return Err(format!("{name} is not a valid registry name. Give one with --name"));
     }

@@ -18,7 +18,7 @@
 .role-files-box { container-type: inline-size; }
 .role-files { position: relative; }
 .tree-pick { display: none; }
-.explorer-bar .icon-button .icon { width: 16px; height: 16px; }
+.explorer-bar .icon-button .icon { width: var(--icon); height: var(--icon); }
 .role-files .explorer-view > .editor { margin: 0; }
 .role-files .editor-head { position: sticky; top: 0; z-index: 1; margin: 0; padding: 4px 6px 4px 12px; background: var(--bg); border-bottom: 1px solid var(--border); }
 .role-files .editor textarea { display: block; width: 100%; box-sizing: border-box; border: 0; border-radius: 0; padding: 12px; resize: none; background: var(--bg); font: 13px/1.5 var(--mono); field-sizing: content; min-height: 420px; }
@@ -30,7 +30,7 @@
 .page-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
 .page-head h1 { margin-right: auto; }
 .mode-panel .chip { padding: 3px 10px; text-decoration: none; color: inherit; }
-.chip .icon { width: 13px; height: 13px; }
+.chip .icon { width: var(--icon-sm); height: var(--icon-sm); }
 .roles-split { grid-template-columns: 240px minmax(0, 1fr); }
 .roles-split.folded { grid-template-columns: 28px minmax(0, 1fr); column-gap: 6px; }
 .rail-col { min-width: 0; }
@@ -54,7 +54,7 @@
 .mode-head-text p { margin: 0; }
 .mode-title { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 28px; }
 .mode-panel, .role-list, .role-intro { font-size: 13px; }
-.role-list .icon { width: 16px; height: 16px; }
+.role-list .icon { width: var(--icon); height: var(--icon); }
 .mode-panel .tree-chevron { width: 12px; height: 12px; }
 .mode-title > button { margin-left: 4px; }
 .mode-panel button.quiet, .mode-panel a.button.quiet { padding: 2px 8px; }
@@ -120,7 +120,7 @@
 .role-pick-hit:has(:disabled) { cursor: default; }
 .role-lock { display: grid; place-items: center; width: 24px; height: 24px; min-height: 0; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--muted); cursor: default; }
 .role-lock:hover, .role-lock:focus-visible { color: var(--text); background: var(--hover); }
-.role-lock .icon { width: 14px; height: 14px; }
+.role-lock .icon { width: var(--icon-sm); height: var(--icon-sm); }
 .lock-tip { position: fixed; inset: auto; margin: 0; width: max-content; max-width: 260px; padding: 6px 10px; border: 1px solid var(--strong-border); border-radius: 8px; background: var(--bg); color: var(--text); box-shadow: 0 4px 12px rgb(0 0 0 / 0.12); font: 12px/1.4 var(--sans); }
 .role-pick-hit input { cursor: inherit; }
 .role-items.picks .row.role-item, .role-items.picks > .role-cols { grid-template-columns: 24px minmax(0, 1fr) 170px 16px; column-gap: 6px; padding-left: 12px; }
@@ -159,13 +159,13 @@ a.role-item-main:focus-visible::after { outline: 2px solid var(--focus); outline
 .add-about { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .add-create { margin-bottom: 4px; border-bottom: 1px solid var(--border); border-radius: 6px 6px 0 0; }
 .add-create .add-name { display: flex; align-items: center; gap: 6px; font-family: inherit; }
-.add-create .icon { width: 16px; height: 16px; }
+.add-create .icon { width: var(--icon); height: var(--icon); }
 .add-from { font-size: 12px; color: var(--muted); }
 .add-none { margin: 0; padding: 7px 10px; font-size: 13px; }
 .made-note { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 12px; padding: 8px 12px; border-radius: 8px; background: var(--diff-add-bg); color: var(--diff-add-text); }
 .made-note > button { margin-left: auto; }
 .lock-tag { flex: none; display: inline-flex; align-items: center; gap: 4px; color: var(--muted); font-size: 12px; white-space: nowrap; }
-.lock-tag .icon { width: 12px; height: 12px; }
+.lock-tag .icon { width: var(--icon-sm); height: var(--icon-sm); }
 .wizard { font-size: 13px; }
 .wizard .wizard-title { font-size: 17px; }
 .wizard button, .wizard a.button, .wizard select, .wizard input, .wizard textarea { font-size: 13px; }
@@ -186,7 +186,7 @@ a.role-item-main:focus-visible::after { outline: 2px solid var(--focus); outline
 .label-row { display: flex; align-items: center; gap: 6px; margin-top: 4px; font-size: 13px; }
 .label-row > .small-text { margin-left: auto; }
 .info-button { min-height: 0; width: 24px; height: 24px; padding: 0; border: 0; background: none; color: var(--muted); }
-.info-button .icon { width: 14px; height: 14px; }
+.info-button .icon { width: var(--icon-sm); height: var(--icon-sm); }
 .name-check.warn { background: none; padding: 0; color: var(--warn); }
 .name-check { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 0; min-height: 18px; }
 .pick-group { margin-top: 12px; }
@@ -278,7 +278,7 @@ a.role-item-main:focus-visible::after { outline: 2px solid var(--focus); outline
 .server-cards > .row.server-pick > button { grid-column: 1 / -1; justify-self: end; align-self: end; }
 .server-cards .pick-text { display: grid; gap: 4px; }
 .pick-tags { display: flex; flex-wrap: wrap; gap: 4px; }
-.custom-menu > summary .icon { width: 14px; height: 14px; margin-left: 4px; transform: rotate(90deg); }
+.custom-menu > summary .icon { width: var(--icon-sm); height: var(--icon-sm); margin-left: 4px; transform: rotate(90deg); }
 .step-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
 .step-head > p { margin: 0; }
 .step-head > .add-server { margin: 0; flex: none; }
@@ -307,10 +307,13 @@ a.role-item-main:focus-visible::after { outline: 2px solid var(--focus); outline
 .market-main .badge { margin-left: 8px; }
 .market-main > * { margin: 0; }
 .market-main a { display: inline-flex; align-items: center; gap: 4px; justify-self: start; }
-.market-main a .icon { width: 12px; height: 12px; }
+.market-main a .icon { width: var(--icon-sm); height: var(--icon-sm); }
 .market-about { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .market-shops { display: grid; max-height: 60vh; overflow-y: auto; }
 .market-form { display: grid; gap: 8px; }
+.market-audits { display: flex; flex-wrap: wrap; gap: 6px; }
+.market-skill-text { max-height: 40vh; margin: 0; padding: 10px 12px; overflow: auto; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); font: 12px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.market-tick { display: flex; align-items: center; gap: 8px; }
 .market-form input { padding: 6px 10px; border: 1px solid var(--control-border); border-radius: 8px; background: var(--bg); color: inherit; font: inherit; }
 @media (max-width: 720px) { .market-grid { grid-template-columns: minmax(0, 1fr); } }
 .registry-compare { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 16px; }
@@ -321,7 +324,7 @@ a.role-item-main:focus-visible::after { outline: 2px solid var(--focus); outline
 .registry-choice-head input { margin: 0; }
 .registry-choice-meta { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 13px; }
 .registry-choice a { display: inline-flex; align-items: center; gap: 4px; justify-self: start; }
-.registry-choice a .icon { width: 12px; height: 12px; }
+.registry-choice a .icon { width: var(--icon-sm); height: var(--icon-sm); }
 @media (max-width: 600px) { .registry-compare { grid-template-columns: minmax(0, 1fr); } }
 .row.registry-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px; }
 .registry-main { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }

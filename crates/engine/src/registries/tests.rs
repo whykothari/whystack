@@ -51,6 +51,37 @@ fn reads_a_marketplace_and_a_skill_repo() {
 }
 
 #[test]
+fn reads_skills_where_the_skills_cli_looks() {
+    let skill = |name: &str| format!("---\nname: {name}\ndescription: D\n---\n");
+    let dir = repo(
+        "homes",
+        &[
+            ("skills/docs/pdf/SKILL.md", &skill("pdf")),
+            ("skills/docs/pdf/inner/SKILL.md", &skill("inner")),
+            (".claude/skills/review/SKILL.md", &skill("review")),
+            ("examples/demo/SKILL.md", &skill("demo")),
+        ],
+    );
+    let names: Vec<(String, Option<String>)> = entries(&dir).into_iter().map(|e| (e.name, e.folder)).collect();
+    assert_eq!(
+        names,
+        [("pdf".into(), Some("skills/docs/pdf".into())), ("review".into(), Some(".claude/skills/review".into()))],
+        "a shallower SKILL.md hides nested ones, and other folders wait for the fallback"
+    );
+    fs::remove_dir_all(dir).unwrap();
+    let dir = repo("root", &[("SKILL.md", &skill("solo")), ("README.md", "x")]);
+    assert_eq!(
+        entries(&dir).iter().map(|e| (e.name.as_str(), e.folder.as_deref())).collect::<Vec<_>>(),
+        [("solo", Some(""))]
+    );
+    assert!(!shape(&dir).unwrap().marketplace);
+    fs::remove_dir_all(dir).unwrap();
+    let dir = repo("loose", &[("tools/x/SKILL.md", &skill("x"))]);
+    assert_eq!(entries(&dir)[0].folder.as_deref(), Some("tools/x"), "with no usual folder, whystack looks everywhere");
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn reads_nothing_through_a_link() {
     let dir = repo("link", &[("out/b/SKILL.md", "---\nname: b\ndescription: B\n---\n"), ("in/README.md", "x")]);
     std::os::unix::fs::symlink(dir.join("out"), dir.join("in/skills")).unwrap();

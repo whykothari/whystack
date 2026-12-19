@@ -1,4 +1,4 @@
-use super::adapters::marketplaces::{MANIFESTS, MARKETPLACES};
+use super::adapters::marketplaces::{MANIFESTS, MARKETPLACES, SKILL_HOMES};
 use serde_json::{Value, json};
 use std::fs;
 use std::path::Path;
@@ -75,7 +75,7 @@ pub fn shape(root: &Path) -> Result<Shape, String> {
     }
     if !marketplace && entries(root).is_empty() {
         return Err(format!(
-            "it has no marketplace file, and nothing in {PLUGINS}/, {HOOKS}/, mods/, or {SKILLS}/, so it is not a registry"
+            "it has no marketplace file, no SKILL.md, and nothing in {PLUGINS}/, {HOOKS}/, or mods/, so it is not a registry"
         ));
     }
     Ok(Shape { name, marketplace })
@@ -159,16 +159,49 @@ fn plugin_entries(root: &Path, out: &mut Vec<Entry>) {
     }
 }
 
+const HOME_DEPTH: usize = 3;
+const ANY_DEPTH: usize = 6;
+
+fn skill_folders_in(root: &Path, dir: &str, depth: usize, out: &mut Vec<String>) {
+    for name in names_in(&root.join(dir)) {
+        let folder = if dir.is_empty() { name } else { format!("{dir}/{name}") };
+        if !fs::symlink_metadata(root.join(&folder)).is_ok_and(|m| m.is_dir()) || folder == "node_modules" {
+            continue;
+        }
+        if is_plain_file(root, &root.join(&folder).join("SKILL.md")) {
+            out.push(folder);
+        } else if depth > 1 {
+            skill_folders_in(root, &folder, depth - 1, out);
+        }
+    }
+}
+
+pub fn skill_folders(root: &Path) -> Vec<String> {
+    let mut out = Vec::new();
+    if is_plain_file(root, &root.join("SKILL.md")) {
+        out.push(String::new());
+    }
+    for home in SKILL_HOMES {
+        skill_folders_in(root, home, HOME_DEPTH, &mut out);
+    }
+    if out.is_empty() && !stack_shaped(root) && !market(root)["plugins"].is_array() {
+        skill_folders_in(root, "", ANY_DEPTH, &mut out);
+    }
+    out
+}
+
 pub fn entries(root: &Path) -> Vec<Entry> {
     let mut out = Vec::new();
     plugin_entries(root, &mut out);
-    let top = SKILLS;
-    for name in names_in(&root.join(top)).into_iter().filter(|n| check_name(n).is_ok()) {
-        let folder = format!("{top}/{name}");
-        if let Some(text) = text_in(root, &format!("{folder}/SKILL.md")) {
-            let description = words(&frontmatter(&text, "description"));
-            out.push(Entry { kind: Kind::Skill, name, version: None, description, from: None, folder: Some(folder) });
+    for folder in skill_folders(root) {
+        let Some(text) = text_in(root, &format!("{folder}/SKILL.md").trim_start_matches('/')) else { continue };
+        let named = frontmatter(&text, "name");
+        let name = folder.rsplit('/').next().filter(|n| !n.is_empty()).unwrap_or(named.trim()).to_string();
+        if check_name(&name).is_err() || out.iter().any(|e: &Entry| e.kind == Kind::Skill && e.name == name) {
+            continue;
         }
+        let description = words(&frontmatter(&text, "description"));
+        out.push(Entry { kind: Kind::Skill, name, version: None, description, from: None, folder: Some(folder) });
     }
     out
 }
