@@ -192,6 +192,7 @@ fn lookup(copy: &Path, kind: &str, name: &str) -> Result<(Entry, &'static str), 
                 from: None,
                 folder: Some(format!("roles/{name}")),
                 icon: None,
+                brings: Vec::new(),
             },
             "roles",
         ));

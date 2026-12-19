@@ -9,6 +9,7 @@ import { lastToolCheck } from "./manage.js";
 import { firstSentence } from "./wizardparts.js";
 import { findAll, byName } from "./search.js";
 import { sortHeads, sortBy } from "./sortcol.js";
+import { marketModal } from "./serveradd.js";
 
 const CLAUDE = ".claude-plugin/marketplace.json";
 const EXTENSION = "com.whykothari.whystack";
@@ -190,10 +191,16 @@ function listRow(name, about, href, tag, parts) {
 const outsideOf = (s) => ({ name: `@${s.name}`, label: s.name, description: "MCP server in an agent, not in the stack", kind: { type: "outside" }, skills: 0, mcp: [s], hooks: [] });
 
 
-function newPlugin() {
+const MARKET_TAB = { tool: "mcp", hook: "hook" };
+
+function newPlugin(refresh, typeNow) {
   const item = (href, text) => el("a", { className: "role-menu-item", role: "menuitem", href }, text);
+  const market = el("button", { type: "button", className: "role-menu-item", role: "menuitem", onclick: () => {
+    menu.hidePopover();
+    marketModal({ title: "Add from the marketplace", tab: MARKET_TAB[typeNow()] ?? "plugin", refresh });
+  } }, "Marketplace");
   const menu = el("div", { className: "role-menu", popover: "auto", role: "menu", ariaLabel: "New plugin" },
-    item("#/marketplace", "Marketplace"), item("#/plugins/new", "Add custom plugin"));
+    market, item("#/plugins/new", "Add custom plugin"));
   let from = null;
   const place = () => {
     const box = from.getBoundingClientRect();
@@ -266,7 +273,7 @@ function detailPage(model, refresh, list, name, tab) {
       : el("div", { className: "split-detail" }, el("h2", {}, name), el("p", { className: "muted" }, "The marketplace has no plugin with this name."));
   const fold = el("button", { type: "button", className: "icon-button rail-fold" }, icon("panel"));
   fold.setAttribute("aria-controls", "plugin-rail");
-  const add = newPlugin();
+  const add = newPlugin(refresh, () => rail.type);
   const split = el("div", { className: "split roles-split" },
     el("div", { className: "rail-col" }, el("div", { className: "rail-head" }, el("span", {}, "Plugins"), el("div", { className: "rail-tools" }, fold)), pluginRail(list, name, [add.opener("row new-row", el("span", {}, icon("plus"), "New plugin")), add.menu])),
     panel);
@@ -314,7 +321,7 @@ export function pluginsArea(model, refresh, type = null, selected = null, tab = 
     fill();
   };
   fill();
-  const add = newPlugin();
+  const add = newPlugin(refresh, () => chosen);
   return [
     el("h1", {}, "Plugins"),
     untyped ? el("p", { className: "meta warn" }, `${untyped === 1 ? "1 plugin has" : `${untyped} plugins have`} no plugin-type in plugin.json, so whystack uses the folder.`) : null,

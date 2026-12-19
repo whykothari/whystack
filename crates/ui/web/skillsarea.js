@@ -5,6 +5,7 @@ import { readUsage, readUsageAgain } from "./manage.js";
 import { allSkills, message, plural, say, SHELF } from "./forms.js";
 import { deleteSkills, firstSentence, offBadges, showSources, skillPanel } from "./skillrows.js";
 import { addSkillModal } from "./skillpage.js";
+import { marketModal } from "./serveradd.js";
 
 let skillQuery = "";
 let skillSort = null;
@@ -131,7 +132,10 @@ export function skillsArea(model, refresh) {
     checkBefore = null;
   }
   const add = el("button", { type: "button", className: "skill-add", title: "Add a skill" }, icon("plus"), "Add");
-  add.onclick = () => addSkillModal(model, refresh, add);
+  add.onclick = () => marketModal({ title: "Add a skill", tab: "skill", refresh, extra: (done) => el("button", { type: "button", onclick: () => {
+    done();
+    addSkillModal(model, refresh, add);
+  } }, icon("plus"), "New skill") });
   const check = el("button", { type: "button", className: "icon-button skill-check", ariaLabel: "Check for skill changes", title: "Check for skill changes" }, icon("sync"));
   check.onclick = async () => {
     check.classList.add("busy");

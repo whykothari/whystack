@@ -41,6 +41,7 @@ pub struct Entry {
     pub from: Option<String>,
     pub folder: Option<String>,
     pub icon: Option<String>,
+    pub brings: Vec<&'static str>,
 }
 
 pub struct Shape {
@@ -147,6 +148,15 @@ fn plugin_entries(root: &Path, out: &mut Vec<Entry>) {
             .find_map(Value::as_str)
             .and_then(local_path);
         let icon = logo.zip(folder.as_deref()).map(|(p, f)| if f.is_empty() { p } else { format!("{f}/{p}") });
+        let mut skills = Vec::new();
+        if let Some(f) = &folder {
+            skill_folders_in(root, format!("{f}/skills").trim_start_matches('/'), 2, &mut skills);
+        }
+        let hooks = !manifest["hooks"].is_null() || !file("hooks/hooks.json").is_null();
+        let brings = [(!brought.is_empty(), "mcp"), (!skills.is_empty(), "skill"), (hooks, "hook")]
+            .into_iter()
+            .filter_map(|(has, kind)| has.then_some(kind))
+            .collect();
         out.push(Entry {
             kind: Kind::Plugin,
             name: name.to_string(),
@@ -155,6 +165,7 @@ fn plugin_entries(root: &Path, out: &mut Vec<Entry>) {
             from: None,
             folder,
             icon,
+            brings,
         });
         out.extend(brought.into_iter().map(|server| Entry {
             kind: Kind::Mcp,
@@ -164,6 +175,7 @@ fn plugin_entries(root: &Path, out: &mut Vec<Entry>) {
             from: Some(name.to_string()),
             folder: None,
             icon: None,
+            brings: Vec::new(),
         }));
     }
 }
@@ -218,6 +230,7 @@ pub fn entries(root: &Path) -> Vec<Entry> {
             from: None,
             folder: Some(folder),
             icon: None,
+            brings: Vec::new(),
         });
     }
     out
@@ -237,7 +250,7 @@ impl Entry {
         json!({
             "kind": self.kind.text(), "name": self.name, "version": self.version, "description": self.description,
             "from": self.from, "inStack": self.in_stack(stack), "id": format!("{}@{registry}", self.name),
-            "icon": self.icon.is_some(),
+            "icon": self.icon.is_some(), "brings": self.brings,
         })
     }
 }

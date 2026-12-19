@@ -16,6 +16,7 @@ mcp.json
 /agents/stack.toml
 /plugins/*/plugin.json
 /hooks/*
+hooks.json
 /starter.toml
 /roles/*/*/*.toml
 /roles/*/*/plugin.json

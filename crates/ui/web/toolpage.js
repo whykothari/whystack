@@ -40,7 +40,7 @@ function addServer(tool, model, refresh, servers) {
   };
   const stackServers = model.tools.filter((t) => t.name !== tool.name).flatMap((t) => definitions(model, t.name).map(([name, definition]) => ({ name, about: `In the tool ${t.name}`, definition })))
     .filter((s) => !taken.has(s.name));
-  const create = () => addServers({ name: tool.name, inputs: true, taken: (n) => taken.has(n),
+  const create = () => addServers({ name: tool.name, refresh, taken: (n) => taken.has(n),
     onAdd: (picked) => send(picked.map((s) => ({ name: s.name, installed: s.source === "mac", definition: s.definition ?? null, secrets: s.secrets ?? {} }))) });
   return addMenu(`Add an MCP server to ${tool.name}`, stackServers, (name, entry) => send([{ name, definition: entry.definition }]), { label: "Add a new MCP server", onclick: create });
 }

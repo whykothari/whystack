@@ -289,7 +289,7 @@ export function modeLists(model, modes, mode, refresh, title) {
       ], "This mode turns on no plugin or MCP server of its own.");
       const pick = picker(rows, "plugin or MCP server", (names) => setTools(mode.tools.filter((t) => !names.includes(t)), removed(names, "plugin")));
       const names = takenNames(model, modes);
-      const create = () => addServers({ name: mode.name, inputs: true, onAdd: addNew, taken: (n) => names.has(n) });
+      const create = () => addServers({ name: mode.name, refresh, onAdd: addNew, onPlugin: (name) => addPlugin(name), taken: (n) => names.has(n) });
       const pickEntry = (name, entry) => (entry?.from ? addPlugin(entry.from, { ...entry, kind: "plugin", name: entry.from }) : addPlugin(name, entry));
       const outside = async () => {
         const [plugins, servers] = await Promise.all([registryChoices("plugin"), registryChoices("mcp")]);

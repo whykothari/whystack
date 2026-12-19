@@ -9,11 +9,12 @@ import { setupPalette } from "./palette.js";
 import { navOrder, dragToReorder, ordered } from "./navorder.js";
 import { installArea, changesArea as historyArea, feedbackArea } from "./hosted.js";
 
-const [edit, plugins, projects, manage, sidefoot, usage, notices, roles, registries, marketitem] = local
-  ? await Promise.all([import("./edit.js"), import("./plugins.js"), import("./projects.js"), import("./manage.js"), import("./sidefoot.js"), import("./usagemodal.js"), import("./notices.js"), import("./roles.js"), import("./registries.js"), import("./marketitem.js")])
-  : [{}, {}, {}, {}, {}, {}, {}, {}, {}, {}];
+const [edit, plugins, projects, manage, sidefoot, usage, notices, roles, registries, marketitem, marketplace] = local
+  ? await Promise.all([import("./edit.js"), import("./plugins.js"), import("./projects.js"), import("./manage.js"), import("./sidefoot.js"), import("./usagemodal.js"), import("./notices.js"), import("./roles.js"), import("./registries.js"), import("./marketitem.js"), import("./marketplace.js")])
+  : [{}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}];
 const { rolesArea } = roles;
-const { updatesBox, marketplaceArea } = registries;
+const { updatesBox } = registries;
+const { marketplaceArea } = marketplace;
 const { marketplaceItem } = marketitem;
 const { skillsArea, newSkillPage, skillPage, hooksArea, hasDrafts } = edit;
 const { pluginsArea } = plugins;

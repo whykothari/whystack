@@ -61,7 +61,7 @@ function serversStep(w) {
   });
   const taken = (n) => state.copied.has(n) || state.servers.some((s) => s.name === n);
   const add = el("button", { type: "button", className: "quiet add-server" }, icon("plus"), "Add a new MCP server");
-  add.onclick = () => addServers({ name: state.name, inputs: true, taken, onAdd: (list) => {
+  add.onclick = () => addServers({ name: state.name, taken, onAdd: (list) => {
     state.servers.push(...list);
     changed();
   } });

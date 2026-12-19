@@ -58,9 +58,11 @@ pub fn route(path: &str, query: &str) -> (&'static str, &'static str, String) {
         "/api/mcp" => mcp_servers::status_json(&get("dir").unwrap_or_default(), get("fresh").is_some()),
         "/api/mcp/jobs" => mcp_servers::jobs_json(&get("dir").unwrap_or_default()),
         "/api/mcp/sizes" => mcp_servers::sizes_json(),
-        "/api/mcp/registry" => {
-            mcp_servers::public_registry::search_json(&get("q").unwrap_or_default(), get("fresh").is_some())
-        }
+        "/api/mcp/registry" => mcp_servers::public_registry::search_json(
+            &get("q").unwrap_or_default(),
+            &get("cursor").unwrap_or_default(),
+            get("fresh").is_some(),
+        ),
         "/api/plugins" => agent_plugins::status_json(&get("dir").unwrap_or_default()),
         "/api/providers/jobs" => agents::login_jobs_json(),
         "/api/acp" => acp_registry::registry_json(get("fresh").is_some()),
