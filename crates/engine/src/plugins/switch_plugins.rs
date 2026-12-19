@@ -51,6 +51,9 @@ pub fn set_json(body: &str) -> Result<String, String> {
             adapter.set_every(&home, &id, on)?;
         }
         "project" => {
+            if !adapter.has_project() {
+                return Err(format!("{agent} has no per-project plugins"));
+            }
             let dir =
                 resolve(value["dir"].as_str().unwrap_or_default())?.ok_or("pick a project for a project setting")?;
             let file = adapter.project_file(&dir);

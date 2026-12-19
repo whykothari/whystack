@@ -74,7 +74,7 @@ export function group(title, note, rows) {
 
 export function nameStep(w) {
   const { state, check, valid, roles, templates, useTemplate, draw, go } = w;
-  const name = el("input", { type: "text", value: state.name, placeholder: state.parent ? `${state.parent}-lead` : "sales", spellcheck: false, autocomplete: "off", required: true, ariaRequired: "true", id: "wizard-name" });
+  const name = el("input", { type: "text", value: state.name, placeholder: w.plain ? "my-plugin" : state.parent ? `${state.parent}-lead` : "sales", spellcheck: false, autocomplete: "off", required: true, ariaRequired: "true", id: "wizard-name" });
   name.setAttribute("aria-describedby", "wizard-name-check");
   name.oninput = () => {
     state.name = name.value.trim();
@@ -90,7 +90,7 @@ export function nameStep(w) {
     ]);
     next.disabled = !valid();
   };
-  const description = el("input", { type: "text", value: state.description, maxLength: MAX_DESCRIPTION, placeholder: "The kind of work, in one line", autocomplete: "off", id: "wizard-description" });
+  const description = el("input", { type: "text", value: state.description, maxLength: MAX_DESCRIPTION, placeholder: w.plain ? "What agents do with it, in one line" : "The kind of work, in one line", autocomplete: "off", id: "wizard-description" });
   description.required = true;
   description.setAttribute("aria-describedby", "wizard-description-count");
   const counter = el("span", { className: "field-count", id: "wizard-description-count" });
@@ -100,18 +100,18 @@ export function nameStep(w) {
     next.disabled = !valid();
   };
   counter.textContent = `${state.description.length}/${MAX_DESCRIPTION}`;
-  const parentSelect = el("select", { id: "wizard-parent" },
+  const parentSelect = w.plain ? null : el("select", { id: "wizard-parent" },
     el("option", { value: "", selected: !state.parent }, "Select a parent role"),
     ...roles.map((r) => el("option", { value: r.name, selected: r.name === state.parent }, r.name)));
-  parentSelect.onchange = () => {
+  if (parentSelect) parentSelect.onchange = () => {
     state.parent = parentSelect.value;
     useTemplate("");
     draw();
   };
-  const templateSelect = el("select", { id: "wizard-template" },
+  const templateSelect = w.plain ? null : el("select", { id: "wizard-template" },
     el("option", { value: "", selected: !state.template }, "Empty"),
     ...templates().map((m) => el("option", { value: m.name, selected: m.name === state.template }, m.name)));
-  templateSelect.onchange = () => {
+  if (templateSelect) templateSelect.onchange = () => {
     useTemplate(templateSelect.value);
     draw();
   };
@@ -122,9 +122,9 @@ export function nameStep(w) {
     control, hint);
   const node = el("div", { className: "form wizard-form" },
     field("wizard-name", "Name", name, { hint: checkLine, extra: [el("span", { className: "field-count", ariaHidden: "true" }, el("span", { className: "field-star" }, "* "), "Required")] }),
-    field("wizard-description", "Description", description, { extra: [info("Shows in the roles list and the mode picker. Agents do not read it."), counter] }),
-    field("wizard-parent", "Parent Role", parentSelect, { optional: true }),
-    field("wizard-template", "Template", templateSelect, { optional: true }),
+    field("wizard-description", "Description", description, { extra: [info(w.plain ? "Shows in the plugins list and in plugin.json." : "Shows in the roles list and the mode picker. Agents do not read it."), counter] }),
+    w.plain ? null : field("wizard-parent", "Parent Role", parentSelect, { optional: true }),
+    w.plain ? null : field("wizard-template", "Template", templateSelect, { optional: true }),
     el("div", { className: "journey-foot" }, next));
   drawCheck();
   return node;

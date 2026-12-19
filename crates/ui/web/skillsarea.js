@@ -8,6 +8,7 @@ import { addSkillModal } from "./skillpage.js";
 
 let skillQuery = "";
 let skillSort = null;
+const NAME_FIRST = { key: "name", dir: 1 };
 let panelKey = null;
 let reopenKey = null;
 export const reopenLater = (key) => {
@@ -61,7 +62,7 @@ const SORTS = {
   uses: { label: "Uses", value: (s) => usesOf(s) ?? -1, first: -1 },
 };
 export function sortSkills(list) {
-  const sort = skillSort ?? (usageCounts ? { key: "uses", dir: -1 } : { key: "name", dir: 1 });
+  const sort = skillSort ?? NAME_FIRST;
   const { value } = SORTS[sort.key];
   return [...list].sort((a, b) => {
     const [x, y] = [value(a), value(b)];
@@ -72,14 +73,15 @@ export function sortSkills(list) {
 function skillTable(list, show, redraw, label, offTags = () => []) {
   const most = Math.max(1, ...list.map((s) => usesOf(s) ?? 0));
   const head = (key) => {
-    const on = skillSort?.key === key;
-    const button = el("button", { type: "button", className: "sort" }, SORTS[key].label, icon(on ? (skillSort.dir > 0 ? "sortUp" : "sortDown") : "sortBoth"));
+    const sort = skillSort ?? NAME_FIRST;
+    const on = sort.key === key;
+    const button = el("button", { type: "button", className: "sort" }, SORTS[key].label, icon(on ? (sort.dir > 0 ? "sortUp" : "sortDown") : "sortBoth"));
     button.title = `Sort by ${SORTS[key].label.toLowerCase()}`;
     button.onclick = () => {
-      skillSort = on ? { key, dir: -skillSort.dir } : { key, dir: SORTS[key].first };
+      skillSort = on ? { key, dir: -sort.dir } : { key, dir: SORTS[key].first };
       redraw();
     };
-    return el("th", { scope: "col", className: `col-${key}`, ariaSort: on ? (skillSort.dir > 0 ? "ascending" : "descending") : null }, button);
+    return el("th", { scope: "col", className: `col-${key}`, ariaSort: on ? (sort.dir > 0 ? "ascending" : "descending") : null }, button);
   };
   const all = el("input", { type: "checkbox", ariaLabel: `Pick all ${label}` });
   all.checked = list.length > 0 && list.every((s) => picked.has(skillKey(s)));

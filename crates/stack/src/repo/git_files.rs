@@ -136,6 +136,17 @@ pub fn texts(reference: &str, paths: &[&String]) -> Result<Vec<Option<String>>, 
     cat_files(reference, paths)
 }
 
+const TEXT_EXTENSIONS: [&str; 15] =
+    ["md", "json", "toml", "yaml", "yml", "txt", "py", "sh", "js", "mjs", "cjs", "jsx", "ts", "tsx", "css"];
+
+fn is_text_name(name: &str) -> bool {
+    match name.rsplit_once('.') {
+        Some(("", _)) => true,
+        Some((_, ext)) => TEXT_EXTENSIONS.contains(&ext),
+        None => true,
+    }
+}
+
 pub fn wanted(path: &str) -> bool {
     let parts: Vec<&str> = path.split('/').collect();
     match parts.as_slice() {
@@ -145,10 +156,8 @@ pub fn wanted(path: &str) -> bool {
         [PLUGINS, _, "skills", _, _, ..] | ["roles", _, _, "skills", _, _, ..] => true,
         [SKILLS, _, _, ..] => true,
         [".claude-plugin", "marketplace.json"] | [".agents", "plugins", "marketplace.json"] => true,
-        ["mods" | HOOKS, _, ".claude-plugin", "plugin.json"] | ["mods" | HOOKS, _, "hooks", "hooks.json"] => true,
-        ["mods", "statusline", "statusline.sh"]
-        | [HOOKS, "privacy-guard", "privacy-guard.py"]
-        | [STYLES | "agents", ..] => true,
+        ["mods" | PLUGINS | HOOKS, _, .., name] => is_text_name(name),
+        [STYLES | "agents", ..] => true,
         _ => false,
     }
 }

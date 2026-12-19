@@ -4,6 +4,7 @@ import { subRolesOf } from "./modes.js";
 import { addServers } from "./serveradd.js";
 import { firstSentence, plural, takenNames } from "./wizardparts.js";
 import { registryChoices, copyEntry } from "./registries.js";
+import { findAll } from "./search.js";
 
 export const without = (list, gone) => list.filter((n) => !gone.includes(n));
 export const withAll = (list, more) => [...list, ...more.filter((n) => !list.includes(n))];
@@ -56,7 +57,7 @@ function lockTip(name, reason) {
   return el("span", { className: "role-pick-hit" }, button, tip);
 }
 
-function addMenu(label, options, onPick, create = null, more = null) {
+export function addMenu(label, options, onPick, create = null, more = null, anchor = null) {
   const opener = el("button", { type: "button", className: "quiet", ariaLabel: label, title: label, ariaExpanded: "false" }, icon("plus"), "Add");
   const search = el("input", { type: "search", className: "search", placeholder: "Search", ariaLabel: `Search. ${label}`, autocomplete: "off", spellcheck: false });
   const list = el("div", { className: "add-list" });
@@ -67,10 +68,18 @@ function addMenu(label, options, onPick, create = null, more = null) {
   const menu = el("div", { className: "role-menu add-menu", popover: "auto", role: "dialog", ariaLabel: label }, search, ...tops, list);
   let outside = [];
   let note = "";
+  let below = true;
+  const place = () => {
+    const box = (anchor ?? opener).getBoundingClientRect();
+    if (box.bottom < 0 || box.top > window.innerHeight) return menu.hidePopover();
+    menu.style.setProperty("top", below ? `${Math.round(box.bottom + 4)}px` : "auto");
+    menu.style.setProperty("bottom", below ? "auto" : `${Math.round(window.innerHeight - box.top + 4)}px`);
+    menu.style.setProperty("left", `${Math.round(Math.max(8, Math.min(box.left, window.innerWidth - 288)))}px`);
+  };
   const draw = () => {
     const q = search.value.trim().toLowerCase();
     const known = [...options, ...outside];
-    const hits = known.filter((o) => !q || [o.name, o.about, o.registry ?? "", o.from ?? ""].join(" ").toLowerCase().includes(q));
+    const hits = findAll(known, q, (o) => ({ name: o.name, text: [o.about ?? "", o.registry ?? "", o.from ?? ""].join(" ") }));
     const tag = (o) => el("span", { className: "add-from" }, o.from ? `${o.registry} registry, in the plugin ${o.from}` : `${o.registry} registry`);
     list.replaceChildren(...(hits.length
       ? hits.map((o) => el("button", { type: "button", className: "role-menu-item add-item", onclick: () => {
@@ -89,15 +98,14 @@ function addMenu(label, options, onPick, create = null, more = null) {
       outside = found;
       note = "";
     }).catch((error) => (note = `Cannot read the registries: ${error.message}`)).then(() => menu.matches(":popover-open") && draw());
-    const box = opener.getBoundingClientRect();
-    const below = window.innerHeight - box.bottom > 320;
-    menu.style.setProperty("top", below ? `${Math.round(box.bottom + 4)}px` : "auto");
-    menu.style.setProperty("bottom", below ? "auto" : `${Math.round(window.innerHeight - box.top + 4)}px`);
-    menu.style.setProperty("left", `${Math.round(Math.max(8, Math.min(box.left, window.innerWidth - 288)))}px`);
+    below = window.innerHeight - (anchor ?? opener).getBoundingClientRect().bottom > 320;
+    place();
   });
   menu.addEventListener("toggle", (event) => {
-    opener.ariaExpanded = String(event.newState === "open");
-    if (event.newState === "open") search.focus();
+    const open = event.newState === "open";
+    opener.ariaExpanded = String(open);
+    document[open ? "addEventListener" : "removeEventListener"]("scroll", place, true);
+    if (open) search.focus();
   });
   menu.addEventListener("keydown", (event) => {
     const items = [search, ...menu.querySelectorAll(".add-item")];

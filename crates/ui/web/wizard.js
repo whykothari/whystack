@@ -73,24 +73,6 @@ export function wizardPanel(model, modes, refresh, parentPreset) {
     },
   };
 
-  function bar() {
-    return el("ol", { className: "journey-bar", ariaLabel: "Steps" }, ...STEPS.map((label, i) => {
-      const done = i < state.step;
-      const current = i === state.step;
-      const reach = i <= state.reached && (i === 0 || valid());
-      const parts = [
-        el("span", { className: "journey-bar-dot", ariaHidden: "true" }, done ? icon("check") : el("span", {}, String(i + 1))),
-        el("span", { className: "visually-hidden" }, `Step ${i + 1} of ${STEPS.length}, `),
-        el("span", { className: "journey-bar-text" }, label),
-        el("span", { className: "visually-hidden" }, current ? ", now" : done ? ", done" : ""),
-      ];
-      const className = `journey-bar-item${done ? " done" : ""}${current ? " current" : ""}`;
-      return el("li", { ariaCurrent: current ? "step" : null }, reach && !current
-        ? el("button", { type: "button", className, onclick: () => go(i) }, ...parts)
-        : el("span", { className }, ...parts));
-    }));
-  }
-
   function draw() {
     const step = [nameStep, pluginsStep, skillsStep, previewStep][state.step](w);
     const title = state.parent ? `New sub-role of ${state.parent}` : "New role";
@@ -98,7 +80,7 @@ export function wizardPanel(model, modes, refresh, parentPreset) {
       el("div", { className: "mode-head" },
         el("div", { className: "mode-head-text" }, el("h2", { className: "wizard-title", tabIndex: -1 }, title)),
         state.step > 0 ? chip(STEPS[state.step].toLowerCase()) : null),
-      bar(),
+      journeyBar(STEPS, state, valid, go),
       el("section", { className: "wizard-step", ariaLabel: STEPS[state.step] }, step)));
   }
 
@@ -118,4 +100,22 @@ export function wizardPanel(model, modes, refresh, parentPreset) {
   }).catch(() => {});
   draw();
   return panel;
+}
+
+export function journeyBar(steps, state, valid, go) {
+  return el("ol", { className: "journey-bar", ariaLabel: "Steps" }, ...steps.map((label, i) => {
+    const done = i < state.step;
+    const current = i === state.step;
+    const reach = i <= state.reached && (i === 0 || valid());
+    const parts = [
+      el("span", { className: "journey-bar-dot", ariaHidden: "true" }, done ? icon("check") : el("span", {}, String(i + 1))),
+      el("span", { className: "visually-hidden" }, `Step ${i + 1} of ${steps.length}, `),
+      el("span", { className: "journey-bar-text" }, label),
+      el("span", { className: "visually-hidden" }, current ? ", now" : done ? ", done" : ""),
+    ];
+    const className = `journey-bar-item${done ? " done" : ""}${current ? " current" : ""}`;
+    return el("li", { ariaCurrent: current ? "step" : null }, reach && !current
+      ? el("button", { type: "button", className, onclick: () => go(i) }, ...parts)
+      : el("span", { className }, ...parts));
+  }));
 }

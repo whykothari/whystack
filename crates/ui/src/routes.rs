@@ -133,6 +133,8 @@ pub fn post(path: &str, body: &str) -> (&'static str, &'static str, String) {
         "/api/stack/role/tools" => roles::role_tools_json(body),
         "/api/stack/role/list" => roles::role_list_json(body),
         "/api/stack/role/servers" => roles::role_servers_json(body, &mcp_servers::sync::stack_copy),
+        "/api/stack/tool/servers" => roles::tool_servers_json(body, &mcp_servers::sync::stack_copy),
+        "/api/stack/plugin" => roles::plugin_json(body, &mcp_servers::sync::stack_copy),
         "/api/stack/refresh" => registry::refresh_json(body),
         "/api/registries/add" => engine::registries::add_json(body),
         "/api/registries/remove" => engine::registries::remove_json(body),

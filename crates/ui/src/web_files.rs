@@ -12,7 +12,7 @@ macro_rules! page {
     };
 }
 
-pub const PAGES: [(&str, &str, &str); 60] = [
+pub const PAGES: [(&str, &str, &str); 63] = [
     page!("/", "index.html"),
     page!("/app.css", "app.css"),
     page!("/app.js", "app.js"),
@@ -39,6 +39,7 @@ pub const PAGES: [(&str, &str, &str); 60] = [
     page!("/pickfolds.js", "pickfolds.js"),
     page!("/pickmode.js", "pickmode.js"),
     page!("/pickparts.js", "pickparts.js"),
+    page!("/plugins.css", "plugins.css"),
     page!("/plugins.js", "plugins.js"),
     page!("/projects.js", "projects.js"),
     page!("/providers.js", "providers.js"),
@@ -57,6 +58,7 @@ pub const PAGES: [(&str, &str, &str); 60] = [
     page!("/skillrows.js", "skillrows.js"),
     page!("/skillsarea.js", "skillsarea.js"),
     page!("/sources.js", "sources.js"),
+    page!("/sortcol.js", "sortcol.js"),
     page!("/stack.js", "stack.js"),
     page!("/toolpage.js", "toolpage.js"),
     page!("/toolswitch.js", "toolswitch.js"),
@@ -69,6 +71,7 @@ pub const PAGES: [(&str, &str, &str); 60] = [
     page!("/usagedata.js", "usagedata.js"),
     page!("/usagemodal.js", "usagemodal.js"),
     page!("/welcome.js", "welcome.js"),
+    page!("/pluginwizard.js", "pluginwizard.js"),
     page!("/wizard.js", "wizard.js"),
     page!("/wizardparts.js", "wizardparts.js"),
     page!("/wizardsteps.js", "wizardsteps.js"),

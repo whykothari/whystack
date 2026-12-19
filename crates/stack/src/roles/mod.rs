@@ -4,6 +4,7 @@ mod merge_configs;
 mod mode_lists;
 mod new_mode;
 mod new_mode_files;
+mod new_plugin;
 mod new_servers;
 
 pub use check_modes::*;
@@ -12,6 +13,7 @@ pub use merge_configs::*;
 pub use mode_lists::*;
 pub use new_mode::*;
 pub use new_mode_files::*;
+pub use new_plugin::*;
 pub use new_servers::*;
 
 use crate::Stack;

@@ -48,8 +48,12 @@ let treeFolded = false;
 
 export function filesTab(model, mode, refresh) {
   const base = `roles/${mode.role.name}/${mode.name}/`;
+  return fileBox(model, base, mode.name, refresh, { start: mode.config?.path.slice(base.length), shelf: model.shelf, empty: "This role has no file." });
+}
+
+export function fileBox(model, base, name, refresh, { start = null, shelf = false, empty = "No file." } = {}) {
   const paths = [...model.text.keys()].filter((path) => path.startsWith(base)).map((path) => path.slice(base.length));
-  const tree = el("nav", { className: "explorer-tree", id: "role-file-tree", ariaLabel: `Files of ${mode.name}` });
+  const tree = el("nav", { className: "explorer-tree", id: "role-file-tree", ariaLabel: `Files of ${name}` });
   const fold = el("button", { type: "button", className: "icon-button tree-fold" }, icon("panel"));
   fold.setAttribute("aria-controls", tree.id);
   const explorer = el("div", { className: "explorer role-files" });
@@ -86,7 +90,7 @@ export function filesTab(model, mode, refresh) {
   const viewer = el("section", { className: "explorer-view", ariaLabel: "File", tabIndex: 0 });
   const rove = treeKeys(tree);
   const show = (rel, focus = false) => {
-    openFile.set(mode.name, rel);
+    openFile.set(base, rel);
     picked.textContent = rel;
     if (explorer.classList.contains("picking")) setPicking(false);
     for (const item of tree.querySelectorAll("button.tree-item")) {
@@ -99,7 +103,7 @@ export function filesTab(model, mode, refresh) {
     const path = base + rel;
     const text = model.text.get(path) ?? "";
     const [, name, ...rest] = rel.split("/");
-    const source = model.shelf && rel.startsWith("skills/") ? model.shelfSkills.find((s) => s.name === name) : null;
+    const source = shelf && rel.startsWith("skills/") ? model.shelfSkills.find((s) => s.name === name) : null;
     const kind = rel.split("/").at(-1).includes(".") ? rel.split(".").at(-1) : "";
     if (!source && TEXT_TYPES.includes(kind)) {
       const edit = editor(path, text, refresh);
@@ -123,9 +127,8 @@ export function filesTab(model, mode, refresh) {
   tree.append(...treeNodes(buildTree(paths), 0, show));
   explorer.append(el("div", { className: "explorer-bar" }, fold, el("span", { className: "explorer-root" }, base.slice(0, -1)), pick), tree, viewer);
   setFold();
-  const first = mode.config?.path.slice(base.length);
-  const start = [openFile.get(mode.name), first, paths[0]].find((rel) => paths.includes(rel));
-  if (start) show(start);
-  else viewer.append(el("p", { className: "muted explorer-note" }, "This role has no file."));
+  const first = [openFile.get(base), start, paths[0]].find((rel) => paths.includes(rel));
+  if (first) show(first);
+  else viewer.append(el("p", { className: "muted explorer-note" }, empty));
   return [el("div", { className: "role-files-box" }, explorer)];
 }

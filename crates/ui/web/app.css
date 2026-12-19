@@ -210,7 +210,7 @@ main { flex: 1; min-width: 0; min-height: 0; overflow: auto; scrollbar-gutter: s
 
 .crumbs, .notices, #view { max-width: 1280px; margin-inline: auto; }
 
-.crumbs { color: var(--muted); margin-bottom: 16px; font-size: 13px; }
+.crumbs { color: var(--muted); margin-bottom: 16px; font-size: 14px; } .crumbs > span { color: var(--text); font-weight: 500; }
 .crumbs a { display: inline-block; padding-block: 4px; text-decoration: none; }
 .crumbs a:hover { color: var(--text); }
 .crumbs > * + *::before { content: "/"; margin: 0 8px; color: var(--faint); }
@@ -247,7 +247,7 @@ h4 { font-size: 13px; font-weight: 600; color: var(--text); margin: 20px 0 6px; 
 .search-count:empty { margin: 0; }
 .small-text { font-size: 13px; margin: -6px 0 12px; }
 .small-text.gap { margin-top: 14px; }
-.warn { color: var(--warn); background: var(--warn-bg); padding: 8px 12px; border-radius: 8px; }
+.warn { color: var(--warn); background: var(--warn-bg); padding: 8px 12px; border-radius: 8px; } p.warn:empty { display: none; }
 
 .signin { --l-bg: var(--lv2-bg); --l-bd: var(--lv2-bd); --l-ti: var(--lv2-ti); --l-bo: var(--lv2-bo); --l-tg: var(--lv2-tg); --l-tgt: var(--lv2-tgt); --l-btn: var(--lv2-btn); --l-btt: var(--lv2-btt); --l-ic: var(--lv2-ic); display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; max-width: 1280px; min-height: 44px; margin: 0 auto 16px; padding: 6px 8px 6px 10px; border-radius: 10px; font-size: 13px; color: var(--text); }
 body > .signin { margin: 12px; }
@@ -945,7 +945,6 @@ body.resizing { cursor: col-resize; user-select: none; }
 .row.plugin-row.head span, .row.plugin-row .muted { color: var(--muted); }
 .row.plugin-row.head span { font: inherit; font-size: 12px; }
 .plugin-cell { display: flex; align-items: center; min-width: 0; }
-.raw-json { margin-top: 32px; }
 .product-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 .product { border: 1px solid var(--border); border-radius: var(--radius); padding: 12px 16px; margin-top: 12px; }
 .product h3 { margin: 0; }
@@ -1634,10 +1633,10 @@ dialog > .toast:empty { height: 0; margin: 0; padding: 0; overflow: hidden; }
 .skill-table th.col-pick, .skill-table td.col-pick { width: 36px; padding-left: 10px; padding-right: 0; text-align: center; }
 .skill-table th.col-load, .skill-table td.col-load { width: 96px; }
 .skill-table th.col-uses, .skill-table td.col-uses { width: 170px; text-align: right; }
-.skill-table .sort { display: flex; align-items: center; gap: 4px; width: 100%; padding: 6px 10px; border: 0; border-radius: 0; background: none; color: inherit; font: inherit; font-size: 12px; cursor: pointer; }
-.skill-table .sort:focus-visible { outline-offset: -2px; }
-.skill-table .sort .icon { width: var(--icon-sm); height: var(--icon-sm); flex: none; opacity: 0.55; }
-.skill-table th[aria-sort] .sort .icon { opacity: 1; }
+.skill-table .sort, .role-head .sort { display: flex; align-items: center; gap: 4px; width: 100%; padding: 6px 10px; border: 0; border-radius: 0; background: none; color: inherit; font: inherit; font-size: 12px; cursor: pointer; }
+.skill-table .sort:focus-visible, .role-head .sort:focus-visible { outline-offset: -2px; }
+.skill-table .sort .icon, .role-head .sort .icon { width: var(--icon-sm); height: var(--icon-sm); flex: none; opacity: 0.55; }
+.skill-table th[aria-sort] .sort .icon, .role-head [aria-sort] .sort .icon { opacity: 1; }
 .skill-table th.col-uses .sort { justify-content: flex-end; }
 .skill-table .sort:hover { color: var(--text); background: var(--hover); }
 .skill-table th[aria-sort] .sort { color: var(--text); }
