@@ -5,6 +5,7 @@ use std::time::Duration;
 use whystack_base::web_request::{get_text, query_part};
 use whystack_stack::registry::git_address;
 use whystack_stack::stack_files::{check_name, parse, text_of};
+use whystack_stack::text_checks::md_links;
 
 const SEARCH_URL: &str = "https://skills.sh/api/search";
 const AUDIT_URL: &str = "https://www.skills.sh/tele/audit";
@@ -82,6 +83,22 @@ fn asked(body: &str) -> Result<(Value, String, String), String> {
     Ok((value, skill, url))
 }
 
+fn outside_links(text: &str) -> Vec<String> {
+    let escapes = |link: &str| {
+        let mut depth = 0;
+        link.starts_with('/')
+            || link.split('/').any(|part| {
+                depth += match part {
+                    "" | "." => 0,
+                    ".." => -1,
+                    _ => 1,
+                };
+                depth < 0
+            })
+    };
+    md_links(text).into_iter().filter(|link| escapes(link)).collect()
+}
+
 pub fn review_json(body: &str) -> Result<String, String> {
     let (value, skill, url) = asked(body)?;
     let found = audits(text_of(&value, "source")?, &skill);
@@ -92,14 +109,12 @@ pub fn review_json(body: &str) -> Result<String, String> {
         .find(|e| e.kind == Kind::Skill && e.name == skill)
         .and_then(|e| e.folder)
         .ok_or_else(|| format!("{url} has no skill named {skill} that whystack can read"))?;
-    let text: String = fs::read_to_string(dir.join(&folder).join("SKILL.md"))
-        .map_err(|e| format!("cannot read SKILL.md: {e}"))?
-        .chars()
-        .take(MAX_TEXT)
-        .collect();
+    let full =
+        fs::read_to_string(dir.join(&folder).join("SKILL.md")).map_err(|e| format!("cannot read SKILL.md: {e}"))?;
+    let text: String = full.chars().take(MAX_TEXT).collect();
     let list: Vec<Value> = found.iter().map(|(provider, risk)| json!({ "provider": provider, "risk": risk })).collect();
     Ok(json!({
-        "audits": list, "blocked": blocked(&found), "text": text, "commit": staged.commit,
+        "audits": list, "blocked": blocked(&found), "text": text, "commit": staged.commit, "outside": outside_links(&full),
         "page": copy_entry::page(&url, &folder, &staged.commit),
     })
     .to_string())
@@ -140,6 +155,12 @@ mod tests {
         assert!(gate("a", &audit(&["critical"]), true).is_err());
         assert!(gate("a", &[], false).is_err());
         assert!(gate("a", &[], true).is_ok());
+    }
+
+    #[test]
+    fn finds_links_that_leave_the_skill() {
+        let text = "[a](lanes/a.md) [b](../other/b.md) [c](https://x.dev) [d](lanes/../c.md) [e](/etc/e.md)";
+        assert_eq!(outside_links(text), ["../other/b.md", "/etc/e.md"]);
     }
 
     #[test]

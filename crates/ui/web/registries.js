@@ -229,6 +229,7 @@ export function marketplaceArea(refresh) {
         ? el("div", { className: "market-audits" }, ...review.audits.map((a) => badge(`${SCANS[a.provider] ?? a.provider}: ${a.risk}`, RISK_TONE[a.risk] ?? "muted")))
         : el("p", { className: "small-text warn" }, "skills.sh has no security audit for this skill yet."),
       review.blocked ? el("p", { className: "small-text warn" }, "An audit marks it as high risk, so whystack does not install it.") : null,
+      review.outside.length ? el("p", { className: "small-text warn" }, `${plural(review.outside.length, "link")} ${review.outside.length === 1 ? "points" : "point"} outside this skill, so ${review.outside.length === 1 ? "it does" : "they do"} not work after the install: ${review.outside.join(", ")}`) : null,
       review.page ? el("a", { href: review.page, target: "_blank", rel: "noopener", className: "small-text" }, "View source", icon("external")) : null,
       el("pre", { className: "market-skill-text" }, review.text),
       audited || review.blocked ? null : el("label", { className: "market-tick" }, tick, "I read the source"),
