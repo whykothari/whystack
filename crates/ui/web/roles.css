@@ -338,3 +338,4 @@ a.role-item-main:focus-visible::after { outline: 2px solid var(--focus); outline
 .row.registry-row span { max-width: none; font-family: inherit; }
 .role-head .sort { width: auto; padding: 2px 0; font-size: 12px; color: var(--muted); }
 .role-head .sort:hover, .role-head [aria-sort] .sort { color: var(--text); }
+.plugin-detail .product-head:has(> .market-mark) { justify-content: flex-start; gap: 12px; }

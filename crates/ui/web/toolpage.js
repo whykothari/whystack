@@ -8,6 +8,7 @@ import { readProjects } from "./rolefiles.js";
 import { modeHref, modesOf } from "./modes.js";
 import { addMenu } from "./rolelists.js";
 import { addServers } from "./serveradd.js";
+import { mark } from "./marks.js";
 import { projectHref, readWorkspaces } from "./workspaces.js";
 
 function definitions(model, name) {
@@ -115,7 +116,7 @@ export function toolParts(tool, model, onData, refresh) {
 }
 export function outsideDetail(name, onData) {
   return el("div", { className: "split-detail plugin-detail" },
-    el("div", { className: "product-head" }, el("h2", {}, name), badge("not in the stack", "warning")),
+    el("div", { className: "product-head" }, mark(name, null, 40), el("h2", {}, name), badge("not in the stack", "warning")),
     el("p", { className: "muted" }, "Claude or Codex on this computer has this server, but no stack tool holds it."),
     ...mcpSection({ dir: "~" }, SWITCH_LINE, null, { key: TOOLS_KEY, pick: (s) => s.name === name, layout: "agents", title: "On this computer", auto: true, onData, empty: "No agent lists this server now." }));
 }
