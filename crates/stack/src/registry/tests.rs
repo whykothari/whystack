@@ -10,7 +10,7 @@ fn reads_only_safe_names() {
 fn maps_a_role_skill_to_the_registry() {
     let dir = std::env::temp_dir().join(format!("whystack-registry-{}", std::process::id()));
     fs::create_dir_all(dir.join(SKILLS)).unwrap();
-    assert_eq!(real_path(&dir, "roles/r/r/skills/x/SKILL.md"), "skill-registry/x/SKILL.md");
+    assert_eq!(real_path(&dir, "roles/r/r/skills/x/SKILL.md"), "skills/x/SKILL.md");
     assert_eq!(real_path(&dir, "roles/r/r/r.toml"), "roles/r/r/r.toml");
     fs::remove_dir_all(&dir).unwrap();
 }

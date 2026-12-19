@@ -14,7 +14,7 @@ const fresh = () => ({ step: 0, reached: 0, name: "", description: "", servers: 
 function stackServers(model) {
   return model.tools.flatMap((tool) => {
     try {
-      return Object.entries(JSON.parse(model.text.get(`plugin-registry/${tool.name}/mcp.json`) ?? "{}")?.mcpServers ?? {})
+      return Object.entries(JSON.parse(model.text.get(`plugins/${tool.name}/mcp.json`) ?? "{}")?.mcpServers ?? {})
         .map(([name, definition]) => ({ name, tool: tool.name, definition }));
     } catch {
       return [];
@@ -61,7 +61,7 @@ function serversStep(w) {
   });
   const taken = (n) => state.copied.has(n) || state.servers.some((s) => s.name === n);
   const add = el("button", { type: "button", className: "quiet add-server" }, icon("plus"), "Add a new MCP server");
-  add.onclick = () => addServers({ name: state.name, inputs: true, taken, onAdd: (list) => {
+  add.onclick = () => addServers({ name: state.name, taken, onAdd: (list) => {
     state.servers.push(...list);
     changed();
   } });
@@ -171,7 +171,7 @@ export function pluginWizard(model, refresh) {
     },
   };
   function draw() {
-    w.skillNote = `Pick skills from skill-registry/. ${state.name || "The plugin"} gets a copy of each one, and a skill of its own name.`;
+    w.skillNote = `Pick skills from skills/. ${state.name || "The plugin"} gets a copy of each one, and a skill of its own name.`;
     const step = [nameStep, serversStep, skillsStep, previewStep][state.step](w);
     keepFocus(panel, () => panel.replaceChildren(
       el("div", { className: "mode-head" }, el("div", { className: "mode-head-text" }, el("h2", { className: "wizard-title", tabIndex: -1 }, "New plugin"))),

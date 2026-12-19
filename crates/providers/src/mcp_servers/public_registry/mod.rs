@@ -14,7 +14,7 @@ const MAX_INDEX: u64 = 4 * 1024 * 1024;
 const MAX_ICON: u64 = 256 * 1024;
 const MAX_AGE: u64 = 24 * 60 * 60;
 const KEEP_SEARCHES: usize = 40;
-const LIMIT: usize = 30;
+const LIMIT: usize = 100;
 pub const ICON_PATH: &str = "/mcp-icons/";
 const ICON_TYPES: [(&str, &str); 6] = [
     ("png", "image/png"),
@@ -54,6 +54,11 @@ fn icon_kind(bytes: &[u8]) -> Option<&'static str> {
     let start = text.trim_start_matches('\u{feff}').trim_start();
     let svg = start.starts_with("<svg") || (start.starts_with("<?xml") && start.contains("<svg"));
     svg.then_some("svg")
+}
+
+pub fn icon_type(bytes: &[u8]) -> Option<&'static str> {
+    let ext = icon_kind(bytes)?;
+    ICON_TYPES.iter().find(|(e, _)| *e == ext).map(|(_, kind)| *kind)
 }
 
 fn hash(text: &str) -> String {
@@ -97,22 +102,13 @@ fn with_icons(servers: &mut [Value]) {
     }
 }
 
-fn query_part(q: &str) -> String {
-    q.bytes()
-        .map(|b| {
-            if b.is_ascii_alphanumeric() || b"-._~".contains(&b) {
-                (b as char).to_string()
-            } else {
-                format!("%{b:02X}")
-            }
-        })
-        .collect()
-}
-
-fn fetch(q: &str) -> Result<Vec<Value>, String> {
+fn fetch(q: &str, cursor: &str) -> Result<(Vec<Value>, Value), String> {
     let mut url = format!("{SEARCH_URL}?version=latest&limit={LIMIT}");
     if !q.is_empty() {
-        url.push_str(&format!("&search={}", query_part(q)));
+        url.push_str(&format!("&search={}", whystack_base::web_request::query_part(q)));
+    }
+    if !cursor.is_empty() {
+        url.push_str(&format!("&cursor={}", whystack_base::web_request::query_part(cursor)));
     }
     let body = whystack_base::web_request::get_text(&url, MAX_INDEX, Duration::from_secs(20))
         .map_err(|e| format!("cannot search the MCP registry: {e}"))?;
@@ -131,11 +127,15 @@ fn fetch(q: &str) -> Result<Vec<Value>, String> {
         })
         .collect();
     with_icons(&mut servers);
-    Ok(servers)
+    Ok((servers, value["metadata"]["nextCursor"].clone()))
 }
 
-pub fn search_json(q: &str, fresh: bool) -> Result<String, String> {
+pub fn search_json(q: &str, cursor: &str, fresh: bool) -> Result<String, String> {
     let q: String = q.trim().to_lowercase().chars().take(80).collect();
+    if !cursor.is_empty() {
+        let (servers, next) = fetch(&q, cursor)?;
+        return Ok(json!({ "servers": servers, "next": next }).to_string());
+    }
     let file = cache_dir()?.join("index.json");
     let mut index: Map<String, Value> =
         fs::read_to_string(&file).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
@@ -143,23 +143,24 @@ pub fn search_json(q: &str, fresh: bool) -> Result<String, String> {
     let age = saved.as_ref().and_then(|s| s["at"].as_u64()).map(|at| seconds_now().saturating_sub(at));
     if let Some(saved) = &saved
         && !fresh
+        && saved.get("next").is_some()
         && age.is_some_and(|a| a < MAX_AGE)
     {
         let mut servers = saved["servers"].as_array().cloned().unwrap_or_default();
         with_icons(&mut servers);
-        return Ok(json!({ "servers": servers, "at": saved["at"], "cached": true }).to_string());
+        return Ok(json!({ "servers": servers, "next": saved["next"], "at": saved["at"], "cached": true }).to_string());
     }
-    match fetch(&q) {
-        Ok(servers) => {
+    match fetch(&q, "") {
+        Ok((servers, next)) => {
             let at = seconds_now();
-            index.insert(q, json!({ "at": at, "servers": servers }));
+            index.insert(q, json!({ "at": at, "servers": servers, "next": next }));
             while index.len() > KEEP_SEARCHES {
                 let oldest = index.iter().min_by_key(|(_, v)| v["at"].as_u64().unwrap_or(0)).map(|(k, _)| k.clone());
                 if let Some(oldest) = oldest {
                     index.remove(&oldest);
                 }
             }
-            let mut result = json!({ "servers": servers, "at": at, "cached": false });
+            let mut result = json!({ "servers": servers, "next": next, "at": at, "cached": false });
             if let Some(dir) = file.parent()
                 && let Err(e) = fs::create_dir_all(dir)
                     .map_err(|e| e.to_string())

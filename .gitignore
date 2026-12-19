@@ -42,11 +42,9 @@ scratch/
 
 # Claude Code keeps a note of its own writes here.
 **/.claude/.cc-writes
-# whystack and whystack-ui hold this lock while they write the marketplaces.
-.whystack.lock
 
-# The stack is its own repo, whykothari/whystack-default. Clone it here; this repo ignores it.
-/stack
+# This folder holds a clone of whykothari/whystack-registry.
+/registry
 
 # Local output of whystack-ui --export
 site/

@@ -1,4 +1,5 @@
 use crate::find_stack::stack;
+use crate::registry::{HOOKS, PLUGINS};
 use crate::stack_files::no_links;
 use std::fs;
 
@@ -31,7 +32,7 @@ pub fn picture_path_ok(path: &str) -> Option<&'static str> {
             && !part.starts_with('.')
             && part.chars().all(|c| c.is_ascii_alphanumeric() || "._-".contains(c))
     };
-    if parts.len() < 3 || !parts.iter().all(safe) || !["mods", "plugin-registry"].contains(&parts[0]) {
+    if parts.len() < 3 || !parts.iter().all(safe) || !["mods", PLUGINS, HOOKS].contains(&parts[0]) {
         return None;
     }
     let ext = parts.last()?.rsplit_once('.')?.1.to_ascii_lowercase();
@@ -59,7 +60,7 @@ mod tests {
     #[test]
     fn takes_only_pictures_in_plugin_folders() {
         assert_eq!(picture_path_ok("mods/blast-radius/screenshots/pane.png"), Some("image/png"));
-        assert_eq!(picture_path_ok("plugin-registry/apify/logo.SVG"), Some("image/svg+xml"));
+        assert_eq!(picture_path_ok("plugins/apify/logo.SVG"), Some("image/svg+xml"));
         assert_eq!(picture_path_ok("mods/blast-radius/../../secret.png"), None);
         assert_eq!(picture_path_ok("roles/core/core/x.png"), None);
         assert_eq!(picture_path_ok("mods/blast-radius/README.md"), None);

@@ -37,7 +37,7 @@ fn main() {
             "--no-open" => open = false,
             "--watch" => watch = true,
             "--new-token" => new_secret = true,
-            "--first-run" => find_stack::forget_own(),
+            "--first-run" => find_stack::load(),
             "--version" => {
                 println!("{}", program_versions::line(program_versions::UI, program_versions::VERSION));
                 return;

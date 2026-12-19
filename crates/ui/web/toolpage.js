@@ -8,11 +8,12 @@ import { readProjects } from "./rolefiles.js";
 import { modeHref, modesOf } from "./modes.js";
 import { addMenu } from "./rolelists.js";
 import { addServers } from "./serveradd.js";
+import { mark } from "./marks.js";
 import { projectHref, readWorkspaces } from "./workspaces.js";
 
 function definitions(model, name) {
   try {
-    return Object.entries(JSON.parse(model.text.get(`plugin-registry/${name}/mcp.json`) ?? "{}")?.mcpServers ?? {});
+    return Object.entries(JSON.parse(model.text.get(`plugins/${name}/mcp.json`) ?? "{}")?.mcpServers ?? {});
   } catch {
     return [];
   }
@@ -40,7 +41,7 @@ function addServer(tool, model, refresh, servers) {
   };
   const stackServers = model.tools.filter((t) => t.name !== tool.name).flatMap((t) => definitions(model, t.name).map(([name, definition]) => ({ name, about: `In the tool ${t.name}`, definition })))
     .filter((s) => !taken.has(s.name));
-  const create = () => addServers({ name: tool.name, inputs: true, taken: (n) => taken.has(n),
+  const create = () => addServers({ name: tool.name, refresh, taken: (n) => taken.has(n),
     onAdd: (picked) => send(picked.map((s) => ({ name: s.name, installed: s.source === "mac", definition: s.definition ?? null, secrets: s.secrets ?? {} }))) });
   return addMenu(`Add an MCP server to ${tool.name}`, stackServers, (name, entry) => send([{ name, definition: entry.definition }]), { label: "Add a new MCP server", onclick: create });
 }
@@ -70,11 +71,11 @@ function addSkill(tool, model, base, refresh) {
   const have = new Set(tool.skills.map((s) => s.name));
   const skills = model.shelfSkills.filter((s) => !have.has(s.name));
   return addMenu(`Add a skill to ${tool.name}`, skills.map((s) => ({ name: s.name, about: s.description?.split(". ")[0] ?? "" })), async (name) => {
-    const folder = `skill-registry/${name}/`;
+    const folder = `skills/${name}/`;
     const files = [...model.text.entries()].filter(([path]) => path.startsWith(folder)).map(([path, text]) => ({ path: path.slice(folder.length), data: base64(text) }));
     try {
       await postJson("api/stack/skill/add", { owner: base, way: "files", name, files });
-      await refresh(`Copied ${name} into ${tool.name}. The copy in skill-registry stays.`);
+      await refresh(`Copied ${name} into ${tool.name}. The copy in skills/ stays.`);
     } catch (error) {
       await refresh(`Cannot copy ${name} into ${tool.name}: ${error.message}`);
     }
@@ -97,7 +98,7 @@ function usedBy(tool, model, refresh) {
 }
 export function toolParts(tool, model, onData, refresh) {
   const servers = toolServers(tool, model);
-  const base = `plugin-registry/${tool.name}`;
+  const base = `plugins/${tool.name}`;
   return {
     servers,
     kind: toolKind(servers),
@@ -115,7 +116,7 @@ export function toolParts(tool, model, onData, refresh) {
 }
 export function outsideDetail(name, onData) {
   return el("div", { className: "split-detail plugin-detail" },
-    el("div", { className: "product-head" }, el("h2", {}, name), badge("not in the stack", "warning")),
+    el("div", { className: "product-head" }, mark(name, null, 40), el("h2", {}, name), badge("not in the stack", "warning")),
     el("p", { className: "muted" }, "Claude or Codex on this computer has this server, but no stack tool holds it."),
     ...mcpSection({ dir: "~" }, SWITCH_LINE, null, { key: TOOLS_KEY, pick: (s) => s.name === name, layout: "agents", title: "On this computer", auto: true, onData, empty: "No agent lists this server now." }));
 }

@@ -8,7 +8,7 @@ pub use pictures::{PICTURE_PATH, picture};
 
 use crate::find_stack::stack;
 use crate::mcp_servers::MCP_SCHEMA;
-use crate::registry::PLUGINS;
+use crate::registry::{HOOKS, PLUGINS};
 use crate::roles::mode_name_free;
 use crate::stack_files::{
     check_name, no_links, parse, read_json, save, stack_lock, text_of, top_file, write_new, yaml_quote,
@@ -22,7 +22,7 @@ pub const CLAUDE_MARKETPLACE: &str = ".claude-plugin/marketplace.json";
 
 pub const CODEX_MARKETPLACE: &str = ".agents/plugins/marketplace.json";
 
-pub const PLUGIN_TYPES: [&str; 3] = ["role", "tool", "mod"];
+pub const PLUGIN_TYPES: [&str; 4] = ["role", "tool", "hook", "mod"];
 
 pub const PLUGIN_SCHEMA: &str = "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json";
 
@@ -38,20 +38,35 @@ pub fn plugin_type(stack: &Path, entry: &Value) -> String {
             return kind.to_string();
         }
     }
-    match source.split('/').next() {
+    folder_type(source).unwrap_or_default().to_string()
+}
+
+pub fn shared_plugin(source: &str) -> bool {
+    matches!(source.strip_prefix("./").and_then(|s| s.split_once('/')), Some(("roles" | PLUGINS | HOOKS, _)))
+}
+
+fn folder_type(source: &str) -> Option<&'static str> {
+    Some(match source.split('/').next() {
         Some("roles") => "role",
         Some(PLUGINS) => "tool",
         Some("mods") => "mod",
-        _ => "",
-    }
-    .to_string()
+        Some(HOOKS) => "hook",
+        _ => return None,
+    })
 }
 
 pub fn source_of(kind: &str, name: &str) -> String {
     format!("./{kind}/{name}")
 }
 
+pub fn plugin_folder(root: &Path, name: &str) -> Option<&'static str> {
+    [PLUGINS, HOOKS, "mods"].into_iter().find(|kind| root.join(kind).join(name).exists())
+}
+
 pub fn plugin_name_free(name: &str) -> Result<(), String> {
+    if let Some(kind) = plugin_folder(&stack()?, name) {
+        return Err(format!("{kind}/{name} is already in the stack"));
+    }
     for path in [CLAUDE_MARKETPLACE, CODEX_MARKETPLACE] {
         if plugin_names(path)?.iter().any(|n| n == name) {
             return Err(format!("{path} already has a plugin named {name}"));
@@ -152,7 +167,7 @@ pub fn new_tool_json(body: &str) -> Result<String, String> {
     if description.is_empty() || description.contains('\n') {
         return Err("give a description of one line".to_string());
     }
-    let dir = stack()?.join("plugin-registry").join(name);
+    let dir = stack()?.join(PLUGINS).join(name);
     if dir.exists() {
         return Err(format!("a tool named {name} already exists"));
     }
@@ -179,7 +194,7 @@ pub fn new_tool_json(body: &str) -> Result<String, String> {
         append_plugin(CLAUDE_MARKETPLACE, &claude)?;
         append_plugin(CODEX_MARKETPLACE, &codex)
     })?;
-    Ok(json!({ "ok": true, "path": format!("plugin-registry/{name}") }).to_string())
+    Ok(json!({ "ok": true, "path": format!("{PLUGINS}/{name}") }).to_string())
 }
 
 #[cfg(test)]
@@ -206,14 +221,15 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(dir.join("roles/x")).unwrap();
         fs::create_dir_all(dir.join("mods/y/.claude-plugin")).unwrap();
-        fs::create_dir_all(dir.join("plugin-registry/z")).unwrap();
+        fs::create_dir_all(dir.join("plugins/z")).unwrap();
         let typed = |t: &str| json!({ "extensions": { "com.whykothari.whystack": { "plugin-type": t } } }).to_string();
         fs::write(dir.join("roles/x/plugin.json"), typed("tool")).unwrap();
         fs::write(dir.join("mods/y/.claude-plugin/plugin.json"), typed("mod")).unwrap();
-        fs::write(dir.join("plugin-registry/z/plugin.json"), typed("other")).unwrap();
+        fs::write(dir.join("plugins/z/plugin.json"), typed("other")).unwrap();
         assert_eq!(plugin_type(&dir, &json!({ "source": "./roles/x" })), "tool");
         assert_eq!(plugin_type(&dir, &json!({ "source": { "path": "./mods/y" } })), "mod");
-        assert_eq!(plugin_type(&dir, &json!({ "source": "./plugin-registry/z" })), "tool");
+        assert_eq!(plugin_type(&dir, &json!({ "source": "./plugins/z" })), "tool");
+        assert_eq!(plugin_type(&dir, &json!({ "source": "./hooks/guard" })), "hook");
         assert_eq!(plugin_type(&dir, &json!({ "source": "./roles/none" })), "role");
         assert_eq!(plugin_type(&dir, &json!({ "source": "./other/w" })), "");
         fs::remove_dir_all(&dir).unwrap();

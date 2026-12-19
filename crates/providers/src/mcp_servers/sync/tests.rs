@@ -36,7 +36,7 @@ pub fn matches_a_connector_to_its_stack_tool() {
     let stacked = vec![(
         "figma".to_string(),
         server(json!({ "type": "http", "url": "https://mcp.figma.com/mcp/" })),
-        "plugin-registry/figma".to_string(),
+        "plugins/figma".to_string(),
     )];
     let mut servers = vec![
         (
@@ -49,14 +49,14 @@ pub fn matches_a_connector_to_its_stack_tool() {
     ];
     let mut switches = HashSet::from([("claude".to_string(), "figma".to_string())]);
     match_connectors(&mut servers, &stacked, &[], &mut switches);
-    assert_eq!(servers[0].1["stack"], "plugin-registry/figma");
+    assert_eq!(servers[0].1["stack"], "plugins/figma");
     assert_eq!(servers[1].1["claude"]["switch"], false);
     assert_eq!(servers[1].1["claude"]["why"], "Claude has it as claude.ai Figma");
     assert!(switches.is_empty());
     let stacked = vec![(
         "team-a".to_string(),
         server(json!({ "type": "http", "url": "https://a.example/team-a/mcp" })),
-        "plugin-registry/team-a".to_string(),
+        "plugins/team-a".to_string(),
     )];
     let mut servers = vec![(
         "team-b".to_string(),

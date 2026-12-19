@@ -6,13 +6,17 @@ pub fn frontmatter(text: &str, key: &str) -> String {
         return String::new();
     }
     let prefix = format!("{key}:");
-    for line in lines {
+    while let Some(line) = lines.next() {
         if line == "---" {
             break;
         }
-        if let Some(rest) = line.strip_prefix(&prefix) {
+        let Some(rest) = line.strip_prefix(&prefix) else { continue };
+        let value = rest.trim();
+        if !matches!(value.trim_end_matches(['-', '+']), "|" | ">") {
             return rest.trim_start_matches(' ').to_string();
         }
+        let block = lines.take_while(|l| l.starts_with([' ', '\t']) || l.is_empty()).map(str::trim);
+        return block.filter(|l| !l.is_empty()).collect::<Vec<_>>().join(" ");
     }
     String::new()
 }
@@ -202,6 +206,10 @@ mod tests {
         assert_eq!(frontmatter(text, "name"), "x");
         assert_eq!(frontmatter(text, "description"), "hi");
         assert_eq!(frontmatter("name: x", "name"), "");
+        assert_eq!(
+            frontmatter("---\ndescription: |\n  Rewrite text\n  so it reads well.\nname: h\n---\n", "description"),
+            "Rewrite text so it reads well."
+        );
     }
 
     #[test]

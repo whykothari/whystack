@@ -5,6 +5,8 @@ import { readUsage, readUsageAgain } from "./manage.js";
 import { allSkills, message, plural, say, SHELF } from "./forms.js";
 import { deleteSkills, firstSentence, offBadges, showSources, skillPanel } from "./skillrows.js";
 import { addSkillModal } from "./skillpage.js";
+import { marketModal } from "./serveradd.js";
+import { mark } from "./marks.js";
 
 let skillQuery = "";
 let skillSort = null;
@@ -100,7 +102,7 @@ function skillTable(list, show, redraw, label, offTags = () => []) {
         else picked.delete(key);
         redraw();
       };
-      const open = el("button", { type: "button", className: "skill-open", ariaExpanded: String(panelKey === key), ariaControls: "skill-detail" }, icon("chevron"), skill.name);
+      const open = el("button", { type: "button", className: "skill-open", ariaExpanded: String(panelKey === key), ariaControls: "skill-detail" }, icon("chevron"), mark(skill.name, null, 24), skill.name);
       open.dataset.focusKey = `skill:${key}`;
       open.onclick = () => show(skill);
       const row = el("tr", { className: panelKey === key ? "open" : "" },
@@ -131,7 +133,10 @@ export function skillsArea(model, refresh) {
     checkBefore = null;
   }
   const add = el("button", { type: "button", className: "skill-add", title: "Add a skill" }, icon("plus"), "Add");
-  add.onclick = () => addSkillModal(model, refresh, add);
+  add.onclick = () => marketModal({ title: "Add a skill", tab: "skill", refresh, extra: (done) => el("button", { type: "button", onclick: () => {
+    done();
+    addSkillModal(model, refresh, add);
+  } }, icon("plus"), "New skill") });
   const check = el("button", { type: "button", className: "icon-button skill-check", ariaLabel: "Check for skill changes", title: "Check for skill changes" }, icon("sync"));
   check.onclick = async () => {
     check.classList.add("busy");
@@ -171,7 +176,7 @@ export function skillsArea(model, refresh) {
   };
   const show = (skill, focus = true) => {
     panelKey = skillKey(skill);
-    const title = el("h2", { id: "skill-detail-title", tabIndex: -1 }, el("span", { className: "skill-crumb", ariaHidden: "true" }, "/ "), skill.name);
+    const title = el("h2", { id: "skill-detail-title", tabIndex: -1 }, el("span", { className: "skill-crumb", ariaHidden: "true" }, "/ "), mark(skill.name, null, 28), skill.name);
     const back = el("button", { type: "button", className: "skill-back", title: "Back to Skills" }, icon("chevronLeft"), el("span", {}, "Skills"));
     const close = el("button", { type: "button", className: "icon-button skill-close", ariaLabel: `Close ${skill.name}`, title: "Close (Esc)" }, icon("close"));
     back.onclick = hide;

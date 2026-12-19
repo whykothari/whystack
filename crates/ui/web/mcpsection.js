@@ -1,4 +1,5 @@
 import { el, icon, badge, field, getJson, postJson, openInspector, closeInspector, keepFocus } from "./dom.js";
+import { mark, withMark } from "./marks.js";
 import { sentence } from "./sources.js";
 import { ago, TOOLS_KEY } from "./usage.js";
 
@@ -188,7 +189,7 @@ export function mcpSection(project, line = "The servers of this project, with th
   const agentRows = (data) => data.servers.map((server) => {
     const agents = data.agents.filter((a) => server[a]?.copy !== false);
     const fold = el("details", { className: "tool-server mcp-fold", open: data.servers.length === 1 || mcpRank(server, agents) < 2 },
-      el("summary", {}, icon("chevron"), el("span", { className: "mcp-fold-name" }, ...serverName(server.name)),
+      el("summary", {}, icon("chevron"), mark(server.name, null, 24), el("span", { className: "mcp-fold-name" }, ...serverName(server.name)),
         el("span", { className: "mcp-dots", ariaHidden: "true" }, ...agents.map((a) => dot(a, server)))),
       el("div", { className: "rows", role: "list", ariaLabel: `${server.name} in each agent` },
         ...agents.map((a) => el("div", { className: "row agent-row", role: "listitem" },
@@ -215,7 +216,7 @@ export function mcpSection(project, line = "The servers of this project, with th
           el("div", { className: "row mcp-row head", role: "row" }, el("span", { role: "columnheader" }, "Server"),
             ...data.agents.map((a) => el("span", { role: "columnheader" }, AGENT_NAMES[a] ?? a))),
           ...[...data.servers].sort((x, y) => mcpRank(x, data.agents) - mcpRank(y, data.agents)).map((server) => el("div", { className: "row mcp-row", role: "row" },
-            el("span", { role: "rowheader" }, ...serverName(server.name), server.stack ? el("span", { className: "prefix", title: `In the stack, in ${server.stack}` }, " · stack") : null),
+            el("span", { role: "rowheader" }, withMark(el("span", {}, ...serverName(server.name), server.stack ? el("span", { className: "prefix", title: `In the stack, in ${server.stack}` }, " · stack") : null), server.name, null, 24)),
             ...data.agents.map((a) => {
               const node = cell(a, server, data.jobs, data.errors?.[a]);
               node.role = "cell";

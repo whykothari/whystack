@@ -9,12 +9,15 @@ import { lastToolCheck } from "./manage.js";
 import { firstSentence } from "./wizardparts.js";
 import { findAll, byName } from "./search.js";
 import { sortHeads, sortBy } from "./sortcol.js";
+import { marketModal } from "./serveradd.js";
+import { mark, stackIcon, withMark } from "./marks.js";
 
 const CLAUDE = ".claude-plugin/marketplace.json";
 const EXTENSION = "com.whykothari.whystack";
 const KINDS = [
   { type: "role", folder: "roles", name: "Role" },
-  { type: "tool", folder: "plugin-registry", name: "Tool" },
+  { type: "tool", folder: "plugins", name: "Tool" },
+  { type: "hook", folder: "hooks", name: "Hook" },
   { type: "mod", folder: "mods", name: "Mod" },
 ];
 const OTHER = { type: "other", folder: null, name: "Other" };
@@ -44,7 +47,7 @@ export function pluginList(model) {
   const list = (json(model.text.get(CLAUDE))?.plugins ?? []).map((entry) => {
     const folder = String(entry.source ?? "").replace(/^\.\/(stack\/)?/, "");
     const [base, name] = folder.split("/");
-    const manifest = json(model.text.get(`${folder}/.claude-plugin/plugin.json`) ?? model.text.get(`${folder}/plugin.json`));
+    const manifest = json(model.text.get(`${folder}/.claude-plugin/plugin.json`) ?? model.text.get(`${folder}/plugin.json`) ?? model.text.get(`${folder}/.codex-plugin/plugin.json`));
     const typed = KINDS.find((k) => k.type === manifest?.extensions?.[EXTENSION]?.["plugin-type"]);
     const kind = typed ?? KINDS.find((k) => k.folder === base) ?? OTHER;
     const owner = kind.type === "role" ? model.roles.find((r) => r.name === name) : kind.type === "tool" ? model.tools.find((t) => t.name === name) : null;
@@ -57,6 +60,8 @@ export function pluginList(model) {
       manifest: manifest ?? {},
       kind,
       typed: Boolean(typed),
+      logo: [manifest?.interface?.logo, manifest?.interface?.composerIcon, manifest?.icon].some((v) => typeof v === "string") ? stackIcon(entry.name) : null,
+      fromShop: model.text.has(`${folder}/SOURCE.toml`),
       tool: kind.type === "tool" ? owner : null,
       description: entry.description ?? manifest?.description ?? "",
       skills: owner?.skills.length ?? 0,
@@ -133,7 +138,7 @@ function pluginDetail(plugin, list, model, refresh, tab) {
   return el("div", { className: "split-detail plugin-detail mode-panel" },
     el("div", { className: "detail-top" }, el("div", { className: "mode-head" },
       el("div", { className: "mode-head-text" },
-        el("div", { className: "mode-title" }, el("h2", {}, plugin.label ?? plugin.name), typeTag(plugin), tool ? badge(tool.kind) : null),
+        el("div", { className: "mode-title" }, mark(plugin.label ?? plugin.name, plugin.logo, 40), el("h2", {}, plugin.label ?? plugin.name), typeTag(plugin), tool ? badge(tool.kind) : null),
         el("p", { className: "muted" }, plugin.description || "No description."))),
     el("nav", { className: "tabs", ariaLabel: `Parts of ${plugin.name}` }, ...tabs.map(([id, label]) => el("a", {
       className: `tab${id === open ? " active" : ""}`, href: tabHref(plugin, id), ariaCurrent: id === open ? "page" : null, dataset: { label },
@@ -173,11 +178,11 @@ const num = (label, n) => el("span", { className: `role-num${n ? "" : " zero"}` 
   el("span", { className: "visually-hidden" }, `${label}: `),
   el("span", { className: "role-value" }, String(n)));
 
-function listRow(name, about, href, tag, parts) {
+function listRow(name, about, href, tag, parts, logo) {
   const item = el("div", { className: "role-row", role: "listitem" },
-    el("span", { className: "role-name" },
+    withMark(el("span", { className: "role-name" },
       el("span", { className: "role-line" }, el("a", { className: "role-open", href }, el("span", { className: "role-leaf" }, name))),
-      el("span", { className: "role-about" }, about)),
+      el("span", { className: "role-about" }, about)), name, logo, 28),
     el("span", { className: "plugin-type" }, tag),
     num("Skills", parts.skills), num("MCP servers", parts.mcp), num("Hooks", parts.hooks));
   item.onclick = (event) => {
@@ -189,10 +194,16 @@ function listRow(name, about, href, tag, parts) {
 const outsideOf = (s) => ({ name: `@${s.name}`, label: s.name, description: "MCP server in an agent, not in the stack", kind: { type: "outside" }, skills: 0, mcp: [s], hooks: [] });
 
 
-function newPlugin() {
+const MARKET_TAB = { tool: "mcp", hook: "hook" };
+
+function newPlugin(refresh, typeNow) {
   const item = (href, text) => el("a", { className: "role-menu-item", role: "menuitem", href }, text);
+  const market = el("button", { type: "button", className: "role-menu-item", role: "menuitem", onclick: () => {
+    menu.hidePopover();
+    marketModal({ title: "Add from the marketplace", tab: MARKET_TAB[typeNow()] ?? "plugin", refresh });
+  } }, "Marketplace");
   const menu = el("div", { className: "role-menu", popover: "auto", role: "menu", ariaLabel: "New plugin" },
-    item("#/registries", "Marketplace"), item("#/plugins/new", "Add custom plugin"));
+    market, item("#/plugins/new", "Add custom plugin"));
   let from = null;
   const place = () => {
     const box = from.getBoundingClientRect();
@@ -240,7 +251,7 @@ function pluginRail(list, selected, add) {
     const shown = all.filter((p) => !rail.type || typeOf(p) === rail.type);
     const found = rail.query.trim() ? findAll(shown, rail.query.trim(), fields) : sortBy(shown, { key: "name", dir: 1 }, COLUMNS);
     rows.replaceChildren(...found.map((p) => el("a", { className: `row${p.name === selected ? " active" : ""}`, href: hrefOf(p), ariaCurrent: p.name === selected ? "page" : null },
-      el("span", {}, p.label ?? p.name), el("span", { className: "rail-type" }, typeOf(p) === "other" ? "" : typeOf(p)))),
+      withMark(el("span", {}, p.label ?? p.name), p.label ?? p.name, p.logo, 20), el("span", { className: "rail-type" }, typeOf(p) === "other" ? "" : typeOf(p)))),
     ...(found.length ? [] : [el("p", { className: "muted rail-none" }, "No plugin matches.")]), ...add);
   };
   search.oninput = () => {
@@ -265,7 +276,7 @@ function detailPage(model, refresh, list, name, tab) {
       : el("div", { className: "split-detail" }, el("h2", {}, name), el("p", { className: "muted" }, "The marketplace has no plugin with this name."));
   const fold = el("button", { type: "button", className: "icon-button rail-fold" }, icon("panel"));
   fold.setAttribute("aria-controls", "plugin-rail");
-  const add = newPlugin();
+  const add = newPlugin(refresh, () => rail.type);
   const split = el("div", { className: "split roles-split" },
     el("div", { className: "rail-col" }, el("div", { className: "rail-head" }, el("span", {}, "Plugins"), el("div", { className: "rail-tools" }, fold)), pluginRail(list, name, [add.opener("row new-row", el("span", {}, icon("plus"), "New plugin")), add.menu])),
     panel);
@@ -288,7 +299,7 @@ export function pluginsArea(model, refresh, type = null, selected = null, tab = 
   if (selected) return detailPage(model, refresh, list, selected, tab);
   const chosen = KINDS.some((k) => k.type === type) ? type : null;
   const shown = chosen ? list.filter((p) => p.kind.type === chosen) : list;
-  const untyped = list.filter((p) => !p.typed).length;
+  const untyped = list.filter((p) => !p.typed && !p.fromShop).length;
   const rows = el("div", { role: "list", ariaLabel: "Plugins" });
   const head = el("div", { className: "role-row role-head" });
   const chips = el("nav", { className: "chips", ariaLabel: "Plugin type" });
@@ -302,7 +313,7 @@ export function pluginsArea(model, refresh, type = null, selected = null, tab = 
     const outside = chosen === null || chosen === "tool" ? byName(outsideServers(lastToolCheck()), q).map(outsideOf) : [];
     const order = (items) => (q && !pluginSort.picked ? items : sortBy(items, pluginSort, COLUMNS));
     const family = (items) => (items.length ? [el("div", { className: "role-family", role: "none" }, ...order(items).map((p) =>
-      listRow(p.label ?? p.name, firstSentence(p.description) || "No description.", hrefOf(p, chosen), p.kind.type === "outside" ? badge("outside", "type") : typeTag(p), { skills: p.skills, mcp: p.mcp.length, hooks: p.hooks.length })))] : []);
+      listRow(p.label ?? p.name, firstSentence(p.description) || "No description.", hrefOf(p, chosen), p.kind.type === "outside" ? badge("outside", "type") : typeTag(p), { skills: p.skills, mcp: p.mcp.length, hooks: p.hooks.length }, p.logo)))] : []);
     head.replaceChildren(...sortHeads(COLUMNS, pluginSort, fill));
     rows.replaceChildren(...family(found), ...family(outside),
       ...(found.length + outside.length ? [] : [el("p", { className: "muted" }, "No plugin matches.")]));
@@ -313,7 +324,7 @@ export function pluginsArea(model, refresh, type = null, selected = null, tab = 
     fill();
   };
   fill();
-  const add = newPlugin();
+  const add = newPlugin(refresh, () => chosen);
   return [
     el("h1", {}, "Plugins"),
     untyped ? el("p", { className: "meta warn" }, `${untyped === 1 ? "1 plugin has" : `${untyped} plugins have`} no plugin-type in plugin.json, so whystack uses the folder.`) : null,

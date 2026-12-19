@@ -1,4 +1,5 @@
-pub const EMPTY: [(&str, &str); 9] = [
+pub const EMPTY: [(&str, &str); 10] = [
+    ("whystack.lock", ""),
     (".agents/plugins/marketplace.json", include_str!("../files/codex.json")),
     (".claude-plugin/marketplace.json", include_str!("../files/claude.json")),
     (".gitignore", include_str!("../files/gitignore")),

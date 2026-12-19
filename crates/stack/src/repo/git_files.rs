@@ -1,4 +1,5 @@
 use super::*;
+use crate::registry::{HOOKS, PLUGINS, SKILLS, STYLES};
 
 pub const WORKTREE: &str = "worktree";
 
@@ -46,7 +47,7 @@ pub fn is_top(path: &str) -> bool {
     path.starts_with(".claude-plugin/") || path.starts_with(".agents/plugins/")
 }
 
-pub const STACK_FOLDERS: [&str; 5] = ["roles", "plugin-registry", "agents", "mods", "skill-registry"];
+pub const STACK_FOLDERS: [&str; 7] = ["roles", PLUGINS, "agents", "mods", SKILLS, HOOKS, STYLES];
 
 pub fn to_page(path: &str) -> Option<String> {
     let first = path.split('/').next().unwrap_or("");
@@ -149,14 +150,14 @@ fn is_text_name(name: &str) -> bool {
 pub fn wanted(path: &str) -> bool {
     let parts: Vec<&str> = path.split('/').collect();
     match parts.as_slice() {
-        ["plugin-registry", _, "plugin.json" | "mcp.json"] => true,
+        [HOOKS, _, "plugin.json"] | [PLUGINS, _, "plugin.json" | "mcp.json"] => true,
         ["roles", _, _, "plugin.json" | "mcp.json"] => true,
         ["roles", _, mode, name] => name.strip_suffix(".toml") == Some(*mode),
-        ["plugin-registry", _, "skills", _, _, ..] | ["roles", _, _, "skills", _, _, ..] => true,
-        ["skill-registry", _, _, ..] => true,
+        [PLUGINS, _, "skills", _, _, ..] | ["roles", _, _, "skills", _, _, ..] => true,
+        [SKILLS, _, _, ..] => true,
         [".claude-plugin", "marketplace.json"] | [".agents", "plugins", "marketplace.json"] => true,
-        ["mods" | "plugin-registry", _, .., name] => is_text_name(name),
-        ["agents", ..] => true,
+        ["mods" | PLUGINS | HOOKS, _, .., name] => is_text_name(name),
+        [STYLES | "agents", ..] => true,
         _ => false,
     }
 }
@@ -164,10 +165,12 @@ pub fn wanted(path: &str) -> bool {
 pub fn files_json(reference: &str) -> Result<String, String> {
     let scope = [
         "roles",
-        "plugin-registry",
+        PLUGINS,
+        HOOKS,
+        STYLES,
         "agents",
         "mods",
-        "skill-registry",
+        SKILLS,
         ".claude-plugin/marketplace.json",
         ".agents/plugins/marketplace.json",
     ];
@@ -190,7 +193,7 @@ fn file_times(reference: &str) -> serde_json::Map<String, Value> {
         return serde_json::Map::new();
     }
     let rev = if reference == WORKTREE { "HEAD" } else { reference };
-    let log = git(&["log", "--format=@%ct", "--name-only", rev, "--", "roles", "plugin-registry", "skill-registry"]);
+    let log = git(&["log", "--format=@%ct", "--name-only", rev, "--", "roles", PLUGINS, HOOKS, SKILLS, STYLES, "mods"]);
     parse_times(&String::from_utf8_lossy(&log.unwrap_or_default()))
 }
 
@@ -265,7 +268,11 @@ pub fn changes_json(reference: &str) -> Result<String, String> {
         "--",
         "roles",
         "agents",
-        "skill-registry",
+        PLUGINS,
+        HOOKS,
+        STYLES,
+        "mods",
+        SKILLS,
     ])?;
     let text = String::from_utf8_lossy(&out);
     let commits: Vec<Value> = text

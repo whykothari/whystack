@@ -1,4 +1,5 @@
 import { el, icon, badge, postJson } from "./dom.js";
+import { mark, withMark } from "./marks.js";
 import { staleRoles, whileBusy, askModal } from "./edit.js";
 import { openPickMode } from "./pickmode.js";
 import { modesOf, subRolesOf, modeHref, takeMade, costs, readSizes, tokenTotals } from "./modes.js";
@@ -23,7 +24,7 @@ async function copySkills(mode, refresh, done) {
 
 function syncButton(modes, mode, refresh) {
   const role = modes.find((m) => m.name === mode.parent);
-  const tip = role ? `Copy changes from ${role.name}, and skills from skill-registry/` : "Copy skills again from skill-registry/";
+  const tip = role ? `Copy changes from ${role.name}, and skills from skills/` : "Copy skills again from skills/";
   const button = el("button", { type: "button", className: "quiet", ariaLabel: `Sync ${mode.name}`, title: tip }, icon("sync"), "Sync");
   button.dataset.key = "role-sync";
   button.onclick = whileBusy(button, async () => {
@@ -74,7 +75,7 @@ function rail(modes, selected) {
     className: `row${mode.parent ? " sub" : ""}${last.has(mode.name) ? " last" : ""}${mode.name === selected ? " active" : ""}`,
     href: modeHref(mode.name),
     ariaCurrent: mode.name === selected ? "page" : null,
-  }, el("span", {}, mode.name), mode.name === "core" ? badge("always on") : null);
+  }, withMark(el("span", {}, mode.name), mode.name, null, 20), mode.name === "core" ? badge("always on") : null);
   return el("nav", { className: "rows split-list mode-rail", ariaLabel: "Roles" },
     ...modes.map(row),
     el("a", { className: `row new-row${selected === "new" ? " active" : ""}`, href: "#/roles/new", ariaCurrent: selected === "new" ? "page" : null },
@@ -124,7 +125,7 @@ export function modePanel(model, modes, mode, tab, refresh, { href = (id) => mod
     note,
     el("div", { className: "detail-top" }, el("div", { className: "mode-head" },
       el("div", { className: "mode-head-text" },
-        el("div", { className: "mode-title" }, title, kind, stale, roleTokens(model, modes, mode),
+        el("div", { className: "mode-title" }, mark(mode.name, null, 40), title, kind, stale, roleTokens(model, modes, mode),
           model.shelf && !core ? syncButton(modes, mode, refresh) : null, core || !use ? null : useOnProject(model, mode)),
         el("p", { className: "muted" }, mode.description || "No description."))),
     el("nav", { className: "tabs", ariaLabel: `Parts of ${mode.name}` }, ...tabs.map(([id, label]) => el("a", {

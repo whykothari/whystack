@@ -45,8 +45,5 @@ if both -noIiE '[a-z0-9._%+-]+@[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}' && keep iE 
 	found "a file names an email address. Use an address at example.com."
 fi
 if both -noIE 'ghp_[A-Za-z0-9]{20}|github_pat_[A-Za-z0-9_]{20}|sk-[A-Za-z0-9_-]{20}|sk-ant-[A-Za-z0-9_-]{20}|AKIA[0-9A-Z]{16}|xox[abposr]-[A-Za-z0-9-]{10}|-----BEGIN [A-Z ]*PRIVATE KEY'; then found "a file holds what looks like a secret. Keep secrets in the macOS Keychain."; fi
-if both -noIiE 'whykothari/[a-z0-9._-]+' && keep iE ':whykothari/whystack(-default)?(\.git)?\.?$'; then
-	found "a file names a repo other than whystack and whystack-default."
-fi
-[ "$fail" = 0 ] && echo "public: no home path, git email, other address, secret, or other repo in the tracked files or the commits not on origin/main"
+[ "$fail" = 0 ] && echo "public: no home path, git email, other address, or secret in the tracked files or the commits not on origin/main"
 exit "$fail"

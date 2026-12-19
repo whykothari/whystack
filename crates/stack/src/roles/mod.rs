@@ -115,7 +115,11 @@ impl Stack {
         let tools: BTreeSet<String> = self
             .plugins()
             .into_iter()
-            .filter(|p| p.get("source").and_then(Value::as_str).is_some_and(|s| s.starts_with("./plugin-registry/")))
+            .filter(|p| {
+                p.get("source")
+                    .and_then(Value::as_str)
+                    .is_some_and(|s| s.starts_with(&format!("./{}/", crate::registry::PLUGINS)))
+            })
             .filter_map(|p| p.get("name").and_then(Value::as_str).map(str::to_string))
             .collect();
         let names: Vec<String> = modes.iter().filter_map(|m| self.role_plugin(m)).collect();
@@ -145,7 +149,9 @@ pub fn mode_name_free_in(root: &Path, name: &str) -> Result<(), String> {
     if RESERVED_MODES.contains(&name) {
         return Err(format!("{name} is a word of whystack mode, so a mode cannot have that name"));
     }
-    if crate::Stack::load(root)?.plugins().iter().any(|p| p["name"] == name) {
+    if crate::plugins::plugin_folder(root, name).is_some()
+        || crate::Stack::load(root)?.plugins().iter().any(|p| p["name"] == name)
+    {
         return Err(format!("a plugin named {name} already exists"));
     }
     let roles = root.join("roles");

@@ -15,6 +15,18 @@ fn agent() -> &'static Agent {
     })
 }
 
+pub fn query_part(q: &str) -> String {
+    q.bytes()
+        .map(|b| {
+            if b.is_ascii_alphanumeric() || b"-._~".contains(&b) {
+                (b as char).to_string()
+            } else {
+                format!("%{b:02X}")
+            }
+        })
+        .collect()
+}
+
 pub fn get_text(url: &str, max_bytes: u64, timeout: Duration) -> Result<String, String> {
     let mut response =
         agent().get(url).config().timeout_global(Some(timeout)).build().call().map_err(|e| e.to_string())?;

@@ -1,4 +1,5 @@
 import { el, icon, badge, loadBadge, getJson, postJson } from "./dom.js";
+import { withMark } from "./marks.js";
 import { markdown, withoutFrontmatter } from "./md.js";
 import { skillLoad, OFF_TABLES, offLists } from "./model.js";
 import { message, plural, say, skillHref, SHELF, usedText } from "./forms.js";
@@ -29,9 +30,9 @@ function skillRow(skill, lists, { kindInHeading = false, usualLoad = null } = {}
   const load = skillLoad(skill);
   const about = firstSentence(skill.description);
   return el("a", { className: "row skill-row", href: skillHref(skill), title: about },
-    el("span", { className: "skill-text" },
+    withMark(el("span", { className: "skill-text" },
       el("span", { className: "usage-name" }, skill.name),
-      about ? el("span", { className: "skill-about" }, about) : null),
+      about ? el("span", { className: "skill-about" }, about) : null), skill.name, null, 24),
     el("span", { className: "badges" }, kindInHeading ? null : badge(skill.kind), load === usualLoad ? null : loadBadge(load), ...offBadges(skill, lists)));
 }
 export function askModal(title, body, buttons) {

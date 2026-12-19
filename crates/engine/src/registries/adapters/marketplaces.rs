@@ -13,6 +13,42 @@ pub const CATALOG: &str = "/.claude-plugin/marketplace.json
 plugin.json
 mcp.json
 .mcp.json
-/skills/*/SKILL.md
-/skill-registry/*/SKILL.md
+/agents/stack.toml
+/plugins/*/plugin.json
+/hooks/*
+hooks.json
+/starter.toml
+/roles/*/*/*.toml
+/roles/*/*/plugin.json
+/output-styles/*.md
+/mods/*/.claude-plugin/plugin.json
+SKILL.md
 ";
+
+pub const SKILL_HOMES: [&str; 25] = [
+    "skills",
+    "skills/.curated",
+    "skills/.experimental",
+    "skills/.system",
+    ".aider-desk/skills",
+    ".agents/skills",
+    "data/skills",
+    ".bob/skills",
+    ".claude/skills",
+    ".codeartsdoer/skills",
+    ".codebuddy/skills",
+    ".codemaker/skills",
+    ".continue/skills",
+    "agent/skills",
+    ".forge/skills",
+    ".inferencesh/skills",
+    ".jazz/skills",
+    ".kode/skills",
+    ".lingma/skills",
+    ".moxby/skills",
+    ".terramind/skills",
+    ".tinycloud/skills",
+    ".trae/skills",
+    ".neovate/skills",
+    ".adal/skills",
+];

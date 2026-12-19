@@ -1,4 +1,59 @@
 #!/bin/bash
+fresh empty-start
+WHYSTACK_DEFAULT_STACK="$work/missing" expect "empty start works offline" "$whystack" init --empty
+stack="$HOME/.whystack/stack"
+[ -f "$stack/whystack.lock" ] && [ ! -s "$stack/whystack.lock" ] &&
+	[ -f "$stack/roles/core/core/plugin.json" ] && [ -f "$stack/agents/stack.toml" ] &&
+	printf 'skills = []\ninherit = []\n' | cmp - "$stack/roles/core/core/core.toml" &&
+	pass "empty start makes core and an empty lock" || fail "empty start makes core and an empty lock"
+
+fresh starter
+shop="$work/starter-shop"
+new_repo "$shop"
+python3 - "$shop" <<'FIXTURE'
+import json, pathlib, sys
+shop = pathlib.Path(sys.argv[1])
+def write(path, text):
+    file = shop / path
+    file.parent.mkdir(parents=True, exist_ok=True)
+    file.write_text(text)
+write("starter.toml", 'roles = ["art"]')
+plugins = []
+for path in ("roles/core/core", "roles/art/art", "roles/art/ink", "roles/extra/extra", "plugins/pen", "plugins/paint", "plugins/spare"):
+    name = path.split("/")[-1]
+    plugins.append({"name": name, "source": "./" + path})
+    write(path + "/plugin.json", json.dumps({"name": name}))
+write("roles/core/core/core.toml", 'skills = ["base"]\ninherit = ["pen"]')
+write("roles/art/art/art.toml", 'inherit = ["ink"]')
+write("roles/art/ink/ink.toml", 'skills = ["draw"]\ninherit = ["paint"]')
+write("roles/extra/extra/extra.toml", 'skills = ["unused"]')
+for skill in ("base", "draw", "unused"):
+    write(f"skills/{skill}/SKILL.md", skill)
+write(".claude-plugin/marketplace.json", json.dumps({"name": "shop", "plugins": plugins}))
+for plugin in plugins:
+    plugin["source"] = {"source": "local", "path": plugin["source"]}
+write(".agents/plugins/marketplace.json", json.dumps({"name": "shop", "plugins": plugins}))
+FIXTURE
+git -C "$shop" add -A
+git -C "$shop" commit -qm starter
+WHYSTACK_DEFAULT_STACK="file://$shop" expect "install starter roles from a local shop" "$whystack" init --default
+python3 - "$HOME/.whystack/stack" "$(git -C "$shop" rev-parse HEAD)" <<'VERIFY' && pass "starter files, dependencies and lock match" || fail "starter files, dependencies and lock match"
+import json, pathlib, sys, tomllib
+stack = pathlib.Path(sys.argv[1])
+expected = {"roles/core", "roles/art", "skills/base", "skills/draw", "plugins/pen", "plugins/paint"}
+assert {f"{d}/{p.name}" for d in ("roles", "skills", "plugins") for p in (stack / d).iterdir() if p.is_dir()} == expected
+assert (stack / "roles/art/ink/skills/draw/SKILL.md").read_text() == "draw"
+rows = tomllib.loads((stack / "whystack.lock").read_text())
+assert set(rows) == expected
+for path, row in rows.items():
+    assert row["shop"] == "whystack" and row["entry"] == path.split("/")[1]
+    assert row["commit"] == sys.argv[2] and row["tree"]
+for folder in (".agents/plugins", ".claude-plugin"):
+    plugins = json.loads((stack / folder / "marketplace.json").read_text())["plugins"]
+    assert sorted(p["name"] for p in plugins) == ["art", "core", "ink", "paint", "pen"]
+assert next(p for p in plugins if p["name"] == "art")["dependencies"] == ["ink", "paint"]
+VERIFY
+
 fresh new
 refuse "init with no terminal and no choice stops" "$whystack" init </dev/null
 expect "init --default makes the home" "$whystack" init --default
@@ -70,16 +125,16 @@ expect "link with Claude not connected" "$whystack" link
 [ ! -s "$work/claude.log" ] && pass "link leaves Claude alone when it is not connected" || fail "link leaves Claude alone when it is not connected"
 [ -L "$HOME/.claude/CLAUDE.md" ] && [ -L "$HOME/.claude/skills/unslop" ] && pass "link keeps its Claude links when Claude is not connected" || fail "link keeps its Claude links when Claude is not connected"
 connect "$XDG_STATE_HOME/whystack" "$HOME/.whystack/state"
-line="$HOME/.whystack/stack/agents/claude/statusline.sh"
-if [ -f "$line" ] && [ -L "$HOME/.claude/statusline.sh" ]; then
-	mv "$line" "$work/statusline.sh"
+line="$HOME/.whystack/stack/agents/AGENTS.md"
+if [ -f "$line" ] && [ -L "$HOME/.agents/AGENTS.md" ]; then
+	mv "$line" "$work/AGENTS.md"
 	expect "link after the stack drops a file" "$whystack" link
-	[ ! -L "$HOME/.claude/statusline.sh" ] && pass "link removes a link that it made when the stack drops its file" || fail "link removes a link that it made when the stack drops its file"
-	mv "$work/statusline.sh" "$line"
+	[ ! -L "$HOME/.agents/AGENTS.md" ] && pass "link removes a link that it made when the stack drops its file" || fail "link removes a link that it made when the stack drops its file"
+	mv "$work/AGENTS.md" "$line"
 	expect "link after the stack gets the file back" "$whystack" link
-	[ -L "$HOME/.claude/statusline.sh" ] && pass "link makes the link again" || fail "link makes the link again"
+	[ -L "$HOME/.agents/AGENTS.md" ] && pass "link makes the link again" || fail "link makes the link again"
 else
-	fail "the stack has agents/claude/statusline.sh and link made its link"
+	fail "the stack has agents/AGENTS.md and link made its link"
 fi
 
 p="$work/project"

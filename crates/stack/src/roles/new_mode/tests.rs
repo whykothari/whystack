@@ -24,8 +24,8 @@ fn makes_a_plugin_of_each_new_server() {
     assert_eq!(
         paths,
         [
-            "plugin-registry/docs/plugin.json",
-            "plugin-registry/docs/mcp.json",
+            "plugins/docs/plugin.json",
+            "plugins/docs/mcp.json",
             ".claude-plugin/marketplace.json",
             ".agents/plugins/marketplace.json",
             "roles/design/design/design.toml"
@@ -55,16 +55,16 @@ fn makes_a_plugin_of_each_new_server() {
 fn adds_servers_to_a_tool() {
     let dir = std::env::temp_dir().join(format!("whystack-toolservers-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(dir.join("plugin-registry/docs")).unwrap();
+    fs::create_dir_all(dir.join("plugins/docs")).unwrap();
     fs::write(
-        dir.join("plugin-registry/docs/mcp.json"),
+        dir.join("plugins/docs/mcp.json"),
         "{\"mcpServers\": {\"docs\": {\"type\": \"streamable-http\", \"url\": \"https://a.example/mcp\"}}}",
     )
     .unwrap();
     let url = json!({ "type": "http", "url": "https://b.example/mcp" });
     let one = |name: &str| json!({ "tool": "docs", "servers": [{ "name": name, "definition": url, "secrets": { "KEY": "k3y" } }] });
     let (files, secrets) = tool_servers(&dir, &one("more"), &no_copy).unwrap();
-    assert_eq!(files[0].0, "plugin-registry/docs/mcp.json");
+    assert_eq!(files[0].0, "plugins/docs/mcp.json");
     let mcp: Value = serde_json::from_str(&files[0].1).unwrap();
     assert_eq!(mcp["mcpServers"]["docs"]["url"], "https://a.example/mcp");
     assert_eq!(mcp["mcpServers"]["more"]["type"], "streamable-http");
@@ -78,24 +78,24 @@ fn adds_servers_to_a_tool() {
 fn makes_a_plugin_with_servers_and_skills() {
     let dir = std::env::temp_dir().join(format!("whystack-newplugin-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
-    for folder in [".claude-plugin", ".agents/plugins", "skill-registry/notes/references"] {
+    for folder in [".claude-plugin", ".agents/plugins", "skills/notes/references"] {
         fs::create_dir_all(dir.join(folder)).unwrap();
     }
     for file in [".claude-plugin/marketplace.json", ".agents/plugins/marketplace.json"] {
         fs::write(dir.join(file), "{\"name\": \"m\", \"plugins\": [{\"name\": \"notion\"}]}").unwrap();
     }
-    fs::write(dir.join("skill-registry/notes/SKILL.md"), "---\nname: notes\n---\n").unwrap();
-    fs::write(dir.join("skill-registry/notes/references/a.md"), "a\n").unwrap();
+    fs::write(dir.join("skills/notes/SKILL.md"), "---\nname: notes\n---\n").unwrap();
+    fs::write(dir.join("skills/notes/references/a.md"), "a\n").unwrap();
     let url = json!({ "type": "http", "url": "https://a.example/mcp" });
     let body = |skills: Value| json!({ "name": "docs", "description": "Docs.", "skills": skills, "servers": [{ "name": "docs", "definition": url, "secrets": { "KEY": "k3y" } }] });
     let (files, secrets) = plugin_files(&dir, &body(json!(["notes"])), &no_copy).unwrap();
     let paths: Vec<&str> = files.iter().map(|(p, _)| p.as_str()).collect();
     for path in [
-        "plugin-registry/docs/plugin.json",
-        "plugin-registry/docs/mcp.json",
-        "plugin-registry/docs/skills/docs/SKILL.md",
-        "plugin-registry/docs/skills/notes/SKILL.md",
-        "plugin-registry/docs/skills/notes/references/a.md",
+        "plugins/docs/plugin.json",
+        "plugins/docs/mcp.json",
+        "plugins/docs/skills/docs/SKILL.md",
+        "plugins/docs/skills/notes/SKILL.md",
+        "plugins/docs/skills/notes/references/a.md",
         ".claude-plugin/marketplace.json",
         ".agents/plugins/marketplace.json",
     ] {

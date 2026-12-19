@@ -89,7 +89,7 @@ fn reads_each_mode_folder_of_a_role() {
     assert!(!wanted("roles/marketing/config/cmo.toml"));
     assert!(wanted("mods/filetree/hooks/register.tsx"));
     assert!(wanted("mods/filetree/LICENSE"));
-    assert!(wanted("plugin-registry/apify/README.md"));
+    assert!(wanted("plugins/apify/README.md"));
     assert!(!wanted("mods/filetree/media/filetree-ask.gif"));
     assert_eq!(part_of("roles/marketing/cmo/skills/logo/SKILL.md"), "cmo/logo");
     assert_eq!(part_of("roles/marketing/cmo/cmo.toml"), "cmo");

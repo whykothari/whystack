@@ -37,7 +37,7 @@ export function nameCheck(model, modes, shelf, parentOf) {
     if (v.length > 64) return "Use 64 characters or fewer.";
     if (!/^[a-z0-9][a-z0-9-]*$/.test(v)) return "Use lowercase letters, digits, and dashes. Start with a letter or a digit.";
     if (taken.has(v)) return `${v} is taken.`;
-    if (used(v)) return `skill-registry/ has a skill named ${v}. A role needs a new skill of its own name.`;
+    if (used(v)) return `skills/ has a skill named ${v}. A role needs a new skill of its own name.`;
     return null;
   };
   return { problem };

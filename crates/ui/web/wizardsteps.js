@@ -131,7 +131,7 @@ function newServers(w) {
   });
   return el("section", { className: "pick-group" },
     el("div", { className: "step-head" }, el("h3", {}, "New MCP servers"), add),
-    el("p", { className: "meta" }, "Each server that you add becomes a new plugin in plugin-registry/."),
+    el("p", { className: "meta" }, "Each server that you add becomes a new plugin in plugins/."),
     newRows.length ? el("div", { className: "rows server-list" }, ...newRows) : el("p", { className: "muted small-text" }, "None."));
 }
 
@@ -166,7 +166,7 @@ export function skillsStep(w) {
   const folded = (label, names) => (names.length ? el("details", { className: "more" }, el("summary", {}, label),
     el("div", { className: "chips" }, ...names.map((n) => el("span", { className: "chip static" }, n)))) : null);
   return el("div", {},
-    el("p", { className: "muted" }, w.skillNote ?? `Pick skills from skill-registry/. The mode names each one in its config. ${state.name || "The mode"} gets a skill of its own name too.`),
+    el("p", { className: "muted" }, w.skillNote ?? `Pick skills from skills/. The mode names each one in its config. ${state.name || "The mode"} gets a skill of its own name too.`),
     search,
     q ? group("Search", null, candidates.filter((s) => `${s.name} ${s.description}`.toLowerCase().includes(q)).map(row)) ?? el("p", { className: "muted" }, "No skill matches.")
       : el("div", {},

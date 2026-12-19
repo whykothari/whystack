@@ -1,9 +1,9 @@
-use super::adapters::marketplaces::{MANIFESTS, MARKETPLACES};
+use super::adapters::marketplaces::{MANIFESTS, MARKETPLACES, SKILL_HOMES};
 use serde_json::{Value, json};
 use std::fs;
 use std::path::Path;
 use whystack_stack::Stack;
-use whystack_stack::registry::{PLUGINS, SKILLS, registry_name_ok};
+use whystack_stack::registry::{HOOKS, PLUGINS, SKILLS, registry_name_ok};
 use whystack_stack::repo::is_plain_file;
 use whystack_stack::stack_files::{check_name, names_in};
 use whystack_stack::text_checks::frontmatter;
@@ -40,6 +40,8 @@ pub struct Entry {
     pub description: String,
     pub from: Option<String>,
     pub folder: Option<String>,
+    pub icon: Option<String>,
+    pub brings: Vec<&'static str>,
 }
 
 pub struct Shape {
@@ -61,7 +63,9 @@ pub fn market(root: &Path) -> Value {
 }
 
 pub fn stack_shaped(root: &Path) -> bool {
-    [PLUGINS, SKILLS].iter().any(|d| root.join(d).is_dir())
+    root.join("agents/stack.toml").is_file()
+        || root.join("roles").is_dir()
+        || (root.join(SKILLS).is_dir() && [PLUGINS, HOOKS, "mods"].iter().any(|d| root.join(d).is_dir()))
 }
 
 pub fn shape(root: &Path) -> Result<Shape, String> {
@@ -73,7 +77,7 @@ pub fn shape(root: &Path) -> Result<Shape, String> {
     }
     if !marketplace && entries(root).is_empty() {
         return Err(format!(
-            "it has no marketplace file, and nothing in {PLUGINS}/, {SKILLS}/, or skills/, so it is not a registry"
+            "it has no marketplace file, no SKILL.md, and nothing in {PLUGINS}/, {HOOKS}/, or mods/, so it is not a registry"
         ));
     }
     Ok(Shape { name, marketplace })
@@ -103,9 +107,27 @@ pub fn source_folder(plugin: &Value) -> Option<String> {
         return None;
     }
     let path = source.as_str().or_else(|| source["path"].as_str())?;
+    local_path(path)
+}
+
+pub fn local_path(path: &str) -> Option<String> {
+    if matches!(path, "." | "./") {
+        return Some(String::new());
+    }
     let folder = path.trim_start_matches("./").trim_end_matches('/');
-    let safe = !folder.starts_with('/') && folder.split('/').all(|p| p != ".." && p != ".git");
+    let safe = folder.split('/').all(|p| {
+        !p.is_empty()
+            && p != "."
+            && p != ".."
+            && !p.eq_ignore_ascii_case(".git")
+            && !p.contains(['*', '?', '[', '\\', '\n', '\r'])
+    });
     safe.then(|| folder.to_string())
+}
+
+pub fn logo_of(manifest: &Value) -> Option<String> {
+    let face = &manifest["interface"];
+    [&face["logo"], &face["composerIcon"], &manifest["icon"]].into_iter().find_map(Value::as_str).and_then(local_path)
 }
 
 fn plugin_entries(root: &Path, out: &mut Vec<Entry>) {
@@ -115,8 +137,7 @@ fn plugin_entries(root: &Path, out: &mut Vec<Entry>) {
             continue;
         };
         let folder = source_folder(plugin);
-        let copied = [PLUGINS, "mods"].iter().any(|top| folder.as_deref() == Some(format!("{top}/{name}").as_str()));
-        if own && !copied {
+        if own && folder.as_deref().is_some_and(|f| f.starts_with("roles/")) {
             continue;
         }
         let file = |path: &str| folder.as_deref().map_or(Value::Null, |f| json_in(root, &format!("{f}/{path}")));
@@ -126,6 +147,17 @@ fn plugin_entries(root: &Path, out: &mut Vec<Entry>) {
         brought.extend(["mcp.json", ".mcp.json"].iter().flat_map(|p| servers(&file(p))));
         brought.sort();
         brought.dedup();
+        let logo = logo_of(&manifest);
+        let icon = logo.zip(folder.as_deref()).map(|(p, f)| if f.is_empty() { p } else { format!("{f}/{p}") });
+        let mut skills = Vec::new();
+        if let Some(f) = &folder {
+            skill_folders_in(root, format!("{f}/skills").trim_start_matches('/'), 2, &mut skills);
+        }
+        let hooks = !manifest["hooks"].is_null() || !file("hooks/hooks.json").is_null();
+        let brings = [(!brought.is_empty(), "mcp"), (!skills.is_empty(), "skill"), (hooks, "hook")]
+            .into_iter()
+            .filter_map(|(has, kind)| has.then_some(kind))
+            .collect();
         out.push(Entry {
             kind: Kind::Plugin,
             name: name.to_string(),
@@ -133,6 +165,8 @@ fn plugin_entries(root: &Path, out: &mut Vec<Entry>) {
             description: text("description").unwrap_or_default(),
             from: None,
             folder,
+            icon,
+            brings,
         });
         out.extend(brought.into_iter().map(|server| Entry {
             kind: Kind::Mcp,
@@ -141,20 +175,64 @@ fn plugin_entries(root: &Path, out: &mut Vec<Entry>) {
             description: String::new(),
             from: Some(name.to_string()),
             folder: None,
+            icon: None,
+            brings: Vec::new(),
         }));
     }
+}
+
+const HOME_DEPTH: usize = 3;
+const ANY_DEPTH: usize = 6;
+
+pub(super) fn skill_folders_in(root: &Path, dir: &str, depth: usize, out: &mut Vec<String>) {
+    for name in names_in(&root.join(dir)) {
+        let folder = if dir.is_empty() { name } else { format!("{dir}/{name}") };
+        if !fs::symlink_metadata(root.join(&folder)).is_ok_and(|m| m.is_dir()) || folder == "node_modules" {
+            continue;
+        }
+        if is_plain_file(root, &root.join(&folder).join("SKILL.md")) {
+            out.push(folder);
+        } else if depth > 1 {
+            skill_folders_in(root, &folder, depth - 1, out);
+        }
+    }
+}
+
+pub fn skill_folders(root: &Path) -> Vec<String> {
+    let mut out = Vec::new();
+    if is_plain_file(root, &root.join("SKILL.md")) {
+        out.push(String::new());
+    }
+    for home in SKILL_HOMES {
+        skill_folders_in(root, home, HOME_DEPTH, &mut out);
+    }
+    if out.is_empty() && !stack_shaped(root) && !market(root)["plugins"].is_array() {
+        skill_folders_in(root, "", ANY_DEPTH, &mut out);
+    }
+    out
 }
 
 pub fn entries(root: &Path) -> Vec<Entry> {
     let mut out = Vec::new();
     plugin_entries(root, &mut out);
-    let top = if stack_shaped(root) { SKILLS } else { "skills" };
-    for name in names_in(&root.join(top)).into_iter().filter(|n| check_name(n).is_ok()) {
-        let folder = format!("{top}/{name}");
-        if let Some(text) = text_in(root, &format!("{folder}/SKILL.md")) {
-            let description = words(&frontmatter(&text, "description"));
-            out.push(Entry { kind: Kind::Skill, name, version: None, description, from: None, folder: Some(folder) });
+    for folder in skill_folders(root) {
+        let Some(text) = text_in(root, &format!("{folder}/SKILL.md").trim_start_matches('/')) else { continue };
+        let named = frontmatter(&text, "name");
+        let name = folder.rsplit('/').next().filter(|n| !n.is_empty()).unwrap_or(named.trim()).to_string();
+        if check_name(&name).is_err() || out.iter().any(|e: &Entry| e.kind == Kind::Skill && e.name == name) {
+            continue;
         }
+        let description = words(&frontmatter(&text, "description"));
+        out.push(Entry {
+            kind: Kind::Skill,
+            name,
+            version: None,
+            description,
+            from: None,
+            folder: Some(folder),
+            icon: None,
+            brings: Vec::new(),
+        });
     }
     out
 }
@@ -173,6 +251,7 @@ impl Entry {
         json!({
             "kind": self.kind.text(), "name": self.name, "version": self.version, "description": self.description,
             "from": self.from, "inStack": self.in_stack(stack), "id": format!("{}@{registry}", self.name),
+            "icon": self.icon.is_some(), "brings": self.brings,
         })
     }
 }

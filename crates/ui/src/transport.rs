@@ -82,8 +82,12 @@ fn handle(stream: TcpStream) -> std::io::Result<()> {
             reader.read_exact(&mut body)?;
             post(path, &String::from_utf8_lossy(&body))
         }
-    } else if let Some((kind, bytes)) =
-        (method == "GET").then(|| whystack_providers::mcp_servers::public_registry::icon(path)).flatten()
+    } else if let Some((kind, bytes)) = (method == "GET")
+        .then(|| {
+            whystack_providers::mcp_servers::public_registry::icon(path)
+                .or_else(|| whystack_engine::registries::icon(path))
+        })
+        .flatten()
     {
         return send_icon(&stream, kind, &bytes);
     } else if let Some((kind, bytes)) = (method == "GET").then(|| whystack_stack::plugins::picture(path)).flatten() {

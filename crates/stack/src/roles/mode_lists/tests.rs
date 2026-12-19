@@ -24,8 +24,8 @@ fn writes_a_list_in_place_or_before_the_first_table() {
 fn takes_only_names_that_the_registries_hold() {
     let dir = std::env::temp_dir().join(format!("whystack-rolelist-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(dir.join("skill-registry/tdd")).unwrap();
-    fs::write(dir.join("skill-registry/tdd/SKILL.md"), "x").unwrap();
+    fs::create_dir_all(dir.join("skills/tdd")).unwrap();
+    fs::write(dir.join("skills/tdd/SKILL.md"), "x").unwrap();
     assert_eq!(listed_names(&dir, "skills", &json!(["tdd", "tdd"])).unwrap(), ["tdd"]);
     assert!(listed_names(&dir, "skills", &json!([])).unwrap().is_empty());
     assert!(listed_names(&dir, "skills", &json!(["pr"])).is_err());

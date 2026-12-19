@@ -61,8 +61,7 @@ fn main() -> ExitCode {
         _ => {}
     }
     version::warn_on_mismatch();
-    let exe = std::env::current_exe().unwrap_or_default();
-    match find_stack::cli_root(&exe) {
+    match find_stack::cli_root() {
         Ok(root) => find_stack::set_root(&root),
         Err(e) => return fail(&e, 1),
     }
@@ -126,13 +125,14 @@ const USAGE: &str = r#"Usage: whystack <command>
                  and the vault key. It keeps the stack and the programs. With no --yes it only lists the steps.
   version        Print the version. --version does the same.
   init [--default | --empty | --from <git URL or folder>]
-                 Put a stack in ~/.whystack/stack. --default copies whystack-default from GitHub, as a
-                 stack of your own with its own git history and no origin. --empty makes a stack with only core. --from clones your stack, or links to a stack folder.
-  refresh [mode...] [--check]  Copy the skills that each mode lists from skill-registry/ into its plugin, over the old copies.
+                 Put a stack in ~/.whystack/stack. --default installs core, starter roles and their dependencies
+                 from the whystack registry. --empty makes a stack with only core. --from clones your stack, or links to a stack folder.
+  refresh [mode...] [--check]  Copy the skills that each mode lists from skills/ into its plugin, over the old copies.
                  No mode means every mode. --check names each mode whose copies differ, and changes nothing.
   registry list | add <owner/repo or git URL> [--ref <ref>] [--name <name>] | remove <name> [--yes] | update [name]
-                 The registries that the Add menus read. whystack is built in. The list of the others is in
-                 agents/stack.toml, and the copies are in the state folder. A folder on this computer cannot be a registry.
+                 The registries that the Add menus read. whystack, claude-plugins-official and openai-curated
+                 are built in. The list of extra registries is in
+                 agents/stack.toml, and the copies are in cache/registries. A folder on this computer cannot be a registry.
   ui [options]   Open whystack-ui, the page that shows and edits the stack. In a clone, it builds whystack-ui once.
   link           Link the agent files, the core skills and the skills of the tools that core uses, and unpack agents/stack.toml.
                  It also copies the skills that each mode lists into the plugin of the mode, as refresh does.
