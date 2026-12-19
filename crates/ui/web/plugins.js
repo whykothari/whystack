@@ -95,7 +95,7 @@ function facts(plugin, servers) {
   const m = plugin.manifest;
   const repo = typeof m.repository === "string" ? m.repository : m.repository?.url;
   const rows = [
-    ...servers.map((s) => ["Connects to", s.runs || s.name]),
+    ...servers.map((s) => ["URL", s.runs || s.name]),
     ["Version", [m.version, m.license].filter(Boolean).join(" · ")],
     ["Author", m.author?.name ?? (typeof m.author === "string" ? m.author : "")],
     ["Source", /^https:\/\//.test(repo ?? "") ? el("a", { href: repo, target: "_blank", rel: "noopener noreferrer" }, repo.replace(/^https:\/\/(www\.)?(github\.com\/)?/, "")) : repo],
@@ -114,7 +114,7 @@ function overview(plugin, list, model, servers) {
 }
 
 function pluginDetail(plugin, list, model, refresh, tab) {
-  const tool = plugin.tool ? toolParts(plugin.tool, model, () => {}) : null;
+  const tool = plugin.tool ? toolParts(plugin.tool, model, () => {}, refresh) : null;
   const pages = {
     overview: () => overview(plugin, list, model, tool?.servers ?? []),
     setup: tool?.turnOn,
@@ -130,13 +130,13 @@ function pluginDetail(plugin, list, model, refresh, tab) {
   const tabs = TABS.filter(([id]) => pages[id]);
   const open = tabs.some(([id]) => id === tab) ? tab : "overview";
   return el("div", { className: "split-detail plugin-detail mode-panel" },
-    el("div", { className: "mode-head" },
+    el("div", { className: "detail-top" }, el("div", { className: "mode-head" },
       el("div", { className: "mode-head-text" },
         el("div", { className: "mode-title" }, el("h2", {}, plugin.label ?? plugin.name), typeTag(plugin), tool ? badge(tool.kind) : null),
         el("p", { className: "muted" }, plugin.description || "No description."))),
     el("nav", { className: "tabs", ariaLabel: `Parts of ${plugin.name}` }, ...tabs.map(([id, label]) => el("a", {
       className: `tab${id === open ? " active" : ""}`, href: tabHref(plugin, id), ariaCurrent: id === open ? "page" : null, dataset: { label },
-    }, label))),
+    }, label)))),
     ...pages[open]().filter(Boolean));
 }
 
@@ -204,7 +204,7 @@ function addMenu() {
     if (event.newState !== "open" || !from) return;
     const box = from.getBoundingClientRect();
     menu.style.setProperty("top", `${Math.round(box.bottom + 4)}px`);
-    menu.style.setProperty("left", `${Math.round(Math.max(8, box.right - 180))}px`);
+    menu.style.setProperty("left", `${Math.round(Math.max(8, Math.min(box.left, innerWidth - 188)))}px`);
   });
   menu.addEventListener("toggle", (event) => {
     from?.setAttribute("aria-expanded", String(event.newState === "open"));
@@ -220,7 +220,7 @@ function addMenu() {
   });
   return {
     menu,
-    plus: opener(el("button", { type: "button", className: "icon-button", ariaLabel: "Add a plugin", title: "Add a plugin", ariaHasPopup: "menu" }, icon("plus"))),
+    plus: opener(el("button", { type: "button", className: "icon-button crumb-tail", ariaLabel: "Add a plugin", title: "Add a plugin", ariaHasPopup: "menu" }, icon("plus"))),
     row: opener(el("button", { type: "button", className: "row new-row", ariaHasPopup: "menu" }, el("span", {}, icon("plus"), "Add plugin"))),
   };
 }
@@ -271,7 +271,7 @@ function detailPage(model, refresh, list, name, tab) {
   fold.setAttribute("aria-controls", "plugin-rail");
   const add = addMenu();
   const split = el("div", { className: "split roles-split" },
-    el("div", { className: "rail-col" }, el("div", { className: "rail-head" }, el("span", {}, "Plugins"), el("div", { className: "rail-tools" }, add.plus, fold)), pluginRail(list, name, add), add.menu),
+    el("div", { className: "rail-col" }, el("div", { className: "rail-head" }, el("span", {}, "Plugins"), el("div", { className: "rail-tools" }, fold)), pluginRail(list, name, add), add.menu),
     panel);
   const setFold = () => {
     split.classList.toggle("folded", rail.folded);
@@ -284,7 +284,7 @@ function detailPage(model, refresh, list, name, tab) {
     setFold();
   };
   setFold();
-  return [el("h1", { className: "visually-hidden" }, "Plugins"), split];
+  return [el("h1", { className: "visually-hidden" }, "Plugins"), add.plus, split];
 }
 
 export function newToolPage(refresh) {

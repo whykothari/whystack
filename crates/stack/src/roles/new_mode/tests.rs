@@ -49,3 +49,26 @@ fn makes_a_plugin_of_each_new_server() {
     assert!(role_server_plan(&dir, &installed, &no_copy).is_err());
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn adds_servers_to_a_tool() {
+    let dir = std::env::temp_dir().join(format!("whystack-toolservers-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("plugin-registry/docs")).unwrap();
+    fs::write(
+        dir.join("plugin-registry/docs/mcp.json"),
+        "{\"mcpServers\": {\"docs\": {\"type\": \"streamable-http\", \"url\": \"https://a.example/mcp\"}}}",
+    )
+    .unwrap();
+    let url = json!({ "type": "http", "url": "https://b.example/mcp" });
+    let one = |name: &str| json!({ "tool": "docs", "servers": [{ "name": name, "definition": url, "secrets": { "KEY": "k3y" } }] });
+    let (files, secrets) = tool_servers(&dir, &one("more"), &no_copy).unwrap();
+    assert_eq!(files[0].0, "plugin-registry/docs/mcp.json");
+    let mcp: Value = serde_json::from_str(&files[0].1).unwrap();
+    assert_eq!(mcp["mcpServers"]["docs"]["url"], "https://a.example/mcp");
+    assert_eq!(mcp["mcpServers"]["more"]["type"], "streamable-http");
+    assert_eq!(secrets, [("more/KEY".to_string(), "k3y".to_string())]);
+    assert!(tool_servers(&dir, &one("docs"), &no_copy).is_err());
+    assert!(tool_servers(&dir, &json!({ "tool": "none", "servers": [] }), &no_copy).is_err());
+    let _ = fs::remove_dir_all(&dir);
+}

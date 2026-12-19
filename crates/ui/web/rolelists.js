@@ -57,7 +57,7 @@ function lockTip(name, reason) {
   return el("span", { className: "role-pick-hit" }, button, tip);
 }
 
-function addMenu(label, options, onPick, create = null, more = null) {
+export function addMenu(label, options, onPick, create = null, more = null) {
   const opener = el("button", { type: "button", className: "quiet", ariaLabel: label, title: label, ariaExpanded: "false" }, icon("plus"), "Add");
   const search = el("input", { type: "search", className: "search", placeholder: "Search", ariaLabel: `Search. ${label}`, autocomplete: "off", spellcheck: false });
   const list = el("div", { className: "add-list" });

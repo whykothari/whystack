@@ -46,7 +46,7 @@ const AGAIN = "Asking each agent again.";
 const mcpLast = new Map();
 const mcpPending = new Map();
 export function mcpSection(project, line = "The servers of this project, with the servers of your user.", only = null, options = {}) {
-  const { pick = null, layout = "table", title = "MCP servers", auto = false, onData = null, empty = null } = options;
+  const { pick = null, layout = "table", title = "MCP servers", auto = false, onData = null, empty = null, actions = [] } = options;
   const key = options.key ?? `${project.dir}|${only ?? ""}`;
   const holder = el("div", {}, el("div", { className: "rows" }, el("div", { className: "row empty" }, el("span", { className: "muted" }, "Not checked yet."))));
   const check = el("button", { type: "button" }, icon("sync"), "Check servers");
@@ -54,9 +54,15 @@ export function mcpSection(project, line = "The servers of this project, with th
   let timer = null;
   let drawn = false;
 
+  const busy = (on) => {
+    check.ariaDisabled = on ? "true" : null;
+    check.classList.toggle("spinning", on);
+    if (on) check.dataset.tip = "Checking the servers now.";
+    else delete check.dataset.tip;
+  };
   const load = async (fresh = true) => {
     clearTimeout(timer);
-    check.ariaDisabled = "true";
+    busy(true);
     if (drawn) holder.ariaBusy = "true";
     else holder.replaceChildren(el("p", { className: "muted" }, "Asking each agent. This can take a while."));
     status.textContent = "Asking each agent. This can take a while.";
@@ -80,10 +86,10 @@ export function mcpSection(project, line = "The servers of this project, with th
         holder.replaceChildren(note);
       }
       status.textContent = note.textContent;
-      check.ariaDisabled = null;
+      busy(false);
       return error.message;
     }
-    check.ariaDisabled = null;
+    busy(false);
     return null;
   };
 
@@ -237,7 +243,7 @@ export function mcpSection(project, line = "The servers of this project, with th
     if (last.data.cached) load();
   } else if (auto) load(false);
   const how = layout === "agents" ? line : `${line} ${mcpHow(only)}${project.dir === "~" ? " A switch adds a server to Claude or Codex, or removes it, through its CLI. The page keeps a copy, so an off server stays here." : ""}`;
-  return [el("div", { className: "section-head" }, el("h2", {}, title), check), how ? el("p", { className: "muted" }, how) : null, status, holder].filter(Boolean);
+  return [el("div", { className: "section-head" }, el("h2", {}, title), el("div", { className: "button-row" }, check, ...actions)), how ? el("p", { className: "muted" }, how) : null, status, holder].filter(Boolean);
 }
 export function lastToolCheck() {
   return mcpLast.get(TOOLS_KEY)?.data ?? null;

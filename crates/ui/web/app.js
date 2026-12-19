@@ -273,6 +273,8 @@ function render() {
   const areaAt = area === home() || !areasOf().includes(area) ? 0 : 1;
   const shown = trail.length > areaAt + 1 ? trail.slice(areaAt) : [];
   crumbs.replaceChildren(...shown.map((c, i) => (i === shown.length - 1 ? el("span", {}, c.label) : el("a", { href: c.href }, c.label))));
+  const tail = view.querySelector(":scope > .crumb-tail");
+  if (tail) crumbs.append(tail);
   crumbs.hidden = shown.length === 0;
   const title = trail.at(-1)?.label ?? AREAS[area]?.name ?? "";
   document.title = title && title !== "Welcome" ? `${title} · whystack` : "whystack";

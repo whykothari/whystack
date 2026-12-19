@@ -38,7 +38,8 @@
 .rail-search { width: 100%; min-height: 30px; font-size: 13px; }
 .rail-chips { display: flex; flex-wrap: wrap; gap: 4px; }
 .rail-chips .chip { min-height: 24px; padding: 1px 8px; font-size: 12px; }
-.plugin-rail .row { justify-content: space-between; }
+.plugin-rail .row { justify-content: space-between; gap: 8px; min-width: 0; }
+.plugin-rail .row > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rail-type { font-size: 11px; color: var(--muted); white-space: nowrap; flex-shrink: 0; }
 .rail-none { padding: 4px 12px; font-size: 13px; }
 .md .md-img { display: block; max-width: 100%; height: auto; margin: 8px 0; border-radius: 8px; border: 1px solid var(--border); }
@@ -65,3 +66,11 @@
 .set-all { gap: 4px; }
 .set-all .icon { width: 12px; height: 12px; transform: rotate(90deg); }
 .set-all-menu { width: 160px; }
+.crumbs > .crumb-tail { width: 24px; height: 24px; margin-left: 8px; vertical-align: middle; }
+.crumbs > .crumb-tail::before { content: none; }
+.roles-split > .split-detail { padding-left: 16px; }
+.roles-split > .rail-col { position: sticky; top: 0; max-height: calc(100vh - 80px); overflow-x: hidden; overflow-y: auto; }
+.detail-top { position: sticky; top: 0; z-index: 3; padding: 12px 0 4px; background: var(--bg); box-shadow: 0 -24px 0 var(--bg); }
+.detail-top > .mode-head { margin-top: 0; }
+body *:not(#main) { scrollbar-width: none; }
+body *:not(#main)::-webkit-scrollbar { display: none; }

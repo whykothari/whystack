@@ -122,14 +122,14 @@ export function modePanel(model, modes, mode, tab, refresh, { href = (id) => mod
   const note = use && takeMade(mode.name) ? el("div", { className: "made-note", role: "status" }, icon("check"), `Made ${mode.name}.`, useOnProject(model, mode)) : null;
   return el("div", { className: "split-detail mode-panel" },
     note,
-    el("div", { className: "mode-head" },
+    el("div", { className: "detail-top" }, el("div", { className: "mode-head" },
       el("div", { className: "mode-head-text" },
         el("div", { className: "mode-title" }, title, kind, stale, roleTokens(model, modes, mode),
           model.shelf && !core ? syncButton(modes, mode, refresh) : null, core || !use ? null : useOnProject(model, mode)),
         el("p", { className: "muted" }, mode.description || "No description."))),
     el("nav", { className: "tabs", ariaLabel: `Parts of ${mode.name}` }, ...tabs.map(([id, label]) => el("a", {
       className: `tab${id === open ? " active" : ""}`, href: href(id === tabs[0][0] ? null : id), ariaCurrent: id === open ? "page" : null, dataset: { label },
-    }, label))),
+    }, label)))),
     ...body.filter(Boolean));
 }
 
