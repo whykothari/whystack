@@ -15,7 +15,6 @@ pub fn hold_cache() -> std::sync::MutexGuard<'static, ()> {
 
 pub const STAGING: &str = ".registry-clone.";
 const MAX_AGE: u64 = 24 * 60 * 60;
-const RETRY: u64 = 60 * 60;
 const LIMIT: Duration = Duration::from_secs(300);
 static REFRESHING: AtomicBool = AtomicBool::new(false);
 
@@ -199,8 +198,7 @@ pub fn remove_copy(name: &str) -> Result<(), String> {
 }
 
 pub fn is_old(record: &Record, now: u64) -> bool {
-    let past = |at: Option<u64>, age: u64| at.is_none_or(|t| now.saturating_sub(t) > age);
-    past(record.at, MAX_AGE) && past(record.tried, RETRY)
+    record.tried.or(record.at).is_none_or(|t| now.saturating_sub(t) > MAX_AGE)
 }
 
 pub fn refreshing() -> bool {

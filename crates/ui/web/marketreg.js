@@ -1,7 +1,7 @@
 import { el, icon, badge, getJson, postJson } from "./dom.js";
 import { askModal, outsideServers } from "./edit.js";
 import { firstSentence, plural } from "./wizardparts.js";
-import { mark } from "./registries.js";
+import { mark } from "./marks.js";
 
 const TAG_TIPS = {
   hosted: "Runs on the maker's server. The agent connects to it by URL.",

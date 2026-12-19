@@ -286,6 +286,16 @@ a.role-item-main:focus-visible::after { outline: 2px solid var(--focus); outline
 .market-shop { grid-template-columns: minmax(0, 1fr) auto; }
 .market-mark { position: relative; display: grid; place-items: center; width: 36px; height: 36px; overflow: hidden; border-radius: 10px; background: linear-gradient(140deg, hsl(var(--hue) 90% 90%), hsl(calc(var(--hue) + 40) 85% 80%)); box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.6), inset 0 0 0 1px hsl(var(--hue) 60% 50% / 0.15); color: hsl(var(--hue) 55% 30%); font: 700 13px/1 ui-rounded, var(--sans); letter-spacing: 0.02em; }
 @media (prefers-color-scheme: dark) { .market-mark { background: linear-gradient(140deg, hsl(var(--hue) 45% 30%), hsl(calc(var(--hue) + 40) 45% 22%)); color: hsl(var(--hue) 90% 85%); box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.08); } }
+.market-mark.mark-20 { width: 20px; height: 20px; border-radius: 6px; font-size: 9px; }
+.market-mark.mark-24 { width: 24px; height: 24px; border-radius: 7px; font-size: 10px; }
+.market-mark.mark-28 { width: 28px; height: 28px; border-radius: 8px; font-size: 11px; }
+.market-mark.mark-40 { width: 40px; height: 40px; border-radius: 11px; font-size: 15px; }
+.with-mark { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.with-mark.with-20 { gap: 8px; }
+.with-mark > :last-child { min-width: 0; }
+.market-mark { flex: none; }
+.skill-title h1 .market-mark, #skill-detail-title .market-mark { display: inline-grid; vertical-align: middle; margin-right: 8px; }
+.skill-open .market-mark { display: inline-grid; vertical-align: middle; margin-right: 8px; }
 .market-mark img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: var(--bg); }
 .market-row { position: relative; }
 .market-row button, .market-row .button { position: relative; z-index: 1; }

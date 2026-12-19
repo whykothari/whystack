@@ -1,4 +1,5 @@
 import { el, icon, badge, field, getJson, postJson, openInspector, closeInspector, keepFocus } from "./dom.js";
+import { withMark } from "./marks.js";
 import { sentence } from "./sources.js";
 import { ago, TOOLS_KEY } from "./usage.js";
 
@@ -215,7 +216,7 @@ export function mcpSection(project, line = "The servers of this project, with th
           el("div", { className: "row mcp-row head", role: "row" }, el("span", { role: "columnheader" }, "Server"),
             ...data.agents.map((a) => el("span", { role: "columnheader" }, AGENT_NAMES[a] ?? a))),
           ...[...data.servers].sort((x, y) => mcpRank(x, data.agents) - mcpRank(y, data.agents)).map((server) => el("div", { className: "row mcp-row", role: "row" },
-            el("span", { role: "rowheader" }, ...serverName(server.name), server.stack ? el("span", { className: "prefix", title: `In the stack, in ${server.stack}` }, " · stack") : null),
+            el("span", { role: "rowheader" }, withMark(el("span", {}, ...serverName(server.name), server.stack ? el("span", { className: "prefix", title: `In the stack, in ${server.stack}` }, " · stack") : null), server.name, null, 24)),
             ...data.agents.map((a) => {
               const node = cell(a, server, data.jobs, data.errors?.[a]);
               node.role = "cell";

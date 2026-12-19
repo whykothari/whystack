@@ -1,16 +1,19 @@
 use super::adapters::marketplaces::MANIFESTS;
 use super::copy_entry::page;
 use super::git_copy::{copy_of, record_of};
-use super::read_entries::{Entry, Kind, entries, json_in, local_path, market, skill_folders_in};
+use super::read_entries::{Entry, Kind, entries, json_in, local_path, logo_of, market, skill_folders_in};
 use serde_json::{Value, json};
 use std::fs;
 use std::path::{Path, PathBuf};
+use whystack_stack::registry::{HOOKS, PLUGINS};
 use whystack_stack::repo::is_plain_file;
+use whystack_stack::stack_files::check_name;
 use whystack_stack::text_checks::frontmatter;
 
 const MAX_TEXT: usize = 20_000;
 const MAX_ICON: u64 = 2 * 1024 * 1024;
 pub const ICON_PATH: &str = "/registry-icons/";
+const STACK_ICON_PATH: &str = "/stack-icons/";
 
 fn locate(registry: &str, kind: Kind, name: &str) -> Result<(PathBuf, Entry, String), String> {
     let row = super::find(registry)?;
@@ -75,13 +78,29 @@ pub fn entry_json(registry: &str, kind: &str, name: &str) -> Result<String, Stri
     Ok(answer.to_string())
 }
 
-pub fn icon(path: &str) -> Option<(&'static str, Vec<u8>)> {
-    let (registry, name) = path.strip_prefix(ICON_PATH)?.split_once('/')?;
-    let (copy, entry, _) = locate(registry, Kind::Plugin, name).ok()?;
-    let file = copy.join(local_path(entry.icon.as_deref()?)?);
-    if !is_plain_file(&copy, &file) || fs::metadata(&file).ok()?.len() > MAX_ICON {
+fn icon_file(root: &Path, file: &Path) -> Option<(&'static str, Vec<u8>)> {
+    if !is_plain_file(root, file) || fs::metadata(file).ok()?.len() > MAX_ICON {
         return None;
     }
     let bytes = fs::read(file).ok()?;
     Some((whystack_providers::mcp_servers::public_registry::icon_type(&bytes)?, bytes))
+}
+
+fn stack_icon(name: &str) -> Option<(&'static str, Vec<u8>)> {
+    check_name(name).ok()?;
+    let root = whystack_stack::find_stack::stack().ok()?;
+    [PLUGINS, HOOKS, "mods"].iter().find_map(|dir| {
+        let folder = format!("{dir}/{name}");
+        let manifest = MANIFESTS.iter().map(|p| json_in(&root, &format!("{folder}/{p}"))).find(Value::is_object)?;
+        icon_file(&root, &root.join(&folder).join(logo_of(&manifest)?))
+    })
+}
+
+pub fn icon(path: &str) -> Option<(&'static str, Vec<u8>)> {
+    if let Some(name) = path.strip_prefix(STACK_ICON_PATH) {
+        return stack_icon(name);
+    }
+    let (registry, name) = path.strip_prefix(ICON_PATH)?.split_once('/')?;
+    let (copy, entry, _) = locate(registry, Kind::Plugin, name).ok()?;
+    icon_file(&copy, &copy.join(local_path(entry.icon.as_deref()?)?))
 }

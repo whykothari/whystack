@@ -1,4 +1,5 @@
 import { el, icon, badge } from "./dom.js";
+import { withMark } from "./marks.js";
 import { staleRoles } from "./edit.js";
 import { openPickMode } from "./pickmode.js";
 import { subRolesOf, modeHref } from "./modes.js";
@@ -85,12 +86,12 @@ function roleList(model, modes) {
   const row = (mode, kind) => {
     const isCore = mode.name === "core";
     const item = el("div", { className: `role-row ${kind}`, role: "listitem" },
-      el("span", { className: "role-name" },
+      withMark(el("span", { className: "role-name" },
         el("span", { className: "role-line" },
           el("a", { className: "role-open", href: modeHref(mode.name) },
             ...(mode.parent ? [el("span", { className: "role-parent" }, mode.parent), el("span", { className: "role-slash" }, "/")] : []), el("span", { className: "role-leaf" }, mode.name)),
           stale.includes(mode.name) ? badge("needs Sync", "warning") : el("span", { className: "role-mark" })),
-        el("span", { className: "role-about" }, aboutOf(mode))),
+        el("span", { className: "role-about" }, aboutOf(mode))), mode.name, null, 28),
       num("Projects", projectText(mode)),
       num("Plugins", isCore ? "–" : String(pluginTotal(mode))),
       num("Skills", String(isCore ? mode.skills.length : skillTotal(modes, mode))),

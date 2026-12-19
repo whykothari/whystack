@@ -1,6 +1,7 @@
 import { el, icon, badge, getJson } from "./dom.js";
 import { message, say } from "./edit.js";
-import { KIND_LABEL, copyEntry, mark, pageOf, readRegistries } from "./registries.js";
+import { KIND_LABEL, copyEntry, pageOf, readRegistries } from "./registries.js";
+import { mark, shopIcon } from "./marks.js";
 
 const block = (title, ...children) => el("section", { className: "market-section", ariaLabel: title }, el("h2", {}, title), ...children);
 
@@ -34,7 +35,7 @@ export function marketplaceItem(shop, kind, name, refresh) {
     const list = (rows) => el("div", { className: "market-list" }, ...rows.map(([title, about]) =>
       el("div", { className: "market-row market-plain" }, el("span", { className: "market-main" }, el("strong", {}, title), about ? el("span", { className: "muted small-text" }, about) : null))));
     body.replaceChildren(...[
-      el("div", { className: "market-item-head" }, mark(name, shop, item.icon),
+      el("div", { className: "market-item-head" }, mark(name, item.icon ? shopIcon(shop, name) : null),
         el("div", { className: "market-main" }, el("h1", {}, name), el("span", { className: "muted" }, meta.filter(Boolean).join(" · "))),
         action),
       status,

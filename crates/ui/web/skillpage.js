@@ -1,4 +1,5 @@
 import { el, icon, postJson } from "./dom.js";
+import { mark } from "./marks.js";
 import { markdown, withoutFrontmatter } from "./md.js";
 import { allSkills, dropDraft, editor, message, nameField, plural, savedAs, say, skillHref, toDisk, SHELF } from "./forms.js";
 import { askModal, deleteSkills, skillFacts } from "./skillrows.js";
@@ -342,7 +343,7 @@ export function skillPage(owner, name, file, model, refresh) {
     el("div", { className: "skill-split open skill-edit" },
       el("div", { className: "skill-list-col" }, names),
       el("section", { className: "skill-edit-main", ariaLabelledby: "skill-edit-title" },
-        el("div", { className: "skill-detail-head" }, el("div", { className: "skill-title" }, el("a", { href: "#/skills", className: "skill-back", title: "Back to Skills" }, icon("chevronLeft"), el("span", {}, "Skills")), el("h1", { id: "skill-edit-title" }, el("span", { className: "skill-crumb", ariaHidden: "true" }, "/ "), skill.name, current === "SKILL.md" ? null : el("span", { className: "skill-file" }, ` / ${current}`))), el("div", { className: "skill-tools" }, ...tools, current === "SKILL.md" ? remove : null)),
+        el("div", { className: "skill-detail-head" }, el("div", { className: "skill-title" }, el("a", { href: "#/skills", className: "skill-back", title: "Back to Skills" }, icon("chevronLeft"), el("span", {}, "Skills")), el("h1", { id: "skill-edit-title" }, el("span", { className: "skill-crumb", ariaHidden: "true" }, "/ "), mark(skill.name, null, 28), skill.name, current === "SKILL.md" ? null : el("span", { className: "skill-file" }, ` / ${current}`))), el("div", { className: "skill-tools" }, ...tools, current === "SKILL.md" ? remove : null)),
         status, filePick.parentElement ? null : filePick, box)),
     fileList,
   ];

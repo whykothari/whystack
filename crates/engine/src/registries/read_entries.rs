@@ -125,6 +125,11 @@ pub fn local_path(path: &str) -> Option<String> {
     safe.then(|| folder.to_string())
 }
 
+pub fn logo_of(manifest: &Value) -> Option<String> {
+    let face = &manifest["interface"];
+    [&face["logo"], &face["composerIcon"], &manifest["icon"]].into_iter().find_map(Value::as_str).and_then(local_path)
+}
+
 fn plugin_entries(root: &Path, out: &mut Vec<Entry>) {
     let own = stack_shaped(root);
     for plugin in market(root)["plugins"].as_array().into_iter().flatten() {
@@ -142,11 +147,7 @@ fn plugin_entries(root: &Path, out: &mut Vec<Entry>) {
         brought.extend(["mcp.json", ".mcp.json"].iter().flat_map(|p| servers(&file(p))));
         brought.sort();
         brought.dedup();
-        let face = &manifest["interface"];
-        let logo = [&face["logo"], &face["composerIcon"], &manifest["icon"]]
-            .into_iter()
-            .find_map(Value::as_str)
-            .and_then(local_path);
+        let logo = logo_of(&manifest);
         let icon = logo.zip(folder.as_deref()).map(|(p, f)| if f.is_empty() { p } else { format!("{f}/{p}") });
         let mut skills = Vec::new();
         if let Some(f) = &folder {

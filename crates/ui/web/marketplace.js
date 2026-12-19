@@ -1,7 +1,8 @@
 import { el, icon, badge, getJson, postJson } from "./dom.js";
 import { message, say, askModal } from "./edit.js";
 import { firstSentence, plural } from "./wizardparts.js";
-import { KIND_LABEL, copyEntry, itemButton, itemHref, mark, pageOf, readRegistries, undoable } from "./registries.js";
+import { KIND_LABEL, copyEntry, itemButton, itemHref, pageOf, readRegistries, undoable } from "./registries.js";
+import { mark, shopIcon } from "./marks.js";
 import { macServers, pluginFromServer, registrySection, registryServers } from "./marketreg.js";
 
 const TABS = [["all", "All"], ["plugin", "Plugins"], ["skill", "Skills"], ["mcp", "MCP servers"], ["hook", "Hooks"]];
@@ -81,7 +82,7 @@ export function marketBrowse(refresh, opts = {}) {
   const installedRow = (entry, shop) => {
     const update = data.updates.find((u) => u.shop === shop && u.entry === entry.name);
     const undo = [...undoable.values()].find((u) => u.shop === shop && u.entry === entry.name && u.kind && u.name);
-    return el("div", { className: "market-row" }, mark(entry.name, shop, entry.icon),
+    return el("div", { className: "market-row" }, mark(entry.name, entry.icon ? shopIcon(shop, entry.name) : null),
       el("span", { className: "market-main" },
         el("span", {}, el("a", { className: "market-link", href: pageOf(entry), onclick: () => opts.done?.() }, entry.name), update ? badge("Update available", "warning") : null),
         el("span", { className: "muted small-text" }, `${KIND_LABEL[entry.kind] ?? entry.kind} · ${shop}`)),
@@ -96,7 +97,7 @@ export function marketBrowse(refresh, opts = {}) {
   const entryRow = (entry, shop, withShop) => {
     const install = el("button", { type: "button", className: "icon-button market-add", ariaLabel: `Install ${entry.name}`, title: "Install",
       onclick: () => act(`Installing ${entry.name}.`, () => copyEntry({ ...entry, registry: shop }), `Installed ${entry.name}.`, () => installed(entry)) }, icon("plus"));
-    return el("div", { className: "market-row" }, mark(entry.name, shop, entry.icon),
+    return el("div", { className: "market-row" }, mark(entry.name, entry.icon ? shopIcon(shop, entry.name) : null),
       el("span", { className: "market-main" },
         entry.from ? el("strong", {}, entry.name) : el("a", { className: "market-link", href: itemHref(shop, entry), onclick: () => opts.done?.() }, entry.name),
         entry.description ? el("span", { className: "muted small-text market-about" }, firstSentence(entry.description)) : null,

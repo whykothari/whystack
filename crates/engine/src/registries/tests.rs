@@ -105,13 +105,14 @@ fn reads_nothing_through_a_link() {
 }
 
 #[test]
-fn refreshes_after_a_day_and_waits_after_a_failure() {
+fn tries_a_refresh_once_a_day_even_after_a_failure() {
     let day = 24 * 60 * 60;
     let record = |at, tried| Record { at, tried, ..Record::default() };
     assert!(is_old(&record(None, None), day));
     assert!(!is_old(&record(Some(day), Some(day)), day + 60));
     assert!(is_old(&record(Some(0), Some(0)), day + 60));
-    assert!(!is_old(&record(Some(0), Some(day)), day + 60));
+    assert!(!is_old(&record(Some(0), Some(day)), 2 * day));
+    assert!(is_old(&record(Some(0), Some(day)), 2 * day + 60));
 }
 
 use super::adapters::marketplaces::MARKETPLACES;
