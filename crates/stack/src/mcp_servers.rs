@@ -56,22 +56,26 @@ pub fn check_mcp_files(r: &mut Report) {
         for mode in names_in(&r.stack.root.join("roles").join(&role)) {
             let file = r.stack.root.join(format!("roles/{role}/{mode}/mcp.json"));
             if file.is_file() {
-                r.fail(&file, "move each server to a plugin in plugin-registry/<name>/, and name the plugin in inherit in the config");
+                r.fail(
+                    &file,
+                    "move each server to a plugin in plugins/<name>/, and name the plugin in inherit in the config",
+                );
             }
         }
     }
     let mut files = Vec::new();
-    for name in names_in(&r.stack.root.join("plugin-registry")) {
-        let dir = r.stack.root.join("plugin-registry").join(&name);
-        if dir.is_dir() {
-            files.push(dir.join("mcp.json"));
+    for name in names_in(&r.stack.root.join(crate::registry::PLUGINS)) {
+        let dir = r.stack.root.join(crate::registry::PLUGINS).join(&name);
+        let file = dir.join("mcp.json");
+        if dir.is_dir() && (file.exists() || !r.installed.contains_key(&format!("plugins/{name}"))) {
+            files.push(file);
         }
     }
     let old = r.stack.root.join("mcp-registry");
     for name in names_in(&old).into_iter().filter(|n| n.ends_with(".json")) {
         r.fail(
             &old.join(name),
-            "mcp-registry/ is gone. Make the server a plugin: plugin-registry/<name>/ with plugin.json and mcp.json",
+            "mcp-registry/ is gone. Make the server a plugin: plugins/<name>/ with plugin.json and mcp.json",
         );
     }
     for file in files {

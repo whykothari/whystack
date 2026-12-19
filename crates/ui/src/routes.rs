@@ -131,6 +131,8 @@ pub fn post(path: &str, body: &str) -> (&'static str, &'static str, String) {
         "/api/registries/add" => engine::registries::add_json(body),
         "/api/registries/remove" => engine::registries::remove_json(body),
         "/api/registries/update" => engine::registries::update_json(body),
+        "/api/registries/item/update" => engine::registries::item_update_json(body),
+        "/api/registries/item/undo" => engine::registries::item_undo_json(body),
         "/api/registries/pick" => engine::registries::pick_json(body),
         _ => return ("404 Not Found", TEXT, "Not found.\n".to_string()),
     })

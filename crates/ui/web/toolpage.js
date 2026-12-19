@@ -8,7 +8,7 @@ import { ownerSkills } from "./skillrows.js";
 function toolServers(tool, model) {
   let value = {};
   try {
-    value = JSON.parse(model.text.get(`plugin-registry/${tool.name}/mcp.json`) ?? "{}");
+    value = JSON.parse(model.text.get(`plugins/${tool.name}/mcp.json`) ?? "{}");
   } catch {
     return [];
   }
@@ -23,7 +23,7 @@ const SWITCH_LINE = "A switch adds the server to Claude or Codex, or removes it,
 const SERVER_LINE = "The server of the tool in each agent, with its sign-in. The plugin brings it. An older copy in an agent's own settings has a switch, so you can remove it.";
 function toolDetail(tool, model, refresh, head, onData) {
   const servers = toolServers(tool, model);
-  const base = `plugin-registry/${tool.name}`;
+  const base = `plugins/${tool.name}`;
   const serverNodes = servers.length
     ? mcpSection({ dir: "~" }, SERVER_LINE, ["claude", "codex"], { key: TOOLS_KEY, pick: (s) => s.stack === base, layout: "agents", title: "MCP servers", auto: true, onData, named: true, empty: "No agent loads its server now." })
     : [el("h2", {}, "MCP servers"), el("p", { className: "muted" }, "This tool has no MCP server, so agents get only its skills.")];

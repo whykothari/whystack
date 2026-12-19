@@ -59,17 +59,6 @@ expect "switch from a sub-folder" "$whystack" mode design "$w/docs"
 	pass "the switch goes to the top" || fail "the switch goes to the top"
 has "$work/out" "no git, so start Claude in" && has "$work/out" "claude --settings" && has "$work/out" "not its MCP servers" && pass "a plain folder says where to start a session" ||
 	{ fail "a plain folder says where to start a session"; sed 's/^/     /' "$work/out"; }
-statusline() { printf '{"workspace":{"current_dir":"%s","project_dir":"%s"}}' "$1" "$1" | bash "$repo/stack/agents/claude/statusline.sh"; }
-case "$(statusline "$w")" in *"◆ design"*"not loaded"*) fail "the status line shows the mode at the top" ;; *"◆ design"*) pass "the status line shows the mode at the top" ;; *) fail "the status line shows the mode at the top" ;; esac
-case "$(statusline "$w/docs")" in *"start in"*) fail "the status line warns in a sub-folder" ;; *"◆ design"*"✗ not loaded"*) pass "the status line warns in a sub-folder" ;; *) fail "the status line warns in a sub-folder" ;; esac
-for m in 'claude-opus-5-5|Opus|Opus 5.5' 'us.anthropic.claude-sonnet-4-5-20250929-v1:0|Sonnet|Sonnet 4.5' 'claude-fable-5-2[1m]|Fable 5.2 (1M context)|Fable 5.2 (1M context)'; do
-	IFS='|' read -r id shown want <<EOF
-$m
-EOF
-	case "$(printf '{"model":{"id":"%s","display_name":"%s"}}' "$id" "$shown" | bash "$repo/stack/agents/claude/statusline.sh")" in
-		*"✦ $want"*) pass "the status line shows $want" ;; *) fail "the status line shows $want" ;;
-	esac
-done
 expect "mode none in a plain folder" "$whystack" mode none "$w"
 [ ! -e "$w/.claude/settings.local.json" ] &&
 	pass "none deletes the Claude file that the mode made in a plain folder" || fail "none deletes the Claude file that the mode made in a plain folder"
@@ -324,7 +313,7 @@ git -C "$market" -c user.name=t -c user.email=t@example.com commit -q -m market
 git config --global "url.file://$market.insteadOf" https://example.com/demo.git
 expect "registry add takes a git URL" "$whystack" registry add https://example.com/demo.git
 has "$stack/agents/stack.toml" "[registries.demo]" && pass "the registry is in stack.toml" || fail "the registry is in stack.toml"
-[ -f "$HOME/.whystack/state/cache/registries/demo/p/plugin.json" ] && pass "the registry has a copy" || fail "the registry has a copy"
+[ -f "$HOME/.whystack/cache/registries/demo/p/plugin.json" ] && pass "the registry has a copy" || fail "the registry has a copy"
 expect "registry list names it" "$whystack" registry list
 has "$work/out" "1 plugins" && pass "registry list counts the plugins" || fail "registry list counts the plugins"
 refuse "a registry comes once" "$whystack" registry add https://example.com/demo.git
@@ -335,16 +324,18 @@ refuse "registry remove stops when a mode uses it" "$whystack" registry remove d
 has "$work/out" "p@demo" && pass "registry remove names the plugin" || fail "registry remove names the plugin"
 mv "$market" "$market.gone"
 refuse "a failed update says so" "$whystack" registry update demo
-[ -f "$HOME/.whystack/state/cache/registries/demo/p/plugin.json" ] && pass "a failed update keeps the old copy" || fail "a failed update keeps the old copy"
+[ -f "$HOME/.whystack/cache/registries/demo/p/plugin.json" ] && pass "a failed update keeps the old copy" || fail "a failed update keeps the old copy"
 expect "registry remove --yes removes it" "$whystack" registry remove demo --yes
 has "$stack/agents/stack.toml" "[registries.demo]" && fail "the registry is gone from stack.toml" || pass "the registry is gone from stack.toml"
-[ ! -e "$HOME/.whystack/state/cache/registries/demo" ] && pass "its copy is gone" || fail "its copy is gone"
+[ ! -e "$HOME/.whystack/cache/registries/demo" ] && pass "its copy is gone" || fail "its copy is gone"
 refuse "the built-in registry stays" "$whystack" registry remove whystack
 refuse "an official marketplace stays" "$whystack" registry remove openai-curated
 mkdir "$stack/tools"
+expect "check ignores an empty tools folder" "$whystack" check
+mkdir "$stack/tools/old"
 refuse "check names an old folder name" "$whystack" check
-has "$work/out" "rename tools/ to plugin-registry/" && pass "check gives the new name" || fail "check gives the new name"
+has "$work/out" "rename tools/ to plugins/" && pass "check gives the new name" || fail "check gives the new name"
 fresh linked
-expect "init --from a folder links the stack" "$whystack" init --from "$repo/stack"
+expect "init --from a folder links the stack" "$whystack" init --from "$repo/registry"
 [ -L "$HOME/.whystack/stack" ] && pass "the stack is a link to the folder" || fail "the stack is a link to the folder"
 

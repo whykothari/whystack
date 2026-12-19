@@ -60,7 +60,7 @@ pub fn stack_path(path: &str) -> Result<PathBuf, String> {
             && *part != ".."
             && part.chars().all(|c| c.is_ascii_alphanumeric() || "._-".contains(c))
     };
-    let tops = ["roles", crate::registry::PLUGINS, "agents", crate::registry::SKILLS];
+    let tops = crate::repo::STACK_FOLDERS;
     if parts.len() < 2 || !parts.iter().all(safe) || !tops.contains(&parts[0]) {
         return Err(format!("{path} is not a stack path"));
     }
@@ -111,6 +111,10 @@ pub fn check_syntax(path: &str, text: &str) -> Result<(), String> {
 pub fn save(full: &Path, path: &str, text: &str) -> Result<(), String> {
     check_syntax(path, text)?;
     no_links(full)?;
+    save_text(full, path, text)
+}
+
+pub(crate) fn save_text(full: &Path, path: &str, text: &str) -> Result<(), String> {
     whystack_base::safe_write::write(full, text, None).map_err(|e| format!("cannot write {path}: {e}"))
 }
 
@@ -132,9 +136,9 @@ pub fn write_json(body: &str) -> Result<String, String> {
 }
 
 pub fn owner_dir(owner: &str) -> Result<PathBuf, String> {
-    let (kind, name) = owner.split_once('/').ok_or("owner is not roles/<role> or plugin-registry/<tool>")?;
+    let (kind, name) = owner.split_once('/').ok_or("owner is not roles/<role> or plugins/<tool>")?;
     if !["roles", crate::registry::PLUGINS].contains(&kind) {
-        return Err("owner is not roles/<role> or plugin-registry/<tool>".to_string());
+        return Err("owner is not roles/<role> or plugins/<tool>".to_string());
     }
     check_name(name)?;
     let dir = stack()?.join(kind).join(name);

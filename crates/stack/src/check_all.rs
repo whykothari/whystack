@@ -13,10 +13,19 @@ pub const PASS: &str = "all skills, links, configs, the stack, MCP files, and ma
 
 pub struct Report<'a> {
     pub stack: &'a Stack,
+    pub(crate) installed: crate::registry::lock::Rows,
     pub lines: Vec<String>,
 }
 
 impl Report<'_> {
+    pub fn shop_skill(&self, skill: &Path) -> bool {
+        skill.strip_prefix(&self.stack.root).is_ok_and(|rel| {
+            self.installed.keys().any(|key| {
+                ["plugins/", "hooks/", "mods/"].iter().any(|top| key.starts_with(top)) && rel.starts_with(key)
+            })
+        })
+    }
+
     pub fn fail(&mut self, file: &Path, message: impl AsRef<str>) {
         self.lines.push(format!("{}: {}", self.stack.short(file), message.as_ref()));
     }
@@ -45,7 +54,11 @@ impl Stack {
     }
 
     pub fn check(&self) -> Vec<String> {
-        let mut report = Report { stack: self, lines: Vec::new() };
+        let installed = match crate::registry::lock::read(&self.root) {
+            Ok(rows) => rows,
+            Err(e) => return vec![e],
+        };
+        let mut report = Report { stack: self, installed, lines: Vec::new() };
         let renames = crate::registry::old_names(&self.root);
         if !renames.is_empty() {
             report.lines.push(format!(
@@ -98,7 +111,8 @@ fn md_in(dir: &Path, out: &mut Vec<PathBuf>) {
 }
 
 fn check_links(r: &mut Report) {
-    for skill in r.stack.all_skills() {
+    let skills: Vec<_> = r.stack.all_skills().into_iter().filter(|s| !r.shop_skill(s)).collect();
+    for skill in skills {
         let real = fs::canonicalize(&skill).unwrap_or_else(|_| skill.clone());
         let mut files = Vec::new();
         md_in(&skill, &mut files);
@@ -117,7 +131,10 @@ fn check_links(r: &mut Report) {
         }
     }
     for doc in r.stack.md_files() {
-        if ["roles/", "plugin-registry/", "skill-registry/"].iter().any(|p| doc.starts_with(p)) {
+        if matches!(
+            doc.split_once('/'),
+            Some(("roles" | crate::registry::PLUGINS | crate::registry::SKILLS | crate::registry::HOOKS, _))
+        ) {
             continue;
         }
         let file = r.stack.root.join(&doc);

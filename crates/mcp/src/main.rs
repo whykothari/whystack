@@ -23,8 +23,7 @@ fn main() -> ExitCode {
             other => return fail(&format!("unknown option {other}"), 2),
         }
     }
-    let exe = std::env::current_exe().unwrap_or_default();
-    match find_stack::cli_root(&exe) {
+    match find_stack::cli_root() {
         Ok(root) => find_stack::set_root(&root),
         Err(e) => return fail(&e, 1),
     }

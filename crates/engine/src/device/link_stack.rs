@@ -153,10 +153,22 @@ fn stale_links(ctx: &mut Ctx, want: &[PathBuf], off: &[PathBuf]) -> Result<usize
                 continue;
             }
             let t = target.display().to_string();
-            let root = ["/stack/", "/roles/", "/plugin-registry/", "/skill-registry/", "/tools/", "/skills-registry/"]
-                .iter()
-                .find_map(|cut| t.find(cut).map(|i| t[..i].to_string()))
-                .unwrap_or_default();
+            let root = [
+                "/stack/",
+                "/roles/",
+                "/plugins/",
+                "/skills/",
+                "/hooks/",
+                "/mods/",
+                "/output-styles/",
+                "/plugin-registry/",
+                "/skill-registry/",
+                "/tools/",
+                "/skills-registry/",
+            ]
+            .iter()
+            .find_map(|cut| t.find(cut).map(|i| t[..i].to_string()))
+            .unwrap_or_default();
             if (!root.is_empty() && roots.contains(&format!("{root}/"))) || t.starts_with(&repo) {
                 gone.push(entry);
             }
@@ -178,19 +190,8 @@ fn off_dirs(ctx: &Ctx) -> Vec<PathBuf> {
 }
 
 fn places(ctx: &Ctx) -> Result<Vec<(PathBuf, PathBuf)>, String> {
-    let root = ctx.env.repo().to_path_buf();
-    let home = ctx.env.home.clone();
-    let a = |p: &str| root.join(p);
-    let h = |p: &str| home.join(p);
-    let mut out = vec![
-        (a("agents/AGENTS.md"), h(".agents/AGENTS.md")),
-        (a("agents/AGENTS.md"), h(".codex/AGENTS.md")),
-        (a("agents/claude/CLAUDE.md"), h(".claude/CLAUDE.md")),
-        (a("agents/styles"), h(".agents/styles")),
-    ];
-    for style in whystack_stack::stack_files::names_in(&a("agents/styles")).into_iter().filter(|s| s.ends_with(".md")) {
-        out.push((a(&format!("agents/styles/{style}")), h(&format!(".claude/output-styles/{style}"))));
-    }
+    let h = |p: &str| ctx.env.home.join(p);
+    let mut out = whystack_projects::this_computer::stack_links(ctx.env.repo(), &ctx.env.home);
     let roles: Vec<String> = if ctx.env.stack.config_of("core").is_some() { vec!["core".into()] } else { vec![] };
     let mut names = Vec::new();
     for skill in ctx.env.stack.role_skills(&roles) {
@@ -202,9 +203,6 @@ fn places(ctx: &Ctx) -> Result<Vec<(PathBuf, PathBuf)>, String> {
         out.push((skill.clone(), h(&format!(".agents/skills/{name}"))));
         out.push((skill, h(&format!(".claude/skills/{name}"))));
     }
-    out.push((a("agents/claude/statusline.sh"), h(".claude/statusline.sh")));
-    out.push((a("agents/claude/keybindings.json"), h(".claude/keybindings.json")));
-    out.push((a("agents/claude/hooks/privacy-guard.py"), h(".claude/hooks/privacy-guard.py")));
     Ok(out)
 }
 
@@ -238,7 +236,7 @@ pub fn run(ctx: &mut Ctx, dry: bool) -> Result<bool, String> {
     }
     let plugins_ok = plugins::register(ctx, None).is_ok();
     own_plugin::install(ctx)?;
-    if root.join("agents/claude/hooks/privacy-guard.py").exists()
+    if root.join("hooks/privacy-guard/privacy-guard.py").exists()
         && !home.join(".claude/hooks/private-terms.txt").is_file()
     {
         ctx.say("add your private terms to ~/.claude/hooks/private-terms.txt, one per line, so the privacy guard can find them");

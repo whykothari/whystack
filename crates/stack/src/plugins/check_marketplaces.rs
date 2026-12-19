@@ -1,5 +1,5 @@
 use crate::check_all::Report;
-use crate::registry::PLUGINS;
+use crate::registry::{HOOKS, PLUGINS};
 use crate::stack_files::{names_in, read_json, strings};
 use serde_json::{Map, Value, json};
 use std::collections::BTreeSet;
@@ -30,14 +30,14 @@ fn name_of(p: &Map<String, Value>) -> String {
     p.get("name").and_then(Value::as_str).unwrap_or("").to_string()
 }
 
-fn role_and_tool_rows(market: &Value) -> Vec<String> {
+fn shared_rows(market: &Value) -> Vec<String> {
     let mut rows: Vec<String> = market["plugins"]
         .as_array()
         .into_iter()
         .flatten()
         .filter_map(Value::as_object)
         .map(|p| (name_of(p), source_of(p)))
-        .filter(|(_, s)| s.starts_with("./roles/") || s.starts_with("./plugin-registry/"))
+        .filter(|(_, s)| super::shared_plugin(s))
         .map(|(n, s)| format!("{n} {s}"))
         .collect();
     rows.sort();
@@ -45,6 +45,7 @@ fn role_and_tool_rows(market: &Value) -> Vec<String> {
 }
 
 pub fn check_market(r: &mut Report) {
+    const MANIFEST: &str = ".claude-plugin/plugin.json";
     let stack = r.stack;
     let file = stack.root.join(".claude-plugin/marketplace.json");
     let listed: Vec<String> = stack.plugins().into_iter().map(source_of).collect();
@@ -54,7 +55,7 @@ pub fn check_market(r: &mut Report) {
             folders.push(format!("roles/{role}/{mode}"));
         }
     }
-    for kind in [PLUGINS, "mods"] {
+    for kind in [PLUGINS, HOOKS, "mods"] {
         folders.extend(names_in(&stack.root.join(kind)).into_iter().map(|name| format!("{kind}/{name}")));
     }
     for folder in folders.into_iter().filter(|f| stack.root.join(f).is_dir()) {
@@ -66,10 +67,16 @@ pub fn check_market(r: &mut Report) {
     for p in stack.plugins() {
         let (name, source) = (name_of(p), source_of(p));
         let rest = source.trim_start_matches("./");
-        let config = if source.starts_with("./roles/") || source.starts_with("./plugin-registry/") {
+        if rest.starts_with("plugins/") && r.installed.contains_key(rest) {
+            if rest != format!("{PLUGINS}/{name}") {
+                r.fail(&file, format!("{name} must match its plugin folder"));
+            }
+            continue;
+        }
+        let config = if super::shared_plugin(&source) {
             stack.root.join(rest).join("plugin.json")
         } else {
-            stack.root.join(rest).join(".claude-plugin/plugin.json")
+            stack.root.join(rest).join(MANIFEST)
         };
         let own = read_json(&config).unwrap_or(Value::Null);
         if own["name"].as_str() != Some(name.as_str()) {
@@ -78,23 +85,23 @@ pub fn check_market(r: &mut Report) {
         if own["description"] != *p.get("description").unwrap_or(&Value::Null) {
             r.fail(&file, format!("the description of {name} must match the one in {}", stack.short(&config)));
         }
-        let want = ["role", "tool", "mod"].into_iter().find(|k| source.starts_with(&format!("./{k}s/")));
+        let want = super::folder_type(rest);
         match own["extensions"]["com.whykothari.whystack"]["plugin-type"].as_str() {
-            Some(kind @ ("role" | "tool" | "mod")) => {
+            Some(kind) if super::PLUGIN_TYPES.contains(&kind) => {
                 if want.is_some_and(|w| w != kind) {
                     let want = want.unwrap_or_default();
                     r.fail(&config, format!("plugin-type {kind} does not match its folder, which holds {want}s"));
                 }
             }
             None => {}
-            Some(_) => r.fail(&config, "plugin-type must be role, tool, or mod"),
+            Some(_) => r.fail(&config, "plugin-type must be role, tool, hook, or mod"),
         }
     }
     for p in stack.plugins() {
         if source_of(p).starts_with("./roles/") && p.contains_key("mcpServers") {
             r.fail(
                 &file,
-                format!("role plugin {} must not set mcpServers. Put each server in a plugin in plugin-registry/, and name it in inherit", name_of(p)),
+                format!("role plugin {} must not set mcpServers. Put each server in a plugin in {PLUGINS}/, and name it in inherit", name_of(p)),
             );
         }
     }
@@ -140,9 +147,23 @@ pub fn check_market(r: &mut Report) {
     }
     for p in stack.plugins() {
         let source = source_of(p);
-        let Some(folder) = source.strip_prefix("./plugin-registry/") else {
+        if let Some(folder) = source.strip_prefix(&format!("./{HOOKS}/")) {
+            let dir = stack.root.join(HOOKS).join(folder);
+            if name_of(p) != folder || p.contains_key("mcpServers") || p.contains_key("dependencies") {
+                r.fail(&file, format!("hook plugin {folder} needs its folder name, no servers and no dependencies"));
+            }
+            for path in [MANIFEST, "hooks/hooks.json"] {
+                if !dir.join(path).is_file() {
+                    r.fail(&dir.join(path), "missing hook plugin file");
+                }
+            }
+        }
+        let Some(folder) = source.strip_prefix(&format!("./{PLUGINS}/")) else {
             continue;
         };
+        if r.installed.contains_key(&format!("{PLUGINS}/{folder}")) {
+            continue;
+        }
         if p.get("mcpServers") != Some(&json!("./mcp.json")) || name_of(p) != folder || p.contains_key("dependencies") {
             r.fail(
                 &file,
@@ -167,11 +188,11 @@ pub fn check_market(r: &mut Report) {
     }
     let codex = stack.root.join(".agents/plugins/marketplace.json");
     let other = read_json(&codex).unwrap_or(Value::Null);
-    let rows = role_and_tool_rows(&other);
-    if role_and_tool_rows(&stack.market) != rows {
-        r.fail(&codex, "its role and tool plugins must match .claude-plugin/marketplace.json");
+    let rows = shared_rows(&other);
+    if shared_rows(&stack.market) != rows {
+        r.fail(&codex, "its role, tool, and hook plugins must match .claude-plugin/marketplace.json");
     }
     if other["plugins"].as_array().map_or(0, Vec::len) != rows.len() {
-        r.fail(&codex, "list only role and tool plugins; Codex cannot run the mods");
+        r.fail(&codex, "list only role, tool, and hook plugins; Codex cannot run the mods");
     }
 }

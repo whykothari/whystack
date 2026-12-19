@@ -9,8 +9,8 @@ work="$(cd "$work" && pwd -P)"
 mkdir -p "$work/share/whystack"
 cp -R "$repo/bin" "$repo/.claude-plugin" "$repo/.agents" "$repo/plugins" "$work/share/whystack/"
 whystack="$work/share/whystack/bin/whystack"
-[ -d "$repo/stack/roles" ] || { echo "cli.sh needs the stack: git clone https://github.com/whykothari/whystack-default.git $repo/stack"; exit 1; }
-export WHYSTACK_DEFAULT_STACK="$repo/stack"
+[ -d "$repo/registry/roles" ] || { echo "cli.sh needs the registry: git clone https://github.com/whykothari/whystack-registry.git $repo/registry"; exit 1; }
+export WHYSTACK_DEFAULT_STACK="$repo/registry"
 
 fails=0
 pass() { printf 'ok   %s\n' "$1"; }

@@ -7,7 +7,8 @@ const CODEX = ".agents/plugins/marketplace.json";
 const EXTENSION = "com.whykothari.whystack";
 const KINDS = [
   { type: "role", folder: "roles", name: "Role" },
-  { type: "tool", folder: "plugin-registry", name: "Tool" },
+  { type: "tool", folder: "plugins", name: "Tool" },
+  { type: "hook", folder: "hooks", name: "Hook" },
   { type: "mod", folder: "mods", name: "Mod" },
 ];
 const OTHER = { type: "other", folder: null, name: "Other" };
@@ -171,7 +172,7 @@ export function pluginsArea(model, refresh, type = null, selected = null) {
       : el("div", { className: "split-detail" }, el("h2", {}, pick ?? "No plugins"), el("p", { className: "muted" }, pick ? "The marketplace has no plugin with this name." : "The marketplace lists no plugins.")));
   return [
     el("h1", {}, "Plugins"),
-    el("p", { className: "muted" }, "What Claude or Codex installs. A role is a mode for a project. A tool holds the skills and MCP servers for one outside program. A mod changes Claude Code itself. Pick one to see it."),
+    el("p", { className: "muted" }, "What Claude or Codex installs. A role is a mode for a project. A tool holds the skills and MCP servers for one outside program. A hook runs when an agent event occurs. A mod changes Claude Code itself. Pick one to see it."),
     sameHarness ? el("p", { className: "meta" }, list[0].codex ? "All plugins work in Claude and Codex." : "All plugins work in Claude only.") : null,
     untyped ? el("p", { className: "meta warn" }, `${untyped === 1 ? "1 plugin has" : `${untyped} plugins have`} no plugin-type in plugin.json, so whystack uses the folder.`) : null,
     chips,

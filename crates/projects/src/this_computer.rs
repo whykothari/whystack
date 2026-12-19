@@ -4,20 +4,27 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use whystack_base::whystack_folders::home_dir;
 use whystack_stack::find_stack::{root, short};
-use whystack_stack::registry::PLUGINS;
+use whystack_stack::registry::{PLUGINS, STYLES};
 use whystack_stack::repo;
 
 pub const TOOLS: [&str; 2] = ["claude", "codex"];
 
-pub const LINKS: [(&str, &str); 7] = [
-    (".agents/AGENTS.md", "agents/AGENTS.md"),
-    (".codex/AGENTS.md", "agents/AGENTS.md"),
-    (".claude/CLAUDE.md", "agents/claude/CLAUDE.md"),
-    (".agents/styles", "agents/styles"),
-    (".claude/statusline.sh", "agents/claude/statusline.sh"),
-    (".claude/keybindings.json", "agents/claude/keybindings.json"),
-    (".claude/hooks/privacy-guard.py", "agents/claude/hooks/privacy-guard.py"),
-];
+pub fn stack_links(stack: &Path, home: &Path) -> Vec<(PathBuf, PathBuf)> {
+    let agents = home.join(".agents");
+    let mut links = vec![
+        (stack.join("agents/AGENTS.md"), agents.join("AGENTS.md")),
+        (stack.join("agents/AGENTS.md"), home.join(".codex/AGENTS.md")),
+        (stack.join("agents/claude/CLAUDE.md"), home.join(".claude/CLAUDE.md")),
+        (stack.join(STYLES), agents.join("styles")),
+        (stack.join("mods/statusline/statusline.sh"), home.join(".claude/statusline.sh")),
+        (stack.join("hooks/privacy-guard/privacy-guard.py"), home.join(".claude/hooks/privacy-guard.py")),
+    ];
+    let styles = stack.join(STYLES);
+    for name in whystack_stack::stack_files::names_in(&styles).into_iter().filter(|n| n.ends_with(".md")) {
+        links.push((styles.join(&name), home.join(".claude/output-styles").join(name)));
+    }
+    links
+}
 
 pub const SKILL_DIRS: [&str; 2] = [".agents/skills", ".claude/skills"];
 pub fn link_state(place: &Path, want: &Path) -> &'static str {
@@ -81,13 +88,10 @@ pub fn skill_folders(role: &Path) -> Vec<PathBuf> {
 pub fn machine_json() -> Result<String, String> {
     let (root, stack) = (root()?, link_stack()?);
     let home = home_dir()?;
-    let mut links: Vec<Value> = LINKS
-        .iter()
-        .filter(|(place, target)| {
-            let want = stack.join(target);
-            want.exists() || fs::read_link(home.join(place)).is_ok_and(|t| t == want)
-        })
-        .map(|(place, target)| link_row(&home.join(place), &stack.join(target)))
+    let mut links: Vec<Value> = stack_links(&stack, &home)
+        .into_iter()
+        .filter(|(want, place)| want.exists() || fs::read_link(place).is_ok_and(|t| t == *want))
+        .map(|(want, place)| link_row(&place, &want))
         .collect();
     if let Some(bin) = whystack_stack::find_stack::own_cli() {
         if let Some(mcp) = whystack_stack::find_stack::clone_mcp(&bin) {
@@ -95,15 +99,6 @@ pub fn machine_json() -> Result<String, String> {
         }
         links.push(link_row(&home.join(".local/bin/whystack"), &bin));
     }
-    let mut styles: Vec<PathBuf> = fs::read_dir(stack.join("agents/styles"))
-        .map(|e| e.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "md")).collect())
-        .unwrap_or_default();
-    styles.sort();
-    for style in styles {
-        let name = style.file_name().unwrap_or_default();
-        links.push(link_row(&home.join(".claude/output-styles").join(name), &style));
-    }
-
     let roles = linked_roles()?;
     let owners = roles
         .iter()

@@ -136,7 +136,7 @@ export function addSkillModal(model, refresh, opener) {
   source.focus();
 }
 export function newSkillPage(model, refresh, preset) {
-  const owners = [...model.roles.map((r) => `roles/${r.name}`), ...model.tools.map((t) => `plugin-registry/${t.name}`)];
+  const owners = [...model.roles.map((r) => `roles/${r.name}`), ...model.tools.map((t) => `plugins/${t.name}`)];
   const owner = el("select", {}, ...owners.map((o) => el("option", { value: o, selected: o === preset }, o)));
   const [name, nameBox] = nameField("my-skill");
   const description = el("input", { type: "text", placeholder: "What it does, and when to use it", autocomplete: "off", required: true, ariaRequired: "true" });

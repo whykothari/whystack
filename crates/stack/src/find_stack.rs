@@ -1,12 +1,9 @@
 use serde_json::json;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
 
 const MAX_PATH: usize = 1024;
 pub const CLI_LIMIT: std::time::Duration = std::time::Duration::from_secs(600);
-
-static SKIP_OWN: AtomicBool = AtomicBool::new(false);
 
 pub use whystack_base::whystack_folders::{home, in_home, whystack_home};
 use whystack_base::whystack_folders::{home_stack, is_stack};
@@ -52,27 +49,14 @@ pub fn own_cli() -> Option<PathBuf> {
     let manifest = fs::read_to_string(ui.join("Cargo.toml")).ok()?;
     let ours = manifest.contains(&format!("name = \"{}\"", env!("CARGO_PKG_NAME")));
     let bin = repo.join("bin/whystack");
-    (ours && own_stack().is_some() && bin.is_file()).then_some(bin)
-}
-
-fn own_stack() -> Option<PathBuf> {
-    let repo = Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().nth(2)?;
-    let repo = crate::repo::main_clone(repo).unwrap_or_else(|| repo.to_path_buf());
-    fs::canonicalize(repo.join("stack")).ok().filter(|dir| is_stack(dir))
-}
-
-pub fn forget_own() {
-    SKIP_OWN.store(true, Ordering::Relaxed);
-    load();
+    (ours && bin.is_file()).then_some(bin)
 }
 
 pub fn load() {
-    let own = if SKIP_OWN.load(Ordering::Relaxed) { None } else { own_stack() };
-    whystack_base::whystack_folders::set_stack_root(own.or_else(home_stack));
+    whystack_base::whystack_folders::set_stack_root(home_stack());
 }
 
 pub fn set_root(dir: &Path) {
-    SKIP_OWN.store(true, Ordering::Relaxed);
     whystack_base::whystack_folders::set_stack_root(fs::canonicalize(dir).ok());
 }
 
@@ -91,24 +75,7 @@ pub fn clone_mcp(starter: &Path) -> Option<PathBuf> {
     built.is_file().then_some(built)
 }
 
-pub fn cli_root(exe: &Path) -> Result<PathBuf, String> {
-    let from = std::env::var_os("WHYSTACK_BIN").map(PathBuf::from);
-    let real = std::fs::canonicalize(exe).unwrap_or_else(|_| exe.to_path_buf());
-    let clone = from
-        .as_deref()
-        .unwrap_or(&real)
-        .parent()
-        .and_then(|d| {
-            whystack_base::run_program::run_ok(whystack_base::run_program::Spec::new("git").arg("-C").arg(d).args([
-                "rev-parse",
-                "--path-format=absolute",
-                "--git-common-dir",
-            ]))
-        })
-        .map(|t| PathBuf::from(t.trim().trim_end_matches("/.git")));
-    if let Some(stack) = clone.map(|c| c.join("stack")).filter(|s| is_stack(s)) {
-        return Ok(stack);
-    }
+pub fn cli_root() -> Result<PathBuf, String> {
     let home = whystack_home().ok_or("cannot find your home folder")?;
     if is_stack(&home.join("stack")) {
         return Ok(home.join("stack"));
@@ -188,25 +155,5 @@ mod tests {
         assert!(git_url("--upload-pack=x").is_err());
         assert!(git_url("/local/path").is_err());
         assert!(git_url("https://a b").is_err());
-    }
-
-    #[test]
-    fn a_linked_program_finds_its_clone() {
-        let top = std::env::temp_dir().join(format!("whystack-clone-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&top);
-        let (clone, bin) = (top.join("clone"), top.join("bin"));
-        std::fs::create_dir_all(clone.join("stack/roles")).unwrap();
-        std::fs::create_dir_all(clone.join("target/release")).unwrap();
-        std::fs::create_dir_all(&bin).unwrap();
-        whystack_base::run_program::run_ok(
-            whystack_base::run_program::Spec::new("git").arg("init").arg("-q").arg(&clone),
-        )
-        .unwrap();
-        let program = clone.join("target/release/whystack-mcp");
-        std::fs::write(&program, "").unwrap();
-        std::os::unix::fs::symlink(&program, bin.join("whystack-mcp")).unwrap();
-        let found = cli_root(&bin.join("whystack-mcp")).unwrap();
-        assert_eq!(std::fs::canonicalize(found).unwrap(), std::fs::canonicalize(clone.join("stack")).unwrap());
-        let _ = std::fs::remove_dir_all(&top);
     }
 }

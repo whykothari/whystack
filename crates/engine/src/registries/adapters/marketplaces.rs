@@ -13,6 +13,13 @@ pub const CATALOG: &str = "/.claude-plugin/marketplace.json
 plugin.json
 mcp.json
 .mcp.json
+/agents/stack.toml
+/plugins/*/plugin.json
+/hooks/*
+/starter.toml
+/roles/*/*/*.toml
+/roles/*/*/plugin.json
+/output-styles/*.md
+/mods/*/.claude-plugin/plugin.json
 /skills/*/SKILL.md
-/skill-registry/*/SKILL.md
 ";

@@ -8,12 +8,15 @@ An agent stack: skills, modes, and agent config for every agent that reads Agent
 | --- | --- |
 | `roles/core/core/` | `core.toml` names the skills and plugins that every mode gets. |
 | `roles/<role>/<mode>/` | A mode: `<mode>.toml` names its skills and plugins. whystack copies the skills in. |
-| `skill-registry/` | Each skill, one folder each. |
-| `plugin-registry/<plugin>/` | The skills and MCP servers of one outside program or service. Each MCP server is in a plugin. |
+| `skills/` | Each skill, one folder each. |
+| `plugins/<plugin>/` | The skills and MCP servers of one outside program or service. Each MCP server is in a plugin. |
+| `hooks/<name>/` | A hook plugin with `plugin.json`, `.claude-plugin/plugin.json`, and `hooks/hooks.json`. |
+| `mods/` | Claude Code mods. List these only in the Claude marketplace. |
+| `output-styles/` | One Markdown file per output style. |
 | `agents/AGENTS.md` | The rules that every agent reads on every computer. |
 | `agents/stack.toml` | The agent settings that whystack sets on every computer. |
 
-Each mode and each folder in `plugin-registry/` is a plugin. List it in both marketplaces: `.claude-plugin/marketplace.json` and `.agents/plugins/marketplace.json`.
+List each mode, tool plugin, and hook plugin in both marketplaces, `.claude-plugin/marketplace.json` and `.agents/plugins/marketplace.json`.
 
 ## Commands
 

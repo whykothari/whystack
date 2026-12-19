@@ -178,7 +178,7 @@ pub fn count_usage() -> Result<Value, String> {
     }
 
     let roles = owners(&root.join("roles"));
-    let tools = owners(&root.join("plugin-registry"));
+    let tools = owners(&root.join(whystack_stack::registry::PLUGINS));
     let market: Value = fs::read_to_string(root.join(".claude-plugin/marketplace.json"))
         .ok()
         .and_then(|t| serde_json::from_str(&t).ok())

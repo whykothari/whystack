@@ -1,10 +1,16 @@
 mod adapters;
+mod backup;
 mod copy_entry;
 mod git_copy;
+mod items;
 mod read_entries;
 
+pub(crate) use adapters::marketplaces::MARKETPLACES;
+pub(crate) use copy_entry::install_starter;
 pub use copy_entry::pick;
+pub(crate) use git_copy::stage;
 pub use git_copy::{STAGING, cache_dir, refresh_old};
+pub use items::{item_undo, item_undo_json, item_update, item_update_json};
 pub use read_entries::{Entry, Kind, entries};
 
 use adapters::marketplaces::OFFICIAL;
@@ -20,7 +26,7 @@ use whystack_stack::roles::{key_list, mode_names};
 use whystack_stack::stack_files::{parse, save, stack_lock, text_of, toml_json, top_file};
 
 pub const BUILT_IN: &str = "whystack";
-pub const DEFAULT_STACK: &str = "https://github.com/whykothari/whystack-default.git";
+pub const DEFAULT_STACK: &str = "https://github.com/whykothari/whystack-registry.git";
 
 pub fn default_stack() -> String {
     std::env::var("WHYSTACK_DEFAULT_STACK").unwrap_or_else(|_| DEFAULT_STACK.to_string())
@@ -129,49 +135,30 @@ pub fn remove(name: &str, yes: bool) -> Result<Removed, String> {
     Ok(Removed::Done)
 }
 
-fn dedupe(lists: &mut [Vec<Value>], names: &[String]) {
-    let mut first: std::collections::HashMap<(String, String), (usize, usize)> = Default::default();
-    for at in 0..lists.len() {
-        let mut gone: Vec<String> = Vec::new();
-        let mut kept = Vec::new();
-        for entry in std::mem::take(&mut lists[at]) {
-            let text = |key: &str| entry[key].as_str().unwrap_or_default().to_string();
-            if let Some(parent) = entry["from"].as_str() {
-                if !gone.iter().any(|g| g == parent) {
-                    kept.push(entry);
-                }
-                continue;
-            }
-            match first.get(&(text("kind"), text("name"))) {
-                Some(&(row, index)) => {
-                    let alsoin = &mut lists[row][index]["alsoIn"];
-                    let mut known = alsoin.as_array().cloned().unwrap_or_default();
-                    known.push(json!(names[at]));
-                    *alsoin = json!(known);
-                    gone.push(text("name"));
-                }
-                None => {
-                    first.insert((text("kind"), text("name")), (at, kept.len()));
-                    kept.push(entry);
-                }
-            }
-        }
-        lists[at] = kept;
-    }
-}
-
 pub fn list_json() -> Result<String, String> {
     let stack = Stack::load(&root()?)?;
     let rows = all()?;
-    let names: Vec<String> = rows.iter().map(|r| r.name.clone()).collect();
-    let mut lists: Vec<Vec<Value>> = rows
+    let updates = items::updates(&stack.root, &rows)?;
+    let locked = whystack_stack::registry::lock::read(&stack.root).unwrap_or_default();
+    let lists: Vec<Vec<Value>> = rows
         .iter()
         .map(|r| {
             let list = git_copy::copy_of(r).map(|dir| entries(&dir)).unwrap_or_default();
-            list.iter().map(|e| e.to_json(&stack, &r.name)).collect()
+            list.iter()
+                .map(|e| {
+                    let mut value = e.to_json(&stack, &r.name);
+                    let same_kind = |key: &str| match value["kind"].as_str() {
+                        Some(kind @ ("skill" | "role")) => key.starts_with(&format!("{kind}s/")),
+                        _ => !key.starts_with("skills/") && !key.starts_with("roles/"),
+                    };
+                    value["installed"] = json!(
+                        locked.iter().any(|(key, row)| row.shop == r.name && row.entry == e.name && same_kind(key))
+                    );
+                    value
+                })
+                .collect()
         })
         .collect();
-    dedupe(&mut lists, &names);
     let rows: Vec<Value> = rows
         .into_iter()
         .zip(lists)
@@ -184,7 +171,7 @@ pub fn list_json() -> Result<String, String> {
             })
         })
         .collect();
-    Ok(json!({ "registries": rows, "refreshing": git_copy::refreshing() }).to_string())
+    Ok(json!({ "registries": rows, "updates":updates, "refreshing": git_copy::refreshing() }).to_string())
 }
 
 pub fn page_json() -> Result<String, String> {
@@ -216,9 +203,14 @@ pub fn remove_json(body: &str) -> Result<String, String> {
 
 pub fn pick_json(body: &str) -> Result<String, String> {
     let value = parse(body)?;
-    let kind = Kind::read(text_of(&value, "kind")?)?;
-    pick(text_of(&value, "registry")?, kind, text_of(&value, "name")?)?;
-    Ok(json!({ "ok": true }).to_string())
+    copy_entry::install(
+        text_of(&value, "registry")?,
+        text_of(&value, "kind")?,
+        text_of(&value, "name")?,
+        value["replace"] == true,
+        None,
+    )
+    .map(|answer| answer.to_string())
 }
 
 #[cfg(test)]

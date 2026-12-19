@@ -125,7 +125,8 @@ pub fn delete_skill_json(body: &str) -> Result<String, String> {
 
 pub(crate) fn check_skills(r: &mut Report) {
     let mut seen = BTreeSet::new();
-    for skill in r.stack.all_skills() {
+    let skills: Vec<_> = r.stack.all_skills().into_iter().filter(|s| !r.shop_skill(s)).collect();
+    for skill in skills {
         let file = skill.join("SKILL.md");
         let text = fs::read_to_string(&file).unwrap_or_default();
         let name = frontmatter(&text, "name");

@@ -3,7 +3,7 @@ use serde_json::{Value, json};
 use std::fs;
 use std::path::Path;
 use whystack_stack::Stack;
-use whystack_stack::registry::{PLUGINS, SKILLS, registry_name_ok};
+use whystack_stack::registry::{HOOKS, PLUGINS, SKILLS, registry_name_ok};
 use whystack_stack::repo::is_plain_file;
 use whystack_stack::stack_files::{check_name, names_in};
 use whystack_stack::text_checks::frontmatter;
@@ -61,7 +61,9 @@ pub fn market(root: &Path) -> Value {
 }
 
 pub fn stack_shaped(root: &Path) -> bool {
-    [PLUGINS, SKILLS].iter().any(|d| root.join(d).is_dir())
+    root.join("agents/stack.toml").is_file()
+        || root.join("roles").is_dir()
+        || (root.join(SKILLS).is_dir() && [PLUGINS, HOOKS, "mods"].iter().any(|d| root.join(d).is_dir()))
 }
 
 pub fn shape(root: &Path) -> Result<Shape, String> {
@@ -73,7 +75,7 @@ pub fn shape(root: &Path) -> Result<Shape, String> {
     }
     if !marketplace && entries(root).is_empty() {
         return Err(format!(
-            "it has no marketplace file, and nothing in {PLUGINS}/, {SKILLS}/, or skills/, so it is not a registry"
+            "it has no marketplace file, and nothing in {PLUGINS}/, {HOOKS}/, mods/, or {SKILLS}/, so it is not a registry"
         ));
     }
     Ok(Shape { name, marketplace })
@@ -103,8 +105,21 @@ pub fn source_folder(plugin: &Value) -> Option<String> {
         return None;
     }
     let path = source.as_str().or_else(|| source["path"].as_str())?;
+    local_path(path)
+}
+
+pub fn local_path(path: &str) -> Option<String> {
+    if matches!(path, "." | "./") {
+        return Some(String::new());
+    }
     let folder = path.trim_start_matches("./").trim_end_matches('/');
-    let safe = !folder.starts_with('/') && folder.split('/').all(|p| p != ".." && p != ".git");
+    let safe = folder.split('/').all(|p| {
+        !p.is_empty()
+            && p != "."
+            && p != ".."
+            && !p.eq_ignore_ascii_case(".git")
+            && !p.contains(['*', '?', '[', '\\', '\n', '\r'])
+    });
     safe.then(|| folder.to_string())
 }
 
@@ -115,8 +130,7 @@ fn plugin_entries(root: &Path, out: &mut Vec<Entry>) {
             continue;
         };
         let folder = source_folder(plugin);
-        let copied = [PLUGINS, "mods"].iter().any(|top| folder.as_deref() == Some(format!("{top}/{name}").as_str()));
-        if own && !copied {
+        if own && folder.as_deref().is_some_and(|f| f.starts_with("roles/")) {
             continue;
         }
         let file = |path: &str| folder.as_deref().map_or(Value::Null, |f| json_in(root, &format!("{f}/{path}")));
@@ -148,7 +162,7 @@ fn plugin_entries(root: &Path, out: &mut Vec<Entry>) {
 pub fn entries(root: &Path) -> Vec<Entry> {
     let mut out = Vec::new();
     plugin_entries(root, &mut out);
-    let top = if stack_shaped(root) { SKILLS } else { "skills" };
+    let top = SKILLS;
     for name in names_in(&root.join(top)).into_iter().filter(|n| check_name(n).is_ok()) {
         let folder = format!("{top}/{name}");
         if let Some(text) = text_in(root, &format!("{folder}/SKILL.md")) {
