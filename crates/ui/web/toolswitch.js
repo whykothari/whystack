@@ -1,7 +1,9 @@
-import { el, getJson, postJson, openInspector } from "./dom.js";
+import { el, icon, getJson, postJson, openInspector } from "./dom.js";
 
 const NAMES = { claude: "Claude", codex: "Codex" };
 const AGENTS = ["claude", "codex"];
+const COPIES = ["codex", "cursor", "antigravity", "grok"];
+const nameOf = (data, a) => data.agents[a]?.name ?? NAMES[a] ?? a;
 const reads = new Map();
 
 export function readPlugins(dir = "~", fresh = false) {
@@ -23,84 +25,142 @@ async function change(body) {
 
 const failed = (title, error) => openInspector(title, el("p", { className: "warn" }, error.message));
 
-function agentNotes(data, agents) {
+function agentNotes(data, agents, row) {
   const notes = [];
   for (const a of AGENTS) {
     const info = data.agents[a];
-    if (!info?.found) notes.push(`${NAMES[a]} is not on this computer.`);
-    else if (info.market === "missing") notes.push(`${NAMES[a]} does not have the ${data.marketplace} marketplace yet. The first Add adds it.`);
-    else if (info.market === "other") notes.push(`${NAMES[a]} has a marketplace named ${data.marketplace} from another folder. Remove it there first.`);
+    if (!info?.found) notes.push(`${nameOf(data, a)} is not on this computer.`);
+    else if (info.market === "missing") notes.push(`${nameOf(data, a)} does not have the ${data.marketplace} marketplace yet. The first change adds it.`);
   }
-  if (agents.includes("codex")) notes.push("Codex keeps its own copy of a plugin. After you change a tool, turn Added off and on again in Codex.");
+  const copies = agents.filter((a) => COPIES.includes(a) && row[a]?.added).map((a) => nameOf(data, a));
+  if (copies.length) notes.push(`After you change a tool, set ${copies.join(", ")} to Off and back, because ${copies.length > 1 ? "they keep their own copy" : "it keeps its own copy"}.`);
   return notes.map((n) => el("p", { className: "meta" }, n));
 }
 
-export function pluginSwitches(tool, onChange = null) {
-  const holder = el("div", {}, el("p", { className: "muted" }, "Reading Claude and Codex."));
-  const status = el("p", { className: "visually-hidden", role: "status" });
+const STATES = [
+  ["off", "Off", "The agent does not have it."],
+  ["project", "Per project", "The agent has it. Each project turns it on."],
+  ["every", "Everywhere", "On in every project, unless a project turns it off."],
+];
+const stateOf = (info) => (!info.added ? "off" : info.every ? "every" : "project");
+function steps(from, to, project = true) {
+  if (to === "off") return [...(from === "every" && project ? [["every", false]] : []), ["mac", false]];
+  if (to === "project") return from === "off" ? [["mac", true]] : [["every", false]];
+  return from === "off" ? [["mac", true], ["every", true]] : [["every", true]];
+}
+const blocked = (data, a, value) => (data.agents[a].market === "other" ? `${nameOf(data, a)} has a marketplace named ${data.marketplace} from another folder` : value === "project" && !data.agents[a].project ? data.agents[a].projectNote : null);
 
-  const toggle = (agent, what, on, label) => {
-    const button = el("button", { type: "button", className: "switch", role: "switch", ariaChecked: String(on), ariaLabel: label });
-    button.dataset.focusKey = `${agent}:${what}`;
-    button.onclick = async () => {
-      if (button.ariaDisabled === "true") return;
-      button.ariaDisabled = "true";
-      status.textContent = `${on ? "Turning off" : "Turning on"}: ${label}. This can take a while.`;
-      try {
-        await change({ dir: "~", agent, tool, what, on: !on });
-      } catch (error) {
-        button.ariaDisabled = null;
-        status.textContent = "";
-        failed(on ? "Turn off" : "Turn on", error);
-        return;
-      }
-      status.textContent = `${label}: ${on ? "off" : "on"}.`;
-      await load(true);
-      holder.querySelector(`[data-focus-key="${agent}:${what}"]`)?.focus();
-      onChange?.();
-    };
-    return button;
+export function pluginSwitches(tool, onChange = null) {
+  const holder = el("div", {}, el("p", { className: "muted" }, "Reading the agents."));
+  const status = el("p", { className: "visually-hidden", role: "status" });
+  const head = el("div", { className: "section-head turn-on-head" }, el("h2", {}, "Agent harness"));
+  let more = false;
+  let data = null;
+
+  const run = async (group, label, jobs, focus) => {
+    if (group.ariaBusy === "true" || !jobs.length) return;
+    group.ariaBusy = "true";
+    status.textContent = `Setting ${tool} to ${label}. This can take a while.`;
+    try {
+      for (const [agent, from, to] of jobs) for (const [what, on] of steps(from, to, data.agents[agent].project)) await change({ dir: "~", agent, tool, what, on });
+      status.textContent = `${tool}: ${label}.`;
+    } catch (error) {
+      status.textContent = "";
+      failed("Turn on", error);
+    }
+    await load(true);
+    holder.parentNode?.querySelector(`[data-focus-key="${focus}"]`)?.focus();
+    onChange?.();
   };
 
-  const draw = (data) => {
+  const segment = (label, now, key, pick, why = () => null) => {
+    const group = el("div", { className: "seg", role: "radiogroup", ariaLabel: label });
+    group.append(...STATES.map(([value, text, hint]) => {
+      const reason = why(value);
+      const button = el("button", { type: "button", role: "radio", title: reason ? "" : hint, ariaChecked: String(value === now), ariaDisabled: reason ? "true" : null, className: `${value === now ? "on" : ""}${reason ? " no" : ""}` }, text);
+      if (reason) button.dataset.tip = reason;
+      button.dataset.focusKey = `${key}:${value}`;
+      button.onclick = () => !reason && value !== now && pick(value, text, group);
+      return button;
+    }));
+    return group;
+  };
+
+  const agentRow = (a, row) => {
+    const other = data.agents[a].market === "other";
+    const name = el("span", { className: other ? "tip-host" : "" }, nameOf(data, a));
+    if (other) name.dataset.tip = blocked(data, a, "off");
+    const now = stateOf(row[a]);
+    return el("div", { className: `plain-row${other ? " grey" : ""}` }, name,
+      segment(`${tool} in ${nameOf(data, a)}`, other ? null : now, a, (to, label, group) => run(group, `${label} in ${nameOf(data, a)}`, [[a, now, to]], `${a}:${to}`), (v) => blocked(data, a, v)));
+  };
+
+  const setAll = (row, usable) => {
+    const button = el("button", { type: "button", className: "small set-all", ariaHasPopup: "menu", ariaExpanded: "false" }, "Set all", icon("chevron"));
+    button.dataset.focusKey = "all";
+    const menu = el("div", { className: "role-menu set-all-menu", popover: "auto", role: "menu", ariaLabel: `Set ${tool} in every agent` },
+      ...STATES.map(([value, text]) => {
+        const item = el("button", { type: "button", className: "role-menu-item", role: "menuitem" }, text);
+        item.onclick = () => {
+          menu.hidePopover();
+          run(button, `${text} in every agent`, usable.filter((a) => !blocked(data, a, value) && stateOf(row[a]) !== value).map((a) => [a, stateOf(row[a]), value]), "all");
+        };
+        return item;
+      }));
+    button.popoverTargetElement = menu;
+    menu.addEventListener("beforetoggle", (event) => {
+      if (event.newState !== "open") return;
+      const box = button.getBoundingClientRect();
+      menu.style.setProperty("top", `${Math.round(box.bottom + 4)}px`);
+      menu.style.setProperty("left", `${Math.round(Math.max(8, box.right - 160))}px`);
+    });
+    menu.addEventListener("toggle", (event) => {
+      button.ariaExpanded = String(event.newState === "open");
+      if (event.newState === "open") menu.querySelector(".role-menu-item")?.focus();
+    });
+    menu.addEventListener("keydown", (event) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopPropagation();
+      menu.hidePopover();
+      button.focus();
+    });
+    return [button, menu];
+  };
+
+  const draw = () => {
     const row = data.tools.find((t) => t.name === tool);
     if (!row) {
       holder.replaceChildren(el("p", { className: "warn" }, "The marketplace has no plugin for this tool."));
       return;
     }
-    const agents = AGENTS.filter((a) => data.agents[a]?.found && data.agents[a].market !== "other");
-    const cell = (...nodes) => el("span", { role: "cell", className: "plugin-cell" }, ...nodes);
+    const agents = Object.keys(data.agents).filter((a) => data.agents[a]?.found);
+    const usable = agents.filter((a) => data.agents[a].market !== "other");
+    head.replaceChildren(el("h2", {}, "Agent harness"), ...(agents.length > 1 ? setAll(row, usable) : []));
+    const shown = agents.filter((a) => AGENTS.includes(a));
+    const folded = agents.filter((a) => !AGENTS.includes(a));
+    const toggle = el("button", { type: "button", className: "more-agents", ariaExpanded: String(more) }, more ? "Show fewer" : `Show ${folded.length} more agent${folded.length > 1 ? "s" : ""}`, icon("chevron"));
+    toggle.onclick = () => {
+      more = !more;
+      draw();
+      holder.querySelector(".more-agents")?.focus();
+    };
     holder.replaceChildren(
-      ...(agents.length
-        ? [el("div", { className: "rows", role: "table", ariaLabel: `${tool} in each agent` },
-          el("div", { className: "row plugin-row head", role: "row" },
-            el("span", { role: "columnheader" }, "Agent"),
-            el("span", { role: "columnheader" }, "Added to this computer"),
-            el("span", { role: "columnheader" }, "On in every project")),
-          ...agents.map((a) => el("div", { className: "row plugin-row", role: "row" },
-            el("span", { role: "rowheader" }, NAMES[a]),
-            cell(toggle(a, "mac", row[a].added, `${tool} added to this computer in ${NAMES[a]}`)),
-            cell(row[a].added
-              ? toggle(a, "every", row[a].every, `${tool} on in every project in ${NAMES[a]}`)
-              : el("span", { className: "muted small-text" }, "Add it first")))))]
-        : []),
-      ...agentNotes(data, agents));
+      el("div", { className: "plain-rows" }, ...shown.map((a) => agentRow(a, row)), ...(more ? folded.map((a) => agentRow(a, row)) : [])),
+      ...(folded.length ? [el("div", { className: "more-row" }, toggle)] : []),
+      ...agentNotes(data, agents, row));
   };
 
   const load = async (fresh = false) => {
     try {
-      draw(await readPlugins("~", fresh));
+      data = await readPlugins("~", fresh);
+      draw();
     } catch (error) {
       holder.replaceChildren(el("p", { className: "warn" }, `Cannot read the plugins: ${error.message}`));
     }
   };
   load();
-  return [
-    el("h2", {}, "Plugin"),
-    el("p", { className: "muted" }, "Added: the agent has the tool, but loads it in no project. On in every project: the agent loads it everywhere. A project can turn the tool on or off on its own page, and that wins."),
-    status,
-    holder,
-  ];
+  return [head, status, holder];
 }
 
 export function projectTools(dir) {
@@ -139,7 +199,7 @@ export function projectTools(dir) {
   };
 
   const draw = (data) => {
-    const agents = AGENTS.filter((a) => data.agents[a]?.found);
+    const agents = Object.keys(data.agents).filter((a) => data.agents[a]?.found && data.agents[a].project);
     const notes = [];
     let trust = null;
     if (agents.includes("codex")) {

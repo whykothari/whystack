@@ -2,7 +2,7 @@ import { el, badge, getJson, postJson } from "./dom.js";
 
 let workspaces = null;
 let removedAt = null;
-function readWorkspaces() {
+export function readWorkspaces() {
   return (workspaces ??= getJson("api/workspaces"));
 }
 export function forgetWorkspaces() {

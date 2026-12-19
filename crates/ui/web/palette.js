@@ -1,5 +1,5 @@
 import { el, returnTo } from "./dom.js";
-import { score } from "./search.js";
+import { findAll } from "./search.js";
 
 const MAX_SHOWN = 50;
 
@@ -13,12 +13,7 @@ const list = () => document.getElementById("palette-list");
 
 function show() {
   const query = input().value.trim().toLowerCase();
-  shown = entriesOf()
-    .map((entry) => ({ entry, rank: score(`${entry.label} ${entry.hint ?? ""}`, query) }))
-    .filter((e) => e.rank > 0)
-    .sort((a, b) => b.rank - a.rank)
-    .slice(0, MAX_SHOWN)
-    .map((e) => e.entry);
+  shown = findAll(entriesOf(), query, (entry) => ({ name: entry.label, text: entry.hint ?? "" })).slice(0, MAX_SHOWN);
   active = 0;
   list().replaceChildren(...(shown.length
     ? shown.map((entry, i) => {

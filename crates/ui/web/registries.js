@@ -1,6 +1,7 @@
 import { el, icon, badge, getJson, postJson, toast } from "./dom.js";
 import { message, say, askModal } from "./edit.js";
 import { plural, firstSentence } from "./wizardparts.js";
+import { findAll } from "./search.js";
 
 const KINDS = [["plugin", "Plugins"], ["skill", "Skills"], ["mcp", "MCP servers"]];
 
@@ -85,7 +86,7 @@ export function registriesArea(refreshModel) {
   };
 
   const card = (registry, q) => {
-    const hits = registry.entries.filter((e) => !q || `${e.name} ${e.description} ${e.from ?? ""}`.toLowerCase().includes(q));
+    const hits = findAll(registry.entries, q, (e) => ({ name: e.name, text: `${e.description ?? ""} ${e.from ?? ""}` }));
     if (q && !hits.length) return null;
     const counts = KINDS.map(([kind, label]) => [label, registry.entries.filter((e) => e.kind === kind).length]).filter(([, n]) => n);
     const groups = KINDS.map(([kind, label]) => [label, kind, hits.filter((e) => e.kind === kind)]).filter(([, , list]) => list.length);
