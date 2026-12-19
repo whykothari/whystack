@@ -147,7 +147,13 @@ pub fn list_json() -> Result<String, String> {
             list.iter()
                 .map(|e| {
                     let mut value = e.to_json(&stack, &r.name);
-                    value["installed"] = json!(locked.values().any(|row| row.shop == r.name && row.entry == e.name));
+                    let same_kind = |key: &str| match value["kind"].as_str() {
+                        Some(kind @ ("skill" | "role")) => key.starts_with(&format!("{kind}s/")),
+                        _ => !key.starts_with("skills/") && !key.starts_with("roles/"),
+                    };
+                    value["installed"] = json!(
+                        locked.iter().any(|(key, row)| row.shop == r.name && row.entry == e.name && same_kind(key))
+                    );
                     value
                 })
                 .collect()

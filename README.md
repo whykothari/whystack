@@ -151,7 +151,7 @@ The installer needs public GitHub releases. To install from a private clone, run
 
 A registry is a git repo that supplies items for your stack. The three built-in registries are `whystack` (whystack-registry), `claude-plugins-official` (Claude Code), and `openai-curated` (Codex).
 
-Run `whystack registry add <owner/repo or git URL>` to add a stack, a Claude or Codex marketplace, or a repo with `skills/`. The `[registries]` table in `agents/stack.toml` travels with your stack.
+Run `whystack registry add <owner/repo or git URL>`, or use Add a marketplace in the ⋯ menu of the Marketplace page, to add a stack, a Claude or Codex marketplace, or a repo with `skills/`. The `[registries]` table in `agents/stack.toml` travels with your stack.
 
 If two registries offer the same item, the Add menu shows both entries and names each registry. Choose the source you want. If the name is in use, whystack asks before it replaces the installed copy.
 
@@ -161,7 +161,9 @@ whystack caches each catalog in `~/.whystack/cache/registries/<name>/`. At insta
 
 whystack-ui refreshes a copy older than 24 hours in the background. `whystack registry update` does it at once. When a refresh fails, the old copy stays, and `whystack registry list` shows the error. `whystack mode` never reads the network.
 
-When a registry has a newer version of an installed item, the Plugins, Hooks, Skills, or Roles page shows it under Registry updates, with an Update button. After an update, Undo shows there once.
+The Marketplace page lists the items of every registry. + installs an item and opens its page. Manage marketplaces in the ⋯ menu refreshes or removes a registry.
+
+When a registry has a newer version of an installed item, the Marketplace page and the Plugins, Hooks, Skills, or Roles page show an Update button. After an update, Undo shows there once.
 
 ## whystack-ui
 

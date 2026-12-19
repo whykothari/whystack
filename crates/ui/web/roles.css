@@ -286,6 +286,33 @@ a.role-item-main:focus-visible::after { outline: 2px solid var(--focus); outline
 .diff-sums, .diff-count { font: 12px var(--mono); }
 .item-updates { display: grid; gap: 8px; margin: 12px 0 16px; }
 .item-updates h2 { margin: 0; }
+.market-head { display: flex; align-items: center; gap: 12px; }
+.market-head h1 { flex: 1; margin: 0; }
+.market-menu { width: 220px; }
+.market-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 16px 0 8px; }
+.market-bar .search { flex: 1 1 280px; margin: 0; }
+.market-tabs { display: flex; gap: 2px; padding: 3px; background: var(--surface); border-radius: 8px; }
+.market-tabs button { padding: 5px 12px; border: 0; border-radius: 6px; background: none; color: var(--muted); font-size: 13px; }
+.market-tabs button[aria-pressed="true"] { background: var(--hover); color: inherit; }
+.market-section { margin-top: 28px; }
+.market-section-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.market-section-head h2 { margin: 0; }
+.market-section-head button { display: inline-flex; align-items: center; gap: 4px; }
+.market-list { display: grid; }
+.market-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 32px; }
+.market-row, .market-shop { display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--border); }
+.market-shop { grid-template-columns: minmax(0, 1fr) auto; }
+.market-mark { display: grid; place-items: center; width: 36px; height: 36px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); font-weight: 600; }
+.market-main { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.market-main .badge { margin-left: 8px; }
+.market-main > * { margin: 0; }
+.market-main a { display: inline-flex; align-items: center; gap: 4px; justify-self: start; }
+.market-main a .icon { width: 12px; height: 12px; }
+.market-about { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.market-shops { display: grid; max-height: 60vh; overflow-y: auto; }
+.market-form { display: grid; gap: 8px; }
+.market-form input { padding: 6px 10px; border: 1px solid var(--control-border); border-radius: 8px; background: var(--bg); color: inherit; font: inherit; }
+@media (max-width: 720px) { .market-grid { grid-template-columns: minmax(0, 1fr); } }
 .registry-compare { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 16px; }
 .registry-compare p { margin: 0; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
 .registry-choice { display: grid; gap: 6px; min-width: 0; padding: 12px 14px; border: 1px solid var(--control-border); border-radius: 10px; cursor: pointer; overflow-wrap: anywhere; }
