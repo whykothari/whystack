@@ -2,6 +2,7 @@ import { el, icon, badge, pre, field, getJson, postJson, openInspector, closeIns
 import { again, asyncArea, freshAfterSaved, plural, providers, savedFirst } from "./sources.js";
 import { askUpdate, updates } from "./updatesarea.js";
 import { ago } from "./usage.js";
+import { findAll } from "./search.js";
 
 const AUTH = {
   signed_in: ["signed in", "on"],
@@ -247,7 +248,7 @@ function acpDetail(products, rerender) {
     const count = el("p", { className: "visually-hidden", role: "status" });
     const show = () => {
       const q = search.value.trim().toLowerCase();
-      const agents = data.agents.filter((a) => !q || `${a.name} ${a.id} ${a.authors.join(" ")} ${a.description}`.toLowerCase().includes(q));
+      const agents = findAll(data.agents, q, (a) => ({ name: a.name, text: `${a.id} ${a.authors.join(" ")} ${a.description}` }));
       list.replaceChildren(...(agents.length ? agents.map(agentRow) : [el("p", { className: "muted" }, "No agents match.")]));
       if (q) count.textContent = agents.length ? `${agents.length} ${agents.length === 1 ? "agent matches" : "agents match"}.` : "No agents match.";
       else if (count.textContent) count.textContent = `All ${data.agents.length} agents shown.`;

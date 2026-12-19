@@ -4,6 +4,7 @@ import { subRolesOf } from "./modes.js";
 import { addServers } from "./serveradd.js";
 import { firstSentence, plural, takenNames } from "./wizardparts.js";
 import { registryChoices, copyEntry } from "./registries.js";
+import { findAll } from "./search.js";
 
 export const without = (list, gone) => list.filter((n) => !gone.includes(n));
 export const withAll = (list, more) => [...list, ...more.filter((n) => !list.includes(n))];
@@ -70,7 +71,7 @@ function addMenu(label, options, onPick, create = null, more = null) {
   const draw = () => {
     const q = search.value.trim().toLowerCase();
     const known = [...options, ...outside];
-    const hits = known.filter((o) => !q || [o.name, o.about, o.registry ?? "", o.from ?? ""].join(" ").toLowerCase().includes(q));
+    const hits = findAll(known, q, (o) => ({ name: o.name, text: [o.about ?? "", o.registry ?? "", o.from ?? ""].join(" ") }));
     const tag = (o) => el("span", { className: "add-from" }, o.from ? `${o.registry} registry, in the plugin ${o.from}` : `${o.registry} registry`);
     list.replaceChildren(...(hits.length
       ? hits.map((o) => el("button", { type: "button", className: "role-menu-item add-item", onclick: () => {

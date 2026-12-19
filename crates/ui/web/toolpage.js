@@ -1,9 +1,12 @@
-import { el, icon, badge, field, getJson, postJson, focusLost } from "./dom.js";
+import { el, icon, badge, getJson, postJson, focusLost } from "./dom.js";
 import { offLists } from "./model.js";
 import { mcpSection, TOOLS_KEY } from "./manage.js";
 import { pluginSwitches } from "./toolswitch.js";
-import { applyBar, draftArea, drafts, editor, message, nameField, saveKey, saveTextOnClick, saveWhenChanged, say, section } from "./forms.js";
+import { applyBar, draftArea, drafts, editor, message, nameField, saveKey, saveTextOnClick, saveWhenChanged, say } from "./forms.js";
 import { ownerSkills } from "./skillrows.js";
+import { readProjects } from "./rolefiles.js";
+import { modeHref } from "./modes.js";
+import { projectHref } from "./workspaces.js";
 
 function toolServers(tool, model) {
   let value = {};
@@ -20,41 +23,46 @@ function toolServers(tool, model) {
 }
 const toolKind = (servers) => [...new Set(servers.map((s) => s.kind))].join(", ") || "skills only";
 const SWITCH_LINE = "A switch adds the server to Claude or Codex, or removes it, through the agent's own CLI.";
-const SERVER_LINE = "The server of the tool in each agent, with its sign-in. The plugin brings it. An older copy in an agent's own settings has a switch, so you can remove it.";
-function toolDetail(tool, model, refresh, head, onData) {
+const openRow = (href, name, note = null, sub = false) => el("a", { className: `plain-row used-row${sub ? " sub" : ""}`, href, ariaLabel: `Open ${name}` }, el("span", {}, name, note ? el("span", { className: "muted" }, ` ${note}`) : null), icon("chevron"));
+function usedBy(tool, model) {
+  const subs = (name) => (model.roles.find((r) => r.name === name)?.configs ?? []).map((c) => c.name).filter((n) => n !== name && tool.usedBy.includes(n));
+  const placed = new Set(tool.usedBy.flatMap(subs));
+  const roles = tool.usedBy.filter((name) => !placed.has(name)).flatMap((name) => [[name, false], ...subs(name).map((n) => [n, true])]);
+  const names = new Set(roles.map(([name]) => name));
+  const projects = el("div", {}, el("p", { className: "muted" }, "Reading your projects."));
+  readProjects().then((data) => {
+    const list = (data.projects ?? []).filter((p) => names.has(p.role));
+    projects.replaceChildren(list.length ? el("div", { className: "plain-rows" }, ...list.map((p) => openRow(projectHref(p.dir), p.name, p.role))) : el("p", { className: "muted" }, "No project uses these roles."));
+  }).catch((error) => projects.replaceChildren(el("p", { className: "warn" }, error.message)));
+  const column = (title, ...body) => el("div", {}, el("h2", {}, title), ...body);
+  return [el("div", { className: "used-cols" },
+    column("Roles", roles.length ? el("div", { className: "plain-rows" }, ...roles.map(([name, sub]) => openRow(modeHref(name), name, null, sub))) : el("p", { className: "muted" }, "No role lists it.")),
+    column("Projects", projects))];
+}
+export function toolParts(tool, model, onData) {
   const servers = toolServers(tool, model);
   const base = `plugin-registry/${tool.name}`;
-  const serverNodes = servers.length
-    ? mcpSection({ dir: "~" }, SERVER_LINE, ["claude", "codex"], { key: TOOLS_KEY, pick: (s) => s.stack === base, layout: "agents", title: "MCP servers", auto: true, onData, named: true, empty: "No agent loads its server now." })
-    : [el("h2", {}, "MCP servers"), el("p", { className: "muted" }, "This tool has no MCP server, so agents get only its skills.")];
-  const plugin = pluginSwitches(tool.name, () => serverNodes[0].querySelector?.("button")?.click());
-  return el("div", { className: "split-detail plugin-detail" },
-    el("div", { className: "product-head" }, el("h2", {}, tool.name), ...head, badge(toolKind(servers))),
-    el("p", { className: "muted" }, tool.description || "No description."),
-    ...servers.map((s) => field(servers.length > 1 ? `Runs, ${s.name}` : "Runs", el("code", {}, s.runs))),
-    field("Roles that list it", tool.usedBy.length ? el("span", {}, ...tool.usedBy.flatMap((r, i) => [i ? ", " : "", el("a", { href: `#/roles/${r}` }, r)])) : "no role yet"),
-    ...plugin,
-    ...serverNodes,
-    ...section("Skills",
-      ...(tool.skills.length ? ownerSkills(tool.skills.map((s) => ({ ...s, owner: base, ownerName: tool.name })), offLists(model)) : [el("p", { className: "muted" }, "No skill yet.")]),
-      el("div", { className: "button-row" }, el("a", { className: "button", href: `#/skills/new/${base}` }, "New skill in this tool"))),
-    el("details", { className: "more raw-json" },
-      el("summary", {}, "Raw JSON"),
-      el("p", { className: "muted small-text" }, "Use type stdio with a command from PATH, or type streamable-http with a URL. Put no secrets in it."),
-      editor(`${base}/mcp.json`, model.text.get(`${base}/mcp.json`) ?? "", refresh),
-      editor(`${base}/plugin.json`, model.text.get(`${base}/plugin.json`) ?? "", refresh),
-      applyBar()));
+  return {
+    servers,
+    kind: toolKind(servers),
+    turnOn: () => pluginSwitches(tool.name),
+    mcp: servers.length
+      ? () => mcpSection({ dir: "~" }, null, null, { key: TOOLS_KEY, pick: (s) => s.stack === base, layout: "agents", title: "MCP servers", auto: true, onData, named: true, empty: "No agent loads its server now." })
+      : null,
+    skills: () => [
+      el("div", { className: "section-head" }, el("h2", {}, "Skills"), el("a", { className: "button quiet", href: `#/skills/new/${base}` }, icon("plus"), "New skill")),
+      ...(tool.skills.length ? ownerSkills(tool.skills.map((s) => ({ ...s, owner: base, ownerName: tool.name })), offLists(model)) : [el("p", { className: "muted" }, "None yet.")])],
+    usedBy: tool.usedBy.length ? () => usedBy(tool, model) : null,
+    applyNote: () => [
+      el("p", { className: "muted small-text" }, "In mcp.json, use type stdio with a command from PATH, or type streamable-http with a URL. Put no secrets in it."),
+      applyBar()],
+  };
 }
-function outsideDetail(name, onData) {
+export function outsideDetail(name, onData) {
   return el("div", { className: "split-detail plugin-detail" },
     el("div", { className: "product-head" }, el("h2", {}, name), badge("not in the stack", "warning")),
     el("p", { className: "muted" }, "Claude or Codex on this computer has this server, but no stack tool holds it."),
-    ...mcpSection({ dir: "~" }, SWITCH_LINE, ["claude", "codex"], { key: TOOLS_KEY, pick: (s) => s.name === name, layout: "agents", title: "On this computer", auto: true, onData, empty: "No agent lists this server now." }));
-}
-export function toolPage(model, refresh, name, head = [], onData = null) {
-  if (name.startsWith("@")) return outsideDetail(name.slice(1), onData);
-  const tool = model.tools.find((t) => t.name === name);
-  return tool ? toolDetail(tool, model, refresh, head, onData) : null;
+    ...mcpSection({ dir: "~" }, SWITCH_LINE, null, { key: TOOLS_KEY, pick: (s) => s.name === name, layout: "agents", title: "On this computer", auto: true, onData, empty: "No agent lists this server now." }));
 }
 export const outsideServers = (data) => (data?.servers ?? []).filter((s) => !s.stack && (s.claude || s.codex));
 export function newToolForm(refresh) {

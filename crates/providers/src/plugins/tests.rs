@@ -106,3 +106,17 @@ fn finds_where_an_outside_skill_comes_from() {
     assert!(skill_sources(&home, "gone").is_empty());
     let _ = fs::remove_dir_all(&home);
 }
+
+#[test]
+fn reads_a_tool_from_a_plugin_folder() {
+    let home = std::env::temp_dir().join(format!("whystack-other-{}", std::process::id()));
+    fs::create_dir_all(home.join(".cursor/plugins/local/apify")).unwrap();
+    let m = Market { name: "m".into(), tools: vec!["apify".into(), "figma".into()], dirs: Default::default() };
+    let cursor = read_agent("cursor", &home, &m, &home);
+    assert!(cursor.added.contains("apify@m") && !cursor.added.contains("figma@m"));
+    assert_eq!(cursor.every.get("apify@m"), Some(&json!(true)));
+    assert!(read_agent("grok", &home, &m, &home).added.is_empty());
+    assert!(!has_project("cursor") && has_project("codex"));
+    assert_eq!(project_note("antigravity").as_deref(), Some("No per-project plugins in Antigravity"));
+    fs::remove_dir_all(&home).unwrap();
+}

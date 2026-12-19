@@ -1,8 +1,10 @@
 mod adapters;
 mod check_marketplaces;
+mod pictures;
 
 pub use adapters::*;
 pub use check_marketplaces::*;
+pub use pictures::{PICTURE_PATH, picture};
 
 use crate::find_stack::stack;
 use crate::mcp_servers::MCP_SCHEMA;

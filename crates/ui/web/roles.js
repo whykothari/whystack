@@ -100,11 +100,11 @@ function roleTokens(model, modes, mode) {
   return box;
 }
 
-function modePanel(model, modes, mode, tab, refresh) {
+export function modePanel(model, modes, mode, tab, refresh, { href = (id) => modeHref(mode.name, id), use = true, lead = null } = {}) {
   const core = mode.name === "core";
-  const tabs = core ? TABS.filter(([id]) => id === "skills" || id === "files") : TABS;
+  const tabs = [...(lead ? [lead] : []), ...(core ? TABS.filter(([id]) => id === "skills" || id === "files") : TABS)];
   const open = tabs.some(([id]) => id === tab) ? tab : tabs[0][0];
-  const kind = core ? null : mode.parent
+  const kind = !core && mode.parent
     ? el("span", { className: "badge type", title: `Sub-role of ${mode.parent}` }, el("span", { className: "visually-hidden" }, "Sub-role of "), mode.parent)
     : badge("role", "type");
   const title = el("h2", { tabIndex: -1 }, mode.name);
@@ -115,19 +115,20 @@ function modePanel(model, modes, mode, tab, refresh) {
       if (list.includes(mode.name)) stale.replaceWith(badge("needs Sync", "warning"));
     });
   }
-  const body = open === "files" ? filesTab(model, mode, refresh)
+  const body = lead && open === lead[0] ? lead[2]()
+    : open === "files" ? filesTab(model, mode, refresh)
     : open === "projects" ? projectsTab(model, mode)
       : modeLists(model, modes, mode, refresh, title)[open]();
-  const note = takeMade(mode.name) ? el("div", { className: "made-note", role: "status" }, icon("check"), `Made ${mode.name}.`, useOnProject(model, mode)) : null;
+  const note = use && takeMade(mode.name) ? el("div", { className: "made-note", role: "status" }, icon("check"), `Made ${mode.name}.`, useOnProject(model, mode)) : null;
   return el("div", { className: "split-detail mode-panel" },
     note,
     el("div", { className: "mode-head" },
       el("div", { className: "mode-head-text" },
         el("div", { className: "mode-title" }, title, kind, stale, roleTokens(model, modes, mode),
-          model.shelf && !core ? syncButton(modes, mode, refresh) : null, core ? null : useOnProject(model, mode)),
+          model.shelf && !core ? syncButton(modes, mode, refresh) : null, core || !use ? null : useOnProject(model, mode)),
         el("p", { className: "muted" }, mode.description || "No description."))),
     el("nav", { className: "tabs", ariaLabel: `Parts of ${mode.name}` }, ...tabs.map(([id, label]) => el("a", {
-      className: `tab${id === open ? " active" : ""}`, href: modeHref(mode.name, id === tabs[0][0] ? null : id), ariaCurrent: id === open ? "page" : null, dataset: { label },
+      className: `tab${id === open ? " active" : ""}`, href: href(id === tabs[0][0] ? null : id), ariaCurrent: id === open ? "page" : null, dataset: { label },
     }, label))),
     ...body.filter(Boolean));
 }

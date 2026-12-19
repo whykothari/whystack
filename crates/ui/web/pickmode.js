@@ -2,6 +2,7 @@ import { el, icon, getJson, postJson, openInspector, closeInspector } from "./do
 import { approvalFiles, approvalSum, forgetPreview, previewHref, previewStamp, projectHref, workspaceAdder } from "./projects.js";
 import { broke, hasMode, modeList, modeParts, pickSummary, plural, projectGroups, projectSettings, projectTag, SEARCH_FROM, settingValues, termOf, twice, warnings, worktreeTag } from "./pickparts.js";
 import { AGENT_LABELS, changedFold, FILE_NOTES, keepReopen, newChecks, nextSession, reopen, useBody } from "./pickfolds.js";
+import { findAll, byName } from "./search.js";
 
 export function openPickMode(model, kept = null, keptChecks = null, preset = null) {
   const state = kept ?? { groups: null, modes: [], project: null, mode: null, preset, run: null, check: null, choice: null, configOpen: false, step: 0, query: "", picker: false, error: null };
@@ -121,14 +122,13 @@ export function openPickMode(model, kept = null, keptChecks = null, preset = nul
 
   function projectList() {
     const q = state.query.trim().toLowerCase();
-    const has = (text) => text.toLowerCase().includes(q);
     const match = (p) => {
-      if (has(p.name)) return p;
-      const trees = (p.worktrees ?? []).filter((t) => has(t.name));
+      if (byName([p], q).length) return p;
+      const trees = byName(p.worktrees ?? [], q);
       return trees.length ? { ...p, worktrees: trees } : null;
     };
     const groups = state.groups
-      .map((g) => (!q || has(g.name) ? g : { ...g, items: g.items.map(match).filter(Boolean) }))
+      .map((g) => (!q || byName([g], q).length ? g : { ...g, items: findAll(g.items.map(match).filter(Boolean), q, (p) => ({ name: p.name, text: (p.worktrees ?? []).map((t) => t.name).join(" ") })) }))
       .filter((g) => g.items.length);
     if (!groups.length) return el("p", { className: "muted" }, `No project matches “${state.query.trim()}”.`);
     return el("div", { className: "journey-groups" }, ...groups.map((g) => el("div", { className: "journey-group", role: "group", ariaLabel: g.name },

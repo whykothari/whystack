@@ -86,6 +86,8 @@ fn handle(stream: TcpStream) -> std::io::Result<()> {
         (method == "GET").then(|| whystack_providers::mcp_servers::public_registry::icon(path)).flatten()
     {
         return send_icon(&stream, kind, &bytes);
+    } else if let Some((kind, bytes)) = (method == "GET").then(|| whystack_stack::plugins::picture(path)).flatten() {
+        return send_icon(&stream, kind, &bytes);
     } else if let Some((_, source, built_in)) = FILES.iter().find(|(p, _, _)| method == "GET" && *p == path) {
         return match file_bytes(source, built_in) {
             Ok(bytes) => send(&stream, "200 OK", content_type(source), &bytes),
