@@ -117,8 +117,13 @@ export const pageOf = (entry) => `#/${PAGE_OF[entry.kind] ?? "plugins"}/${encode
 const repoOf = (url) => url.replace(/^https:\/\/github\.com\//, "").replace(/\.git$/, "");
 export const itemHref = (shop, entry) => `#/marketplace/${[shop, entry.kind, entry.name].map(encodeURIComponent).join("/")}`;
 
+const initials = (name) => (name.split(/[-_.\s]+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join("") || "?").toUpperCase();
+const HUES = [350, 20, 42, 150, 175, 200, 225, 255, 280, 315];
+const hue = (name) => HUES[[...name].reduce((h, c) => Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0, 2166136261) % HUES.length];
+
 export function mark(name, shop, logo) {
-  const box = el("span", { className: "market-mark", ariaHidden: "true" }, name.charAt(0).toUpperCase());
+  const box = el("span", { className: "market-mark", ariaHidden: "true" }, initials(name));
+  box.style.setProperty("--hue", hue(name));
   if (logo) {
     const img = el("img", { src: `registry-icons/${encodeURIComponent(shop)}/${encodeURIComponent(name)}`, alt: "", loading: "lazy", onerror: () => img.remove() });
     box.append(img);

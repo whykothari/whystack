@@ -141,7 +141,11 @@ fn plugin_entries(root: &Path, out: &mut Vec<Entry>) {
         brought.extend(["mcp.json", ".mcp.json"].iter().flat_map(|p| servers(&file(p))));
         brought.sort();
         brought.dedup();
-        let logo = ["logo", "composerIcon"].iter().find_map(|k| manifest["interface"][k].as_str()).and_then(local_path);
+        let face = &manifest["interface"];
+        let logo = [&face["logo"], &face["composerIcon"], &manifest["icon"]]
+            .into_iter()
+            .find_map(Value::as_str)
+            .and_then(local_path);
         let icon = logo.zip(folder.as_deref()).map(|(p, f)| if f.is_empty() { p } else { format!("{f}/{p}") });
         out.push(Entry {
             kind: Kind::Plugin,

@@ -301,7 +301,8 @@ a.role-item-main:focus-visible::after { outline: 2px solid var(--focus); outline
 .market-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 32px; }
 .market-row, .market-shop { display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--border); }
 .market-shop { grid-template-columns: minmax(0, 1fr) auto; }
-.market-mark { position: relative; display: grid; place-items: center; width: 36px; height: 36px; overflow: hidden; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); font-weight: 600; }
+.market-mark { position: relative; display: grid; place-items: center; width: 36px; height: 36px; overflow: hidden; border-radius: 10px; background: linear-gradient(140deg, hsl(var(--hue) 90% 90%), hsl(calc(var(--hue) + 40) 85% 80%)); box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.6), inset 0 0 0 1px hsl(var(--hue) 60% 50% / 0.15); color: hsl(var(--hue) 55% 30%); font: 700 13px/1 ui-rounded, var(--sans); letter-spacing: 0.02em; }
+@media (prefers-color-scheme: dark) { .market-mark { background: linear-gradient(140deg, hsl(var(--hue) 45% 30%), hsl(calc(var(--hue) + 40) 45% 22%)); color: hsl(var(--hue) 90% 85%); box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.08); } }
 .market-mark img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: var(--bg); }
 .market-row { position: relative; }
 .market-row button, .market-row .button { position: relative; z-index: 1; }
@@ -310,7 +311,7 @@ a.role-item-main:focus-visible::after { outline: 2px solid var(--focus); outline
 .market-link::after { content: ""; position: absolute; inset: 0; }
 .market-row:hover .market-link { text-decoration: underline; text-underline-offset: 3px; }
 .market-item-head { display: grid; grid-template-columns: 56px minmax(0, 1fr) auto; align-items: center; gap: 16px; }
-.market-item-head .market-mark { width: 56px; height: 56px; font-size: 22px; border-radius: 12px; }
+.market-item-head .market-mark { width: 56px; height: 56px; font-size: 20px; border-radius: 16px; }
 .market-item-head h1 { margin: 0; }
 .market-about-text { white-space: pre-line; }
 .market-plain { grid-template-columns: minmax(0, 1fr); }

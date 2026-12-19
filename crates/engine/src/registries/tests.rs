@@ -44,17 +44,19 @@ fn reads_a_marketplace_and_a_skill_repo() {
     assert!(shape(&dir).unwrap().marketplace);
     assert_eq!(entries(&dir)[0].folder, None, "a source outside the repo has no folder");
     fs::remove_dir_all(dir).unwrap();
-    let market = r#"{"name":"m","plugins":[{"name":"p","source":"./plugins/p"},{"name":"q","source":"./plugins/q"}]}"#;
+    let market = r#"{"name":"m","plugins":[{"name":"p","source":"./plugins/p"},{"name":"q","source":"./plugins/q"},{"name":"r","source":"./plugins/r"}]}"#;
     let dir = repo(
         "logos",
         &[
             (".agents/plugins/marketplace.json", market),
             ("plugins/p/.codex-plugin/plugin.json", r#"{"interface":{"logo":"./assets/logo.png"}}"#),
             ("plugins/q/.codex-plugin/plugin.json", r#"{"interface":{"logo":"../../secret.png"}}"#),
+            ("plugins/r/.claude-plugin/plugin.json", r#"{"icon":"./logo.svg"}"#),
         ],
     );
     let icons: Vec<_> = entries(&dir).into_iter().map(|e| e.icon).collect();
-    assert_eq!(icons, [Some("plugins/p/assets/logo.png".to_string()), None], "a logo path must stay in the plugin");
+    let want = [Some("plugins/p/assets/logo.png".to_string()), None, Some("plugins/r/logo.svg".to_string())];
+    assert_eq!(icons, want, "a Codex logo or a Claude icon, and only inside the plugin");
     fs::remove_dir_all(dir).unwrap();
     let dir = repo("skills", &[("skills/b/SKILL.md", "---\nname: b\ndescription: \"Say \\\"b\\\"\"\n---\n")]);
     assert_eq!(entries(&dir)[0].description, "Say \"b\"");
