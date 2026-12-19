@@ -1,9 +1,16 @@
 import { el, icon, badge } from "./dom.js";
-import { toolPage, outsideServers, newToolForm } from "./edit.js";
+import { toolParts, outsideDetail, outsideServers } from "./edit.js";
+import { pluginWizard } from "./pluginwizard.js";
+import { fileBox } from "./rolefiles.js";
+import { markdown, withoutFrontmatter } from "./md.js";
+import { modePanel } from "./roles.js";
+import { modesOf } from "./modes.js";
 import { lastToolCheck } from "./manage.js";
+import { firstSentence } from "./wizardparts.js";
+import { findAll, byName } from "./search.js";
+import { sortHeads, sortBy } from "./sortcol.js";
 
 const CLAUDE = ".claude-plugin/marketplace.json";
-const CODEX = ".agents/plugins/marketplace.json";
 const EXTENSION = "com.whykothari.whystack";
 const KINDS = [
   { type: "role", folder: "roles", name: "Role" },
@@ -20,7 +27,7 @@ function json(text) {
   }
 }
 
-const count = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+const baseName = (path) => path.split("/").at(-1).replace(/\.md$/, "");
 
 function hookParts(text) {
   const hooks = json(text);
@@ -34,7 +41,6 @@ function files(paths, folder, sub, ext) {
 
 export function pluginList(model) {
   const paths = [...model.text.keys()];
-  const codex = new Set((json(model.text.get(CODEX))?.plugins ?? []).map((p) => p.name));
   const list = (json(model.text.get(CLAUDE))?.plugins ?? []).map((entry) => {
     const folder = String(entry.source ?? "").replace(/^\.\/(stack\/)?/, "");
     const [base, name] = folder.split("/");
@@ -42,9 +48,13 @@ export function pluginList(model) {
     const typed = KINDS.find((k) => k.type === manifest?.extensions?.[EXTENSION]?.["plugin-type"]);
     const kind = typed ?? KINDS.find((k) => k.folder === base) ?? OTHER;
     const owner = kind.type === "role" ? model.roles.find((r) => r.name === name) : kind.type === "tool" ? model.tools.find((t) => t.name === name) : null;
+    const last = folder.split("/").at(-1);
     return {
       name: entry.name,
+      label: kind.type === "role" && last !== entry.name ? last : undefined,
       folder: name,
+      path: folder,
+      manifest: manifest ?? {},
       kind,
       typed: Boolean(typed),
       tool: kind.type === "tool" ? owner : null,
@@ -52,10 +62,9 @@ export function pluginList(model) {
       skills: owner?.skills.length ?? 0,
       mcp: owner?.mcpServers ?? [],
       hooks: hookParts(model.text.get(`${folder}/hooks/hooks.json`)),
-      commands: files(paths, folder, "commands", ".md").length,
-      agents: files(paths, folder, "agents", ".md").length,
+      commands: files(paths, folder, "commands", ".md").map(baseName),
+      agents: files(paths, folder, "agents", ".md").map(baseName),
       needs: (entry.dependencies ?? []).map((d) => (typeof d === "string" ? d : d.name)),
-      codex: codex.has(entry.name),
     };
   });
   for (const plugin of list) plugin.neededBy = list.filter((p) => p.needs.includes(plugin.name)).map((p) => p.name);
@@ -66,55 +75,70 @@ const hrefOf = (plugin, type = null) => `#/plugins/${type ? `type/${type}/` : ""
 
 const typeTag = (plugin) => badge(plugin.kind.type === "other" ? "no type" : plugin.kind.type, "type");
 
-function nameLinks(names, list) {
-  return el("span", {}, ...names.flatMap((n, i) => {
-    const target = list.find((p) => p.name === n);
-    return [i ? ", " : "", target ? el("a", { href: hrefOf(target) }, n) : n];
-  }));
+
+const TABS = [["overview", "Overview"], ["setup", "Setup"], ["mcp", "MCP servers"], ["skills", "Skills"], ["plugins", "Plugins"], ["hooks", "Hooks"], ["agents", "Agents"], ["commands", "Commands"], ["roles-projects", "Roles & projects"], ["files", "Files"]];
+const tabHref = (plugin, id) => `${hrefOf(plugin)}${id === "overview" ? "" : `/${id}`}`;
+const plainRows = (items) => el("div", { className: "plain-rows" }, ...items.map((item) => el("div", { className: "plain-row" }, ...[item].flat())));
+const pluginLink = (name, list) => (list.some((p) => p.name === name) ? el("a", { href: hrefOf({ name }) }, name) : el("span", {}, name, el("span", { className: "muted" }, " not in the stack")));
+const rowsPage = (title, items) => (items.length ? () => [el("h2", {}, title), plainRows(items)] : null);
+
+function pictureUrl(folder, src) {
+  if (/^[a-z]+:|^\/\//i.test(src)) return null;
+  const parts = [];
+  for (const part of `${folder}/${src}`.split("/")) {
+    if (part === "..") parts.pop();
+    else if (part && part !== ".") parts.push(part);
+  }
+  return `/stack-pictures/${parts.map(encodeURIComponent).join("/")}`;
 }
 
-function linkLine(label, names, list) {
-  if (!names.length) return null;
-  if (names.length <= 4) return el("p", { className: "meta" }, `${label} `, nameLinks(names, list));
-  return el("details", { className: "meta more" }, el("summary", {}, `${label} ${names.length} plugins`), nameLinks(names, list));
+function facts(plugin, servers) {
+  const m = plugin.manifest;
+  const repo = typeof m.repository === "string" ? m.repository : m.repository?.url;
+  const rows = [
+    ...servers.map((s) => ["URL", s.runs || s.name]),
+    ["Version", [m.version, m.license].filter(Boolean).join(" · ")],
+    ["Author", m.author?.name ?? (typeof m.author === "string" ? m.author : "")],
+    ["Source", /^https:\/\//.test(repo ?? "") ? el("a", { href: repo, target: "_blank", rel: "noopener noreferrer" }, repo.replace(/^https:\/\/(www\.)?(github\.com\/)?/, "")) : repo],
+  ].filter(([, value]) => value);
+  return rows.length ? el("dl", { className: "plugin-facts" }, ...rows.flatMap(([label, value]) => [el("dt", {}, label), el("dd", {}, value)])) : null;
 }
 
-const harness = (plugin) => (plugin.codex ? "Claude and Codex" : "Claude only");
-
-function pluginDetail(plugin, list, sameHarness) {
-  const parts = [
-    plugin.skills ? badge(count(plugin.skills, "skill")) : null,
-    plugin.mcp.length ? badge(count(plugin.mcp.length, "MCP server")) : null,
-    plugin.hooks.length ? badge(count(plugin.hooks.length, "hook")) : null,
-    plugin.commands ? badge(count(plugin.commands, "command")) : null,
-    plugin.agents ? badge(count(plugin.agents, "agent")) : null,
-  ].filter(Boolean);
-  const missing = plugin.needs.filter((n) => !list.some((p) => p.name === n));
-  if (missing.length) parts.push(badge(`${count(missing.length, "needed plugin")} missing`, "accent"));
-  const role = plugin.kind.type === "role";
-  return el("div", { className: "split-detail plugin-detail" },
-    el("div", { className: "product-head" }, el("h2", {}, plugin.name), typeTag(plugin)),
-    el("p", { className: "muted" }, plugin.description || "No description."),
-    el("div", { className: "badges" }, ...(parts.length ? parts : [badge("no parts yet")])),
-    linkLine("Needs", plugin.needs, list),
-    linkLine("Needed by", plugin.neededBy, list),
-    sameHarness ? null : el("p", { className: "meta" }, harness(plugin)),
-    role ? el("div", { className: "button-row" }, el("a", { className: "button", href: `#/roles/${encodeURIComponent(plugin.folder)}` }, "Open the role")) : null);
+function overview(plugin, list, model, servers) {
+  const readme = model.text.get(`${plugin.path}/README.md`);
+  const links = (title, names) => (names.length ? [el("h2", {}, title), plainRows(names.map((n) => pluginLink(n, list)))] : []);
+  return [
+    facts(plugin, servers),
+    ...(plugin.tool?.usedBy.length ? [] : links("Needed by", plugin.neededBy)),
+    readme ? el("div", { className: "md" }, ...markdown(withoutFrontmatter(readme).replace(/^\s*# .*\n/, ""), (src) => pictureUrl(plugin.path, src))) : null,
+  ];
 }
 
-function anatomy() {
-  const part = (title, text) => el("div", { className: "part" }, el("strong", {}, title), el("span", { className: "muted" }, text));
-  return el("details", { className: "more" }, el("summary", {}, "How a plugin is built"), el("div", { className: "anatomy" },
-    el("div", { className: "parts" },
-      part("Skills", "SKILL.md folders"),
-      part("MCP servers", "mcp.json, often for a tool"),
-      part("Hooks", "hooks/hooks.json"),
-      part("Commands and agents", "commands/, agents/"),
-      part("Other plugins", "dependencies in the marketplace")),
-    el("div", { className: "arrow", ariaHidden: "true" }, "→"),
-    el("div", { className: "part whole" }, el("strong", {}, "Plugin"), el("span", { className: "muted" }, "one folder and one marketplace entry")),
-    el("div", { className: "part outside" }, el("strong", {}, "Not in a plugin: permissions"),
-      el("span", { className: "muted" }, "Each computer keeps its own. The stack does not set them."))));
+function pluginDetail(plugin, list, model, refresh, tab) {
+  const tool = plugin.tool ? toolParts(plugin.tool, model, () => {}, refresh) : null;
+  const pages = {
+    overview: () => overview(plugin, list, model, tool?.servers ?? []),
+    setup: tool?.turnOn,
+    mcp: tool?.mcp,
+    skills: tool?.skills,
+    plugins: rowsPage("Plugins", plugin.needs.map((n) => pluginLink(n, list))),
+    hooks: rowsPage("Hooks", plugin.hooks),
+    agents: rowsPage("Agents", plugin.agents),
+    commands: rowsPage("Commands", plugin.commands.map((c) => `/${plugin.name}:${c}`)),
+    "roles-projects": tool?.usedBy,
+    files: () => [...fileBox(model, `${plugin.path}/`, plugin.name, refresh, { start: "README.md", empty: "This plugin has no file." }), ...(tool ? tool.applyNote() : [])],
+  };
+  const tabs = TABS.filter(([id]) => pages[id]);
+  const open = tabs.some(([id]) => id === tab) ? tab : "overview";
+  return el("div", { className: "split-detail plugin-detail mode-panel" },
+    el("div", { className: "detail-top" }, el("div", { className: "mode-head" },
+      el("div", { className: "mode-head-text" },
+        el("div", { className: "mode-title" }, el("h2", {}, plugin.label ?? plugin.name), typeTag(plugin), tool ? badge(tool.kind) : null),
+        el("p", { className: "muted" }, plugin.description || "No description."))),
+    el("nav", { className: "tabs", ariaLabel: `Parts of ${plugin.name}` }, ...tabs.map(([id, label]) => el("a", {
+      className: `tab${id === open ? " active" : ""}`, href: tabHref(plugin, id), ariaCurrent: id === open ? "page" : null, dataset: { label },
+    }, label)))),
+    ...pages[open]().filter(Boolean));
 }
 
 function chipLinks(list, chosen) {
@@ -126,38 +150,162 @@ function chipLinks(list, chosen) {
 }
 
 let query = "";
+const rail = { query: "", type: null, folded: false };
+
 addEventListener("hashchange", () => {
-  if (!location.hash.startsWith("#/plugins")) query = "";
+  if (location.hash.startsWith("#/plugins")) return;
+  query = "";
+  rail.query = "";
+  rail.type = null;
 });
 
-function searchText(plugin) {
-  return `${plugin.name} ${plugin.description} ${plugin.kind.type}`.toLowerCase();
+const pluginSort = { key: "name", dir: 1, picked: false };
+const COLUMNS = [
+  { key: "name", label: "Plugin", value: (p) => p.label ?? p.name },
+  { key: "type", label: "Type", value: (p) => p.kind.type },
+  { key: "skills", label: "Skills", num: true, first: -1, value: (p) => p.skills },
+  { key: "mcp", label: "MCP", num: true, first: -1, value: (p) => p.mcp.length },
+  { key: "hooks", label: "Hooks", num: true, first: -1, value: (p) => p.hooks.length },
+];
+const fields = (plugin) => ({ name: plugin.label ?? plugin.name, text: `${plugin.label ? plugin.name : ""} ${plugin.description} ${plugin.kind.type}`.trim() });
+
+const num = (label, n) => el("span", { className: `role-num${n ? "" : " zero"}` },
+  el("span", { className: "visually-hidden" }, `${label}: `),
+  el("span", { className: "role-value" }, String(n)));
+
+function listRow(name, about, href, tag, parts) {
+  const item = el("div", { className: "role-row", role: "listitem" },
+    el("span", { className: "role-name" },
+      el("span", { className: "role-line" }, el("a", { className: "role-open", href }, el("span", { className: "role-leaf" }, name))),
+      el("span", { className: "role-about" }, about)),
+    el("span", { className: "plugin-type" }, tag),
+    num("Skills", parts.skills), num("MCP servers", parts.mcp), num("Hooks", parts.hooks));
+  item.onclick = (event) => {
+    if (!event.target.closest("a, button")) location.hash = href;
+  };
+  return item;
 }
 
-export function pluginsArea(model, refresh, type = null, selected = null) {
+const outsideOf = (s) => ({ name: `@${s.name}`, label: s.name, description: "MCP server in an agent, not in the stack", kind: { type: "outside" }, skills: 0, mcp: [s], hooks: [] });
+
+
+function newPlugin() {
+  const item = (href, text) => el("a", { className: "role-menu-item", role: "menuitem", href }, text);
+  const menu = el("div", { className: "role-menu", popover: "auto", role: "menu", ariaLabel: "New plugin" },
+    item("#/registries", "Marketplace"), item("#/plugins/new", "Add custom plugin"));
+  let from = null;
+  const place = () => {
+    const box = from.getBoundingClientRect();
+    if (box.bottom < 0 || box.top > innerHeight) return menu.hidePopover();
+    const below = innerHeight - box.bottom > 100;
+    menu.style.setProperty("top", below ? `${Math.round(box.bottom + 4)}px` : "auto");
+    menu.style.setProperty("bottom", below ? "auto" : `${Math.round(innerHeight - box.top + 4)}px`);
+    menu.style.setProperty("left", `${Math.round(Math.max(8, Math.min(box.left, innerWidth - 188)))}px`);
+  };
+  menu.addEventListener("beforetoggle", (event) => event.newState === "open" && from && place());
+  menu.addEventListener("toggle", (event) => {
+    const open = event.newState === "open";
+    from?.setAttribute("aria-expanded", String(open));
+    document[open ? "addEventListener" : "removeEventListener"]("scroll", place, true);
+    if (open) menu.querySelector(".role-menu-item")?.focus();
+  });
+  menu.addEventListener("click", (event) => event.target.closest("a") && menu.hidePopover());
+  const opener = (className, ...text) => {
+    const node = el("button", { type: "button", className, ariaHasPopup: "menu", ariaExpanded: "false" }, ...text);
+    node.popoverTargetElement = menu;
+    node.addEventListener("click", () => {
+      from = node;
+    });
+    return node;
+  };
+  return { menu, opener };
+}
+
+function pluginRail(list, selected, add) {
+  const all = [...list, ...outsideServers(lastToolCheck()).map(outsideOf)];
+  const typeOf = (p) => (p.kind.type === "outside" ? "tool" : p.kind.type);
+  const types = [[null, "All"], ...KINDS.map((k) => [k.type, `${k.name}s`])].filter(([t]) => !t || all.some((p) => typeOf(p) === t));
+  const chips = el("div", { className: "rail-chips", role: "group", ariaLabel: "Plugin type" });
+  const rows = el("nav", { className: "rows split-list mode-rail plugin-rail", ariaLabel: "Plugins" });
+  const search = el("input", { type: "search", value: rail.query, placeholder: "Find a plugin", ariaLabel: "Find a plugin", className: "search rail-search", spellcheck: false, dataset: { focusKey: "plugin-rail-search" } });
+  const fill = () => {
+    chips.replaceChildren(...types.map(([type, label]) => {
+      const chip = el("button", { type: "button", className: `chip${rail.type === type ? " active" : ""}`, ariaPressed: String(rail.type === type) }, label);
+      chip.onclick = () => {
+        rail.type = type;
+        fill();
+      };
+      return chip;
+    }));
+    const shown = all.filter((p) => !rail.type || typeOf(p) === rail.type);
+    const found = rail.query.trim() ? findAll(shown, rail.query.trim(), fields) : sortBy(shown, { key: "name", dir: 1 }, COLUMNS);
+    rows.replaceChildren(...found.map((p) => el("a", { className: `row${p.name === selected ? " active" : ""}`, href: hrefOf(p), ariaCurrent: p.name === selected ? "page" : null },
+      el("span", {}, p.label ?? p.name), el("span", { className: "rail-type" }, typeOf(p) === "other" ? "" : typeOf(p)))),
+    ...(found.length ? [] : [el("p", { className: "muted rail-none" }, "No plugin matches.")]), ...add);
+  };
+  search.oninput = () => {
+    rail.query = search.value;
+    fill();
+  };
+  fill();
+  return el("div", { className: "plugin-rail-body", id: "plugin-rail" }, search, chips, rows);
+}
+
+function rolePage(model, refresh, plugin, tab, list) {
+  if (plugin.kind.type !== "role") return null;
+  const modes = modesOf(model);
+  const mode = modes.find((m) => m.name === (plugin.label ?? plugin.name));
+  return mode ? modePanel(model, modes, mode, tab, refresh, { href: (id) => `${hrefOf(plugin)}${id ? `/${id}` : ""}`, use: false, lead: ["overview", "Overview", () => overview(plugin, list, model, [])] }) : null;
+}
+
+function detailPage(model, refresh, list, name, tab) {
+  const plugin = list.find((p) => p.name === name);
+  const panel = name === "new" ? pluginWizard(model, refresh) : name.startsWith("@") ? outsideDetail(name.slice(1), () => {})
+    : plugin ? rolePage(model, refresh, plugin, tab, list) ?? pluginDetail(plugin, list, model, refresh, tab)
+      : el("div", { className: "split-detail" }, el("h2", {}, name), el("p", { className: "muted" }, "The marketplace has no plugin with this name."));
+  const fold = el("button", { type: "button", className: "icon-button rail-fold" }, icon("panel"));
+  fold.setAttribute("aria-controls", "plugin-rail");
+  const add = newPlugin();
+  const split = el("div", { className: "split roles-split" },
+    el("div", { className: "rail-col" }, el("div", { className: "rail-head" }, el("span", {}, "Plugins"), el("div", { className: "rail-tools" }, fold)), pluginRail(list, name, [add.opener("row new-row", el("span", {}, icon("plus"), "New plugin")), add.menu])),
+    panel);
+  const setFold = () => {
+    split.classList.toggle("folded", rail.folded);
+    fold.ariaExpanded = String(!rail.folded);
+    fold.ariaLabel = rail.folded ? "Show the plugin list" : "Hide the plugin list";
+    fold.title = fold.ariaLabel;
+  };
+  fold.onclick = () => {
+    rail.folded = !rail.folded;
+    setFold();
+  };
+  setFold();
+  return [el("h1", { className: "visually-hidden" }, "Plugins"), add.opener("small crumb-tail", icon("plus"), "New plugin"), split];
+}
+
+export function pluginsArea(model, refresh, type = null, selected = null, tab = null) {
   const list = pluginList(model);
+  if (selected) return detailPage(model, refresh, list, selected, tab);
   const chosen = KINDS.some((k) => k.type === type) ? type : null;
   const shown = chosen ? list.filter((p) => p.kind.type === chosen) : list;
-  const withTools = chosen === null || chosen === "tool";
-  const pick = selected ?? shown[0]?.name ?? null;
-  const sameHarness = list.length > 0 && list.every((p) => p.codex === list[0].codex);
   const untyped = list.filter((p) => !p.typed).length;
-  const form = withTools ? newToolForm(refresh) : null;
-  const rows = el("nav", { className: "rows split-list", ariaLabel: "Plugins" });
-  const chips = el("nav", { className: "chips filter", ariaLabel: "Plugin type" });
+  const rows = el("div", { role: "list", ariaLabel: "Plugins" });
+  const head = el("div", { className: "role-row role-head" });
+  const chips = el("nav", { className: "chips", ariaLabel: "Plugin type" });
   const count = el("p", { className: "meta search-count", role: "status" });
   const search = el("input", { type: "search", value: query, placeholder: "Find a plugin", ariaLabel: "Find a plugin", className: "search", spellcheck: false, dataset: { focusKey: "plugin-search" } });
-  const row = (id, label, tag) => el("a", { className: id === pick ? "row active" : "row", href: hrefOf({ name: id }, chosen), ariaCurrent: id === pick ? "page" : null }, el("span", {}, label), tag);
-  const fill = (data = lastToolCheck()) => {
-    const q = search.value.trim().toLowerCase();
-    const matching = list.filter((p) => !q || searchText(p).includes(q));
-    const found = shown.filter((p) => matching.includes(p));
+  const fill = () => {
+    const q = search.value.trim();
+    const matching = findAll(list, q, fields);
+    const found = findAll(shown, q, fields);
     chips.replaceChildren(...chipLinks(matching, chosen));
-    const outside = withTools ? outsideServers(data).filter((s) => !q || s.name.toLowerCase().includes(q)) : [];
-    rows.replaceChildren(
-      ...found.map((p) => row(p.name, p.name, typeTag(p))),
-      ...(outside.length ? [el("div", { className: "row group-head" }, el("span", {}, "Not in the stack")), ...outside.map((s) => row(`@${s.name}`, s.name, null))] : []),
-      ...(found.length + outside.length ? [] : [el("div", { className: "row empty" }, el("span", { className: "muted" }, "No plugin matches."))]));
+    const outside = chosen === null || chosen === "tool" ? byName(outsideServers(lastToolCheck()), q).map(outsideOf) : [];
+    const order = (items) => (q && !pluginSort.picked ? items : sortBy(items, pluginSort, COLUMNS));
+    const family = (items) => (items.length ? [el("div", { className: "role-family", role: "none" }, ...order(items).map((p) =>
+      listRow(p.label ?? p.name, firstSentence(p.description) || "No description.", hrefOf(p, chosen), p.kind.type === "outside" ? badge("outside", "type") : typeTag(p), { skills: p.skills, mcp: p.mcp.length, hooks: p.hooks.length })))] : []);
+    head.replaceChildren(...sortHeads(COLUMNS, pluginSort, fill));
+    rows.replaceChildren(...family(found), ...family(outside),
+      ...(found.length + outside.length ? [] : [el("p", { className: "muted" }, "No plugin matches.")]));
     count.textContent = q ? `${found.length} of ${shown.length} plugins shown.` : "";
   };
   search.oninput = () => {
@@ -165,25 +313,16 @@ export function pluginsArea(model, refresh, type = null, selected = null) {
     fill();
   };
   fill();
-  const plugin = list.find((p) => p.name === pick);
-  const detail = (pick && toolPage(model, refresh, pick, plugin ? [typeTag(plugin)] : [], (data) => fill(data)))
-    ?? (plugin ? pluginDetail(plugin, list, sameHarness)
-      : el("div", { className: "split-detail" }, el("h2", {}, pick ?? "No plugins"), el("p", { className: "muted" }, pick ? "The marketplace has no plugin with this name." : "The marketplace lists no plugins.")));
+  const add = newPlugin();
   return [
     el("h1", {}, "Plugins"),
-    el("p", { className: "muted" }, "What Claude or Codex installs. A role is a mode for a project. A tool holds the skills and MCP servers for one outside program. A mod changes Claude Code itself. Pick one to see it."),
-    sameHarness ? el("p", { className: "meta" }, list[0].codex ? "All plugins work in Claude and Codex." : "All plugins work in Claude only.") : null,
     untyped ? el("p", { className: "meta warn" }, `${untyped === 1 ? "1 plugin has" : `${untyped} plugins have`} no plugin-type in plugin.json, so whystack uses the folder.`) : null,
-    chips,
-    el("div", { className: "button-row" }, search, form ? el("button", { type: "button", onclick: () => {
-      document.getElementById("new-tool")?.scrollIntoView({ block: "start" });
-      form.focus();
-    } }, icon("plus"), "New tool") : null),
+    el("div", { className: "plugin-bar" }, chips, search, add.opener("plugin-add", icon("plus"), "New plugin")),
     count,
-    el("div", { className: "split gap" }, rows, detail),
-    ...(form ? form.nodes : []),
-    el("h2", {}, "About plugins"),
-    anatomy(),
-    el("p", { className: "meta" }, "From .claude-plugin/marketplace.json. The type comes from extensions.\"com.whykothari.whystack\".\"plugin-type\" in each plugin.json. Codex plugins have no dependencies, so in Codex you turn on each needed plugin yourself."),
+    el("div", { className: "role-list plugin-list" },
+      head,
+      rows,
+      add.opener("role-add", icon("plus"), "New plugin")),
+    add.menu,
   ];
 }

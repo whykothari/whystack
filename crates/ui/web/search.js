@@ -1,9 +1,11 @@
-export function score(label, query) {
+function score(label, query) {
   const text = label.toLowerCase();
   if (!query) return 1;
   const at = text.indexOf(query);
   if (at === 0) return 4;
-  if (at > 0) return text[at - 1] === " " || text[at - 1] === "/" || text[at - 1] === "-" ? 3 : 2;
+  if (at > 0 && (text[at - 1] === " " || text[at - 1] === "/" || text[at - 1] === "-")) return 3;
+  if (query.length > 1 && text.split(/[\s/_-]+/).map((w) => w[0] ?? "").join("").includes(query)) return 2.5;
+  if (at > 0) return 2;
   let from = 0;
   for (const letter of query) {
     from = text.indexOf(letter, from) + 1;
@@ -36,6 +38,15 @@ function wordScore(entry, word, typo) {
   return entry.words.some((w) => oneEdit(word, w) || oneEdit(word, w.slice(0, word.length))) ? 0.5 : 0;
 }
 
+const FAR = 10000;
+
+function place(entry, word) {
+  const inName = entry.name.indexOf(word);
+  if (inName >= 0) return inName;
+  const inText = entry.text.indexOf(word);
+  return inText >= 0 ? FAR + inText : 2 * FAR;
+}
+
 export function findAll(items, query, fields) {
   const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
   if (!words.length) return items;
@@ -47,15 +58,19 @@ export function findAll(items, query, fields) {
   const run = (typo) => entries
     .map((entry) => {
       let total = 0;
+      let at = 0;
       for (const word of words) {
         const hit = wordScore(entry, word, typo);
         if (!hit) return null;
         total += hit;
+        at += place(entry, word);
       }
-      return { item: entry.item, total };
+      return { item: entry.item, total, at, size: entry.name.length };
     })
     .filter(Boolean)
-    .sort((a, b) => b.total - a.total);
+    .sort((a, b) => b.total - a.total || a.at - b.at || a.size - b.size);
   const exact = run(false);
   return (exact.length ? exact : run(true)).map((hit) => hit.item);
 }
+
+export const byName = (items, query) => findAll(items, query, (item) => ({ name: item.name, text: "" }));

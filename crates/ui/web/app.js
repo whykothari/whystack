@@ -189,9 +189,9 @@ function editRoute(area, parts, model) {
       if (a === "new") return [rolesArea(model, refreshModel, "new", b ?? null), "New role"];
       return a ? [rolesArea(model, refreshModel, a, b ?? null), a] : [rolesArea(model, refreshModel)];
     case "plugins":
-      if (a === "new") return [pluginsArea(model, refreshModel, "tool"), "New tool"];
-      if (a === "type") return c ? [pluginsArea(model, refreshModel, b, c), c.replace(/^@/, "")] : [pluginsArea(model, refreshModel, b)];
-      return a ? [pluginsArea(model, refreshModel, null, a), a.replace(/^@/, "")] : [pluginsArea(model, refreshModel)];
+      if (a === "new") return [pluginsArea(model, refreshModel, null, "new"), "New plugin"];
+      if (a === "type") return c ? [pluginsArea(model, refreshModel, b, c, more[0] ?? null), c.replace(/^@/, "")] : [pluginsArea(model, refreshModel, b)];
+      return a ? [pluginsArea(model, refreshModel, null, a, b ?? null), a.replace(/^@/, "")] : [pluginsArea(model, refreshModel)];
     case "hooks":
       return [hooksArea(model, refreshModel)];
     case "registries":
@@ -273,6 +273,8 @@ function render() {
   const areaAt = area === home() || !areasOf().includes(area) ? 0 : 1;
   const shown = trail.length > areaAt + 1 ? trail.slice(areaAt) : [];
   crumbs.replaceChildren(...shown.map((c, i) => (i === shown.length - 1 ? el("span", {}, c.label) : el("a", { href: c.href }, c.label))));
+  const tail = view.querySelector(":scope > .crumb-tail");
+  if (tail) crumbs.append(tail);
   crumbs.hidden = shown.length === 0;
   const title = trail.at(-1)?.label ?? AREAS[area]?.name ?? "";
   document.title = title && title !== "Welcome" ? `${title} · whystack` : "whystack";
@@ -285,10 +287,6 @@ function render() {
       if (lack > 0) view.style.minHeight = `${view.offsetHeight + lack}px`;
       main.scrollTop = held;
       view.querySelector(".tabs .tab.active")?.focus({ preventScroll: true });
-    } else if (parts[0] === "plugins" && parts[1] === "new") {
-      const heading = document.getElementById("new-tool");
-      heading?.scrollIntoView({ block: "start" });
-      heading?.nextElementSibling?.querySelector("input")?.focus({ preventScroll: true });
     } else {
       main.scrollTop = 0;
       focusPage();

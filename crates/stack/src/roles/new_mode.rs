@@ -1,5 +1,5 @@
 use super::new_mode_files::{Files, Lists, names, role_files};
-use super::new_servers::{CopyServer, NewServers, new_servers};
+use super::new_servers::{CopyServer, NewServers, new_servers, tool_servers};
 use super::{is_plugin_ref, key_list, mode_name_free, tool_plugins, with_list, write_deps};
 use crate::Stack;
 use crate::find_stack::stack;
@@ -128,7 +128,7 @@ fn role_server_plan(stack: &Path, value: &Value, copy: CopyServer) -> Result<(Fi
     Ok((files, added))
 }
 
-fn write_files(stack: &Path, files: &Files) -> (Written, Result<(), String>) {
+pub(super) fn write_files(stack: &Path, files: &Files) -> (Written, Result<(), String>) {
     let mut written = Vec::new();
     for (path, text) in files {
         let full = stack.join(path);
@@ -142,7 +142,7 @@ fn write_files(stack: &Path, files: &Files) -> (Written, Result<(), String>) {
     (written, Ok(()))
 }
 
-fn undo(written: Written, dirs: &[PathBuf]) {
+pub(super) fn undo(written: Written, dirs: &[PathBuf]) {
     for (full, old) in written.into_iter().rev() {
         let _ = match old {
             Some(text) => whystack_base::safe_write::write(&full, text, None).map_err(|e| e.to_string()),
@@ -156,7 +156,7 @@ fn undo(written: Written, dirs: &[PathBuf]) {
     }
 }
 
-fn keep_secrets(secrets: &Files) -> Vec<String> {
+pub(super) fn keep_secrets(secrets: &Files) -> Vec<String> {
     secrets
         .iter()
         .filter(|(account, secret)| whystack_base::secret_store::set(SECRETS, account, secret).is_err())
@@ -177,6 +177,20 @@ pub fn role_servers_json(body: &str, copy: CopyServer) -> Result<String, String>
     drop(lock);
     let warnings = keep_secrets(&added.secrets);
     Ok(json!({ "ok": true, "names": added.names, "warnings": warnings }).to_string())
+}
+
+pub fn tool_servers_json(body: &str, copy: CopyServer) -> Result<String, String> {
+    let value = parse(body)?;
+    let lock = stack_lock()?;
+    let stack = stack()?;
+    let (files, secrets) = tool_servers(&stack, &value, copy)?;
+    let (written, result) = write_files(&stack, &files);
+    if let Err(e) = result {
+        undo(written, &[]);
+        return Err(format!("{e}. The page put the stack back as it was"));
+    }
+    drop(lock);
+    Ok(json!({ "ok": true, "warnings": keep_secrets(&secrets) }).to_string())
 }
 
 pub fn mode_json(body: &str, copy: CopyServer) -> Result<String, String> {

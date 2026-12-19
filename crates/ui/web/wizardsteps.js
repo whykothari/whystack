@@ -166,7 +166,7 @@ export function skillsStep(w) {
   const folded = (label, names) => (names.length ? el("details", { className: "more" }, el("summary", {}, label),
     el("div", { className: "chips" }, ...names.map((n) => el("span", { className: "chip static" }, n)))) : null);
   return el("div", {},
-    el("p", { className: "muted" }, `Pick skills from skill-registry/. The mode names each one in its config. ${state.name || "The mode"} gets a skill of its own name too.`),
+    el("p", { className: "muted" }, w.skillNote ?? `Pick skills from skill-registry/. The mode names each one in its config. ${state.name || "The mode"} gets a skill of its own name too.`),
     search,
     q ? group("Search", null, candidates.filter((s) => `${s.name} ${s.description}`.toLowerCase().includes(q)).map(row)) ?? el("p", { className: "muted" }, "No skill matches.")
       : el("div", {},
@@ -205,6 +205,22 @@ function tokenLine(chip) {
   return el("div", { className: "preview-line" }, el("span", { className: "preview-label" }, "Tokens"), chip);
 }
 
+export function drawDiffs(holder, sums, files, button) {
+  const counted = files.map((f) => ({ ...f, lines: lineDiff(f.before, f.after) }));
+  const total = (kind, list) => list.filter((l) => l.kind === kind).length;
+  sums.replaceChildren(...changeCounts(counted.reduce((s, f) => s + total("add", f.lines), 0), counted.reduce((s, f) => s + total("del", f.lines), 0)));
+  holder.replaceChildren(
+    el("p", { className: "muted small-text" }, `${plural(files.length, "file")} that ${button} writes · ${files.filter((f) => f.new).length} new`),
+    el("div", { className: "preview-diffs" }, ...counted.map((f) => el("details", { className: "diff-file" },
+      el("summary", {}, icon("chevron"), el("span", { className: "diff-path" }, f.path),
+        el("span", { className: "diff-count" }, f.new ? el("span", { className: "muted" }, "new ") : null, ...changeCounts(total("add", f.lines), total("del", f.lines)))),
+      el("div", { className: "diff" }, ...f.lines.map((l) => (l.kind === "hunk"
+        ? el("div", { className: "diff-row diff-hunk" }, el("span", { className: "diff-hunk-text" }, l.text))
+        : el("div", { className: `diff-row${l.kind === "same" ? "" : ` diff-${l.kind}`}` },
+          el("span", { className: "diff-sign" }, l.kind === "add" ? "+" : l.kind === "del" ? "−" : " "),
+          el("span", { className: "diff-text" }, l.text)))))))));
+}
+
 export function previewStep(w) {
   const { state, refresh, parent, go, tokens } = w;
   const repeats = dropRepeats(w);
@@ -221,21 +237,7 @@ export function previewStep(w) {
   const apply = el("button", { type: "button", className: "primary" }, "Apply");
   const missing = state.servers.flatMap((s) => (s.inputs ?? []).filter((i) => i.secret && !s.secrets?.[i.name]).map((i) => `${s.name} ${i.name}`));
   const sums = el("span", { className: "diff-sums" });
-  const drawFiles = (files) => {
-    const counted = files.map((f) => ({ ...f, lines: lineDiff(f.before, f.after) }));
-    const total = (kind, list) => list.filter((l) => l.kind === kind).length;
-    sums.replaceChildren(...changeCounts(counted.reduce((s, f) => s + total("add", f.lines), 0), counted.reduce((s, f) => s + total("del", f.lines), 0)));
-    holder.replaceChildren(
-      el("p", { className: "muted small-text" }, `${plural(files.length, "file")} that Apply writes · ${files.filter((f) => f.new).length} new`),
-      el("div", { className: "preview-diffs" }, ...counted.map((f) => el("details", { className: "diff-file" },
-        el("summary", {}, icon("chevron"), el("span", { className: "diff-path" }, f.path),
-          el("span", { className: "diff-count" }, f.new ? el("span", { className: "muted" }, "new ") : null, ...changeCounts(total("add", f.lines), total("del", f.lines)))),
-        el("div", { className: "diff" }, ...f.lines.map((l) => (l.kind === "hunk"
-          ? el("div", { className: "diff-row diff-hunk" }, el("span", { className: "diff-hunk-text" }, l.text))
-          : el("div", { className: `diff-row${l.kind === "same" ? "" : ` diff-${l.kind}`}` },
-            el("span", { className: "diff-sign" }, l.kind === "add" ? "+" : l.kind === "del" ? "−" : " "),
-            el("span", { className: "diff-text" }, l.text)))))))));
-  };
+  const drawFiles = (files) => drawDiffs(holder, sums, files, "Apply");
   if (state.preview?.files) drawFiles(state.preview.files);
   else if (state.preview?.error) holder.replaceChildren(el("p", { className: "warn" }, state.preview.error));
   else {

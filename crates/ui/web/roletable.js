@@ -4,6 +4,7 @@ import { openPickMode } from "./pickmode.js";
 import { subRolesOf, modeHref } from "./modes.js";
 import { firstSentence } from "./wizardparts.js";
 import { readProjects } from "./rolefiles.js";
+import { sortHeads, sortBy } from "./sortcol.js";
 
 const skillTotal = (modes, mode) => new Set([...(modes.find((m) => m.name === "core")?.skills ?? []), ...mode.skills]).size;
 const pluginTotal = (mode) => new Set([...mode.tools, ...mode.plugins]).size;
@@ -56,29 +57,41 @@ function rowMenu(model, mode) {
   return [opener, menu];
 }
 
+const roleSort = { key: "name", dir: 1 };
+
 function roleList(model, modes) {
   const core = modes.find((m) => m.name === "core");
   const roles = modes.filter((m) => !m.parent && m.name !== "core");
-  const used = new Map();
+  const counts = new Map();
+  let failed = false;
+  let stale = [];
+  const columns = [
+    { key: "name", label: "Mode", value: (m) => m.name },
+    { key: "projects", label: "Projects", num: true, first: -1, value: (m) => counts.get(m.name) ?? -1 },
+    { key: "plugins", label: "Plugins", num: true, first: -1, value: pluginTotal },
+    { key: "skills", label: "Skills", num: true, first: -1, value: (m) => skillTotal(modes, m) },
+  ];
   const num = (label, text) => {
     const none = text === "–";
     return el("span", { className: `role-num${text === "0" || none ? " zero" : ""}` },
       el("span", { className: "visually-hidden" }, `${label}: ${none ? "none" : ""}`),
       el("span", { className: "role-value", ariaHidden: none ? "true" : null }, text));
   };
+  const projectText = (mode) => {
+    if (mode.name === "core") return "all";
+    if (failed) return "?";
+    return counts.has(mode.name) ? String(counts.get(mode.name)) : "…";
+  };
   const row = (mode, kind) => {
     const isCore = mode.name === "core";
-    const projects = num("Projects", isCore ? "all" : "…");
-    const mark = el("span", { className: "role-mark" });
-    if (!isCore) used.set(mode.name, projects);
     const item = el("div", { className: `role-row ${kind}`, role: "listitem" },
       el("span", { className: "role-name" },
         el("span", { className: "role-line" },
           el("a", { className: "role-open", href: modeHref(mode.name) },
             ...(mode.parent ? [el("span", { className: "role-parent" }, mode.parent), el("span", { className: "role-slash" }, "/")] : []), el("span", { className: "role-leaf" }, mode.name)),
-          mark),
+          stale.includes(mode.name) ? badge("needs Sync", "warning") : el("span", { className: "role-mark" })),
         el("span", { className: "role-about" }, aboutOf(mode))),
-      projects,
+      num("Projects", projectText(mode)),
       num("Plugins", isCore ? "–" : String(pluginTotal(mode))),
       num("Skills", String(isCore ? mode.skills.length : skillTotal(modes, mode))),
       el("span", { className: "role-act" }, ...(isCore ? [] : rowMenu(model, mode))));
@@ -88,28 +101,27 @@ function roleList(model, modes) {
     };
     return item;
   };
-  const families = [];
-  if (core) families.push([row(core, "core")]);
-  for (const mode of roles) families.push([row(mode, "role"), ...subRolesOf(modes, mode.name).map((sub) => row(sub, "sub"))]);
+  const head = el("div", { className: "role-row role-head" });
+  const body = el("div", { role: "list", ariaLabel: "Roles and sub-roles" });
+  const draw = () => {
+    head.replaceChildren(...sortHeads(columns, roleSort, draw), el("span"));
+    const families = core ? [[row(core, "core")]] : [];
+    for (const mode of sortBy(roles, roleSort, columns)) families.push([row(mode, "role"), ...sortBy(subRolesOf(modes, mode.name), roleSort, columns).map((sub) => row(sub, "sub"))]);
+    body.replaceChildren(...families.map((rows) => el("div", { className: "role-family", role: "none" }, ...rows)));
+  };
+  draw();
   readProjects().then((data) => {
-    for (const [name, cell] of used) {
-      const n = (data.projects ?? []).filter((p) => p.role === name).length;
-      cell.querySelector(".role-value").textContent = String(n);
-      cell.classList.toggle("zero", !n);
-    }
+    for (const mode of modes) counts.set(mode.name, (data.projects ?? []).filter((p) => p.role === mode.name).length);
   }).catch(() => {
-    for (const cell of used.values()) cell.querySelector(".role-value").textContent = "?";
-  });
+    failed = true;
+  }).then(draw);
   if (model.shelf) {
     staleRoles().then((list) => {
-      for (const item of families.flat()) if (list.includes(item.dataset.mode)) item.querySelector(".role-mark").replaceWith(badge("needs Sync", "warning"));
+      stale = list;
+      draw();
     });
   }
-  return el("div", { className: "role-list" },
-    el("div", { className: "role-row role-head", ariaHidden: "true" },
-      el("span", {}, "Mode"), el("span", { className: "role-num" }, "Projects"), el("span", { className: "role-num" }, "Plugins"), el("span", { className: "role-num" }, "Skills"), el("span")),
-    el("div", { role: "list", ariaLabel: "Roles and sub-roles" },
-      ...families.map((rows) => el("div", { className: "role-family", role: "none" }, ...rows))),
+  return el("div", { className: "role-list" }, head, body,
     el("a", { className: "role-add", href: "#/roles/new" }, icon("plus"), "New role"));
 }
 

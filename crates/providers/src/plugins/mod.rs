@@ -1,4 +1,4 @@
-use crate::agents::{find_bin, run_capped_all};
+use crate::agents::run_capped_all;
 use serde_json::{Map, Value, json};
 use std::collections::HashSet;
 use std::fs;
@@ -9,9 +9,11 @@ use whystack_stack::find_stack::{home, root, short};
 
 mod agent_plugins;
 mod edit_codex_config;
+mod other_agents;
 mod skill_sources;
 pub use agent_plugins::*;
 pub use edit_codex_config::*;
+pub use other_agents::*;
 pub use skill_sources::*;
 
 #[cfg(test)]

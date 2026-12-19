@@ -2,11 +2,10 @@ use super::*;
 
 pub const LIMIT: Duration = Duration::from_secs(90);
 pub const MARKETPLACE: &str = ".claude-plugin/marketplace.json";
-pub const AGENTS: [&str; 2] = ["claude", "codex"];
-
 pub struct Market {
     pub name: String,
     pub tools: Vec<String>,
+    pub dirs: std::collections::HashMap<String, PathBuf>,
 }
 
 pub fn market() -> Result<Market, String> {
@@ -14,14 +13,18 @@ pub fn market() -> Result<Market, String> {
     let text = fs::read_to_string(stack.join(MARKETPLACE)).map_err(|e| format!("cannot read the marketplace: {e}"))?;
     let value: Value = serde_json::from_str(&text).map_err(|e| format!("the marketplace is not valid JSON: {e}"))?;
     let name = value["name"].as_str().ok_or("the marketplace has no name")?.to_string();
-    let tools = value["plugins"]
+    let entries: Vec<&Value> = value["plugins"]
         .as_array()
         .into_iter()
         .flatten()
         .filter(|p| whystack_stack::plugins::plugin_type(&stack, p) == "tool")
-        .filter_map(|p| p["name"].as_str().map(str::to_string))
         .collect();
-    Ok(Market { name, tools })
+    let tools = entries.iter().filter_map(|p| p["name"].as_str().map(str::to_string)).collect();
+    let dirs = entries
+        .iter()
+        .filter_map(|p| Some((p["name"].as_str()?.to_string(), stack.join(p["source"].as_str()?))))
+        .collect();
+    Ok(Market { name, tools, dirs })
 }
 
 pub fn read_json(path: &Path) -> Value {
@@ -103,7 +106,7 @@ pub fn tools_where(agent: &str, enabled: bool) -> HashSet<String> {
     let (Some(home), Ok(m), Ok(repo)) = (home(), market(), root()) else {
         return HashSet::new();
     };
-    let state = if agent == "claude" { read_claude(&home, &m, &repo) } else { read_codex(&home, &m, &repo) };
+    let state = read_agent(agent, &home, &m, &repo);
     let suffix = format!("@{}", m.name);
     m.tools
         .into_iter()
@@ -123,9 +126,11 @@ pub fn project_value(agent: &str, dir: &Path, id: &str) -> Value {
             }
         }
         Value::Null
-    } else {
+    } else if agent == "codex" {
         let value = &read_toml(&dir.join(".codex/config.toml"))["plugins"][id]["enabled"];
         if value.is_boolean() { value.clone() } else { Value::Null }
+    } else {
+        Value::Null
     }
 }
 
@@ -150,10 +155,19 @@ pub fn status_json(dir: &str) -> Result<String, String> {
     let repo = root()?;
     let mut agents = Map::new();
     let mut states = Vec::new();
-    for agent in AGENTS {
-        let found = find_bin(agent).is_some() && crate::agents::connected_agents::usable(agent);
-        let state = if agent == "claude" { read_claude(&home, &m, &repo) } else { read_codex(&home, &m, &repo) };
-        let mut info = json!({ "found": found, "market": state.market });
+    for agent in ALL_AGENTS {
+        let found = crate::agents::bin_of(agent).is_some() && crate::agents::connected_agents::usable(agent);
+        if !found && !has_project(agent) {
+            continue;
+        }
+        let state = read_agent(agent, &home, &m, &repo);
+        let mut info = json!({
+            "found": found,
+            "market": state.market,
+            "name": crate::agents::connected_agents::name_of(agent),
+            "project": has_project(agent),
+            "projectNote": project_note(agent),
+        });
         if let (Some(dir), "codex") = (&project, agent) {
             info["trusted"] = json!(codex_trusted(&home, dir));
             info["tracked"] = json!(codex_tracked(dir));
@@ -201,7 +215,7 @@ pub fn status_json(dir: &str) -> Result<String, String> {
 
 pub fn run(agent: &str, dir: &Path, args: &[&str]) -> Result<(), String> {
     crate::agents::connected_agents::require(agent)?;
-    let bin = find_bin(agent).ok_or_else(|| format!("cannot find the {agent} CLI on this computer"))?;
+    let bin = crate::agents::bin_of(agent).ok_or_else(|| format!("cannot find the {agent} CLI on this computer"))?;
     let mut command = Spec::new(bin);
     command.current_dir(dir).args(args);
     let (ok, text) = run_capped_all(&mut command, LIMIT)?;
@@ -215,7 +229,7 @@ pub fn run(agent: &str, dir: &Path, args: &[&str]) -> Result<(), String> {
 }
 
 pub fn ensure_market(agent: &str, home: &Path, m: &Market, repo: &Path) -> Result<(), String> {
-    let state = if agent == "claude" { read_claude(home, m, repo).market } else { read_codex(home, m, repo).market };
+    let state = read_agent(agent, home, m, repo).market;
     match state {
         "ok" => Ok(()),
         "other" => Err(format!("{agent} has a marketplace named {} from another folder; remove it first", m.name)),

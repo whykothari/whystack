@@ -1,6 +1,7 @@
 import { el, icon, badge, getJson, keepFocus, returnTo } from "./dom.js";
 import { outsideServers } from "./edit.js";
 import { group } from "./wizardparts.js";
+import { byName } from "./search.js";
 
 function letter(name) {
   return el("span", { className: "server-icon letter", ariaHidden: "true" }, (name.match(/[a-z0-9]/i)?.[0] ?? "?").toUpperCase());
@@ -158,7 +159,7 @@ export function addServers(ctx) {
     } else if (custom) {
       rows = [customForm()];
     } else if (side === "installed") {
-      rows = (installed ?? []).filter((s) => !q || s.name.toLowerCase().includes(q))
+      rows = byName(installed ?? [], q)
         .map((s) => addRow(`mac:${s.name}`, s, `On this Mac · ${s.agents}`, ["Mac"], () => ({ name: unique(s.name.toLowerCase().replace(/[^a-z0-9-]+/g, "-")), source: "mac", installed: true, from: s.name, inputs: [] })));
       if (installed === null) rows.push(el("p", { className: "muted" }, "Reading the servers on this Mac."));
       else if (!rows.length) rows = [el("p", { className: "muted" }, installed.length ? "No server matches." : "No server on this Mac outside the stack.")];

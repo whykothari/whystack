@@ -41,6 +41,56 @@ fn plugin_server(name: &str, definition: &Value) -> Result<Value, String> {
     Ok(server)
 }
 
+fn secrets_of(name: &str, server: &Value, text: &str, out: &mut Files) -> Result<(), String> {
+    for (key, secret) in server["secrets"].as_object().into_iter().flatten() {
+        let secret = secret.as_str().unwrap_or_default();
+        if secret.is_empty() {
+            continue;
+        }
+        if text.contains(secret) {
+            return Err(format!("the definition of {name} holds the value of {key}; write ${{{key}}} there"));
+        }
+        out.push((format!("{name}/{key}"), secret.to_string()));
+    }
+    Ok(())
+}
+
+pub fn tool_servers(stack: &Path, value: &Value, copy: CopyServer) -> Result<(Files, Files), String> {
+    let tool = text_of(value, "tool")?;
+    check_name(tool)?;
+    let path = format!("{PLUGINS}/{tool}/mcp.json");
+    let old = std::fs::read_to_string(stack.join(&path)).map_err(|e| format!("cannot read {path}: {e}"))?;
+    let mut file: Value = serde_json::from_str(&old).map_err(|e| format!("{path} is not valid JSON: {e}"))?;
+    let mut secrets = Files::new();
+    put_servers(&mut file, tool, value, copy, &mut secrets)?;
+    let text = serde_json::to_string_pretty(&file).unwrap_or_default() + "\n";
+    Ok((vec![(path, text)], secrets))
+}
+
+pub fn put_servers(
+    file: &mut Value,
+    tool: &str,
+    value: &Value,
+    copy: CopyServer,
+    secrets: &mut Files,
+) -> Result<(), String> {
+    for server in value["servers"].as_array().into_iter().flatten() {
+        let name = text_of(server, "name")?;
+        check_name(name)?;
+        if !file["mcpServers"].is_object() {
+            file["mcpServers"] = json!({});
+        }
+        if file["mcpServers"].get(name).is_some() {
+            return Err(format!("{tool} already has a server named {name}"));
+        }
+        let copied = if server["installed"] == true { Some(copy(name)?) } else { None };
+        let definition = plugin_server(name, copied.as_ref().unwrap_or(&server["definition"]))?;
+        secrets_of(name, server, &definition.to_string(), secrets)?;
+        file["mcpServers"][name] = definition;
+    }
+    Ok(())
+}
+
 pub fn new_servers(stack: &Path, value: &Value, copy: CopyServer) -> Result<NewServers, String> {
     let pretty = |v: &Value| serde_json::to_string_pretty(v).unwrap_or_default() + "\n";
     let mut out = NewServers::default();
@@ -54,16 +104,7 @@ pub fn new_servers(stack: &Path, value: &Value, copy: CopyServer) -> Result<NewS
         let copied = if server["installed"] == true { Some(copy(name)?) } else { None };
         let definition = plugin_server(name, copied.as_ref().unwrap_or(&server["definition"]))?;
         let text = pretty(&json!({ "$schema": MCP_SCHEMA, "mcpServers": { name: definition } }));
-        for (key, secret) in server["secrets"].as_object().into_iter().flatten() {
-            let secret = secret.as_str().unwrap_or_default();
-            if secret.is_empty() {
-                continue;
-            }
-            if text.contains(secret) {
-                return Err(format!("the definition of {name} holds the value of {key}; write ${{{key}}} there"));
-            }
-            out.secrets.push((format!("{name}/{key}"), secret.to_string()));
-        }
+        secrets_of(name, server, &text, &mut out.secrets)?;
         let description = format!("The {name} MCP server.");
         let plugin = json!({
             "$schema": PLUGIN_SCHEMA,
