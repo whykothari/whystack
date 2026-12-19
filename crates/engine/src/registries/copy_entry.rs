@@ -54,6 +54,30 @@ fn note_source(url: &str, commit: &str, folder: &str, to: &Path) -> Result<(), S
     whystack_base::safe_write::write(&file, text, None).map_err(|e| format!("cannot write {SOURCE}: {e}"))
 }
 
+fn page(url: &str, folder: &str, commit: &str) -> Option<String> {
+    let repo = url.strip_prefix("https://")?.trim_end_matches(".git");
+    if !repo.starts_with("github.com/") {
+        return Some(format!("https://{repo}"));
+    }
+    Some(format!("https://{repo}/tree/{commit}/{folder}").trim_end_matches('/').to_owned())
+}
+
+fn installed_page(kind: &str, row: &lock::Row) -> Option<String> {
+    let shop = super::find(&row.shop).ok()?;
+    let copy = git_copy::copy_of(&shop)?;
+    let (entry, _) = lookup(&copy, kind, &row.entry).ok()?;
+    if let Some(folder) = &entry.folder {
+        return page(&shop.url, folder, &row.commit);
+    }
+    let source = &plugin(&copy, &row.entry)["source"];
+    match source["source"].as_str()? {
+        "github" => page(&format!("https://github.com/{}", source["repo"].as_str()?), "", &row.commit),
+        "url" => page(source["url"].as_str()?, "", &row.commit),
+        "git-subdir" => page(source["url"].as_str()?, source["path"].as_str()?.trim_start_matches("./"), &row.commit),
+        _ => None,
+    }
+}
+
 pub fn plugin(copy: &Path, name: &str) -> Value {
     market(copy)["plugins"]
         .as_array()
@@ -249,7 +273,11 @@ pub fn install(
     if let Some(old) = &old
         && !replace
     {
-        return items::clash(&stack, old, top, name, &row, &entry.description);
+        let pages = [
+            lock::read(&stack)?.get(&format!("{old}/{name}")).and_then(|prior| installed_page(old, prior)),
+            page(&source.url, &source.folder, &source.commit),
+        ];
+        return items::clash(&stack, old, top, name, &row, &entry.description, pages);
     }
     if top != SKILLS && top != "roles" {
         let have = plugin_names(MARKETPLACES[0])?;

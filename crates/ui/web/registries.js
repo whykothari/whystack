@@ -18,12 +18,19 @@ export async function registryChoices(kind) {
 const undoable = new Map();
 const itemKey = (kind, name) => `${kind}:${name}`;
 
-function comparison(title, item) {
-  return el("div", { className: "registry-main" },
-    el("strong", {}, title),
-    el("span", {}, item.shop ?? "yours"),
-    el("span", { className: "muted small-text" }, item.commit?.slice(0, 7) || "Unknown version"),
-    el("p", {}, item.description || "No description."));
+function choiceCard(value, title, item, checked) {
+  const page = item.page?.startsWith("https://")
+    ? el("a", { href: item.page, target: "_blank", rel: "noopener", className: "small-text" }, "View source", icon("external"))
+    : null;
+  return el("label", { className: "registry-choice" },
+    el("span", { className: "registry-choice-head" },
+      el("input", { type: "radio", name: "clash-pick", value, checked }),
+      el("strong", {}, title)),
+    el("span", { className: "registry-choice-meta" },
+      el("span", {}, item.shop ?? "yours"),
+      el("span", { className: "muted" }, item.commit?.slice(0, 7) || "Unknown version")),
+    el("p", {}, item.description || "No description."),
+    page);
 }
 
 export async function copyEntry({ registry, kind, name }) {
@@ -34,10 +41,14 @@ export async function copyEntry({ registry, kind, name }) {
     undoable.delete(key);
     return true;
   }
-  const replace = await askModal(`${name} is already in your stack`, [
-    el("div", { className: "registry-compare" }, comparison("Installed", clash.installed), comparison("New", clash.incoming)),
-  ], [{ label: "Keep", value: false }, { label: "Replace", value: true, tone: "warn" }]);
-  if (!replace) return false;
+  const cards = el("div", { className: "registry-compare" },
+    choiceCard("installed", "Installed", clash.installed, true),
+    choiceCard("new", "New", clash.incoming, false));
+  const use = await askModal(`Which ${name} do you want?`, [
+    el("p", { className: "muted" }, "Only one item can use a name. You can undo a replace once."),
+    cards,
+  ], [{ label: "Cancel", value: false }, { label: "Use selected", value: true, tone: "primary" }]);
+  if (!use || cards.querySelector("input:checked")?.value !== "new") return false;
   await postJson("api/registries/pick", { ...pick, replace: true });
   undoable.set(key, { shop: registry, entry: name, kind: clash.incoming.kind, name });
   return true;

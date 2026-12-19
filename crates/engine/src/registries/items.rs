@@ -43,6 +43,7 @@ pub fn clash(
     name: &str,
     row: &lock::Row,
     description: &str,
+    pages: [Option<String>; 2],
 ) -> Result<Value, String> {
     let rows = lock::read(stack)?;
     let prior = rows.get(&format!("{old}/{name}"));
@@ -58,8 +59,8 @@ pub fn clash(
             .unwrap_or_default()
     };
     Ok(json!({"ok":false,"clash":{
-        "installed":{"kind":old.split('/').next(),"name":name,"shop":prior.map(|p|&p.shop),"commit":prior.map(|p|&p.commit),"description":desc},
-        "incoming":{"kind":kind,"name":name,"shop":row.shop,"commit":row.commit,"description":description}
+        "installed":{"kind":old.split('/').next(),"name":name,"shop":prior.map(|p|&p.shop),"commit":prior.map(|p|&p.commit),"description":desc,"page":pages[0]},
+        "incoming":{"kind":kind,"name":name,"shop":row.shop,"commit":row.commit,"description":description,"page":pages[1]}
     }}))
 }
 

@@ -286,7 +286,15 @@ a.role-item-main:focus-visible::after { outline: 2px solid var(--focus); outline
 .diff-sums, .diff-count { font: 12px var(--mono); }
 .registry { display: grid; gap: 8px; margin-top: 24px; }
 .registry-compare { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 16px; }
-.registry-compare p { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+.registry-compare p { margin: 0; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+.registry-choice { display: grid; gap: 6px; min-width: 0; padding: 12px 14px; border: 1px solid var(--control-border); border-radius: 10px; cursor: pointer; overflow-wrap: anywhere; }
+.registry-choice:has(input:checked) { border-color: var(--focus); box-shadow: inset 0 0 0 1px var(--focus); }
+.registry-choice-head { display: flex; align-items: center; gap: 8px; }
+.registry-choice-head input { margin: 0; }
+.registry-choice-meta { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 13px; }
+.registry-choice a { display: inline-flex; align-items: center; gap: 4px; justify-self: start; }
+.registry-choice a .icon { width: 12px; height: 12px; }
+@media (max-width: 600px) { .registry-compare { grid-template-columns: minmax(0, 1fr); } }
 .registry details { margin: 0; }
 .registry p { margin: 0; overflow-wrap: anywhere; }
 .row.registry-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px; }
