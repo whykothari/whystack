@@ -284,7 +284,8 @@ a.role-item-main:focus-visible::after { outline: 2px solid var(--focus); outline
 .step-head > .add-server { margin: 0; flex: none; }
 .preview-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
 .diff-sums, .diff-count { font: 12px var(--mono); }
-.registry { display: grid; gap: 8px; margin-top: 24px; }
+.item-updates { display: grid; gap: 8px; margin: 12px 0 16px; }
+.item-updates h2 { margin: 0; }
 .registry-compare { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 16px; }
 .registry-compare p { margin: 0; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
 .registry-choice { display: grid; gap: 6px; min-width: 0; padding: 12px 14px; border: 1px solid var(--control-border); border-radius: 10px; cursor: pointer; overflow-wrap: anywhere; }
@@ -295,11 +296,6 @@ a.role-item-main:focus-visible::after { outline: 2px solid var(--focus); outline
 .registry-choice a { display: inline-flex; align-items: center; gap: 4px; justify-self: start; }
 .registry-choice a .icon { width: 12px; height: 12px; }
 @media (max-width: 600px) { .registry-compare { grid-template-columns: minmax(0, 1fr); } }
-.registry details { margin: 0; }
-.registry p { margin: 0; overflow-wrap: anywhere; }
 .row.registry-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px; }
 .registry-main { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
-.registry-form input { flex: 1 1 160px; min-width: 0; padding: 6px 10px; border: 1px solid var(--control-border); border-radius: 8px; background: var(--bg); color: inherit; font: inherit; }
-.registry .product-head { justify-content: flex-start; }
-.registry .product-head h2 { margin: 0; }
 .row.registry-row span { max-width: none; font-family: inherit; }

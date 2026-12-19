@@ -13,7 +13,7 @@ const [edit, plugins, projects, manage, sidefoot, usage, notices, roles, registr
   ? await Promise.all([import("./edit.js"), import("./plugins.js"), import("./projects.js"), import("./manage.js"), import("./sidefoot.js"), import("./usagemodal.js"), import("./notices.js"), import("./roles.js"), import("./registries.js")])
   : [{}, {}, {}, {}, {}, {}, {}, {}, {}];
 const { rolesArea } = roles;
-const { registriesArea } = registries;
+const { updatesBox } = registries;
 const { skillsArea, newSkillPage, skillPage, hooksArea, hasDrafts } = edit;
 const { pluginsArea } = plugins;
 const { workspacesSection, projectAtPage } = projects;
@@ -28,7 +28,6 @@ const AREAS = {
   skills: { name: "Skills", icon: "bolt" },
   plugins: { name: "Plugins", icon: "link" },
   hooks: { name: "Hooks", icon: "hook" },
-  registries: { name: "Registries", icon: "download" },
   mac: { name: "This computer", icon: "mac" },
   providers: { name: "Providers", icon: "plug" },
   projects: { name: "Projects", icon: "folder" },
@@ -42,7 +41,7 @@ const AREAS = {
 
 const VIEWS = {
   hosted: { name: "Hosted", areas: ["welcome", "stack", "install", "changes", "feedback"] },
-  manage: { name: "Manage", areas: ["welcome", "mac", "projects", "roles", "plugins", "skills", "hooks", "registries", "providers"] },
+  manage: { name: "Manage", areas: ["welcome", "mac", "projects", "roles", "plugins", "skills", "hooks", "providers"] },
   setup: { name: "Setup", areas: ["setup"] },
 };
 
@@ -91,6 +90,7 @@ function route(parts, area) {
     if (state.error) return page([el("p", { className: "warn" }, state.error)]);
     if (!state.model) return page([el("p", { className: "muted" }, "Reading the repo.")]);
     const [nodes, label] = editRoute(area, parts, state.model);
+    if (!label) nodes.splice(1, 0, updatesBox(area, refreshModel));
     return label ? page(nodes, [...areaCrumbs, { label, href: location.hash }]) : page(nodes);
   }
   switch (area) {
@@ -131,7 +131,7 @@ function route(parts, area) {
   return stackRoute(parts, state.model);
 }
 
-const EDIT_AREAS = ["roles", "skills", "plugins", "hooks", "registries"];
+const EDIT_AREAS = ["roles", "skills", "plugins", "hooks"];
 
 async function refreshModel(note) {
   const { files, times } = await getJson(filesUrl);
@@ -194,8 +194,6 @@ function editRoute(area, parts, model) {
       return a ? [pluginsArea(model, refreshModel, null, a), a.replace(/^@/, "")] : [pluginsArea(model, refreshModel)];
     case "hooks":
       return [hooksArea(model, refreshModel)];
-    case "registries":
-      return [registriesArea(refreshModel)];
     case "skills":
       if (a === "new") return [newSkillPage(model, refreshModel, b && c ? `${b}/${c}` : null), "New skill"];
       if (a === "roles" && c && model.shelf) return [skillPage("skills", c, more.join("/"), model, refreshModel), c];

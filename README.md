@@ -159,7 +159,9 @@ whystack caches each catalog in `~/.whystack/cache/registries/<name>/`. At insta
 
 `whystack.lock` records the registry, entry, commit, and git tree for each installed item. An update skips items without a record. Each update or replacement keeps one backup per item in `~/.whystack/state/backup/`. Undo restores the previous files and lock record once. The write lock in `~/.whystack/state/write.lock` keeps two commands from writing to the stack at the same time.
 
-whystack-ui refreshes a copy older than 24 hours in the background. `whystack registry update` and the Refresh button do it at once. When a refresh fails, the old copy stays, and the Registries page shows its age and the error. `whystack mode` never reads the network.
+whystack-ui refreshes a copy older than 24 hours in the background. `whystack registry update` does it at once. When a refresh fails, the old copy stays, and `whystack registry list` shows the error. `whystack mode` never reads the network.
+
+When a registry has a newer version of an installed item, the Plugins, Hooks, Skills, or Roles page shows it under Registry updates, with an Update button. After an update, Undo shows there once.
 
 ## whystack-ui
 
