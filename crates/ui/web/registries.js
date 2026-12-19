@@ -106,16 +106,25 @@ export function updatesBox(area, refresh) {
 }
 
 const TABS = [["all", "All"], ["plugin", "Plugins"], ["skill", "Skills"], ["mcp", "MCP"]];
-const KIND_LABEL = { plugin: "Plugin", skill: "Skill", mcp: "MCP server", role: "Role" };
+export const KIND_LABEL = { plugin: "Plugin", skill: "Skill", mcp: "MCP server", role: "Role" };
 const PAGE_OF = { skill: "skills", role: "roles" };
 const SHOWN = 6;
 const SCANS = { ath: "Agent Trust Hub", socket: "Socket", snyk: "Snyk" };
 const RISK_TONE = { safe: "on", low: "on", medium: "warning", high: "warning", critical: "warning" };
 const view = { q: "", tab: "all", open: new Set() };
 
-const pageOf = (entry) => `#/${PAGE_OF[entry.kind] ?? "plugins"}/${encodeURIComponent(entry.name)}`;
+export const pageOf = (entry) => `#/${PAGE_OF[entry.kind] ?? "plugins"}/${encodeURIComponent(entry.name)}`;
 const repoOf = (url) => url.replace(/^https:\/\/github\.com\//, "").replace(/\.git$/, "");
-const mark = (name) => el("span", { className: "market-mark", ariaHidden: "true" }, name.charAt(0).toUpperCase());
+export const itemHref = (shop, entry) => `#/marketplace/${[shop, entry.kind, entry.name].map(encodeURIComponent).join("/")}`;
+
+export function mark(name, shop, logo) {
+  const box = el("span", { className: "market-mark", ariaHidden: "true" }, name.charAt(0).toUpperCase());
+  if (logo) {
+    const img = el("img", { src: `registry-icons/${encodeURIComponent(shop)}/${encodeURIComponent(name)}`, alt: "", loading: "lazy", onerror: () => img.remove() });
+    box.append(img);
+  }
+  return box;
+}
 
 function age(at) {
   if (!at) return "no copy yet";
@@ -180,20 +189,19 @@ export function marketplaceArea(refresh) {
   const installedRow = (entry, shop) => {
     const update = data.updates.find((u) => u.shop === shop && u.entry === entry.name);
     const undo = [...undoable.values()].find((u) => u.shop === shop && u.entry === entry.name && u.kind && u.name);
-    return el("div", { className: "market-row" }, mark(entry.name),
+    return el("div", { className: "market-row" }, mark(entry.name, shop, entry.icon),
       el("span", { className: "market-main" },
-        el("span", {}, el("strong", {}, entry.name), update ? badge("Update available", "warning") : null),
+        el("span", {}, el("a", { className: "market-link", href: pageOf(entry) }, entry.name), update ? badge("Update available", "warning") : null),
         el("span", { className: "muted small-text" }, `${KIND_LABEL[entry.kind] ?? entry.kind} · ${shop}`)),
-      el("span", { className: "button-row" }, update ? itemButton(update, false, act) : null, undo && !update ? itemButton(undo, true, act) : null,
-        el("a", { className: "button quiet", href: pageOf(entry) }, "Open")));
+      el("span", { className: "button-row" }, update ? itemButton(update, false, act) : null, undo && !update ? itemButton(undo, true, act) : null));
   };
 
   const entryRow = (entry, shop) => {
     const install = el("button", { type: "button", className: "icon-button market-add", ariaLabel: `Install ${entry.name}`, title: "Install",
       onclick: () => act(`Installing ${entry.name}.`, () => copyEntry({ ...entry, registry: shop }), `Installed ${entry.name}.`, () => (location.hash = pageOf(entry))) }, icon("plus"));
-    return el("div", { className: "market-row" }, mark(entry.name),
+    return el("div", { className: "market-row" }, mark(entry.name, shop, entry.icon),
       el("span", { className: "market-main" },
-        el("strong", {}, entry.name),
+        entry.from ? el("strong", {}, entry.name) : el("a", { className: "market-link", href: itemHref(shop, entry) }, entry.name),
         entry.description ? el("span", { className: "muted small-text market-about" }, firstSentence(entry.description)) : null,
         el("span", { className: "meta" }, `${KIND_LABEL[entry.kind] ?? entry.kind}${entry.inStack ? " · name in use" : ""}`)),
       entry.from ? el("span", { className: "muted small-text" }, `In ${entry.from}`) : install);
@@ -230,7 +238,7 @@ export function marketplaceArea(refresh) {
 
   const foundRow = (item) => el("div", { className: "market-row" }, mark(item.skill),
     el("span", { className: "market-main" },
-      el("strong", {}, item.skill),
+      el("button", { type: "button", className: "market-link", onclick: () => reviewSkill(item) }, item.skill),
       el("span", { className: "meta" }, `Skill · ${item.source} · ${item.installs.toLocaleString()} installs`)),
     el("button", { type: "button", className: "icon-button market-add", ariaLabel: `Install ${item.skill} from skills.sh`, title: "Install", onclick: () => reviewSkill(item) }, icon("plus")));
 

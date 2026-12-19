@@ -40,6 +40,7 @@ pub struct Entry {
     pub description: String,
     pub from: Option<String>,
     pub folder: Option<String>,
+    pub icon: Option<String>,
 }
 
 pub struct Shape {
@@ -140,6 +141,8 @@ fn plugin_entries(root: &Path, out: &mut Vec<Entry>) {
         brought.extend(["mcp.json", ".mcp.json"].iter().flat_map(|p| servers(&file(p))));
         brought.sort();
         brought.dedup();
+        let logo = ["logo", "composerIcon"].iter().find_map(|k| manifest["interface"][k].as_str()).and_then(local_path);
+        let icon = logo.zip(folder.as_deref()).map(|(p, f)| if f.is_empty() { p } else { format!("{f}/{p}") });
         out.push(Entry {
             kind: Kind::Plugin,
             name: name.to_string(),
@@ -147,6 +150,7 @@ fn plugin_entries(root: &Path, out: &mut Vec<Entry>) {
             description: text("description").unwrap_or_default(),
             from: None,
             folder,
+            icon,
         });
         out.extend(brought.into_iter().map(|server| Entry {
             kind: Kind::Mcp,
@@ -155,6 +159,7 @@ fn plugin_entries(root: &Path, out: &mut Vec<Entry>) {
             description: String::new(),
             from: Some(name.to_string()),
             folder: None,
+            icon: None,
         }));
     }
 }
@@ -162,7 +167,7 @@ fn plugin_entries(root: &Path, out: &mut Vec<Entry>) {
 const HOME_DEPTH: usize = 3;
 const ANY_DEPTH: usize = 6;
 
-fn skill_folders_in(root: &Path, dir: &str, depth: usize, out: &mut Vec<String>) {
+pub(super) fn skill_folders_in(root: &Path, dir: &str, depth: usize, out: &mut Vec<String>) {
     for name in names_in(&root.join(dir)) {
         let folder = if dir.is_empty() { name } else { format!("{dir}/{name}") };
         if !fs::symlink_metadata(root.join(&folder)).is_ok_and(|m| m.is_dir()) || folder == "node_modules" {
@@ -201,7 +206,15 @@ pub fn entries(root: &Path) -> Vec<Entry> {
             continue;
         }
         let description = words(&frontmatter(&text, "description"));
-        out.push(Entry { kind: Kind::Skill, name, version: None, description, from: None, folder: Some(folder) });
+        out.push(Entry {
+            kind: Kind::Skill,
+            name,
+            version: None,
+            description,
+            from: None,
+            folder: Some(folder),
+            icon: None,
+        });
     }
     out
 }
@@ -220,6 +233,7 @@ impl Entry {
         json!({
             "kind": self.kind.text(), "name": self.name, "version": self.version, "description": self.description,
             "from": self.from, "inStack": self.in_stack(stack), "id": format!("{}@{registry}", self.name),
+            "icon": self.icon.is_some(),
         })
     }
 }

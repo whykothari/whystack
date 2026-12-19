@@ -98,7 +98,16 @@ pub fn tree(dir: &Path, folder: &str) -> Result<String, String> {
 }
 
 pub fn stage(url: &str, git_ref: Option<&str>) -> Result<Staged, String> {
-    checkout(url, git_ref, CATALOG)
+    let staged = checkout(url, git_ref, CATALOG)?;
+    let icons: Vec<String> =
+        super::entries(&staged.dir()).into_iter().filter_map(|e| e.icon).map(|p| format!("/{p}")).collect();
+    if !icons.is_empty() {
+        let args: Vec<&str> = ["sparse-checkout", "add"].into_iter().chain(icons.iter().map(String::as_str)).collect();
+        if let Err(e) = git(&args, &staged.dir()) {
+            run_program::log(&format!("cannot read the icons of {url}: {e}"));
+        }
+    }
+    Ok(staged)
 }
 
 pub fn expand(dir: &Path, folder: &str) -> Result<(), String> {

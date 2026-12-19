@@ -1,6 +1,7 @@
 mod adapters;
 mod backup;
 mod copy_entry;
+mod detail;
 mod git_copy;
 mod items;
 mod read_entries;
@@ -9,6 +10,7 @@ mod skills_sh;
 pub(crate) use adapters::marketplaces::MARKETPLACES;
 pub(crate) use copy_entry::install_starter;
 pub use copy_entry::pick;
+pub use detail::{entry_json, icon};
 pub(crate) use git_copy::stage;
 pub use git_copy::{STAGING, cache_dir, refresh_old};
 pub use items::{item_undo, item_undo_json, item_update, item_update_json};

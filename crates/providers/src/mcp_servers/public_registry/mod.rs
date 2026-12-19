@@ -56,6 +56,11 @@ fn icon_kind(bytes: &[u8]) -> Option<&'static str> {
     svg.then_some("svg")
 }
 
+pub fn icon_type(bytes: &[u8]) -> Option<&'static str> {
+    let ext = icon_kind(bytes)?;
+    ICON_TYPES.iter().find(|(e, _)| *e == ext).map(|(_, kind)| *kind)
+}
+
 fn hash(text: &str) -> String {
     let mut h: u64 = 0xcbf29ce484222325;
     for b in text.bytes() {

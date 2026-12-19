@@ -18,7 +18,6 @@
 .role-files-box { container-type: inline-size; }
 .role-files { position: relative; }
 .tree-pick { display: none; }
-.explorer-bar .icon-button .icon { width: var(--icon); height: var(--icon); }
 .role-files .explorer-view > .editor { margin: 0; }
 .role-files .editor-head { position: sticky; top: 0; z-index: 1; margin: 0; padding: 4px 6px 4px 12px; background: var(--bg); border-bottom: 1px solid var(--border); }
 .role-files .editor textarea { display: block; width: 100%; box-sizing: border-box; border: 0; border-radius: 0; padding: 12px; resize: none; background: var(--bg); font: 13px/1.5 var(--mono); field-sizing: content; min-height: 420px; }
@@ -302,7 +301,21 @@ a.role-item-main:focus-visible::after { outline: 2px solid var(--focus); outline
 .market-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 32px; }
 .market-row, .market-shop { display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--border); }
 .market-shop { grid-template-columns: minmax(0, 1fr) auto; }
-.market-mark { display: grid; place-items: center; width: 36px; height: 36px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); font-weight: 600; }
+.market-mark { position: relative; display: grid; place-items: center; width: 36px; height: 36px; overflow: hidden; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); font-weight: 600; }
+.market-mark img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: var(--bg); }
+.market-row { position: relative; }
+.market-row button, .market-row .button { position: relative; z-index: 1; }
+.market-row button.market-link { position: static; justify-self: start; padding: 0; border: 0; background: none; font: inherit; text-align: left; }
+.market-link { color: inherit; font-weight: 600; text-decoration: none; cursor: pointer; }
+.market-link::after { content: ""; position: absolute; inset: 0; }
+.market-row:hover .market-link { text-decoration: underline; text-underline-offset: 3px; }
+.market-item-head { display: grid; grid-template-columns: 56px minmax(0, 1fr) auto; align-items: center; gap: 16px; }
+.market-item-head .market-mark { width: 56px; height: 56px; font-size: 22px; border-radius: 12px; }
+.market-item-head h1 { margin: 0; }
+.market-about-text { white-space: pre-line; }
+.market-plain { grid-template-columns: minmax(0, 1fr); }
+.market-links { display: flex; flex-wrap: wrap; gap: 16px; }
+.market-links a { display: inline-flex; align-items: center; gap: 4px; }
 .market-main { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
 .market-main .badge { margin-left: 8px; }
 .market-main > * { margin: 0; }
@@ -315,7 +328,7 @@ a.role-item-main:focus-visible::after { outline: 2px solid var(--focus); outline
 .market-skill-text { max-height: 40vh; margin: 0; padding: 10px 12px; overflow: auto; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); font: 12px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 .market-tick { display: flex; align-items: center; gap: 8px; }
 .market-form input { padding: 6px 10px; border: 1px solid var(--control-border); border-radius: 8px; background: var(--bg); color: inherit; font: inherit; }
-@media (max-width: 720px) { .market-grid { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 720px) { .market-grid { grid-template-columns: minmax(0, 1fr); } .market-item-head { grid-template-columns: 56px minmax(0, 1fr); } .market-item-head > :last-child { grid-column: 1 / -1; } }
 .registry-compare { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 16px; }
 .registry-compare p { margin: 0; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
 .registry-choice { display: grid; gap: 6px; min-width: 0; padding: 12px 14px; border: 1px solid var(--control-border); border-radius: 10px; cursor: pointer; overflow-wrap: anywhere; }

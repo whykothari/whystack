@@ -40,6 +40,11 @@ pub fn route(path: &str, query: &str) -> (&'static str, &'static str, String) {
         "/api/stack/hooks" => hooks::hooks_json(),
         "/api/stack/refresh" => registry::refresh_status_json(),
         "/api/registries" => engine::registries::page_json(),
+        "/api/registries/entry" => engine::registries::entry_json(
+            &get("registry").unwrap_or_default(),
+            &get("kind").unwrap_or_default(),
+            &get("name").unwrap_or_default(),
+        ),
         "/api/skills-sh/search" => engine::registries::skills_sh_search_json(&get("q").unwrap_or_default()),
         "/api/stack/skill/copy" => {
             skills::skill_copy_json(&get("owner").unwrap_or_default(), &get("name").unwrap_or_default())

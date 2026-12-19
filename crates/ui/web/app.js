@@ -9,11 +9,12 @@ import { setupPalette } from "./palette.js";
 import { navOrder, dragToReorder, ordered } from "./navorder.js";
 import { installArea, changesArea as historyArea, feedbackArea } from "./hosted.js";
 
-const [edit, plugins, projects, manage, sidefoot, usage, notices, roles, registries] = local
-  ? await Promise.all([import("./edit.js"), import("./plugins.js"), import("./projects.js"), import("./manage.js"), import("./sidefoot.js"), import("./usagemodal.js"), import("./notices.js"), import("./roles.js"), import("./registries.js")])
-  : [{}, {}, {}, {}, {}, {}, {}, {}, {}];
+const [edit, plugins, projects, manage, sidefoot, usage, notices, roles, registries, marketitem] = local
+  ? await Promise.all([import("./edit.js"), import("./plugins.js"), import("./projects.js"), import("./manage.js"), import("./sidefoot.js"), import("./usagemodal.js"), import("./notices.js"), import("./roles.js"), import("./registries.js"), import("./marketitem.js")])
+  : [{}, {}, {}, {}, {}, {}, {}, {}, {}, {}];
 const { rolesArea } = roles;
 const { updatesBox, marketplaceArea } = registries;
+const { marketplaceItem } = marketitem;
 const { skillsArea, newSkillPage, skillPage, hooksArea, hasDrafts } = edit;
 const { pluginsArea } = plugins;
 const { workspacesSection, projectAtPage } = projects;
@@ -196,7 +197,7 @@ function editRoute(area, parts, model) {
     case "hooks":
       return [hooksArea(model, refreshModel)];
     case "marketplace":
-      return [marketplaceArea(refreshModel)];
+      return c ? [marketplaceItem(a, b, c, refreshModel), c] : [marketplaceArea(refreshModel)];
     case "skills":
       if (a === "new") return [newSkillPage(model, refreshModel, b && c ? `${b}/${c}` : null), "New skill"];
       if (a === "roles" && c && model.shelf) return [skillPage("skills", c, more.join("/"), model, refreshModel), c];

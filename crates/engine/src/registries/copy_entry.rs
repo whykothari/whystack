@@ -191,6 +191,7 @@ fn lookup(copy: &Path, kind: &str, name: &str) -> Result<(Entry, &'static str), 
                 description: String::new(),
                 from: None,
                 folder: Some(format!("roles/{name}")),
+                icon: None,
             },
             "roles",
         ));
