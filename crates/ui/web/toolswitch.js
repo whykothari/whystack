@@ -163,14 +163,14 @@ export function pluginSwitches(tool, onChange = null) {
   return [head, status, holder];
 }
 
-export function projectTools(dir) {
-  const holder = el("div", {}, el("p", { className: "muted" }, "Reading Claude and Codex."));
+export function projectTools(dir, { only, collect } = {}) {
+  const holder = el("div", {}, el("p", { className: "muted" }, only ? "Reading plugins." : "Reading Claude and Codex."));
   const status = el("p", { className: "visually-hidden", role: "status" });
 
   const choice = (data, row, agent) => {
     const info = row[agent];
     const follow = info.added && info.every ? "on" : "off";
-    const value = info.project === true ? "on" : info.project === false ? "off" : "follow";
+    let value = info.project === true ? "on" : info.project === false ? "off" : "follow";
     const select = el("select", { ariaLabel: `${row.name} in ${NAMES[agent]}` },
       el("option", { value: "follow", selected: value === "follow" }, `Follow: ${follow}`),
       el("option", { value: "on", selected: value === "on", disabled: !info.added && value !== "on" }, info.added ? "On" : "On (add it first)"),
@@ -182,10 +182,21 @@ export function projectTools(dir) {
     }
     select.onchange = async () => {
       const next = select.value;
+      const body = { dir, agent, tool: row.name, what: "project", on: next === "follow" ? null : next === "on" };
+      if (collect) {
+        collect(row.name, next === value ? null : {
+          label: `Plugin ${row.name}: ${next}`,
+          save: async () => {
+            await change(body);
+            value = next;
+          },
+        });
+        return;
+      }
       select.disabled = true;
       status.textContent = `Setting ${row.name} in ${NAMES[agent]}.`;
       try {
-        await change({ dir, agent, tool: row.name, what: "project", on: next === "follow" ? null : next === "on" });
+        await change(body);
         status.textContent = `${row.name} in ${NAMES[agent]}: ${next === "follow" ? `follows this computer, ${follow}` : next}.`;
       } catch (error) {
         select.value = value;
@@ -199,12 +210,12 @@ export function projectTools(dir) {
   };
 
   const draw = (data) => {
-    const agents = Object.keys(data.agents).filter((a) => data.agents[a]?.found && data.agents[a].project);
+    const agents = Object.keys(data.agents).filter((a) => (!only || only === a) && data.agents[a]?.found && data.agents[a].project);
     const notes = [];
     let trust = null;
     if (agents.includes("codex")) {
       if (data.agents.codex.tracked) notes.push("The repo tracks .codex/config.toml. A Codex change here shows in git, and you decide whether to commit it.");
-      if (!data.agents.codex.trusted) {
+      if (!collect && !data.agents.codex.trusted) {
         notes.push("Codex reads the settings of a project only when you trust the project. Trust lets the project's Codex settings, hooks, and MCP servers run.");
         trust = el("button", { type: "button" }, "Trust this project in Codex");
         trust.onclick = async () => {
@@ -235,7 +246,7 @@ export function projectTools(dir) {
               node.dataset.agent = NAMES[a];
               return node;
             }))))
-        : el("p", { className: "muted" }, agents.length ? "The stack has no tool plugins." : "Neither Claude nor Codex is on this computer."),
+        : el("p", { className: "muted" }, agents.length ? "The stack has no tool plugins." : only ? "No project plugins available." : "Neither Claude nor Codex is on this computer."),
       ...notes.map((n) => el("p", { className: "meta" }, n)),
       ...(trust ? [trust] : []));
   };
@@ -247,7 +258,8 @@ export function projectTools(dir) {
       holder.replaceChildren(el("p", { className: "warn" }, `Cannot read the tools: ${error.message}`));
     }
   };
-  load();
+  load(Boolean(collect));
+  if (collect) return [holder];
   return [
     el("h2", {}, "Tools"),
     el("p", { className: "muted" }, "Which tools the agents load in this project. Follow uses the setting of this computer, from the tool page under Plugins."),

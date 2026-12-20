@@ -3,6 +3,7 @@ use crate::agents::agent_port::AgentActs;
 
 pub const AGENT: Agent = Agent {
     id: "copilot",
+    project_files: &[".mcp.json"],
     company: "Microsoft",
     name: "GitHub Copilot CLI",
     bins: &["copilot"],

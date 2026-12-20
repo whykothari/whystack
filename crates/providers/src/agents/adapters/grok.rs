@@ -8,6 +8,7 @@ use whystack_base::run_program::Spec;
 
 pub const AGENT: Agent = Agent {
     id: "grok",
+    project_files: &[".grok/config.toml"],
     company: "xAI",
     name: "Grok Build",
     bins: &["grok"],

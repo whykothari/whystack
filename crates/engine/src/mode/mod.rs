@@ -9,6 +9,7 @@ pub mod mode_state;
 pub mod mode_steps;
 pub mod mode_values;
 pub mod project_files;
+pub mod project_grid;
 pub mod project_list;
 pub mod project_modes;
 pub mod stop_mode;

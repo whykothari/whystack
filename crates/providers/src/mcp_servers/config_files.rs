@@ -158,7 +158,20 @@ pub fn list(agent: &str, dir: &Path) -> Result<Option<Rows>, String> {
             let Some(bin) = bin("claude") else {
                 return Ok(None);
             };
-            parse_claude(&run_in(agent, &bin, dir, &["mcp", "list"])?)
+            let mut rows = parse_claude(&run_in(agent, &bin, dir, &["mcp", "list"])?);
+            if let Some(home) = home().filter(|h| h != dir)
+                && let Some(cfg) = load(&crate::agents::adapters::claude::claude_json(&home))
+            {
+                let off = &cfg["projects"][dir.display().to_string()]["disabledMcpServers"];
+                for name in off.as_array().into_iter().flatten().filter_map(Value::as_str) {
+                    if let Some((_, info)) = rows.iter_mut().find(|(n, _)| n == name) {
+                        info["state"] = json!("disabled");
+                    } else {
+                        rows.push((name.into(), row("disabled", false)));
+                    }
+                }
+            }
+            rows
         }
         "codex" => {
             let Some(bin) = bin("codex") else {

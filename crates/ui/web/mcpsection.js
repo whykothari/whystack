@@ -47,7 +47,7 @@ const AGAIN = "Asking each agent again.";
 const mcpLast = new Map();
 const mcpPending = new Map();
 export function mcpSection(project, line = "The servers of this project, with the servers of your user.", only = null, options = {}) {
-  const { pick = null, layout = "table", title = "MCP servers", auto = false, onData = null, empty = null, actions = [] } = options;
+  const { collect, pick = null, layout = "table", title = "MCP servers", auto = false, onData = null, empty = null, actions = [] } = options;
   const key = options.key ?? `${project.dir}|${only ?? ""}`;
   const holder = el("div", {}, el("div", { className: "rows" }, el("div", { className: "row empty" }, el("span", { className: "muted" }, "Not checked yet."))));
   const check = el("button", { type: "button" }, icon("sync"), "Check servers");
@@ -71,7 +71,7 @@ export function mcpSection(project, line = "The servers of this project, with th
       if (!mcpPending.has(key)) mcpPending.set(key, getJson(`api/mcp?dir=${encodeURIComponent(project.dir)}${fresh ? "&fresh=1" : ""}`).finally(() => mcpPending.delete(key)));
       const data = await mcpPending.get(key);
       const at = data.checkedAt ? new Date(data.checkedAt * 1000) : new Date();
-      mcpLast.set(key, { data, at });
+      if (!collect) mcpLast.set(key, { data, at });
       holder.ariaBusy = null;
       show(data, at);
       if (data.cached) return load();
@@ -159,6 +159,21 @@ export function mcpSection(project, line = "The servers of this project, with th
   const cell = (agent, server, jobs, error) => {
     const info = server[agent];
     if (!info) return el("span", { className: "mcp-cell" }, el("span", { className: "muted" }, error ? "cannot read" : "not set up"));
+    if (collect) {
+      let saved = !["disabled", "off"].includes(info.state);
+      const input = el("input", { type: "checkbox", checked: saved, ariaLabel: `${server.name} in ${AGENT_NAMES[agent]}` });
+      input.onchange = () => {
+        const on = input.checked;
+        collect(server.name, on === saved ? null : {
+          label: `MCP server ${server.name}: ${on ? "on" : "off"}`,
+          save: async () => {
+            await postJson("api/mcp/toggle", { dir: project.dir, agent, name: server.name, on });
+            saved = on;
+          },
+        });
+      };
+      return el("span", { className: "mcp-cell" }, input);
+    }
     const job = jobs.find((j) => j.agent === agent && j.name === server.name && j.state !== "done");
     const state = job?.state ?? info.state;
     const [text, tone] = MCP_STATE[state] ?? [state, "muted"];
@@ -214,7 +229,7 @@ export function mcpSection(project, line = "The servers of this project, with th
         : data.servers.length
         ? el("div", { className: "rows", role: "table", ariaLabel: "MCP servers", style: `--agents:${data.agents.length}` },
           el("div", { className: "row mcp-row head", role: "row" }, el("span", { role: "columnheader" }, "Server"),
-            ...data.agents.map((a) => el("span", { role: "columnheader" }, AGENT_NAMES[a] ?? a))),
+            ...data.agents.map((a) => el("span", { role: "columnheader" }, collect ? "On" : AGENT_NAMES[a] ?? a))),
           ...[...data.servers].sort((x, y) => mcpRank(x, data.agents) - mcpRank(y, data.agents)).map((server) => el("div", { className: "row mcp-row", role: "row" },
             el("span", { role: "rowheader" }, withMark(el("span", {}, ...serverName(server.name), server.stack ? el("span", { className: "prefix", title: `In the stack, in ${server.stack}` }, " · stack") : null), server.name, null, 24)),
             ...data.agents.map((a) => {
@@ -224,6 +239,7 @@ export function mcpSection(project, line = "The servers of this project, with th
               return node;
             }))))
         : el("p", {}, only ? "These agents list no MCP server." : "No agent lists an MCP server in this project.")));
+    if (collect) return;
     if (focused && !holder.contains(document.activeElement)) check.focus();
     const needs = data.servers.filter((server) => mcpRank(server, data.agents) === 0).length;
     const time = all.cached
@@ -238,6 +254,10 @@ export function mcpSection(project, line = "The servers of this project, with th
   };
 
   check.onclick = () => check.ariaDisabled === "true" || load();
+  if (collect) {
+    load();
+    return [holder];
+  }
   const last = mcpLast.get(key);
   if (last) {
     show(last.data, last.at);

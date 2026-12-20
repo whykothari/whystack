@@ -172,6 +172,18 @@ pub fn key(dir: &Path) -> String {
     dir.display().to_string()
 }
 
+fn read_store(state: &Path) -> Result<Option<Connection>, String> {
+    let path = database::path_in(state);
+    if !path.try_exists().map_err(|e| e.to_string())? {
+        return Ok(None);
+    }
+    Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).map(Some).map_err(database::err)
+}
+
+pub(super) fn store() -> Result<Option<Connection>, String> {
+    read_store(&whystack_base::whystack_folders::state_dir()?)
+}
+
 pub fn load(db: &Connection, dir: &Path) -> Result<Option<ProjectMode>, String> {
     let found: Option<String> = db
         .query_row("SELECT json(data) FROM project_modes WHERE dir = ?1", params![key(dir)], |r| r.get(0))
@@ -247,6 +259,20 @@ pub fn applied(start: &Path) -> Option<(PathBuf, String)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_modes_without_creating_or_writing_the_store() {
+        let dir = std::env::temp_dir().join(format!("whystack-mode-reader-{}", std::process::id()));
+        assert!(read_store(&dir).unwrap().is_none());
+        assert!(!dir.exists());
+        let db = database::open_in(&dir).unwrap();
+        let row = ProjectMode::new(Path::new("/p"));
+        save(&db, &row, None).unwrap();
+        let reader = read_store(&dir).unwrap().unwrap();
+        assert_eq!(all(&reader).unwrap(), vec![row.clone()]);
+        assert!(save(&reader, &row, None).is_err());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     fn keeps_a_row_per_project() {

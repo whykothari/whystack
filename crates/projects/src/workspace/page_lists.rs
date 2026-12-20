@@ -1,7 +1,7 @@
 use super::*;
 
-pub fn workspaces_json() -> Result<String, String> {
-    let list: Vec<Value> = saved()?
+pub fn workspace_groups(saved: &[PathBuf]) -> Vec<Value> {
+    saved
         .iter()
         .map(|w| {
             json!({
@@ -10,7 +10,11 @@ pub fn workspaces_json() -> Result<String, String> {
                 "projects": projects_in(w),
             })
         })
-        .collect();
+        .collect()
+}
+
+pub fn workspaces_json() -> Result<String, String> {
+    let list = workspace_groups(&saved()?);
     let projects: Vec<Value> = added()?
         .iter()
         .map(|p| {

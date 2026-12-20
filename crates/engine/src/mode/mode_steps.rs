@@ -133,7 +133,16 @@ pub fn apply_mode(
     row.id = git_worktrees::project_id(&dir);
     let values = mode_values::mode_values(ctx, &pick);
     let mcp_off = strings(&cfg["mcp_off"]);
+    let agents = ctx.env.agents();
+    let active = |w: &dyn adapters::ModeAdapter| w.project_ids().iter().any(|id| agents.on(id));
+    let servers = if adapters::all().iter().any(|w| active(*w)) {
+        adapters::project_mcp::selected(&stack, &pick, &mcp_off)?
+    } else {
+        Default::default()
+    };
     let job = adapters::ModeJob {
+        servers: &servers,
+        agents: &agents,
         dir: &dir,
         ask,
         values: &values,
@@ -142,10 +151,9 @@ pub fn apply_mode(
         codex_trust: &codex_trust,
         tracked: &tracked,
     };
-    let agents = ctx.env.agents();
     let mut waiting = Vec::new();
     for writer in adapters::all() {
-        if agents.on(writer.id()) {
+        if agents.on(writer.id()) || active(*writer) {
             writer.apply(ctx, &job, &mut row)?;
         } else if agents.waiting(writer.id()) {
             waiting.push(whystack_providers::agents::connected_agents::name_of(writer.id()).to_string());

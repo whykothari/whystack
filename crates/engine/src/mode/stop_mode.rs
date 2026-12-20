@@ -1,7 +1,7 @@
 use super::*;
 use adapters::{ModeAdapter, OwnedFile};
 
-fn owned_files(owned: &ProjectMode) -> Vec<(OwnedFile, &Value)> {
+pub(super) fn owned_files(owned: &ProjectMode) -> Vec<(OwnedFile, &Value)> {
     adapters::all()
         .iter()
         .filter_map(|w| {
@@ -102,6 +102,9 @@ fn seed_old(
 ) -> Result<Option<Value>, String> {
     if writer.settings().is_none() {
         return Ok(None);
+    }
+    if !writer.project_ids().is_empty() {
+        return Ok(row.and_then(|r| writer.old(r)).cloned());
     }
     match (values, row) {
         (Some(values), _) => {

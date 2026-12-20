@@ -83,3 +83,47 @@ impl Job for ProjectEdit {
 fn save(edit: Edit) -> Result<(), String> {
     outcome_result(apply(&ProjectEdit(edit), None))
 }
+
+pub fn rename_json(body: &str) -> Result<String, String> {
+    let value: Value = serde_json::from_str(body).map_err(|e| format!("not valid JSON: {e}"))?;
+    let root = allowed(value["dir"].as_str().ok_or("dir is missing")?)?;
+    outcome_result(apply(&RenameInstructions(root), None))?;
+    Ok(json!({"ok":true}).to_string())
+}
+
+pub(super) struct RenameInstructions(pub PathBuf);
+
+impl Job for RenameInstructions {
+    type State = ModeState;
+
+    fn kind(&self) -> &'static str {
+        "edit"
+    }
+
+    fn history(&self) -> &'static str {
+        HISTORY
+    }
+
+    fn run(&self, ctx: &mut Ctx, _applying: bool) -> Result<(bool, Vec<String>), String> {
+        use std::os::unix::fs::PermissionsExt;
+        let (old, new) = adapters::INSTRUCTIONS;
+        let src = self.0.join(old);
+        let dst = self.0.join(new);
+        for path in [&src, &dst] {
+            no_links_between(&self.0, path)?;
+        }
+        let meta = fs::symlink_metadata(&src).map_err(|e| format!("{old}: {e}"))?;
+        if !meta.is_file() {
+            return Err(format!("{old} must be a regular file"));
+        }
+        if !adapters::absent(&dst) || ctx.view.read(&dst)?.is_some() {
+            return Err(format!("cannot rename {old} because {new} already exists or is inaccessible"));
+        }
+        let text = ctx.view.read(&src)?.ok_or_else(|| format!("cannot read {old}"))?;
+        let edit = Edit::project(HISTORY, &self.0, &format!("renamed {old} to {new} on the page"))
+            .write(&dst, &text, meta.permissions().mode() & 0o777)
+            .remove(&src, &self.0);
+        run_edit(ctx, &edit)?;
+        Ok((true, Vec::new()))
+    }
+}

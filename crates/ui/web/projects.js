@@ -1,14 +1,15 @@
-import { el, icon, badge, getJson, postJson, pre } from "./dom.js";
+import { openIn } from "./openin.js";
+import { agentPage, instructionsWarning } from "./agentsetup.js";
+import { el, icon, badge, getJson, postJson, pre, openInspector, field } from "./dom.js";
 import { projectTools } from "./toolswitch.js";
-import { forgetWorkspaces, projectHref, projectModeHref } from "./workspaces.js";
+import { forgetWorkspaces, projectHref, projectModeHref, workspacesSection } from "./workspaces.js";
 import { explorer } from "./explorer.js";
 import { projects } from "./sources.js";
-export { forgetWorkspaces, projectHref, projectModeHref, saveWorkspaces, workspaceAdder, workspacesSection } from "./workspaces.js";
-export { explorer } from "./explorer.js";
+export { projectHref, saveWorkspaces, workspaceAdder } from "./workspaces.js";
 export { folderPicker } from "./folderpicker.js";
 
 export const approvalSum = (output) => output.match(/^whystack: approval: ([0-9a-f]+)$/m)?.[1] ?? null;
-export async function approvalFor(dir, role) {
+async function approvalFor(dir, role) {
   const check = await postJson("api/use", { dir, role, check: true });
   const sum = approvalSum(check.output || "");
   if (!sum) throw new Error(`whystack gave no approval sum. ${check.output || ""}`.trim());
@@ -17,53 +18,60 @@ export async function approvalFor(dir, role) {
 export function approvalFiles(output) {
   return [...new Set(output.split("\n").map((line) => line.match(/^whystack: approve: (.+)$/)?.[1].trim()).filter(Boolean))];
 }
-function modeSection(dir) {
-  const holder = el("div", {}, el("p", { className: "muted" }, "Reading the mode."));
-  const status = el("p", { role: "status" });
-  const trustBox = el("input", { type: "checkbox" });
-  const show = (...nodes) => holder.replaceChildren(...nodes, status);
-  const run = async (role, yesFor = null) => {
-    status.textContent = `Running whystack mode ${role}.`;
+function modeFiles(agents = []) {
+  const files = new Set(agents.filter((a) => a.writer).flatMap((a) => a.files.map((f) => f.path)));
+  return files.size ? [...files].join(", ") : "none, because no connected agent takes a mode";
+}
+function changeRole(project, role, rerender, asked = null) {
+  const yes = asked?.files ?? false;
+  const run = el("button", { type: "button", className: "primary" }, `Run whystack mode ${role}${yes ? " --yes" : ""}`);
+  const trustBox = el("input", { type: "checkbox", checked: Boolean(asked?.trust) });
+  const codexFiles = Array.isArray(yes) ? yes.filter((f) => f.endsWith(".codex/config.toml")) : [];
+  const trustNote = codexFiles.length
+    ? el("p", { className: "warn", hidden: !trustBox.checked }, `It trusts the repo in Codex, so Codex reads every key in ${codexFiles.join(" and ")}.`)
+    : null;
+  trustBox.onchange = () => trustNote && (trustNote.hidden = !trustBox.checked);
+  run.onclick = async () => {
+    openInspector("Change mode", el("p", { className: "muted" }, `Running whystack mode ${role}.`));
     try {
-      const result = await postJson("api/use", { dir, role, trustCodex: trustBox.checked, ...(yesFor ? { yesFor } : {}) });
-      if (result.ok) {
-        projects.forget();
-        forgetWorkspaces();
-      }
+      const result = await postJson("api/use", { dir: project.dir, role, trustCodex: trustBox.checked, ...(asked ? { yesFor: asked.sum } : {}) });
       const output = result.output || "";
       const files = approvalFiles(output);
-      const asks = !result.ok && !yesFor && (files.length > 0 || /--yes/.test(output));
-      const named = files.join(" and ") || "the files that whystack names below";
-      const sum = asks ? await approvalFor(dir, role) : null;
-      const again = el("button", { type: "button" }, `I read ${named}. Apply it`);
-      again.onclick = () => run(role, sum);
-      status.textContent = result.ok ? `Done: the project uses ${role}. Start a new agent session in it.` : asks
-        ? `The project has ${named}, so it can come from someone else. Read it in the project first.`
-        : "whystack mode failed.";
-      show(pre(result.output || "(no output)"), asks ? again : el("a", { href: "#/projects" }, "Back to Projects"));
+      const asks = !result.ok && !yes && (files.length > 0 || /--yes/.test(output));
+      const sum = asks ? await approvalFor(project.dir, role) : null;
+      const again = el("button", { type: "button" }, `I read ${files.join(" and ") || "the files"}. Apply it`);
+      again.onclick = () => changeRole(project, role, rerender, { files, sum, trust: trustBox.checked });
+      openInspector("Change mode",
+        el("p", { className: result.ok ? "" : "warn" }, result.ok ? "Done. Start a new agent session in the project."
+          : asks ? `The repo has ${files.join(" and ") || "a file that whystack names below"}, so it can come from someone else. Read it in the project first.` : "whystack mode failed."),
+        pre(result.output || "(no output)"),
+        asks ? again : null);
+      projects.forget();
+      forgetWorkspaces();
+      if (!asks) rerender();
     } catch (error) {
-      status.textContent = error.message;
+      openInspector("Change mode", el("p", { className: "warn" }, error.message));
+      projects.forget();
+      forgetWorkspaces();
+      rerender();
     }
   };
-  getJson("api/projects")
-    .then((data) => {
-      const project = data.projects.find((p) => p.dir === dir);
-      if (project) {
-        return show(el("p", {}, `This project uses the mode ${project.role}. `, el("a", { href: projectModeHref(dir) }, "Change it on its project page")));
-      }
-      const modes = data.roles.filter((r) => r !== "none");
-      const select = el("select", { ariaLabel: "Mode" }, el("option", { value: "", selected: true, disabled: true }, "Pick a mode"), ...modes.map((m) => el("option", { value: m }, m)));
-      const apply = el("button", { type: "button", className: "primary", disabled: true }, "Set mode");
-      select.onchange = () => { apply.disabled = !select.value; };
-      apply.onclick = () => run(select.value);
-      show(
-        el("p", { className: "muted" }, "This project has no mode yet. Pick one: whystack mode writes the pick in .whystack/config.toml, writes .claude/settings.local.json and .codex/config.toml in the project, and adds MCP servers to Claude."),
-        el("div", { className: "button-row" }, select, apply),
-        el("label", { className: "small-text" }, trustBox, " Trust this project in Codex. Codex then reads its .codex files and runs their hooks and MCP servers."),
-      );
-    })
-    .catch((error) => show(el("p", { className: "warn" }, `Cannot read the mode: ${error.message}`)));
-  return [el("h2", {}, "Mode"), holder];
+  openInspector(
+    "Change mode",
+    field("Project", project.dir),
+    field("Now", project.role),
+    field("New", role),
+    el("p", { className: "warn" }, role === "none"
+      ? "This removes what whystack mode wrote: the Claude plugins, the MCP servers, and the Codex config of the project."
+      : `This writes the pick in .whystack/config.toml and the agent files in the project: ${modeFiles(project.agents)}.`),
+    yes ? el("p", { className: "warn" }, [
+      "With --yes, whystack applies the file that the repo has.",
+      Array.isArray(yes) && yes.some((f) => f.endsWith(".whystack/config.toml")) ? `It applies every key in ${yes.filter((f) => f.endsWith(".whystack/config.toml")).join(" and ")}.` : "",
+    ].filter(Boolean).join(" ")) : null,
+    trustNote,
+    role === "none" ? null : el("label", { className: "small-text" }, trustBox, " Trust this project in Codex. Codex then reads its .codex files and runs their hooks and MCP servers."),
+    run,
+  );
 }
 function diffStat(added, removed) {
   const total = added + removed;
@@ -140,7 +148,7 @@ function diffIndex(changes) {
 }
 const previews = new Map();
 export function previewHref(dir, body, back) {
-  const href = `${projectHref(dir)}/preview`;
+  const href = `${projectHref(dir)}/files/preview`;
   if (body) {
     previews.set(dir, { body, back });
     if (location.hash === href) setTimeout(() => window.dispatchEvent(new Event("redraw")));
@@ -155,9 +163,9 @@ export function forgetPreview(dir) {
   const seen = previews.get(dir);
   if (seen) delete seen.stamp;
 }
-function changesSection(dir, focus, preview = false) {
+function changesSection(dir, preview = false) {
   const heading = el("h2", { id: "changes", tabIndex: -1 }, preview ? "Preview of whystack mode" : "Changes from whystack mode");
-  const holder = el("section", { className: "changes", hidden: !focus }, heading, el("p", { className: "muted" }, "Reading the changes."));
+  const holder = el("section", { className: "changes" }, heading, el("p", { className: "muted" }, "Reading the changes."));
   const { body, back } = previews.get(dir) ?? {};
   const read = !preview
     ? getJson(`api/project/changes?dir=${encodeURIComponent(dir)}`)
@@ -181,7 +189,6 @@ function changesSection(dir, focus, preview = false) {
       const when = preview ? "" : new Date(data.at * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
       const added = data.changes.reduce((n, c) => n + c.added, 0);
       const removed = data.changes.reduce((n, c) => n + c.removed, 0);
-      holder.hidden = false;
       const files = data.changes.map(diffFile);
       const toggle = el("button", { type: "button", className: "small", onclick: () => {
         const open = files.some((f) => !f.open);
@@ -199,11 +206,10 @@ function changesSection(dir, focus, preview = false) {
         ...files);
     })
     .catch((error) => {
-      holder.hidden = false;
       holder.replaceChildren(heading, el("p", { className: "warn" }, `Cannot read the changes: ${error.message}`), ...(notice ? [notice] : []));
     })
     .finally(() => {
-      if (focus && holder.isConnected) {
+      if (preview && holder.isConnected) {
         heading.scrollIntoView({ block: "start" });
         heading.focus({ preventScroll: true });
       }
@@ -220,16 +226,121 @@ function dryNotes(output) {
     ...warned.map((text) => el("p", { className: "journey-warn" }, el("strong", {}, "Warning: "), `${text.charAt(0).toUpperCase()}${text.slice(1)}.`)),
   ];
 }
-export function projectAtPage(dir, { changes = false, preview = false } = {}) {
+
+function modePicker({ dir, mode, picked, agents }, refresh) {
+  const role = mode || "none";
+  const controls = el("div", { className: "button-row" }, "Reading the modes.");
+  projects.get().then(({ roles }) => {
+    const names = new Set(["none", ...roles, role]);
+    const select = el("select", { ariaLabel: "Mode" }, ...Array.from(names, (name) =>
+      el("option", { value: name, selected: name === role }, name)));
+    const apply = el("button", { type: "button", className: "primary", disabled: true,
+      onclick: () => changeRole({ dir, role, agents }, select.value, refresh) }, "Change mode");
+    select.onchange = () => { apply.disabled = select.value === role; };
+    controls.replaceChildren(select, apply);
+  }).catch((error) => {
+    projects.forget();
+    controls.replaceChildren(el("p", { className: "warn" }, error.message));
+  });
+  return el("section", {}, el("h2", {}, "Mode"), controls,
+    picked && picked !== role ? el("p", { className: "warn" },
+      `.whystack/config.toml picks ${picked}, but the project uses ${role}. Pick ${picked} and click Change mode to apply it.`) : null);
+}
+
+function agentRow(agent, base) {
+  const href = `${base}/setup/${encodeURIComponent(agent.id)}`;
+  const files = agent.files.filter((f) => f.exists).map((f) => f.path).join(", ");
+  const set = agent.state === "set";
+  const action = !agent.writer ? "View" : set ? "Open" : "Set up";
+  const state = set ? badge("set up", "on") : agent.state === "partly" ? badge("partly set up", "warning") : badge("not set up");
+  const row = el("div", { className: "role-row" },
+    el("span", { className: "role-name" }, el("span", { className: "role-line" }, el("a", { className: "role-open", href }, agent.name)),
+      el("span", { className: "role-about" }, files || "No agent files in this project")),
+    el("span", {}, state),
+    el("a", { href, className: action === "Set up" ? "button primary" : "button quiet", ariaLabel: `${action} ${agent.name}` }, action));
+  row.onclick = (event) => { if (!event.target.closest("a")) location.hash = href; };
+  return row;
+}
+
+function tabBody(project, base, tab, model, refresh) {
+  const { dir, name, mode, worktrees, instructions, agents } = project;
+  const note = (text) => el("p", { className: "muted small-text" }, text);
+  switch (tab) {
+    case "worktrees":
+      return [note(`Git worktrees of ${name}. Each worktree has its own agent setup and can have its own mode.`),
+        el("div", { className: "rows" }, ...worktrees.map((tree) =>
+          el("a", { className: "row", href: `${base}/worktrees/${encodeURIComponent(tree.name)}` },
+            el("div", { className: "role-name" }, tree.name, note(tree.dir)))))];
+    case "plugins":
+      return projectTools(dir);
+    case "skills": {
+      if (!mode) return [note("This project has no mode.")];
+      if (!model) return [note("Reading the repo.")];
+      const role = model.roles.find((r) => r.configs.some((c) => c.name === mode));
+      if (!role) return [note(`No role found for ${mode}.`)];
+      return [el("h2", {}, `Skills of ${role.name} (${role.skills.length})`),
+        el("div", { className: "chips" }, ...role.skills.map((s) => el("span", { className: "chip static" }, s.name)))];
+    }
+    case "files":
+      return [note("Only the files that set up agents. Edit, make, or delete them here."), explorer(dir), changesSection(dir)];
+    default:
+      return [modePicker(project, refresh), instructionsWarning(dir, instructions, refresh), el("h2", {}, "Agents"),
+        note(agents.length ? "Agents connected on the Providers page. Open one to set it up in this project." : "No agents connected on the Providers page."),
+        agents.length ? el("div", { className: "role-list agent-rows" }, el("div", { className: "role-family" }, ...agents.map((agent) => agentRow(agent, base)))) : null];
+  }
+}
+
+function projectPage(project, base, parent, tab, detail, model, refresh) {
+  if (tab === "setup" && detail) return agentPage(project, detail, base, refresh);
+  const tabs = [["setup", "Setup"], ["plugins", "Plugins"], ["skills", "Skills"], ["files", "Files"]];
+  const count = project.worktrees.length;
+  if (!parent && count) tabs.splice(1, 0, ["worktrees", `Worktrees (${count})`]);
+  if (!tabs.some(([id]) => id === tab)) tab = "setup";
+  const nav = el("nav", { className: "tabs", ariaLabel: "Project" }, ...tabs.map(([id, label]) =>
+    el("a", { href: `${base}/${id}`, className: tab === id ? "tab active" : "tab", ariaCurrent: tab === id ? "page" : null }, label)));
+  nav.style.flexWrap = "wrap";
+  const { controls, error } = openIn(project.dir);
+  return [el("div", { className: "skill-head" },
+    el("div", { className: "mode-title" }, el("h1", {}, project.name), parent ? badge(`worktree of ${parent}`) : null,
+      project.mode ? badge(project.mode, "type") : badge("no mode")),
+    controls), error,
+    el("p", { className: "muted" }, project.dir), nav, ...tabBody(project, base, tab, model, refresh)];
+}
+
+export function projectRoute(parts, trail, model, rerender) {
+  if (!parts[1]) return { crumbs: trail, nodes: workspacesSection(rerender) };
+  if (["at", "mode"].includes(parts[1]) && parts[2]) {
+    const dir = decodeURIComponent(parts[2]);
+    const suffix = { changes: "/files", preview: "/files/preview" }[parts[3]];
+    location.replace(suffix ? projectHref(dir) + suffix : projectModeHref(dir));
+    return { crumbs: trail, nodes: [] };
+  }
+  const dir = decodeURIComponent(parts[1]);
+  const root = projectHref(dir);
   const name = dir.split("/").filter(Boolean).at(-1) ?? dir;
-  return [
-    el("h1", {}, name),
-    el("p", { className: "muted" }, dir),
-    ...modeSection(dir),
-    changesSection(dir, changes || preview, preview),
-    ...projectTools(dir),
-    el("h2", {}, "Agent setup"),
-    el("p", { className: "muted small-text" }, "Only the files that set up agents: AGENTS.md, CLAUDE.md, .mcp.json, and the .claude, .codex, .agents, .cursor, and .gemini folders. Edit, make, or delete them here. The page never shows a file that looks like a secret. In the list, the arrow keys move between files and open or close folders."),
-    explorer(dir),
-  ];
+  const crumbs = [...trail, { label: name, href: root }];
+  const tree = parts[2] === "worktrees" && parts[3] ? decodeURIComponent(parts[3]) : null;
+  const base = tree ? `${root}/worktrees/${encodeURIComponent(tree)}` : root;
+  if (tree) crumbs.push({ label: "Worktrees", href: root + "/worktrees" }, { label: tree, href: base });
+  const [tab, detail] = parts.slice(tree ? 4 : 2).map(decodeURIComponent);
+  if (tab === "files" && detail === "preview" && !tree) {
+    crumbs.push({ label: "Preview", href: location.hash });
+    return { crumbs, nodes: [el("h1", {}, name), el("p", { className: "muted" }, dir), changesSection(dir, true)] };
+  }
+  if (tab === "setup" && detail) crumbs.push({ label: "Setup", href: base + "/setup" }, { label: detail, href: location.hash });
+  const holder = el("div", {}, el("p", { className: "muted" }, "Reading the project."));
+  const read = (path) => getJson(`api/project/setup?dir=${encodeURIComponent(path)}`);
+  const refresh = async () => {
+    try {
+      const main = await read(dir);
+      const target = tree && main.worktrees.find((item) => item.name === tree);
+      if (tree && !target) throw new Error("No such worktree.");
+      const project = target ? await read(target.dir) : main;
+      holder.replaceChildren(...projectPage(project, base, tree ? main.name : null, tab, detail, model, refresh).filter(Boolean));
+    } catch (error) {
+      holder.replaceChildren(el("p", { className: "warn" }, error.message));
+    }
+  };
+  refresh();
+  return { crumbs, nodes: [holder] };
 }

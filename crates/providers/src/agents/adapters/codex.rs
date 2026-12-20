@@ -8,6 +8,7 @@ use whystack_base::run_program::Spec;
 
 pub const AGENT: Agent = Agent {
     id: "codex",
+    project_files: &[".codex/config.toml"],
     company: "OpenAI",
     name: "Codex",
     bins: &["codex"],

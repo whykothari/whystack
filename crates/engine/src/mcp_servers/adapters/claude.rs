@@ -59,6 +59,34 @@ fn turn_off(job: Toggle) -> Result<bool, String> {
 }
 
 impl ServerAdapter for Claude {
+    fn project(&self, home: &Path, dir: &Path, name: &str, on: bool) -> Result<(), String> {
+        let path = whystack_providers::agents::adapters::claude::claude_json(home);
+        if path.is_symlink() {
+            return Err("The Claude config is a link.".into());
+        }
+        let text = fs::read_to_string(&path).map_err(|e| e.to_string())?;
+        let mut config: Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+        let key = dir.display().to_string();
+        let entry = &config["projects"][&key];
+        if !config.is_object()
+            || !(config["projects"].is_null() || config["projects"].is_object())
+            || !(entry.is_null() || entry.is_object())
+        {
+            return Err("Invalid Claude project settings.".into());
+        }
+        let off = &mut config["projects"][&key]["disabledMcpServers"];
+        if off.is_null() {
+            *off = json!([]);
+        }
+        let list = off.as_array_mut().ok_or("Invalid disabled server list.")?;
+        list.retain(|item| item != name);
+        if !on {
+            list.push(json!(name));
+        }
+        let edit = staged_files::Edit::project(HISTORY, dir, &format!("set MCP server {name} in Claude"));
+        staged_files::save(edit.write(&path, &pretty(&config), 0o600))
+    }
+
     fn id(&self) -> &'static str {
         "claude"
     }

@@ -8,6 +8,7 @@ use whystack_base::run_program::Spec;
 
 pub const AGENT: Agent = Agent {
     id: "claude",
+    project_files: &[".claude/settings.local.json", ".mcp.json"],
     company: "Anthropic",
     name: "Claude Code",
     bins: &["claude"],

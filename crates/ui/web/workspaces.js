@@ -1,4 +1,4 @@
-import { el, badge, getJson, postJson } from "./dom.js";
+import { el, badge, getJson, postJson, openInspector, closeInspector } from "./dom.js";
 
 let workspaces = null;
 let removedAt = null;
@@ -9,29 +9,10 @@ export function forgetWorkspaces() {
   workspaces = null;
 }
 export function projectHref(dir) {
-  return `#/projects/at/${encodeURIComponent(dir)}`;
+  return `#/projects/${encodeURIComponent(dir)}`;
 }
 export function projectModeHref(dir) {
-  return `#/projects/mode/${encodeURIComponent(dir)}`;
-}
-function projectCard(project) {
-  const mode = project.worktree ? (project.mode ? badge(project.mode) : project.picked ? badge(`${project.picked}, a copy of ${project.main}`) : badge("no mode")) : null;
-  return el("a", { className: "card", href: projectHref(project.dir) },
-    el("h3", {}, project.name),
-    el("p", { className: "muted small-text" }, project.dir),
-    el("div", { className: "badges" },
-      project.worktree ? badge("worktree") : null, mode,
-      ...(project.setup.length ? project.setup.map((m) => badge(m)) : [badge("no agent setup")]),
-      project.git ? null : badge("no git")));
-}
-function projectGrid(projects) {
-  if (!projects.length) return [];
-  return [
-    el("div", { className: "grid" }, ...projects.map(projectCard)),
-    ...projects.filter((p) => p.worktrees?.length).map((p) => el("details", { className: "more" },
-      el("summary", {}, `${p.worktrees.length} ${p.worktrees.length === 1 ? "worktree" : "worktrees"} of ${p.name}`),
-      el("div", { className: "grid" }, ...p.worktrees.map(projectCard)))),
-  ];
+  return `${projectHref(dir)}/setup`;
 }
 const LISTS = {
   workspace: { label: "A folder that holds projects", button: "Add workspace", placeholder: "~/workspace", add: "api/workspaces/add", remove: "api/workspaces/remove" },
@@ -92,44 +73,10 @@ function removeButton(path, rerender, report, kind = "workspace") {
       report(`The page could not remove ${path}: ${error.message}`);
       return;
     }
-    if (document.activeElement === button) removedAt = at;
+    if (kind === "workspace" && document.activeElement === button) removedAt = at;
     rerender();
   };
   return button;
-}
-export function workspacesSection(rerender) {
-  const holder = el("div", {}, el("p", { className: "muted" }, "Reading the workspaces."));
-  const status = el("p", { role: "status" });
-  const report = (text) => { status.className = "warn"; status.textContent = text; };
-  readWorkspaces()
-    .then((data) => {
-      const list = data.workspaces;
-      const added = data.added ?? [];
-      const count = (n) => badge(`${n} ${n === 1 ? "project" : "projects"}`);
-      holder.replaceChildren(...[
-        list.length ? null : el("p", {}, "Add the folders that hold your projects, such as ~/workspace. The page then lists each project in them."),
-        ...list.flatMap((w) => [
-          el("div", { className: "workspace-head" },
-            el("h3", {}, w.path), count(w.projects.length), w.exists ? null : badge("missing", "warning"), removeButton(w.path, rerender, report)),
-          ...(w.projects.length ? projectGrid(w.projects) : [el("p", { className: "muted" }, "No folders in this workspace.")]),
-        ]),
-        workspaceAdder({ picker: data.picker, onAdded: rerender }),
-        el("h3", {}, "Projects you added"),
-        added.length ? null : el("p", { className: "muted" }, "Add one project folder that is in no workspace, with git or without."),
-        ...added.flatMap((p) => [
-          el("div", { className: "workspace-head" },
-            el("h3", {}, p.path), p.projects.length > 1 ? count(p.projects.length) : null, p.exists ? null : badge("missing", "warning"), removeButton(p.path, rerender, report, "project")),
-          ...projectGrid(p.projects),
-        ]),
-        workspaceAdder({ kind: "project", onAdded: rerender })].filter(Boolean));
-      if (removedAt !== null) {
-        const removes = holder.querySelectorAll(".workspace-head button");
-        (removes[Math.min(removedAt, removes.length - 1)] ?? holder.querySelector("input"))?.focus();
-        removedAt = null;
-      }
-    })
-    .catch((error) => { holder.replaceChildren(); report(error.message); });
-  return [el("h2", {}, "Workspaces"), status, holder];
 }
 export async function saveWorkspaces(text) {
   const failed = [];
@@ -142,4 +89,75 @@ export async function saveWorkspaces(text) {
   }
   forgetWorkspaces();
   return failed;
+}
+
+const MARKS = { "agents-md": "AGENTS.md", vscode: "VS Code", opencode: "OpenCode", "grok-bot": "Grok Bot", copilot: "Copilot" };
+function projectCard(project) {
+  const marks = project.marks.map((id) => badge(MARKS[id] ?? id[0].toUpperCase() + id.slice(1), "on"));
+  return el("a", { className: "card", href: projectHref(project.dir) },
+    el("h3", { className: "card-title" }, project.name, project.differs ? badge("setup differs", "warning") : null),
+    el("p", { className: "muted small-text" }, project.dir),
+    el("div", { className: "badges" }, ...(marks.length ? marks : [badge("none")])));
+}
+
+export function workspacesSection(rerender) {
+  const search = el("input", { type: "search", className: "search", placeholder: "Find a project", ariaLabel: "Find a project" });
+  const status = el("p", { className: "warn", role: "status" });
+  const report = (message) => { status.textContent = message; };
+  const holder = el("div", {}, el("p", { className: "muted" }, "Reading the workspaces."));
+  const actions = el("div", { className: "button-row" }, search);
+  getJson("api/projects/grid").then(({ workspaces, other, picker }) => {
+    const adder = (kind) => workspaceAdder({ picker, kind, onAdded: () => {
+      closeInspector();
+      rerender();
+    } });
+    const openAdder = (kind) => {
+      if (kind === "workspace") return openInspector(LISTS.workspace.button, adder(kind));
+      const added = el("div");
+      const error = el("p", { className: "warn", role: "status" });
+      openInspector(kind ? LISTS.project.button : "Add workspace or project",
+        kind ? null : adder("workspace"), adder("project"), added, error);
+      readWorkspaces().then((data) => {
+        if (!data.added?.length) return;
+        added.append(el("h3", {}, "Projects you added"), ...data.added.map(({ path }) =>
+          el("div", { className: "workspace-head" }, el("h3", {}, path),
+            removeButton(path, rerender, (message) => { error.textContent = message; }, "project"))));
+      }).catch((cause) => { error.textContent = cause.message; });
+    };
+    for (const kind of ["workspace", "project"]) {
+      const title = LISTS[kind].button;
+      actions.append(el("button", { type: "button", className: "quiet", onclick: () => openAdder(kind) }, "+ " + title));
+    }
+    const draw = () => {
+      const query = search.value.trim().toLowerCase();
+      const groups = [];
+      if (!workspaces.length && !query) groups.push(el("p", {}, "Add the folders that hold your projects, such as ~/workspace. The page then lists each project in them."));
+      for (const group of [...workspaces, { projects: other }]) {
+        const rows = group.projects.filter((p) => [p.name, p.dir].some((text) => text.toLowerCase().includes(query)));
+        if (!rows.length && (query || !group.path)) continue;
+        const grid = el("div", { className: "grid" }, ...rows.map(projectCard));
+        if (group.path) {
+          const add = el("button", { type: "button", className: "card muted",
+            onclick: () => openAdder() }, "+ Add workspace or project");
+          Object.assign(add.style, { borderStyle: "dashed", display: "grid", placeItems: "center" });
+          grid.append(add);
+        }
+        groups.push(el("div", { className: "workspace-head" },
+          el("h3", {}, group.path ?? "Other projects"), badge(String(rows.length)),
+          group.exists === false ? badge("missing", "warning") : null,
+          group.path ? removeButton(group.path, rerender, report) : null), grid);
+      }
+      if (!other.length && !query) groups.push(el("h3", {}, "Other projects"),
+        el("p", { className: "muted" }, "Add one project folder that is in no workspace, with git or without."));
+      holder.replaceChildren(...(groups.length ? groups : [el("p", { className: "muted" }, "No projects match your search.")]));
+    };
+    search.oninput = draw;
+    draw();
+    if (removedAt !== null && holder.isConnected) {
+      const removes = holder.querySelectorAll(".workspace-head button");
+      (removes[Math.min(removedAt, removes.length - 1)] ?? search).focus();
+      removedAt = null;
+    }
+  }).catch((error) => { holder.replaceChildren(); report(error.message); });
+  return [el("div", { className: "skill-head" }, el("h1", {}, "Projects"), actions), status, holder];
 }

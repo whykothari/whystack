@@ -3,6 +3,7 @@ use crate::agents::agent_port::AgentActs;
 
 pub const AGENT: Agent = Agent {
     id: "antigravity",
+    project_files: &[".agents/mcp_config.json"],
     company: "Google",
     name: "Antigravity",
     bins: &["agy", "antigravity"],
