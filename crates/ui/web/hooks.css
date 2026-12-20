@@ -1,0 +1,41 @@
+.hooks-page, .hook-modal { overflow-wrap: anywhere; }
+.hook-list .role-family { overflow: visible; }
+.hook-list .role-row { grid-template-columns: minmax(0, 1fr) 76px 205px; padding-right: 12px; }
+.hook-list .role-row > :nth-child(3) { display: flex; justify-content: flex-end; }
+.hook-list .role-line { flex-wrap: wrap; gap: 0 8px; align-items: baseline; }
+.hook-problem { color: var(--warn); font-size: 12px; }
+.hook-list .role-open, .hook-list .role-about { white-space: normal; }
+.hook-list .role-family > p { padding: 12px; }
+.hook-warning { margin-top: 12px; background: var(--hover); border-radius: var(--radius); padding: 8px 12px; }
+.hook-warning button, .hook-count { min-height: 0; padding: 0; border: 0; background: none; color: inherit; font-size: 13px; }
+.hook-warning button, .hook-count:hover { text-decoration: underline; }
+.hook-agents { position: relative; display: inline-flex; }
+.hook-card:not([hidden]) { position: absolute; top: 100%; right: 0; z-index: 6; display: grid; gap: 6px; width: max-content; max-width: min(280px, 80vw); padding: 10px 12px; background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: 0 6px 20px rgb(0 0 0 / 15%); font-size: 13px; }
+.hook-card.above { top: auto; bottom: 100%; }
+.hook-card > span { display: flex; gap: 16px; justify-content: space-between; }
+.hook-split .hook-card { left: 0; right: auto; max-width: min(260px, 55vw); }
+.hook-split .split-detail, .hook-split .editor-head, .hook-split .rail-type { min-width: 0; }
+.hook-split .rail-type { max-width: 45%; overflow: hidden; text-overflow: ellipsis; }
+.hook-split .editor-head, .hook-split .tabs { flex-wrap: wrap; }
+.hook-split .editor-head code { min-width: 0; white-space: normal; }
+.hook-preview { white-space: pre-wrap; overflow-wrap: anywhere; font: 13px/1.55 var(--mono); padding: 12px; border: 1px solid var(--border); border-radius: var(--radius); }
+.hook-editor, .hook-blocks, .hook-entry { display: grid; gap: 12px; min-width: 0; }
+.hook-editor { margin-top: 16px; grid-template-columns: minmax(0, 1fr); }
+.hook-editor .editor { margin: 0; min-width: 0; }
+.hook-editor .seg, .hook-entry button { justify-self: start; }
+.hook-editor .seg button { width: 72px; }
+.hook-entry, .hook-choices { margin: 0 0 8px; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius); font-size: 13px; }
+.hook-choices label { display: inline-flex; align-items: center; gap: 4px; margin-right: 16px; }
+.hook-entry textarea, .hook-entry input[type="number"] { min-width: 0; width: 100%; box-sizing: border-box; padding: 8px; color: var(--text); background: var(--bg); border: 1px solid var(--control-border); border-radius: 8px; }
+.hook-entry textarea { resize: vertical; font: 13px/1.5 var(--mono); }
+.hook-editor .warn:empty, .hook-modal .warn:empty { display: none; }
+@container main (max-width: 760px) {
+  .hook-split > .split-detail { padding-left: 0; }
+}
+@container main (max-width: 560px) {
+  .hook-list .role-row { grid-template-columns: minmax(0, 1fr) 70px; padding-block: 8px; }
+  .hook-list .role-head { grid-template-columns: minmax(0, 1fr) auto auto; }
+  .hook-list .role-row:not(.role-head) > .hook-agents { grid-column: 1 / -1; justify-content: start; margin-top: 6px; }
+  .hook-list .hook-card { left: 0; right: auto; }
+  .hook-split .plugin-facts { gap: 0 10px; }
+}

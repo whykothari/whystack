@@ -18,6 +18,30 @@ pub fn file_sha1(path: &std::path::Path) -> Option<String> {
     std::fs::read(path).ok().map(|b| sha1(&b))
 }
 
+pub struct Sha256Writer(ring::digest::Context);
+
+impl Default for Sha256Writer {
+    fn default() -> Self {
+        Self(ring::digest::Context::new(&SHA256))
+    }
+}
+
+impl std::io::Write for Sha256Writer {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0.update(bytes);
+        Ok(bytes.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+impl Sha256Writer {
+    pub fn finish(self) -> String {
+        hex(self.0.finish().as_ref())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
