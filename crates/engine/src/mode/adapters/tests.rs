@@ -212,3 +212,11 @@ fn drops_embedded_credentials_and_rewrites_url_variables() {
     );
     assert_eq!(json!(vars), json!(["AUTHORIZATION", "CUSTOM", "TENANT", "X_TOKEN"]));
 }
+
+#[test]
+fn keeps_a_plain_stdio_server_with_a_url_argument() {
+    let input = json!({"type":"stdio","command":"uvx","args":["--from","git+https://projects.blender.org/lab/blender_mcp.git","blender-mcp"]});
+    let (safe, vars) = references::prepare(Cursor, false, "blender", input.clone()).unwrap();
+    assert_eq!(safe, input);
+    assert!(vars.is_empty());
+}

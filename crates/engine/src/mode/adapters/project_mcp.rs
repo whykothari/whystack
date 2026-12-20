@@ -108,7 +108,13 @@ impl ModeAdapter for Format {
         let mut add = Map::new();
         let mut list = vec![];
         for (name, raw) in job.servers {
-            let (server, vars) = references::prepare(*self, job.agents.on("muse"), name, raw.clone())?;
+            let (server, vars) = match references::prepare(*self, job.agents.on("muse"), name, raw.clone()) {
+                Ok(found) => found,
+                Err(e) => {
+                    ctx.say(format!("warning: {e}, so whystack leaves it out of {}", short(&file)));
+                    continue;
+                }
+            };
             let skip = *self == Antigravity && !vars.is_empty();
             let present = current.is_some_and(|v| v.get(name).is_some());
             if skip {

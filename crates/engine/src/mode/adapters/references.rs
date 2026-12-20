@@ -86,7 +86,7 @@ pub(super) fn prepare(
         }
         *url = json!(expand(text, &mut vars, format, muse).ok_or_else(invalid)?);
     }
-    if !server_ok(name, &server) || secret_at(&json!(["args"]), &server["args"]).is_some() {
+    if !server_ok(name, &server) || secret_at(&json!([]), &server["args"]).is_some() {
         return Err(invalid());
     }
     Ok((server, vars))

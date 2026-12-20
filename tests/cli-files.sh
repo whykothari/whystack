@@ -130,7 +130,7 @@ expect "--mcp-off again" "$whystack" mode design "$o" --mcp-off '["pencil", "cla
 has "$o/.codex/config.toml" '[mcp_servers.pencil]' && has "$o/.codex/config.toml" 'enabled = false' &&
 	pass "Codex leaves a server of the user off" || fail "Codex leaves a server of the user off"
 ! has "$o/.codex/config.toml" 'Gmail' && pass "Codex gets no table for a server that it lacks" || fail "Codex gets no table for a server that it lacks"
-[ ! -e "$o/.github" ] && [ ! -e "$o/.cursor" ] && [ ! -e "$HOME/.cursor" ] && pass "a mode writes no file of other agents" || fail "a mode writes no file of other agents"
+[ ! -e "$o/.github" ] && [ ! -e "$HOME/.cursor" ] && pass "a mode writes no home file of other agents" || fail "a mode writes no home file of other agents"
 expect "mode none with mcp_off" "$whystack" mode none "$o"
 { [ ! -f "$o/.codex/config.toml" ] || ! has "$o/.codex/config.toml" pencil; } && pass "mode none turns the Codex server on again" || fail "mode none turns the Codex server on again"
 expect "a pick after mode none does not ask about the file that whystack wrote" "$whystack" mode design "$o" --mcp-off '["pencil"]'
@@ -138,7 +138,7 @@ expect "mode none again" "$whystack" mode none "$o"
 CONNECTED='["claude"]' connect "$XDG_STATE_HOME/whystack" "$HOME/.whystack/state"
 expect "a pick with Codex not connected" "$whystack" mode design "$o" --mcp-off '["pencil"]'
 { [ ! -f "$o/.codex/config.toml" ] || ! has "$o/.codex/config.toml" pencil; } && pass "whystack writes no Codex file when Codex is not connected" || fail "whystack writes no Codex file when Codex is not connected"
-has "$work/out" "not connected to whystack, so the mode leaves it out" && pass "the mode names the agent that is not connected" || { fail "the mode names the agent that is not connected"; cat "$work/out"; }
+grep -Eq "not connected to whystack, so the mode leaves (it|them) out" "$work/out" && pass "the mode names the agent that is not connected" || { fail "the mode names the agent that is not connected"; cat "$work/out"; }
 expect "mode none with Codex not connected" "$whystack" mode none "$o"
 connect "$XDG_STATE_HOME/whystack" "$HOME/.whystack/state"
 perl -0pi -e 's/\n\[mcp_servers\.pencil\]\ncommand = "pencil-mcp"\n//' "$HOME/.codex/config.toml"
@@ -187,6 +187,7 @@ tree_sum() {
 }
 mode_files() {
 	printf '%s\n' "$1/.whystack/config.toml" "$1/.claude/settings.local.json" "$1/.codex/config.toml" "$1/.git/info/exclude" \
+		"$1/.mcp.json" "$1/.vscode/mcp.json" "$1/.cursor/mcp.json" "$1/.grok/config.toml" "$1/opencode.json" "$1/.agents/mcp_config.json" \
 		"$HOME/.codex/config.toml" "${CLAUDE_CONFIG_DIR:-$HOME}/.claude.json" "$HOME/.claude/settings.json"
 }
 dry_matches() {
