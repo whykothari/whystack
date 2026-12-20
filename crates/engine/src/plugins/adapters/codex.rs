@@ -95,9 +95,12 @@ impl PluginAdapter for Codex {
         }
         if !skip {
             let mut cfg = ctx.read_json(&file)?.unwrap_or(json!({}));
+            let own = ctx.env.stack.stack_prefs("codex").unwrap_or_default();
             for name in job.names {
-                let key = vec!["plugins".to_string(), format!("{name}@{market}")];
-                json_paths::set(&mut cfg, &key, json!({ "enabled": false }));
+                let id = format!("{name}@{market}");
+                let on = own["plugins"][&id]["enabled"].as_bool().unwrap_or(false);
+                let key = vec!["plugins".to_string(), id];
+                json_paths::set(&mut cfg, &key, json!({ "enabled": on }));
                 ctx.view.keep(&file, key);
             }
             ctx.write_json(&file, &cfg)?;
