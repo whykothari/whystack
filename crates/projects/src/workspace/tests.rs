@@ -6,7 +6,7 @@ use whystack_base::run_program::{self, Spec};
 #[test]
 fn a_worktree_is_no_project_of_its_own() {
     let space = worktree_space("space");
-    let names: Vec<Value> = projects_in(&space).iter().map(|p| p["name"].clone()).collect();
+    let names: Vec<Value> = projects_in(&space, &[]).iter().map(|p| p["name"].clone()).collect();
     assert_eq!(names, vec![json!("main")]);
     fs::remove_dir_all(&space).unwrap();
 }
@@ -62,7 +62,7 @@ fn a_submodule_lists_its_worktrees() {
 #[test]
 fn a_project_lists_its_worktrees_as_children() {
     let space = worktree_space("trees");
-    let rows = projects_in(&space);
+    let rows = projects_in(&space, &[]);
     let names: Vec<Value> = rows.iter().map(|p| p["name"].clone()).collect();
     assert_eq!(names, vec![json!("main")]);
     let trees = rows[0]["worktrees"].as_array().unwrap();
@@ -81,7 +81,7 @@ fn a_project_lists_its_worktrees_as_children() {
 fn a_gone_worktree_is_not_listed() {
     let space = worktree_space("gone");
     fs::remove_dir_all(space.join("side")).unwrap();
-    let rows = projects_in(&space);
+    let rows = projects_in(&space, &[]);
     let names: Vec<Value> = rows[0]["worktrees"].as_array().unwrap().iter().map(|t| t["name"].clone()).collect();
     assert_eq!(names, vec![json!("deep")]);
     fs::remove_dir_all(&space).unwrap();
@@ -134,7 +134,7 @@ fn a_folder_with_no_git_lists_its_git_repos_one_level_down() {
     fs::create_dir_all(space.join("repo/.git")).unwrap();
     fs::create_dir_all(space.join("repo/inner/.git")).unwrap();
 
-    let names: Vec<Value> = projects_in(&space).iter().map(|p| p["name"].clone()).collect();
+    let names: Vec<Value> = projects_in(&space, &[]).iter().map(|p| p["name"].clone()).collect();
     assert_eq!(names, vec![json!("acme"), json!("acme/site"), json!("notes"), json!("repo")]);
     fs::remove_dir_all(&space).unwrap();
 }
@@ -189,6 +189,28 @@ fn removes_only_the_one_missing_folder() {
     let mut list = vec![gone("a"), gone("b")];
     drop_folder(&mut list, &gone("a"));
     assert_eq!(list, vec![gone("b")]);
+}
+
+#[test]
+fn removes_projects_and_the_empty_workspace() {
+    let base = std::env::temp_dir().join(format!("whystack-off-{}", std::process::id()));
+    let (a, b) = (base.join("work/a"), base.join("work/b"));
+    for dir in [&a, &b, &base.join("solo")] {
+        fs::create_dir_all(dir).unwrap();
+    }
+    let (mut workspaces, mut projects, mut hidden) = (vec![base.join("work")], vec![base.join("solo")], Vec::new());
+
+    take_off(&[a.clone(), base.join("solo")], &mut workspaces, &mut projects, &mut hidden);
+    assert_eq!(workspaces, [base.join("work")]);
+    assert!(projects.is_empty());
+    let names: Vec<Value> = projects_in(&workspaces[0], &hidden).iter().map(|p| p["name"].clone()).collect();
+    assert_eq!(names, [json!("b")]);
+
+    take_off(std::slice::from_ref(&b), &mut workspaces, &mut projects, &mut hidden);
+    assert!(workspaces.is_empty());
+    assert_eq!(hidden, [a.clone(), base.join("solo"), b]);
+    assert!(a.is_dir());
+    fs::remove_dir_all(&base).unwrap();
 }
 
 #[test]

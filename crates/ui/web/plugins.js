@@ -325,10 +325,12 @@ export function pluginsArea(model, refresh, type = null, selected = null, tab = 
   };
   fill();
   const add = newPlugin(refresh, () => chosen);
+  const plus = add.opener("icon-button", icon("plus"));
+  plus.ariaLabel = plus.title = "New plugin";
   return [
-    el("h1", {}, "Plugins"),
+    el("div", { className: "skill-head" }, el("h1", {}, "Plugins"), el("div", { className: "button-row" }, plus)),
     untyped ? el("p", { className: "meta warn" }, `${untyped === 1 ? "1 plugin has" : `${untyped} plugins have`} no plugin-type in plugin.json, so whystack uses the folder.`) : null,
-    el("div", { className: "plugin-bar" }, chips, search, add.opener("plugin-add", icon("plus"), "New plugin")),
+    el("div", { className: "plugin-bar" }, chips, search),
     count,
     el("div", { className: "role-list plugin-list" },
       head,

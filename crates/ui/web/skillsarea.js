@@ -132,7 +132,7 @@ export function skillsArea(model, refresh) {
     skillChanges = checked;
     checkBefore = null;
   }
-  const add = el("button", { type: "button", className: "skill-add", title: "Add a skill" }, icon("plus"), "Add");
+  const add = el("button", { type: "button", className: "icon-button", ariaLabel: "Add a skill", title: "Add a skill" }, icon("plus"));
   add.onclick = () => marketModal({ title: "Add a skill", tab: "skill", refresh, extra: (done) => el("button", { type: "button", onclick: () => {
     done();
     addSkillModal(model, refresh, add);

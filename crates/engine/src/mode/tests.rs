@@ -174,7 +174,8 @@ fn grid_and_setup_show_the_same_project() {
     fs::write(dir.join(".mcp.json"), "{}").unwrap();
     let mut row = ProjectMode::new(&dir);
     row.name = Some("engineering".into());
-    let grid = project_grid::grid(std::slice::from_ref(&root), std::slice::from_ref(&dir), vec![row.clone()]).unwrap();
+    let grid =
+        project_grid::grid(std::slice::from_ref(&root), std::slice::from_ref(&dir), &[], vec![row.clone()]).unwrap();
     assert_eq!(
         grid,
         json!({
@@ -239,7 +240,9 @@ fn other_projects_include_missing_folders_and_compare_only_written_keys() {
     let mut tree = ProjectMode::new(&root.join("gone-tree"));
     tree.name = row.name.clone();
     tree.worktree = Some(dir.clone());
-    let grid = || project_grid::grid(&[], &[root.join("missing")], vec![row.clone(), tree.clone()]).unwrap();
+    let grid = || project_grid::grid(&[], &[root.join("missing")], &[], vec![row.clone(), tree.clone()]).unwrap();
+    let hidden = project_grid::grid(&[], &[], std::slice::from_ref(&dir), vec![row.clone()]).unwrap();
+    assert_eq!(hidden["other"], json!([]));
     let other = grid()["other"].clone();
     assert_eq!(other.as_array().unwrap().len(), 2);
     assert_eq!(other[0]["exists"], false);

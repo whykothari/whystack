@@ -351,17 +351,23 @@ a.role-item-main:focus-visible::after { outline: 2px solid var(--focus); outline
 .agent-setup, .agent-setup .card { display: grid; gap: 12px; min-width: 0; }
 .agent-setup .card h2 { margin: 0; font-size: 14px; }
 .project-list { margin-top: 8px; }
-.project-list .role-family { margin-top: 0; }
-.project-list .role-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) 64px 92px 92px; column-gap: 12px; padding-right: 12px; }
-.project-list .role-leaf { flex: 0 1 auto; }
+.project-list .role-family:first-child { margin-top: 0; }
+.project-list .role-row { grid-template-columns: 24px 28px minmax(0, 1fr) minmax(0, 1.4fr) 64px 92px 92px; column-gap: 10px; min-height: 44px; padding-right: 12px; }
+.project-list .role-head { min-height: 0; }
+.project-list .role-head > :nth-child(2) { grid-column: 2 / 4; }
+.ask-pick { display: flex; flex: 1; align-items: center; gap: 10px; min-width: 0; cursor: pointer; }
+.ask-path { min-width: 0; margin-left: auto; overflow: hidden; text-overflow: ellipsis; }
 @container main (max-width: 720px) {
-  .project-list .role-row { grid-template-columns: minmax(0, 1fr) 60px 88px 88px; column-gap: 8px; }
-  .project-list .role-row > :nth-child(3), .project-list .role-row > :nth-child(4) { display: block; }
-  .project-list .role-row:not(.role-head) > :nth-child(2) { grid-area: 2 / 1; }
-  .project-list .role-row:not(.role-head) > :nth-child(n + 3) { grid-row: 1 / 3; }
-  .project-list .role-head > :nth-child(2) { display: none; }
+  .project-list .role-row { grid-template-columns: 24px 28px minmax(0, 1fr) 60px 88px 88px; column-gap: 8px; }
+  .project-list .role-row:not(.role-head) { min-height: 52px; padding-block: 6px; }
+  .project-list .role-row:not(.role-head) > * { grid-row: 1 / 3; }
+  .project-list .role-row > .role-line { display: flex; grid-area: 1 / 3; }
+  .project-list .role-row > .role-about { display: block; grid-area: 2 / 3; }
+  .project-list .role-head > :nth-child(3) { display: none; }
+  .project-list .role-head > :nth-child(4) { display: block; }
 }
 @container main (max-width: 420px) {
-  .project-list .role-row { grid-template-columns: minmax(0, 1fr) 56px 84px; }
-  .project-list .role-row > :nth-child(4) { display: none; }
+  .project-list .role-row { grid-template-columns: 24px 28px minmax(0, 1fr) 56px 84px; }
+  .project-list .role-row:not(.role-head) > :nth-child(6), .project-list .role-head > :nth-child(5) { display: none; }
+  .project-list .role-parent, .project-list .role-slash { display: none; }
 }

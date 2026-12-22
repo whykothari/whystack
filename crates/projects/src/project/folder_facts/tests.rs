@@ -24,3 +24,23 @@ fn counts_every_file_once_and_dates_only_your_files() {
     fs::remove_dir_all(&dir).unwrap();
     assert!(read(&dir).is_err());
 }
+
+#[test]
+fn reads_the_projects_in_a_folder_in_the_same_pass() {
+    let dir = std::env::temp_dir().join(format!("whystack-inner-{}", std::process::id()));
+    for name in ["site", "api"] {
+        fs::create_dir_all(dir.join(name).join(".git")).unwrap();
+    }
+    fs::create_dir_all(dir.join("docs/deep")).unwrap();
+    fs::write(dir.join("site/a"), vec![1; 50_000]).unwrap();
+    fs::write(dir.join("docs/deep/b"), vec![1; 90_000]).unwrap();
+    fs::hard_link(dir.join("site/a"), dir.join("api/a")).unwrap();
+    let blocks = |path: &str| fs::metadata(dir.join(path)).unwrap().blocks() * 512;
+    let facts = read(&dir).unwrap();
+    let inner = |name: &str| facts["projects"][short(&dir.join(name))]["size"].clone();
+    assert_eq!(facts["projects"].as_object().unwrap().len(), 2);
+    assert_eq!(inner("site"), blocks("site/a"));
+    assert_eq!(inner("api"), blocks("api/a"));
+    assert_eq!(facts["size"], blocks("site/a") + blocks("docs/deep/b"));
+    fs::remove_dir_all(&dir).unwrap();
+}

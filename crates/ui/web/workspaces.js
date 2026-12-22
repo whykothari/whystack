@@ -1,6 +1,6 @@
-import { el, icon, badge, getJson, postJson, toast } from "./dom.js";
+import { el, icon, getJson, postJson, toast } from "./dom.js";
 import { askModal } from "./edit.js";
-import { projectList, readFacts } from "./projectlist.js";
+import { projectList, readFacts, withHolders } from "./projectlist.js";
 
 let workspaces = null;
 export function readWorkspaces() {
@@ -59,35 +59,50 @@ export function workspaceAdder({ picker, hint, onAdded }) {
   };
   return form;
 }
-async function foldersModal(folders, onRemoved) {
-  const status = el("p", { className: "warn", role: "status" });
-  const list = el("ul", { className: "ask-list" });
-  const remove = async (folder) => {
-    const sure = await askModal(`Remove ${folder.path}?`, [el("p", {}, "It goes away from this page. The folder and its files stay on your computer.")],
-      [{ label: "Keep it", value: false }, { label: "Remove", value: true, tone: "danger" }]);
-    if (!sure) return;
+const picked = new Set();
+function removeButton(chosen, report, onRemoved) {
+  const button = el("button", { type: "button", className: "icon-button danger-icon", disabled: true }, icon("trash"));
+  const count = (n) => (n === 1 ? "1 project" : `${n} projects`);
+  const draw = () => {
+    const n = chosen().length;
+    button.disabled = !n;
+    button.title = n ? `Remove ${count(n)} from this page` : "Pick projects to remove";
+    button.ariaLabel = button.title;
+  };
+  button.onclick = async () => {
+    const shown = chosen();
+    const remove = new Set(shown);
+    const titleOf = () => (remove.size === 1 ? [...remove][0].name : count(remove.size));
+    const list = el("ul", { className: "ask-list" }, ...shown.map((p) => {
+      const box = el("input", { type: "checkbox", checked: true, ariaLabel: `Remove ${p.name}` });
+      box.onchange = () => {
+        if (box.checked) remove.add(p);
+        else remove.delete(p);
+        const dialog = list.closest("dialog");
+        dialog.querySelector("h2").textContent = `Remove ${titleOf()}?`;
+        dialog.querySelector("button.danger").disabled = !remove.size;
+      };
+      return el("li", {}, el("label", { className: "ask-pick" }, el("span", { className: "pick-hit" }, box),
+        el("span", { className: "ask-name" }, p.name), el("span", { className: "ask-meta ask-path", title: p.dir }, p.dir)));
+    }));
+    const sure = await askModal(`Remove ${titleOf()}?`, [
+      el("p", {}, "This changes the page only. The folders and files stay on your computer. Untick a project to keep it."), list,
+    ], [{ label: "Cancel", value: false }, { label: "Remove", value: true, tone: "danger" }]);
+    if (!sure) return button.focus();
     try {
-      workspaces = Promise.resolve(await postJson(folder.url, { path: folder.path }));
+      await postJson("api/projects/remove", { paths: [...remove].map((p) => p.dir) });
     } catch (error) {
-      status.textContent = `The page could not remove ${folder.path}: ${error.message}`;
-      return;
+      return report(`The page could not remove ${titleOf()}: ${error.message}`);
     }
-    status.textContent = "";
-    folders.splice(folders.indexOf(folder), 1);
-    fill();
-    toast(`Removed ${folder.path} from this page.`);
+    picked.clear();
+    toast(`Removed ${titleOf()} from this page.`);
     onRemoved();
   };
-  const fill = () => list.replaceChildren(...(folders.length ? folders.map((folder) => el("li", {},
-    el("span", {}, el("strong", {}, folder.path), " ", folder.exists ? null : badge("missing", "warning"),
-      el("span", { className: "muted" }, folder.about)),
-    el("button", { type: "button", className: "icon-button danger-icon", ariaLabel: `Remove ${folder.path}`, title: "Remove from this page", onclick: () => remove(folder) }, icon("trash"))))
-    : [el("li", { className: "muted" }, "No folders on this page.")]));
-  fill();
-  await askModal("Folders on this page", [list, status], [{ label: "Done", value: null }]);
+  draw();
+  return { button, draw };
 }
 function folderButton(picker, report, onAdded) {
-  const button = el("button", { type: "button" }, "+ Add folder");
+  const button = el("button", { type: "button", className: "icon-button", ariaLabel: "Add folder", title: "Add folder" }, icon("plus"));
   const ready = () => picker && postJson("api/workspaces/ready").catch(() => {});
   const ask = async () => {
     if (picker) {
@@ -145,20 +160,17 @@ export function workspacesSection(rerender) {
       forgetWorkspaces();
       if (holder.isConnected) rerender();
     };
-    const folders = [
-      ...workspaces.map((w) => ({ path: w.path, exists: w.exists, about: `${w.projects.length} ${w.projects.length === 1 ? "project" : "projects"}`, url: "api/workspaces/remove" })),
-      ...other.filter((p) => p.added).map((p) => ({ path: p.dir, exists: p.exists, about: "one project", url: "api/workspaces/remove-project" })),
-    ];
-    if (folders.length) actions.append(el("button", { type: "button", onclick: () => foldersModal(folders, redraw) }, "Folders"));
-    actions.append(folderButton(picker, report, redraw));
-    const all = [...new Map([...workspaces.flatMap((w) => w.projects), ...other].map((p) => [p.dir, p])).values()];
+    const all = withHolders([...new Map([...workspaces.flatMap((w) => w.projects), ...other].map((p) => [p.dir, p])).values()]);
+    [...picked].forEach((dir) => all.some((p) => p.dir === dir) || picked.delete(dir));
+    const remove = removeButton(() => all.filter((p) => picked.has(p.dir)), report, redraw);
+    actions.append(remove.button, folderButton(picker, report, redraw));
     let list = null;
     const draw = () => {
       const query = search.value.trim().toLowerCase();
       const rows = all.filter((p) => [p.name, p.dir].some((text) => text.toLowerCase().includes(query)));
-      list = rows.length ? projectList(rows, projectHref) : null;
+      list = rows.length ? projectList(rows, projectHref, picked, remove.draw) : null;
       holder.replaceChildren(list ? list.node : el("p", { className: "muted" }, query ? "No projects match your search."
-        : folders.length ? "No projects in your folders." : "Add a folder that holds your projects, such as ~/workspace, or one project folder."));
+        : "Add a folder that holds your projects, such as ~/workspace, or one project folder."));
     };
     search.oninput = draw;
     draw();

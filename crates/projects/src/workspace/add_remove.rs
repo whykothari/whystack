@@ -4,10 +4,6 @@ pub fn add_json(body: &str) -> Result<String, String> {
     add_to(WORKSPACES, body)
 }
 
-pub fn remove_json(body: &str) -> Result<String, String> {
-    remove_from(WORKSPACES, body)
-}
-
 pub fn holds_projects(dir: &Path) -> bool {
     !dir.join(".git").exists() && subdirs(dir).iter().any(|d| d.join(".git").exists() || !markers(d).is_empty())
 }
@@ -16,17 +12,59 @@ pub fn add_folder_json(body: &str) -> Result<String, String> {
     let path = path_of(body)?;
     let path = fs::canonicalize(&path).map_err(|_| format!("{} is not a folder", short(&path)))?;
     let (workspaces, projects) = (saved()?, added()?);
-    let known = workspaces.contains(&path) || is_listed(&path, &workspaces, &projects);
+    let listed = workspaces.contains(&path) || is_listed(&path, &workspaces, &projects);
+    let shown_again = {
+        let _lock = list_lock();
+        show_again(&path)?
+    };
     let workspace = holds_projects(&path);
-    if !known {
+    if !listed {
         add_to(if workspace { WORKSPACES } else { ADDED }, &json!({ "path": path }).to_string())?;
     }
-    let projects = if workspace { projects_in(&path).len() } else { 1 };
-    Ok(json!({ "path": short(&path), "known": known, "workspace": workspace, "projects": projects }).to_string())
+    let projects = if workspace { projects_in(&path, &hidden()?).len() } else { 1 };
+    Ok(json!({ "path": short(&path), "known": listed && !shown_again, "workspace": workspace, "projects": projects })
+        .to_string())
 }
 
-pub fn remove_project_json(body: &str) -> Result<String, String> {
-    remove_from(ADDED, body)
+pub fn remove_projects_json(body: &str) -> Result<String, String> {
+    let value: Value = serde_json::from_str(body).map_err(|e| format!("not valid JSON: {e}"))?;
+    let paths = value["paths"].as_array().ok_or("paths is missing")?;
+    let paths = paths.iter().map(|p| expand(p.as_str().ok_or("a path is not text")?)).collect::<Result<Vec<_>, _>>()?;
+    let _lock = list_lock();
+    let (mut workspaces, kept_workspaces) = parse(&list_text(WORKSPACES)?);
+    let (mut projects, kept_projects) = parse(&list_text(ADDED)?);
+    let (mut hidden, kept_hidden) = parse(&list_text(HIDDEN)?);
+    take_off(&paths, &mut workspaces, &mut projects, &mut hidden);
+    store(HIDDEN, &hidden, &kept_hidden)?;
+    store(ADDED, &projects, &kept_projects)?;
+    store(WORKSPACES, &workspaces, &kept_workspaces)?;
+    workspaces_json()
+}
+
+pub fn take_off(
+    paths: &[PathBuf],
+    workspaces: &mut Vec<PathBuf>,
+    projects: &mut Vec<PathBuf>,
+    hidden: &mut Vec<PathBuf>,
+) {
+    for path in paths {
+        drop_folder(projects, path);
+        if !hidden.contains(path) {
+            hidden.push(path.clone());
+        }
+    }
+    workspaces.retain(|w| !paths.iter().any(|p| p.starts_with(w)) || !projects_in(w, hidden).is_empty());
+}
+
+fn show_again(path: &Path) -> Result<bool, String> {
+    let (mut hidden, kept) = parse(&list_text(HIDDEN)?);
+    let before = hidden.len();
+    hidden.retain(|h| !h.starts_with(path));
+    let changed = hidden.len() != before;
+    if changed {
+        store(HIDDEN, &hidden, &kept)?;
+    }
+    Ok(changed)
 }
 
 pub fn add_to(name: &str, body: &str) -> Result<String, String> {
@@ -48,20 +86,12 @@ pub fn add_to(name: &str, body: &str) -> Result<String, String> {
     if name == WORKSPACES && home_real.as_ref() == Some(&path) {
         return Err("pick a folder that holds projects, not your home folder".to_string());
     }
+    show_again(&path)?;
     let (mut list, kept) = parse(&list_text(name)?);
     if !list.contains(&path) {
         list.push(path);
         store(name, &list, &kept)?;
     }
-    workspaces_json()
-}
-
-pub fn remove_from(name: &str, body: &str) -> Result<String, String> {
-    let path = path_of(body)?;
-    let _lock = list_lock();
-    let (mut list, kept) = parse(&list_text(name)?);
-    drop_folder(&mut list, &path);
-    store(name, &list, &kept)?;
     workspaces_json()
 }
 

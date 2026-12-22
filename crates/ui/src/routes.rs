@@ -126,8 +126,7 @@ pub fn post(path: &str, body: &str) -> (&'static str, &'static str, String) {
         "/api/folders/pick" => workspace::pick_json(),
         "/api/folders/preview" => workspace::preview_json(body),
         "/api/workspaces/ready" => folder_picker::ready_json(),
-        "/api/workspaces/remove" => workspace::remove_json(body),
-        "/api/workspaces/remove-project" => workspace::remove_project_json(body),
+        "/api/projects/remove" => workspace::remove_projects_json(body),
         "/api/project/open" => agents::adapters::open_in::open_json(body),
         "/api/project/write" => engine::mode::project_files::write_json(body),
         "/api/project/instructions/rename" => engine::mode::project_files::rename_json(body),
@@ -158,7 +157,8 @@ pub fn post(path: &str, body: &str) -> (&'static str, &'static str, String) {
 }
 
 pub fn body_limit(path: &str) -> usize {
-    if path.starts_with("/api/stack/") || path == "/api/project/write" { stack_files::MAX_FILE } else { MAX_BODY }
+    let large = path.starts_with("/api/stack/") || ["/api/project/write", "/api/projects/remove"].contains(&path);
+    if large { stack_files::MAX_FILE } else { MAX_BODY }
 }
 
 pub fn json_result(result: Result<String, String>) -> (&'static str, &'static str, String) {

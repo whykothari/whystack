@@ -16,6 +16,8 @@ pub const WORKSPACES: &str = "workspaces";
 
 pub const ADDED: &str = "projects";
 
+pub const HIDDEN: &str = "hidden-projects";
+
 pub fn list_file(name: &str) -> Result<PathBuf, String> {
     if whystack_stack::find_stack::in_home() {
         return Ok(whystack_base::whystack_folders::state_dir()?.join(name));
@@ -60,6 +62,10 @@ pub fn saved() -> Result<Vec<PathBuf>, String> {
 
 pub fn added() -> Result<Vec<PathBuf>, String> {
     Ok(parse(&list_text(ADDED)?).0)
+}
+
+pub fn hidden() -> Result<Vec<PathBuf>, String> {
+    Ok(parse(&list_text(HIDDEN)?).0)
 }
 
 pub fn joined(list: &[PathBuf], kept: &[String]) -> String {

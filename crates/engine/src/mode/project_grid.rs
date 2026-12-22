@@ -33,11 +33,16 @@ fn card(dir: &Path, node: &Value, mode: Option<&ProjectMode>) -> Value {
     })
 }
 
-pub(super) fn grid(saved: &[PathBuf], added: &[PathBuf], rows: Vec<ProjectMode>) -> Result<Value, String> {
+pub(super) fn grid(
+    saved: &[PathBuf],
+    added: &[PathBuf],
+    hidden: &[PathBuf],
+    rows: Vec<ProjectMode>,
+) -> Result<Value, String> {
     let modes: BTreeMap<_, _> =
         rows.into_iter().filter(ProjectMode::has_mode).map(|row| (row.dir.clone(), row)).collect();
-    let mut seen = BTreeSet::new();
-    let mut workspaces = workspace::workspace_groups(saved);
+    let mut seen: BTreeSet<_> = hidden.iter().cloned().collect();
+    let mut workspaces = workspace::workspace_groups(saved, hidden);
     for group in &mut workspaces {
         for node in group["projects"].as_array_mut().into_iter().flatten() {
             let dir = workspace::expand(node["dir"].as_str().unwrap_or_default())?;
@@ -51,16 +56,14 @@ pub(super) fn grid(saved: &[PathBuf], added: &[PathBuf], rows: Vec<ProjectMode>)
         if !seen.insert(dir.clone()) || mode.is_some_and(|m| m.worktree.is_some()) || repo::main_clone(dir).is_some() {
             continue;
         }
-        let mut row = card(dir, &project::project_node(dir), mode);
-        row["added"] = json!(added.contains(dir));
-        other.push(row);
+        other.push(card(dir, &project::project_node(dir), mode));
     }
     Ok(json!({"workspaces": workspaces, "other": other, "picker": cfg!(target_os = "macos")}))
 }
 
 pub fn grid_json() -> Result<String, String> {
     let rows = project_modes::store()?.as_ref().map(project_modes::all).transpose()?.unwrap_or_default();
-    Ok(grid(&workspace::saved()?, &workspace::added()?, rows)?.to_string())
+    Ok(grid(&workspace::saved()?, &workspace::added()?, &workspace::hidden()?, rows)?.to_string())
 }
 
 fn agent_row(dir: &Path, agent: &Agent, mode: Option<&ProjectMode>) -> Value {

@@ -86,11 +86,11 @@ pub fn worktree_paths(dir: &Path) -> Vec<PathBuf> {
     let main = fs::canonicalize(dir).ok();
     let mut paths: Vec<PathBuf> = out
         .split("\n\n")
+        .skip(1)
         .filter(|block| !block.lines().any(|l| l == "bare" || l.starts_with("prunable")))
         .filter_map(|block| block.lines().find_map(|l| l.strip_prefix("worktree ")))
         .filter_map(|path| fs::canonicalize(path).ok())
         .filter(|path| Some(path) != main.as_ref() && path.is_dir())
-        .filter(|path| whystack_stack::repo::main_clone(path).is_some())
         .collect();
     paths.sort();
     paths

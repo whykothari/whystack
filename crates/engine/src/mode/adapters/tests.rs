@@ -184,7 +184,7 @@ fn tracks_new_files_and_keeps_edited_servers() {
     let db = whystack_base::database::open_in(&root.join("state")).unwrap();
     let differs = || {
         let rows = project_modes::all(&db).unwrap();
-        project_grid::grid(&[], std::slice::from_ref(&dir), rows).unwrap()["other"][0]["differs"].clone()
+        project_grid::grid(&[], std::slice::from_ref(&dir), &[], rows).unwrap()["other"][0]["differs"].clone()
     };
     assert_eq!(differs(), false);
     let mut data = whystack_stack::stack_files::read_json(&file).unwrap();

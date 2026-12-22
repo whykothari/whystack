@@ -1,7 +1,6 @@
 .plugin-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
 .plugin-bar .chips { flex: none; }
 .plugin-bar .search { flex: 1 1 180px; width: auto; min-width: 140px; }
-.plugin-bar > .plugin-add { flex: none; }
 button.role-add { width: 100%; background: none; font: inherit; }
 .plugin-list .role-row { grid-template-columns: minmax(0, 1fr) 72px 56px 48px 52px; padding-right: 12px; }
 .plugin-type { display: flex; }
@@ -65,7 +64,7 @@ button.role-add { width: 100%; background: none; font: inherit; }
 .plugin-facts dt { color: var(--muted); }
 .plugin-facts dd { overflow-wrap: anywhere; }
 .set-all { gap: 4px; }
-.set-all .icon { width: 12px; height: 12px; transform: rotate(90deg); }
+.set-all .icon { width: var(--icon-sm); height: var(--icon-sm); transform: rotate(90deg); }
 .set-all-menu { width: 160px; }
 .crumbs:has(> .crumb-tail) { display: flex; align-items: center; }
 .crumbs { position: relative; z-index: 4; }
