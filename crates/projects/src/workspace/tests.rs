@@ -299,3 +299,18 @@ fn writes_only_setup_files() {
         assert!(writable(bad).is_err(), "{bad}");
     }
 }
+
+#[test]
+fn a_picked_folder_is_a_workspace_only_when_it_holds_projects() {
+    let space = std::env::temp_dir().join(format!("whystack-picked-{}", std::process::id()));
+    for dir in ["work/site/.git", "setup/app/.claude", "repo/.git", "repo/inner/.git", "notes/2026", "empty"] {
+        fs::create_dir_all(space.join(dir)).unwrap();
+    }
+    let holds = |d: &str| holds_projects(&space.join(d));
+    assert!(holds("work"));
+    assert!(holds("setup"));
+    for project in ["repo", "notes", "empty", "work/site"] {
+        assert!(!holds(project), "{project}");
+    }
+    fs::remove_dir_all(&space).unwrap();
+}

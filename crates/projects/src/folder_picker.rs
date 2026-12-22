@@ -1,4 +1,4 @@
-use crate::workspace::add_json;
+use crate::workspace::{add_folder_json, add_json};
 use serde_json::json;
 use whystack_base::run_program::{self, Spec};
 
@@ -18,8 +18,8 @@ function run() {
   panel.canChooseFiles = false;
   panel.canChooseDirectories = true;
   panel.allowsMultipleSelection = false;
-  panel.message = "Pick the folder that holds your projects.";
-  panel.prompt = "Add workspace";
+  panel.message = "Pick a project folder, or a folder that holds projects.";
+  panel.prompt = "Add folder";
   panel.directoryURL = $.NSURL.fileURLWithPath($.NSHomeDirectory());
   if ($.NSFileHandle.fileHandleWithStandardInput.availableData.length == 0) return "";
   app.activateIgnoringOtherApps(true);
@@ -72,6 +72,13 @@ pub fn ready_json() -> Result<String, String> {
 pub fn choose_json() -> Result<String, String> {
     match pick_folder()? {
         Some(path) => add_json(&json!({ "path": path }).to_string()),
+        None => Ok(json!({ "cancelled": true }).to_string()),
+    }
+}
+
+pub fn choose_folder_json() -> Result<String, String> {
+    match pick_folder()? {
+        Some(path) => add_folder_json(&json!({ "path": path }).to_string()),
         None => Ok(json!({ "cancelled": true }).to_string()),
     }
 }

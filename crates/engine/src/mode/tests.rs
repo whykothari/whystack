@@ -180,7 +180,7 @@ fn grid_and_setup_show_the_same_project() {
         json!({
             "workspaces": [{"path": short(&root), "exists": true, "projects": [{
                 "name": "p", "dir": short(&dir), "exists": true,
-                "marks": ["claude", "copilot", "muse", "agents-md"], "differs": false, "worktrees": 0
+                "differs": false, "worktrees": 0
             }]}],
             "other": [], "picker": cfg!(target_os = "macos")
         })

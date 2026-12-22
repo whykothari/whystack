@@ -8,8 +8,21 @@ pub fn remove_json(body: &str) -> Result<String, String> {
     remove_from(WORKSPACES, body)
 }
 
-pub fn add_project_json(body: &str) -> Result<String, String> {
-    add_to(ADDED, body)
+pub fn holds_projects(dir: &Path) -> bool {
+    !dir.join(".git").exists() && subdirs(dir).iter().any(|d| d.join(".git").exists() || !markers(d).is_empty())
+}
+
+pub fn add_folder_json(body: &str) -> Result<String, String> {
+    let path = path_of(body)?;
+    let path = fs::canonicalize(&path).map_err(|_| format!("{} is not a folder", short(&path)))?;
+    let (workspaces, projects) = (saved()?, added()?);
+    let known = workspaces.contains(&path) || is_listed(&path, &workspaces, &projects);
+    let workspace = holds_projects(&path);
+    if !known {
+        add_to(if workspace { WORKSPACES } else { ADDED }, &json!({ "path": path }).to_string())?;
+    }
+    let projects = if workspace { projects_in(&path).len() } else { 1 };
+    Ok(json!({ "path": short(&path), "known": known, "workspace": workspace, "projects": projects }).to_string())
 }
 
 pub fn remove_project_json(body: &str) -> Result<String, String> {

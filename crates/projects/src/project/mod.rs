@@ -1,4 +1,5 @@
 mod find_top;
+pub mod folder_facts;
 mod refuse_links;
 mod sub_projects;
 

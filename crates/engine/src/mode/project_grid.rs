@@ -26,16 +26,8 @@ fn differs(row: &ProjectMode) -> bool {
 }
 
 fn card(dir: &Path, node: &Value, mode: Option<&ProjectMode>) -> Value {
-    let mut marks: Vec<_> = AGENTS
-        .iter()
-        .filter(|agent| agent.project_files.iter().any(|path| dir.join(path).exists()))
-        .map(|agent| agent.id)
-        .collect();
-    if dir.join("AGENTS.md").is_file() {
-        marks.push("agents-md");
-    }
     json!({
-        "name": node["name"], "dir": short(dir), "exists": dir.is_dir(), "marks": marks,
+        "name": node["name"], "dir": short(dir), "exists": dir.is_dir(),
         "differs": mode.is_some_and(differs),
         "worktrees": node["worktrees"].as_array().map_or(0, Vec::len),
     })
@@ -59,7 +51,9 @@ pub(super) fn grid(saved: &[PathBuf], added: &[PathBuf], rows: Vec<ProjectMode>)
         if !seen.insert(dir.clone()) || mode.is_some_and(|m| m.worktree.is_some()) || repo::main_clone(dir).is_some() {
             continue;
         }
-        other.push(card(dir, &project::project_node(dir), mode));
+        let mut row = card(dir, &project::project_node(dir), mode);
+        row["added"] = json!(added.contains(dir));
+        other.push(row);
     }
     Ok(json!({"workspaces": workspaces, "other": other, "picker": cfg!(target_os = "macos")}))
 }

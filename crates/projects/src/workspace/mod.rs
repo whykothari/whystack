@@ -6,7 +6,7 @@ pub use page_lists::*;
 
 use crate::folder_picker::pick_folder;
 use crate::git_worktrees::{worktree_paths, worktree_refusal};
-use crate::project::{is_sub_project, project_dir, project_node, subdirs, with_sub_projects};
+use crate::project::{is_sub_project, markers, project_dir, project_node, subdirs, with_sub_projects};
 use serde_json::{Value, json};
 use std::fs;
 use std::path::{Path, PathBuf};

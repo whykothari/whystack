@@ -998,9 +998,6 @@ body.resizing { cursor: col-resize; user-select: none; }
 button.danger { color: var(--warn); border-color: var(--warn); }
 .apply { margin-top: 28px; padding-top: 16px; border-top: 1px solid var(--border); }
 
-.workspace-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 20px 0 8px; }
-.workspace-head h3 { margin: 0; font: 14px var(--mono); min-width: 0; overflow-wrap: anywhere; }
-.workspace-head button { margin-left: auto; }
 .form.workspace-adder { margin-top: 20px; max-width: 480px; }
 .form textarea { font: 13px var(--mono); color: inherit; background: var(--bg); border: 1px solid var(--control-border); border-radius: 8px; padding: 6px 10px; resize: vertical; }
 .explorer { display: grid; grid-template-columns: minmax(200px, 280px) minmax(0, 1fr); height: 560px; margin-top: 12px; border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
@@ -1815,7 +1812,7 @@ button.chip.active { background: var(--active); color: var(--text); border-color
 .ask-modal h2 { margin: 0; font-size: 17px; }
 .ask-modal p { margin: 0; }
 .ask-list { margin: 0; padding: 0; list-style: none; max-height: 40vh; overflow-y: auto; }
-.ask-list li { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; border-top: 1px solid var(--border); font-size: 13px; }
+.ask-list li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 0; border-top: 1px solid var(--border); font-size: 13px; }
 .ask-list li:last-child { border-bottom: 1px solid var(--border); }
 .ask-name { flex: none; max-width: 50%; font: 500 13px var(--mono); overflow-wrap: anywhere; }
 .ask-meta { color: var(--muted); white-space: nowrap; }

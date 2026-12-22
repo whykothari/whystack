@@ -257,7 +257,7 @@ function agentRow(agent, base) {
     el("span", { className: "role-name" }, el("span", { className: "role-line" }, el("a", { className: "role-open", href }, agent.name)),
       el("span", { className: "role-about" }, files || "No agent files in this project")),
     el("span", {}, state),
-    el("a", { href, className: action === "Set up" ? "button primary" : "button quiet", ariaLabel: `${action} ${agent.name}` }, action));
+    el("a", { href, className: action === "Set up" ? "button primary" : "button", ariaLabel: `${action} ${agent.name}` }, action));
   row.onclick = (event) => { if (!event.target.closest("a")) location.hash = href; };
   return row;
 }
