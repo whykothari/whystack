@@ -135,6 +135,15 @@ pub(super) fn finish(item: &mut Value, connected: &[String], disabled: bool) {
 }
 
 fn words(command: &str) -> Vec<String> {
+    let outer = split(command);
+    let shell = outer.first().and_then(|s| Path::new(s).file_name()?.to_str());
+    match outer.as_slice() {
+        [_, flag, inner, ..] if flag == "-c" && matches!(shell, Some("sh" | "bash" | "zsh")) => split(inner),
+        _ => outer,
+    }
+}
+
+fn split(command: &str) -> Vec<String> {
     let mut words = Vec::new();
     let mut word = String::new();
     let mut quote = None;
@@ -166,10 +175,10 @@ fn words(command: &str) -> Vec<String> {
 fn candidate(words: &[String]) -> Option<&str> {
     let mut path = None;
     for word in words {
-        if matches!(word.as_str(), "-c" | "-e" | "|" | "&&" | ";") {
+        if matches!(word.as_str(), "-c" | "-e" | "|" | "||" | "&&" | ";") {
             break;
         }
-        if word.starts_with('-') || word.contains('=') || word.contains("://") {
+        if word.starts_with('-') || word.contains(['=', '<', '>']) || word.contains("://") {
             continue;
         }
         if matches!(

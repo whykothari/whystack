@@ -57,6 +57,8 @@ fn script_names_and_fallback() {
     assert_eq!(checks::name("python3 ~/bin/guard.py --check"), "guard.py");
     assert_eq!(checks::name("bash '${CLAUDE_PLUGIN_ROOT}/a b.sh'"), "a b.sh");
     assert_eq!(checks::name("echo hello"), "echo");
+    assert_eq!(checks::name("/bin/sh -c 'rex start --agent claude 2>/dev/null || true'"), "rex");
+    assert_eq!(checks::name("bash -c \"~/bin/notes.sh\""), "notes.sh");
 }
 
 #[test]

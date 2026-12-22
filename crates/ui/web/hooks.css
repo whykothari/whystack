@@ -4,6 +4,7 @@
 .hook-list .role-row > :nth-child(3) { display: flex; justify-content: flex-end; }
 .hook-list .role-line { flex-wrap: wrap; gap: 0 8px; align-items: baseline; }
 .hook-problem { color: var(--warn); font-size: 12px; }
+.hook-twin { color: var(--muted); font-size: 13px; }
 .hook-list .role-open, .hook-list .role-about { white-space: normal; }
 .hook-list .role-family > p { padding: 12px; }
 .hook-warning { margin-top: 12px; background: var(--hover); border-radius: var(--radius); padding: 8px 12px; }

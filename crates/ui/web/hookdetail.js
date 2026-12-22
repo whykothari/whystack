@@ -141,7 +141,7 @@ export function hookDetail(context, h, selected, tab) {
   }, label));
   panel.append(el("div", { className: "detail-top" },
     el("div", { className: "mode-head" }, el("div", { className: "mode-head-text" },
-      el("div", { className: "mode-title" }, title(h.name), badge(h.source, "type")),
+      el("div", { className: "mode-title" }, title(h.name), h.twin ? el("span", { className: "hook-twin" }, h.twin) : null, badge(h.source, "type")),
       el("p", { className: "muted" }, h.folder || h.plugin || h.where))),
     el("nav", { className: "tabs", ariaLabel: "Hook details" }, ...tabs)), ...pages[open]().filter(Boolean));
   return panel;

@@ -24,7 +24,8 @@ function prepare(h, agents) {
   const folder = h.project?.split("/").at(-1);
   const about = [first?.event, first && (first.matcher || "every tool"), folder].filter(Boolean).join(" · ");
   const summary = `${count} of ${agents.length} agents${needs.length ? " · " + needs.length + " needs you" : ""}`;
-  return { ...h, count, summary, folder, about, failure: failures[0]?.text };
+  const on = agents.filter(({ id }) => set(id)).map((a) => a.name).join(", ");
+  return { ...h, on, count, summary, folder, about, failure: failures[0]?.text };
 }
 
 document.addEventListener("keydown", (event) => {
@@ -33,6 +34,12 @@ document.addEventListener("keydown", (event) => {
   if (cards.length) event.preventDefault();
   for (const card of cards) card.hidden = true;
 }, true);
+
+function prepareAll({ hooks, agents }) {
+  const items = hooks.map((h) => prepare(h, agents));
+  const names = Map.groupBy(items, (h) => h.name);
+  return items.map((h) => ({ ...h, twin: names.get(h.name).length > 1 ? h.on : "" }));
+}
 
 function agentCell(h, agents, trust = false) {
   const id = "states-" + h.id;
@@ -78,7 +85,7 @@ function list(items, agents, count) {
     return el("div", { className: "role-row", role: "listitem", onclick: (e) => {
       if (!e.target.closest("a, button, .hook-agents")) location.hash = link.hash;
     } }, el("span", { className: "role-name" },
-      el("span", { className: "role-line" }, link, h.failure ? el("span", { className: "hook-problem" }, h.failure) : null),
+      el("span", { className: "role-line" }, link, h.twin ? el("span", { className: "hook-twin" }, h.twin) : null, h.failure ? el("span", { className: "hook-problem" }, h.failure) : null),
       el("span", { className: "role-about" }, h.about)),
     el("span", { className: "plugin-type" }, badge(h.source, "type")), agentCell(h, agents));
   }
@@ -103,7 +110,7 @@ function split(items, selected, panel) {
     const found = sortBy(findAll(items, state.rail, fields), { key: "name", dir: 1 }, columns);
     rows.replaceChildren(...found.map((h) => el("a", {
       className: "row" + (selected === h.id ? " active" : ""), href: href(h.id), ariaCurrent: selected === h.id ? "page" : null,
-    }, el("span", {}, h.name), el("span", { className: "rail-type" }, h.folder || h.source))));
+    }, el("span", {}, h.name), el("span", { className: "rail-type" }, h.twin || h.folder || h.source))));
     if (!found.length) rows.append(el("p", { className: "muted rail-none" }, "No hooks found."));
     const create = add("row new-row");
     if (selected === "new") create.ariaCurrent = "page";
@@ -140,7 +147,7 @@ export function hooksArea(model, refresh, selected, tab) {
   const holder = el("div", { className: "hooks-page" }, "Reading hooks.");
   const busy = () => selected === "new" || holder.querySelector(".hook-editor") || document.querySelector(".hook-modal");
   function draw(data) {
-    const items = data.hooks.map((h) => prepare(h, data.agents));
+    const items = prepareAll(data);
     const hook = items.find((h) => h.id === selected);
     const context = { model, refresh, agents: data.agents, done, cell: () => agentCell(hook, data.agents, true) };
     const page = selected ? [split(items, selected, hookDetail(context, hook, selected, tab))] : list(items, data.agents, data.counts.mayNotRun);
