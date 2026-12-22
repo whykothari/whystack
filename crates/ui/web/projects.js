@@ -2,6 +2,8 @@ import { openIn } from "./openin.js";
 import { agentPage, instructionsWarning } from "./agentsetup.js";
 import { el, icon, badge, getJson, postJson, pre, openInspector, field } from "./dom.js";
 import { projectTools } from "./toolswitch.js";
+import { mcpSection } from "./mcpsection.js";
+import { loads, projectSkills } from "./projectskills.js";
 import { forgetWorkspaces, projectHref, projectModeHref, workspacesSection } from "./workspaces.js";
 import { explorer } from "./explorer.js";
 import { projects } from "./sources.js";
@@ -242,7 +244,7 @@ function modePicker({ dir, mode, picked, agents }, refresh) {
     projects.forget();
     controls.replaceChildren(el("p", { className: "warn" }, error.message));
   });
-  return el("section", {}, el("h2", {}, "Mode"), controls,
+  return el("section", {}, el("div", { className: "mode-line" }, el("h2", {}, "Mode"), controls),
     picked && picked !== role ? el("p", { className: "warn" },
       `.whystack/config.toml picks ${picked}, but the project uses ${role}. Pick ${picked} and click Change mode to apply it.`) : null);
 }
@@ -252,10 +254,10 @@ function agentRow(agent, base) {
   const files = agent.files.filter((f) => f.exists).map((f) => f.path).join(", ");
   const set = agent.state === "set";
   const action = !agent.writer ? "View" : set ? "Open" : "Set up";
-  const state = set ? badge("set up", "on") : agent.state === "partly" ? badge("partly set up", "warning") : badge("not set up");
+  const state = set ? badge("set up", "on") : badge(agent.state === "own" ? "own settings" : "no project settings");
   const row = el("div", { className: "role-row" },
     el("span", { className: "role-name" }, el("span", { className: "role-line" }, el("a", { className: "role-open", href }, agent.name)),
-      el("span", { className: "role-about" }, files || "No agent files in this project")),
+      files ? el("span", { className: "role-about" }, files) : null),
     el("span", {}, state),
     el("a", { href, className: action === "Set up" ? "button primary" : "button", ariaLabel: `${action} ${agent.name}` }, action));
   row.onclick = (event) => { if (!event.target.closest("a")) location.hash = href; };
@@ -263,7 +265,7 @@ function agentRow(agent, base) {
 }
 
 function tabBody(project, base, tab, model, refresh) {
-  const { dir, name, mode, worktrees, instructions, agents } = project;
+  const { dir, name, worktrees, instructions, agents } = project;
   const note = (text) => el("p", { className: "muted small-text" }, text);
   switch (tab) {
     case "worktrees":
@@ -272,20 +274,14 @@ function tabBody(project, base, tab, model, refresh) {
           el("a", { className: "row", href: `${base}/worktrees/${encodeURIComponent(tree.name)}` },
             el("div", { className: "role-name" }, tree.name, note(tree.dir)))))];
     case "plugins":
-      return projectTools(dir);
-    case "skills": {
-      if (!mode) return [note("This project has no mode.")];
-      if (!model) return [note("Reading the repo.")];
-      const role = model.roles.find((r) => r.configs.some((c) => c.name === mode));
-      if (!role) return [note(`No role found for ${mode}.`)];
-      return [el("h2", {}, `Skills of ${role.name} (${role.skills.length})`),
-        el("div", { className: "chips" }, ...role.skills.map((s) => el("span", { className: "chip static" }, s.name)))];
-    }
+      return [...mcpSection(project, "The MCP servers that load in this project.", agents.map((agent) => agent.id), { pick: loads, auto: true, brief: true }), ...projectTools(dir)];
+    case "skills":
+      return [projectSkills(dir, model)];
     case "files":
       return [note("Only the files that set up agents. Edit, make, or delete them here."), explorer(dir), changesSection(dir)];
     default:
       return [modePicker(project, refresh), instructionsWarning(dir, instructions, refresh), el("h2", {}, "Agents"),
-        note(agents.length ? "Agents connected on the Providers page. Open one to set it up in this project." : "No agents connected on the Providers page."),
+        agents.length ? null : note("No agents connected on the Providers page."),
         agents.length ? el("div", { className: "role-list agent-rows" }, el("div", { className: "role-family" }, ...agents.map((agent) => agentRow(agent, base)))) : null];
   }
 }
@@ -302,9 +298,9 @@ function projectPage(project, base, parent, tab, detail, model, refresh) {
   const { controls, error } = openIn(project.dir);
   return [el("div", { className: "skill-head" },
     el("div", { className: "mode-title" }, el("h1", {}, project.name), parent ? badge(`worktree of ${parent}`) : null,
-      project.mode ? badge(project.mode, "type") : badge("no mode")),
-    controls), error,
-    el("p", { className: "muted" }, project.dir), nav, ...tabBody(project, base, tab, model, refresh)];
+      project.mode ? badge(project.mode, "type") : badge("no mode"),
+      el("span", { className: "muted project-path" }, project.dir)),
+    controls), error, nav, ...tabBody(project, base, tab, model, refresh)];
 }
 
 export function projectRoute(parts, trail, model) {
@@ -328,7 +324,7 @@ export function projectRoute(parts, trail, model) {
     return { crumbs, nodes: [el("h1", {}, name), el("p", { className: "muted" }, dir), changesSection(dir, true)] };
   }
   if (tab === "setup" && detail) crumbs.push({ label: "Setup", href: base + "/setup" }, { label: detail, href: location.hash });
-  const holder = el("div", {}, el("p", { className: "muted" }, "Reading the project."));
+  const holder = el("div", { className: "project-page" }, el("p", { className: "muted" }, "Reading the project."));
   const read = (path) => getJson(`api/project/setup?dir=${encodeURIComponent(path)}`);
   const refresh = async () => {
     try {

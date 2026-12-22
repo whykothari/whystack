@@ -47,7 +47,7 @@ const AGAIN = "Asking each agent again.";
 const mcpLast = new Map();
 const mcpPending = new Map();
 export function mcpSection(project, line = "The servers of this project, with the servers of your user.", only = null, options = {}) {
-  const { collect, pick = null, layout = "table", title = "MCP servers", auto = false, onData = null, empty = null, actions = [] } = options;
+  const { collect, pick = null, layout = "table", title = "MCP servers", auto = false, onData = null, empty = null, actions = [], brief = false } = options;
   const key = options.key ?? `${project.dir}|${only ?? ""}`;
   const holder = el("div", {}, el("div", { className: "rows" }, el("div", { className: "row empty" }, el("span", { className: "muted" }, "Not checked yet."))));
   const check = el("button", { type: "button" }, icon("sync"), "Check servers");
@@ -263,7 +263,7 @@ export function mcpSection(project, line = "The servers of this project, with th
     show(last.data, last.at);
     if (last.data.cached) load();
   } else if (auto) load(false);
-  const how = layout === "agents" ? line : `${line} ${mcpHow(only)}${project.dir === "~" ? " A switch adds a server to Claude or Codex, or removes it, through its CLI. The page keeps a copy, so an off server stays here." : ""}`;
+  const how = brief || layout === "agents" ? line : `${line} ${mcpHow(only)}${project.dir === "~" ? " A switch adds a server to Claude or Codex, or removes it, through its CLI. The page keeps a copy, so an off server stays here." : ""}`;
   return [el("div", { className: "section-head" }, el("h2", {}, title), el("div", { className: "button-row" }, check, ...actions)), how ? el("p", { className: "muted" }, how) : null, status, holder].filter(Boolean);
 }
 export function lastToolCheck() {

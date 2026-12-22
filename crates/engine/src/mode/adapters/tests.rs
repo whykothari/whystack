@@ -39,6 +39,7 @@ fn round_trip(ids: &[&str], rel: &str, before: &str, expected: &str) {
     let setup = project_grid::setup(&dir, Some(&row), &state);
     for agent in setup["agents"].as_array().unwrap() {
         assert_eq!(agent["writer"], true);
+        assert_eq!(agent["state"], "set");
         assert_eq!(agent["files"][0]["path"], rel);
         assert_eq!(agent["servers"][0]["vars"], json!(["TOKEN"]));
         assert_eq!(agent["servers"][0]["skipped"], ids == ["antigravity"]);

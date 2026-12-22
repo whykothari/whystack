@@ -193,7 +193,7 @@ fn grid_and_setup_show_the_same_project() {
         json!({
             "dir": short(&dir), "name":"p", "mode":"engineering", "picked":"design",
             "instructions":{"agents_md":true,"claude_md":false},
-            "agents":[{"id":"claude","name":"Claude Code","state":"partly","writer":true,
+            "agents":[{"id":"claude","name":"Claude Code","state":"own","writer":true,
                 "files":[{"path":".claude/settings.local.json","exists":false},{"path":".mcp.json","exists":true}]}],
             "worktrees":[]
         })
@@ -220,7 +220,7 @@ fn setup_ignores_skills_and_keeps_agent_order() {
     assert_eq!(
         rows,
         vec![
-            json!(["codex", "set", true]),
+            json!(["codex", "own", true]),
             json!(["grok-bot", "none", false]),
             json!(["cursor", "none", true]),
             json!(["muse", "none", true])

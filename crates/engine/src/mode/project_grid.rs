@@ -78,15 +78,15 @@ pub fn grid_json() -> Result<String, String> {
 fn agent_row(dir: &Path, agent: &Agent, mode: Option<&ProjectMode>) -> Value {
     let files: Vec<_> =
         agent.project_files.iter().map(|path| json!({"path": path, "exists": dir.join(path).exists()})).collect();
-    let count = files.iter().filter(|file| file["exists"] == true).count();
-    let state = if count == 0 {
-        "none"
-    } else if count == files.len() {
-        "set"
-    } else {
-        "partly"
-    };
     let adapter = adapters::all().iter().find(|w| w.id() == agent.id || w.project_ids().contains(&agent.id));
+    let wrote = mode.filter(|m| m.has_mode()).is_some_and(|m| adapter.is_some_and(|w| w.old(m).is_some()));
+    let state = if wrote {
+        "set"
+    } else if files.iter().any(|file| file["exists"] == true) {
+        "own"
+    } else {
+        "none"
+    };
     let writer = adapter.is_some_and(|w| w.settings().is_some());
     let mut row = json!({"id": agent.id, "name": agent.name, "state": state, "writer": writer, "files": files});
     if let Some(w) = adapter.filter(|w| !w.project_ids().is_empty()) {

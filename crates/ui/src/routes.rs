@@ -54,6 +54,7 @@ pub fn route(path: &str, query: &str) -> (&'static str, &'static str, String) {
         "/api/projects/grid" => engine::mode::project_grid::grid_json(),
         "/api/project/open" => agents::adapters::open_in::list_json(&get("dir").unwrap_or_default()),
         "/api/project/setup" => engine::mode::project_grid::setup_json(&get("dir").unwrap_or_default()),
+        "/api/project/skills" => agent_plugins::project_skills_json(&get("dir").unwrap_or_default()),
         "/api/project/facts" => projects::project::folder_facts::facts_json(&get("dir").unwrap_or_default()),
         "/api/project/tree" => files::tree_json(&get("dir").unwrap_or_default()),
         "/api/project/changes" => mode_diff::changes_json(&get("dir").unwrap_or_default()),
