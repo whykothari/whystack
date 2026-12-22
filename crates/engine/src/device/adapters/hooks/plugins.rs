@@ -276,9 +276,6 @@ impl Page<'_> {
                 }
             }
         }
-        if stack_hook && !item.is_null() && item["files"]["script"].is_null() {
-            item["files"]["script"] = item["script"].clone();
-        }
         if !item.is_null() {
             self.items.insert(format!("plugin:{id}"), item);
         }

@@ -199,7 +199,7 @@ impl Page<'_> {
 }
 
 fn new_item(key: &str, name: &str, source: &str, file: &Path) -> Value {
-    json!({"id":sha256(key.as_bytes()),"name":name,"source":source,"file":file,"where":find_stack::short(file),"agents":{},"entries":[],"problems":[],"_sources":[]})
+    json!({"id":sha256(key.as_bytes()),"name":name,"source":source,"file":file,"where":find_stack::short(file),"agents":{},"entries":[],"problems":[],"scripts":[],"_sources":[]})
 }
 
 fn project_dirs(state: &Path) -> Result<Vec<PathBuf>, String> {

@@ -179,7 +179,7 @@ fn stack_preview_and_installed_state() {
     let (home, stack) = setup("preview");
     let text = DOC.replace("echo hello", "bash ${CLAUDE_PLUGIN_ROOT}/run.sh");
     put(&stack, "hooks/demo/hooks/hooks.json", &text);
-    put(&stack, "hooks/demo/run.sh", "");
+    put(&stack, "hooks/demo/run.sh", "exit 0\n");
     put(&home, ".claude/plugins/cache/sample/demo/1/hooks/hooks.json", &text);
     put(&home, ".claude/settings.json", r#"{"enabledPlugins":{"demo@sample":true}}"#);
     for (setting, expected) in [(false, "off"), (true, "runs")] {
@@ -187,7 +187,9 @@ fn stack_preview_and_installed_state() {
         let doc = scan(&home, &stack).finish();
         let item = &doc["hooks"][0];
         assert_eq!(item["agents"]["claude"], expected);
-        assert_eq!(item["files"]["script"], json!(stack.join("hooks/demo/run.sh")));
+        assert_eq!(item["scripts"].as_array().unwrap().len(), 1);
+        assert_eq!(item["scripts"][0]["path"], json!(stack.join("hooks/demo/run.sh")));
+        assert_eq!(item["scripts"][0]["text"], "exit 0\n");
         assert_eq!(item["source"], "stack");
     }
     fs::remove_dir_all(home).unwrap();

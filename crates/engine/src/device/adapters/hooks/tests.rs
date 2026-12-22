@@ -82,7 +82,7 @@ fn script_paths_and_project_identity() {
     assert_eq!(doc["errors"].as_array().unwrap().len(), 1);
     assert_eq!(doc["counts"]["total"], 3);
     for item in doc["hooks"].as_array().unwrap() {
-        assert!(item["script"].is_string(), "{item}");
+        assert!(item["scripts"][0]["text"].is_string(), "{item}");
         let checks = item["problems"].as_array().unwrap();
         assert!(checks.iter().any(|v| v["check"] == "script" && v["ok"] == true));
         if item["source"] == "project" {

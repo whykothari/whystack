@@ -208,6 +208,8 @@ pub(super) fn name(command: &str) -> String {
         .to_owned()
 }
 
+const MAX_SCRIPT: u64 = 256 * 1024;
+
 pub(super) fn script(
     item: &mut Value,
     entry: &Entry,
@@ -236,16 +238,16 @@ pub(super) fn script(
     } else {
         return;
     };
-    if item["kind"] == "plugin" && item["files"]["script"].is_null() && stack.is_some_and(|root| path.starts_with(root))
-    {
-        item["files"]["script"] = json!(path);
-    }
     let ok = path.is_file();
     check(item, "script", ok, format!("{} {}", find_stack::short(&path), if ok { "exists" } else { "is missing" }));
-    if let (Some(root), Ok(real)) = (stack, path.canonicalize())
-        && real.starts_with(root)
-        && item["script"].is_null()
-    {
-        item["script"] = json!(real);
+    let installed_copy = plugin.is_some_and(|root| !stack.is_some_and(|s| root.starts_with(s)));
+    if item["source"] == "plugin" || installed_copy {
+        return;
+    }
+    let scripts = item["scripts"].as_array_mut().unwrap();
+    if !scripts.iter().any(|s| s["path"] == json!(path)) {
+        let small = path.metadata().is_ok_and(|m| m.len() <= MAX_SCRIPT);
+        let text = if ok && small { fs::read_to_string(&path).ok() } else { None };
+        scripts.push(json!({"path":path,"where":find_stack::short(&path),"exists":ok,"text":text}));
     }
 }

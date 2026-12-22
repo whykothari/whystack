@@ -70,9 +70,18 @@ function checks(context, h) {
 
 const preview = (path, text) => coloredText(text, path, { className: "explorer-text hook-preview", tabIndex: 0, ariaLabel: path });
 
+const openLink = (path, label) => el("a", { href: "vscode://file" + path.split("/").map(encodeURIComponent).join("/") }, label);
+
+function script(s) {
+  const problem = s.exists ? "whystack cannot show this script. It is too large or is not text." : "This script is missing, so the hook cannot run.";
+  return el("section", { className: "hook-script" },
+    el("div", { className: "editor-head" }, el("code", {}, s.where), s.exists ? openLink(s.path, "Open script") : null),
+    s.text == null ? el("p", { className: "warn" }, problem) : preview(s.path, s.text));
+}
+
 function files(context, h) {
   const box = el("div", {});
-  const project = h.project ? el("a", { href: "vscode://file" + h.file.split("/").map(encodeURIComponent).join("/") }, "Open project file") : null;
+  const project = h.project ? openLink(h.file, "Open project file") : null;
   const edit = el("button", { type: "button", onclick: () => {
     box.replaceChildren(hookEditor(context, h, () => {
       show();
@@ -104,13 +113,7 @@ export function hookDetail(context, h, selected, tab) {
   const pages = { Overview: () => overview(context, h, external) };
   if (!external) {
     pages.Checks = () => [checks(context, h)];
-    if (h.kind === "plugin" && h.script) {
-      const root = h.file.split("/hooks/" + h.name + "/")[0];
-      const path = h.script.slice(root.length + 1);
-      const text = context.model.text.get(path);
-      pages.Script = () => [el("code", {}, h.script), text == null ? el("p", { className: "warn" }, "Script text is unavailable.") : preview(path, text)];
-    }
-    pages.Files = () => [files(context, h)];
+    pages.Files = () => [files(context, h), ...h.scripts.map(script)];
   }
   const labels = Object.keys(pages);
   const open = labels.find((label) => label.toLowerCase() === tab) || "Overview";
