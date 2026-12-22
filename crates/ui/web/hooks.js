@@ -1,7 +1,7 @@
 import { el, icon, badge, getJson, toast, keepFocus } from "./dom.js";
 import { findAll } from "./search.js";
 import { sortHeads, sortBy } from "./sortcol.js";
-import { hookDetail } from "./hookdetail.js";
+import { hookDetail, matcherText } from "./hookdetail.js";
 
 const state = { query: "", rail: "", folded: false, failed: false };
 const sort = { key: "name", dir: 1 };
@@ -18,11 +18,11 @@ function prepare(h, agents) {
   const failures = h.problems.filter((p) => !p.ok && p.check !== "trust");
   const set = (id) => ["runs", "off", "not trusted"].includes(h.agents[id]);
   const needs = agents.filter(({ id, supported }) => supported && failures.some((p) =>
-    ["matcher", "script"].includes(p.check) ? set(id) : p.text.toLowerCase().startsWith(id + " ")));
+    ["matcher", "script", "permission"].includes(p.check) ? set(id) : p.text.toLowerCase().startsWith(id + " ")));
   const count = agents.filter(({ id }) => set(id)).length;
   const first = h.entries[0];
   const folder = h.project?.split("/").at(-1);
-  const about = [first?.event, first && (first.matcher || "every tool"), folder].filter(Boolean).join(" · ");
+  const about = [first?.event, first && matcherText(first), folder].filter(Boolean).join(" · ");
   const summary = `${count} of ${agents.length} agents${needs.length ? " · " + needs.length + " needs you" : ""}`;
   const on = agents.filter(({ id }) => set(id)).map((a) => a.name).join(", ");
   return { ...h, on, count, summary, folder, about, failure: failures[0]?.text };
@@ -43,8 +43,14 @@ function prepareAll({ hooks, agents }) {
 
 function agentCell(h, agents, trust = false) {
   const id = "states-" + h.id;
+  const broken = h.problems.some((p) => !p.ok && ["script", "permission"].includes(p.check));
+  function stateText(id) {
+    const state = h.agents[id];
+    if (broken && ["runs", "not trusted"].includes(state)) return "may not run";
+    return state === "not trusted" && !trust ? "on" : state;
+  }
   const card = el("span", { className: "hook-card", id, role: "tooltip", hidden: true },
-    ...agents.map((a) => el("span", {}, a.name, el("span", {}, h.agents[a.id] === "not trusted" && !trust ? "on" : h.agents[a.id]))),
+    ...agents.map((a) => el("span", {}, a.name, el("span", {}, stateText(a.id)))),
     agents.length ? null : "No agents connected.");
   const button = el("button", { type: "button", className: "hook-count" }, h.summary);
   button.setAttribute("aria-describedby", id);

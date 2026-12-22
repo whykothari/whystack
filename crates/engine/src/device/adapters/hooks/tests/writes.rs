@@ -124,6 +124,25 @@ fn moving_one_block_keeps_comments_and_the_other_block() {
 }
 
 #[test]
+fn a_script_that_runs_directly_needs_permission() {
+    use std::os::unix::fs::PermissionsExt;
+    let (home, stack) = setup("permission");
+    put(&home, "bin/go.sh", "exit 0\n");
+    let script = home.join("bin/go.sh");
+    for (command, mode, wanted) in
+        [("~/bin/go.sh", 0o644, 1), ("~/bin/go.sh", 0o755, 0), ("bash ~/bin/go.sh", 0o644, 0)]
+    {
+        let doc = json!({"hooks":{"Stop":[{"hooks":[{"type":"command","command":command}]}]}});
+        put(&home, ".claude/settings.json", &doc.to_string());
+        fs::set_permissions(&script, fs::Permissions::from_mode(mode)).unwrap();
+        let problems = scan(&home, &stack).finish()["hooks"][0]["problems"].clone();
+        let found = problems.as_array().unwrap().iter().filter(|p| p["check"] == "permission").count();
+        assert_eq!(found, wanted, "{command} {mode:o}");
+    }
+    fs::remove_dir_all(home).unwrap();
+}
+
+#[test]
 fn project_round_trip() {
     let (home, stack) = setup("restore");
     let file = "project/.claude/settings.local.json";

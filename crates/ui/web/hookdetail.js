@@ -44,11 +44,29 @@ function switchHook(context, h, on) {
   });
 }
 
-const TRUST = "To trust it, start Codex and accept the hook review, or run /hooks.";
+const HINTS = {
+  trust: "To trust it, start Codex and accept the hook review, or run /hooks.",
+  permission: "To fix it, run chmod +x on this file.",
+};
+const TOOL_EVENTS = ["PreToolUse", "PostToolUse", "PostToolUseFailure", "PermissionRequest", "PermissionDenied"];
+const BLOCKING = [
+  "PreToolUse", "UserPromptSubmit", "UserPromptExpansion", "PreSkillShellCommand", "Stop", "SubagentStop", "TeammateIdle",
+  "TaskCreated", "TaskCompleted", "ConfigChange", "PostToolBatch", "PreCompact", "PreModelSwitch", "Elicitation",
+  "ElicitationResult", "WorktreeCreate", "WorktreeRemove",
+];
+
+export const matcherText = (e) => e.matcher || (TOOL_EVENTS.includes(e.event) ? "every tool" : null);
+
+function exitText(h) {
+  const events = [...new Set(h.entries.map((e) => e.event))];
+  const blocks = events.filter((e) => BLOCKING.includes(e));
+  if (!blocks.length) return "In Claude Code, exit code 2 does not block this event.";
+  return `In Claude Code, exit code 2 blocks the action${blocks.length < events.length ? " for " + blocks.join(", ") : ""}.`;
+}
 
 function overview(context, h, external) {
   const facts = h.entries.flatMap((e) => [
-    ["Event", e.event], ["Matcher", e.matcher || "every tool"], ["Command", e.command ?? e.type],
+    ["Event", e.event], ["Matcher", matcherText(e) ?? "none"], ["Command", e.command ?? e.type],
     ["Timeout", e.timeout == null ? "default" : e.timeout + " s"], ["On failure", e.onFailure || "none"],
   ]);
   facts.push(["Source file", h.where], ["Agents", context.cell()]);
@@ -56,9 +74,9 @@ function overview(context, h, external) {
   const off = states.includes("off");
   const toggle = (on) => el("button", { type: "button", onclick: () => switchHook(context, h, on) }, on ? "Turn on…" : "Turn off…");
   return [
-    states.includes("not trusted") ? el("p", { className: "hook-warning warn" }, "Codex does not trust this hook yet, so Codex does not run it. " + TRUST) : null,
+    states.includes("not trusted") ? el("p", { className: "hook-warning warn" }, "Codex does not trust this hook yet, so Codex does not run it. " + HINTS.trust) : null,
     el("dl", { className: "plugin-facts" }, ...facts.flatMap(([key, value]) => [el("dt", {}, key), el("dd", {}, value)])),
-    el("p", { className: "meta" }, "Exit code 2 blocks the action. Other non-zero exit codes only show a warning."),
+    el("p", { className: "meta" }, exitText(h)),
     external ? el("a", { href: "#/plugins/" + encodeURIComponent(h.name) }, `Open ${h.name} on the Plugins page`)
       : el("div", { className: "button-row" }, !off || states.some((s) => ["runs", "not trusted"].includes(s)) ? toggle(false) : null, off ? toggle(true) : null),
   ];
@@ -69,7 +87,7 @@ function checks(context, h) {
     el("div", { className: "plain-row" },
       el("span", { className: p.ok ? "" : "warn" }, el("span", { ariaHidden: "true" }, p.ok ? "✓ " : "⚠ "),
         el("span", { className: "visually-hidden" }, p.ok ? "Passed. " : "Warning. "), p.text),
-      !p.ok && p.check === "trust" ? el("span", { className: "meta" }, TRUST) : null)));
+      !p.ok && HINTS[p.check] ? el("span", { className: "meta" }, HINTS[p.check]) : null)));
 }
 
 const head = (path, ...actions) => el("div", { className: "editor-head" }, el("code", {}, path), el("div", { className: "button-row" }, ...actions));

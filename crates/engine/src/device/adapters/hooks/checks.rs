@@ -1,6 +1,9 @@
 use super::*;
+use std::os::unix::fs::PermissionsExt;
 
 const CLAUDE: &[&str] = &[
+    "Setup",
+    "Interrupt",
     "SessionStart",
     "InstructionsLoaded",
     "UserPromptSubmit",
@@ -249,6 +252,10 @@ pub(super) fn script(
     };
     let ok = path.is_file();
     check(item, "script", ok, format!("{} {}", find_stack::short(&path), if ok { "exists" } else { "is missing" }));
+    let direct = words.iter().find(|w| !w.contains('=')).is_some_and(|w| w == word);
+    if ok && direct && path.metadata().is_ok_and(|m| m.permissions().mode() & 0o111 == 0) {
+        check(item, "permission", false, format!("{} has no permission to run", find_stack::short(&path)));
+    }
     let installed_copy = plugin.is_some_and(|root| !stack.is_some_and(|s| root.starts_with(s)));
     if item["source"] == "plugin" || installed_copy {
         return;

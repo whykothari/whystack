@@ -6,7 +6,7 @@ import { nameCheck, MAX_DESCRIPTION } from "./wizardparts.js";
 
 const events = [
   "PreToolUse", "PermissionRequest", "PostToolUse", "PostToolUseFailure", "PostToolBatch", "PermissionDenied",
-  "SessionStart", "SessionEnd", "InstructionsLoaded", "UserPromptSubmit", "UserPromptExpansion", "PreSkillShellCommand",
+  "Setup", "SessionStart", "SessionEnd", "InstructionsLoaded", "UserPromptSubmit", "UserPromptExpansion", "PreSkillShellCommand",
   "MessageDisplay", "Notification", "SubagentStart", "SubagentStop", "TaskCreated", "TaskCompleted", "Stop", "StopFailure",
   "TeammateIdle", "ConfigChange", "CwdChanged", "DirectoryAdded", "FileChanged", "WorktreeCreate", "WorktreeRemove",
   "PreCompact", "PostCompact", "PreModelSwitch", "PostModelSwitch", "PreModelRequest", "PostModelRequest",
