@@ -1086,7 +1086,7 @@ dialog > .toast:empty { height: 0; margin: 0; padding: 0; overflow: hidden; }
 @media (forced-colors: active) {
   .nav-item.active, .tab.active, a.chip.active, .tree-item.active, .split-list .row.active { outline: 2px solid CanvasText; outline-offset: -2px; }
   :focus-visible { outline: 3px solid Highlight !important; outline-offset: 2px !important; }
-  .rows :focus-visible { outline-offset: -3px !important; }
+  .rows :focus-visible, .rail-col :focus-visible { outline-offset: -3px !important; }
   .badge, .card, .chip { border: 1px solid CanvasText; }
   .bar > span { forced-color-adjust: none; }
 }

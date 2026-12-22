@@ -11,7 +11,8 @@ const columns = [
   { key: "agents", label: "Agents", value: (h) => h.count },
 ];
 const href = (id) => `#/hooks/${id}`;
-const add = (className) => el("a", { className, href: href("new") }, icon("plus"), "New hook");
+const label = () => [icon("plus"), "New hook"];
+const add = (className, ...parts) => el("a", { className, href: href("new") }, ...parts);
 const fields = (h) => ({ name: h.name, text: [h.source, h.file, h.plugin, h.failure, ...h.entries.flatMap((e) => [e.event, e.matcher, e.command])].join(" ") });
 
 function prepare(h, agents) {
@@ -104,9 +105,9 @@ function list(items, agents, count) {
   }
   fill();
   return [
-    el("div", { className: "plugin-bar" }, searchBox("query", fill), add("button plugin-add")),
+    el("div", { className: "plugin-bar" }, searchBox("query", fill), add("button plugin-add", ...label())),
     count ? el("div", { className: "hook-warning warn" }, `${count} hook${count === 1 ? "" : "s"} may not run · `, toggle) : null,
-    el("div", { className: "role-list hook-list" }, head, rows, add("role-add")),
+    el("div", { className: "role-list hook-list" }, head, rows, add("role-add", ...label())),
   ];
 }
 
@@ -118,7 +119,7 @@ function split(items, selected, panel) {
       className: "row" + (selected === h.id ? " active" : ""), href: href(h.id), ariaCurrent: selected === h.id ? "page" : null,
     }, el("span", {}, h.name), el("span", { className: "rail-type" }, h.twin || h.folder || h.source))));
     if (!found.length) rows.append(el("p", { className: "muted rail-none" }, "No hooks found."));
-    const create = add("row new-row");
+    const create = add("row new-row", el("span", {}, ...label()));
     if (selected === "new") create.ariaCurrent = "page";
     rows.append(create);
   }
