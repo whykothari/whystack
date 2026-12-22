@@ -62,13 +62,11 @@ function overview(context, h, external) {
 }
 
 function checks(context, h) {
-  const trust = () => confirmChange(context, "Trust", "Trust this hook in Codex? whystack writes to ~/.codex/config.toml.", [],
-    () => postJson("api/hooks/trust", { id: h.id, agent: "codex" }));
   return el("div", { className: "plain-rows" }, ...h.problems.map((p) =>
     el("div", { className: "plain-row" },
       el("span", { className: p.ok ? "" : "warn" }, el("span", { ariaHidden: "true" }, p.ok ? "✓ " : "⚠ "),
         el("span", { className: "visually-hidden" }, p.ok ? "Passed. " : "Warning. "), p.text),
-      !p.ok && p.check === "trust" ? el("button", { type: "button", onclick: trust }, "Trust") : null)));
+      !p.ok && p.check === "trust" ? el("span", { className: "meta" }, "To trust it, start Codex and accept the hook review, or run /hooks.") : null)));
 }
 
 const preview = (path, text) => coloredText(text, path, { className: "explorer-text hook-preview", tabIndex: 0, ariaLabel: path });

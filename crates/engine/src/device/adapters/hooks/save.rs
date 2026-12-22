@@ -125,6 +125,11 @@ fn validate(text: &str) -> Result<(), String> {
     Ok(())
 }
 
+fn with_codex_hooks(mut manifest: Value) -> Value {
+    manifest["extensions"]["com.openai"]["hooks"] = json!("./hooks/hooks.json");
+    manifest
+}
+
 pub(super) fn save(c: &mut Changes, stack: &Path, body: &Value) -> Result<String, String> {
     let name = text_of(body, "name")?;
     check_name(name)?;
@@ -139,9 +144,8 @@ pub(super) fn save(c: &mut Changes, stack: &Path, body: &Value) -> Result<String
         let desc = body["description"].as_str().unwrap_or(name);
         let manifest = json!({"$schema":PLUGIN_SCHEMA,"name":name,"version":"0.1.0","description":desc,
             "extensions":{"com.whykothari.whystack":{"plugin-type":"hook"}}});
-        for path in ["plugin.json", ".claude-plugin/plugin.json"] {
-            *c.text(&root.join(path))? = pretty(&manifest);
-        }
+        *c.text(&root.join(".claude-plugin/plugin.json"))? = pretty(&manifest);
+        *c.text(&root.join("plugin.json"))? = pretty(&with_codex_hooks(manifest));
         let entry = market_entry(name, &source_of("hooks", name), desc, false);
         let selected = selected(body)?;
         for (path, after) in market_files(stack, &[entry])? {
@@ -155,6 +159,9 @@ pub(super) fn save(c: &mut Changes, stack: &Path, body: &Value) -> Result<String
         let doc = read_json(&root.join("plugin.json"))?;
         if doc["extensions"]["com.whykothari.whystack"]["plugin-type"] != "hook" || !file.is_file() {
             return Err("expected an existing stack hook plugin".into());
+        }
+        if doc["extensions"]["com.openai"]["hooks"].is_null() {
+            *c.text(&root.join("plugin.json"))? = pretty(&with_codex_hooks(doc));
         }
     }
     *c.text(&file)? = text;

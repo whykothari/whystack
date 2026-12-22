@@ -150,6 +150,27 @@ trusted_content_hash = "{bundle}""#
 }
 
 #[test]
+fn codex_root_manifest_needs_a_hooks_path() {
+    let dir = fixture("agent-plugin");
+    let plugin = dir.join(".codex/plugins/cache/sample/demo/1");
+    put(&plugin, "hooks/hooks.json", r#"{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"echo hello"}]}]}}"#);
+    put(&dir, ".codex/config.toml", "[plugins.\"demo@sample\"]\nenabled = true");
+    let codex = |dir: &Path| {
+        let mut p = page(dir, None);
+        p.scan(&[]);
+        p.finish()["hooks"][0]["agents"]["codex"].clone()
+    };
+    let mut manifest =
+        json!({"$schema":whystack_stack::plugins::PLUGIN_SCHEMA,"name":"demo","hooks":"./hooks/hooks.json"});
+    put(&plugin, "plugin.json", &manifest.to_string());
+    assert!(codex(&dir).is_null());
+    manifest["extensions"] = json!({"com.openai":{"hooks":"./hooks/hooks.json"}});
+    put(&plugin, "plugin.json", &manifest.to_string());
+    assert_eq!(codex(&dir), "not trusted");
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn manifest_and_default_file_share_one_plugin() {
     let dir = fixture("manifest");
     put(&dir, "mods/sample/plugin.json", r#"{"name":"tools","hooks":{"Stop":[{"hooks":[{"command":"echo done"}]}]}}"#);

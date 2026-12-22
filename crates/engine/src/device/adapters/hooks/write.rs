@@ -7,7 +7,7 @@ pub fn post(path: &str, body: &str) -> Result<String, String> {
     let request = parse(body)?;
     let home = find_stack::home().ok_or("cannot find home")?;
     let stack = find_stack::stack().ok();
-    let _lock = if stack.is_some() && path != "/api/hooks/trust" { Some(stack_lock()?) } else { None };
+    let _lock = if stack.is_some() { Some(stack_lock()?) } else { None };
     let _config = whystack_providers::plugins::config_lock();
     let projects = if path == "/api/hooks/save" { vec![] } else { project_dirs(&whystack_folders::state_dir()?)? };
     let mut page = Page {
@@ -73,12 +73,6 @@ impl Page<'_> {
             let id = text_of(body, "id")?;
             let item = self.items.values().find(|v| v["id"] == id).ok_or("hook not found, reload hooks")?;
             match path {
-                "/api/hooks/trust" => {
-                    if body["agent"] != "codex" {
-                        return Err("only Codex uses hook trust".into());
-                    }
-                    trust::grant(c.text(&Codex.settings(self.home))?, item)?;
-                }
                 "/api/hooks/move" | "/api/hooks/off" => {
                     let moving = path.ends_with("/move");
                     let (agents, on) = if moving {

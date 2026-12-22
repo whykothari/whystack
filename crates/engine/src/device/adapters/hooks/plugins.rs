@@ -1,5 +1,5 @@
 use super::*;
-use whystack_stack::plugins::{CLAUDE_MARKETPLACE, CODEX_MARKETPLACE};
+use whystack_stack::plugins::{CLAUDE_MARKETPLACE, CODEX_MARKETPLACE, PLUGIN_SCHEMA};
 
 struct Declaration {
     path: PathBuf,
@@ -41,19 +41,32 @@ impl Errors {
     }
 
     fn declarations(&mut self, root: &Path, agent: &str) -> (Vec<Declaration>, bool) {
-        let mut files = vec![root.join("hooks/hooks.json")];
         let mut entries = Vec::new();
-        let mut hook = false;
-        let manifest = if agent == "claude" { ".claude-plugin/plugin.json" } else { ".codex-plugin/plugin.json" };
-        for name in ["plugin.json", manifest] {
-            let file = root.join(name);
-            let doc = self.read(&file);
-            hook |= doc["extensions"]["com.whykothari.whystack"]["plugin-type"] == "hook";
-            if agent == "codex" && !doc["hooks"].is_null() {
-                files.clear();
+        let root_file = root.join("plugin.json");
+        let doc = self.read(&root_file);
+        let mut hook = doc["extensions"]["com.whykothari.whystack"]["plugin-type"] == "hook";
+        let mut files = vec![root.join("hooks/hooks.json")];
+        let mut manifests = Vec::new();
+        if agent == "claude" {
+            manifests.push((root_file, doc["hooks"].clone()));
+        } else if doc["$schema"] == PLUGIN_SCHEMA {
+            files.clear();
+            manifests.push((root_file, doc["extensions"]["com.openai"]["hooks"].clone()));
+        }
+        if manifests.is_empty() || agent == "claude" {
+            let names: &[&str] =
+                if agent == "claude" { &[".claude-plugin"] } else { &[".codex-plugin", ".claude-plugin"] };
+            if let Some(file) = names.iter().map(|n| root.join(n).join("plugin.json")).find(|f| f.is_file()) {
+                let doc = self.read(&file);
+                hook |= doc["extensions"]["com.whykothari.whystack"]["plugin-type"] == "hook";
+                if agent == "codex" && !doc["hooks"].is_null() {
+                    files.clear();
+                }
+                manifests.push((file, doc["hooks"].clone()));
             }
-            let specs =
-                doc["hooks"].as_array().map(Vec::as_slice).unwrap_or_else(|| std::slice::from_ref(&doc["hooks"]));
+        }
+        for (file, declared) in manifests {
+            let specs = declared.as_array().map(Vec::as_slice).unwrap_or_else(|| std::slice::from_ref(&declared));
             for (i, spec) in specs.iter().enumerate() {
                 if let Some(s) = spec.as_str() {
                     let relative = Path::new(s);
@@ -78,9 +91,6 @@ impl Errors {
                         entry,
                     }));
                 }
-            }
-            if agent == "codex" && !doc["hooks"].is_null() {
-                break;
             }
         }
         for file in files {
@@ -236,6 +246,9 @@ impl Page<'_> {
                 if active && entries.is_empty() && on == Some(false) {
                     item["agents"][agent] = json!("off");
                 }
+                if active && entries.is_empty() && on == Some(true) {
+                    item["agents"][agent] = json!("not set");
+                }
                 let bundle = if agent == "codex"
                     && on == Some(true)
                     && self.config["hooks"]["state"].as_object().is_some_and(|states| {
@@ -257,13 +270,6 @@ impl Page<'_> {
                         }
                         Some(true) => "runs",
                     };
-                    if active && agent == "codex" {
-                        let (key, hash) = trust::identity(&prefix, &entry);
-                        item["_sources"]
-                            .as_array_mut()
-                            .unwrap()
-                            .push(json!({"agent":agent,"key":key,"hash":hash,"root":root}));
-                    }
                     if active {
                         checks::record(&mut item, agent, &entry, state);
                     }

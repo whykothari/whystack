@@ -1,4 +1,3 @@
-pub(super) mod hook_trust;
 use super::super::own_plugin::{ID, MARKET, try_run, version};
 use super::*;
 use crate::utils::run_acts::run_text;

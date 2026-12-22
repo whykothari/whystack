@@ -6,7 +6,6 @@ use whystack_stack::{
 const SAVE: &str = "/api/hooks/save";
 const MOVE: &str = "/api/hooks/move";
 const OFF: &str = "/api/hooks/off";
-const TRUST: &str = "/api/hooks/trust";
 const DOC: &str = r#"{"hooks":{"Stop":[{"matcher":"test","hooks":[{"command":"echo hello","type":"command"}]}]}}"#;
 
 fn setup(name: &str) -> (PathBuf, PathBuf) {
@@ -42,7 +41,8 @@ fn create_preview_edit_and_switch() {
     let root = stack.join("hooks/demo");
     let manifest = read_json(&root.join("plugin.json")).unwrap();
     assert_eq!(manifest["extensions"]["com.whykothari.whystack"]["plugin-type"], "hook");
-    assert_eq!(manifest, read_json(&root.join(".claude-plugin/plugin.json")).unwrap());
+    assert_eq!(manifest["extensions"]["com.openai"]["hooks"], "./hooks/hooks.json");
+    assert!(read_json(&root.join(".claude-plugin/plugin.json")).unwrap()["extensions"]["com.openai"].is_null());
     let config = || toml_json(&stack.join("agents/stack.toml")).unwrap();
     assert_eq!(config()["claude"]["enabledPlugins"]["demo@sample"], true);
     assert_eq!(config()["codex"]["plugins"]["demo@sample"]["enabled"], false);
@@ -119,28 +119,6 @@ fn project_round_trip() {
 }
 
 #[test]
-fn inline_manifest_trust_preserves_config() {
-    let (home, stack) = setup("inline");
-    let key = "demo@sample:plugin.json#hooks[0]:stop:0:0";
-    let config = format!(
-        "# keep\n[plugins.\"demo@sample\"]\nenabled = true\n[hooks.state.\"{key}\"]\ntrusted_hash = 'old' # note\n[other]\nflag=true\n"
-    );
-    put(&home, ".codex/config.toml", &config);
-    put(&home, ".codex/plugins/cache/sample/demo/1/plugin.json", &format!("{{\"hooks\":[{DOC}]}}"));
-    let p = scan(&home, &stack);
-    p.execute(TRUST, &json!({"id":first(&p),"agent":"codex"})).unwrap();
-    let text = fs::read_to_string(home.join(".codex/config.toml")).unwrap();
-    assert!(text.starts_with("# keep\n[plugins."));
-    assert!(text.contains(" # note\n"));
-    assert!(text.ends_with("[other]\nflag=true\n"));
-    let config = whystack_base::toml_text::parse(&text).unwrap();
-    assert_eq!(config["hooks"]["state"][key]["trusted_hash"], HASH);
-    assert!(config["hooks"]["state"][key]["trusted_content_hash"].is_string());
-    assert_eq!(scan(&home, &stack).finish()["hooks"][0]["agents"]["codex"], "runs");
-    fs::remove_dir_all(home).unwrap();
-}
-
-#[test]
 fn modules_are_one_mod() {
     let (home, stack) = setup("modules");
     put(&stack, "mods/demo/hooks/hooks.json", r#"{"description":"demo","modules":["one","two"]}"#);
@@ -193,20 +171,6 @@ fn plugin_state_uses_all_handlers() {
         );
         assert_eq!(scan(&home, &stack).finish()["hooks"][0]["agents"]["codex"], expected);
     }
-    fs::remove_dir_all(home).unwrap();
-}
-
-#[test]
-fn outside_trust_appends_to_config() {
-    let (home, stack) = setup("outside-trust");
-    put(&home, ".codex/hooks.json", DOC);
-    put(&home, ".codex/config.toml", "# keep\nflag=true");
-    let p = scan(&home, &stack);
-    p.execute(TRUST, &json!({"id":first(&p),"agent":"codex"})).unwrap();
-    let text = fs::read_to_string(home.join(".codex/config.toml")).unwrap();
-    assert!(text.starts_with("# keep\nflag=true\n[hooks.state."));
-    assert!(text.contains(HASH));
-    assert_eq!(scan(&home, &stack).finish()["hooks"][0]["agents"]["codex"], "runs");
     fs::remove_dir_all(home).unwrap();
 }
 

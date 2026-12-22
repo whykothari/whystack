@@ -103,34 +103,3 @@ pub(super) fn fingerprint(root: &Path) -> io::Result<String> {
     }
     Ok(format!("sha256:{}", hash.finish()))
 }
-
-pub(super) fn grant(text: &mut String, item: &Value) -> Result<(), String> {
-    let mut records = BTreeMap::new();
-    let mut bundles = BTreeMap::new();
-    for source in item["_sources"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter(|v| v["agent"] == "codex" && v.get("saved").is_none() && v["source"] != "stack")
-    {
-        if let Some(root) = source["root"].as_str() {
-            if !bundles.contains_key(root) {
-                bundles.insert(root, fingerprint(Path::new(root)).map_err(|e| e.to_string())?);
-            }
-            let hash = source["hash"].as_str().ok_or("unsupported hook type")?;
-            records.insert(source["key"].as_str().unwrap().to_owned(), (hash.to_owned(), Some(bundles[root].clone())));
-        } else {
-            let entry = Entry {
-                data: source["data"].clone(),
-                group: source["group"].as_u64().unwrap() as usize,
-                index: source["index"].as_u64().unwrap() as usize,
-            };
-            let (key, hash) = identity(source["file"].as_str().unwrap(), &entry);
-            records.insert(key, (hash.ok_or("unsupported hook type")?, None));
-        }
-    }
-    if records.is_empty() {
-        return Err("no Codex hook to trust".into());
-    }
-    super::super::codex::hook_trust::update(text, records)
-}
