@@ -180,7 +180,19 @@ impl Page<'_> {
         }
     }
 
+    fn is_mod(&mut self, plugin: &Plugin) -> bool {
+        let mods = self.stack.map(|s| s.join("mods"));
+        plugin.stack.as_ref().is_some_and(|root| root.parent() == mods.as_deref())
+            || plugin.stack.iter().chain(plugin.installed.values()).any(|root| {
+                let doc = self.errors.read(&root.join("hooks/hooks.json"));
+                doc["modules"].is_array() && doc.get("hooks").is_none()
+            })
+    }
+
     fn plugin(&mut self, id: &str, plugin: Plugin, prefs: &Value) {
+        if self.is_mod(&plugin) {
+            return;
+        }
         let mut item = Value::Null;
         let name = id.split_once('@').map_or(id, |p| p.0);
         let enabled = [
@@ -188,23 +200,6 @@ impl Page<'_> {
             ("codex", self.config["plugins"][id]["enabled"].as_bool().or_else(|| self.config["plugins"][id].as_bool())),
         ];
         let mut stack_hook = false;
-        for root in plugin.stack.iter().chain(plugin.installed.values()) {
-            let file = root.join("hooks/hooks.json");
-            let doc = self.errors.read(&file);
-            if doc["modules"].is_array() && doc.get("hooks").is_none() {
-                item = new_item(&format!("plugin:{id}"), name, "plugin", &file);
-                item["plugin"] = json!(id);
-                item["kind"] = json!("mod");
-                item["modules"] = doc["modules"].clone();
-                for (agent, on) in enabled {
-                    if let Some(flag) = on {
-                        item["agents"][agent] = json!(if flag { "runs" } else { "off" });
-                    }
-                }
-                self.items.insert(format!("plugin:{id}"), item);
-                return;
-            }
-        }
         for (agent, live) in enabled {
             let installed = plugin.installed.get(agent);
             for root in plugin.stack.iter().chain(installed) {

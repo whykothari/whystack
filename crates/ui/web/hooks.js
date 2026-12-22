@@ -24,7 +24,7 @@ function prepare(h, agents) {
   const folder = h.project?.split("/").at(-1);
   const about = [first?.event, first && (first.matcher || "every tool"), folder].filter(Boolean).join(" · ");
   const summary = `${count} of ${agents.length} agents${needs.length ? " · " + needs.length + " needs you" : ""}`;
-  return { ...h, count, summary, folder, about, failure: failures[0]?.text, source: h.kind === "mod" ? "mod" : h.source };
+  return { ...h, count, summary, folder, about, failure: failures[0]?.text };
 }
 
 document.addEventListener("keydown", (event) => {

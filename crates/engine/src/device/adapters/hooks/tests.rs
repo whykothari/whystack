@@ -173,10 +173,14 @@ fn codex_root_manifest_needs_a_hooks_path() {
 #[test]
 fn manifest_and_default_file_share_one_plugin() {
     let dir = fixture("manifest");
-    put(&dir, "mods/sample/plugin.json", r#"{"name":"tools","hooks":{"Stop":[{"hooks":[{"command":"echo done"}]}]}}"#);
     put(
         &dir,
-        "mods/sample/hooks/hooks.json",
+        "plugins/sample/plugin.json",
+        r#"{"name":"tools","hooks":{"Stop":[{"hooks":[{"command":"echo done"}]}]}}"#,
+    );
+    put(
+        &dir,
+        "plugins/sample/hooks/hooks.json",
         r#"{"hooks":{"PreToolUse":[{"matcher":"Bash|Edit","hooks":[{"command":"check"}]}]}}"#,
     );
     put(&dir, ".claude/settings.json", r#"{"disableAllHooks":true,"enabledPlugins":{"tools@whystack":false}}"#);

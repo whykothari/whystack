@@ -48,7 +48,6 @@ function overview(context, h, external) {
     ["Event", e.event], ["Matcher", e.matcher || "every tool"], ["Command", e.command ?? e.type],
     ["Timeout", e.timeout == null ? "default" : e.timeout + " s"], ["On failure", e.onFailure || "none"],
   ]);
-  if (h.modules) facts.push(["Modules", h.modules.join(", ")]);
   facts.push(["Source file", h.where], ["Agents", context.cell()]);
   const states = Object.values(h.agents);
   const off = states.includes("off");
@@ -101,7 +100,7 @@ export function hookDetail(context, h, selected, tab) {
     panel.append(title("Hook not found"), el("a", { href: "#/hooks" }, "Show hooks"));
     return panel;
   }
-  const external = ["plugin", "mod"].includes(h.source);
+  const external = h.source === "plugin";
   const pages = { Overview: () => overview(context, h, external) };
   if (!external) {
     pages.Checks = () => [checks(context, h)];

@@ -119,14 +119,14 @@ fn project_round_trip() {
 }
 
 #[test]
-fn modules_are_one_mod() {
+fn mods_are_not_hooks() {
     let (home, stack) = setup("modules");
     put(&stack, "mods/demo/hooks/hooks.json", r#"{"description":"demo","modules":["one","two"]}"#);
+    put(&stack, "mods/both/hooks/hooks.json", DOC);
+    put(&home, ".claude/plugins/cache/sample/live/1/hooks/hooks.json", r#"{"modules":["one"]}"#);
     let result = scan(&home, &stack).finish();
     assert_eq!(result["errors"], json!([]));
-    assert_eq!(result["counts"]["total"], 1);
-    assert_eq!(result["hooks"][0]["kind"], "mod");
-    assert_eq!(result["hooks"][0]["modules"], json!(["one", "two"]));
+    assert_eq!(result["hooks"], json!([]));
     fs::remove_dir_all(home).unwrap();
 }
 
