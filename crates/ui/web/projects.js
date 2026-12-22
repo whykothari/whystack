@@ -307,8 +307,8 @@ function projectPage(project, base, parent, tab, detail, model, refresh) {
     el("p", { className: "muted" }, project.dir), nav, ...tabBody(project, base, tab, model, refresh)];
 }
 
-export function projectRoute(parts, trail, model, rerender) {
-  if (!parts[1]) return { crumbs: trail, nodes: workspacesSection(rerender) };
+export function projectRoute(parts, trail, model) {
+  if (!parts[1]) return { crumbs: trail, nodes: workspacesSection() };
   if (["at", "mode"].includes(parts[1]) && parts[2]) {
     const dir = decodeURIComponent(parts[2]);
     const suffix = { changes: "/files", preview: "/files/preview" }[parts[3]];

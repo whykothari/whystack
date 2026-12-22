@@ -1,6 +1,6 @@
-import { el, icon, getJson, postJson, toast } from "./dom.js";
+import { el, icon, getJson, keepFocus, postJson, toast } from "./dom.js";
 import { askModal } from "./edit.js";
-import { projectList, readFacts, withHolders } from "./projectlist.js";
+import { keepFacts, projectList, readFacts, withHolders } from "./projectlist.js";
 
 let workspaces = null;
 export function readWorkspaces() {
@@ -101,11 +101,11 @@ function removeButton(chosen, report, onRemoved) {
   draw();
   return { button, draw };
 }
+const readyPicker = () => postJson("api/workspaces/ready").catch(() => {});
 function folderButton(picker, report, onAdded) {
   const button = el("button", { type: "button", className: "icon-button", ariaLabel: "Add folder", title: "Add folder" }, icon("plus"));
-  const ready = () => picker && postJson("api/workspaces/ready").catch(() => {});
   const ask = async () => {
-    if (picker) {
+    if (picker()) {
       report("Pick a folder in the dialog on your Mac.", "muted");
       return postJson("api/folders/choose");
     }
@@ -114,7 +114,6 @@ function folderButton(picker, report, onAdded) {
       [{ label: "Cancel", value: false }, { label: "Add", value: true, tone: "primary" }]);
     return go && input.value.trim() ? postJson("api/folders/add", { path: input.value }) : { cancelled: true };
   };
-  ready();
   button.onclick = async () => {
     button.disabled = true;
     try {
@@ -128,7 +127,7 @@ function folderButton(picker, report, onAdded) {
       report(error.message);
     } finally {
       button.disabled = false;
-      ready();
+      if (picker()) readyPicker();
     }
   };
   return button;
@@ -146,35 +145,57 @@ export async function saveWorkspaces(text) {
   return failed;
 }
 
-export function workspacesSection(rerender) {
+function buildSection() {
   const search = el("input", { type: "search", className: "search", placeholder: "Find a project", ariaLabel: "Find a project" });
   const status = el("p", { className: "warn", role: "status" });
   const report = (message, tone = "warn") => {
     status.className = tone;
     status.textContent = message;
   };
-  const holder = el("div", {}, el("p", { className: "muted" }, "Reading the projects."));
-  const actions = el("div", { className: "button-row projects-find" }, search);
-  getJson("api/projects/grid").then(({ workspaces, other, picker }) => {
-    const redraw = () => {
-      forgetWorkspaces();
-      if (holder.isConnected) rerender();
-    };
-    const all = withHolders([...new Map([...workspaces.flatMap((w) => w.projects), ...other].map((p) => [p.dir, p])).values()]);
-    [...picked].forEach((dir) => all.some((p) => p.dir === dir) || picked.delete(dir));
-    const remove = removeButton(() => all.filter((p) => picked.has(p.dir)), report, redraw);
-    actions.append(remove.button, folderButton(picker, report, redraw));
-    let list = null;
-    const draw = () => {
-      const query = search.value.trim().toLowerCase();
-      const rows = all.filter((p) => [p.name, p.dir].some((text) => text.toLowerCase().includes(query)));
-      list = rows.length ? projectList(rows, projectHref, picked, remove.draw) : null;
-      holder.replaceChildren(list ? list.node : el("p", { className: "muted" }, query ? "No projects match your search."
-        : "Add a folder that holds your projects, such as ~/workspace, or one project folder."));
-    };
-    search.oninput = draw;
-    draw();
-    readFacts(all, () => holder.isConnected, (dir) => list?.update(dir), () => list?.draw());
-  }).catch((error) => { holder.replaceChildren(); report(error.message); });
-  return [el("div", { className: "skill-head" }, el("h1", {}, "Projects"), actions), status, holder];
+  const holder = el("div");
+  let [all, list, shown, picker, failed] = [[], null, "", false, false];
+  const draw = () => {
+    const query = search.value.trim().toLowerCase();
+    const rows = all.filter((p) => [p.name, p.dir].some((text) => text.toLowerCase().includes(query)));
+    list = rows.length ? projectList(rows, projectHref, picked, remove.draw) : null;
+    keepFocus(holder, () => holder.replaceChildren(list ? list.node : el("p", { className: "muted" }, query ? "No projects match your search."
+      : "Add a folder that holds your projects, such as ~/workspace, or one project folder.")));
+  };
+  const refresh = async () => {
+    try {
+      const grid = await getJson("api/projects/grid");
+      picker = grid.picker;
+      if (picker) readyPicker();
+      const found = withHolders([...new Map([...grid.workspaces.flatMap((w) => w.projects), ...grid.other].map((p) => [p.dir, p])).values()]);
+      keepFacts(found);
+      const text = JSON.stringify(found, (key, value) => (key === "facts" ? undefined : value));
+      all = found;
+      [...picked].forEach((dir) => all.some((p) => p.dir === dir) || picked.delete(dir));
+      if (text !== shown) draw();
+      else all.forEach((p) => list?.update(p.dir));
+      shown = text;
+      remove.draw();
+      if (failed) report("");
+      failed = false;
+      readFacts(all, (dir) => list?.update(dir), () => list?.draw());
+    } catch (error) {
+      failed = true;
+      report(error.message);
+    }
+  };
+  const changed = () => {
+    forgetWorkspaces();
+    return refresh();
+  };
+  const remove = removeButton(() => all.filter((p) => picked.has(p.dir)), report, changed);
+  const actions = el("div", { className: "button-row projects-find" }, search, remove.button, folderButton(() => picker, report, changed));
+  search.oninput = draw;
+  return { refresh, nodes: [el("div", { className: "skill-head" }, el("h1", {}, "Projects"), actions), status, holder] };
+}
+
+let section = null;
+export function workspacesSection() {
+  section ??= buildSection();
+  section.refresh();
+  return section.nodes;
 }

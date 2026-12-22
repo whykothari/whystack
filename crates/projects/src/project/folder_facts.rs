@@ -1,21 +1,26 @@
 use crate::project::{is_sub_project, subdirs};
+use crate::workspace::{added, allowed, expand, hidden, list_text, projects_in, saved as workspaces, write_list};
 use serde_json::{Value, json};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs::{self, Metadata};
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
-use std::sync::{Condvar, LazyLock, Mutex};
+use std::sync::{Condvar, LazyLock, Mutex, MutexGuard};
 use std::thread;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{SystemTime, UNIX_EPOCH};
 use whystack_stack::find_stack::short;
 
 const THREADS: usize = 6;
 
-const KEEP: Duration = Duration::from_secs(600);
+const KEEP: u64 = 600;
+
+const FACTS: &str = "project-facts.json";
 
 const NO_DATE: [&str; 3] = [".git", "node_modules", "target"];
 
-static READ: LazyLock<Mutex<HashMap<PathBuf, (Instant, Value)>>> = LazyLock::new(Mutex::default);
+static READ: LazyLock<Mutex<HashMap<PathBuf, Value>>> = LazyLock::new(|| Mutex::new(saved()));
+
+static READING: Mutex<()> = Mutex::new(());
 
 fn seconds(time: SystemTime) -> Option<u64> {
     time.duration_since(UNIX_EPOCH).ok().map(|d| d.as_secs())
@@ -136,21 +141,76 @@ fn read(dir: &Path) -> Result<Value, String> {
     Ok(all)
 }
 
-pub fn facts_json(dir: &str) -> Result<String, String> {
-    let dir = crate::workspace::allowed(dir)?;
-    let kept = || READ.lock().unwrap_or_else(|p| p.into_inner());
-    if let Some((at, facts)) = kept().get(&dir)
-        && at.elapsed() < KEEP
-    {
-        return Ok(facts.to_string());
-    }
-    let facts = read(&dir)?;
-    let mut keep = kept();
+fn now() -> u64 {
+    seconds(SystemTime::now()).unwrap_or(0)
+}
+
+fn saved() -> HashMap<PathBuf, Value> {
+    let text = list_text(FACTS).unwrap_or_default();
+    let all: HashMap<String, Value> = serde_json::from_str(&text).unwrap_or_default();
+    all.into_iter().filter_map(|(dir, facts)| Some((expand(&dir).ok()?, facts))).collect()
+}
+
+fn kept() -> MutexGuard<'static, HashMap<PathBuf, Value>> {
+    READ.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+fn is_fresh(facts: &Value) -> bool {
+    facts["read"].as_u64().is_some_and(|at| now().saturating_sub(at) < KEEP)
+}
+
+fn keep(dir: &Path, facts: &Value) -> Result<(), String> {
+    let at = now();
+    let stamp = |facts: &Value| {
+        let mut facts = facts.clone();
+        facts["read"] = json!(at);
+        facts.as_object_mut().map(|f| f.remove("projects"));
+        facts
+    };
+    let mut all = kept();
+    all.retain(|dir, _| dir.is_dir());
+    all.insert(dir.to_path_buf(), stamp(facts));
     for (inner, facts) in facts["projects"].as_object().into_iter().flatten() {
-        keep.insert(crate::workspace::expand(inner)?, (Instant::now(), facts.clone()));
+        all.insert(expand(inner)?, stamp(facts));
     }
-    keep.insert(dir, (Instant::now(), facts.clone()));
-    Ok(facts.to_string())
+    let text: BTreeMap<String, &Value> = all.iter().map(|(dir, facts)| (short(dir), facts)).collect();
+    write_list(FACTS, &json!(text).to_string())
+}
+
+pub fn known_facts(dir: &Path) -> Value {
+    if let Some(facts) = kept().get(dir) {
+        let mut facts = facts.clone();
+        facts["fresh"] = json!(is_fresh(&facts));
+        return facts;
+    }
+    let created = fs::metadata(dir).and_then(|m| m.created()).ok().and_then(seconds);
+    json!({"created": created, "fresh": false})
+}
+
+fn facts_of(dir: &Path) -> Result<Value, String> {
+    let _one = READING.lock().unwrap_or_else(|p| p.into_inner());
+    if let Some(facts) = kept().get(dir).filter(|f| is_fresh(f)) {
+        return Ok(facts.clone());
+    }
+    let facts = read(dir)?;
+    keep(dir, &facts)?;
+    Ok(facts)
+}
+
+pub fn facts_json(dir: &str) -> Result<String, String> {
+    Ok(facts_of(&allowed(dir)?)?.to_string())
+}
+
+pub fn read_missing() {
+    let hidden = hidden().unwrap_or_default();
+    let listed = workspaces().unwrap_or_default().iter().flat_map(|w| projects_in(w, &hidden)).collect::<Vec<_>>();
+    let listed = listed.iter().filter_map(|p| expand(p["dir"].as_str()?).ok());
+    for dir in listed.chain(added().unwrap_or_default()) {
+        let missing = !kept().contains_key(&dir);
+        if missing && let Err(error) = facts_of(&dir) {
+            eprintln!("whystack-ui: cannot read the size of {}: {error}", short(&dir));
+        }
+    }
 }
 
 #[cfg(test)]

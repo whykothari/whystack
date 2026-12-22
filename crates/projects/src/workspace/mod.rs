@@ -73,12 +73,15 @@ pub fn joined(list: &[PathBuf], kept: &[String]) -> String {
 }
 
 pub fn store(name: &str, list: &[PathBuf], kept: &[String]) -> Result<(), String> {
+    write_list(name, &joined(list, kept))
+}
+
+pub fn write_list(name: &str, text: &str) -> Result<(), String> {
     let file = list_file(name)?;
     if let Some(dir) = file.parent() {
         fs::create_dir_all(dir).map_err(|e| format!("cannot make {}: {e}", dir.display()))?;
     }
-    whystack_base::safe_write::write(&file, joined(list, kept), None)
-        .map_err(|e| format!("cannot write {}: {e}", file.display()))
+    whystack_base::safe_write::write(&file, text, None).map_err(|e| format!("cannot write {}: {e}", file.display()))
 }
 
 pub static LIST: std::sync::Mutex<()> = std::sync::Mutex::new(());

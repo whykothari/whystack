@@ -2,8 +2,7 @@ import { el, badge, getJson, keepFocus } from "./dom.js";
 import { mark } from "./marks.js";
 import { sortHeads, sortBy } from "./sortcol.js";
 
-const KEY = "whystack-ui.project-facts";
-const facts = new Map(savedFacts());
+const facts = new Map();
 const reading = new Map();
 const order = { key: "name", dir: 1 };
 const READERS = 2;
@@ -16,19 +15,6 @@ const COLUMNS = [
   { key: "updated", label: "Updated", num: true, first: -1, value: (p) => facts.get(p.dir)?.updated ?? -1 },
 ];
 
-function savedFacts() {
-  try {
-    return JSON.parse(localStorage.getItem(KEY)) ?? [];
-  } catch {
-    return [];
-  }
-}
-function saveFacts() {
-  try {
-    localStorage.setItem(KEY, JSON.stringify([...facts].filter(([, found]) => !found.error)));
-  } catch {}
-}
-
 function sizeText(bytes) {
   const units = ["KB", "MB", "GB", "TB"];
   let [n, at] = [bytes / 1000, 0];
@@ -38,7 +24,8 @@ function sizeText(bytes) {
 const day = (seconds) => new Date(seconds * 1000).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
 
 function fill(cells, found, exists = true) {
-  const text = (value, say) => (!found && exists ? "…" : value == null ? "–" : say(value));
+  const reads = exists && !found?.error && found?.size == null;
+  const text = (value, say) => (value != null ? say(value) : reads ? "…" : "–");
   cells.size.textContent = text(found?.size, sizeText);
   for (const key of ["created", "updated"]) {
     cells[key].textContent = text(found?.[key], day);
@@ -130,18 +117,22 @@ function readOne(dir) {
   return reading.get(dir);
 }
 
-export async function readFacts(projects, shown, update, done) {
-  const read = new Set();
+export function keepFacts(projects) {
+  for (const p of projects) facts.set(p.dir, p.facts);
+}
+
+export async function readFacts(projects, update, done) {
+  const read = new Set(projects.filter((p) => !p.exists || p.facts.fresh).map((p) => p.dir));
+  if (read.size === projects.length) return;
   const keep = (dir, found) => {
     facts.set(dir, found);
     read.add(dir);
     update(dir);
   };
   const heads = new Set(projects.filter((p) => p.head).map((p) => p.dir));
-  const inside = (p) => !p.head && heads.has(p.box);
   const pass = async (left) => {
     const next = async () => {
-      for (let p = left.shift(); p && shown(); p = left.shift()) {
+      for (let p = left.shift(); p; p = left.shift()) {
         const { projects: inner = {}, ...found } = await readOne(p.dir);
         for (const [dir, item] of Object.entries(inner)) keep(dir, item);
         keep(p.dir, found);
@@ -149,9 +140,8 @@ export async function readFacts(projects, shown, update, done) {
     };
     await Promise.all(Array.from({ length: READERS }, next));
   };
-  const there = projects.filter((p) => p.exists);
-  await pass(there.filter((p) => !inside(p)));
-  await pass(there.filter((p) => !read.has(p.dir)));
-  saveFacts();
-  if (shown() && !["name", "path"].includes(order.key)) done();
+  const missing = () => projects.filter((p) => !read.has(p.dir));
+  await pass(missing().filter((p) => p.head || !heads.has(p.box)));
+  await pass(missing());
+  if (!["name", "path"].includes(order.key)) done();
 }

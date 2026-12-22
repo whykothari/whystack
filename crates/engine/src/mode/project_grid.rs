@@ -63,7 +63,16 @@ pub(super) fn grid(
 
 pub fn grid_json() -> Result<String, String> {
     let rows = project_modes::store()?.as_ref().map(project_modes::all).transpose()?.unwrap_or_default();
-    Ok(grid(&workspace::saved()?, &workspace::added()?, &workspace::hidden()?, rows)?.to_string())
+    let mut grid = grid(&workspace::saved()?, &workspace::added()?, &workspace::hidden()?, rows)?;
+    let (mut groups, mut other) = (grid["workspaces"].take(), grid["other"].take());
+    let listed = groups.as_array_mut().into_iter().flatten().filter_map(|w| w["projects"].as_array_mut()).flatten();
+    for card in listed.chain(other.as_array_mut().into_iter().flatten()) {
+        let dir = workspace::expand(card["dir"].as_str().unwrap_or_default())?;
+        card["facts"] = project::folder_facts::known_facts(&dir);
+    }
+    grid["workspaces"] = groups;
+    grid["other"] = other;
+    Ok(grid.to_string())
 }
 
 fn agent_row(dir: &Path, agent: &Agent, mode: Option<&ProjectMode>) -> Value {
