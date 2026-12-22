@@ -1,6 +1,7 @@
 import { el, badge, postJson } from "./dom.js";
 import { modal } from "./serveradd.js";
 import { coloredText } from "./highlight.js";
+import { fileBox } from "./rolefiles.js";
 import { hookEditor, agentChoices, entryJson } from "./hookedit.js";
 
 function confirmChange(context, title, text, parts, send) {
@@ -68,20 +69,18 @@ function checks(context, h) {
       !p.ok && p.check === "trust" ? el("span", { className: "meta" }, "To trust it, start Codex and accept the hook review, or run /hooks.") : null)));
 }
 
-const preview = (path, text) => coloredText(text, path, { className: "explorer-text hook-preview", tabIndex: 0, ariaLabel: path });
+const head = (path, ...actions) => el("div", { className: "editor-head" }, el("code", {}, path), el("div", { className: "button-row" }, ...actions));
+const preview = (path, text) => coloredText(text, path, { className: "explorer-text", tabIndex: 0, ariaLabel: path });
+const openLink = (path) => el("a", { className: "button", title: "Open in VS Code", href: "vscode://file" + path.split("/").map(encodeURIComponent).join("/") }, "Open");
 
-const openLink = (path, label) => el("a", { href: "vscode://file" + path.split("/").map(encodeURIComponent).join("/") }, label);
-
-function script(s) {
+function scriptView(s) {
   const problem = s.exists ? "whystack cannot show this script. It is too large or is not text." : "This script is missing, so the hook cannot run.";
-  return el("section", { className: "hook-script" },
-    el("div", { className: "editor-head" }, el("code", {}, s.where), s.exists ? openLink(s.path, "Open script") : null),
-    s.text == null ? el("p", { className: "warn" }, problem) : preview(s.path, s.text));
+  return el("div", {}, head(s.where, ...(s.exists ? [openLink(s.path)] : [])),
+    s.text == null ? el("p", { className: "warn explorer-note" }, problem) : preview(s.path, s.text));
 }
 
-function files(context, h) {
+function settingsView(context, h, file) {
   const box = el("div", {});
-  const project = h.project ? openLink(h.file, "Open project file") : null;
   const edit = el("button", { type: "button", onclick: () => {
     box.replaceChildren(hookEditor(context, h, () => {
       show();
@@ -91,11 +90,27 @@ function files(context, h) {
   } }, "Edit");
   function show() {
     const text = h.kind === "plugin" ? h.files.json : entryJson(h);
-    box.replaceChildren(el("div", { className: "editor-head" }, el("code", {}, h.kind === "plugin" ? "hooks.json" : h.where), project || edit),
-      text == null ? el("p", { className: "warn" }, "Cannot read hooks.json.") : preview("hooks.json", text));
+    box.replaceChildren(head(file.where, h.project ? openLink(file.path) : edit),
+      text == null ? el("p", { className: "warn explorer-note" }, "Cannot read hooks.json.") : preview("hooks.json", text));
   }
   show();
   return box;
+}
+
+function files(context, h) {
+  const key = h.kind === "plugin" ? [...context.model.text.keys()].find((path) => h.file.endsWith("/" + path)) : null;
+  const base = key ? key.slice(0, -"hooks/hooks.json".length) : `hook:${h.id}/`;
+  const folder = key ? h.file.slice(0, -"hooks/hooks.json".length) : h.project ? h.project + "/" : null;
+  const relative = (file) => folder && file.path.startsWith(folder) ? file.path.slice(folder.length) : file.where.replace(/^~?\//, "");
+  const settings = new Map(h.settings.map((file) => [relative(file), file]));
+  const scripts = new Map(h.scripts.map((file) => [relative(file), file]));
+  return fileBox(context.model, base, h.name, context.refresh, {
+    start: [...settings.keys()][0], root: key ? base.slice(0, -1) : h.folder || "~", more: [...settings.keys(), ...scripts.keys()],
+    view: (path) => {
+      if (settings.has(path)) return settingsView(context, h, settings.get(path));
+      return scripts.has(path) && !context.model.text.has(base + path) ? scriptView(scripts.get(path)) : null;
+    },
+  });
 }
 
 export function hookDetail(context, h, selected, tab) {
@@ -113,7 +128,7 @@ export function hookDetail(context, h, selected, tab) {
   const pages = { Overview: () => overview(context, h, external) };
   if (!external) {
     pages.Checks = () => [checks(context, h)];
-    pages.Files = () => [files(context, h), ...h.scripts.map(script)];
+    pages.Files = () => files(context, h);
   }
   const labels = Object.keys(pages);
   const open = labels.find((label) => label.toLowerCase() === tab) || "Overview";

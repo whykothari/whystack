@@ -14,12 +14,10 @@
 .hook-card.above { top: auto; bottom: 100%; }
 .hook-card > span { display: flex; gap: 16px; justify-content: space-between; }
 .hook-split .hook-card { left: 0; right: auto; max-width: min(260px, 55vw); }
-.hook-split .split-detail, .hook-split .editor-head, .hook-split .rail-type { min-width: 0; }
+.hook-split .split-detail, .hook-split .rail-type { min-width: 0; }
 .hook-split .rail-type { max-width: 45%; overflow: hidden; text-overflow: ellipsis; }
-.hook-split .editor-head, .hook-split .tabs { flex-wrap: wrap; }
-.hook-split .editor-head code { min-width: 0; white-space: normal; }
-.hook-preview { white-space: pre-wrap; overflow-wrap: anywhere; font: 13px/1.55 var(--mono); padding: 12px; border: 1px solid var(--border); border-radius: var(--radius); }
-.hook-script { margin-top: 20px; }
+.hook-split .tabs { flex-wrap: wrap; }
+.hook-split .role-files .hook-editor { margin: 0; padding: 12px; }
 .hook-editor, .hook-blocks, .hook-entry { display: grid; gap: 12px; min-width: 0; }
 .hook-editor { margin-top: 16px; grid-template-columns: minmax(0, 1fr); }
 .hook-editor .editor { margin: 0; min-width: 0; }

@@ -51,8 +51,8 @@ export function filesTab(model, mode, refresh) {
   return fileBox(model, base, mode.name, refresh, { start: mode.config?.path.slice(base.length), shelf: model.shelf, empty: "This role has no file." });
 }
 
-export function fileBox(model, base, name, refresh, { start = null, shelf = false, empty = "No file." } = {}) {
-  const paths = [...model.text.keys()].filter((path) => path.startsWith(base)).map((path) => path.slice(base.length));
+export function fileBox(model, base, name, refresh, { start = null, shelf = false, empty = "No file.", root = base.slice(0, -1), more = [], view = null } = {}) {
+  const paths = [...new Set([...[...model.text.keys()].filter((path) => path.startsWith(base)).map((path) => path.slice(base.length)), ...more])];
   const tree = el("nav", { className: "explorer-tree", id: "role-file-tree", ariaLabel: `Files of ${name}` });
   const fold = el("button", { type: "button", className: "icon-button tree-fold" }, icon("panel"));
   fold.setAttribute("aria-controls", tree.id);
@@ -100,6 +100,13 @@ export function fileBox(model, base, name, refresh, { start = null, shelf = fals
       if (on) for (let up = item.closest("details"); up; up = up.parentElement.closest("details")) up.open = true;
     }
     rove(tree.querySelector("button.tree-item.active") ?? tree.querySelector(".tree-item"));
+    viewer.scrollTop = 0;
+    const own = view?.(rel);
+    if (own) {
+      viewer.replaceChildren(own);
+      if (focus) viewer.focus();
+      return;
+    }
     const path = base + rel;
     const text = model.text.get(path) ?? "";
     const [, name, ...rest] = rel.split("/");
@@ -110,7 +117,10 @@ export function fileBox(model, base, name, refresh, { start = null, shelf = fals
       viewer.replaceChildren(edit);
       const area = edit.querySelector("textarea");
       if (kind === "md") addPreview(edit.querySelector(".editor-head .button-row"), area, () => area.value);
-      if (focus) viewer.querySelector("textarea")?.focus();
+      if (focus) {
+        area.setSelectionRange(0, 0);
+        area.focus();
+      }
       return;
     }
     const file = rest.join("/");
@@ -125,7 +135,7 @@ export function fileBox(model, base, name, refresh, { start = null, shelf = fals
     if (focus) viewer.focus();
   };
   tree.append(...treeNodes(buildTree(paths), 0, show));
-  explorer.append(el("div", { className: "explorer-bar" }, fold, el("span", { className: "explorer-root" }, base.slice(0, -1)), pick), tree, viewer);
+  explorer.append(el("div", { className: "explorer-bar" }, fold, el("span", { className: "explorer-root" }, root), pick), tree, viewer);
   setFold();
   const first = [openFile.get(base), start, paths[0]].find((rel) => paths.includes(rel));
   if (first) show(first);

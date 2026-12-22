@@ -13,7 +13,7 @@ use crate::mode::project_modes;
 use rusqlite::{Connection, OpenFlags};
 use serde_json::{Value, json};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fs,
     path::{Path, PathBuf},
 };
@@ -187,7 +187,14 @@ impl Page<'_> {
         let mut hooks = Vec::new();
         let mut count = 0;
         for mut item in self.items.into_values() {
-            item.as_object_mut().unwrap().remove("_sources");
+            let sources = item.as_object_mut().unwrap().remove("_sources").unwrap_or_default();
+            let mut files: Vec<_> =
+                sources.as_array().into_iter().flatten().filter_map(|s| s["file"].as_str()).collect();
+            files.extend(item["file"].as_str().filter(|_| files.is_empty()));
+            let mut seen = BTreeSet::new();
+            files.retain(|file| seen.insert(*file));
+            item["settings"] =
+                files.iter().map(|f| json!({"path":f,"where":find_stack::short(Path::new(f))})).collect();
             checks::finish(&mut item, &self.connected, disabled);
             if item["problems"].as_array().unwrap().iter().any(|p| p["ok"] == false) {
                 count += 1;

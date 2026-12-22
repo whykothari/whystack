@@ -136,7 +136,7 @@ export function hooksArea(model, refresh, selected, tab) {
       const data = await getJson("api/hooks");
       const items = data.hooks.map((h) => prepare(h, data.agents));
       const hook = items.find((h) => h.id === selected);
-      const context = { model, agents: data.agents, done, cell: () => agentCell(hook, data.agents) };
+      const context = { model, refresh, agents: data.agents, done, cell: () => agentCell(hook, data.agents) };
       const page = selected ? [split(items, selected, hookDetail(context, hook, selected, tab))] : list(items, data.agents, data.counts.mayNotRun);
       holder.replaceChildren(...data.errors.map((e) => el("p", { className: "warn" }, e)), ...page);
       if (focus) holder.querySelector(".split-detail h2")?.focus();

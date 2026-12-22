@@ -86,6 +86,7 @@ fn script_paths_and_project_identity() {
         let checks = item["problems"].as_array().unwrap();
         assert!(checks.iter().any(|v| v["check"] == "script" && v["ok"] == true));
         if item["source"] == "project" {
+            assert_eq!(item["settings"].as_array().unwrap().len(), 2);
             assert!(checks.iter().any(|v| v["check"] == "matcher" && v["ok"] == false));
         } else {
             assert_eq!(item["plugin"], "demo@whystack");
