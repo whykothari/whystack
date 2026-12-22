@@ -44,6 +44,8 @@ function switchHook(context, h, on) {
   });
 }
 
+const TRUST = "To trust it, start Codex and accept the hook review, or run /hooks.";
+
 function overview(context, h, external) {
   const facts = h.entries.flatMap((e) => [
     ["Event", e.event], ["Matcher", e.matcher || "every tool"], ["Command", e.command ?? e.type],
@@ -54,6 +56,7 @@ function overview(context, h, external) {
   const off = states.includes("off");
   const toggle = (on) => el("button", { type: "button", onclick: () => switchHook(context, h, on) }, on ? "Turn on…" : "Turn off…");
   return [
+    states.includes("not trusted") ? el("p", { className: "hook-warning warn" }, "Codex does not trust this hook yet, so Codex does not run it. " + TRUST) : null,
     el("dl", { className: "plugin-facts" }, ...facts.flatMap(([key, value]) => [el("dt", {}, key), el("dd", {}, value)])),
     el("p", { className: "meta" }, "Exit code 2 blocks the action. Other non-zero exit codes only show a warning."),
     external ? el("a", { href: "#/plugins/" + encodeURIComponent(h.name) }, `Open ${h.name} on the Plugins page`)
@@ -66,7 +69,7 @@ function checks(context, h) {
     el("div", { className: "plain-row" },
       el("span", { className: p.ok ? "" : "warn" }, el("span", { ariaHidden: "true" }, p.ok ? "✓ " : "⚠ "),
         el("span", { className: "visually-hidden" }, p.ok ? "Passed. " : "Warning. "), p.text),
-      !p.ok && p.check === "trust" ? el("span", { className: "meta" }, "To trust it, start Codex and accept the hook review, or run /hooks.") : null)));
+      !p.ok && p.check === "trust" ? el("span", { className: "meta" }, TRUST) : null)));
 }
 
 const head = (path, ...actions) => el("div", { className: "editor-head" }, el("code", {}, path), el("div", { className: "button-row" }, ...actions));
@@ -140,6 +143,6 @@ export function hookDetail(context, h, selected, tab) {
     el("div", { className: "mode-head" }, el("div", { className: "mode-head-text" },
       el("div", { className: "mode-title" }, title(h.name), badge(h.source, "type")),
       el("p", { className: "muted" }, h.folder || h.plugin || h.where))),
-    el("nav", { className: "tabs", ariaLabel: "Hook details" }, ...tabs)), ...pages[open]());
+    el("nav", { className: "tabs", ariaLabel: "Hook details" }, ...tabs)), ...pages[open]().filter(Boolean));
   return panel;
 }

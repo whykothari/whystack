@@ -42,7 +42,7 @@ hooks = [{type="command", command="echo hello"}]"#,
     let mut p = page(&dir, Some(&dir));
     p.scan(&[]);
     let doc = p.finish();
-    assert_eq!(doc["counts"], json!({"total":2,"mayNotRun":1}));
+    assert_eq!(doc["counts"], json!({"total":2,"mayNotRun":0}));
     let hooks = doc["hooks"].as_array().unwrap();
     let block = hooks.iter().find(|v| v["kind"] == "block").unwrap();
     assert_eq!(block["agents"]["claude"], "runs");

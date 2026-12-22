@@ -204,7 +204,7 @@ impl Page<'_> {
             item["settings"] =
                 files.iter().map(|f| json!({"path":f,"where":find_stack::short(Path::new(f))})).collect();
             checks::finish(&mut item, &self.connected, disabled);
-            if item["problems"].as_array().unwrap().iter().any(|p| p["ok"] == false) {
+            if item["problems"].as_array().unwrap().iter().any(|p| p["ok"] == false && p["check"] != "trust") {
                 count += 1;
             }
             hooks.push(item);

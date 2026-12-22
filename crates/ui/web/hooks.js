@@ -15,10 +15,10 @@ const add = (className) => el("a", { className, href: href("new") }, icon("plus"
 const fields = (h) => ({ name: h.name, text: [h.source, h.file, h.plugin, h.failure, ...h.entries.flatMap((e) => [e.event, e.matcher, e.command])].join(" ") });
 
 function prepare(h, agents) {
-  const failures = h.problems.filter((p) => !p.ok);
+  const failures = h.problems.filter((p) => !p.ok && p.check !== "trust");
   const set = (id) => ["runs", "off", "not trusted"].includes(h.agents[id]);
-  const needs = agents.filter(({ id, supported }) => supported && (h.agents[id] === "not trusted" || failures.some((p) =>
-    ["matcher", "script"].includes(p.check) ? set(id) : p.text.toLowerCase().startsWith(id + " "))));
+  const needs = agents.filter(({ id, supported }) => supported && failures.some((p) =>
+    ["matcher", "script"].includes(p.check) ? set(id) : p.text.toLowerCase().startsWith(id + " ")));
   const count = agents.filter(({ id }) => set(id)).length;
   const first = h.entries[0];
   const folder = h.project?.split("/").at(-1);
@@ -34,10 +34,10 @@ document.addEventListener("keydown", (event) => {
   for (const card of cards) card.hidden = true;
 }, true);
 
-function agentCell(h, agents) {
+function agentCell(h, agents, trust = false) {
   const id = "states-" + h.id;
   const card = el("span", { className: "hook-card", id, role: "tooltip", hidden: true },
-    ...agents.map((a) => el("span", {}, a.name, el("span", {}, h.agents[a.id]))),
+    ...agents.map((a) => el("span", {}, a.name, el("span", {}, h.agents[a.id] === "not trusted" && !trust ? "on" : h.agents[a.id]))),
     agents.length ? null : "No agents connected.");
   const button = el("button", { type: "button", className: "hook-count" }, h.summary);
   button.setAttribute("aria-describedby", id);
@@ -142,7 +142,7 @@ export function hooksArea(model, refresh, selected, tab) {
   function draw(data) {
     const items = data.hooks.map((h) => prepare(h, data.agents));
     const hook = items.find((h) => h.id === selected);
-    const context = { model, refresh, agents: data.agents, done, cell: () => agentCell(hook, data.agents) };
+    const context = { model, refresh, agents: data.agents, done, cell: () => agentCell(hook, data.agents, true) };
     const page = selected ? [split(items, selected, hookDetail(context, hook, selected, tab))] : list(items, data.agents, data.counts.mayNotRun);
     holder.replaceChildren(...data.errors.map((e) => el("p", { className: "warn" }, e)), ...page);
   }

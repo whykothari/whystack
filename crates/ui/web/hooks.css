@@ -28,6 +28,12 @@
 .hook-entry textarea, .hook-entry input[type="number"] { min-width: 0; width: 100%; box-sizing: border-box; padding: 8px; color: var(--text); background: var(--bg); border: 1px solid var(--control-border); border-radius: 8px; }
 .hook-entry textarea { resize: vertical; font: 13px/1.5 var(--mono); }
 .hook-editor .warn:empty, .hook-modal .warn:empty { display: none; }
+@container (max-width: 680px) {
+  .hook-split .role-files-box .role-files { grid-template-rows: auto auto minmax(0, 1fr); }
+  .hook-split .role-files-box .role-files > .explorer-tree { display: block; position: static; z-index: auto; max-height: 240px; border-bottom: 1px solid var(--border); box-shadow: none; }
+  .hook-split .role-files-box .tree-pick { display: none; }
+  .hook-split .role-files-box .explorer-root { display: block; padding-left: 12px; line-height: 40px; }
+}
 @container main (max-width: 760px) {
   .hook-split > .split-detail { padding-left: 0; }
 }
