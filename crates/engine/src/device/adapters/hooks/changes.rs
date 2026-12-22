@@ -1,7 +1,7 @@
 use super::*;
 use std::io;
-use whystack_base::safe_write;
-use whystack_stack::stack_files;
+use whystack_base::{safe_write, toml_text};
+use whystack_stack::{stack_files, text_checks::header};
 
 #[derive(Default)]
 pub(super) struct Changes(BTreeMap<PathBuf, (Option<String>, String)>);
@@ -34,6 +34,54 @@ fn backup(home: &Path, path: &Path, text: &str) -> Result<(), String> {
     safe_write::write(&dest, text, Some(0o600)).map_err(err)
 }
 
+fn without_tables(text: &str, prefix: &str) -> (String, usize) {
+    let (mut out, mut notes) = (String::new(), String::new());
+    let (mut at, mut inside) = (None, false);
+    for line in text.split_inclusive('\n') {
+        if let Some(name) = header(line) {
+            inside = name == prefix || name.strip_prefix(prefix).is_some_and(|rest| rest.starts_with('.'));
+            if inside {
+                at.get_or_insert(out.len());
+            } else {
+                out.push_str(&notes);
+            }
+            notes.clear();
+        }
+        if !inside {
+            out.push_str(line);
+        } else if line.trim_start().starts_with('#') {
+            notes.push_str(line);
+        } else if !line.trim().is_empty() {
+            notes.clear();
+        }
+    }
+    let at = at.unwrap_or(out.len());
+    (out, at)
+}
+
+fn splice_hooks(text: &str, before: &Value, after: &mut Value) -> Option<String> {
+    let mut out = text.to_owned();
+    for path in [&["hooks"][..], &["claude", "hooks"], &["codex", "hooks"]] {
+        let at = |doc: &Value| path.iter().fold(doc.clone(), |v, key| v[*key].clone());
+        let new = at(after);
+        if at(before) == new {
+            continue;
+        }
+        let (mut rest, start) = without_tables(&out, &path.join("."));
+        if new.as_object().is_some_and(serde_json::Map::is_empty) {
+            let parent = path[..path.len() - 1].iter().fold(&mut *after, |v, key| &mut v[*key]);
+            parent.as_object_mut()?.shift_remove("hooks");
+        } else {
+            let doc = path.iter().rev().fold(new, |v, key| json!({*key: v}));
+            let gap = if start > 0 && !rest[..start].ends_with("\n\n") { "\n" } else { "" };
+            let tail = if start < rest.len() { "\n" } else { "" };
+            rest.insert_str(start, &format!("{gap}{}\n{tail}", toml_text::to_toml(&doc).trim()));
+        }
+        out = rest;
+    }
+    (toml_text::parse(&out).as_ref() == Ok(&*after)).then_some(out)
+}
+
 fn err(e: impl ToString) -> String {
     e.to_string()
 }
@@ -54,8 +102,10 @@ impl Changes {
         if !doc.is_object() {
             return Err("expected a configuration object".into());
         }
+        let before = doc.clone();
         f(&mut doc)?;
-        let rendered = config_text::render(path, &doc);
+        let kept = if config_text::is_toml(path) { splice_hooks(text, &before, &mut doc) } else { None };
+        let rendered = kept.unwrap_or_else(|| config_text::render(path, &doc));
         if config_text::read(path, &rendered)? != doc {
             return Err(format!("cannot safely encode {}", path.display()));
         }

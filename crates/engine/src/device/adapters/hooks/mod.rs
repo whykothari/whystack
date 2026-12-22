@@ -44,9 +44,17 @@ impl Entry {
 }
 
 #[derive(Default)]
-struct Errors(Vec<String>);
+struct Errors(Vec<String>, BTreeMap<PathBuf, Value>);
 impl Errors {
     fn read(&mut self, path: &Path) -> Value {
+        if let Some(doc) = self.1.get(path) {
+            return doc.clone();
+        }
+        let doc = self.load(path);
+        self.1.insert(path.to_owned(), doc.clone());
+        doc
+    }
+    fn load(&mut self, path: &Path) -> Value {
         match fs::read_to_string(path) {
             Ok(text) => match config_text::read(path, &text) {
                 Ok(v) if v.is_object() || v.is_array() => return v,

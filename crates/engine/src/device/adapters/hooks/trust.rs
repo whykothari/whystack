@@ -1,5 +1,10 @@
 use super::*;
-use std::io::{self, Read, Write};
+use std::{
+    fs::Metadata,
+    io::{self, Read, Write},
+    os::unix::fs::MetadataExt,
+    sync::{Mutex, PoisonError},
+};
 use whystack_base::file_hash::Sha256Writer;
 
 pub(super) fn trusted_hash(event: &str, matcher: Option<&str>, raw: &Value) -> Option<String> {
@@ -71,25 +76,55 @@ pub(super) fn identity(prefix: &str, entry: &Entry) -> (String, Option<String>) 
     (key, trusted_hash(&event, entry.data["matcher"].as_str(), &entry.data["raw"]))
 }
 
-pub(super) fn fingerprint(root: &Path) -> io::Result<String> {
-    let mut hash = Sha256Writer::default();
-    hash.write_all(b"codex-plugin-bundle-v1")?;
+type Files = Vec<(PathBuf, PathBuf, Metadata)>;
+
+fn walk(root: &Path) -> io::Result<Files> {
+    let mut found = Vec::new();
     let mut pending = vec![root.to_owned()];
     while let Some(path) = pending.pop() {
-        let relative = path.strip_prefix(root).map_err(io::Error::other)?;
+        let relative = path.strip_prefix(root).map_err(io::Error::other)?.to_owned();
         let name = relative.file_name().unwrap_or_default().to_string_lossy();
         if matches!(name.as_ref(), "__pycache__" | ".venv") || name.ends_with(".pyc") || name.ends_with(".egg-info") {
             continue;
         }
-        let bytes = relative.as_os_str().as_encoded_bytes();
-        hash.write_all(&(bytes.len() as u64).to_le_bytes())?;
-        hash.write_all(bytes)?;
         let meta = path.symlink_metadata()?;
         if meta.is_dir() {
-            hash.write_all(b"directory")?;
             let mut children = fs::read_dir(&path)?.collect::<io::Result<Vec<_>>>()?;
             children.sort_by_key(fs::DirEntry::file_name);
             pending.extend(children.into_iter().rev().map(|e| e.path()));
+        }
+        found.push((path, relative, meta));
+    }
+    Ok(found)
+}
+
+type Stamp = Vec<(PathBuf, [i64; 4])>;
+static HASHES: Mutex<BTreeMap<PathBuf, (Stamp, String)>> = Mutex::new(BTreeMap::new());
+
+pub(super) fn fingerprint(root: &Path) -> io::Result<String> {
+    let files = walk(root)?;
+    let stamp: Stamp = files
+        .iter()
+        .map(|(_, relative, m)| (relative.clone(), [m.ino() as i64, m.size() as i64, m.ctime(), m.ctime_nsec()]))
+        .collect();
+    let mut hashes = HASHES.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some((_, hash)) = hashes.get(root).filter(|(saved, _)| *saved == stamp) {
+        return Ok(hash.clone());
+    }
+    let hash = content_hash(&files)?;
+    hashes.insert(root.to_owned(), (stamp, hash.clone()));
+    Ok(hash)
+}
+
+fn content_hash(files: &Files) -> io::Result<String> {
+    let mut hash = Sha256Writer::default();
+    hash.write_all(b"codex-plugin-bundle-v1")?;
+    for (path, relative, meta) in files {
+        let bytes = relative.as_os_str().as_encoded_bytes();
+        hash.write_all(&(bytes.len() as u64).to_le_bytes())?;
+        hash.write_all(bytes)?;
+        if meta.is_dir() {
+            hash.write_all(b"directory")?;
         } else if meta.is_file() {
             hash.write_all(b"file")?;
             hash.write_all(&meta.len().to_le_bytes())?;

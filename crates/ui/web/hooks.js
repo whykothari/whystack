@@ -1,4 +1,4 @@
-import { el, icon, badge, getJson, toast } from "./dom.js";
+import { el, icon, badge, getJson, toast, keepFocus } from "./dom.js";
 import { findAll } from "./search.js";
 import { sortHeads, sortBy } from "./sortcol.js";
 import { hookDetail } from "./hookdetail.js";
@@ -129,29 +129,45 @@ function split(items, selected, panel) {
   return root;
 }
 
+let latest = null;
+
+async function fetchHooks() {
+  latest = await getJson("api/hooks");
+  return latest;
+}
+
 export function hooksArea(model, refresh, selected, tab) {
   const holder = el("div", { className: "hooks-page" }, "Reading hooks.");
+  const busy = () => selected === "new" || holder.querySelector(".hook-editor") || document.querySelector(".hook-modal");
+  function draw(data) {
+    const items = data.hooks.map((h) => prepare(h, data.agents));
+    const hook = items.find((h) => h.id === selected);
+    const context = { model, refresh, agents: data.agents, done, cell: () => agentCell(hook, data.agents) };
+    const page = selected ? [split(items, selected, hookDetail(context, hook, selected, tab))] : list(items, data.agents, data.counts.mayNotRun);
+    holder.replaceChildren(...data.errors.map((e) => el("p", { className: "warn" }, e)), ...page);
+  }
   async function load(focus) {
+    const shown = latest;
+    if (shown) draw(shown);
     try {
-      const data = await getJson("api/hooks");
-      const items = data.hooks.map((h) => prepare(h, data.agents));
-      const hook = items.find((h) => h.id === selected);
-      const context = { model, refresh, agents: data.agents, done, cell: () => agentCell(hook, data.agents) };
-      const page = selected ? [split(items, selected, hookDetail(context, hook, selected, tab))] : list(items, data.agents, data.counts.mayNotRun);
-      holder.replaceChildren(...data.errors.map((e) => el("p", { className: "warn" }, e)), ...page);
+      const data = await fetchHooks();
+      if (!shown) draw(data);
+      else if (holder.isConnected && !busy() && JSON.stringify(data) !== JSON.stringify(shown)) keepFocus(holder, () => draw(data));
       if (focus) holder.querySelector(".split-detail h2")?.focus();
     } catch (error) {
+      latest = null;
+      if (busy()) return toast(error.message);
       holder.replaceChildren(el("p", { className: "warn" }, error.message), el("button", { onclick: () => load(true) }, "Try again"));
     }
   }
   async function done(result) {
     const note = result.next || "Saved hook changes.";
     try {
+      const data = await fetchHooks();
       if (result.name) {
-        const data = await getJson("api/hooks");
         const target = data.hooks.find((h) => h.kind === "plugin" && h.name === result.name);
         if (!target) throw new Error("Cannot find the saved hook.");
-        location.hash = href(target.id);
+        if (target.id !== selected) location.hash = href(target.id);
       }
       await refresh(note);
     } catch (error) {

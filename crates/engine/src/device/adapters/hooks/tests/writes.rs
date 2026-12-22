@@ -88,9 +88,13 @@ fn move_outside_with_backup() {
 #[test]
 fn legacy_block_becomes_plugin() {
     let (home, stack) = setup("block");
-    put(&stack, "agents/stack.toml", "[[claude.hooks.Stop]]\nhooks = [{command='date'}]\n");
+    let (top, next) =
+        ("# My stack.\n[ui]\ntheme = \"auto\" # or dark\n", "# Plugins that I use.\n[claude.enabledPlugins]\n");
+    put(&stack, "agents/stack.toml", &format!("{top}\n[[claude.hooks.Stop]]\nhooks = [{{command='date'}}]\n\n{next}"));
     let p = scan(&home, &stack);
     p.execute(MOVE, &json!({"id":first(&p)})).unwrap();
+    let text = fs::read_to_string(stack.join("agents/stack.toml")).unwrap();
+    assert!(text.starts_with(&format!("{top}\n{next}")), "{text}");
     let config = toml_json(&stack.join("agents/stack.toml")).unwrap();
     assert!(config["claude"]["hooks"]["Stop"].is_null());
     assert_eq!(config["claude"]["enabledPlugins"]["date@sample"], true);
@@ -99,16 +103,40 @@ fn legacy_block_becomes_plugin() {
 }
 
 #[test]
+fn moving_one_block_keeps_comments_and_the_other_block() {
+    let (home, stack) = setup("two-blocks");
+    let top = "# My stack.\n[claude]\nmode = \"auto\" # or plan\n";
+    let block = |event: &str, command: &str| {
+        format!(
+            "\n[[claude.hooks.{event}]]\nmatcher = \"a\"\n\n[[claude.hooks.{event}.hooks]]\ncommand = \"{command}\"\n"
+        )
+    };
+    let next = "\n# Plugins.\n[claude.enabledPlugins]\n";
+    let text = format!("{top}{}{}{next}", block("PreToolUse", "date"), block("Stop", "uptime"));
+    put(&stack, "agents/stack.toml", &text);
+    let p = scan(&home, &stack);
+    let id = p.items.values().find(|v| v["name"] == "date").unwrap()["id"].clone();
+    p.execute(MOVE, &json!({"id":id})).unwrap();
+    let text = fs::read_to_string(stack.join("agents/stack.toml")).unwrap();
+    assert!(text.starts_with(top) && text.contains(next), "{text}");
+    assert!(text.contains("uptime") && !text.contains("command = \"date\""), "{text}");
+    fs::remove_dir_all(home).unwrap();
+}
+
+#[test]
 fn project_round_trip() {
     let (home, stack) = setup("restore");
     let file = "project/.claude/settings.local.json";
     put(&home, file, DOC);
+    put(&home, "project/.whystack/config.toml", "# My project.\nmode = \"demo\"\n");
     let id = first(&scan(&home, &stack));
     for on in [false, true] {
         let p = scan(&home, &stack);
         assert_eq!(first(&p), id);
         p.execute(OFF, &json!({"id":id,"agents":"all","on":on})).unwrap();
-        let doc = toml_json(&home.join("project/.whystack/config.toml")).unwrap();
+        let config = home.join("project/.whystack/config.toml");
+        assert!(fs::read_to_string(&config).unwrap().starts_with("# My project.\nmode = \"demo\"\n"));
+        let doc = toml_json(&config).unwrap();
         if !on {
             assert_eq!(doc["hooks"]["off"][0]["raw"]["command"], "echo hello");
             assert_eq!(scan(&home, &stack).finish()["hooks"][0]["agents"]["claude"], "off");
