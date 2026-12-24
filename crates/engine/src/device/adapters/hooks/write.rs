@@ -5,6 +5,8 @@ use live::Live;
 use save::AGENTS;
 use whystack_stack::stack_files::{parse, stack_lock, text_of};
 
+type Plan = (Changes, serde_json::Map<String, Value>, Vec<Live>);
+
 pub fn post(path: &str, body: &str) -> Result<String, String> {
     let request = parse(body)?;
     let home = find_stack::home().ok_or("cannot find home")?;
@@ -90,11 +92,7 @@ impl Page<'_> {
         }
     }
 
-    pub(super) fn plan(
-        &self,
-        path: &str,
-        body: &Value,
-    ) -> Result<(Changes, serde_json::Map<String, Value>, Vec<Live>), String> {
+    pub(super) fn plan(&self, path: &str, body: &Value) -> Result<Plan, String> {
         if body.get("dry").is_some_and(|v| !v.is_boolean() || (v == true && path != "/api/hooks/save")) {
             return Err("dry must be a boolean and is only available for save".into());
         }
