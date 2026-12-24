@@ -113,13 +113,13 @@ export function draftArea(key, text, label, rows, status) {
   };
   return area;
 }
-export function editor(path, text, refresh, label = path, close = () => {}) {
+export function editor(path, text, refresh, label = path, close = () => {}, write = (sent) => postJson("api/stack/write", { path, text: sent })) {
   const status = message();
   const area = draftArea(path, text, `Text of ${path}`, Math.min(32, Math.max(8, (text ?? "").split("\n").length + 1)), status);
   const save = el("button", { type: "button", className: "icon-button", ariaLabel: "Save", title: "Save (⌘S)" }, icon("save"));
   save.dataset.key = `save:${path}`;
   saveWhenChanged(area, save);
-  saveTextOnClick(save, area, status, (sent) => postJson("api/stack/write", { path, text: sent }), () => refresh(`Saved ${path}.`));
+  saveTextOnClick(save, area, status, write, () => refresh(`Saved ${path}.`));
   saveKey(area, save);
   const discard = el("button", { type: "button", className: "icon-button", ariaLabel: "Discard changes and close", title: "Discard changes and close" }, icon("undo"));
   discard.onclick = () => {

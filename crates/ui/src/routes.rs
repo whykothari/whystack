@@ -37,6 +37,7 @@ pub fn route(path: &str, query: &str) -> (&'static str, &'static str, String) {
         "/api/tokens" => tokens::tokens_json(get("fresh").is_some()),
         "/api/providers" => agents::providers_json(get("fresh").is_some()),
         "/api/connections" => connected_agents::status_json(get("fresh").is_some()),
+        "/api/hooks" => engine::device::adapters::hooks::hooks_json(),
         "/api/stack/hooks" => hooks::hooks_json(),
         "/api/stack/refresh" => registry::refresh_status_json(),
         "/api/registries" => engine::registries::page_json(),
@@ -136,6 +137,7 @@ pub fn post(path: &str, body: &str) -> (&'static str, &'static str, String) {
         "/api/stack/skill" => skills::new_skill_json(body),
         "/api/stack/skill/add" => skills::add_skill_json(body),
         "/api/stack/skill/delete" => skills::delete_skill_json(body),
+        path if path.starts_with("/api/hooks/") => engine::device::adapters::hooks::post(path, body),
         "/api/stack/hooks" => hooks::set_hooks_json(body),
         "/api/stack/tool" => plugins::new_tool_json(body),
         "/api/stack/mode" => roles::mode_json(body, &mcp_servers::sync::stack_copy),
@@ -158,7 +160,9 @@ pub fn post(path: &str, body: &str) -> (&'static str, &'static str, String) {
 }
 
 pub fn body_limit(path: &str) -> usize {
-    let large = path.starts_with("/api/stack/") || ["/api/project/write", "/api/projects/remove"].contains(&path);
+    let large = path.starts_with("/api/hooks/")
+        || path.starts_with("/api/stack/")
+        || ["/api/project/write", "/api/projects/remove"].contains(&path);
     if large { stack_files::MAX_FILE } else { MAX_BODY }
 }
 

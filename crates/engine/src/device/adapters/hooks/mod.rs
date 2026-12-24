@@ -1,0 +1,261 @@
+mod changes;
+mod checks;
+mod edit;
+mod facts;
+mod live;
+mod plugins;
+mod related;
+mod save;
+#[cfg(test)]
+mod tests;
+mod trust;
+mod write;
+pub use write::post;
+
+use super::{DeviceAdapter, claude::Claude, codex::Codex};
+use crate::mode::project_modes;
+use rusqlite::{Connection, OpenFlags};
+use serde_json::{Value, json};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs,
+    path::{Path, PathBuf},
+};
+use whystack_base::{config_text, database, file_hash::sha256, whystack_folders};
+use whystack_providers::agents::connected_agents;
+use whystack_stack::find_stack;
+
+struct Entry {
+    data: Value,
+    group: usize,
+    index: usize,
+}
+impl Entry {
+    fn event(&self) -> &str {
+        self.data["event"].as_str().unwrap_or_default()
+    }
+    fn command(&self) -> &str {
+        self.data["command"].as_str().unwrap_or_default()
+    }
+    fn key(&self, source: &str, project: Option<&Path>) -> String {
+        let mut raw = self.data["raw"].clone();
+        if raw["type"].is_null() {
+            raw["type"] = json!("command");
+        }
+        raw.sort_all_objects();
+        json!([source, project, self.event(), self.data["matcher"].as_str().unwrap_or_default(), raw]).to_string()
+    }
+}
+
+#[derive(Default)]
+struct Errors(Vec<String>, BTreeMap<PathBuf, Value>);
+impl Errors {
+    fn read(&mut self, path: &Path) -> Value {
+        if let Some(doc) = self.1.get(path) {
+            return doc.clone();
+        }
+        let doc = self.load(path);
+        self.1.insert(path.to_owned(), doc.clone());
+        doc
+    }
+    fn load(&mut self, path: &Path) -> Value {
+        match fs::read_to_string(path) {
+            Ok(text) => match config_text::read(path, &text) {
+                Ok(v) if v.is_object() || v.is_array() => return v,
+                _ => self.0.push(format!("{}: invalid configuration", path.display())),
+            },
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
+            Err(e) => self.0.push(format!("{}: {e}", path.display())),
+        }
+        Value::Null
+    }
+    fn entries(&mut self, file: &Path, hooks: &Value) -> Vec<Entry> {
+        let mut out = Vec::new();
+        let mut invalid = || self.0.push(format!("{}: invalid hook entry", file.display()));
+        let Some(events) = hooks.as_object() else {
+            if !hooks.is_null() {
+                invalid();
+            }
+            return out;
+        };
+        for (event, groups) in events {
+            if matches!(event.as_str(), "state" | "modules") {
+                continue;
+            }
+            let Some(groups) = groups.as_array() else {
+                continue;
+            };
+            for (group, g) in groups.iter().enumerate() {
+                let Some(handlers) = g["hooks"].as_array() else {
+                    invalid();
+                    continue;
+                };
+                for (index, raw) in handlers.iter().enumerate() {
+                    if !raw.is_object() {
+                        invalid();
+                        continue;
+                    }
+                    let data = json!({
+                        "event":event,"matcher":g["matcher"],
+                        "type":raw.get("type").cloned().unwrap_or(json!("command")),
+                        "command":raw["command"],"timeout":raw["timeout"],
+                        "onFailure":raw["onFailure"],"raw":raw
+                    });
+                    out.push(Entry { data, group, index });
+                }
+            }
+        }
+        out
+    }
+}
+
+struct Page<'a> {
+    home: &'a Path,
+    stack: Option<&'a Path>,
+    connected: Vec<String>,
+    settings: Value,
+    config: Value,
+    items: BTreeMap<String, Value>,
+    errors: Errors,
+}
+
+impl Page<'_> {
+    fn files(&mut self, agent: &str, file: &Path, hooks: &Value, source: &str, project: Option<&Path>) {
+        for entry in self.errors.entries(file, hooks) {
+            let mut key = entry.key(source, project);
+            if source == "outside" {
+                let block = entry.key("stack", None);
+                if self.items.get(&block).is_some_and(|item| !item["agents"][agent].is_null()) {
+                    key = block;
+                }
+            }
+            let item = self.items.entry(key.clone()).or_insert_with(|| {
+                let mut item = new_item(&key, &checks::name(entry.command()), source, file);
+                if source == "stack" {
+                    item["kind"] = json!("block");
+                }
+                if let Some(dir) = project {
+                    item["project"] = json!(dir);
+                }
+                item["entries"] = json!([entry.data]);
+                item
+            });
+            let mut location = json!({"agent":agent,"file":file,"source":source,"group":entry.group,"index":entry.index,"data":entry.data});
+            if source == "outside" && agent == "codex" {
+                location["key"] = json!(trust::identity(&file.to_string_lossy(), &entry).0);
+            }
+            if source != "stack" {
+                location["shared"] =
+                    json!(hooks[entry.event()][entry.group]["hooks"].as_array().is_some_and(|a| a.len() > 1));
+            }
+            item["_sources"].as_array_mut().unwrap().push(location);
+            let state = if source == "stack" {
+                "not set"
+            } else if agent == "codex" {
+                trust::state(&self.config, &file.to_string_lossy(), &entry, None)
+            } else {
+                "runs"
+            };
+            checks::record(item, agent, &entry, state);
+            checks::script(item, &entry, self.home, self.stack, project, None);
+        }
+    }
+
+    fn scan(&mut self, projects: &[PathBuf]) {
+        if let Some(root) = self.stack {
+            let path = root.join("agents/stack.toml");
+            let blocks = self.errors.read(&path);
+            for agent in ["claude", "codex"] {
+                self.files(agent, &path, &blocks[agent]["hooks"], "stack", None);
+            }
+        }
+        let settings = Claude.settings(self.home);
+        let config = Codex.settings(self.home);
+        self.settings = self.errors.read(&settings);
+        self.config = self.errors.read(&config);
+        self.disabled(self.home, None);
+        self.files("claude", &settings, &self.settings["hooks"].clone(), "outside", None);
+        self.files("codex", &config, &self.config["hooks"].clone(), "outside", None);
+        let file = config.with_file_name("hooks.json");
+        let hooks = self.errors.read(&file);
+        self.files("codex", &file, hooks.get("hooks").unwrap_or(&hooks), "outside", None);
+        for dir in projects {
+            self.disabled(dir, Some(dir));
+            for (agent, file) in write::locations(dir) {
+                let doc = self.errors.read(&file);
+                let hooks = if agent == "codex" { doc.get("hooks").unwrap_or(&doc) } else { &doc["hooks"] };
+                self.files(agent, &file, hooks, "project", Some(dir));
+            }
+        }
+        self.plugins();
+    }
+
+    fn finish(mut self) -> Value {
+        self.facts();
+        let disabled = self.settings["disableAllHooks"] == true;
+        let agents: Vec<_> = self
+            .connected
+            .iter()
+            .map(|id| {
+                let supported = matches!(id.as_str(), "claude" | "codex");
+                json!({"id":id,"name":connected_agents::name_of(id),"supported":supported})
+            })
+            .collect();
+        let mut hooks = Vec::new();
+        let mut count = 0;
+        for mut item in std::mem::take(&mut self.items).into_values() {
+            let sources = item.as_object_mut().unwrap().remove("_sources").unwrap_or_default();
+            item.as_object_mut().unwrap().remove("_roots");
+            let mut files: Vec<_> =
+                sources.as_array().into_iter().flatten().filter_map(|s| s["file"].as_str()).collect();
+            files.extend(item["file"].as_str().filter(|_| files.is_empty()));
+            let mut seen = BTreeSet::new();
+            files.retain(|file| seen.insert(*file));
+            item["settings"] =
+                files.iter().map(|f| json!({"path":f,"where":find_stack::short(Path::new(f))})).collect();
+            checks::finish(&mut item, &self.connected, disabled);
+            if item["problems"].as_array().unwrap().iter().any(|p| p["ok"] == false && p["check"] != "trust") {
+                count += 1;
+            }
+            hooks.push(item);
+        }
+        self.relations(&mut hooks);
+        json!({"agents":agents,"disableAll":{"claude":disabled},"hooks":hooks,"errors":self.errors.0,"counts":{"total":hooks.len(),"mayNotRun":count}})
+    }
+}
+
+fn new_item(key: &str, name: &str, source: &str, file: &Path) -> Value {
+    json!({"id":sha256(key.as_bytes()),"name":name,"source":source,"file":file,"where":find_stack::short(file),"agents":{},"entries":[],"problems":[],"scripts":[],"_sources":[]})
+}
+
+fn project_dirs(state: &Path) -> Result<Vec<PathBuf>, String> {
+    let file = database::path_in(state);
+    if !file.try_exists().map_err(|e| e.to_string())? {
+        return Ok(vec![]);
+    }
+    let db = Connection::open_with_flags(file, OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(database::err)?;
+    Ok(project_modes::all(&db)?.into_iter().filter(|p| p.has_mode()).map(|p| p.dir).collect())
+}
+
+pub fn hooks_json() -> Result<String, String> {
+    let home = find_stack::home().ok_or("cannot find home")?;
+    let mut errors = Errors::default();
+    let stack = find_stack::stack().map_err(|e| errors.0.push(e)).ok();
+    let state = whystack_folders::state_dir()?;
+    let connected = connected_agents::State::from_json(&errors.read(&state.join(connected_agents::FILE))).connected;
+    let projects = project_dirs(&state).unwrap_or_else(|e| {
+        errors.0.push(e);
+        vec![]
+    });
+    let mut page = Page {
+        home: &home,
+        stack: stack.as_deref(),
+        connected,
+        settings: Value::Null,
+        config: Value::Null,
+        items: BTreeMap::new(),
+        errors,
+    };
+    page.scan(&projects);
+    Ok(page.finish().to_string())
+}

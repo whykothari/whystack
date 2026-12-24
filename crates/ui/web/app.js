@@ -9,14 +9,14 @@ import { setupPalette } from "./palette.js";
 import { navOrder, dragToReorder, ordered } from "./navorder.js";
 import { installArea, changesArea as historyArea, feedbackArea } from "./hosted.js";
 
-const [edit, plugins, projects, manage, sidefoot, usage, notices, roles, registries, marketitem, marketplace] = local
-  ? await Promise.all([import("./edit.js"), import("./plugins.js"), import("./projects.js"), import("./manage.js"), import("./sidefoot.js"), import("./usagemodal.js"), import("./notices.js"), import("./roles.js"), import("./registries.js"), import("./marketitem.js"), import("./marketplace.js")])
-  : [{}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}];
+const [edit, plugins, projects, manage, sidefoot, usage, notices, roles, registries, marketitem, marketplace, hooks] = local
+  ? await Promise.all([import("./edit.js"), import("./plugins.js"), import("./projects.js"), import("./manage.js"), import("./sidefoot.js"), import("./usagemodal.js"), import("./notices.js"), import("./roles.js"), import("./registries.js"), import("./marketitem.js"), import("./marketplace.js"), import("./hooks.js")])
+  : [{}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}];
 const { rolesArea } = roles;
 const { updatesBox } = registries;
 const { marketplaceArea } = marketplace;
 const { marketplaceItem } = marketitem;
-const { skillsArea, newSkillPage, skillPage, hooksArea, hasDrafts } = edit;
+const { skillsArea, newSkillPage, skillPage, hasDrafts } = edit;
 const { pluginsArea } = plugins;
 const { projectRoute } = projects;
 const { macArea, providersArea, updatesArea, setupPage, prefetchUsage } = manage;
@@ -133,6 +133,7 @@ async function refreshModel(note) {
   render();
   document.getElementById("main").scrollTop = scroll;
   if (key) view.querySelector(`[data-key="${CSS.escape(key)}"]`)?.focus({ preventScroll: true });
+  if (location.hash.startsWith("#/hooks/")) focusDetail();
   if (note) toast(note);
 }
 
@@ -185,7 +186,7 @@ function editRoute(area, parts, model) {
       if (a === "type") return c ? [pluginsArea(model, refreshModel, b, c, more[0] ?? null), c.replace(/^@/, "")] : [pluginsArea(model, refreshModel, b)];
       return a ? [pluginsArea(model, refreshModel, null, a, b ?? null), a.replace(/^@/, "")] : [pluginsArea(model, refreshModel)];
     case "hooks":
-      return [hooksArea(model, refreshModel)];
+      return [hooks.hooksArea(model, refreshModel, a, b), a === "new" ? "New hook" : a ? "Hook" : null];
     case "marketplace":
       return c ? [marketplaceItem(a, b, c, refreshModel), c] : [marketplaceArea(refreshModel)];
     case "skills":
@@ -272,7 +273,7 @@ function render() {
   document.title = title && title !== "Welcome" ? `${title} · whystack` : "whystack";
   if (moved) {
     view.style.minHeight = "";
-    if (sameArea && (parts[0] === "providers" || parts[0] === "plugins")) focusDetail();
+    if (sameArea && (parts[0] === "providers" || parts[0] === "plugins" || parts[0] === "hooks")) focusDetail();
     else if (held !== null) {
       const end = view.getBoundingClientRect().bottom - main.getBoundingClientRect().top + main.scrollTop + parseFloat(getComputedStyle(main).paddingBottom);
       const lack = held + main.clientHeight - Math.min(main.scrollHeight, end);

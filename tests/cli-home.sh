@@ -109,6 +109,24 @@ has "$work/claude.log" "plugin update whystack@whystack-plugins --scope user" &&
 ! has "$work/claude.log" "whystack-mod@whystack-plugins" && pass "link leaves a current whystack-mod plugin" || fail "link leaves a current whystack-mod plugin"
 ! has "$work/codex.log" "plugin add whystack@whystack-plugins" && pass "link leaves a current whystack plugin in Codex" || fail "link leaves a current whystack plugin in Codex"
 rm "$work/claude-list"
+market=$(jq -r .name "$HOME/.whystack/stack/.claude-plugin/marketplace.json")
+cp "$HOME/.whystack/stack/agents/stack.toml" "$work/stack.toml"
+python3 - "$HOME/.whystack/stack/agents/stack.toml" "apify@$market" <<'EOF'
+import sys
+path, plugin = sys.argv[1], sys.argv[2]
+text = open(path).read()
+for head, line in (("[claude.enabledPlugins]", f'"{plugin}" = true'), ("[codex.plugins]", f'"{plugin}".enabled = true')):
+    text = text.replace(head, f"{head}\n{line}", 1) if head in text else f"{text}\n{head}\n{line}\n"
+open(path, "w").write(text)
+EOF
+expect "link with a plugin turned on in stack.toml" "$whystack" link
+jq -e --arg id "apify@$market" '.enabledPlugins[$id] == true' "$HOME/.claude/settings.json" >/dev/null &&
+	pass "link keeps a Claude plugin that stack.toml turns on" || fail "link keeps a Claude plugin that stack.toml turns on"
+python3 -c 'import sys, tomllib; sys.exit(not tomllib.load(open(sys.argv[1], "rb"))["plugins"][sys.argv[2]]["enabled"])' "$HOME/.codex/config.toml" "apify@$market" &&
+	pass "link keeps a Codex plugin that stack.toml turns on" || fail "link keeps a Codex plugin that stack.toml turns on"
+jq -e --arg id "figma@$market" '.enabledPlugins[$id] == false' "$HOME/.claude/settings.json" >/dev/null &&
+	pass "link turns off a plugin that stack.toml does not name" || fail "link turns off a plugin that stack.toml does not name"
+cp "$work/stack.toml" "$HOME/.whystack/stack/agents/stack.toml"
 
 mkdir -p "$work/collection/roles/mine/skills/mine"
 printf -- '---\nname: mine\ndescription: x\n---\n' >"$work/collection/roles/mine/skills/mine/SKILL.md"

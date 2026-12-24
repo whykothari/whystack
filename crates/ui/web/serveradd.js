@@ -9,7 +9,7 @@ function definitionOf(text) {
   return Object.entries(servers).filter(([, d]) => d && typeof d === "object" && (d.command || d.url));
 }
 
-function modal(title, className, ...parts) {
+export function modal(title, className, ...parts) {
   const close = el("button", { type: "button", className: "icon-button", ariaLabel: "Close", title: "Close (Esc)" }, icon("close"));
   const dialog = el("dialog", { className: `app-modal ${className}`, ariaLabel: title },
     el("header", { className: "modal-head" }, el("h2", {}, title), close), ...parts);

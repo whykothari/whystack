@@ -81,7 +81,10 @@ pub fn prefs_from(stack: &Value, harness: &str) -> Value {
             out.insert((*key).to_string(), value);
         }
     }
-    strip(&jq_merge(&Value::Object(out), &skills_off(stack, harness)))
+    match skills_off(stack, harness) {
+        Value::Null => strip(&Value::Object(out)),
+        off => strip(&jq_merge(&Value::Object(out), &off)),
+    }
 }
 
 impl Stack {
@@ -135,6 +138,13 @@ mod tests {
         let b = json!({ "a": { "b": null }, "d": { "e": 1 } });
         assert_eq!(jq_merge(&a, &b), json!({ "a": { "b": null, "c": 2 }, "d": { "e": 1 } }));
         assert_eq!(strip(&json!({ "a": null, "b": {}, "c": { "d": null }, "e": 1 })), json!({ "b": {}, "e": 1 }));
+    }
+
+    #[test]
+    fn keeps_plugins_with_no_skills_off() {
+        let (harness, key) = KEPT[0];
+        let stack = json!({ harness: { key: { "p@m": true } } });
+        assert_eq!(prefs_from(&stack, harness), json!({ key: { "p@m": true } }));
     }
 
     #[test]

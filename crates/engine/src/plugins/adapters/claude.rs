@@ -110,9 +110,12 @@ impl PluginAdapter for Claude {
             ctx.view.write_mode(&file, "{}\n", 0o644)?;
         }
         if !skip {
+            let own = ctx.env.stack.stack_prefs("claude").unwrap_or_default();
             for name in job.names {
-                let key = vec!["enabledPlugins".to_string(), format!("{name}@{market}")];
-                json_paths::set(&mut value, &key, json!(false));
+                let id = format!("{name}@{market}");
+                let on = own["enabledPlugins"][&id].as_bool().unwrap_or(false);
+                let key = vec!["enabledPlugins".to_string(), id];
+                json_paths::set(&mut value, &key, json!(on));
                 ctx.view.keep(&file, key);
             }
             ctx.write_json(&file, &value)?;
