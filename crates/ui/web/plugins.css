@@ -73,6 +73,7 @@ button.role-add { width: 100%; background: none; font: inherit; }
 .crumbs > .crumb-tail::before { content: none; }
 .roles-split > .split-detail { padding-left: 16px; }
 .roles-split > .rail-col { position: sticky; top: 0; max-height: calc(100vh - 80px); overflow-x: hidden; overflow-y: auto; }
+.roles-split > .rail-col :focus-visible { outline-offset: -2px; }
 .detail-top { position: sticky; top: 0; z-index: 3; padding: 12px 0 4px; background: var(--bg); box-shadow: 0 -24px 0 var(--bg); }
 .detail-top > .mode-head { margin-top: 0; }
 body *:not(#main) { scrollbar-width: none; }

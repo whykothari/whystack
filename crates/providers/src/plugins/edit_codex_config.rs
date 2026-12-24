@@ -76,7 +76,7 @@ pub fn toml_edit(
     let literal = value.as_ref().map(Value::to_string);
     let new = set_line(&old, &header, key, literal.as_deref());
     let parsed: Value = toml::from_str(&new).map_err(|e| format!("the edit would break {}: {e}", short(path)))?;
-    let got = &parsed[table][name][key];
+    let got = &keys.iter().fold(&parsed, |at, part| &at[part])[key];
     let want = value.unwrap_or(Value::Null);
     if *got != want {
         return Err(format!("the page could not set {key} in {}", short(path)));

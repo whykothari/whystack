@@ -19,6 +19,7 @@
 .role-files { position: relative; }
 .tree-pick { display: none; }
 .role-files .explorer-view > .editor { margin: 0; }
+.role-files .code-box { isolation: isolate; }
 .role-files .editor-head { position: sticky; top: 0; z-index: 1; margin: 0; padding: 4px 6px 4px 12px; background: var(--bg); border-bottom: 1px solid var(--border); }
 .role-files .editor textarea { display: block; width: 100%; box-sizing: border-box; border: 0; border-radius: 0; padding: 12px; resize: none; background: var(--bg); font: 13px/1.5 var(--mono); field-sizing: content; min-height: 420px; }
 .role-files .editor textarea:focus-visible { outline-offset: -2px; }

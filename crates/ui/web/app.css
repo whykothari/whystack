@@ -981,15 +981,6 @@ body.resizing { cursor: col-resize; user-select: none; }
 .row.skill-row::after { content: "›"; color: var(--muted); font-size: 16px; line-height: 1; }
 .row .badges > .badge { max-width: none; }
 .row.skill-row > span.badges { max-width: none; overflow: visible; white-space: normal; margin: 0; justify-content: flex-end; flex-wrap: wrap; color: inherit; }
-.row.hook-row { display: grid; grid-template-columns: 110px minmax(0, 1fr) minmax(0, 1.6fr); align-items: start; gap: 12px; }
-.row.hook-row > * { min-width: 0; overflow-wrap: anywhere; max-width: none; white-space: normal; }
-.hook-row code { font: 12px var(--mono); overflow-wrap: anywhere; }
-.row.hook-row.head span { color: var(--muted); font-size: 12px; }
-.row.hook-row > span:last-child { max-width: none; }
-.hook-row code { white-space: inherit; }
-@media (max-width: 720px) {
-  .row.hook-row > [data-label]::before { content: attr(data-label) ": "; color: var(--muted); font-size: 12px; }
-}
 .name-field { display: grid; gap: 4px; }
 .name-field .meta { margin: 0; }
 .search { font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--control-border); border-radius: 8px; padding: 6px 10px; min-width: 240px; }
@@ -1066,9 +1057,8 @@ dialog > .toast:empty { height: 0; margin: 0; padding: 0; overflow: hidden; }
   main { padding: 20px 16px 32px; }
   .crumbs, .notices, #view { min-width: 0; }
   .inspector { position: fixed; inset: 0; width: auto; z-index: 10; }
-  .row.skill-row, .row.hook-row, .row.stack-row, .usage-row, .row.mcp-row, .change-row { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+  .row.skill-row, .row.stack-row, .usage-row, .row.mcp-row, .change-row { grid-template-columns: minmax(0, 1fr); gap: 4px; }
   .row.mcp-row:not(.head) > .mcp-cell::before { content: attr(data-agent) ":"; color: var(--muted); font-size: 12px; }
-  .row.hook-row.head { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .row.mcp-row.head > span:not(:first-child) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .row.stack-row > span.inline-badges { justify-content: flex-start; }
   .row.skill-row { grid-template-columns: minmax(0, 1fr) auto; column-gap: 8px; }
@@ -1096,7 +1086,7 @@ dialog > .toast:empty { height: 0; margin: 0; padding: 0; overflow: hidden; }
 @media (forced-colors: active) {
   .nav-item.active, .tab.active, a.chip.active, .tree-item.active, .split-list .row.active { outline: 2px solid CanvasText; outline-offset: -2px; }
   :focus-visible { outline: 3px solid Highlight !important; outline-offset: 2px !important; }
-  .rows :focus-visible { outline-offset: -3px !important; }
+  .rows :focus-visible, .rail-col :focus-visible { outline-offset: -3px !important; }
   .badge, .card, .chip { border: 1px solid CanvasText; }
   .bar > span { forced-color-adjust: none; }
 }
