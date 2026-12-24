@@ -242,7 +242,7 @@ fn project_round_trip() {
     for on in [false, true] {
         let p = scan(&home, &stack);
         assert_eq!(first(&p), id);
-        run(&p, OFF, &json!({"id":id,"agents":"all","on":on})).unwrap();
+        run(&p, OFF, &json!({"id":id,"agents":["claude"],"on":on})).unwrap();
         let config = home.join("project/.whystack/config.toml");
         assert!(fs::read_to_string(&config).unwrap().starts_with("# My project.\nmode = \"demo\"\n"));
         let doc = toml_json(&config).unwrap();

@@ -2,7 +2,6 @@ use super::*;
 use changes::Changes;
 use edit::{remove, sources};
 use live::Live;
-use save::AGENTS;
 use whystack_stack::stack_files::{parse, stack_lock, text_of};
 
 type Plan = (Changes, serde_json::Map<String, Value>, Vec<Live>);
@@ -116,7 +115,7 @@ impl Page<'_> {
             let kind = if item["kind"] == "block" { "block" } else { text_of(item, "source")? };
             match (path, kind) {
                 ("/api/hooks/off", _) => {
-                    let agents = if body["agents"] == "all" { AGENTS.to_vec() } else { save::selected(body)? };
+                    let agents = save::selected(body)?;
                     if agents.is_empty() {
                         return Err("select at least one agent".into());
                     }
