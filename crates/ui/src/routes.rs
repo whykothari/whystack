@@ -130,7 +130,7 @@ pub fn post(path: &str, body: &str) -> (&'static str, &'static str, String) {
         "/api/stack/skill" => skills::new_skill_json(body),
         "/api/stack/skill/add" => skills::add_skill_json(body),
         "/api/stack/skill/delete" => skills::delete_skill_json(body),
-        "/api/hooks/save" | "/api/hooks/off" | "/api/hooks/move" => engine::device::adapters::hooks::post(path, body),
+        path if path.starts_with("/api/hooks/") => engine::device::adapters::hooks::post(path, body),
         "/api/stack/hooks" => hooks::set_hooks_json(body),
         "/api/stack/tool" => plugins::new_tool_json(body),
         "/api/stack/mode" => roles::mode_json(body, &mcp_servers::sync::stack_copy),

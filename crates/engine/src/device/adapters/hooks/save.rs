@@ -94,7 +94,7 @@ fn hook_text(body: &Value) -> Result<String, String> {
     Ok(text)
 }
 
-fn validate(text: &str) -> Result<(), String> {
+pub(super) fn validate(text: &str) -> Result<(), String> {
     let doc: Value = serde_json::from_str(text).map_err(|e| format!("invalid hooks.json: {e}"))?;
     let events = doc["hooks"].as_object().filter(|o| !o.is_empty()).ok_or("expected a nonempty hooks object")?;
     for (event, groups) in events {

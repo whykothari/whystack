@@ -1,8 +1,10 @@
-import { el, badge, postJson } from "./dom.js";
+import { el, icon, getJson, postJson, toast } from "./dom.js";
 import { modal } from "./serveradd.js";
+import { mark } from "./marks.js";
 import { coloredText } from "./highlight.js";
+import { editor } from "./edit.js";
 import { fileBox } from "./rolefiles.js";
-import { hookEditor, agentChoices, entryJson } from "./hookedit.js";
+import { newHook, entryJson } from "./hookedit.js";
 
 function confirmChange(context, title, text, parts, send) {
   const status = el("p", { className: "warn", role: "alert" });
@@ -16,6 +18,7 @@ function confirmChange(context, title, text, parts, send) {
     confirm.disabled = true;
     try {
       const result = await send();
+      if (result.failed) throw new Error(result.next);
       dialog.close();
       await context.done(result);
     } catch (error) {
@@ -25,112 +28,313 @@ function confirmChange(context, title, text, parts, send) {
   };
 }
 
-function switchHook(context, h, on) {
-  const title = on ? "Turn on" : "Turn off";
-  const choices = agentChoices(context.agents, () => false);
-  const all = el("input", { type: "radio", name: "scope", checked: true });
-  const some = el("input", { type: "radio", name: "scope" });
-  choices.box.disabled = true;
-  all.onchange = some.onchange = () => { choices.box.disabled = all.checked; };
-  const parts = [el("label", {}, all, " All agents"), el("label", {}, some, " Chosen agents"), choices.box];
-  const text = h.project ? `${on ? "On" : "Off"} in ${h.folder} only. whystack ${on ? "restores the copy from" : "keeps a copy in"} .whystack/config.toml.`
-    : h.kind === "block" ? "whystack moves this block into a hook plugin and removes the block from agents/stack.toml."
-    : h.source === "outside" ? `whystack moves this hook into the stack as a hook plugin and removes it from ${h.where}. A backup goes to ~/.whystack/trash.`
-    : `whystack turns this hook ${on ? "on" : "off"} in agents/stack.toml.`;
-  confirmChange(context, title, text, parts, () => {
-    const agents = all.checked ? "all" : choices.selected();
-    if (!agents.length) throw new Error("Choose at least one agent.");
-    return postJson("api/hooks/off", { id: h.id, agents, on });
-  });
+const has = (context, h, states) => context.agents.filter((a) => states.includes(h.agents[a.id]));
+const ON = ["runs", "not trusted"];
+
+const canTurnOn = (context, h) => context.agents.filter((a) => h.agents[a.id] === "off" || h.agents[a.id] === "not set" && h.setup[a.id]?.can);
+
+export function toggleHook(context, h) {
+  const on = h.state === "off";
+  return turn(context, h, on ? canTurnOn(context, h) : has(context, h, ON), on);
 }
 
-const HINTS = {
-  trust: "To trust it, start Codex and accept the hook review, or run /hooks.",
-  permission: "To fix it, run chmod +x on this file.",
-};
-const TOOL_EVENTS = ["PreToolUse", "PostToolUse", "PostToolUseFailure", "PermissionRequest", "PermissionDenied"];
-const BLOCKING = [
-  "PreToolUse", "UserPromptSubmit", "UserPromptExpansion", "PreSkillShellCommand", "Stop", "SubagentStop", "TeammateIdle",
-  "TaskCreated", "TaskCompleted", "ConfigChange", "PostToolBatch", "PreCompact", "PreModelSwitch", "Elicitation",
-  "ElicitationResult", "WorktreeCreate", "WorktreeRemove",
-];
+const removeHook = (context, h) => confirmChange(context, "Remove",
+  `whystack removes ${h.name} from ${h.where}. A backup goes to ~/.whystack/trash.${h.copyOf ? ` ${h.copyOf.name} stays.` : ""}`, [],
+  () => postJson("api/hooks/remove", { id: h.id }));
 
+const moveHook = (context, h) => confirmChange(context, "Move to whystack",
+  `whystack makes a hook plugin in the stack and removes the entry from ${h.where}. A backup goes to ~/.whystack/trash. The hook stays on.`, [],
+  () => postJson("api/hooks/move", { id: h.id }));
+
+const TOOL_EVENTS = ["PreToolUse", "PostToolUse", "PostToolUseFailure", "PermissionRequest", "PermissionDenied"];
 export const matcherText = (e) => e.matcher || (TOOL_EVENTS.includes(e.event) ? "every tool" : null);
 
-function exitText(h) {
-  const events = [...new Set(h.entries.map((e) => e.event))];
-  const blocks = events.filter((e) => BLOCKING.includes(e));
-  if (!blocks.length) return "In Claude Code, exit code 2 does not block this event.";
-  return `In Claude Code, exit code 2 blocks the action${blocks.length < events.length ? " for " + blocks.join(", ") : ""}.`;
+function copyBox(text) {
+  const copy = el("button", { type: "button", className: "icon-button", title: "Copy", ariaLabel: "Copy the command" }, icon("copy"));
+  copy.onclick = () => navigator.clipboard.writeText(text).then(() => {
+    copy.replaceChildren(icon("check"));
+    copy.title = copy.ariaLabel = "Copied";
+  }, () => toast("Could not copy the command."));
+  return el("div", { className: "command" }, el("code", {}, text), copy);
 }
 
-function overview(context, h, external) {
-  const facts = h.entries.flatMap((e) => [
-    ["Event", e.event], ["Matcher", matcherText(e) ?? "none"], ["Command", e.command ?? e.type],
-    ["Timeout", e.timeout == null ? "default" : e.timeout + " s"], ["On failure", e.onFailure || "none"],
-  ]);
-  facts.push(["Source file", h.where], ["Agents", context.cell()]);
-  const states = Object.values(h.agents);
-  const off = states.includes("off");
-  const toggle = (on) => el("button", { type: "button", onclick: () => switchHook(context, h, on) }, on ? "Turn on…" : "Turn off…");
+const row = (text, about) => el("div", { className: "hook-line" }, el("span", {}, text), about ? el("span", { className: "meta" }, about) : null);
+
+function timeLimit(seconds) {
+  if (seconds == null) return "";
+  const [count, unit] = seconds >= 60 && seconds % 60 === 0 ? [seconds / 60, "minute"] : [seconds, "second"];
+  return `timeout ${count} ${unit}${count === 1 ? "" : "s"}`;
+}
+
+const webLink = (url, hide) => /^https:\/\//.test(url ?? "") ? el("a", { href: url, target: "_blank", rel: "noreferrer" }, url.replace(hide, "")) : null;
+
+function overview(h) {
+  const runs = (e) => e.raw?.tool ? `${e.raw.tool}, from ${e.raw.server}` : e.command ?? e.type;
+  const box = (e) => e.raw?.tool ? row(runs(e)) : copyBox(runs(e));
+  const same = new Set(h.entries.map(runs)).size === 1;
+  const facts = [
+    ["Source", h.added],
+    ["Version", h.version],
+    ["Repository", webLink(h.repository, "https://github.com/")],
+    ["Homepage", webLink(h.homepage, "https://")],
+    ["Installed", h.installed ? new Date(h.installed).toLocaleDateString("en-US", { dateStyle: "long" }) : null],
+  ].filter(([, value]) => value);
+  const title = (text) => el("h3", { className: "fact-title" }, text);
+  const messages = h.entries.filter((e) => e.raw?.statusMessage);
   return [
-    states.includes("not trusted") ? el("p", { className: "hook-warning warn" }, "Codex does not trust this hook yet, so Codex does not run it. " + HINTS.trust) : null,
-    el("dl", { className: "plugin-facts" }, ...facts.flatMap(([key, value]) => [el("dt", {}, key), el("dd", {}, value)])),
-    el("p", { className: "meta" }, exitText(h)),
-    external ? el("a", { href: "#/plugins/" + encodeURIComponent(h.name) }, `Open ${h.name} on the Plugins page`)
-      : el("div", { className: "button-row" }, !off || states.some((s) => ["runs", "not trusted"].includes(s)) ? toggle(false) : null, off ? toggle(true) : null),
+    h.twice.length ? el("p", { className: "hook-warning warn" }, `This is the same script as ${h.copyOf.name} in whystack. ${h.twice.join(" and ")} runs it twice.`) : null,
+    h.description ? el("p", { className: "fact-about" }, h.description) : null,
+    messages.length ? el("div", { className: "fact hook-message" }, el("span", { className: "meta" }, "Status message"),
+      ...messages.map((e) => el("span", {}, e.raw.statusMessage, h.entries.length > 1 ? el("span", { className: "meta" }, e.event) : null))) : null,
+    el("div", { className: "fact-columns" }, ...facts.map(([key, value]) => el("div", { className: "fact" }, el("span", { className: "meta" }, key), el("span", {}, value)))),
+    title(h.entries[0].raw?.tool ? "Tool" : "Command"),
+    ...(same ? [box(h.entries[0])] : h.entries.flatMap((e) => [el("div", { className: "meta hook-copy-for" }, e.event), box(e)])),
   ];
 }
 
-function checks(context, h) {
-  return el("div", { className: "plain-rows" }, ...h.problems.map((p) =>
-    el("div", { className: "plain-row" },
-      el("span", { className: p.ok ? "" : "warn" }, el("span", { ariaHidden: "true" }, p.ok ? "✓ " : "⚠ "),
-        el("span", { className: "visually-hidden" }, p.ok ? "Passed. " : "Warning. "), p.text),
-      !p.ok && HINTS[p.check] ? el("span", { className: "meta" }, HINTS[p.check]) : null)));
+export function warnSign(text, onclick) {
+  const sign = onclick ? el("button", { type: "button", className: "icon-button hook-sign", ariaLabel: text, onclick }, icon("warn"))
+    : el("span", { className: "icon-button hook-sign", role: "img", tabIndex: 0, ariaLabel: "Warning: " + text }, icon("warn"));
+  return el("span", { className: "reason-tip" }, sign, el("span", { className: "reason-tip-text", role: "tooltip" }, text));
+}
+
+const STATES = { runs: "On", "not trusted": "Needs trust", off: "Off", "not supported yet": "Not supported yet" };
+
+const eventRows = (entries) => el("div", { className: "hook-events" }, ...entries.flatMap((e) =>
+  [el("span", {}, e.event), el("span", { className: "meta" }, matcherText(e)?.split("|").join(", ") ?? ""), el("span", { className: "meta" }, timeLimit(e.timeout))]));
+
+const opened = new Set();
+
+function wizard(context, h, title, pages) {
+  let at = 0;
+  let changed = null;
+  const trail = el("ol", { className: "wizard-steps", hidden: pages.length < 2 });
+  const body = el("div", { className: "wizard-page" });
+  const status = el("p", { className: "warn", role: "alert" });
+  const back = el("button", { type: "button" });
+  const next = el("button", { type: "button", className: "primary" });
+  const dialog = modal(title, "custom-modal hook-modal hook-wizard" + (pages.length < 2 ? " short" : ""),
+    trail, el("div", { className: "modal-body" }, body, status), el("footer", { className: "modal-foot" }, back, next));
+  dialog.querySelector(".modal-head h2").prepend(mark(h.name, null, 28));
+  dialog.addEventListener("close", () => changed && context.done(changed));
+  const page = () => pages[at];
+  function show() {
+    const last = at === pages.length - 1;
+    trail.replaceChildren(...pages.map(({ name }, i) => el("li", { className: i < at || (last && at) ? "past" : i === at ? "now" : "", ariaCurrent: i === at ? "step" : null },
+      el("span", { className: "wizard-dot" }, i < at || (last && at) ? icon("check") : String(i + 1)), el("span", {}, name))));
+    body.replaceChildren(...page().body().filter(Boolean));
+    status.textContent = "";
+    back.textContent = changed ? "Later" : at ? "Back" : "Cancel";
+    back.hidden = Boolean(changed) && last;
+    next.textContent = page().button ?? "Next";
+    (page().careful ? back : next).focus();
+  }
+  back.onclick = () => {
+    if (!at || changed) return dialog.close();
+    at -= 1;
+    show();
+  };
+  next.onclick = async () => {
+    next.disabled = true;
+    try {
+      const result = await page().run?.();
+      if (result) changed = result;
+      if (result?.failed) throw new Error(result.next);
+      at += 1;
+      while (at < pages.length - 1 && await pages[at].skip?.()) at += 1;
+      if (at < pages.length) show();
+      else dialog.close();
+    } catch (error) {
+      status.textContent = error.message;
+    }
+    next.disabled = false;
+  };
+  show();
+}
+
+const part = (title, ...nodes) => el("section", {}, el("h3", { className: "fact-title" }, title), ...nodes);
+const commands = (h) => part("Command", ...[...new Set(h.entries.map((e) => e.command ?? `${e.raw.tool}, from ${e.raw.server}`))].map(copyBox));
+const chips = (agents, state) => el("div", { className: "agent-chips" }, ...agents.map((a) => el("span", { className: "agent-chip" }, mark(a.name, null, 20), a.name, state ? el("span", { className: "agent-chip-state" }, icon("check"), state) : null)));
+
+function review(h, agents) {
+  const same = agents.every((a) => JSON.stringify(h.events[a.id]) === JSON.stringify(h.events[agents[0].id]));
+  return [
+    h.description ? el("p", {}, h.description) : null,
+    chips(agents),
+    ...(same ? [part("Runs on", eventRows(h.events[agents[0].id]))] : agents.map((a) => part(`Runs on, in ${a.name}`, eventRows(h.events[a.id])))),
+    commands(h),
+  ];
+}
+
+const scope = (h) => h.project ? h.folder : "all projects on this device";
+
+function changes(h, agents) {
+  const files = new Map();
+  const add = (file, text) => files.set(file, [...(files.get(file) ?? []), text.trimEnd()]);
+  for (const a of agents) {
+    const codex = a.id === "codex";
+    const off = h.agents[a.id] === "off";
+    if (!h.plugin) {
+      if (codex && off && !h.project) add("~/.codex/config.toml", `[hooks.state."${h.where}:…"]\nenabled = true`);
+      else add(off ? h.where : codex ? "~/.codex/hooks.json" : "~/.claude/settings.json", entryJson(h));
+      continue;
+    }
+    if (h.source === "stack") add("~/.whystack/stack/agents/stack.toml", codex ? `[codex.plugins."${h.plugin}"]\nenabled = true` : `[claude.enabledPlugins]\n"${h.plugin}" = true`);
+    const market = h.setup[a.id]?.market;
+    if (off && codex) add("~/.codex/config.toml", `[plugins."${h.plugin}"]\nenabled = true`);
+    else add(a.name, `${market ? `${a.id} plugin marketplace add ${market}\n` : ""}${a.id} plugin ${off ? "enable" : codex ? "add" : "install"} ${h.plugin}`);
+  }
+  return [
+    el("p", {}, h.source === "plugin" ? "whystack turns on the full plugin, in all projects on this device." : `whystack makes these changes now. The hook then works in ${scope(h)}.`),
+    ...[...files].map(([file, texts]) => el("div", { className: "hook-change" }, el("code", { className: "hook-change-file" }, file),
+      el("pre", {}, texts.join("\n\n").split("\n").map((line) => line && /^[~/]/.test(file) ? "+ " + line : line).join("\n")))),
+  ];
+}
+
+const codexState = async (h) => (await getJson("api/hooks")).hooks.find((item) => item.id === h.id)?.agents.codex;
+const trustPage = (h) => ({
+  name: "Trust",
+  button: "Check",
+  skip: async () => await codexState(h) !== "not trusted",
+  run: async () => {
+    if (await codexState(h) === "not trusted") throw new Error("Codex does not trust this hook yet.");
+    return { next: `Codex trusts ${h.name}.` };
+  },
+  body: () => [
+    el("p", {}, "Codex runs this hook only after you trust it. Only you can do this."),
+    el("ol", { className: "trust-list" },
+      el("li", {}, "Start Codex", copyBox("codex")),
+      el("li", {}, "Open the hooks list", copyBox("/hooks")),
+      el("li", {}, "Choose ", el("b", {}, h.name), " and trust it")),
+  ],
+});
+const donePage = (h, agents) => ({
+  name: "Done",
+  button: "Close",
+  body: () => [el("div", { className: "wizard-done" }, el("span", { className: "wizard-done-mark" }, icon("check")), el("p", {}, `${h.name} is on.`), chips(agents, "On"))],
+});
+
+const switchHook = (h, agents, on) => postJson("api/hooks/off", { id: h.id, agents: agents.map((a) => a.id), on });
+
+function setupWindow(context, h, agents) {
+  wizard(context, h, `Turn on ${h.name}`, [
+    { name: "Review", body: () => review(h, agents) },
+    { name: "Preview", button: "Turn on", body: () => changes(h, agents), run: () => switchHook(h, agents, true) },
+    agents.some((a) => a.id === "codex") ? trustPage(h) : null,
+    donePage(h, agents),
+  ].filter(Boolean));
+}
+
+function trustWindow(context, h) {
+  const agents = context.agents.filter((a) => a.id === "codex");
+  wizard(context, h, `Trust ${h.name}`, [{ name: "Review", body: () => review(h, agents) }, trustPage(h), donePage(h, agents)]);
+}
+
+function offWindow(context, h, agents) {
+  wizard(context, h, `Turn off ${h.name}`, [{
+    button: "Turn off",
+    careful: true,
+    run: () => switchHook(h, agents, false),
+    body: () => [
+      el("p", {}, `The ${h.source === "plugin" ? "full plugin" : "hook"} stops in ${scope(h)}.`),
+      chips(agents),
+      h.description ? el("p", {}, h.description) : null,
+      commands(h),
+    ],
+  }]);
+}
+
+function flip(on, label, onclick) {
+  return el("button", { type: "button", className: "switch", role: "switch", ariaChecked: String(on), ariaLabel: label, onclick: (event) => {
+    event.preventDefault();
+    Promise.resolve(onclick()).catch((error) => toast(error.message));
+  } });
+}
+
+function turn(context, h, agents, on) {
+  if (h.kind === "block") return moveHook(context, h);
+  if (!agents.length) return toast(`${h.name} does not work in a connected agent.`);
+  if (on) return setupWindow(context, h, agents);
+  return offWindow(context, h, agents);
+}
+
+const pluginLink = (h, ...text) => el("a", { className: "button", href: "#/plugins/" + encodeURIComponent(h.name) }, icon("link"), ...text);
+
+function topButtons(context, h) {
+  const wanted = canTurnOn(context, h);
+  const on = !wanted.length;
+  return el("div", { className: "button-row hook-top" }, h.source === "plugin" ? pluginLink(h, "Open plugin") : null, el("span", { className: "hook-all" },
+    flip(on, `${h.name} in all agents`, () => turn(context, h, on ? has(context, h, ON) : wanted, !on))));
+}
+
+function agentSwitch(context, h, a, state) {
+  if (state === "not supported yet" || state === "not set" && !h.setup[a.id]?.can) return null;
+  const on = ON.includes(state);
+  return flip(on, `${h.name} in ${a.name}`, () => turn(context, h, [a], !on));
+}
+
+function whyNot(h, a) {
+  const other = h.setup[a.id]?.other;
+  if (other) return el("p", {}, `${a.name} already has this hook, as `, el("a", { href: "#/hooks/" + other.id + "/status" }, other.name), ".");
+  if (!h.setup[a.id]?.can) return el("p", {}, h.source === "plugin" ? `This plugin does not work in ${a.name}.` : `This hook is not set up in ${a.name}.`);
+  return el("p", {}, `This hook is not in ${a.name}. Use the switch to turn it on.`);
+}
+
+function status(context, h) {
+  const act = (text, onclick) => el("button", { type: "button", onclick }, text);
+  return [el("div", { className: "hook-status" }, ...context.agents.map((a) => {
+    const state = h.agents[a.id];
+    const set = ["runs", "not trusted", "off"].includes(state);
+    const text = STATES[state] ?? (h.setup[a.id]?.other ? "Set up separately" : "Not set up");
+    const line = [icon("chevron"), mark(a.name, null, 24), el("span", { className: "mcp-fold-name" }, a.name),
+      state === "not trusted"
+        ? el("span", { className: "hook-agent-state" }, warnSign("Trust this hook in Codex", (event) => {
+          event.preventDefault();
+          trustWindow(context, h);
+        }))
+        : el("span", { className: "hook-agent-state " + (set ? "" : "meta") }, text),
+      agentSwitch(context, h, a, state)].filter(Boolean);
+    if (state === "not supported yet") return el("div", { className: "mcp-fold hook-agent-none" }, ...line);
+    const key = h.id + a.id;
+    const box = el("details", { className: "mcp-fold", open: opened.has(key) }, el("summary", {}, ...line),
+      set ? eventRows(h.events[a.id]) : el("div", { className: "hook-setup" }, whyNot(h, a)));
+    box.ontoggle = () => { if (box.isConnected) opened[box.open ? "add" : "delete"](key); };
+    return box;
+  })), h.source === "outside" || h.kind === "block" ? el("div", { className: "button-row hook-actions" },
+    h.copyOf ? null : act("Move to whystack…", () => moveHook(context, h)),
+    h.source === "outside" ? act("Remove…", () => removeHook(context, h)) : null) : null];
 }
 
 const head = (path, ...actions) => el("div", { className: "editor-head" }, el("code", {}, path), el("div", { className: "button-row" }, ...actions));
 const preview = (path, text) => coloredText(text, path, { className: "explorer-text", tabIndex: 0, ariaLabel: path });
-const openLink = (path) => el("a", { className: "button", title: "Open in VS Code", href: "vscode://file" + path.split("/").map(encodeURIComponent).join("/") }, "Open");
+const openLink = (path) => el("a", { className: "icon-button", title: "Open in VS Code", ariaLabel: "Open in VS Code", href: "vscode://file" + path.split("/").map(encodeURIComponent).join("/") }, icon("external"));
 
-function scriptView(s) {
-  const problem = s.exists ? "whystack cannot show this script. It is too large or is not text." : "This script is missing, so the hook cannot run.";
-  return el("div", {}, head(s.where, ...(s.exists ? [openLink(s.path)] : [])),
-    s.text == null ? el("p", { className: "warn explorer-note" }, problem) : preview(s.path, s.text));
-}
-
-function settingsView(context, h, file) {
-  const box = el("div", {});
-  const edit = el("button", { type: "button", onclick: () => {
-    box.replaceChildren(hookEditor(context, h, () => {
-      show();
-      edit.focus();
-    }));
-    box.querySelector("input, button")?.focus();
-  } }, "Edit");
-  function show() {
-    const text = h.kind === "plugin" ? h.files.json : entryJson(h);
-    box.replaceChildren(head(file.where, h.project ? openLink(file.path) : edit),
-      text == null ? el("p", { className: "warn explorer-note" }, "Cannot read hooks.json.") : preview("hooks.json", text));
+function fileView(context, h, file) {
+  const name = file.path.split("/").at(-1);
+  const edit = (key, text, route, body, after = context.refresh) => {
+    let result;
+    return editor(key, text, () => after(result?.next ?? `Saved ${name}.`, result), file.where, undefined, async (sent) => {
+      result = await postJson(route, body(sent));
+      if (result.failed) throw new Error(result.next);
+    });
+  };
+  if (file.main && !h.plugin && h.kind !== "block") {
+    return edit(`hook:${h.id}.json`, entryJson(h), "api/hooks/edit", (text) => ({ id: h.id, text }), (_, result) => context.done(result));
   }
-  show();
-  return box;
+  if (file.script && file.text != null) return edit(file.where, file.text, "api/hooks/script", (text) => ({ id: h.id, path: file.full, text }));
+  if (file.own && file.text != null) {
+    return edit(file.own, file.text, "api/stack/write", (text) => ({ path: file.own, text }),
+      async () => context.done(await postJson("api/hooks/refresh", { id: h.id })));
+  }
+  const note = file.part ? "Only the lines for this hook." : file.copy ? "A copy. Change the file in whystack." : null;
+  return el("div", {}, head(file.where, openLink(file.full)), note ? el("p", { className: "muted explorer-note" }, note) : null,
+    file.text == null ? el("p", { className: "warn explorer-note" }, "whystack cannot show this file. It is too large or is not text.") : preview(name, file.text));
 }
 
 function files(context, h) {
-  const key = h.kind === "plugin" ? [...context.model.text.keys()].find((path) => h.file.endsWith("/" + path)) : null;
-  const base = key ? key.slice(0, -"hooks/hooks.json".length) : `hook:${h.id}/`;
-  const folder = key ? h.file.slice(0, -"hooks/hooks.json".length) : h.project ? h.project + "/" : null;
-  const relative = (file) => folder && file.path.startsWith(folder) ? file.path.slice(folder.length) : file.where.replace(/^~?\//, "");
-  const settings = new Map(h.settings.map((file) => [relative(file), file]));
-  const scripts = new Map(h.scripts.map((file) => [relative(file), file]));
-  return fileBox(context.model, base, h.name, context.refresh, {
-    start: [...settings.keys()][0], root: key ? base.slice(0, -1) : h.folder || "~", more: [...settings.keys(), ...scripts.keys()],
-    view: (path) => {
-      if (settings.has(path)) return settingsView(context, h, settings.get(path));
-      return scripts.has(path) && !context.model.text.has(base + path) ? scriptView(scripts.get(path)) : null;
-    },
+  const list = new Map(h.related.map((file) => [file.path, file]));
+  return fileBox(context.model, `hook:${h.id}/`, h.name, context.refresh, {
+    start: h.related.find((file) => file.main)?.path, root: h.name, more: [...list.keys()], view: (path) => fileView(context, h, list.get(path)),
   });
 }
 
@@ -138,19 +342,16 @@ export function hookDetail(context, h, selected, tab) {
   const panel = el("div", { className: "split-detail plugin-detail mode-panel" });
   const title = (text) => el("h2", { tabIndex: -1 }, text);
   if (selected === "new") {
-    panel.append(title("New hook"), hookEditor(context, null, () => { location.hash = "#/hooks"; }));
+    panel.append(title("New hook"), newHook(context, () => { location.hash = "#/hooks"; }));
     return panel;
   }
   if (!h) {
     panel.append(title("Hook not found"), el("a", { href: "#/hooks" }, "Show hooks"));
     return panel;
   }
-  const external = h.source === "plugin";
-  const pages = { Overview: () => overview(context, h, external) };
-  if (!external) {
-    pages.Checks = () => [checks(context, h)];
-    pages.Files = () => files(context, h);
-  }
+  const pages = { Overview: () => overview(h) };
+  pages.Status = () => status(context, h);
+  pages.Files = () => files(context, h);
   const labels = Object.keys(pages);
   const open = labels.find((label) => label.toLowerCase() === tab) || "Overview";
   const tabs = labels.map((label) => el("a", {
@@ -159,8 +360,8 @@ export function hookDetail(context, h, selected, tab) {
   }, label));
   panel.append(el("div", { className: "detail-top" },
     el("div", { className: "mode-head" }, el("div", { className: "mode-head-text" },
-      el("div", { className: "mode-title" }, title(h.name), h.twin ? el("span", { className: "hook-twin" }, h.twin) : null, badge(h.source, "type")),
-      el("p", { className: "muted" }, h.folder || h.plugin || h.where))),
+      el("div", { className: "mode-title" }, mark(h.name, null, 40), title(h.name))),
+      topButtons(context, h)),
     el("nav", { className: "tabs", ariaLabel: "Hook details" }, ...tabs)), ...pages[open]().filter(Boolean));
   return panel;
 }

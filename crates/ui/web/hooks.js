@@ -1,72 +1,45 @@
 import { el, icon, badge, getJson, toast, keepFocus } from "./dom.js";
 import { findAll } from "./search.js";
 import { sortHeads, sortBy } from "./sortcol.js";
-import { hookDetail, matcherText } from "./hookdetail.js";
+import { withMark } from "./marks.js";
+import { hookDetail, toggleHook, warnSign } from "./hookdetail.js";
 
-const state = { query: "", rail: "", folded: false, failed: false };
+const state = { query: "", rail: "", folded: false };
 const sort = { key: "name", dir: 1 };
 const columns = [
   { key: "name", label: "Hook", value: (h) => h.name },
-  { key: "source", label: "Source", value: (h) => h.source },
-  { key: "agents", label: "Agents", value: (h) => h.count },
+  { key: "source", label: "Source", value: (h) => h.from },
+  { key: "state", label: "On", value: (h) => h.state },
 ];
 const href = (id) => `#/hooks/${id}`;
 const label = () => [icon("plus"), "New hook"];
 const add = (className, ...parts) => el("a", { className, href: href("new") }, ...parts);
-const fields = (h) => ({ name: h.name, text: [h.source, h.file, h.plugin, h.failure, ...h.entries.flatMap((e) => [e.event, e.matcher, e.command])].join(" ") });
+const fields = (h) => ({ name: h.name, text: [h.source, h.from, h.file, h.plugin, ...h.entries.flatMap((e) => [e.event, e.matcher, e.command])].join(" ") });
 
-function prepare(h, agents) {
-  const failures = h.problems.filter((p) => !p.ok && p.check !== "trust");
-  const set = (id) => ["runs", "off", "not trusted"].includes(h.agents[id]);
-  const needs = agents.filter(({ id, supported }) => supported && failures.some((p) =>
-    ["matcher", "script", "permission"].includes(p.check) ? set(id) : p.text.toLowerCase().startsWith(id + " ")));
-  const count = agents.filter(({ id }) => set(id)).length;
-  const first = h.entries[0];
-  const folder = h.project?.split("/").at(-1);
-  const about = [first?.event, first && matcherText(first), folder].filter(Boolean).join(" · ");
-  const summary = `${count} of ${agents.length} agents${needs.length ? " · " + needs.length + " needs you" : ""}`;
-  const on = agents.filter(({ id }) => set(id)).map((a) => a.name).join(", ");
-  return { ...h, on, count, summary, folder, about, failure: failures[0]?.text };
+const COMMAND_MAX = 24;
+
+function shortCommand(text) {
+  const script = text.match(/[^\s"']*\/[^\s"']+/g)?.filter((path) => !/^(\/bin|\/usr\/bin|\d?>?\/dev)\//.test(path)).at(-1);
+  const short = script ? script.split("/").at(-1) : text.replace(/^\/bin\/\w+ -c ["']/, "");
+  return short.length > COMMAND_MAX ? short.slice(0, COMMAND_MAX - 1).trimEnd() + "…" : short;
 }
 
-document.addEventListener("keydown", (event) => {
-  if (event.key !== "Escape") return;
-  const cards = document.querySelectorAll(".hook-card:not([hidden])");
-  if (cards.length) event.preventDefault();
-  for (const card of cards) card.hidden = true;
-}, true);
+function prepare(h, agents) {
+  const failures = h.problems.filter((p) => !p.ok && !["trust", "off"].includes(p.check));
+  const has = agents.filter(({ id }) => ["runs", "not trusted", "off"].includes(h.agents[id]));
+  const waits = agents.filter(({ id }) => h.agents[id] === "not trusted");
+  const folder = h.project?.split("/").at(-1);
+  const events = [...new Set(h.entries.map((e) => e.event))].join(", ");
+  const need = failures[0]?.text
+    ?? (h.twice.length ? `Same script as ${h.copyOf.name}, so it runs twice in ${h.twice.join(" and ")}` : null)
+    ?? (waits.length ? `Trust this hook in ${waits.map((a) => a.name).join(" and ")}` : null);
+  return { ...h, need, folder, about: events, command: [...new Set(h.entries.map((e) => e.command ?? `${e.raw.server}: ${e.raw.tool}`))].join(" · "), state: has.every(({ id }) => h.agents[id] === "off") ? "off" : "on", on: has.map((a) => a.name).join(", ") };
+}
 
 function prepareAll({ hooks, agents }) {
   const items = hooks.map((h) => prepare(h, agents));
   const names = Map.groupBy(items, (h) => h.name);
   return items.map((h) => ({ ...h, twin: names.get(h.name).length > 1 ? h.on : "" }));
-}
-
-function agentCell(h, agents, trust = false) {
-  const id = "states-" + h.id;
-  const broken = h.problems.some((p) => !p.ok && ["script", "permission"].includes(p.check));
-  function stateText(id) {
-    const state = h.agents[id];
-    if (broken && ["runs", "not trusted"].includes(state)) return "may not run";
-    return state === "not trusted" && !trust ? "on" : state;
-  }
-  const card = el("span", { className: "hook-card", id, role: "tooltip", hidden: true },
-    ...agents.map((a) => el("span", {}, a.name, el("span", {}, stateText(a.id)))),
-    agents.length ? null : "No agents connected.");
-  const button = el("button", { type: "button", className: "hook-count" }, h.summary);
-  button.setAttribute("aria-describedby", id);
-  const box = el("span", { className: "hook-agents" }, button, card);
-  function close() {
-    card.hidden = true;
-  }
-  function open() {
-    card.hidden = false;
-    card.classList.toggle("above", button.getBoundingClientRect().bottom + card.offsetHeight > innerHeight);
-  }
-  box.onmouseenter = button.onfocus = button.onclick = open;
-  box.onmouseleave = () => { if (document.activeElement !== button) close(); };
-  button.onblur = close;
-  return box;
 }
 
 function searchBox(key, fill) {
@@ -79,35 +52,30 @@ function searchBox(key, fill) {
   return input;
 }
 
-function list(items, agents, count) {
-  if (!count) state.failed = false;
-  const rows = el("div", { className: "role-family", role: "list", ariaLabel: "Hooks" });
+function list(items, context) {
+  const onOff = (h) => el("button", { type: "button", className: "switch", role: "switch", ariaChecked: String(h.state === "on"), ariaLabel: h.name,
+    dataset: { focusKey: "hook-on-" + h.id }, onclick: () => Promise.resolve(toggleHook(context, h)).catch((error) => toast(error.message)) });
+  const box = el("div", {});
   const head = el("div", { className: "role-row role-head" });
-  const toggle = el("button", { type: "button", onclick: () => {
-    state.failed = !state.failed;
-    fill();
-  } });
   function row(h) {
     const link = el("a", { className: "role-open", href: href(h.id) }, el("span", { className: "role-leaf" }, h.name));
     return el("div", { className: "role-row", role: "listitem", onclick: (e) => {
-      if (!e.target.closest("a, button, .hook-agents")) location.hash = link.hash;
-    } }, el("span", { className: "role-name" },
-      el("span", { className: "role-line" }, link, h.twin ? el("span", { className: "hook-twin" }, h.twin) : null, h.failure ? el("span", { className: "hook-problem" }, h.failure) : null),
-      el("span", { className: "role-about" }, h.about)),
-    el("span", { className: "plugin-type" }, badge(h.source, "type")), agentCell(h, agents));
+      if (!e.target.closest("a, button")) location.hash = link.hash;
+    } }, withMark(el("span", { className: "role-name" },
+      el("span", { className: "role-line" }, link, h.need ? warnSign(h.need) : null, h.twin ? el("span", { className: "hook-twin" }, h.twin) : null),
+      el("span", { className: "role-about" }, h.about + " · ", el("code", { className: "hook-command", title: h.command }, shortCommand(h.command)))), h.name, null, 28),
+    el("span", { className: "hook-source" }, badge(h.from, "type")), onOff(h));
   }
   function fill() {
-    toggle.textContent = state.failed ? "Show all" : "Show them";
-    const found = findAll(items.filter((h) => !state.failed || h.failure), state.query, fields);
+    const found = sortBy(findAll(items, state.query, fields), sort, columns);
     head.replaceChildren(...sortHeads(columns, sort, fill));
-    rows.replaceChildren(...sortBy(found, sort, columns).map(row));
-    if (!found.length) rows.append(el("p", { className: "muted", role: "status" }, "No hooks found."));
+    box.replaceChildren(found.length ? el("div", { className: "role-family", role: "list", ariaLabel: "Hooks" }, ...found.map(row))
+      : el("p", { className: "muted", role: "status" }, "No hooks found."));
   }
   fill();
   return [
     el("div", { className: "plugin-bar" }, searchBox("query", fill), add("button plugin-add", ...label())),
-    count ? el("div", { className: "hook-warning warn" }, `${count} hook${count === 1 ? "" : "s"} may not run · `, toggle) : null,
-    el("div", { className: "role-list hook-list" }, head, rows, add("role-add", ...label())),
+    el("div", { className: "role-list hook-list" }, head, box, add("role-add", ...label())),
   ];
 }
 
@@ -117,7 +85,7 @@ function split(items, selected, panel) {
     const found = sortBy(findAll(items, state.rail, fields), { key: "name", dir: 1 }, columns);
     rows.replaceChildren(...found.map((h) => el("a", {
       className: "row" + (selected === h.id ? " active" : ""), href: href(h.id), ariaCurrent: selected === h.id ? "page" : null,
-    }, el("span", {}, h.name), el("span", { className: "rail-type" }, h.twin || h.folder || h.source))));
+    }, withMark(el("span", {}, h.name), h.name, null, 20), el("span", { className: "rail-type" }, h.twin || h.folder || ""))));
     if (!found.length) rows.append(el("p", { className: "muted rail-none" }, "No hooks found."));
     const create = add("row new-row", el("span", {}, ...label()));
     if (selected === "new") create.ariaCurrent = "page";
@@ -156,9 +124,15 @@ export function hooksArea(model, refresh, selected, tab) {
   function draw(data) {
     const items = prepareAll(data);
     const hook = items.find((h) => h.id === selected);
-    const context = { model, refresh, agents: data.agents, done, cell: () => agentCell(hook, data.agents, true) };
-    const page = selected ? [split(items, selected, hookDetail(context, hook, selected, tab))] : list(items, data.agents, data.counts.mayNotRun);
-    holder.replaceChildren(...data.errors.map((e) => el("p", { className: "warn" }, e)), ...page);
+    const context = { model, refresh, agents: data.agents, done, hook };
+    if (hook) queueMicrotask(() => {
+      const last = document.querySelector("#crumbs > span:last-of-type");
+      if (last) last.textContent = hook.name;
+      document.title = `${hook.name} · whystack`;
+    });
+    const page = selected ? [split(items, selected, hookDetail(context, hook, selected, tab))] : list(items, context);
+    const top = data.errors.map((e) => el("p", { className: "warn" }, e));
+    holder.replaceChildren(...top, ...page);
   }
   async function load(focus) {
     const shown = latest;
@@ -178,11 +152,9 @@ export function hooksArea(model, refresh, selected, tab) {
     const note = result.next || "Saved hook changes.";
     try {
       const data = await fetchHooks();
-      if (result.name) {
-        const target = data.hooks.find((h) => h.kind === "plugin" && h.name === result.name);
-        if (!target) throw new Error("Cannot find the saved hook.");
-        if (target.id !== selected) location.hash = href(target.id);
-      }
+      if (result.gone && selected) location.hash = "#/hooks";
+      const target = result.id ?? data.hooks.find((h) => h.kind === "plugin" && h.name === result.name)?.id;
+      if (target && target !== selected) location.hash = href(target) + (result.id ? "/files" : "");
       await refresh(note);
     } catch (error) {
       toast(note + " " + error.message);

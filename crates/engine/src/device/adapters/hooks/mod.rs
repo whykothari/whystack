@@ -1,6 +1,10 @@
 mod changes;
 mod checks;
+mod edit;
+mod facts;
+mod live;
 mod plugins;
+mod related;
 mod save;
 #[cfg(test)]
 mod tests;
@@ -137,7 +141,10 @@ impl Page<'_> {
                 item
             });
             let mut location = json!({"agent":agent,"file":file,"source":source,"group":entry.group,"index":entry.index,"data":entry.data});
-            if source == "project" {
+            if source == "outside" && agent == "codex" {
+                location["key"] = json!(trust::identity(&file.to_string_lossy(), &entry).0);
+            }
+            if source != "stack" {
                 location["shared"] =
                     json!(hooks[entry.event()][entry.group]["hooks"].as_array().is_some_and(|a| a.len() > 1));
             }
@@ -166,13 +173,14 @@ impl Page<'_> {
         let config = Codex.settings(self.home);
         self.settings = self.errors.read(&settings);
         self.config = self.errors.read(&config);
+        self.disabled(self.home, None);
         self.files("claude", &settings, &self.settings["hooks"].clone(), "outside", None);
         self.files("codex", &config, &self.config["hooks"].clone(), "outside", None);
         let file = config.with_file_name("hooks.json");
         let hooks = self.errors.read(&file);
         self.files("codex", &file, hooks.get("hooks").unwrap_or(&hooks), "outside", None);
         for dir in projects {
-            self.disabled(dir);
+            self.disabled(dir, Some(dir));
             for (agent, file) in write::locations(dir) {
                 let doc = self.errors.read(&file);
                 let hooks = if agent == "codex" { doc.get("hooks").unwrap_or(&doc) } else { &doc["hooks"] };
@@ -182,7 +190,8 @@ impl Page<'_> {
         self.plugins();
     }
 
-    fn finish(self) -> Value {
+    fn finish(mut self) -> Value {
+        self.facts();
         let disabled = self.settings["disableAllHooks"] == true;
         let agents: Vec<_> = self
             .connected
@@ -194,8 +203,9 @@ impl Page<'_> {
             .collect();
         let mut hooks = Vec::new();
         let mut count = 0;
-        for mut item in self.items.into_values() {
+        for mut item in std::mem::take(&mut self.items).into_values() {
             let sources = item.as_object_mut().unwrap().remove("_sources").unwrap_or_default();
+            item.as_object_mut().unwrap().remove("_roots");
             let mut files: Vec<_> =
                 sources.as_array().into_iter().flatten().filter_map(|s| s["file"].as_str()).collect();
             files.extend(item["file"].as_str().filter(|_| files.is_empty()));
@@ -209,6 +219,7 @@ impl Page<'_> {
             }
             hooks.push(item);
         }
+        self.relations(&mut hooks);
         json!({"agents":agents,"disableAll":{"claude":disabled},"hooks":hooks,"errors":self.errors.0,"counts":{"total":hooks.len(),"mayNotRun":count}})
     }
 }

@@ -25,16 +25,26 @@ fn scan<'a>(home: &'a Path, stack: &'a Path) -> Page<'a> {
 fn first(page: &Page) -> Value {
     page.items.values().next().unwrap()["id"].clone()
 }
+fn run(page: &Page, path: &str, body: &Value) -> Result<Value, String> {
+    let (changes, more, _) = page.plan(path, body)?;
+    let mut out = changes.apply(page.home, page.stack, body["dry"] == true)?;
+    out.as_object_mut().unwrap().extend(more);
+    Ok(out)
+}
+fn saved(home: &Path, file: &str) -> bool {
+    let trash = fs::read_dir(home.join(".whystack/trash")).unwrap();
+    trash.flatten().any(|e| fs::read_to_string(e.path().join(file)).is_ok_and(|v| v == DOC))
+}
 
 #[test]
 fn create_preview_edit_and_switch() {
     let (home, stack) = setup("save");
     let p = scan(&home, &stack);
     let mut body = json!({"new":true,"name":"demo","agents":["claude"],"entries":[{"event":"Stop","command":"date","timeout":10,"onFailure":"block"}],"dry":true});
-    assert_eq!(p.execute(SAVE, &body).unwrap()["files"].as_array().unwrap().len(), 6);
+    assert_eq!(run(&p, SAVE, &body).unwrap()["files"].as_array().unwrap().len(), 6);
     assert!(!stack.join("hooks").exists());
     body["dry"] = json!(false);
-    assert!(p.execute(SAVE, &body).unwrap()["next"].is_string());
+    assert!(run(&p, SAVE, &body).unwrap()["next"].is_string());
     for file in [CLAUDE_MARKETPLACE, CODEX_MARKETPLACE] {
         assert_eq!(read_json(&stack.join(file)).unwrap()["plugins"][0]["name"], "demo");
     }
@@ -47,15 +57,15 @@ fn create_preview_edit_and_switch() {
     assert_eq!(config()["claude"]["enabledPlugins"]["demo@sample"], true);
     assert_eq!(config()["codex"]["plugins"]["demo@sample"]["enabled"], false);
     for text in ["{", "{}", "{\"hooks\":{\"Stop\":[{}]}}"] {
-        assert!(p.execute(SAVE, &json!({"name":"demo","new":false,"json":text})).is_err());
+        assert!(run(&p, SAVE, &json!({"name":"demo","new":false,"json":text})).is_err());
     }
-    p.execute(SAVE, &json!({"name":"demo","new":false,"json":DOC})).unwrap();
+    run(&p, SAVE, &json!({"name":"demo","new":false,"json":DOC})).unwrap();
     let p = scan(&home, &stack);
     let item = p.items.values().next().unwrap();
     assert_eq!(item["files"]["json"], DOC);
-    assert_eq!(item["agents"]["codex"], "off");
+    assert_eq!(item["agents"]["codex"], "not set");
     assert_eq!(item["kind"], "plugin");
-    p.execute(OFF, &json!({"id":first(&p),"agents":["claude"],"on":false})).unwrap();
+    run(&p, OFF, &json!({"id":first(&p),"agents":["claude"],"on":false})).unwrap();
     assert_eq!(config()["claude"]["enabledPlugins"]["demo@sample"], false);
     assert_eq!(config()["flag"], true);
     fs::remove_dir_all(home).unwrap();
@@ -68,20 +78,100 @@ fn move_outside_with_backup() {
     put(&home, ".codex/hooks.json", DOC);
     put(&stack, "plugins/echo/plugin.json", "{}");
     let p = scan(&home, &stack);
-    let out = p.execute(OFF, &json!({"id":first(&p),"agents":["claude"],"on":false})).unwrap();
+    let out = run(&p, MOVE, &json!({"id":first(&p)})).unwrap();
     assert_eq!(out["name"], "echo-2");
     let cfg = toml_json(&stack.join("agents/stack.toml")).unwrap();
-    assert_eq!(cfg["claude"]["enabledPlugins"]["echo-2@sample"], false);
+    assert_eq!(cfg["claude"]["enabledPlugins"]["echo-2@sample"], true);
     assert_eq!(cfg["codex"]["plugins"]["echo-2@sample"]["enabled"], true);
     for file in [".claude/settings.json", ".codex/hooks.json"] {
         assert!(read_json(&home.join(file)).unwrap()["hooks"]["Stop"].is_null());
-        assert!(
-            fs::read_dir(home.join(".whystack/trash"))
-                .unwrap()
-                .flatten()
-                .any(|e| fs::read_to_string(e.path().join(file)).is_ok_and(|v| v == DOC))
-        );
+        assert!(saved(&home, file));
     }
+    fs::remove_dir_all(home).unwrap();
+}
+
+#[test]
+fn switch_keeps_the_entry_and_puts_it_back() {
+    let (home, stack) = setup("switch");
+    put(&home, ".claude/settings.json", DOC);
+    put(&home, ".codex/hooks.json", DOC);
+    let read = |file: &str| read_json(&home.join(file)).unwrap();
+    let state = || scan(&home, &stack).finish()["hooks"][0].clone();
+    let id = first(&scan(&home, &stack));
+    let body = |on: bool| json!({"id":id,"agents":["claude"],"on":on});
+    run(&scan(&home, &stack), OFF, &body(false)).unwrap();
+    assert!(read(".claude/settings.json")["hooks"]["Stop"].is_null());
+    assert_eq!(read(".codex/hooks.json"), serde_json::from_str::<Value>(DOC).unwrap());
+    assert_eq!((&state()["id"], &state()["agents"]["claude"]), (&id, &json!("off")));
+    run(&scan(&home, &stack), OFF, &body(true)).unwrap();
+    assert_eq!(read(".claude/settings.json"), serde_json::from_str::<Value>(DOC).unwrap());
+    assert_eq!(fs::read_to_string(home.join(".whystack/hooks-off.toml")).unwrap().trim(), "");
+    let p = scan(&home, &stack);
+    let (_, _, jobs) = p.plan(OFF, &json!({"id":id,"agents":["codex"],"on":false})).unwrap();
+    assert!(matches!(&jobs[..], [live::Live::Entry { key, on: false }] if key.ends_with("hooks.json:stop:0:0")));
+    fs::remove_dir_all(home).unwrap();
+}
+
+#[test]
+fn set_up_writes_only_events_that_the_agent_knows() {
+    let (home, stack) = setup("other-agent");
+    let hook = |event: &str| json!({"hooks":{event:[{"hooks":[{"type":"command","command":"date"}]}]}}).to_string();
+    for (event, works) in [("Notification", false), ("Stop", true)] {
+        put(&home, ".claude/settings.json", &hook(event));
+        let p = scan(&home, &stack);
+        let out = run(&p, OFF, &json!({"id":first(&p),"agents":["codex"],"on":true}));
+        assert_eq!(out.is_ok(), works, "{event}");
+        assert_eq!(home.join(".codex/hooks.json").exists(), works);
+    }
+    let item = scan(&home, &stack).finish()["hooks"][0].clone();
+    assert_eq!(item["agents"]["codex"], "not trusted");
+    fs::remove_dir_all(home).unwrap();
+}
+
+#[test]
+fn edit_script_and_remove() {
+    let (home, stack) = setup("edit");
+    put(&home, "bin/go.sh", "exit 0\n");
+    put(&home, "other.sh", "exit 0\n");
+    let doc = |seconds: u64| json!({"hooks":{"Stop":[{"hooks":[{"type":"command","command":"~/bin/go.sh","timeout":seconds}]}]}});
+    put(&home, ".claude/settings.json", &doc(5).to_string());
+    let act = |path: &str, mut body: Value| {
+        let p = scan(&home, &stack);
+        body["id"] = first(&p);
+        run(&p, path, &body)
+    };
+    for text in ["{", r#"{"hooks":{}}"#] {
+        assert!(act("/api/hooks/edit", json!({"text":text})).is_err());
+    }
+    let id = act("/api/hooks/edit", json!({"text":doc(9).to_string()})).unwrap()["id"].clone();
+    assert_eq!(first(&scan(&home, &stack)), id);
+    assert_eq!(read_json(&home.join(".claude/settings.json")).unwrap(), doc(9));
+    let script = |file: &str| act("/api/hooks/script", json!({"path":home.join(file),"text":"exit 1\n"}));
+    assert!(script("other.sh").is_err());
+    script("bin/go.sh").unwrap();
+    assert_eq!(fs::read_to_string(home.join("bin/go.sh")).unwrap(), "exit 1\n");
+    assert_eq!(act("/api/hooks/remove", json!({})).unwrap()["gone"], true);
+    assert_eq!(scan(&home, &stack).items.len(), 0);
+    fs::remove_dir_all(home).unwrap();
+}
+
+#[test]
+fn the_same_script_in_whystack_shows_as_a_copy() {
+    let (home, stack) = setup("twins");
+    put(&stack, "hooks/demo/run.sh", "exit 0\n");
+    let doc = DOC.replace("echo hello", "bash ${CLAUDE_PLUGIN_ROOT}/run.sh");
+    put(&stack, "hooks/demo/hooks/hooks.json", &doc);
+    let link = home.join("bin/run.sh");
+    fs::create_dir_all(link.parent().unwrap()).unwrap();
+    std::os::unix::fs::symlink(stack.join("hooks/demo/run.sh"), &link).unwrap();
+    put(&home, ".claude/settings.json", &DOC.replace("echo hello", "bash ~/bin/run.sh"));
+    let hooks = scan(&home, &stack).finish()["hooks"].clone();
+    let of = |source: &str| hooks.as_array().unwrap().iter().find(|h| h["source"] == source).unwrap().clone();
+    assert_eq!(of("outside")["copyOf"]["name"], "demo");
+    assert_eq!(of("outside")["from"], "Claude Code");
+    assert_eq!(of("stack")["copyOf"], Value::Null);
+    let own: Vec<_> = of("stack")["related"].as_array().unwrap().iter().map(|f| f["own"].clone()).collect();
+    assert!(own.contains(&json!("hooks/demo/run.sh")), "{own:?}");
     fs::remove_dir_all(home).unwrap();
 }
 
@@ -92,7 +182,7 @@ fn legacy_block_becomes_plugin() {
         ("# My stack.\n[ui]\ntheme = \"auto\" # or dark\n", "# Plugins that I use.\n[claude.enabledPlugins]\n");
     put(&stack, "agents/stack.toml", &format!("{top}\n[[claude.hooks.Stop]]\nhooks = [{{command='date'}}]\n\n{next}"));
     let p = scan(&home, &stack);
-    p.execute(MOVE, &json!({"id":first(&p)})).unwrap();
+    run(&p, MOVE, &json!({"id":first(&p)})).unwrap();
     let text = fs::read_to_string(stack.join("agents/stack.toml")).unwrap();
     assert!(text.starts_with(&format!("{top}\n{next}")), "{text}");
     let config = toml_json(&stack.join("agents/stack.toml")).unwrap();
@@ -116,7 +206,7 @@ fn moving_one_block_keeps_comments_and_the_other_block() {
     put(&stack, "agents/stack.toml", &text);
     let p = scan(&home, &stack);
     let id = p.items.values().find(|v| v["name"] == "date").unwrap()["id"].clone();
-    p.execute(MOVE, &json!({"id":id})).unwrap();
+    run(&p, MOVE, &json!({"id":id})).unwrap();
     let text = fs::read_to_string(stack.join("agents/stack.toml")).unwrap();
     assert!(text.starts_with(top) && text.contains(next), "{text}");
     assert!(text.contains("uptime") && !text.contains("command = \"date\""), "{text}");
@@ -152,7 +242,7 @@ fn project_round_trip() {
     for on in [false, true] {
         let p = scan(&home, &stack);
         assert_eq!(first(&p), id);
-        p.execute(OFF, &json!({"id":id,"agents":"all","on":on})).unwrap();
+        run(&p, OFF, &json!({"id":id,"agents":"all","on":on})).unwrap();
         let config = home.join("project/.whystack/config.toml");
         assert!(fs::read_to_string(&config).unwrap().starts_with("# My project.\nmode = \"demo\"\n"));
         let doc = toml_json(&config).unwrap();

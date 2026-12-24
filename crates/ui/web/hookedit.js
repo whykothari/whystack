@@ -1,4 +1,4 @@
-import { el, getJson, postJson } from "./dom.js";
+import { el, postJson } from "./dom.js";
 import { codeArea } from "./codearea.js";
 import { saveKey } from "./forms.js";
 import { modesOf } from "./modes.js";
@@ -18,9 +18,9 @@ const input = (value = "") => el("input", { type: "text", value, spellcheck: fal
 const select = (values, value) => el("select", {}, ...[...new Set([...values, value])].map((v) => el("option", { value: v, selected: v === value }, v)));
 const button = (label, onclick) => el("button", { type: "button", onclick }, label);
 
-export function agentChoices(agents, enabled) {
+function agentChoices(agents) {
   const choices = agents.filter((a) => a.supported).map((a) => ({
-    name: a.name, control: el("input", { type: "checkbox", value: a.id, checked: enabled(a.id) }),
+    name: a.name, control: el("input", { type: "checkbox", value: a.id, checked: true }),
   }));
   const box = el("fieldset", { className: "hook-choices" }, el("legend", {}, "Agents"),
     ...choices.map(({ name, control }) => el("label", {}, control, " ", name)),
@@ -136,15 +136,11 @@ function entryForm(doc) {
   return { node: el("div", {}, blocks, append), read };
 }
 
-export function hookEditor(context, h, cancel) {
-  const moving = h?.kind === "block" || h?.source === "outside";
-  const enabled = (id) => !h || ["runs", "not trusted"].includes(h.agents[id]) ||
-    (h.agents[id] === "not set" && h.problems.some((p) => p.text === id + " has no linked hook"));
-  const choices = agentChoices(context.agents, enabled);
+export function newHook(context, cancel) {
+  const choices = agentChoices(context.agents);
   const name = input();
   const description = input();
   description.maxLength = MAX_DESCRIPTION;
-  const editor = el("div", { className: "hook-editor" });
   const status = el("p", { className: "warn", role: "alert" });
   const body = el("div", { className: "editor" });
   const save = button("Save", submit);
@@ -153,31 +149,21 @@ export function hookEditor(context, h, cancel) {
   const json = button("JSON", () => show(true));
   let current;
   let rawMode;
-  let moved;
-  let saved;
-  const applied = new Set(context.agents.filter((a) => enabled(a.id)).map((a) => a.id));
-  let text = h?.files?.json ?? entryJson(h);
-  if (!h) {
-    const check = nameCheck(context.model, modesOf(context.model), [], () => "plugin");
-    const hint = el("span", { className: "field-hint", id: "hook-name-check", role: "status" });
-    name.required = true;
-    name.setAttribute("aria-describedby", hint.id);
-    name.oninput = () => {
-      const issue = name.value.trim() && check.problem(name.value.trim());
-      name.ariaInvalid = String(Boolean(issue));
-      hint.classList.toggle("warn", Boolean(issue));
-      hint.textContent = issue || "Lowercase letters, digits, and dashes.";
-      save.disabled = Boolean(check.problem(name.value.trim()));
-    };
-    name.oninput();
-    editor.append(field("Name", name), hint, field("Description", description));
-  }
-  const warning = el("p", { className: "warn" });
-  if (moving) {
-    warning.textContent = `Save moves this hook into the stack as a hook plugin and removes it from ${h.where}. A backup goes to ~/.whystack/trash.`;
-    editor.append(warning);
-  }
-  editor.append(choices.box, el("div", { className: "seg" }, form, json), body, status,
+  let text = entryJson();
+  const check = nameCheck(context.model, modesOf(context.model), [], () => "plugin");
+  const hint = el("span", { className: "field-hint", id: "hook-name-check", role: "status" });
+  name.required = true;
+  name.setAttribute("aria-describedby", hint.id);
+  name.oninput = () => {
+    const issue = name.value.trim() && check.problem(name.value.trim());
+    name.ariaInvalid = String(Boolean(issue));
+    hint.classList.toggle("warn", Boolean(issue));
+    hint.textContent = issue || "Lowercase letters, digits, and dashes.";
+    save.disabled = Boolean(check.problem(name.value.trim()));
+  };
+  name.oninput();
+  const editor = el("div", { className: "hook-editor" }, field("Name", name), hint, field("Description", description),
+    choices.box, el("div", { className: "seg" }, form, json), body, status,
     el("div", { className: "button-row" }, save, button("Cancel", cancel)));
 
   function show(raw) {
@@ -206,36 +192,14 @@ export function hookEditor(context, h, cancel) {
   async function submit() {
     save.disabled = true;
     try {
-      const agents = choices.selected();
       const data = current.read();
       validate(JSON.parse(data));
       editor.inert = true;
-      if (moving && !moved) {
-        moved = await postJson("api/hooks/move", { id: h.id });
-        warning.textContent = "Moved to " + moved.name + ". " + (moved.next || "");
-      }
-      const result = await postJson("api/hooks/save", {
-        name: moved?.name ?? h?.name ?? name.value.trim(), description: description.value.trim() || undefined,
-        new: !h, agents, json: data,
-      });
-      saved = result;
-      if (h) {
-        for (const on of [false, true]) {
-          const changed = context.agents.filter((a) => a.supported && agents.includes(a.id) === on && applied.has(a.id) !== on).map((a) => a.id);
-          if (!changed.length) continue;
-          const target = moved ? (await getJson("api/hooks")).hooks.find((item) => item.kind === "plugin" && item.name === moved.name) : h;
-          if (!target) throw new Error("Cannot find the moved hook.");
-          const update = await postJson("api/hooks/off", { id: target.id, on, agents: changed });
-          for (const id of changed) {
-            if (on) applied.add(id);
-            else applied.delete(id);
-          }
-          result.next ||= update.next;
-        }
-      }
-      await context.done(result);
+      await context.done(await postJson("api/hooks/save", {
+        name: name.value.trim(), description: description.value.trim() || undefined, new: true, agents: choices.selected(), json: data,
+      }));
     } catch (error) {
-      status.textContent = (saved ? "Hook saved. Check agent settings. " : "") + error.message;
+      status.textContent = error.message;
       editor.inert = false;
       save.disabled = false;
     }

@@ -116,11 +116,9 @@ impl Changes {
     pub fn apply(mut self, home: &Path, stack: Option<&Path>, dry: bool) -> Result<Value, String> {
         self.0.retain(|_, (old, new)| old.as_ref() != Some(new));
         let mut files = vec![];
-        let mut link = false;
         for (path, (before, after)) in &self.0 {
             stack_files::check_syntax(&path.to_string_lossy(), after)?;
             let relative = stack.and_then(|s| path.strip_prefix(s).ok());
-            link |= relative.is_some();
             if dry {
                 files.push(json!({"path":relative.unwrap_or(path),"new":before.is_none(),"before":before.as_deref().unwrap_or(""),"after":after}));
             }
@@ -167,10 +165,6 @@ impl Changes {
             }
             return Err(error);
         }
-        let mut out = json!({"ok":true,"warnings":[]});
-        if link {
-            out["next"] = json!("Run whystack link to apply this to the agents");
-        }
-        Ok(out)
+        Ok(json!({"ok":true,"warnings":[]}))
     }
 }

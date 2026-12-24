@@ -214,6 +214,8 @@ impl Page<'_> {
                     let actual = entries.first().map(|v| &v.path).unwrap_or(&default);
                     item = new_item(&format!("plugin:{id}"), name, if stack_hook { "stack" } else { "plugin" }, actual);
                     item["plugin"] = json!(id);
+                    item["_roots"] = json!(plugin.installed);
+                    item["_roots"]["stack"] = json!(plugin.stack);
                     if stack_hook {
                         item["kind"] = json!("plugin");
                         item["files"] = json!({"json":fs::read_to_string(default).ok()});
@@ -228,13 +230,7 @@ impl Page<'_> {
                 let on = if !active {
                     None
                 } else if stack_hook {
-                    if desired == Some(false) || live == Some(false) {
-                        Some(false)
-                    } else if installed.is_some() {
-                        live.or(desired)
-                    } else {
-                        None
-                    }
+                    installed.and(if desired == Some(false) { desired } else { live.or(desired) })
                 } else {
                     live
                 };

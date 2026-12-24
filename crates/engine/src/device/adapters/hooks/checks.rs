@@ -220,7 +220,26 @@ pub(super) fn name(command: &str) -> String {
         .to_owned()
 }
 
-const MAX_SCRIPT: u64 = 256 * 1024;
+pub(super) const MAX_SCRIPT: u64 = 256 * 1024;
+
+pub(super) fn program(command: &str) -> Option<String> {
+    let words = words(command);
+    if candidate(&words).is_some() { None } else { words.into_iter().next() }
+}
+
+pub(super) fn supported(entries: &Value, agent: &str) -> Value {
+    let events = if agent == "claude" { CLAUDE } else { CODEX };
+    let runs = |e: &&Value| e["event"].as_str().is_some_and(|event| events.contains(&event));
+    entries.as_array().into_iter().flatten().filter(runs).cloned().collect()
+}
+
+pub(super) fn plugin_files(command: &str) -> Vec<String> {
+    let root = |word: &String| {
+        let rest = word.strip_prefix("${CLAUDE_PLUGIN_ROOT}/").or_else(|| word.strip_prefix("${PLUGIN_ROOT}/"))?;
+        (!rest.split('/').any(|part| part == "..")).then(|| rest.to_owned())
+    };
+    words(command).iter().filter_map(root).collect()
+}
 
 pub(super) fn script(
     item: &mut Value,
