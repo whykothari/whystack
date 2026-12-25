@@ -4,6 +4,7 @@ import { barItem, broke, configFold, hasMode, modeList, pickSummary, plural, pro
 import { changedFold, keepReopen, newChecks, nextSession, reopen, useBody } from "./pickfolds.js";
 import { anyDuplicates, duplicatesStep, readDuplicates } from "./pickduplicates.js";
 import { findAll, byName } from "./search.js";
+import { readPlugins } from "./toolswitch.js";
 
 export function openPickMode(model, kept = null, keptChecks = null, preset = null, page = null) {
   const state = kept ?? { groups: null, modes: [], project: null, mode: null, preset, run: null, check: null, choice: null, configOpen: false, step: 0, query: "", picker: false, error: null };
@@ -30,7 +31,7 @@ export function openPickMode(model, kept = null, keptChecks = null, preset = nul
   const sections = [steps.project, steps.mode, steps.settings, steps.dupes, steps.apply];
   const checked = () => Boolean(state.check && !state.check.busy && !state.check.broke);
   const hasSettings = () => checked() && (state.check.settings.length > 0 || state.check.codex.length > 0);
-  const newMode = () => Boolean(state.project && state.mode && state.mode !== state.project.role);
+  const newMode = () => Boolean(state.project && state.mode && (page || state.mode !== state.project.role));
   const reach = (n) => n === 0 || (n === 1 && Boolean(state.project))
     || (n === 2 && newMode() && hasSettings())
     || (n >= DUPES && newMode() && checked() && Boolean(state.dupes) && (n === APPLY || anyDuplicates(state.dupes)));
@@ -71,10 +72,11 @@ export function openPickMode(model, kept = null, keptChecks = null, preset = nul
     const { check } = state;
     state.dupes = ctx.dupes = null;
     try {
-      const report = await twice(() => readDuplicates(bodyOf()));
+      const [report, { agents }] = await twice(() => Promise.all([readDuplicates(bodyOf()), readPlugins(state.project.dir, true)]));
       if (state.check !== check) return;
       state.dupes = report;
       ctx.dupes = report.choices;
+      if (agents.codex?.trusted) ctx.trust = true;
       go(anyDuplicates(report) ? DUPES : APPLY);
     } catch (error) {
       state.check = { broke: true, output: error.message };
@@ -261,7 +263,7 @@ export function openPickMode(model, kept = null, keptChecks = null, preset = nul
     const p = state.project;
     steps.apply.classList.toggle("bare", state.step !== APPLY);
     if (!p || !state.mode || [0, 2, DUPES].includes(state.step)) return show(steps.apply);
-    if (!state.run && state.mode === p.role) {
+    if (!page && !state.run && state.mode === p.role) {
       return show(steps.apply, el("p", { className: "muted" }, `${p.name} uses ${state.mode} now. Pick another mode to change it.`));
     }
     const steps_ = ["Open Pick a mode.", "Pick a project.", `Pick the mode ${state.mode}.`, "Press Next."];
