@@ -33,6 +33,9 @@ whystack-projects = { path = "crates/projects" }
 whystack-providers = { path = "crates/providers" }
 whystack-stack = { path = "crates/stack" }
 
+[profile.dev.package.ring]
+opt-level = 3
+
 [profile.release]
 opt-level = "s"
 lto = true
