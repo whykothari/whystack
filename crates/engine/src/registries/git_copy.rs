@@ -96,6 +96,13 @@ pub fn tree(dir: &Path, folder: &str) -> Result<String, String> {
     git(&["rev-parse", "--verify", &format!("HEAD:{folder}")], dir)
 }
 
+pub fn trees(dir: &Path, folders: &[&str]) -> Result<Vec<String>, String> {
+    let names: Vec<String> = folders.iter().map(|f| format!("HEAD:{f}")).collect();
+    let args: Vec<&str> = ["rev-parse"].into_iter().chain(names.iter().map(String::as_str)).collect();
+    let ids: Vec<String> = git(&args, dir)?.lines().map(str::to_string).collect();
+    if ids.len() == folders.len() { Ok(ids) } else { Err("git did not name each folder of the registry".into()) }
+}
+
 pub fn stage(url: &str, git_ref: Option<&str>) -> Result<Staged, String> {
     let staged = checkout(url, git_ref, CATALOG)?;
     let icons: Vec<String> =
@@ -109,8 +116,10 @@ pub fn stage(url: &str, git_ref: Option<&str>) -> Result<Staged, String> {
     Ok(staged)
 }
 
-pub fn expand(dir: &Path, folder: &str) -> Result<(), String> {
-    git(&["sparse-checkout", "add", &pattern(folder)], dir).map(|_| ())
+pub fn expand(dir: &Path, folders: &[&str]) -> Result<(), String> {
+    let patterns: Vec<String> = folders.iter().map(|f| pattern(f)).collect();
+    let args: Vec<&str> = ["sparse-checkout", "add"].into_iter().chain(patterns.iter().map(String::as_str)).collect();
+    git(&args, dir).map(|_| ())
 }
 
 pub fn pattern(folder: &str) -> String {
