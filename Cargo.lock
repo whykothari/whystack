@@ -722,7 +722,6 @@ version = "0.1.0"
 dependencies = [
  "whystack-base",
  "whystack-engine",
- "whystack-projects",
  "whystack-stack",
 ]
 

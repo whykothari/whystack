@@ -68,12 +68,6 @@ impl ProjectMode {
         }
     }
 
-    pub fn push(&mut self, id: &str, key: &str, item: String) {
-        let mut list = self.list(id, key);
-        list.push(item);
-        self.set(id, key, list);
-    }
-
     fn olds(&self) -> Vec<&Value> {
         self.agents.values().map(|a| &a["old"]).filter(|v| !v.is_null()).collect()
     }

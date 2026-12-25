@@ -113,9 +113,6 @@ pub fn register<X: Default>(ctx: &mut Ctx<X>, only: Option<&[String]>) -> Result
         for agent in &ran {
             ctx.state_files.insert(hashes.join(format!("{agent}.{market}.{name}")), Some(sum.clone()));
         }
-        if !skipped {
-            ctx.state_files.insert(hashes.join(format!("{market}.{name}")), Some(sum));
-        }
     }
     if !changed.is_empty() {
         let verb = if ctx.dry { "would install" } else { "installed" };

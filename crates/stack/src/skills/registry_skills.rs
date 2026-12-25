@@ -1,9 +1,7 @@
-use crate::find_stack::{root, stack};
+use crate::find_stack::stack;
 use crate::registry::{SKILLS, config_files, listed, mode_path, on};
-use crate::repo::{git, is_git, lines};
 use crate::roles::remove_from_list;
-use crate::stack_files::{check_name, in_repo, owner_dir};
-use serde_json::json;
+use crate::stack_files::{in_repo, owner_dir};
 use std::fs;
 use std::path::PathBuf;
 
@@ -27,19 +25,6 @@ pub fn own_config(owner: &str) -> Option<(String, PathBuf)> {
         let path = mode_path(role, role);
         (path.clone(), stack.join(path))
     })
-}
-
-pub fn skill_copy_json(owner: &str, name: &str) -> Result<String, String> {
-    check_name(name)?;
-    let folder = skill_folder(owner, name)?;
-    let rel = folder
-        .strip_prefix(root()?)
-        .map_err(|_| "the skill is not in the stack".to_string())?
-        .to_string_lossy()
-        .into_owned();
-    let committed =
-        is_git() && git(&["ls-tree", "--name-only", "HEAD", "--", &rel]).is_ok_and(|out| !lines(&out).is_empty());
-    Ok(json!({ "committed": committed }).to_string())
 }
 
 pub fn drop_from_modes(owner: &str, name: &str) -> Result<bool, String> {

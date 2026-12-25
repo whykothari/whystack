@@ -28,7 +28,6 @@ ureq = { version = "3.5.2", default-features = false, features = ["rustls", "pla
 whystack-base = { path = "crates/base" }
 whystack-engine = { path = "crates/engine" }
 whystack-health = { path = "crates/health" }
-whystack-mcp = { path = "crates/mcp" }
 whystack-projects = { path = "crates/projects" }
 whystack-providers = { path = "crates/providers" }
 whystack-stack = { path = "crates/stack" }

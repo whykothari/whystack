@@ -62,7 +62,6 @@ pub fn check_json() -> Result<String, String> {
     });
     Ok(json!({
         "items": rows,
-        "brew": !info.is_null(),
         "jobs": jobs(),
         "whystack": env!("CARGO_PKG_VERSION"),
     })

@@ -9,7 +9,7 @@ use whystack_providers::{
     mcp_servers, plugins as agent_plugins, updates,
     usage::{limit_resets, plan_limits, skill_loads, tokens},
 };
-use whystack_stack::{find_stack, hooks, plugins, registry, repo, roles, skills, stack_files};
+use whystack_stack::{find_stack, registry, repo, roles, skills, stack_files};
 
 const MAX_BODY: usize = 4 * 1024;
 
@@ -38,7 +38,6 @@ pub fn route(path: &str, query: &str) -> (&'static str, &'static str, String) {
         "/api/providers" => agents::providers_json(get("fresh").is_some()),
         "/api/connections" => connected_agents::status_json(get("fresh").is_some()),
         "/api/hooks" => engine::device::adapters::hooks::hooks_json(),
-        "/api/stack/hooks" => hooks::hooks_json(),
         "/api/stack/refresh" => registry::refresh_status_json(),
         "/api/registries" => engine::registries::page_json(),
         "/api/registries/entry" => engine::registries::entry_json(
@@ -47,9 +46,6 @@ pub fn route(path: &str, query: &str) -> (&'static str, &'static str, String) {
             &get("name").unwrap_or_default(),
         ),
         "/api/skills-sh/search" => engine::registries::skills_sh_search_json(&get("q").unwrap_or_default()),
-        "/api/stack/skill/copy" => {
-            skills::skill_copy_json(&get("owner").unwrap_or_default(), &get("name").unwrap_or_default())
-        }
         "/api/skills/sources" => agent_plugins::skill_sources_json(&get("names").unwrap_or_default()),
         "/api/workspaces" => workspace::workspaces_json(),
         "/api/projects/grid" => engine::mode::project_grid::grid_json(),
@@ -145,8 +141,6 @@ pub fn post(path: &str, body: &str) -> (&'static str, &'static str, String) {
         "/api/stack/skill/add" => skills::add_skill_json(body),
         "/api/stack/skill/delete" => skills::delete_skill_json(body),
         path if path.starts_with("/api/hooks/") => engine::device::adapters::hooks::post(path, body),
-        "/api/stack/hooks" => hooks::set_hooks_json(body),
-        "/api/stack/tool" => plugins::new_tool_json(body),
         "/api/stack/mode" => roles::mode_json(body, &mcp_servers::sync::stack_copy),
         "/api/stack/role/tools" => roles::role_tools_json(body),
         "/api/stack/role/list" => roles::role_list_json(body),

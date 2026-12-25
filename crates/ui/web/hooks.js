@@ -25,7 +25,7 @@ function shortCommand(text) {
 }
 
 function prepare(h, agents) {
-  const failures = h.problems.filter((p) => !p.ok && !["trust", "off"].includes(p.check));
+  const failures = h.problems.filter((p) => !p.ok);
   const has = agents.filter(({ id }) => ["runs", "not trusted", "off"].includes(h.agents[id]));
   const waits = agents.filter(({ id }) => h.agents[id] === "not trusted");
   const folder = h.project?.split("/").at(-1);

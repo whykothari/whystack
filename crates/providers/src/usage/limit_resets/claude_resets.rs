@@ -106,10 +106,9 @@ pub fn claude_resets(block: &Value, now: i64) -> Value {
                 && (g["ends_at"].is_null() || g["ends_at"].as_str().and_then(iso_seconds).is_some_and(|at| at > now))
         })
         .collect();
-    let next = block["next_grant_id"].as_str().and_then(|id| live.iter().find(|g| g["id"] == id));
-    let Some(next) = next else {
+    if !block["next_grant_id"].as_str().is_some_and(|id| live.iter().any(|g| g["id"] == id)) {
         return json!({ "count": 0 });
-    };
+    }
     let left = |g: &Value| g["resets_left"].as_u64().unwrap_or(0);
     let options: Vec<Value> = KINDS
         .iter()
@@ -128,8 +127,7 @@ pub fn claude_resets(block: &Value, now: i64) -> Value {
             json!({ "label": label, "count": left(g), "expiresAt": g["ends_at"] })
         })
         .collect();
-    json!({ "count": live.iter().map(|g| left(g)).sum::<u64>(), "next": next["id"],
-            "nextExpiresAt": next["ends_at"], "options": options, "items": items })
+    json!({ "count": live.iter().map(|g| left(g)).sum::<u64>(), "options": options, "items": items })
 }
 
 pub fn claude_token() -> Result<String, String> {

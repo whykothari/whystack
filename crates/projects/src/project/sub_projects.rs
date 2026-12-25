@@ -44,8 +44,6 @@ pub fn project_row(dir: &Path, name: String) -> Value {
     json!({
         "name": name,
         "dir": short(dir),
-        "git": dir.join(".git").exists(),
-        "setup": markers(dir),
         "worktrees": worktrees_of(dir),
     })
 }

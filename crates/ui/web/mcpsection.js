@@ -18,7 +18,6 @@ const MCP_STATE = {
   listed: ["set up", "muted"],
   unknown: ["unknown", "muted"],
   waiting: ["waiting for browser", "warning"],
-  done: ["signed in, check again", "muted"],
   timed_out: ["sign-in timed out", "warning"],
 };
 function serverName(name) {
@@ -31,28 +30,12 @@ const SIGN_IN_ELSEWHERE = { claude: "Sign in with /mcp in Claude.", codex: "Run 
 const MCP_RANK = { needs_login: 0, failed: 0, pending: 1 };
 const mcpRank = (server, agents) => Math.min(...agents.map((a) => MCP_RANK[server[a]?.state] ?? 2));
 const AGENT_NAMES = { claude: "Claude", codex: "Codex", opencode: "OpenCode", antigravity: "Antigravity", cursor: "Cursor", vscode: "VS Code", copilot: "Copilot" };
-const MCP_HEALTH = ["claude", "codex", "opencode"];
-const MCP_CONFIG = ["antigravity", "cursor", "vscode", "copilot"];
-const names = (ids) => {
-  const list = ids.map((a) => AGENT_NAMES[a]);
-  return list.length < 3 ? list.join(" and ") : `${list.slice(0, -1).join(", ")}, and ${list.at(-1)}`;
-};
-function mcpHow(only) {
-  const pick = (ids) => (only ? ids.filter((a) => only.includes(a)) : ids);
-  const health = pick(MCP_HEALTH);
-  const config = pick(MCP_CONFIG);
-  return [
-    health.length ? `${names(health)} ${health.length === 1 ? "starts" : "start"} each server and ${health.length === 1 ? "says" : "say"} if it answers.` : "",
-    config.length ? `${names(config)} ${config.length === 1 ? "has" : "have"} no such check, so "set up" means only that the server is in ${config.length === 1 ? "its" : "their"} settings.` : "",
-  ].filter(Boolean).join(" ");
-}
-const AGAIN = "Asking each agent again.";
 const mcpLast = new Map();
 const mcpPending = new Map();
-export function mcpSection(project, line = "The servers of this project, with the servers of your user.", only = null, options = {}) {
-  const { collect, pick = null, layout = "table", title = "MCP servers", auto = false, onData = null, empty = null, actions = [], changed = null } = options;
+export function mcpSection(project, line, only = null, options = {}) {
+  const { collect, pick = null, title, onData = null, empty = null, actions = [], changed = null } = options;
   const key = options.key ?? `${project.dir}|${only ?? ""}`;
-  const holder = el("div", {}, el("div", { className: "rows" }, el("div", { className: "row empty" }, el("span", { className: "muted" }, "Not checked yet."))));
+  const holder = el("div", {});
   const check = el("button", { type: "button" }, icon("sync"), "Check servers");
   const status = el("p", { className: "visually-hidden", role: "status" });
   let timer = null;
@@ -82,8 +65,6 @@ export function mcpSection(project, line = "The servers of this project, with th
       const note = el("p", { className: "warn" }, `The check failed: ${sentence(error.message)}${drawn ? " The page shows the last check." : ""}`);
       holder.ariaBusy = null;
       if (drawn) {
-        const line = holder.querySelector(":scope > .read-line");
-        if (line) line.textContent = line.textContent.replace(` ${AGAIN}`, "");
         holder.querySelector(":scope > p.warn")?.remove();
         holder.prepend(note);
       } else {
@@ -210,7 +191,7 @@ export function mcpSection(project, line = "The servers of this project, with th
     const focusKey = `${agent}:${server.name}`;
     const parts = [];
     if (info.switch) parts.push(switchFor(agent, server.name, info.on));
-    else if (info.plugin && project.dir === "~") parts.push(pluginSwitch(agent, server));
+    else if (info.plugin) parts.push(pluginSwitch(agent, server));
     parts.push(badge(text, tone));
     if (info.plugin) parts.push(el("span", { className: "muted small-text mcp-detail" }, "from the plugin"));
     if (info.why) parts.push(el("span", { className: "muted small-text mcp-detail" }, `Cannot turn on: ${info.why}`));
@@ -252,15 +233,15 @@ export function mcpSection(project, line = "The servers of this project, with th
     const data = { ...all, agents, servers: pick ? listed.filter(pick) : listed };
     const errors = Object.entries(data.errors ?? {}).filter(([agent]) => agents.includes(agent)).map(([agent, e]) => el("p", { className: "warn" }, `${AGENT_NAMES[agent] ?? agent}: ${e}`));
     const focused = holder.contains(document.activeElement);
-    const blocks = layout === "agents" ? agentRows(data) : [];
+    const blocks = collect ? [] : agentRows(data);
     keepFocus(holder, () => holder.replaceChildren(
       ...errors,
-      layout === "agents"
+      !collect
         ? (blocks.length ? el("div", {}, ...blocks) : el("p", { className: "muted" }, empty ?? "No agent on this computer lists this server."))
         : data.servers.length
         ? el("div", { className: "rows", role: "table", ariaLabel: "MCP servers", style: `--agents:${data.agents.length}` },
           el("div", { className: "row mcp-row head", role: "row" }, el("span", { role: "columnheader" }, "Server"),
-            ...data.agents.map((a) => el("span", { role: "columnheader" }, collect ? "On" : AGENT_NAMES[a] ?? a))),
+            ...data.agents.map(() => el("span", { role: "columnheader" }, "On"))),
           ...[...data.servers].sort((x, y) => mcpRank(x, data.agents) - mcpRank(y, data.agents)).map((server) => el("div", { className: "row mcp-row", role: "row" },
             el("span", { role: "rowheader" }, withMark(el("span", {}, ...serverName(server.name), server.stack ? el("span", { className: "prefix", title: `In the stack, in ${server.stack}` }, " · stack") : null), server.name, null, 24)),
             ...data.agents.map((a) => {
@@ -269,17 +250,14 @@ export function mcpSection(project, line = "The servers of this project, with th
               node.dataset.agent = AGENT_NAMES[a] ?? a;
               return node;
             }))))
-        : el("p", {}, only ? "These agents list no MCP server." : "No agent lists an MCP server in this project.")));
+        : el("p", {}, "These agents list no MCP server.")));
     if (collect) return;
     if (focused && !holder.contains(document.activeElement)) check.focus();
     const needs = data.servers.filter((server) => mcpRank(server, data.agents) === 0).length;
     const time = all.cached
-      ? `Saved check from ${ago(all.checkedAt)}. ${AGAIN}`
+      ? `Saved check from ${ago(all.checkedAt)}. Asking each agent again.`
       : `Checked at ${at.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}.`;
-    const count = layout === "agents"
-      ? `${needs ? `${needs} ${needs === 1 ? "server needs" : "servers need"} action. ` : ""}${time}`
-      : `${data.servers.length} ${data.servers.length === 1 ? "server" : "servers"} found${needs ? `, ${needs} ${needs === 1 ? "needs" : "need"} action` : ""}. ${time}`;
-    if (data.servers.length && layout !== "agents") holder.prepend(el("p", { className: "read-line" }, count));
+    const count = `${needs ? `${needs} ${needs === 1 ? "server needs" : "servers need"} action. ` : ""}${time}`;
     status.textContent = errors.length ? `${count} ${errors.length} ${errors.length === 1 ? "agent" : "agents"} could not answer.` : count;
     if (data.jobs.some((j) => j.state === "waiting")) timer = setTimeout(poll, 2000);
   };
@@ -293,9 +271,8 @@ export function mcpSection(project, line = "The servers of this project, with th
   if (last) {
     show(last.data, last.at);
     if (last.data.cached) load();
-  } else if (auto) load(false);
-  const how = layout === "agents" ? line : `${line} ${mcpHow(only)}${project.dir === "~" ? " A switch adds a server to Claude or Codex, or removes it, through its CLI. The page keeps a copy, so an off server stays here." : ""}`;
-  return [el("div", { className: "section-head" }, el("h2", {}, title), el("div", { className: "button-row" }, check, ...actions)), how ? el("p", { className: "muted" }, how) : null, status, holder].filter(Boolean);
+  } else load(false);
+  return [el("div", { className: "section-head" }, el("h2", {}, title), el("div", { className: "button-row" }, check, ...actions)), line ? el("p", { className: "muted" }, line) : null, status, holder].filter(Boolean);
 }
 export function lastToolCheck() {
   return mcpLast.get(TOOLS_KEY)?.data ?? null;

@@ -163,7 +163,6 @@ pub fn slim(entry: &Value) -> Option<Value> {
         "title": if title.is_empty() { name.clone() } else { title },
         "name": name,
         "description": text(&server["description"], 300),
-        "website": server["websiteUrl"].as_str().and_then(|_| https(&server["websiteUrl"])),
         "remote": definition["type"] != "stdio",
         "definition": definition,
         "inputs": inputs,

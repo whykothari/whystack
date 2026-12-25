@@ -153,13 +153,6 @@ pub fn stack_lock() -> Result<crate::repo::RunLock, String> {
     crate::repo::stack_writer()
 }
 
-pub fn write_new(file: &Path, text: &str) -> Result<(), String> {
-    if let Some(parent) = file.parent() {
-        make_dir(parent)?;
-    }
-    write_file(file, text)
-}
-
 pub fn top_file(path: &str) -> Result<(PathBuf, String), String> {
     let full = root()?.join(path);
     let text = fs::read_to_string(&full).map_err(|e| format!("cannot read {path}: {e}"))?;

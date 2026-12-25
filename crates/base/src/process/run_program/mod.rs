@@ -31,7 +31,7 @@ pub struct Spec {
     pub program: PathBuf,
     pub args: Vec<OsString>,
     pub dir: Option<PathBuf>,
-    pub env: Vec<(OsString, Option<OsString>)>,
+    pub env: Vec<(OsString, OsString)>,
     pub stdin: Option<String>,
     pub limit: Duration,
     pub stderr: bool,
@@ -70,12 +70,7 @@ impl Spec {
     }
 
     pub fn env(&mut self, key: impl AsRef<OsStr>, value: impl AsRef<OsStr>) -> &mut Self {
-        self.env.push((key.as_ref().to_os_string(), Some(value.as_ref().to_os_string())));
-        self
-    }
-
-    pub fn env_remove(&mut self, key: impl AsRef<OsStr>) -> &mut Self {
-        self.env.push((key.as_ref().to_os_string(), None));
+        self.env.push((key.as_ref().to_os_string(), value.as_ref().to_os_string()));
         self
     }
 
@@ -174,10 +169,7 @@ fn base(spec: &Spec) -> Command {
         command.current_dir(dir);
     }
     for (key, value) in &spec.env {
-        match value {
-            Some(value) => command.env(key, value),
-            None => command.env_remove(key),
-        };
+        command.env(key, value);
     }
     command
 }

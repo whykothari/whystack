@@ -20,8 +20,6 @@ static REFRESHING: AtomicBool = AtomicBool::new(false);
 
 #[derive(Default, Clone)]
 pub struct Record {
-    pub url: String,
-    pub git_ref: Option<String>,
     pub commit: Option<String>,
     pub at: Option<u64>,
     pub tried: Option<u64>,
@@ -51,17 +49,10 @@ pub fn record_of(row: &Added) -> Record {
         .ok()
         .and_then(|f| fs::read_to_string(f).ok())
         .and_then(|t| serde_json::from_str(&t).ok())
+        .filter(|v: &Value| v["url"] == row.url && v["ref"].as_str() == row.git_ref.as_deref())
         .unwrap_or_default();
     let text = |key: &str| value[key].as_str().map(str::to_string);
-    let record = Record {
-        url: text("url").unwrap_or_default(),
-        git_ref: text("ref"),
-        commit: text("commit"),
-        at: value["at"].as_u64(),
-        tried: value["tried"].as_u64(),
-        error: text("error"),
-    };
-    if record.url == row.url && record.git_ref == row.git_ref { record } else { Record::default() }
+    Record { commit: text("commit"), at: value["at"].as_u64(), tried: value["tried"].as_u64(), error: text("error") }
 }
 
 fn write_record(row: &Added, record: &Record) -> Result<(), String> {
@@ -159,14 +150,7 @@ impl Staged {
             let _ = fs::rename(&old, &place);
             return Err(format!("cannot put the new copy in {}: {e}", place.display()));
         }
-        let record = Record {
-            url: row.url.clone(),
-            git_ref: row.git_ref.clone(),
-            commit: Some(self.commit.clone()),
-            at: Some(now()),
-            tried: Some(now()),
-            error: None,
-        };
+        let record = Record { commit: Some(self.commit.clone()), at: Some(now()), tried: Some(now()), error: None };
         write_record(row, &record)?;
         Ok(record)
     }

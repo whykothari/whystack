@@ -27,9 +27,6 @@
 .role-files .editor > p { margin: 8px 12px; }
 .role-files .editor-preview { min-height: 420px; padding: 12px 16px; }
 .role-files .explorer-path .button { min-height: 26px; padding-block: 2px; font-size: 13px; }
-.role-files .explorer-text { font-size: 13px; }
-.page-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
-.page-head h1 { margin-right: auto; }
 .mode-panel .chip { padding: 3px 10px; text-decoration: none; color: inherit; }
 .chip .icon { width: var(--icon-sm); height: var(--icon-sm); }
 .roles-split { grid-template-columns: 240px minmax(0, 1fr); }
@@ -103,7 +100,6 @@
 .role-head .role-num { font-size: 12px; }
 .role-num.zero, .role-row.sub .role-num { color: var(--muted); }
 .role-open:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 4px; }
-.role-mark:empty { display: none; }
 .role-act { display: flex; justify-content: flex-end; }
 .role-more { opacity: 0; }
 .role-row:hover .role-more, .role-more:focus-visible, .role-more[aria-expanded="true"] { opacity: 1; }
@@ -138,7 +134,6 @@
 .role-items.picks .role-item-source { grid-column: 3; }
 .role-items.picks .role-item-go { grid-column: 4; }
 .row.role-item.picked { background: var(--active); }
-.role-files .tree-item.active { background: var(--active); }
 .role-items { margin-top: 0; }
 .row.role-item, .role-cols { display: grid; grid-template-columns: minmax(0, 1fr) 170px 16px; align-items: center; gap: 6px; padding: 3px 12px 3px 16px; }
 .row.role-item { position: relative; min-height: 40px; }
@@ -191,8 +186,6 @@ a.role-item-main:focus-visible::after { outline: 2px solid var(--focus); outline
 .wizard-step h3 { margin: 16px 0 6px; font-size: 13px; font-weight: 600; }
 .wizard-form > label { margin-top: 4px; }
 .wizard-form input, .wizard-form select { font: inherit; }
-.label-row { display: flex; align-items: center; gap: 6px; margin-top: 4px; font-size: 13px; }
-.label-row > .small-text { margin-left: auto; }
 .info-button { min-height: 0; width: 24px; height: 24px; padding: 0; border: 0; background: none; color: var(--muted); }
 .info-button .icon { width: var(--icon-sm); height: var(--icon-sm); }
 .name-check.warn { background: none; padding: 0; color: var(--warn); }

@@ -6,17 +6,9 @@ pub const LOCK_FILE: &str = "write.lock";
 
 pub const LOCK_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
 
-pub const WRITERS: [&str; 5] = ["link", "deps", "mode", "init", "refresh"];
-
 pub struct RunLock {
     pub _run: MutexGuard<'static, ()>,
     pub file: Option<fs::File>,
-}
-
-impl RunLock {
-    pub fn holds_file(&self) -> bool {
-        self.file.is_some()
-    }
 }
 
 pub fn one_at_a_time() -> RunLock {
@@ -25,9 +17,6 @@ pub fn one_at_a_time() -> RunLock {
 
 pub fn stack_writer() -> Result<RunLock, String> {
     let mut lock = one_at_a_time();
-    if std::env::var_os("WHYSTACK_LOCKED").is_some_and(|v| v == "1") {
-        return Ok(lock);
-    }
     let path = whystack_base::whystack_folders::ensure_state_dir()?.join(LOCK_FILE);
     if fs::symlink_metadata(&path).is_ok_and(|m| !m.is_file()) {
         return Err(format!(

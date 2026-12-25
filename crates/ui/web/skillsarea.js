@@ -1,6 +1,6 @@
 import { el, icon, badge, keepFocus, announce } from "./dom.js";
 import { findAll } from "./search.js";
-import { skillLoad, OFF_TABLES, offLists } from "./model.js";
+import { skillLoad, offLists } from "./model.js";
 import { readUsage, readUsageAgain } from "./manage.js";
 import { allSkills, message, plural, say, SHELF } from "./forms.js";
 import { deleteSkills, firstSentence, offBadges, showSources, skillPanel } from "./skillrows.js";
@@ -34,7 +34,6 @@ function changeSummary(before, after) {
 export const picked = new Set();
 export const skillKey = (skill) => `${skill.owner}/${skill.name}`;
 export const LOAD_TEXT = { auto: "Auto", call: "Manual", mixed: "Mixed" };
-const LOAD_LONG = { auto: "Auto, starts by itself", call: "Manual, starts when you call it" };
 export let usageCounts = null;
 let usageFailed = false;
 function countsOf(data) {
@@ -155,8 +154,7 @@ export function skillsArea(model, refresh) {
     }
   };
   const offOther = [...new Set(Object.values(lists).flat())]
-    .filter((name) => !skills.some((s) => s.name === name))
-    .map((name) => [name, lists.skills.includes(name) ? "" : `off in ${OFF_TABLES.filter(([t]) => lists[t].includes(name)).map(([t]) => t[0].toUpperCase() + t.slice(1).split(".")[0]).join(", ")}`]);
+    .filter((name) => !skills.some((s) => s.name === name));
   const count = el("p", { className: "visually-hidden", role: "status" });
   const status = message();
   const detail = el("section", { id: "skill-detail", className: "skill-detail", hidden: true, ariaLabelledby: "skill-detail-title" });
@@ -216,7 +214,7 @@ export function skillsArea(model, refresh) {
       fill();
     };
     const sources = el("button", { type: "button", className: "link-button", ariaHaspopup: "dialog", title: "See the plugins" }, `${plural(offOther.length, "skill")} from other plugins ${offOther.length === 1 ? "is" : "are"} off.`, icon("chevron"));
-    sources.onclick = () => showSources(offOther.map(([name]) => name), sources);
+    sources.onclick = () => showSources(offOther, sources);
     const external = el("p", { className: "meta skill-external" },
       q ? `${found.length} of ${plural(skills.length, "skill")} shown.` : `${plural(skills.length, "skill")} in the stack.`,
       offOther.length ? " " : null,

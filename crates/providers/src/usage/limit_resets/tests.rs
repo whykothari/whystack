@@ -21,7 +21,6 @@ fn groups_claude_resets() {
     ]});
     let out = claude_resets(&block, 1_795_000_000);
     assert_eq!(out["count"], 4);
-    assert_eq!(out["next"], "g1");
     assert_eq!(out["options"][0]["label"], "5-hour reset");
     assert_eq!(out["options"][0]["count"], 3);
     assert_eq!(out["options"][1]["label"], "Fable reset");

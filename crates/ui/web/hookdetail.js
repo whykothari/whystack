@@ -300,7 +300,7 @@ function status(context, h) {
       set ? eventRows(h.events[a.id]) : el("div", { className: "hook-setup" }, whyNot(h, a)));
     box.ontoggle = () => { if (box.isConnected) opened[box.open ? "add" : "delete"](key); };
     return box;
-  })), h.source === "outside" || h.kind === "block" ? el("div", { className: "button-row hook-actions" },
+  })), h.source === "outside" || h.kind === "block" ? el("div", { className: "button-row" },
     h.copyOf ? null : act("Move to whystack…", () => moveHook(context, h)),
     h.source === "outside" ? act("Remove…", () => removeHook(context, h)) : null) : null];
 }

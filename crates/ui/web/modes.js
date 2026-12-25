@@ -27,7 +27,6 @@ export function modesOf(model) {
       parent,
       config,
       description: parent ? skillAbout(model, config.name) : role.description,
-      inherit,
       tools: inherit.filter((n) => toolNames.has(n)),
       skills: listIn(text, "skills"),
       plugins: listIn(text, "plugins"),

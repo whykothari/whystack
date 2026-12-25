@@ -49,11 +49,7 @@ pub fn reset_json(body: &str) -> Result<String, String> {
     let grant = if id == "claude" {
         let listed =
             |credit: &str| resets["options"].as_array().is_some_and(|list| list.iter().any(|o| o["id"] == credit));
-        match request["credit"].as_str() {
-            Some(credit) if listed(credit) => Some(credit.to_string()),
-            Some(_) => None,
-            None => resets["next"].as_str().map(str::to_string),
-        }
+        request["credit"].as_str().filter(|credit| listed(credit)).map(str::to_string)
     } else {
         None
     };

@@ -27,7 +27,6 @@
   .hook-list .role-row { grid-template-columns: minmax(0, 1fr) 132px 32px; padding-block: 8px; }
   .hook-list .role-head { grid-template-columns: minmax(0, 1fr) 132px 40px; }
 }
-.hook-list .role-family + .role-family { margin-top: 20px; }
 .icon-button.hook-sign, .icon-button.hook-sign:hover { width: 24px; height: 24px; min-height: 0; color: light-dark(#c98a00, #f0b429); cursor: default; }
 button.icon-button.hook-sign { cursor: pointer; }
 .reason-tip .hook-sign svg.icon { width: var(--icon); height: var(--icon); color: light-dark(#c98a00, #f0b429); stroke: currentColor; transform: none; }
@@ -86,6 +85,5 @@ button.icon-button.hook-sign { cursor: pointer; }
 .wizard-done { display: grid; justify-items: center; align-content: center; gap: 14px; min-height: 250px; font-size: 16px; font-weight: 500; }
 .wizard-done-mark { display: grid; place-items: center; width: 52px; height: 52px; border-radius: 50%; background: var(--text); color: var(--bg); }
 .wizard-done-mark .icon { width: 24px; height: 24px; }
-.hook-actions { margin-top: 16px; }
 .hook-message { margin: 20px 0; }
 .hook-split .hook-message span > .meta { margin-left: 10px; }
