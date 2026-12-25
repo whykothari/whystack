@@ -20,10 +20,9 @@ agent-name 1 crates/projects/src/project/mod.rs
 agent-name 12 crates/projects/src/project/refuse_links.rs
 agent-name 7 crates/projects/src/this_computer.rs
 agent-name 7 crates/stack/src/agent_settings.rs
-agent-name 6 crates/stack/src/hooks/edit_blocks.rs
 agent-name 3 crates/stack/src/hooks/mod.rs
 agent-name 7 crates/stack/src/plugins/check_marketplaces.rs
-agent-name 11 crates/stack/src/plugins/mod.rs
+agent-name 6 crates/stack/src/plugins/mod.rs
 agent-name 3 crates/stack/src/repo/git_files.rs
 agent-name 1 crates/stack/src/roles/dependencies.rs
 agent-name 2 crates/stack/src/roles/mode_lists.rs
@@ -49,7 +48,7 @@ write 3 crates/providers/src/mcp_servers/sync/add_switches.rs
 write 1 crates/providers/src/updates/install_update.rs
 write 1 crates/providers/src/updates/saved_jobs.rs
 write 4 crates/providers/src/updates/tests_more.rs
-write 9 crates/stack/src/plugins/mod.rs
+write 8 crates/stack/src/plugins/mod.rs
 write 5 crates/stack/src/registry/refresh.rs
 write 1 crates/stack/src/repo/write_lock.rs
 write 2 crates/stack/src/roles/dependencies.rs

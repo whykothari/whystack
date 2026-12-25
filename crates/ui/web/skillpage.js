@@ -178,9 +178,7 @@ export function newSkillPage(model, refresh, preset) {
   return [el("h1", {}, "New skill"), el("p", { className: "muted" }, "It gets a folder with a SKILL.md in the Agent Skills format."), form];
 }
 const frontDescription = (text) => /^---\r?\n[\s\S]*?^description:\s*(.*)$/m.exec(text ?? "")?.[1]?.trim().replace(/^["']|["']$/g, "") ?? "";
-function skillPreview(skill, file, text, model) {
-  if (!/\.md$/i.test(file)) return [el("pre", { className: "md-file" }, text)];
-  if (file !== "SKILL.md") return [el("div", { className: "md" }, ...markdown(text))];
+function skillPreview(skill, text, model) {
   return [
     el("p", { className: "skill-panel-about" }, frontDescription(text) || "No description."),
     skillFacts(skill, model, text),
@@ -313,7 +311,7 @@ export function skillPage(owner, name, file, model, refresh) {
     guardLeave(area, path, refresh);
     const view = el("div", { className: "skill-edit-preview", hidden: true });
     const preview = el("button", { type: "button", className: "icon-button", ariaPressed: "false" });
-    const draw = () => view.replaceChildren(...skillPreview(skill, current, area.value, model));
+    const draw = () => view.replaceChildren(...skillPreview(skill, area.value, model));
     const mark = (on) => {
       preview.ariaPressed = String(on);
       preview.ariaLabel = on ? "Stop preview" : "Preview";

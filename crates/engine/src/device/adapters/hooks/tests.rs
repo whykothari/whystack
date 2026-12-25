@@ -42,8 +42,8 @@ hooks = [{type="command", command="echo hello"}]"#,
     let mut p = page(&dir, Some(&dir));
     p.scan(&[]);
     let doc = p.finish();
-    assert_eq!(doc["counts"], json!({"total":2,"mayNotRun":0}));
     let hooks = doc["hooks"].as_array().unwrap();
+    assert_eq!(hooks.len(), 2);
     let block = hooks.iter().find(|v| v["kind"] == "block").unwrap();
     assert_eq!(block["agents"]["claude"], "runs");
     let outside = hooks.iter().find(|v| v["source"] == "outside").unwrap();
@@ -82,13 +82,12 @@ fn script_paths_and_project_identity() {
     p.scan(&[project]);
     let doc = p.finish();
     assert_eq!(doc["errors"].as_array().unwrap().len(), 1);
-    assert_eq!(doc["counts"]["total"], 3);
+    assert_eq!(doc["hooks"].as_array().unwrap().len(), 3);
     for item in doc["hooks"].as_array().unwrap() {
         assert!(item["scripts"][0]["text"].is_string(), "{item}");
         let checks = item["problems"].as_array().unwrap();
         assert!(checks.iter().any(|v| v["check"] == "script" && v["ok"] == true));
         if item["source"] == "project" {
-            assert_eq!(item["settings"].as_array().unwrap().len(), 2);
             assert!(checks.iter().any(|v| v["check"] == "matcher" && v["ok"] == false));
         } else {
             assert_eq!(item["plugin"], "demo@whystack");
@@ -190,7 +189,7 @@ fn manifest_and_default_file_share_one_plugin() {
     let mut p = page(&dir, Some(&dir));
     p.scan(&[]);
     let doc = p.finish();
-    assert_eq!(doc["counts"], json!({"total":1,"mayNotRun":1}));
+    assert_eq!(doc["hooks"].as_array().unwrap().len(), 1);
     let item = &doc["hooks"][0];
     assert_eq!(item["source"], "plugin");
     assert_eq!(item["agents"]["claude"], "off");

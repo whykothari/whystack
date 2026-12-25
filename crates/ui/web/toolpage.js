@@ -103,7 +103,7 @@ export function toolParts(tool, model, onData, refresh) {
     servers,
     kind: toolKind(servers),
     turnOn: () => pluginSwitches(tool.name),
-    mcp: () => mcpSection({ dir: "~" }, null, null, { key: TOOLS_KEY, pick: (s) => s.stack === base, layout: "agents", title: "MCP servers", auto: true, onData, named: true, changed: refresh, actions: addServer(tool, model, refresh, servers),
+    mcp: () => mcpSection({ dir: "~" }, null, null, { key: TOOLS_KEY, pick: (s) => s.stack === base, title: "MCP servers", onData, changed: refresh, actions: addServer(tool, model, refresh, servers),
       empty: servers.length ? "No agent loads its server now." : "This tool has no MCP server yet." }),
     skills: () => [
       el("div", { className: "section-head" }, el("h2", {}, "Skills"), ...addSkill(tool, model, base, refresh)),
@@ -118,6 +118,6 @@ export function outsideDetail(name, onData) {
   return el("div", { className: "split-detail plugin-detail" },
     el("div", { className: "product-head" }, mark(name, null, 40), el("h2", {}, name), badge("not in the stack", "warning")),
     el("p", { className: "muted" }, "Claude or Codex on this computer has this server, but no stack tool holds it."),
-    ...mcpSection({ dir: "~" }, SWITCH_LINE, null, { key: TOOLS_KEY, pick: (s) => s.name === name, layout: "agents", title: "On this computer", auto: true, onData, empty: "No agent lists this server now." }));
+    ...mcpSection({ dir: "~" }, SWITCH_LINE, null, { key: TOOLS_KEY, pick: (s) => s.name === name, title: "On this computer", onData, empty: "No agent lists this server now." }));
 }
 export const outsideServers = (data) => (data?.servers ?? []).filter((s) => !s.stack && (s.claude || s.codex));

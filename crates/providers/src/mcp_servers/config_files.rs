@@ -335,6 +335,5 @@ pub fn read_all(dir: &Path) -> Value {
             Value::Object(agents)
         })
         .collect();
-    let checks: serde_json::Map<String, Value> = agents.iter().map(|a| (a.to_string(), json!(check_kind(a)))).collect();
-    json!({ "agents": agents, "checks": checks, "servers": servers, "errors": errors, "switches": user })
+    json!({ "agents": agents, "servers": servers, "errors": errors })
 }

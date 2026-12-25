@@ -69,8 +69,6 @@ fn a_project_lists_its_worktrees_as_children() {
     let names: Vec<Value> = trees.iter().map(|t| t["name"].clone()).collect();
     assert_eq!(names, vec![json!("deep"), json!("side")]);
     for tree in trees {
-        assert_eq!(tree["worktree"], json!(true));
-        assert_eq!(tree["main"], json!(short(&space.join("main"))));
         assert!(tree["worktrees"].is_null());
     }
     assert_eq!(trees[0]["dir"], json!(short(&space.join("main/.claude/worktrees/deep"))));

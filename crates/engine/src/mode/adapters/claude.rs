@@ -174,7 +174,7 @@ impl ModeAdapter for Claude {
         vec![("claudeKeys", if keys.is_null() { json!([]) } else { keys }), ("mcp", json!(row.list("claude", "mcp")))]
     }
 
-    fn ready(&self, ctx: &mut Ctx, _dir: &Path, owned: &ProjectMode) -> Result<(), String> {
+    fn ready(&self, ctx: &mut Ctx, owned: &ProjectMode) -> Result<(), String> {
         let file = claude_json(&ctx.env.home);
         if !owned.list("claude", "off").is_empty() && !adapters::valid(ctx, &file) {
             return Err(format!(

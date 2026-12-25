@@ -62,7 +62,7 @@ fn create_preview_edit_and_switch() {
     run(&p, SAVE, &json!({"name":"demo","new":false,"json":DOC})).unwrap();
     let p = scan(&home, &stack);
     let item = p.items.values().next().unwrap();
-    assert_eq!(item["files"]["json"], DOC);
+    assert_eq!(fs::read_to_string(root.join("hooks/hooks.json")).unwrap(), DOC);
     assert_eq!(item["agents"]["codex"], "not set");
     assert_eq!(item["kind"], "plugin");
     run(&p, OFF, &json!({"id":first(&p),"agents":["claude"],"on":false})).unwrap();

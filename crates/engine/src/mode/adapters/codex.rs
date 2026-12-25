@@ -200,7 +200,7 @@ impl ModeAdapter for Codex {
         vec![("codex", json!(row.flag("codex", "file")))]
     }
 
-    fn ready(&self, ctx: &mut Ctx, _dir: &Path, owned: &ProjectMode) -> Result<(), String> {
+    fn ready(&self, ctx: &mut Ctx, owned: &ProjectMode) -> Result<(), String> {
         let home_cfg = codex_config(&ctx.env.home);
         if !wrote_home(owned) || !ctx.view.exists(&home_cfg) {
             return Ok(());

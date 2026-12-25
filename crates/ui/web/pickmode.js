@@ -14,7 +14,7 @@ export function openPickMode(model, kept = null, keptChecks = null, preset = nul
   keepReopen(() => (page ? page.reopen(state, ctx) : openPickMode(model, state, ctx)));
   const steps = { project: el("section", { className: "journey-step" }), mode: el("section", { className: "journey-step" }), settings: el("section", { className: "journey-step" }), dupes: el("section", { className: "journey-step" }), apply: el("section", { className: "journey-step" }) };
 
-  const heading = (n, text) => el("h3", { className: "journey-title", tabIndex: -1 }, text);
+  const heading = (text) => el("h3", { className: "journey-title", tabIndex: -1 }, text);
   const show = (section, ...nodes) => {
     section.replaceChildren(...nodes.filter(Boolean));
     section.hidden = nodes.filter(Boolean).length === 0;
@@ -169,7 +169,7 @@ export function openPickMode(model, kept = null, keptChecks = null, preset = nul
       };
     }
     show(steps.project,
-      heading(1, "Pick a project"),
+      heading("Pick a project"),
       count ? null : el("p", { className: "muted" }, "No project is in your workspaces yet. Add the folder that holds your projects."),
       search,
       search ? found : null,
@@ -224,7 +224,7 @@ export function openPickMode(model, kept = null, keptChecks = null, preset = nul
             m.of ? null : el("span", { className: "muted small-text" }, [m.meta, subs ? plural(subs, "sub-role") : "no sub-roles"].filter(Boolean).join(" · "))),
           m.name === p.role ? el("span", { className: "journey-tag mode" }, "now") : null);
       }));
-    show(steps.mode, heading(2, `Pick a mode for ${p.name}`),
+    show(steps.mode, heading(`Pick a mode for ${p.name}`),
       el("p", { className: "muted" }, "The mode decides the skills and tools that agents get in this project."),
       choices);
   }
@@ -240,7 +240,7 @@ export function openPickMode(model, kept = null, keptChecks = null, preset = nul
       state.choice = choice;
       return findDuplicates();
     };
-    show(steps.settings, heading(3, "Unknown config already exists"),
+    show(steps.settings, heading("Unknown config already exists"),
       el("p", { className: "muted" }, ".whystack/config.toml"),
       configFold(state, model, hasMode(p) ? state.modes.find((m) => m.name === p.role) : null),
       el("div", { className: "journey-options" },
@@ -251,7 +251,7 @@ export function openPickMode(model, kept = null, keptChecks = null, preset = nul
 
   function drawDupes() {
     if (state.step !== DUPES || applied()) return show(steps.dupes);
-    show(steps.dupes, heading(3, "These come two times"),
+    show(steps.dupes, heading("These come two times"),
       duplicatesStep({
         report: state.dupes, choices: ctx.dupes, tab: state.dupeTab ?? "plugins", model, bodyOf,
         onTab: (tab) => (state.dupeTab = tab), onReport: (report) => (state.dupes = report),
@@ -278,7 +278,7 @@ export function openPickMode(model, kept = null, keptChecks = null, preset = nul
     const asked = state.dupes && anyDuplicates(state.dupes) ? DUPES : hasSettings() ? 2 : null;
     const back = page || !asked ? leave : () => go(asked);
     if (!state.run) {
-      return show(steps.apply, heading(3, `Apply ${state.mode} mode to ${p.name} project`),
+      return show(steps.apply, heading(`Apply ${state.mode} mode to ${p.name} project`),
         pickSummary(ctx, p, state.modes.find((m) => m.name === state.mode), model, {
           fromMode: hasMode(p) ? state.modes.find((m) => m.name === p.role) : null,
           ...(hasSettings() ? { choice: state.choice, settings: state.check.settings, oldMode: hasMode(p) ? state.modes.find((m) => m.name === p.role) : null } : {}),
@@ -290,7 +290,7 @@ export function openPickMode(model, kept = null, keptChecks = null, preset = nul
     }
     const { result, busy } = state.run;
     if (busy) {
-      return show(steps.apply, heading(3, `Apply ${state.mode} mode to ${p.name} project`), el("p", { role: "status" }, `Running whystack mode ${state.mode}.`));
+      return show(steps.apply, heading(`Apply ${state.mode} mode to ${p.name} project`), el("p", { role: "status" }, `Running whystack mode ${state.mode}.`));
     }
     if (result.ok) {
       const changed = result.changed ?? 0;

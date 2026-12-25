@@ -9,7 +9,6 @@ publish.workspace = true
 [dependencies]
 whystack-base = { workspace = true }
 whystack-engine = { workspace = true }
-whystack-projects = { workspace = true }
 whystack-stack = { workspace = true }
 
 [dev-dependencies]

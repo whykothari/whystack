@@ -39,37 +39,13 @@ pub fn main_clone(dir: &Path) -> Option<PathBuf> {
 }
 
 pub fn whystack(args: &[&str]) -> Result<String, String> {
-    whystack_held(&lock_for(args)?, args)
-}
-
-pub fn lock_for(args: &[&str]) -> Result<RunLock, String> {
-    if args.first().is_some_and(|a| WRITERS.contains(a)) { stack_writer() } else { Ok(one_at_a_time()) }
-}
-
-pub fn whystack_held(held: &RunLock, args: &[&str]) -> Result<String, String> {
-    run_cli(held, &crate::find_stack::cli(), args)
-}
-
-pub fn run_cli(held: &RunLock, cli: &Path, args: &[&str]) -> Result<String, String> {
-    let out = run_out(held, cli, args)?;
+    let _held = one_at_a_time();
+    let mut command = Spec::new(crate::find_stack::cli());
+    command.args(args).current_dir(root()?).limit(crate::find_stack::CLI_LIMIT).with_stderr();
+    let out = run_program::run(&command).map_err(|e| format!("cannot run whystack: {e}"))?;
     let mut output = out.stdout.clone();
     output.push_str(&out.stderr);
     Ok(json!({ "ok": out.ok, "output": output.trim_end() }).to_string())
-}
-
-pub fn whystack_split_held(held: &RunLock, args: &[&str]) -> Result<(bool, String, String), String> {
-    let out = run_out(held, &crate::find_stack::cli(), args)?;
-    Ok((out.ok, out.stdout.clone(), out.stderr.trim_end().to_string()))
-}
-
-pub fn run_out(held: &RunLock, cli: &Path, args: &[&str]) -> Result<run_program::Output, String> {
-    let root = root()?;
-    let mut command = Spec::new(cli);
-    if held.holds_file() {
-        command.env("WHYSTACK_LOCKED", "1");
-    }
-    command.args(args).current_dir(&root).limit(crate::find_stack::CLI_LIMIT).with_stderr();
-    run_program::run(&command).map_err(|e| format!("cannot run whystack: {e}"))
 }
 
 pub fn check_json() -> Result<String, String> {

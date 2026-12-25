@@ -218,17 +218,6 @@ fn diff(old: &Value, new: &Value, at: &mut Path, out: &mut Vec<Op>) {
     }
 }
 
-pub fn apply_ops(value: &Value, ops: &[Op]) -> Value {
-    let mut out = value.clone();
-    for op in ops {
-        match &op.value {
-            Some(v) => set(&mut out, &op.path, v.clone()),
-            None => del(&mut out, &op.path),
-        }
-    }
-    out
-}
-
 pub fn merge_ops(value: &Value, ops: &[Op]) -> Value {
     let mut out = value.clone();
     for op in ops {
@@ -242,10 +231,6 @@ pub fn merge_ops(value: &Value, ops: &[Op]) -> Value {
         }
     }
     out
-}
-
-pub fn object() -> Value {
-    Value::Object(Map::new())
 }
 
 #[cfg(test)]
@@ -275,7 +260,7 @@ mod tests {
         let new = json!({ "a": 1, "b": { "c": 3, "d": 4 } });
         let found = ops(&old, &new);
         let now = json!({ "a": 1, "b": { "c": 2 }, "gone": { "x": 1 }, "act": true });
-        assert_eq!(apply_ops(&now, &found), json!({ "a": 1, "b": { "c": 3, "d": 4 }, "act": true }));
+        assert_eq!(merge_ops(&now, &found), json!({ "a": 1, "b": { "c": 3, "d": 4 }, "act": true }));
     }
 
     #[test]

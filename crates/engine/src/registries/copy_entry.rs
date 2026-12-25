@@ -293,11 +293,3 @@ pub fn install(
     backup::change(&stack, name, old.as_deref(), incoming, false, |to| source.put(&from, to))?;
     Ok(json!({"ok":true}))
 }
-
-pub fn pick(registry: &str, kind: Kind, name: &str) -> Result<(), String> {
-    let result = install(registry, kind.text(), name, false, None)?;
-    if result["clash"].is_object() {
-        return Err(format!("{name} is already in the stack"));
-    }
-    Ok(())
-}

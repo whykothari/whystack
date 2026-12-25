@@ -104,7 +104,6 @@ body *:not(#main)::-webkit-scrollbar { display: none; }
 .agent-open .agent-row-end > .icon { width: 14px; height: 14px; color: var(--muted); }
 .agent-lists > * + * { border-top: 1px solid var(--border); }
 .agent-row-end { display: flex; flex: none; align-items: center; gap: 8px; margin-left: auto; }
-.is-off .role-name { color: var(--muted); }
 
 .mode-journey { margin: 12px 0 0; padding: 20px; border: 1px solid var(--border); border-radius: 12px; background: var(--side); }
 .mode-pick { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; }

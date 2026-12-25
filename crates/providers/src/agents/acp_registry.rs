@@ -49,7 +49,6 @@ fn slim(registry: &Value) -> Vec<Value> {
                 "authors": authors,
                 "license": text(&agent["license"], 64),
                 "website": https(&agent["website"]),
-                "repository": https(&agent["repository"]),
                 "distribution": ways,
                 "provider": provider,
             })
@@ -80,7 +79,7 @@ pub fn registry_json(fresh: bool) -> Result<String, String> {
     }
     match fetch() {
         Ok(agents) => {
-            let mut result = json!({ "agents": agents, "fetchedAt": seconds_now(), "source": REGISTRY_URL });
+            let mut result = json!({ "agents": agents, "fetchedAt": seconds_now() });
             if let Err(e) = save(&file, &result.to_string()) {
                 result["saveError"] = json!(e);
             }
@@ -104,14 +103,14 @@ mod tests {
     fn keeps_safe_fields() {
         let registry = json!({ "agents": [
             { "id": "muse-code", "name": "Muse Code", "version": "1.4.24", "authors": ["Meta"],
-              "website": "https://dev.meta.ai/docs/muse-code", "repository": "javascript:alert(1)",
+              "website": "javascript:alert(1)",
               "distribution": { "binary": {} } },
             { "id": "../bad", "name": "Bad" }
         ]});
         let agents = slim(&registry);
         assert_eq!(agents.len(), 1);
         assert_eq!(agents[0]["provider"], "muse");
-        assert_eq!(agents[0]["repository"], Value::Null);
+        assert_eq!(agents[0]["website"], Value::Null);
         assert_eq!(agents[0]["distribution"], json!(["binary"]));
     }
 }

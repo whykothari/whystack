@@ -1,7 +1,7 @@
 import { el, icon, getJson, postJson, roleMenu } from "./dom.js";
 
 export function openIn(dir) {
-  const controls = el("div", { className: "button-row", id: "project-open" });
+  const controls = el("div", { className: "button-row" });
   const error = el("p", { className: "warn", role: "alert", hidden: true });
   const showError = (reason) => {
     error.textContent = reason.message;

@@ -135,10 +135,10 @@ let scopeId = "all";
 function usageTiles(L) {
   const buttons = ["tile-tokens", "tile-cost", "tile-limit", "tile-model"].map((kind) => {
     const head = HEADS[["tile-tokens", "tile-cost", "tile-limit", "tile-model"].indexOf(kind)];
-    const parts = { chip: el("span", { className: "tile-chip" }), value: el("span", { className: "tile-value" }), extra: el("span", { className: "tile-extra" }), rows: el("span", { className: "tile-rows" }), line: el("span", { className: "tile-line" }) };
+    const parts = { chip: el("span", { className: "tile-chip" }), value: el("span", { className: "tile-value" }), extra: el("span", { className: "tile-extra" }), rows: el("span", { className: "tile-rows" }) };
     const label = el("span", { className: "tile-head" }, icon(head.icon), el("span", { className: "tile-name" }, head.name), parts.chip);
     const button = el("button", { type: "button", className: `tile ${kind}`, hidden: true }, label,
-      el("span", { className: "tile-body" }, parts.value, parts.extra, parts.rows, parts.line));
+      el("span", { className: "tile-body" }, parts.value, parts.extra, parts.rows));
     return { button, parts };
   });
   const holder = el("div", { className: "tiles" }, ...buttons.map((b) => b.button));
@@ -161,7 +161,6 @@ function usageTiles(L) {
       parts.value.hidden = !!tile.rows;
       parts.extra.hidden = !(tile.change || tile.days || tile.split);
       parts.rows.hidden = !tile.rows;
-      parts.line.hidden = !tile.line;
       parts.chip.textContent = `${scope.id === "all" ? "All" : scope.name} \u00b7 ${HEADS[i].chip}`;
       if (tile.rows) {
         parts.rows.replaceChildren(...tile.rows.map((r) => el("span", { className: "tile-row" },
@@ -175,7 +174,6 @@ function usageTiles(L) {
       }
       parts.value.textContent = tile.value;
       parts.value.title = tile.tip ?? "";
-      parts.line.textContent = show(tile.line);
       const said = [];
       parts.extra.replaceChildren();
       if (tile.change) {
@@ -197,7 +195,7 @@ function usageTiles(L) {
           el("span", { className: "tile-split-key" }, ...tile.split.map((p) => el("span", {}, `${p.name} ${p.value}`))));
         said.push(tile.split.map((p) => `${p.name.toLowerCase()} ${p.value}`).join(", "));
       }
-      button.ariaLabel = `${label}: ${tile.value}${tile.tip ? `. ${tile.tip}` : ""}${said.length ? `, ${said.join(", ")}` : ""}${tile.line ? `, ${tile.line}` : ""}. ${scope.name}.${nextText}`;
+      button.ariaLabel = `${label}: ${tile.value}${tile.tip ? `. ${tile.tip}` : ""}${said.length ? `, ${said.join(", ")}` : ""}. ${scope.name}.${nextText}`;
     });
     holder.hidden = buttons.every((b) => b.button.hidden);
   };

@@ -2,7 +2,7 @@ import { el, icon, keepFocus } from "./dom.js";
 import { limitsSection, skillsUsage } from "./manage.js";
 import { costOf, data, load, METRICS, PERIODS, PROVIDERS, readError, reading, readPrefs, savePrefs, SERIES_ORDER, tokensOf } from "./usagedata.js";
 import { breakdown, closeOnBackdrop, overview, summary, toggleGroup, totals } from "./usagechart.js";
-export { costAmount, costText, costValue, noPrice, PROVIDERS, tokensOf, tokensText } from "./usagedata.js";
+export { costAmount, costValue, noPrice, PROVIDERS, tokensOf, tokensText } from "./usagedata.js";
 
 export let modal = null;
 export function openUsage({ tab, provider, onClose }) {
@@ -149,7 +149,6 @@ export function weekUsage() {
   for (const [id, t] of all.byProvider) if (tokensOf(t) > 0) scopes.set(id, summary({ days: 7, provider: id }));
   return new Map([...scopes].map(([id, sum]) => [id, {
     total: sum.total,
-    top: [...sum.byModel].sort((a, b) => tokensOf(b.totals) - tokensOf(a.totals))[0] ?? null,
     models: [...sum.byModel.reduce((m, x) => m.set(x.model, (m.get(x.model) ?? 0) + tokensOf(x.totals)), new Map())]
       .map(([model, tokens]) => ({ model, tokens })).filter((m) => m.tokens > 0).sort((a, b) => b.tokens - a.tokens),
     days: sum.byBucket.map((b, i) => ({ at: sum.period.list[i].at, tokens: tokensOf(b.totals), cost: costOf(b.totals) })),

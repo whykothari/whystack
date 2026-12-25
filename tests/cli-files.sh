@@ -169,11 +169,11 @@ ln -s "$work/outside" "$HOME/.whystack/stack/.claude-plugin/marketplace.json.new
 expect "deps with a link in the way" "$whystack" deps
 has "$work/outside" keep && pass "deps leaves the link target alone" || fail "deps leaves the link target alone"
 [ ! -L "$HOME/.whystack/stack/.claude-plugin/marketplace.json" ] && pass "the marketplace stays a file" || fail "the marketplace stays a file"
-WHYSTACK_LOCKED= expect "a second deps gets the lock" "$whystack" deps
+expect "a second deps gets the lock" "$whystack" deps
 mkdir -p "$work/lockdir"
 mv "$HOME/.whystack/state/write.lock" "$work/lockdir/"
 mkdir "$HOME/.whystack/state/write.lock"
-WHYSTACK_LOCKED= refuse "deps stops on a lock folder" "$whystack" deps
+refuse "deps stops on a lock folder" "$whystack" deps
 rmdir "$HOME/.whystack/state/write.lock"
 
 v="$work/new-private"

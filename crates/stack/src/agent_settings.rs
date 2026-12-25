@@ -1,21 +1,11 @@
 use crate::Stack;
 use crate::check_all::Report;
-use crate::find_stack::stack;
 use crate::stack_files::toml_json;
 use serde_json::{Map, Value, json};
 use std::fs;
 use std::path::PathBuf;
 
 pub const STACK_FILE: &str = "agents/stack.toml";
-
-pub fn stack_file() -> Result<(PathBuf, String), String> {
-    let full = stack()?.join(STACK_FILE);
-    if !crate::repo::is_plain_file(&stack()?, &full) {
-        return Err(format!("{STACK_FILE} is not a plain file in the stack, so the page does not read it"));
-    }
-    let text = fs::read_to_string(&full).map_err(|e| format!("cannot read {STACK_FILE}: {e}"))?;
-    Ok((full, text))
-}
 
 pub use whystack_base::json_paths::merge as jq_merge;
 
