@@ -248,17 +248,17 @@ pub fn run_watched(spec: &Spec, started: &dyn Fn(u32)) -> Result<Output, Error> 
     let out = reader(child.stdout.take().map(|p| Box::new(p) as Box<dyn Read + Send>));
     let err = reader(child.stderr.take().map(|p| Box::new(p) as Box<dyn Read + Send>));
     let start = Instant::now();
-    let status = loop {
-        if let Some(status) = child.try_wait().map_err(|e| Error::Io(e.to_string()))? {
-            break Some(status);
-        }
-        if start.elapsed() > spec.limit {
-            let _ = child.kill();
-            let _ = child.wait();
+    let (send, ended) = mpsc::channel();
+    thread::spawn(move || {
+        let _ = send.send(child.wait());
+    });
+    let status = match ended.recv_timeout(spec.limit) {
+        Ok(status) => Some(status.map_err(|e| Error::Io(e.to_string()))?),
+        Err(_) => {
             kill_group(group);
-            break None;
+            let _ = ended.recv_timeout(PIPE_GRACE);
+            None
         }
-        thread::sleep(Duration::from_millis(20));
     };
     let end = Instant::now().max(start + spec.limit) + PIPE_GRACE;
     let collect = |take: mpsc::Receiver<String>| {
