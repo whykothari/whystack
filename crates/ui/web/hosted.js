@@ -3,7 +3,7 @@ import { el, icon, badge, getJson } from "./dom.js";
 const REPO = "https://github.com/whykothari/whystack";
 
 function copyBlock(command) {
-  const copy = el("button", { type: "button", className: "icon-button", title: "Copy", ariaLabel: `Copy ${command}` }, icon("file"));
+  const copy = el("button", { type: "button", className: "icon-button", title: "Copy", ariaLabel: `Copy ${command}` }, icon("copy"));
   copy.onclick = () => navigator.clipboard.writeText(command).then(() => {
     copy.replaceChildren(icon("check"));
     copy.ariaLabel = "Copied";

@@ -289,7 +289,7 @@ export function marketplaceArea(refresh) {
         el("span", { className: "button-row" },
           el("button", { type: "button", className: "icon-button", ariaLabel: `Refresh ${shop.name}`, title: "Refresh",
             onclick: () => run(`Refreshing ${shop.name}.`, () => postJson("api/registries/update", { name: shop.name })) }, icon("sync")),
-          shop.builtIn ? null : el("button", { type: "button", className: "icon-button", ariaLabel: `Remove ${shop.name}`, title: "Remove",
+          shop.builtIn ? null : el("button", { type: "button", className: "icon-button danger-icon", ariaLabel: `Remove ${shop.name}`, title: "Remove",
             onclick: () => run(`Removing ${shop.name}.`, () => remove(shop)) }, icon("trash"))));
     }));
     fill();

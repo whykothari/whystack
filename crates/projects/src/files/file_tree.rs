@@ -26,13 +26,16 @@ pub const SETUP_DIRS: [&str; 10] = [
     ".github/prompts",
 ];
 
-pub const SKIP: [&str; 6] = ["node_modules", ".git", "sessions", "projects", "cache", "worktrees"];
+pub const SKIP: [&str; 8] =
+    ["node_modules", ".git", "sessions", "projects", "cache", "worktrees", "secrets", "credentials"];
 
 pub const NESTED: [&str; 3] = ["AGENTS.md", "CLAUDE.md", "GEMINI.md"];
 
-pub const MAX_FILES: usize = 400;
+pub const MAX_FILES: usize = 2000;
 
 pub const MAX_DEPTH: usize = 5;
+
+pub const SHOWN_DEPTH: usize = 10;
 
 pub const MAX_PARTS: usize = MAX_DEPTH + 1;
 
@@ -45,8 +48,8 @@ pub fn looks_secret(name: &str) -> bool {
         || [".key", ".pem", ".p12"].iter().any(|end| name.ends_with(end))
 }
 
-pub fn walk(root: &Path, dir: &Path, depth: usize, out: &mut Vec<String>) {
-    if depth > MAX_DEPTH || out.len() >= MAX_FILES {
+pub fn walk(root: &Path, dir: &Path, depth: usize, deepest: usize, out: &mut Vec<String>) {
+    if depth > deepest || out.len() >= MAX_FILES {
         return;
     }
     let mut entries: Vec<PathBuf> = fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()).collect();
@@ -58,7 +61,7 @@ pub fn walk(root: &Path, dir: &Path, depth: usize, out: &mut Vec<String>) {
         let name = path.file_name().unwrap_or_default().to_string_lossy();
         if meta.is_dir() {
             if !SKIP.contains(&name.as_ref()) {
-                walk(root, &path, depth + 1, out);
+                walk(root, &path, depth + 1, deepest, out);
             }
         } else if (meta.is_file() || meta.file_type().is_symlink())
             && name != ".DS_Store"
@@ -97,6 +100,14 @@ pub fn nested_walk(root: &Path, dir: &Path, depth: usize, out: &mut Vec<String>)
 }
 
 pub fn setup_files(root: &Path) -> Vec<String> {
+    files_down_to(root, MAX_DEPTH)
+}
+
+pub fn shown_files(root: &Path) -> Vec<String> {
+    files_down_to(root, SHOWN_DEPTH)
+}
+
+fn files_down_to(root: &Path, deepest: usize) -> Vec<String> {
     let mut out: Vec<String> = TOP_FILES
         .iter()
         .filter(|f| root.join(f).is_file() && inside(root, &root.join(f)).is_ok())
@@ -104,8 +115,13 @@ pub fn setup_files(root: &Path) -> Vec<String> {
         .collect();
     for dir in SETUP_DIRS {
         let full = root.join(dir);
-        if is_dir_not_link(&full) && inside(root, &full.join("x")).is_ok() {
-            walk(root, &full, dir.split('/').count(), &mut out);
+        if inside(root, &full.join("x")).is_err() {
+            continue;
+        }
+        if full.is_symlink() {
+            out.push(dir.to_string());
+        } else if full.is_dir() {
+            walk(root, &full, dir.split('/').count(), deepest, &mut out);
         }
     }
     let ls_files = |kind: &[&str]| {
@@ -141,7 +157,7 @@ pub fn setup_files(root: &Path) -> Vec<String> {
 
 pub fn tree_json(dir: &str) -> Result<String, String> {
     let root = allowed(dir)?;
-    let files = setup_files(&root);
+    let files = shown_files(&root);
     Ok(json!({
         "dir": short(&root),
         "files": files,

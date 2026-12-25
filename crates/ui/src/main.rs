@@ -94,6 +94,7 @@ fn main() {
     }
     if find_stack::root().is_ok() {
         thread::spawn(whystack_engine::registries::refresh_old);
+        thread::spawn(whystack_projects::project::folder_facts::read_missing);
     }
     let opener_file = save_token().unwrap_or_else(|e| {
         eprintln!("whystack-ui: {e}");

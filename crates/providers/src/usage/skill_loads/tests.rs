@@ -188,3 +188,13 @@ fn counts_a_codex_read_once() {
     assert_eq!(counts.skills.get(&key("bro")), Some(&1));
     assert_eq!(counts.skills.len(), 2);
 }
+
+#[test]
+fn finds_the_sessions_of_one_project() {
+    let (logs, dir) = (Path::new("/h/.claude/projects"), Path::new("/h/work/my.app"));
+    let is = |folder: &str| is_of(dir, &logs.join(folder).join("a.jsonl"), Kind::Claude, logs);
+    assert_eq!(claude_folder(dir), "-h-work-my-app");
+    assert!(is("-h-work-my-app"));
+    assert!(is("-h-work-my-app--claude-worktrees-fix"));
+    assert!(!is("-h-work-my-app-two"));
+}

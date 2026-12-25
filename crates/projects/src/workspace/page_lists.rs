@@ -1,16 +1,20 @@
 use super::*;
 
-pub fn workspaces_json() -> Result<String, String> {
-    let list: Vec<Value> = saved()?
+pub fn workspace_groups(saved: &[PathBuf], hidden: &[PathBuf]) -> Vec<Value> {
+    saved
         .iter()
         .map(|w| {
             json!({
                 "path": short(w),
                 "exists": w.is_dir(),
-                "projects": projects_in(w),
+                "projects": projects_in(w, hidden),
             })
         })
-        .collect();
+        .collect()
+}
+
+pub fn workspaces_json() -> Result<String, String> {
+    let list = workspace_groups(&saved()?, &hidden()?);
     let projects: Vec<Value> = added()?
         .iter()
         .map(|p| {
@@ -24,8 +28,9 @@ pub fn workspaces_json() -> Result<String, String> {
     Ok(json!({ "workspaces": list, "added": projects, "picker": cfg!(target_os = "macos") }).to_string())
 }
 
-pub fn projects_in(workspace: &Path) -> Vec<Value> {
-    subdirs(workspace).iter().flat_map(|dir| with_sub_projects(dir)).collect()
+pub fn projects_in(workspace: &Path, hidden: &[PathBuf]) -> Vec<Value> {
+    let is_hidden = |node: &Value| node["dir"].as_str().is_some_and(|dir| hidden.iter().any(|h| short(h) == dir));
+    subdirs(workspace).iter().flat_map(|dir| with_sub_projects(dir)).filter(|node| !is_hidden(node)).collect()
 }
 
 pub fn preview_json(body: &str) -> Result<String, String> {

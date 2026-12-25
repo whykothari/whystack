@@ -19,6 +19,7 @@ impl Install {
 
 pub struct Agent {
     pub id: &'static str,
+    pub project_files: &'static [&'static str],
     pub company: &'static str,
     pub name: &'static str,
     pub bins: &'static [&'static str],

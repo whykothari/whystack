@@ -3,6 +3,7 @@ use crate::agents::agent_port::AgentActs;
 
 pub const AGENT: Agent = Agent {
     id: "cursor",
+    project_files: &[".cursor/mcp.json"],
     company: "xAI",
     name: "Cursor",
     bins: &["cursor-agent", "cursor"],

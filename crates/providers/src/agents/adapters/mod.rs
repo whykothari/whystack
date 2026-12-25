@@ -5,6 +5,7 @@ pub mod codex;
 pub mod copilot;
 pub mod cursor;
 pub mod grok;
+pub mod open_in;
 pub mod standard;
 
 pub use agent_table::{Agent, Install};

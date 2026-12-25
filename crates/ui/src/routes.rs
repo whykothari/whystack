@@ -52,6 +52,14 @@ pub fn route(path: &str, query: &str) -> (&'static str, &'static str, String) {
         }
         "/api/skills/sources" => agent_plugins::skill_sources_json(&get("names").unwrap_or_default()),
         "/api/workspaces" => workspace::workspaces_json(),
+        "/api/projects/grid" => engine::mode::project_grid::grid_json(),
+        "/api/project/open" => agents::adapters::open_in::list_json(&get("dir").unwrap_or_default()),
+        "/api/project/setup" => engine::mode::project_grid::setup_json(&get("dir").unwrap_or_default()),
+        "/api/project/skills" => agent_plugins::project_skills_json(&get("dir").unwrap_or_default()),
+        "/api/project/skill" => agent_plugins::project_skill_json(&get("path").unwrap_or_default()),
+        "/api/project/facts" => projects::project::folder_facts::facts_json(&get("dir").unwrap_or_default()),
+        "/api/project/languages" => projects::project::languages::languages_json(&get("dir").unwrap_or_default()),
+        "/api/project/usage" => skill_loads::project_usage_json(&get("dir").unwrap_or_default()),
         "/api/project/tree" => files::tree_json(&get("dir").unwrap_or_default()),
         "/api/project/changes" => mode_diff::changes_json(&get("dir").unwrap_or_default()),
         "/api/use/files" => mode_diff::files_json(&get("dir").unwrap_or_default()),
@@ -99,11 +107,13 @@ pub fn post(path: &str, body: &str) -> (&'static str, &'static str, String) {
         "/pair/status" => pairing::status_json(body),
         "/api/check" => repo::check_json(),
         "/api/use" => engine::mode::mode_page::use_json(body),
+        "/api/use/duplicates" => engine::mode::duplicates::duplicates_json(body),
         "/api/use/preview" => engine::mode::mode_page::preview_json(body),
         "/api/run" => engine::mode::mode_page::run_json(body),
         "/api/mcp/login" => mcp_servers::login_json(body),
         "/api/mcp/logout" => mcp_servers::logout_json(body),
         "/api/mcp/toggle" => engine::mcp_servers::switch_servers::toggle_json(body),
+        "/api/project/switch" => engine::plugins::switch_plugins::project_switch_json(body),
         "/api/plugins/set" => engine::plugins::switch_plugins::set_json(body),
         "/api/connections/set" => connected_agents::set_json(body),
         "/api/connections/dismiss" => connected_agents::dismiss_json(body),
@@ -118,13 +128,17 @@ pub fn post(path: &str, body: &str) -> (&'static str, &'static str, String) {
         "/api/setup" => find_stack::setup_json(body),
         "/api/workspaces/add" => workspace::add_json(body),
         "/api/workspaces/choose" => folder_picker::choose_json(),
+        "/api/folders/add" => workspace::add_folder_json(body),
+        "/api/folders/choose" => folder_picker::choose_folder_json(),
         "/api/folders/pick" => workspace::pick_json(),
         "/api/folders/preview" => workspace::preview_json(body),
         "/api/workspaces/ready" => folder_picker::ready_json(),
-        "/api/workspaces/remove" => workspace::remove_json(body),
-        "/api/workspaces/add-project" => workspace::add_project_json(body),
-        "/api/workspaces/remove-project" => workspace::remove_project_json(body),
+        "/api/projects/remove" => workspace::remove_projects_json(body),
+        "/api/project/open" => agents::adapters::open_in::open_json(body),
         "/api/project/write" => engine::mode::project_files::write_json(body),
+        "/api/project/instructions/rename" => engine::mode::project_files::rename_json(body),
+        "/api/project/skill/add" => engine::mode::project_files::add_skill_json(body),
+        "/api/project/skill/delete" => engine::mode::project_files::delete_skill_json(body),
         "/api/project/delete" => engine::mode::project_files::delete_json(body),
         "/api/stack/write" => stack_files::write_json(body),
         "/api/stack/skill" => skills::new_skill_json(body),
@@ -153,11 +167,10 @@ pub fn post(path: &str, body: &str) -> (&'static str, &'static str, String) {
 }
 
 pub fn body_limit(path: &str) -> usize {
-    if path.starts_with("/api/hooks/") || path.starts_with("/api/stack/") || path == "/api/project/write" {
-        stack_files::MAX_FILE
-    } else {
-        MAX_BODY
-    }
+    let large = path.starts_with("/api/hooks/")
+        || path.starts_with("/api/stack/")
+        || ["/api/project/write", "/api/projects/remove"].contains(&path);
+    if large { stack_files::MAX_FILE } else { MAX_BODY }
 }
 
 pub fn json_result(result: Result<String, String>) -> (&'static str, &'static str, String) {

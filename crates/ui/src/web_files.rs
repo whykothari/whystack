@@ -12,8 +12,10 @@ macro_rules! page {
     };
 }
 
-pub const PAGES: [(&str, &str, &str); 70] = [
+pub const PAGES: [(&str, &str, &str); 82] = [
     page!("/", "index.html"),
+    page!("/agentsetup.js", "agentsetup.js"),
+    page!("/openin.js", "openin.js"),
     page!("/app.css", "app.css"),
     page!("/app.js", "app.js"),
     page!("/auth.js", "auth.js"),
@@ -23,6 +25,7 @@ pub const PAGES: [(&str, &str, &str); 70] = [
     page!("/edit.js", "edit.js"),
     page!("/editor.css", "editor.css"),
     page!("/explorer.js", "explorer.js"),
+    page!("/fileframe.js", "fileframe.js"),
     page!("/folderpicker.js", "folderpicker.js"),
     page!("/forms.js", "forms.js"),
     page!("/highlight.js", "highlight.js"),
@@ -36,6 +39,7 @@ pub const PAGES: [(&str, &str, &str); 70] = [
     page!("/navorder.js", "navorder.js"),
     page!("/notices.js", "notices.js"),
     page!("/palette.js", "palette.js"),
+    page!("/pickduplicates.js", "pickduplicates.js"),
     page!("/pickfolds.js", "pickfolds.js"),
     page!("/pickmode.js", "pickmode.js"),
     page!("/pickparts.js", "pickparts.js"),
@@ -46,6 +50,13 @@ pub const PAGES: [(&str, &str, &str); 70] = [
     page!("/plugins.css", "plugins.css"),
     page!("/plugins.js", "plugins.js"),
     page!("/projects.js", "projects.js"),
+    page!("/projectskills.js", "projectskills.js"),
+    page!("/projectadd.js", "projectadd.js"),
+    page!("/projectagents.js", "projectagents.js"),
+    page!("/projectplugins.js", "projectplugins.js"),
+    page!("/projectfacts.js", "projectfacts.js"),
+    page!("/projectmode.js", "projectmode.js"),
+    page!("/projectskilllist.js", "projectskilllist.js"),
     page!("/providers.js", "providers.js"),
     page!("/marketitem.js", "marketitem.js"),
     page!("/marks.js", "marks.js"),
@@ -82,6 +93,7 @@ pub const PAGES: [(&str, &str, &str); 70] = [
     page!("/wizard.js", "wizard.js"),
     page!("/wizardparts.js", "wizardparts.js"),
     page!("/wizardsteps.js", "wizardsteps.js"),
+    page!("/projectlist.js", "projectlist.js"),
     page!("/workspaces.js", "workspaces.js"),
 ];
 

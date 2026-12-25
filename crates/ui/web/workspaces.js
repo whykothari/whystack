@@ -1,7 +1,8 @@
-import { el, badge, getJson, postJson } from "./dom.js";
+import { el, icon, getJson, keepFocus, postJson, toast } from "./dom.js";
+import { askModal } from "./edit.js";
+import { keepFacts, projectList, readFacts, withHolders } from "./projectlist.js";
 
 let workspaces = null;
-let removedAt = null;
 export function readWorkspaces() {
   return (workspaces ??= getJson("api/workspaces"));
 }
@@ -9,39 +10,15 @@ export function forgetWorkspaces() {
   workspaces = null;
 }
 export function projectHref(dir) {
-  return `#/projects/at/${encodeURIComponent(dir)}`;
+  return `#/projects/${encodeURIComponent(dir)}`;
 }
 export function projectModeHref(dir) {
-  return `#/projects/mode/${encodeURIComponent(dir)}`;
+  return `${projectHref(dir)}/setup`;
 }
-function projectCard(project) {
-  const mode = project.worktree ? (project.mode ? badge(project.mode) : project.picked ? badge(`${project.picked}, a copy of ${project.main}`) : badge("no mode")) : null;
-  return el("a", { className: "card", href: projectHref(project.dir) },
-    el("h3", {}, project.name),
-    el("p", { className: "muted small-text" }, project.dir),
-    el("div", { className: "badges" },
-      project.worktree ? badge("worktree") : null, mode,
-      ...(project.setup.length ? project.setup.map((m) => badge(m)) : [badge("no agent setup")]),
-      project.git ? null : badge("no git")));
-}
-function projectGrid(projects) {
-  if (!projects.length) return [];
-  return [
-    el("div", { className: "grid" }, ...projects.map(projectCard)),
-    ...projects.filter((p) => p.worktrees?.length).map((p) => el("details", { className: "more" },
-      el("summary", {}, `${p.worktrees.length} ${p.worktrees.length === 1 ? "worktree" : "worktrees"} of ${p.name}`),
-      el("div", { className: "grid" }, ...p.worktrees.map(projectCard)))),
-  ];
-}
-const LISTS = {
-  workspace: { label: "A folder that holds projects", button: "Add workspace", placeholder: "~/workspace", add: "api/workspaces/add", remove: "api/workspaces/remove" },
-  project: { label: "One project folder, with git or without", button: "Add project", placeholder: "~/notes", add: "api/workspaces/add-project", remove: "api/workspaces/remove-project" },
-};
-export function workspaceAdder({ picker, kind = "workspace", hint = LISTS[kind].label, onAdded }) {
-  const list = LISTS[kind];
+export function workspaceAdder({ picker, hint, onAdded }) {
   const status = el("p", { className: "small-text", role: "status" });
   const fail = (error) => { status.className = "small-text warn"; status.textContent = error.message; };
-  if (picker && kind === "workspace") {
+  if (picker) {
     const ready = () => postJson("api/workspaces/ready").catch(() => {});
     ready();
     const button = el("button", { type: "button" }, "Choose folder");
@@ -65,15 +42,15 @@ export function workspaceAdder({ picker, kind = "workspace", hint = LISTS[kind].
     };
     return el("div", { className: "form workspace-adder" }, el("span", { className: "muted small-text" }, hint), button, status);
   }
-  const input = el("input", { type: "text", placeholder: list.placeholder, spellcheck: false, autocomplete: "off", required: true });
+  const input = el("input", { type: "text", placeholder: "~/workspace", spellcheck: false, autocomplete: "off", required: true });
   const form = el("form", { className: "form workspace-adder" },
     el("label", {}, el("span", { className: "muted small-text" }, hint), input),
-    el("button", { type: "submit" }, list.button),
+    el("button", { type: "submit" }, "Add workspace"),
     status);
   form.onsubmit = async (event) => {
     event.preventDefault();
     try {
-      const result = await postJson(list.add, { path: input.value });
+      const result = await postJson("api/workspaces/add", { path: input.value });
       workspaces = Promise.resolve(result);
       await onAdded(result);
     } catch (error) {
@@ -82,54 +59,78 @@ export function workspaceAdder({ picker, kind = "workspace", hint = LISTS[kind].
   };
   return form;
 }
-function removeButton(path, rerender, report, kind = "workspace") {
-  const button = el("button", { type: "button", className: "small", ariaLabel: `Remove the ${kind} ${path} from the list` }, "Remove");
+const picked = new Set();
+function removeButton(chosen, report, onRemoved) {
+  const button = el("button", { type: "button", className: "icon-button danger-icon", disabled: true }, icon("trash"));
+  const count = (n) => (n === 1 ? "1 project" : `${n} projects`);
+  const draw = () => {
+    const n = chosen().length;
+    button.disabled = !n;
+    button.title = n ? `Remove ${count(n)} from this page` : "Pick projects to remove";
+    button.ariaLabel = button.title;
+  };
   button.onclick = async () => {
-    const at = [...document.querySelectorAll(".workspace-head button")].indexOf(button);
+    const shown = chosen();
+    const remove = new Set(shown);
+    const titleOf = () => (remove.size === 1 ? [...remove][0].name : count(remove.size));
+    const list = el("ul", { className: "ask-list" }, ...shown.map((p) => {
+      const box = el("input", { type: "checkbox", checked: true, ariaLabel: `Remove ${p.name}` });
+      box.onchange = () => {
+        if (box.checked) remove.add(p);
+        else remove.delete(p);
+        const dialog = list.closest("dialog");
+        dialog.querySelector("h2").textContent = `Remove ${titleOf()}?`;
+        dialog.querySelector("button.danger").disabled = !remove.size;
+      };
+      return el("li", {}, el("label", { className: "ask-pick" }, el("span", { className: "pick-hit" }, box),
+        el("span", { className: "ask-name" }, p.name), el("span", { className: "ask-meta ask-path", title: p.dir }, p.dir)));
+    }));
+    const sure = await askModal(`Remove ${titleOf()}?`, [
+      el("p", {}, "This changes the page only. The folders and files stay on your computer. Untick a project to keep it."), list,
+    ], [{ label: "Cancel", value: false }, { label: "Remove", value: true, tone: "danger" }]);
+    if (!sure) return button.focus();
     try {
-      workspaces = Promise.resolve(await postJson(LISTS[kind].remove, { path }));
+      await postJson("api/projects/remove", { paths: [...remove].map((p) => p.dir) });
     } catch (error) {
-      report(`The page could not remove ${path}: ${error.message}`);
-      return;
+      return report(`The page could not remove ${titleOf()}: ${error.message}`);
     }
-    if (document.activeElement === button) removedAt = at;
-    rerender();
+    picked.clear();
+    toast(`Removed ${titleOf()} from this page.`);
+    onRemoved();
+  };
+  draw();
+  return { button, draw };
+}
+const readyPicker = () => postJson("api/workspaces/ready").catch(() => {});
+function folderButton(picker, report, onAdded) {
+  const button = el("button", { type: "button", className: "icon-button", ariaLabel: "Add folder", title: "Add folder" }, icon("plus"));
+  const ask = async () => {
+    if (picker()) {
+      report("Pick a folder in the dialog on your Mac.", "muted");
+      return postJson("api/folders/choose");
+    }
+    const input = el("input", { type: "text", placeholder: "~/workspace", spellcheck: false, autocomplete: "off", ariaLabel: "Folder path" });
+    const go = await askModal("Add a folder", [el("p", {}, "Type the path of a project, or of a folder that holds projects."), input],
+      [{ label: "Cancel", value: false }, { label: "Add", value: true, tone: "primary" }]);
+    return go && input.value.trim() ? postJson("api/folders/add", { path: input.value }) : { cancelled: true };
+  };
+  button.onclick = async () => {
+    button.disabled = true;
+    try {
+      const found = await ask();
+      report("");
+      if (found.cancelled) return;
+      toast(found.known ? `${found.path} is already on this page.`
+        : found.workspace ? `Added ${found.path} with ${found.projects} ${found.projects === 1 ? "project" : "projects"}.` : `Added the project ${found.path}.`);
+      if (!found.known) onAdded();
+    } catch (error) {
+      report(error.message);
+    } finally {
+      button.disabled = false;
+      if (picker()) readyPicker();
+    }
   };
   return button;
-}
-export function workspacesSection(rerender) {
-  const holder = el("div", {}, el("p", { className: "muted" }, "Reading the workspaces."));
-  const status = el("p", { role: "status" });
-  const report = (text) => { status.className = "warn"; status.textContent = text; };
-  readWorkspaces()
-    .then((data) => {
-      const list = data.workspaces;
-      const added = data.added ?? [];
-      const count = (n) => badge(`${n} ${n === 1 ? "project" : "projects"}`);
-      holder.replaceChildren(...[
-        list.length ? null : el("p", {}, "Add the folders that hold your projects, such as ~/workspace. The page then lists each project in them."),
-        ...list.flatMap((w) => [
-          el("div", { className: "workspace-head" },
-            el("h3", {}, w.path), count(w.projects.length), w.exists ? null : badge("missing", "warning"), removeButton(w.path, rerender, report)),
-          ...(w.projects.length ? projectGrid(w.projects) : [el("p", { className: "muted" }, "No folders in this workspace.")]),
-        ]),
-        workspaceAdder({ picker: data.picker, onAdded: rerender }),
-        el("h3", {}, "Projects you added"),
-        added.length ? null : el("p", { className: "muted" }, "Add one project folder that is in no workspace, with git or without."),
-        ...added.flatMap((p) => [
-          el("div", { className: "workspace-head" },
-            el("h3", {}, p.path), p.projects.length > 1 ? count(p.projects.length) : null, p.exists ? null : badge("missing", "warning"), removeButton(p.path, rerender, report, "project")),
-          ...projectGrid(p.projects),
-        ]),
-        workspaceAdder({ kind: "project", onAdded: rerender })].filter(Boolean));
-      if (removedAt !== null) {
-        const removes = holder.querySelectorAll(".workspace-head button");
-        (removes[Math.min(removedAt, removes.length - 1)] ?? holder.querySelector("input"))?.focus();
-        removedAt = null;
-      }
-    })
-    .catch((error) => { holder.replaceChildren(); report(error.message); });
-  return [el("h2", {}, "Workspaces"), status, holder];
 }
 export async function saveWorkspaces(text) {
   const failed = [];
@@ -142,4 +143,59 @@ export async function saveWorkspaces(text) {
   }
   forgetWorkspaces();
   return failed;
+}
+
+function buildSection() {
+  const search = el("input", { type: "search", className: "search", placeholder: "Find a project", ariaLabel: "Find a project" });
+  const status = el("p", { className: "warn", role: "status" });
+  const report = (message, tone = "warn") => {
+    status.className = tone;
+    status.textContent = message;
+  };
+  const holder = el("div");
+  let [all, list, shown, picker, failed] = [[], null, "", false, false];
+  const draw = () => {
+    const query = search.value.trim().toLowerCase();
+    const rows = all.filter((p) => [p.name, p.dir].some((text) => text.toLowerCase().includes(query)));
+    list = rows.length ? projectList(rows, projectHref, picked, remove.draw) : null;
+    keepFocus(holder, () => holder.replaceChildren(list ? list.node : el("p", { className: "muted" }, query ? "No projects match your search."
+      : "Add a folder that holds your projects, such as ~/workspace, or one project folder.")));
+  };
+  const refresh = async () => {
+    try {
+      const grid = await getJson("api/projects/grid");
+      picker = grid.picker;
+      if (picker) readyPicker();
+      const found = withHolders([...new Map([...grid.workspaces.flatMap((w) => w.projects), ...grid.other].map((p) => [p.dir, p])).values()]);
+      keepFacts(found);
+      const text = JSON.stringify(found, (key, value) => (key === "facts" ? undefined : value));
+      all = found;
+      [...picked].forEach((dir) => all.some((p) => p.dir === dir) || picked.delete(dir));
+      if (text !== shown) draw();
+      else all.forEach((p) => list?.update(p.dir));
+      shown = text;
+      remove.draw();
+      if (failed) report("");
+      failed = false;
+      readFacts(all, (dir) => list?.update(dir), () => list?.draw());
+    } catch (error) {
+      failed = true;
+      report(error.message);
+    }
+  };
+  const changed = () => {
+    forgetWorkspaces();
+    return refresh();
+  };
+  const remove = removeButton(() => all.filter((p) => picked.has(p.dir)), report, changed);
+  const actions = el("div", { className: "button-row projects-find" }, search, remove.button, folderButton(() => picker, report, changed));
+  search.oninput = draw;
+  return { refresh, nodes: [el("div", { className: "skill-head" }, el("h1", {}, "Projects"), actions), status, holder] };
+}
+
+let section = null;
+export function workspacesSection() {
+  section ??= buildSection();
+  section.refresh();
+  return section.nodes;
 }

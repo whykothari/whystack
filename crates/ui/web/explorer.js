@@ -1,5 +1,8 @@
 import { el, icon, getJson, postJson, toast } from "./dom.js";
-import { message, say, saveKey, draftArea, dropDraft, saveWhenChanged, savedAs, toDisk } from "./edit.js";
+import { dropDraft, editor, message, say } from "./forms.js";
+import { addPreview, fileFrame } from "./fileframe.js";
+import { coloredText } from "./highlight.js";
+import { askModal } from "./skillrows.js";
 
 export function buildTree(paths) {
   const root = { dirs: new Map(), files: [] };
@@ -46,66 +49,43 @@ const TEMPLATES = [
   { path: ".claude/settings.json", label: ".claude/settings.json: Claude settings to commit", text: "{}\n" },
   { path: "", label: "Another file", text: "" },
 ];
-function deleteControls(dir, file, done) {
-  const status = message();
-  const what = file.link ? `the link ${file.path}. The file that it points to stays` : file.path;
-  const confirm = el("div", { className: "confirm", hidden: true },
-    el("p", {}, `Delete ${what}? ${file.tracked ? "git keeps the last committed copy." : "git does not track it, so it cannot come back."}`));
-  const yes = el("button", { type: "button", className: "danger" }, "Delete");
-  const no = el("button", { type: "button" }, "Keep it");
-  const ask = el("button", { type: "button" }, "Delete");
-  confirm.append(el("div", { className: "button-row" }, yes, no));
-  ask.onclick = () => {
-    confirm.hidden = false;
-    no.focus();
-  };
-  no.onclick = () => {
-    confirm.hidden = true;
-    ask.focus();
-  };
-  yes.onclick = async () => {
-    yes.disabled = true;
+function deleteButton(dir, file, done) {
+  const button = el("button", { type: "button", className: "icon-button danger-icon", ariaLabel: `Delete ${file.path}`, title: "Delete" }, icon("trash"));
+  button.onclick = async () => {
+    const sure = await askModal(`Delete ${file.path}?`, [el("p", {}, file.tracked ? "git keeps the last committed copy." : "git does not track it, so it cannot come back.")],
+    [{ label: "Cancel", value: false }, { label: "Delete", value: true, tone: "danger" }]);
+    if (!sure) return;
     try {
       await postJson("api/project/delete", { dir, path: file.path });
       dropDraft(`project:${dir}:${file.path}`);
       toast(`Deleted ${file.path}.`);
       done();
     } catch (error) {
-      say(status, error.message, "warn");
-      yes.disabled = false;
+      toast(error.message);
     }
   };
-  return [ask, confirm, status];
+  return button;
 }
-function fileEditor(dir, file, reload) {
-  const key = `project:${dir}:${file.path}`;
-  const status = message();
-  const area = draftArea(key, file.text, `Text of ${file.path}`, 20, status);
-  area.classList.add("explorer-edit");
-  const save = el("button", { type: "button" }, "Save");
-  saveWhenChanged(area, save);
-  save.onclick = async () => {
-    if (save.ariaDisabled === "true") return;
-    save.ariaDisabled = "true";
-    say(status, "Saving.");
-    try {
-      const sent = toDisk(area);
-      await postJson("api/project/write", { dir, path: file.path, text: sent });
-      savedAs(area, sent);
-      if (area.value === area.saved) say(status, "Saved.");
-      toast(`Saved ${file.path}.`);
-    } catch (error) {
-      say(status, error.message, "warn");
-    }
-    save.ariaDisabled = null;
-  };
-  saveKey(area, save);
-  const [ask, confirm, deleteStatus] = deleteControls(dir, file, () => reload(null));
-  return [
-    el("div", { className: "explorer-path" }, el("span", {}, file.path), el("span", { className: "button-row" }, save, ask)),
-    USE_FILES.includes(file.path) ? el("p", { className: "warn small-text explorer-note" }, "whystack mode writes this file. Change .whystack/config.toml instead, or the next whystack mode overwrites the edit.") : null,
-    confirm, deleteStatus, area, status,
-  ].filter(Boolean);
+function fileView(dir, file, reload) {
+  const remove = deleteButton(dir, file, () => reload(null));
+  const isPage = file.path.endsWith(".md");
+  if (file.text !== undefined && file.editable) {
+    const edit = editor(`project:${dir}:${file.path}`, file.text, () => toast(`Saved ${file.path}.`), file.path, undefined,
+      (text) => postJson("api/project/write", { dir, path: file.path, text }));
+    const row = edit.querySelector(".editor-head .button-row");
+    const area = edit.querySelector("textarea");
+    if (isPage) addPreview(row, area, () => area.value);
+    row.append(remove);
+    if (USE_FILES.includes(file.path)) edit.querySelector(".editor-head").after(el("p", { className: "warn small-text explorer-note" }, "whystack mode writes this file. Change .whystack/config.toml instead, or the next whystack mode overwrites the edit."));
+    return [edit];
+  }
+  const tools = el("div", { className: "explorer-tools" }, ...(file.deletable ? [remove] : []));
+  const shown = file.text !== undefined
+    ? coloredText(file.text || "(empty)", file.text ? file.path : "", { className: "explorer-text" })
+    : el("p", { className: "muted explorer-note" }, file.link ? `A link to ${file.link}. The page does not change a file through a link.` : file.note);
+  const view = el("div", {}, el("div", { className: "explorer-path" }, el("span", {}, file.link ? `${file.path} → ${file.link}` : file.path), tools), shown);
+  if (isPage && file.text) addPreview(tools, shown, () => file.text);
+  return [view];
 }
 function newFileForm(dir, reload, cancel) {
   const select = el("select", { ariaLabel: "Kind of file" }, ...TEMPLATES.map((t, i) => el("option", { value: String(i) }, t.label)));
@@ -175,25 +155,16 @@ export function treeKeys(tree) {
   });
   return rove;
 }
-export function explorer(dir) {
-  const tree = el("nav", { className: "explorer-tree", ariaLabel: "Agent setup files" });
-  const viewer = el("section", { className: "explorer-view", ariaLabel: "File", tabIndex: 0 }, el("p", { className: "muted" }, "Pick a file."));
+export function explorer(dir, name) {
+  const add = el("button", { type: "button", className: "icon-button file-add", ariaLabel: "New file", title: "New file" }, icon("plus"));
+  const { box, tree, viewer, pickFile } = fileFrame(name, name, [add]);
   const reading = el("p", { className: "visually-hidden", role: "status" });
   let current = null;
   let ticket = 0;
-  const rove = treeKeys(tree);
-  const mark = (path) => {
-    for (const item of tree.querySelectorAll("button.tree-item")) {
-      item.classList.toggle("active", item.dataset.path === path);
-      item.ariaCurrent = item.dataset.path === path ? "true" : null;
-      if (item.dataset.path === path) for (let up = item.closest("details"); up; up = up.parentElement.closest("details")) up.open = true;
-    }
-    rove(tree.querySelector("button.tree-item.active") ?? tree.querySelector(".tree-new"));
-  };
   const open = async (path, focus = false) => {
     current = path;
     const mine = ++ticket;
-    mark(path);
+    pickFile(path);
     viewer.replaceChildren(el("div", { className: "explorer-path" }, path));
     viewer.ariaBusy = "true";
     let said = false;
@@ -210,17 +181,8 @@ export function explorer(dir) {
       clearTimeout(slow);
       if (said) reading.textContent = `Opened ${path}.`;
       viewer.ariaBusy = "false";
-      if (file.text !== undefined && file.editable) {
-        viewer.replaceChildren(...fileEditor(dir, file, load));
-        if (take()) viewer.querySelector("textarea")?.focus();
-        return;
-      }
-      const [ask, confirm, status] = deleteControls(dir, file, () => load(null));
-      const body = file.text !== undefined
-        ? el("pre", { className: "explorer-text" }, file.text || "(empty)")
-        : el("p", { className: "muted explorer-note" }, file.link ? `A link to ${file.link}. The page does not change a file through a link.` : file.note);
-      viewer.replaceChildren(el("div", { className: "explorer-path" }, el("span", {}, path), ask), confirm, status, body);
-      if (take()) viewer.focus();
+      viewer.replaceChildren(...fileView(dir, file, load));
+      if (take()) (viewer.querySelector("textarea") ?? viewer).focus();
     } catch (error) {
       if (mine !== ticket) return;
       clearTimeout(slow);
@@ -231,28 +193,23 @@ export function explorer(dir) {
   };
   const showNew = (focus = true) => {
     ticket++;
-    mark(null);
+    pickFile(null);
     viewer.ariaBusy = "false";
     if (focus) reading.textContent = "";
     const cancel = () => {
       if (current) open(current);
-      else viewer.replaceChildren(el("p", { className: "muted explorer-note" }, "Choose New file to add a setup file."));
-      tree.querySelector(".tree-new")?.focus();
+      else viewer.replaceChildren(el("p", { className: "muted explorer-note" }, "Press + to add a setup file."));
+      add.focus();
     };
     viewer.replaceChildren(newFileForm(dir, load, cancel));
     if (focus) viewer.querySelector("select").focus();
   };
-  const newButton = () => {
-    const button = el("button", { type: "button", className: "tree-item tree-new" }, icon("plus"), "New file");
-    button.onclick = () => showNew();
-    return button;
-  };
+  add.onclick = () => showNew();
   function load(openPath) {
     let said = false;
     const slow = setTimeout(() => {
       said = true;
       if (!tree.querySelector("button")) tree.replaceChildren(el("p", { className: "muted small-text" }, "Reading the agent setup."));
-      else tree.querySelector(".tree-new")?.after(el("p", { className: "meta tree-reading" }, "Reading the agent setup."));
       reading.textContent = "Reading the agent setup.";
     }, 500);
     getJson(`api/project/tree?dir=${encodeURIComponent(dir)}`)
@@ -261,19 +218,23 @@ export function explorer(dir) {
         if (said || !data.files.length) reading.textContent = data.files.length ? `${data.files.length} agent setup ${data.files.length === 1 ? "file" : "files"}.` : "This project has no agent setup files.";
         if (!data.files.length) {
           current = null;
-          tree.replaceChildren(newButton(), el("p", { className: "muted small-text explorer-note" }, "This project has no agent setup files."));
+          tree.replaceChildren(el("p", { className: "muted small-text explorer-note" }, "This project has no agent setup files."));
           showNew(false);
-          if (document.activeElement === document.body) tree.querySelector(".tree-new")?.focus();
+          if (document.activeElement === document.body) add.focus();
           return;
         }
         const opened = tree.querySelector("details") ? new Set([...tree.querySelectorAll("details[open]")].map((d) => d.dataset.path)) : null;
-        tree.replaceChildren(newButton(), ...treeNodes(buildTree(data.files), 0, open, opened), ...(data.full ? [el("p", { className: "meta" }, "The list stops at 400 files.")] : []));
+        const agent = data.files.filter((p) => p.startsWith(".") || !p.includes("/"));
+        const others = data.files.filter((p) => !agent.includes(p));
+        const otherFiles = { dirs: new Map(others.length ? [["Other files", buildTree(others)]] : []), files: [] };
+        tree.replaceChildren(...treeNodes(buildTree(agent), 0, open, opened), ...treeNodes(otherFiles, 0, open, opened ?? new Set()),
+          ...(data.full ? [el("p", { className: "meta" }, `The list stops at ${data.files.length} files.`)] : []));
         const shown = (p) => !opened || p.split("/").slice(0, -1).every((_, i, parts) => opened.has(parts.slice(0, i + 1).join("/")));
         const pick = (list) => list.find((p) => /(^|\/)(AGENTS|CLAUDE)\.md$/.test(p)) ?? list[0];
         const first = (openPath && data.files.includes(openPath) ? openPath : null)
-          ?? pick(data.files.filter(shown)) ?? pick(data.files);
+          ?? pick(agent.filter(shown)) ?? pick(agent) ?? pick(others);
         open(first, first === openPath);
-        if (!openPath && document.activeElement === document.body) (tree.querySelector("button.tree-item.active") ?? tree.querySelector(".tree-new"))?.focus();
+        if (!openPath && document.activeElement === document.body) (tree.querySelector("button.tree-item.active") ?? add).focus();
       })
       .catch((error) => {
         clearTimeout(slow);
@@ -282,5 +243,5 @@ export function explorer(dir) {
       });
   }
   load(null);
-  return el("div", { className: "explorer" }, tree, viewer, reading);
+  return el("div", {}, box, reading);
 }

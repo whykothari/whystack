@@ -120,3 +120,84 @@ fn reads_a_tool_from_a_plugin_folder() {
     assert_eq!(project_note("antigravity").as_deref(), Some("No per-project plugins in Antigravity"));
     fs::remove_dir_all(&home).unwrap();
 }
+
+fn skill(dir: &Path) {
+    fs::create_dir_all(dir).unwrap();
+    fs::write(dir.join("SKILL.md"), "").unwrap();
+}
+
+#[test]
+fn lists_the_skills_that_load_in_a_project() {
+    let base = std::env::temp_dir().join(format!("whystack-project-skills-{}", std::process::id()));
+    let (home, dir, core) = (base.join("home"), base.join("p"), base.join("stack/core-skill"));
+    let user = home.join(".claude/skills");
+    skill(&core);
+    skill(&user.join("mine"));
+    skill(&user.join("hidden"));
+    skill(&user.join("synced/account/docs"));
+    skill(&dir.join(".claude/skills/local"));
+    skill(&dir.join(".claude/skills/mine"));
+    skill(&base.join("tool/skills/draw"));
+    skill(&base.join("tool/extra"));
+    skill(&base.join("off/skills/never"));
+    std::os::unix::fs::symlink(&core, user.join("core-skill")).unwrap();
+    fs::create_dir_all(base.join("tool/.claude-plugin")).unwrap();
+    fs::write(base.join("tool/.claude-plugin/plugin.json"), r#"{"skills":["./extra"]}"#).unwrap();
+    fs::write(
+        dir.join(".claude/settings.local.json"),
+        r#"{"skillOverrides":{"hidden":"off","docs":"off"},"enabledPlugins":{"stopped@m":false}}"#,
+    )
+    .unwrap();
+    fs::write(
+        home.join(".claude/settings.json"),
+        r#"{"skillOverrides":{"mine2":"off"},"enabledPlugins":{"stopped@m":true}}"#,
+    )
+    .unwrap();
+    skill(&user.join("mine2"));
+    skill(&base.join("stopped/skills/paused"));
+
+    let places = Places { home, dir, core: HashSet::from([core.canonicalize().unwrap()]) };
+    let claude = claude_skills(
+        &places,
+        &json!([
+            { "id": "tool@m", "enabled": true, "readFromFolder": base.join("tool"), "installPath": base.join("old") },
+            { "id": "off@m", "enabled": false, "installPath": base.join("off") },
+            { "id": "stopped@m", "enabled": false, "installPath": base.join("stopped") },
+            { "id": "shadowed@synced", "enabled": true, "installPath": "" },
+        ]),
+    );
+    let codex = codex_skills(
+        &places,
+        &json!({ "result": { "data": [{ "skills": [
+            { "name": "core-skill", "path": core.join("SKILL.md"), "scope": "user", "enabled": true },
+            { "name": "gone", "path": "/x/gone/SKILL.md", "scope": "user", "enabled": false },
+            { "name": "tool:draw", "path": "/x/draw/SKILL.md", "scope": "user", "enabled": true, "pluginId": "tool@m" },
+            { "name": "imagegen", "path": "/x/imagegen/SKILL.md", "scope": "system", "enabled": true },
+        ] }] } }),
+    );
+    let rows: Vec<Value> = groups(&[("claude", claude), ("codex", codex)])
+        .iter()
+        .flat_map(|g| {
+            g["skills"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|s| json!([g["kind"], g["plugin"], s["name"], s["agents"], s["off"]]))
+        })
+        .collect();
+    assert_eq!(
+        json!(rows),
+        json!([
+            ["core", null, "core-skill", ["claude", "codex"], []],
+            ["project", null, "local", ["claude"], []],
+            ["computer", null, "hidden", ["claude"], ["claude"]],
+            ["computer", null, "mine", ["claude"], []],
+            ["account", null, "docs", ["claude"], []],
+            ["plugin", "stopped@m", "paused", ["claude"], ["claude"]],
+            ["plugin", "tool@m", "draw", ["claude", "codex"], []],
+            ["plugin", "tool@m", "extra", ["claude"], []],
+            ["built-in", null, "imagegen", ["codex"], []],
+        ])
+    );
+    fs::remove_dir_all(base).unwrap();
+}

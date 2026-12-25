@@ -1,6 +1,6 @@
 import { el, icon, getJson, pre } from "./dom.js";
 import { feedbackHref } from "./hosted.js";
-import { AGENT_LABELS, changeList, inToolsFold, mcpList, serverKey } from "./pickfolds.js";
+import { AGENT_LABELS, changeList, FILE_NOTES, inToolsFold, mcpList, serverKey } from "./pickfolds.js";
 
 export const SEARCH_FROM = 6;
 function firstSentence(text) {
@@ -89,7 +89,7 @@ export async function twice(call) {
     return call();
   }
 }
-export const settingValues = (v) => (Array.isArray(v) ? v : [v]).map((x) => (typeof x === "string" ? x : JSON.stringify(x)));
+const settingValues = (v) => (Array.isArray(v) ? v : [v]).map((x) => (typeof x === "string" ? x : JSON.stringify(x)));
 export const wordTag = (tag) => (tag ? el("span", { className: `journey-tag-word ${tag}` }, el("span", { className: "visually-hidden" }, ", "), tag) : null);
 const unique = (items) => items.filter((n, i) => items.findIndex((m) => m.name === n.name) === i);
 function modeOf(model, name) {
@@ -101,7 +101,7 @@ function modeOf(model, name) {
   return null;
 }
 const roleSkills = (m) => (m?.role ? [...m.role.skills.filter((s) => s.kind !== "sub-role").map((s) => s.name), ...(m.sub ? [m.sub.name] : [])] : []);
-export function modeParts(mode, model, settings) {
+function modeParts(mode, model, settings) {
   const role = mode?.role;
   const find = (key) => settings.find((s) => s.key === key);
   const inherit = settingValues(find("inherit")?.value ?? []);
@@ -223,7 +223,7 @@ function tokenDiffs(ctx, model, was, now) {
   load();
   return { marks, note, refresh: () => { ctx.sizes = null; load(); } };
 }
-export function termOf(text) {
+function termOf(text) {
   const m = /^(.*) \((\d+)\)$/.exec(text);
   return m ? [m[1], el("span", { className: "journey-count" }, m[2])] : [text];
 }
@@ -308,3 +308,57 @@ export function pickSummary(ctx, p, mode, model, { choice = null, settings = [],
       ...row("Changes", changes)));
 }
 let summaryOpen = true;
+
+export function configFold(state, model, mode) {
+  const { settings, codex } = state.check;
+  const pills = (items) => el("ul", { className: "journey-names" }, ...items.map((item) => el("li", {}, item)));
+  const row = (term, ...value) => [el("dt", {}, ...termOf(term)), el("dd", {}, ...value)];
+  const list = (term, items) => (items.length ? row(`${term} (${items.length})`, pills(items)) : []);
+  const label = (key) => key.replace(/[._]/g, " ").replace(/^./, (c) => c.toUpperCase());
+  const provider = (key) => AGENT_LABELS[key.split(".")[0]];
+  const models = settings.filter((s) => s.key.split(".").pop() === "model");
+  const other = settings.filter((s) => !["inherit", "mcp_off"].includes(s.key) && !models.includes(s));
+  const parts = modeParts(mode, model, settings);
+  const { skills, tools, off: offList } = parts;
+  const servers = parts.servers.map((s) => s.name);
+  const providers = [...new Set(settings.map((s) => provider(s.key)).filter(Boolean))];
+  const about = mode?.sub?.description || mode?.role?.description || "";
+  return el("details", { className: "journey-config", open: state.configOpen, ontoggle: (e) => { state.configOpen = e.target.open; } },
+    el("summary", {},
+      el("span", { className: "journey-config-head" }, el("span", { className: "journey-config-title" }, "Existing config"),
+        el("span", { className: "muted small-text" }, [mode?.name, skills.length && plural(skills.length, "skill"), tools.length && plural(tools.length, "tool"),
+          (servers.length + offList.length) && plural(servers.length + offList.length, "MCP server")].filter(Boolean).join(" · ") || plural(settings.length, "setting"))),
+      icon("chevron")),
+    el("dl", { className: "journey-summary" },
+    ...(mode ? row("Mode", el("strong", {}, mode.name)) : []),
+    ...(about ? row("About", about) : []),
+    ...list("Skills", skills),
+    ...list("Tools", tools),
+    ...(servers.length || offList.length ? row(`MCP servers (${servers.length + offList.length})`, el("ul", { className: "journey-names" },
+      ...servers.map((name) => el("li", {}, name)),
+      ...offList.map((name) => el("li", { className: "journey-mcp" }, el("span", { className: "journey-dot t-muted", ariaHidden: "true" }),
+        name, el("span", { className: "journey-dot-word muted" }, " · off"))))) : []),
+    ...list("Providers", providers),
+    ...list("Models", models.flatMap((s) => settingValues(s.value).map((v) => (provider(s.key) ? `${v} · ${provider(s.key)}` : v)))),
+    ...other.flatMap((s) => (Array.isArray(s.value) ? list(label(s.key), settingValues(s.value)) : row(label(s.key), settingValues(s.value)[0]))),
+    ...(codex.length ? row(`Files (${codex.length})`, el("div", { className: "journey-changes" }, el("ul", { ariaLabel: "Files in the existing config" },
+      ...codex.map((path) => {
+        const slash = path.lastIndexOf("/") + 1;
+        return el("li", { title: FILE_NOTES[path] ?? "" }, el("code", {}, el("span", { className: "muted" }, path.slice(0, slash)), path.slice(slash)));
+      })))) : [])));
+}
+
+export function barItem(s, n, { done, label, current, onclick }) {
+  const said = el("span", { className: "visually-hidden" }, label === s.step ? `Step ${n} of 4, ` : `Step ${n} of 4, ${s.step}: `);
+  const state = el("span", { className: "visually-hidden" }, s.half ? ", now, one question first" : current ? ", now" : done ? ", done" : "");
+  const parts = [
+    el("span", { className: "journey-bar-dot", ariaHidden: "true" }, done ? icon("check") : el("span", {}, String(n))),
+    said, el("span", { className: "journey-bar-text" }, label), state,
+  ];
+  const className = `journey-bar-item${done ? " done" : ""}${current ? " current" : ""}${s.half ? " half" : ""}`;
+  const inner = onclick && !current
+    ? el("button", { type: "button", className, onclick, title: `Open the ${s.step.toLowerCase()} step` },
+      ...parts, el("span", { className: "visually-hidden" }, `. Open the ${s.step.toLowerCase()} step`))
+    : el("span", { className }, ...parts);
+  return el("li", { ariaCurrent: current ? "step" : null }, inner);
+}

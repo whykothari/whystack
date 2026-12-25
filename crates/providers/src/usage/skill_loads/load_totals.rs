@@ -148,6 +148,17 @@ pub fn usage_json(fresh: bool) -> Result<String, String> {
     Ok(result.to_string())
 }
 
+pub fn log_files(home: &Path) -> (Vec<LogFile>, u64) {
+    let since = SystemTime::now() - Duration::from_secs(DAYS * 24 * 60 * 60);
+    let mut files = Vec::new();
+    for (i, source) in SOURCES.iter().enumerate() {
+        if crate::agents::connected_agents::usable(source.id) {
+            logs(&home.join(source.dir), since, i, &mut files);
+        }
+    }
+    (files, nanos(since) / DAY_NANOS)
+}
+
 pub fn count_usage() -> Result<Value, String> {
     let root = stack()?;
     let home = home().ok_or("cannot find your home folder")?;
@@ -155,17 +166,9 @@ pub fn count_usage() -> Result<Value, String> {
         return Err("cannot read roles".to_string());
     }
 
-    let since = SystemTime::now() - Duration::from_secs(DAYS * 24 * 60 * 60);
-    let mut files = Vec::new();
-    for (i, source) in SOURCES.iter().enumerate() {
-        if !crate::agents::connected_agents::usable(source.id) {
-            continue;
-        }
-        logs(&home.join(source.dir), since, i, &mut files);
-    }
+    let (files, first_day) = log_files(&home);
     let mut skill_loads: HashMap<String, ByProvider> = HashMap::new();
     let mut mcp_calls: HashMap<String, ByProvider> = HashMap::new();
-    let first_day = nanos(since) / DAY_NANOS;
     for (counts, file) in count_all(&files, first_day).iter().zip(&files) {
         let id = SOURCES[file.1].id;
         let counts = counts.since(first_day);
@@ -276,8 +279,10 @@ pub fn count_usage() -> Result<Value, String> {
         })
         .collect();
 
+    let loads: Map<String, Value> = skill_loads.iter().map(|(key, by)| (key.clone(), by_json(by))).collect();
     Ok(json!({
         "days": DAYS,
+        "loads": loads,
         "providers": providers,
         "skills": skills,
         "tools": tool_rows,

@@ -2,6 +2,7 @@ import { el, icon, pre, getJson, postJson } from "./dom.js";
 import { codeArea } from "./codearea.js";
 
 export const SHELF = "skills";
+export const COST_LABEL = "Always on / per use";
 export function usedText(skill) {
   if (!skill.usedBy.length) return "no mode";
   return [...new Set(skill.usedBy.map((u) => (u.role === "core" ? "core, every mode" : u.mode)))].join(", ");

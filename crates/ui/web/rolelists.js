@@ -5,6 +5,7 @@ import { addServers } from "./serveradd.js";
 import { firstSentence, plural, takenNames } from "./wizardparts.js";
 import { registryChoices, copyEntry } from "./registries.js";
 import { findAll } from "./search.js";
+import { askPluginOff } from "./skillrows.js";
 
 export const without = (list, gone) => list.filter((n) => !gone.includes(n));
 export const withAll = (list, more) => [...list, ...more.filter((n) => !list.includes(n))];
@@ -206,7 +207,7 @@ export function modeLists(model, modes, mode, refresh, title) {
     const apply = change("tools", known);
     const picked = await alsoFor("tools", apply, done);
     if (!picked) return;
-    run("Saving, then running whystack deps.", async () => {
+    return run("Saving, then running whystack deps.", async () => {
       if (!await bring(entry)) return false;
       await postJson("api/stack/role/tools", {
         role: mode.role.name, mode: mode.name, tools: known, also: also(picked, "tools", "tools", apply),
@@ -308,10 +309,26 @@ export function modeLists(model, modes, mode, refresh, title) {
       const taken = new Set([...mode.skills, ...(base?.skills ?? [])]);
       const rows = list([
         ...mode.skills.map((name) => skillItem(name, name !== mode.name || (mode.parent ? "This is the sub-role skill" : "This is the role skill"))),
+        ...mode.tools.flatMap((tool) => (toolOf(tool)?.skills ?? []).map((skill) => {
+          const row = item(skill.name, about(skill.description), `#/skills/plugins/${tool}/${skill.name}`, true, tool);
+          row.querySelector("input.role-pick").value = `${tool}:${skill.name}`;
+          return row;
+        })),
         ...(base?.skills ?? []).map((name) => skillItem(name, from("core", "skill"), "core")),
       ], "This mode lists no skill.");
+      const removeSkills = async (names) => {
+        const own = names.filter((name) => mode.skills.includes(name));
+        const tools = [...new Set(names.filter((name) => !own.includes(name)).map((name) => name.split(":")[0]))];
+        for (const tool of tools) {
+          const skills = toolOf(tool).skills;
+          const name = names.find((item) => item.startsWith(`${tool}:`)).split(":")[1];
+          if (!await askPluginOff({ name, kind: "skill", plugin: tool, place: `from ${mode.name}`, others: skills.length - 1, href: `#/plugins/${encodeURIComponent(tool)}`, verb: "Remove" })) return;
+        }
+        if (tools.length) await setTools(without(mode.tools, tools), removed(tools, "plugin"));
+        if (own.length) setList("skills", without(mode.skills, own), removed(own, "skill"));
+      };
       const newSkill = mode.parent ? null : { label: "Create a new skill", href: `#/skills/new/roles/${mode.role.name}` };
-      const pick = model.shelf ? picker(rows, "skill", (names) => setList("skills", mode.skills.filter((n) => !names.includes(n)), removed(names, "skill"))) : {};
+      const pick = model.shelf ? picker(rows, "skill", removeSkills) : {};
       return fill(
         head([
           pick.button,

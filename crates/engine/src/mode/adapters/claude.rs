@@ -2,12 +2,14 @@ use crate::Act;
 use crate::mode::Ctx;
 use crate::mode::adapters::{self, ModeAdapter, ModeJob, OwnedFile};
 use crate::mode::project_modes::ProjectMode;
+use crate::mode::skip_loaded::Loaded;
 use serde_json::{Value, json};
-use std::path::Path;
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
 use whystack_base::json_paths;
 use whystack_base::run_program;
 use whystack_base::run_program::Spec;
-use whystack_providers::agents::adapters::claude::claude_json;
+use whystack_providers::agents::adapters::claude::{claude_json, claude_settings};
 use whystack_stack::find_stack::short;
 use whystack_stack::stack_files::strings;
 
@@ -108,6 +110,10 @@ impl ModeAdapter for Claude {
         "claude"
     }
 
+    fn skill_folder(&self) -> Option<&'static str> {
+        Some(".claude")
+    }
+
     fn settings(&self) -> Option<OwnedFile> {
         Some(OwnedFile { rel: SETTINGS, remove_empty: false, prune: 0 })
     }
@@ -123,6 +129,44 @@ impl ModeAdapter for Claude {
             Some(map) => json!({ "enabledPlugins": map }),
             None => json!({}),
         }
+    }
+
+    fn loaded(&self, ctx: &mut Ctx, dir: &Path) -> Loaded {
+        let own = claude_settings(&ctx.env.home);
+        let mut settings = json!({});
+        for file in [own, dir.join(".claude/settings.json"), dir.join(".claude/settings.local.json")] {
+            settings = json_paths::merge(&settings, &ctx.read_json(&file).ok().flatten().unwrap_or(json!({})));
+        }
+        let ids = |key: &str, value: Value| {
+            let all = settings[key].as_object().into_iter().flatten();
+            all.filter(|(_, v)| **v == value).map(|(id, _)| id.clone()).collect::<BTreeSet<_>>()
+        };
+        Loaded {
+            plugins: ids("enabledPlugins", json!(true)).into_iter().collect(),
+            skills: adapters::loaded(dir, &ctx.env.home, ".claude"),
+            off: ids("skillOverrides", json!("off")),
+            off_folders: BTreeSet::new(),
+        }
+    }
+
+    fn plugin_folder(&self, home: &Path, id: &str) -> Option<PathBuf> {
+        let list = claude_settings(home).with_file_name("plugins").join("installed_plugins.json");
+        let list: Value = serde_json::from_str(&std::fs::read_to_string(list).ok()?).ok()?;
+        let paths = list["plugins"][id].as_array()?.iter().filter_map(|p| p["installPath"].as_str());
+        paths.map(PathBuf::from).find(|path| path.is_dir())
+    }
+
+    fn can_turn_off(&self, _skill: &Path, _dir: &Path) -> bool {
+        true
+    }
+
+    fn skills_off(&self, skills: &BTreeSet<PathBuf>) -> Value {
+        if skills.is_empty() {
+            return json!({});
+        }
+        let names = skills.iter().filter_map(|skill| skill.file_name());
+        let off: serde_json::Map<_, _> = names.map(|n| (n.to_string_lossy().into_owned(), json!("off"))).collect();
+        json!({ "skillOverrides": off })
     }
 
     fn page_fields(&self, row: &ProjectMode) -> Vec<(&'static str, Value)> {

@@ -15,6 +15,8 @@ pub struct Toggle<'a> {
 pub trait ServerAdapter: Sync {
     fn id(&self) -> &'static str;
 
+    fn project(&self, home: &Path, dir: &Path, name: &str, on: bool) -> Result<(), String>;
+
     fn toggle(&self, job: Toggle, on: bool) -> Result<(), String>;
 }
 

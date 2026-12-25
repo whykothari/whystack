@@ -1,4 +1,4 @@
-import { el, icon, badge } from "./dom.js";
+import { el, icon, badge, roleMenu } from "./dom.js";
 import { withMark } from "./marks.js";
 import { staleRoles } from "./edit.js";
 import { openPickMode } from "./pickmode.js";
@@ -30,32 +30,7 @@ function rowMenu(model, mode) {
       menu.hidePopover();
       openPickMode(model, null, null, mode.name);
     }));
-  menu.addEventListener("beforetoggle", (event) => {
-    if (event.newState !== "open") return;
-    const box = opener.getBoundingClientRect();
-    menu.style.setProperty("top", `${Math.round(box.bottom + 4)}px`);
-    menu.style.setProperty("left", `${Math.round(box.right - 180)}px`);
-  });
-  menu.addEventListener("toggle", (event) => {
-    opener.ariaExpanded = String(event.newState === "open");
-    if (event.newState === "open") menu.querySelector(".role-menu-item")?.focus();
-  });
-  menu.addEventListener("click", (event) => event.target.closest("a") && menu.hidePopover());
-  menu.addEventListener("keydown", (event) => {
-    const items = [...menu.querySelectorAll(".role-menu-item")];
-    const at = items.indexOf(document.activeElement);
-    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-      event.preventDefault();
-      items[(at + (event.key === "ArrowDown" ? 1 : items.length - 1)) % items.length]?.focus();
-    } else if (event.key === "Escape") {
-      event.preventDefault();
-      event.stopPropagation();
-      menu.hidePopover();
-      opener.focus();
-    }
-  });
-  opener.popoverTargetElement = menu;
-  return [opener, menu];
+  return roleMenu(opener, menu);
 }
 
 const roleSort = { key: "name", dir: 1 };

@@ -1,7 +1,6 @@
 import { el, icon, badge, pre, field, getJson, postJson, openInspector } from "./dom.js";
-import { explorer, saveWorkspaces, approvalFiles, approvalFor, folderPicker, projectModeHref } from "./projects.js";
-import { again, asyncArea, mac, plural, projects, stat, stateBadge } from "./sources.js";
-import { mcpSection } from "./mcpsection.js";
+import { saveWorkspaces, folderPicker } from "./projects.js";
+import { again, asyncArea, mac, plural, stat, stateBadge } from "./sources.js";
 export { readUpdates, updatesArea } from "./updatesarea.js";
 export { providersArea } from "./providers.js";
 export { lastToolCheck, mcpSection } from "./mcpsection.js";
@@ -129,105 +128,6 @@ export function macArea(rerender) {
       el("h2", {}, "Commands"),
       commandList(reload, { link: () => confirmLink(bad, reload) }),
       el("div", { className: "button-row gap" }, again(mac, rerender)),
-    ];
-  }, rerender);
-}
-function projectCard(project) {
-  return el("a", { className: "card", href: projectModeHref(project.dir) },
-    el("h3", {}, project.name || project.dir),
-    el("p", { className: "muted clamp" }, project.dir),
-    el("div", { className: "badges" }, badge(project.role), project.worktree ? badge(`worktree of ${project.worktree}`) : null,
-      project.exists ? null : badge("not on this computer", "warning")));
-}
-export function projectsArea(rerender) {
-  return asyncArea(projects, "Projects", "Projects with a mode from whystack mode. Click one to see what it loads and to change its mode.", (data) => [
-    data.projects.length
-      ? el("div", { className: "grid" }, ...data.projects.map(projectCard))
-      : el("p", {}, "No repo has a mode yet. Run whystack mode <name> in one of the workspace projects below, then read again."),
-    el("div", { className: "button-row gap" }, again(projects, rerender)),
-  ], rerender);
-}
-function roleOf(model, name) {
-  if (!model) return null;
-  return model.roles.find((role) => role.configs.some((c) => c.name === name)) ?? null;
-}
-function changeRole(project, role, rerender, asked = null) {
-  const yes = asked?.files ?? false;
-  const run = el("button", { type: "button", className: "primary" }, `Run whystack mode ${role}${yes ? " --yes" : ""}`);
-  const trustBox = el("input", { type: "checkbox", checked: Boolean(asked?.trust) });
-  const codexFiles = Array.isArray(yes) ? yes.filter((f) => f.endsWith(".codex/config.toml")) : [];
-  const trustNote = codexFiles.length
-    ? el("p", { className: "warn", hidden: !trustBox.checked }, `It trusts the repo in Codex, so Codex reads every key in ${codexFiles.join(" and ")}.`)
-    : null;
-  trustBox.onchange = () => trustNote && (trustNote.hidden = !trustBox.checked);
-  run.onclick = async () => {
-    openInspector("Change mode", el("p", { className: "muted" }, `Running whystack mode ${role}.`));
-    try {
-      const result = await postJson("api/use", { dir: project.dir, role, trustCodex: trustBox.checked, ...(asked ? { yesFor: asked.sum } : {}) });
-      const output = result.output || "";
-      const files = approvalFiles(output);
-      const asks = !result.ok && !yes && (files.length > 0 || /--yes/.test(output));
-      const sum = asks ? await approvalFor(project.dir, role) : null;
-      const again = el("button", { type: "button" }, `I read ${files.join(" and ") || "the files"}. Apply it`);
-      again.onclick = () => changeRole(project, role, rerender, { files, sum, trust: trustBox.checked });
-      openInspector("Change mode",
-        el("p", { className: result.ok ? "" : "warn" }, result.ok ? "Done. Start a new agent session in the project."
-          : asks ? `The repo has ${files.join(" and ") || "a file that whystack names below"}, so it can come from someone else. Read it in the project first.` : "whystack mode failed."),
-        pre(result.output || "(no output)"),
-        asks ? again : null);
-      projects.forget();
-      if (!asks) rerender();
-    } catch (error) {
-      openInspector("Change mode", el("p", { className: "warn" }, error.message));
-      projects.forget();
-      rerender();
-    }
-  };
-  openInspector(
-    "Change mode",
-    field("Project", project.dir),
-    field("Now", project.role),
-    field("New", role),
-    el("p", { className: "warn" }, role === "none"
-      ? "This removes what whystack mode wrote: the Claude plugins, the MCP servers, and the Codex config of the project."
-      : "This writes the pick in .whystack/config.toml, writes .claude/settings.local.json and .codex/config.toml in the project, and adds MCP servers to Claude."),
-    yes ? el("p", { className: "warn" }, [
-      "With --yes, whystack applies the file that the repo has.",
-      Array.isArray(yes) && yes.some((f) => f.endsWith(".whystack/config.toml")) ? `It applies every key in ${yes.filter((f) => f.endsWith(".whystack/config.toml")).join(" and ")}.` : "",
-    ].filter(Boolean).join(" ")) : null,
-    trustNote,
-    role === "none" ? null : el("label", { className: "small-text" }, trustBox, " Trust this project in Codex. Codex then reads its .codex files and runs their hooks and MCP servers."),
-    run,
-  );
-}
-export function projectPage(dir, model, rerender) {
-  const find = (data) => data?.projects.find((p) => p.dir === dir) ?? null;
-  return asyncArea(projects, (data) => find(data)?.name || "Project", "", (data) => {
-    const project = find(data);
-    if (!project) return [el("p", {}, "No such project."), el("a", { href: "#/projects" }, "Back to Projects")];
-    const role = roleOf(model, project.role);
-    const configs = role ? role.configs.filter((c) => c.name === role.name || c.name === project.role) : [];
-    const select = el("select", { ariaLabel: "Mode" }, ...["none", ...data.roles].map((name) => el("option", { value: name, selected: name === project.role }, name)));
-    const apply = el("button", { type: "button" }, "Change mode");
-    apply.onclick = () => (select.value === project.role ? null : changeRole(project, select.value, rerender));
-    return [
-      el("p", { className: "muted" }, project.dir),
-      el("div", { className: "badges" }, badge(project.role), project.exists ? null : badge("not on this computer", "warning")),
-      el("h2", {}, "Mode"),
-      project.picked && project.picked !== project.role
-        ? el("p", { className: "warn" }, `.whystack/config.toml picks ${project.picked}, but the project uses ${project.role}. Pick ${project.picked} and click Change mode to apply it.`)
-        : null,
-      el("div", { className: "button-row" }, select, apply),
-      el("p", { className: "meta" }, "The page changes a mode only through whystack mode, as the Terminal does."),
-      el("h2", {}, "What whystack mode wrote"),
-      field("Claude keys", project.claudeKeys.length ? project.claudeKeys.join(", ") : "none"),
-      field("MCP servers", project.mcp.length ? project.mcp.join(", ") : "none"),
-      field("Codex config", project.codex ? ".codex/config.toml" : "none"),
-      ...(project.exists ? mcpSection(project) : []),
-      ...(project.exists ? [el("h2", {}, "Agent setup"), explorer(project.dir)] : []),
-      role ? el("h2", {}, `Skills of ${role.name} (${role.skills.length})`) : null,
-      role ? el("div", { className: "chips" }, ...role.skills.map((s) => el("span", { className: "chip static" }, s.name))) : null,
-      ...configs.flatMap((c) => [el("h2", {}, `${c.name}.toml`), pre(c.text || "(empty)")]),
     ];
   }, rerender);
 }

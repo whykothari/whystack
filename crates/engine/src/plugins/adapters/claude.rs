@@ -2,32 +2,43 @@ use super::super::register_plugins::{act, same_dir};
 use super::*;
 use crate::staged_files::{self, Edit};
 use crate::utils::run_acts::run_text;
-use whystack_providers::plugins::{read_claude, run};
+use serde_json::Map;
+use whystack_providers::plugins::{read_claude, read_json, run};
 use whystack_stack::find_stack::short;
 
 pub struct Claude;
 
-fn clear_project(dir: &Path, id: &str) -> Result<(), String> {
+fn edit_local(dir: &Path, key: &str, note: &str, change: impl FnOnce(&mut Map<String, Value>)) -> Result<(), String> {
     let path = dir.join(".claude/settings.local.json");
-    let Ok(text) = fs::read_to_string(&path) else {
-        return Ok(());
-    };
+    let text = fs::read_to_string(&path).unwrap_or_else(|_| "{}".into());
     let mut value: Value =
         serde_json::from_str(&text).map_err(|e| format!("{} is not valid JSON: {e}", short(&path)))?;
-    let Some(plugins) = value["enabledPlugins"].as_object_mut() else {
-        return Ok(());
-    };
-    if plugins.shift_remove(id).is_none() {
-        return Ok(());
+    let object = value.as_object_mut().ok_or_else(|| format!("{} is not a JSON object", short(&path)))?;
+    let before = object.clone();
+    let mut part = object.get(key).and_then(Value::as_object).cloned().unwrap_or_default();
+    change(&mut part);
+    if part.is_empty() {
+        object.shift_remove(key);
+    } else {
+        object.insert(key.to_string(), json!(part));
     }
-    if plugins.is_empty()
-        && let Some(object) = value.as_object_mut()
-    {
-        object.shift_remove("enabledPlugins");
+    if *object == before {
+        return Ok(());
     }
     let text = serde_json::to_string_pretty(&value).map_err(|e| e.to_string())? + "\n";
-    let note = format!("cleared the project setting of {id}");
-    staged_files::save(Edit::project(HISTORY, dir, &note).write(&path, &text, 0o600))
+    staged_files::save(Edit::project(HISTORY, dir, note).write(&path, &text, 0o600))
+}
+
+fn switch_skills(skills: &mut Map<String, Value>, shared: &Value, names: &[&str], on: bool) {
+    for name in names {
+        if !on {
+            skills.insert(name.to_string(), json!("off"));
+        } else if shared["skillOverrides"][name] == "off" {
+            skills.insert(name.to_string(), json!("on"));
+        } else {
+            skills.shift_remove(*name);
+        }
+    }
 }
 
 fn listed(text: String) -> Value {
@@ -67,8 +78,16 @@ impl PluginAdapter for Claude {
                 let verb = if on { "enable" } else { "disable" };
                 run("claude", dir, &["plugin", verb, id, "--scope", "local"])
             }
-            None => clear_project(dir, id),
+            None => edit_local(dir, "enabledPlugins", &format!("cleared the project setting of {id}"), |plugins| {
+                plugins.shift_remove(id);
+            }),
         }
+    }
+
+    fn set_skills(&self, dir: &Path, names: &[&str], on: bool) -> Result<(), String> {
+        let shared = read_json(&dir.join(".claude/settings.json"));
+        let note = format!("turned {} {}", if on { "on" } else { "off" }, names.join(", "));
+        edit_local(dir, "skillOverrides", &note, |skills| switch_skills(skills, &shared, names, on))
     }
 
     fn register<X: Default>(&self, ctx: &mut Ctx<X>, job: &Register) -> Result<bool, String> {
@@ -121,5 +140,20 @@ impl PluginAdapter for Claude {
             ctx.write_json(&file, &value)?;
         }
         Ok(skip)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_skill_switch_goes_back_to_the_shared_setting() {
+        let shared = json!({"skillOverrides":{"team":"off"}});
+        let mut skills = Map::from_iter([("mine".to_string(), json!("off"))]);
+        switch_skills(&mut skills, &shared, &["pr", "team"], false);
+        assert_eq!(json!(skills), json!({"mine":"off","pr":"off","team":"off"}));
+        switch_skills(&mut skills, &shared, &["pr", "team"], true);
+        assert_eq!(json!(skills), json!({"mine":"off","team":"on"}));
     }
 }

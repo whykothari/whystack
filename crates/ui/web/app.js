@@ -18,8 +18,8 @@ const { marketplaceArea } = marketplace;
 const { marketplaceItem } = marketitem;
 const { skillsArea, newSkillPage, skillPage, hasDrafts } = edit;
 const { pluginsArea } = plugins;
-const { workspacesSection, projectAtPage } = projects;
-const { macArea, providersArea, projectsArea, projectPage, updatesArea, setupPage, prefetchUsage } = manage;
+const { projectRoute } = projects;
+const { macArea, providersArea, updatesArea, setupPage, prefetchUsage } = manage;
 const { setupFooter } = sidefoot;
 const { openUsage, closeUsage, prefetchTokens } = usage;
 
@@ -106,18 +106,7 @@ function route(parts, area) {
         ? page(providersArea(render, decodeURIComponent(parts[1])), [...areaCrumbs, { label: decodeURIComponent(parts[1]), href: location.hash }])
         : page(providersArea(render, null));
     case "projects":
-      if (parts[1] === "at" && parts[2]) {
-        const dir = decodeURIComponent(parts[2]);
-        const crumb = { label: dir.split("/").filter(Boolean).at(-1) ?? dir, href: `#/projects/at/${parts[2]}` };
-        if (parts[3] === "changes") return page(projectAtPage(dir, { changes: true }), [...areaCrumbs, crumb, { label: "Changes", href: location.hash }]);
-        if (parts[3] === "preview") return page(projectAtPage(dir, { preview: true }), [...areaCrumbs, crumb, { label: "Preview", href: location.hash }]);
-        return page(projectAtPage(dir), [...areaCrumbs, crumb]);
-      }
-      if (parts[1] === "mode" && parts[2]) {
-        const dir = decodeURIComponent(parts[2]);
-        return page(projectPage(dir, state.model, render), [...areaCrumbs, { label: dir.split("/").filter(Boolean).at(-1) ?? dir, href: location.hash }]);
-      }
-      return page([...projectsArea(render), ...workspacesSection(render)]);
+      return projectRoute(parts, areaCrumbs, state.model, refreshModel);
     case "updates":
       return page(updatesArea(render));
     case "install":

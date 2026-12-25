@@ -3,6 +3,7 @@ use crate::agents::agent_port::AgentActs;
 
 pub const GROK_BOT: Agent = Agent {
     id: "grok-bot",
+    project_files: &[],
     company: "xAI",
     name: "Grok Bot",
     bins: &[],
@@ -18,6 +19,7 @@ pub const GROK_BOT: Agent = Agent {
 
 pub const VSCODE: Agent = Agent {
     id: "vscode",
+    project_files: &[".vscode/mcp.json"],
     company: "Microsoft",
     name: "VS Code",
     bins: &["code"],
@@ -33,6 +35,7 @@ pub const VSCODE: Agent = Agent {
 
 pub const OPENCODE: Agent = Agent {
     id: "opencode",
+    project_files: &["opencode.json"],
     company: "OpenCode",
     name: "OpenCode",
     bins: &["opencode"],
@@ -48,6 +51,7 @@ pub const OPENCODE: Agent = Agent {
 
 pub const MUSE: Agent = Agent {
     id: "muse",
+    project_files: &[".mcp.json"],
     company: "Meta",
     name: "Muse Code",
     bins: &["muse"],

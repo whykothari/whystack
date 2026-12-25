@@ -251,7 +251,7 @@ export function mcpList(ctx, p, servers, onOff, { extra = [], choice = null, onC
 export function useBody(ctx, dir, role, choice, check) {
   const off = offChange(ctx);
   const merge = choice === "keep" && check?.approval;
-  return { dir, role, ...(merge ? { yesFor: check.approval } : {}), onlyMode: choice === "only", ...(off ? { mcpOff: off } : {}), trustCodex: Boolean(ctx.trust) };
+  return { dir, role, ...(merge ? { yesFor: check.approval } : {}), onlyMode: choice === "only", ...(off ? { mcpOff: off } : {}), trustCodex: Boolean(ctx.trust), ...(ctx.dupes ? { duplicates: ctx.dupes } : {}) };
 }
 export const FILE_NOTES = {
   ".whystack/config.toml": "the mode pick",

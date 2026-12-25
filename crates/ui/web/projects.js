@@ -1,69 +1,19 @@
-import { el, icon, badge, getJson, postJson, pre } from "./dom.js";
-import { projectTools } from "./toolswitch.js";
-import { forgetWorkspaces, projectHref, projectModeHref } from "./workspaces.js";
+import { openIn } from "./openin.js";
+import { agentPage, instructionsWarning } from "./agentsetup.js";
+import { el, icon, badge, getJson, postJson } from "./dom.js";
+import { projectSkills } from "./projectskilllist.js";
+import { projectFacts } from "./projectfacts.js";
+import { projectMode } from "./projectmode.js";
+import { projectAgents } from "./projectagents.js";
+import { projectPlugins } from "./projectplugins.js";
+import { projectHref, projectModeHref, workspacesSection } from "./workspaces.js";
 import { explorer } from "./explorer.js";
-import { projects } from "./sources.js";
-export { forgetWorkspaces, projectHref, projectModeHref, saveWorkspaces, workspaceAdder, workspacesSection } from "./workspaces.js";
-export { explorer } from "./explorer.js";
+export { projectHref, saveWorkspaces, workspaceAdder } from "./workspaces.js";
 export { folderPicker } from "./folderpicker.js";
 
 export const approvalSum = (output) => output.match(/^whystack: approval: ([0-9a-f]+)$/m)?.[1] ?? null;
-export async function approvalFor(dir, role) {
-  const check = await postJson("api/use", { dir, role, check: true });
-  const sum = approvalSum(check.output || "");
-  if (!sum) throw new Error(`whystack gave no approval sum. ${check.output || ""}`.trim());
-  return sum;
-}
 export function approvalFiles(output) {
   return [...new Set(output.split("\n").map((line) => line.match(/^whystack: approve: (.+)$/)?.[1].trim()).filter(Boolean))];
-}
-function modeSection(dir) {
-  const holder = el("div", {}, el("p", { className: "muted" }, "Reading the mode."));
-  const status = el("p", { role: "status" });
-  const trustBox = el("input", { type: "checkbox" });
-  const show = (...nodes) => holder.replaceChildren(...nodes, status);
-  const run = async (role, yesFor = null) => {
-    status.textContent = `Running whystack mode ${role}.`;
-    try {
-      const result = await postJson("api/use", { dir, role, trustCodex: trustBox.checked, ...(yesFor ? { yesFor } : {}) });
-      if (result.ok) {
-        projects.forget();
-        forgetWorkspaces();
-      }
-      const output = result.output || "";
-      const files = approvalFiles(output);
-      const asks = !result.ok && !yesFor && (files.length > 0 || /--yes/.test(output));
-      const named = files.join(" and ") || "the files that whystack names below";
-      const sum = asks ? await approvalFor(dir, role) : null;
-      const again = el("button", { type: "button" }, `I read ${named}. Apply it`);
-      again.onclick = () => run(role, sum);
-      status.textContent = result.ok ? `Done: the project uses ${role}. Start a new agent session in it.` : asks
-        ? `The project has ${named}, so it can come from someone else. Read it in the project first.`
-        : "whystack mode failed.";
-      show(pre(result.output || "(no output)"), asks ? again : el("a", { href: "#/projects" }, "Back to Projects"));
-    } catch (error) {
-      status.textContent = error.message;
-    }
-  };
-  getJson("api/projects")
-    .then((data) => {
-      const project = data.projects.find((p) => p.dir === dir);
-      if (project) {
-        return show(el("p", {}, `This project uses the mode ${project.role}. `, el("a", { href: projectModeHref(dir) }, "Change it on its project page")));
-      }
-      const modes = data.roles.filter((r) => r !== "none");
-      const select = el("select", { ariaLabel: "Mode" }, el("option", { value: "", selected: true, disabled: true }, "Pick a mode"), ...modes.map((m) => el("option", { value: m }, m)));
-      const apply = el("button", { type: "button", className: "primary", disabled: true }, "Set mode");
-      select.onchange = () => { apply.disabled = !select.value; };
-      apply.onclick = () => run(select.value);
-      show(
-        el("p", { className: "muted" }, "This project has no mode yet. Pick one: whystack mode writes the pick in .whystack/config.toml, writes .claude/settings.local.json and .codex/config.toml in the project, and adds MCP servers to Claude."),
-        el("div", { className: "button-row" }, select, apply),
-        el("label", { className: "small-text" }, trustBox, " Trust this project in Codex. Codex then reads its .codex files and runs their hooks and MCP servers."),
-      );
-    })
-    .catch((error) => show(el("p", { className: "warn" }, `Cannot read the mode: ${error.message}`)));
-  return [el("h2", {}, "Mode"), holder];
 }
 function diffStat(added, removed) {
   const total = added + removed;
@@ -140,7 +90,7 @@ function diffIndex(changes) {
 }
 const previews = new Map();
 export function previewHref(dir, body, back) {
-  const href = `${projectHref(dir)}/preview`;
+  const href = `${projectHref(dir)}/files/preview`;
   if (body) {
     previews.set(dir, { body, back });
     if (location.hash === href) setTimeout(() => window.dispatchEvent(new Event("redraw")));
@@ -155,9 +105,9 @@ export function forgetPreview(dir) {
   const seen = previews.get(dir);
   if (seen) delete seen.stamp;
 }
-function changesSection(dir, focus, preview = false) {
+function changesSection(dir, preview = false) {
   const heading = el("h2", { id: "changes", tabIndex: -1 }, preview ? "Preview of whystack mode" : "Changes from whystack mode");
-  const holder = el("section", { className: "changes", hidden: !focus }, heading, el("p", { className: "muted" }, "Reading the changes."));
+  const holder = el("section", { className: "changes" }, heading, el("p", { className: "muted" }, "Reading the changes."));
   const { body, back } = previews.get(dir) ?? {};
   const read = !preview
     ? getJson(`api/project/changes?dir=${encodeURIComponent(dir)}`)
@@ -175,13 +125,13 @@ function changesSection(dir, focus, preview = false) {
       const seen = preview && previews.get(dir);
       if (seen && data.stamp) Object.assign(seen, { stamp: data.stamp, shown: JSON.stringify(body) });
       if (!data.changes.length) {
-        holder.replaceChildren(heading, ...(notice ? [notice] : []), ...notes, el("p", { className: "muted" }, preview ? "Apply changes no file here." : "whystack mode changed no file here since the app started."));
+        if (preview) holder.replaceChildren(heading, notice, ...notes, el("p", { className: "muted" }, "Apply changes no file here."));
+        else holder.remove();
         return;
       }
       const when = preview ? "" : new Date(data.at * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
       const added = data.changes.reduce((n, c) => n + c.added, 0);
       const removed = data.changes.reduce((n, c) => n + c.removed, 0);
-      holder.hidden = false;
       const files = data.changes.map(diffFile);
       const toggle = el("button", { type: "button", className: "small", onclick: () => {
         const open = files.some((f) => !f.open);
@@ -193,17 +143,16 @@ function changesSection(dir, focus, preview = false) {
         el("div", { className: "diff-head" },
           el("p", { className: "muted small-text" }, preview ? `Apply will change ${fileCount}: ` : `The last run at ${when} changed ${fileCount}: `,
             el("span", { className: "diff-plus" }, `${added} lines in`), ", ", el("span", { className: "diff-minus" }, `${removed} out`),
-            ". The diff hides each env and header value of an MCP server."),
+            "."),
           toggle),
         diffIndex(data.changes),
         ...files);
     })
     .catch((error) => {
-      holder.hidden = false;
       holder.replaceChildren(heading, el("p", { className: "warn" }, `Cannot read the changes: ${error.message}`), ...(notice ? [notice] : []));
     })
     .finally(() => {
-      if (focus && holder.isConnected) {
+      if (preview && holder.isConnected) {
         heading.scrollIntoView({ block: "start" });
         heading.focus({ preventScroll: true });
       }
@@ -220,16 +169,94 @@ function dryNotes(output) {
     ...warned.map((text) => el("p", { className: "journey-warn" }, el("strong", {}, "Warning: "), `${text.charAt(0).toUpperCase()}${text.slice(1)}.`)),
   ];
 }
-export function projectAtPage(dir, { changes = false, preview = false } = {}) {
+
+function agentRow(agent, base) {
+  const href = `${base}/agents/${encodeURIComponent(agent.id)}`;
+  const set = agent.state === "set";
+  const action = !agent.writer ? "View" : set ? "Open" : "Set up";
+  const state = set ? badge("set up", "on") : badge(agent.state === "own" ? "own settings" : "no project settings");
+  const row = el("div", { className: "role-row" },
+    el("span", { className: "role-name" }, el("span", { className: "role-line" }, el("a", { className: "role-open", href }, agent.name))),
+    el("span", {}, state),
+    el("a", { href, className: action === "Set up" ? "button primary" : "button", ariaLabel: `${action} ${agent.name}` }, action));
+  row.onclick = (event) => { if (!event.target.closest("a")) location.hash = href; };
+  return row;
+}
+
+function tabBody(project, base, tab, detail, { model, refreshModel, refresh, showMode }) {
+  const { dir, worktrees, instructions } = project;
+  const note = (text) => el("p", { className: "muted small-text" }, text);
+  switch (tab) {
+    case "worktrees":
+      return [el("div", { className: "rows" }, ...worktrees.map((tree) =>
+          el("a", { className: "row", href: `${base}/worktrees/${encodeURIComponent(tree.name)}` },
+            el("div", { className: "role-name" }, tree.name, note(tree.dir)))))];
+    case "plugins":
+      return [projectPlugins(project, model, refreshModel)];
+    case "skills":
+      return [projectSkills(project, model, refreshModel)];
+    case "files":
+      return [explorer(dir, project.name), changesSection(dir)];
+    case "agents":
+      return [projectAgents(project, { model, base, selected: detail, agentRow, setupPage: (id) => agentPage(project, id, base, refresh) })];
+    default:
+      return [projectFacts(dir), projectMode(project, { model, base, refresh, showMode }), instructionsWarning(dir, instructions, refresh)];
+  }
+}
+
+function projectPage(project, base, parent, tab, [detail, part], ctx) {
+  if (tab === "agents" && part === "setup") return agentPage(project, detail, base, ctx.refresh);
+  const tabs = [["setup", "Overview"], ["agents", "Agents"], ["plugins", "Plugins"], ["skills", "Skills"], ["files", "Files"]];
+  const count = project.worktrees.length;
+  if (!parent && count) tabs.splice(1, 0, ["worktrees", `Worktrees (${count})`]);
+  if (!tabs.some(([id]) => id === tab)) tab = "setup";
+  const nav = el("nav", { className: "tabs", ariaLabel: "Project" }, ...tabs.map(([id, label]) =>
+    el("a", { href: `${base}/${id}`, className: tab === id ? "tab active" : "tab", ariaCurrent: tab === id ? "page" : null }, label)));
+  nav.style.flexWrap = "wrap";
+  const { controls, error } = openIn(project.dir);
+  const mode = el("span", {}, project.mode ? badge(project.mode, "type") : badge("no mode"));
+  const showMode = (name) => mode.replaceChildren(badge(name, "type"));
+  return [el("div", { className: "skill-head" },
+    el("div", { className: "mode-title" }, el("h1", {}, project.name), parent ? badge(`worktree of ${parent}`) : null,
+      mode,
+      el("span", { className: "muted project-path" }, project.dir)),
+    controls), error, nav, ...tabBody(project, base, tab, detail, { ...ctx, showMode })];
+}
+
+export function projectRoute(parts, trail, model, refreshModel) {
+  if (!parts[1]) return { crumbs: trail, nodes: workspacesSection() };
+  if (["at", "mode"].includes(parts[1]) && parts[2]) {
+    const dir = decodeURIComponent(parts[2]);
+    const suffix = { changes: "/files", preview: "/files/preview" }[parts[3]];
+    location.replace(suffix ? projectHref(dir) + suffix : projectModeHref(dir));
+    return { crumbs: trail, nodes: [] };
+  }
+  const dir = decodeURIComponent(parts[1]);
+  const root = projectHref(dir);
   const name = dir.split("/").filter(Boolean).at(-1) ?? dir;
-  return [
-    el("h1", {}, name),
-    el("p", { className: "muted" }, dir),
-    ...modeSection(dir),
-    changesSection(dir, changes || preview, preview),
-    ...projectTools(dir),
-    el("h2", {}, "Agent setup"),
-    el("p", { className: "muted small-text" }, "Only the files that set up agents: AGENTS.md, CLAUDE.md, .mcp.json, and the .claude, .codex, .agents, .cursor, and .gemini folders. Edit, make, or delete them here. The page never shows a file that looks like a secret. In the list, the arrow keys move between files and open or close folders."),
-    explorer(dir),
-  ];
+  const crumbs = [...trail, { label: name, href: root }];
+  const tree = parts[2] === "worktrees" && parts[3] ? decodeURIComponent(parts[3]) : null;
+  const base = tree ? `${root}/worktrees/${encodeURIComponent(tree)}` : root;
+  if (tree) crumbs.push({ label: "Worktrees", href: root + "/worktrees" }, { label: tree, href: base });
+  const [tab, detail, part] = parts.slice(tree ? 4 : 2).map(decodeURIComponent);
+  if (tab === "files" && detail === "preview" && !tree) {
+    crumbs.push({ label: "Preview", href: location.hash });
+    return { crumbs, nodes: [el("h1", {}, name), el("p", { className: "muted" }, dir), changesSection(dir, true)] };
+  }
+  if (tab === "agents" && part === "setup") crumbs.push({ label: "Agents", href: base + "/agents" }, { label: detail, href: `${base}/agents/${encodeURIComponent(detail)}` }, { label: "Setup", href: location.hash });
+  const holder = el("div", { className: "project-page" }, el("p", { className: "muted" }, "Reading the project."));
+  const read = (path) => getJson(`api/project/setup?dir=${encodeURIComponent(path)}`);
+  const refresh = async () => {
+    try {
+      const main = await read(dir);
+      const target = tree && main.worktrees.find((item) => item.name === tree);
+      if (tree && !target) throw new Error("No such worktree.");
+      const project = target ? await read(target.dir) : main;
+      holder.replaceChildren(...projectPage(project, base, tree ? main.name : null, tab, [detail, part], { model, refreshModel, refresh }).filter(Boolean));
+    } catch (error) {
+      holder.replaceChildren(el("p", { className: "warn" }, error.message));
+    }
+  };
+  refresh();
+  return { crumbs, nodes: [holder] };
 }

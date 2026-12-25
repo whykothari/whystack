@@ -2,7 +2,7 @@ use super::*;
 use crate::staged_files::Edit;
 use project_files::ProjectEdit;
 
-fn env(dir: &Path) -> Env {
+pub(super) fn env(dir: &Path) -> Env {
     Env {
         home: dir.join("home"),
         stack: Stack::load(&dir.join("stack")).unwrap(),
@@ -13,7 +13,7 @@ fn env(dir: &Path) -> Env {
     }
 }
 
-fn scratch(name: &str) -> PathBuf {
+pub(super) fn scratch(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("whystack-edit-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(dir.join("p")).unwrap();
@@ -161,4 +161,161 @@ fn gives_claude_no_codex_only_plugin() {
         json!({ "plugins": ["a@claude-plugins-official", "b@openai-curated"], "offPlugins": ["c@openai-curated"] });
     let values = crate::mode::adapters::claude::Claude.values(&pick);
     assert_eq!(values, json!({ "enabledPlugins": { "a@claude-plugins-official": true } }));
+}
+
+#[test]
+fn grid_and_setup_show_the_same_project() {
+    use whystack_providers::agents::connected_agents::State;
+    let root = scratch("project-grid");
+    let dir = root.join("p");
+    fs::create_dir_all(dir.join(".whystack")).unwrap();
+    fs::write(dir.join(".whystack/config.toml"), "mode = 'design'").unwrap();
+    fs::write(dir.join("AGENTS.md"), "").unwrap();
+    fs::write(dir.join(".mcp.json"), "{}").unwrap();
+    let mut row = ProjectMode::new(&dir);
+    row.name = Some("engineering".into());
+    let grid =
+        project_grid::grid(std::slice::from_ref(&root), std::slice::from_ref(&dir), &[], vec![row.clone()]).unwrap();
+    assert_eq!(
+        grid,
+        json!({
+            "workspaces": [{"path": short(&root), "exists": true, "projects": [{
+                "name": "p", "dir": short(&dir), "exists": true,
+                "differs": false, "worktrees": 0
+            }]}],
+            "other": [], "picker": cfg!(target_os = "macos")
+        })
+    );
+    let state = State::from_json(&json!({"connected":["codex","claude"],"seen":["claude","cursor"]}));
+    let setup = project_grid::setup(&dir, Some(&row), &state);
+    assert_eq!(
+        setup,
+        json!({
+            "dir": short(&dir), "name":"p", "mode":"engineering", "picked":"design",
+            "instructions":{"agents_md":true,"claude_md":false},
+            "agents":[{"id":"claude","name":"Claude Code","state":"own","writer":true,
+                "files":[{"path":".claude/settings.local.json","exists":false},{"path":".mcp.json","exists":true}]}],
+            "worktrees":[]
+        })
+    );
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn setup_ignores_skills_and_keeps_agent_order() {
+    use whystack_providers::agents::connected_agents::State;
+    let root = scratch("setup-order");
+    let dir = root.join("p");
+    fs::create_dir_all(dir.join(".agents/skills")).unwrap();
+    fs::create_dir_all(dir.join(".codex")).unwrap();
+    fs::write(dir.join(".codex/config.toml"), "").unwrap();
+    fs::write(dir.join("CLAUDE.md"), "").unwrap();
+    let ids = ["muse", "grok-bot", "codex", "cursor"];
+    let state = State::from_json(&json!({"connected":ids,"seen":ids}));
+    let setup = project_grid::setup(&dir, None, &state);
+    assert!(setup["mode"].is_null());
+    assert_eq!(setup["instructions"], json!({"agents_md":false,"claude_md":true}));
+    let rows: Vec<_> =
+        setup["agents"].as_array().unwrap().iter().map(|a| json!([a["id"], a["state"], a["writer"]])).collect();
+    assert_eq!(
+        rows,
+        vec![
+            json!(["codex", "own", true]),
+            json!(["grok-bot", "none", false]),
+            json!(["cursor", "none", true]),
+            json!(["muse", "none", true])
+        ]
+    );
+    assert_eq!(setup["agents"][1]["files"], json!([]));
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn other_projects_include_missing_folders_and_compare_only_written_keys() {
+    let root = scratch("grid-other");
+    let dir = root.join("p");
+    let mut row = ProjectMode::new(&dir);
+    row.name = Some("design".into());
+    row.set("codex", "old", json!([{"path":["tools","enabled"],"wrote":true}]));
+    let mut tree = ProjectMode::new(&root.join("gone-tree"));
+    tree.name = row.name.clone();
+    tree.worktree = Some(dir.clone());
+    let grid = || project_grid::grid(&[], &[root.join("missing")], &[], vec![row.clone(), tree.clone()]).unwrap();
+    let hidden = project_grid::grid(&[], &[], std::slice::from_ref(&dir), vec![row.clone()]).unwrap();
+    assert_eq!(hidden["other"], json!([]));
+    let other = grid()["other"].clone();
+    assert_eq!(other.as_array().unwrap().len(), 2);
+    assert_eq!(other[0]["exists"], false);
+    assert_eq!(other[0]["differs"], false);
+    assert_eq!(other[1]["differs"], true);
+    fs::create_dir_all(dir.join(".codex")).unwrap();
+    let file = dir.join(".codex/config.toml");
+    fs::write(&file, "extra = 5\n[tools]\nenabled = true").unwrap();
+    assert_eq!(grid()["other"][1]["differs"], false);
+    fs::write(&file, "[tools]\nenabled = false").unwrap();
+    assert_eq!(grid()["other"][1]["differs"], true);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn rename_instructions_preserves_files_and_supports_undo() {
+    let dir = scratch("rename");
+    let project = dir.join("p");
+    let old = project.join("CLAUDE.md");
+    let new = project.join("AGENTS.md");
+    let rename = || apply_with(env(&dir), &project_files::RenameInstructions(project.clone()), None).ok;
+    assert!(!rename());
+    assert!(!new.exists());
+    std::os::unix::fs::symlink("missing", &old).unwrap();
+    assert!(!rename());
+    assert!(old.is_symlink());
+    fs::remove_file(&old).unwrap();
+    fs::write(&old, "instructions").unwrap();
+    std::os::unix::fs::symlink("missing", &new).unwrap();
+    assert!(!rename());
+    assert!(new.is_symlink());
+    fs::remove_file(&new).unwrap();
+    fs::write(&new, "keep").unwrap();
+    assert!(!rename());
+    assert_eq!(fs::read_to_string(&new).unwrap(), "keep");
+    assert_eq!(fs::read_to_string(&old).unwrap(), "instructions");
+    fs::remove_file(&new).unwrap();
+    assert!(rename());
+    assert!(!old.exists());
+    assert_eq!(fs::read_to_string(&new).unwrap(), "instructions");
+    crate::undo(env(&dir), &project).unwrap();
+    assert_eq!(fs::read_to_string(&old).unwrap(), "instructions");
+    assert!(!new.exists());
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn deletes_only_a_skill_folder_of_the_project() {
+    let base = std::env::temp_dir().join(format!("whystack-skill-delete-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&base);
+    let (project, other) = (base.join("project"), base.join("other/skills/mine"));
+    let skill = project.join(".agents/skills/mine");
+    fs::create_dir_all(skill.join("notes")).unwrap();
+    fs::create_dir_all(&other).unwrap();
+    for folder in [&skill, &other] {
+        fs::write(folder.join("SKILL.md"), "---\nname: mine\n---\n").unwrap();
+    }
+    fs::write(skill.join("notes/a.md"), "a").unwrap();
+    let project = project.canonicalize().unwrap();
+    let skill = project.join(".agents/skills/mine");
+    assert_eq!(project_files::skill_files(&project, &skill).unwrap().len(), 2);
+    let source = other.canonicalize().unwrap();
+    assert!(project_files::copy_skill(&project, &source, &[".claude"]).is_ok());
+    assert!(project_files::copy_skill(&project, &source, &[".claude", ".agents"]).is_err());
+    assert!(project_files::skill_files(&project, &other.canonicalize().unwrap()).is_err());
+    assert!(project_files::skill_files(&project, &project).is_err());
+    let copy = project.join(".claude/skills/mine");
+    fs::create_dir_all(&copy).unwrap();
+    fs::copy(skill.join("SKILL.md"), copy.join("SKILL.md")).unwrap();
+    assert_eq!(project_files::equal_copies(&project, &skill), [skill.clone(), copy.clone()]);
+    fs::write(copy.join("SKILL.md"), "another").unwrap();
+    assert_eq!(project_files::equal_copies(&project, &skill), [skill.clone()]);
+    fs::write(skill.join("picture.png"), [0xff, 0xfe]).unwrap();
+    assert!(project_files::skill_files(&project, &skill).is_err());
+    fs::remove_dir_all(&base).unwrap();
 }

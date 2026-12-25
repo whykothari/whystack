@@ -1,16 +1,18 @@
 import { el, icon, getJson, postJson, openInspector, closeInspector } from "./dom.js";
 import { approvalFiles, approvalSum, forgetPreview, previewHref, previewStamp, projectHref, workspaceAdder } from "./projects.js";
-import { broke, hasMode, modeList, modeParts, pickSummary, plural, projectGroups, projectSettings, projectTag, SEARCH_FROM, settingValues, termOf, twice, warnings, worktreeTag } from "./pickparts.js";
-import { AGENT_LABELS, changedFold, FILE_NOTES, keepReopen, newChecks, nextSession, reopen, useBody } from "./pickfolds.js";
+import { barItem, broke, configFold, hasMode, modeList, pickSummary, plural, projectGroups, projectSettings, projectTag, SEARCH_FROM, twice, warnings, worktreeTag } from "./pickparts.js";
+import { changedFold, keepReopen, newChecks, nextSession, reopen, useBody } from "./pickfolds.js";
+import { anyDuplicates, duplicatesStep, readDuplicates } from "./pickduplicates.js";
 import { findAll, byName } from "./search.js";
+import { readPlugins } from "./toolswitch.js";
 
-export function openPickMode(model, kept = null, keptChecks = null, preset = null) {
+export function openPickMode(model, kept = null, keptChecks = null, preset = null, page = null) {
   const state = kept ?? { groups: null, modes: [], project: null, mode: null, preset, run: null, check: null, choice: null, configOpen: false, step: 0, query: "", picker: false, error: null };
   const ctx = keptChecks ?? newChecks();
   const body = el("div", { className: "journey" });
-  const bar = el("ol", { className: "journey-bar", ariaLabel: "Steps" });
-  keepReopen(() => openPickMode(model, state, ctx));
-  const steps = { project: el("section", { className: "journey-step" }), mode: el("section", { className: "journey-step" }), settings: el("section", { className: "journey-step" }), apply: el("section", { className: "journey-step" }) };
+  const bar = el("ol", { className: page ? "journey-trail" : "journey-bar", ariaLabel: "Steps" });
+  keepReopen(() => (page ? page.reopen(state, ctx) : openPickMode(model, state, ctx)));
+  const steps = { project: el("section", { className: "journey-step" }), mode: el("section", { className: "journey-step" }), settings: el("section", { className: "journey-step" }), dupes: el("section", { className: "journey-step" }), apply: el("section", { className: "journey-step" }) };
 
   const heading = (n, text) => el("h3", { className: "journey-title", tabIndex: -1 }, text);
   const show = (section, ...nodes) => {
@@ -24,21 +26,24 @@ export function openPickMode(model, kept = null, keptChecks = null, preset = nul
   const running = () => Boolean(state.run?.busy);
   const allProjects = () => state.groups.flatMap((g) => g.items.flatMap((p) => [p, ...(p.worktrees ?? [])]));
 
-  const sections = [steps.project, steps.mode, steps.settings, steps.apply];
+  const DUPES = 3;
+  const APPLY = 4;
+  const sections = [steps.project, steps.mode, steps.settings, steps.dupes, steps.apply];
   const checked = () => Boolean(state.check && !state.check.busy && !state.check.broke);
   const hasSettings = () => checked() && (state.check.settings.length > 0 || state.check.codex.length > 0);
-  const newMode = () => Boolean(state.project && state.mode && state.mode !== state.project.role);
+  const newMode = () => Boolean(state.project && state.mode && (page || state.mode !== state.project.role));
   const reach = (n) => n === 0 || (n === 1 && Boolean(state.project))
     || (n === 2 && newMode() && hasSettings())
-    || (n === 3 && newMode() && checked() && (!hasSettings() || Boolean(state.choice)));
+    || (n >= DUPES && newMode() && checked() && Boolean(state.dupes) && (n === APPLY || anyDuplicates(state.dupes)));
   function go(n) {
     if (state.run && !applied()) state.run = null;
     state.step = n;
     drawAll();
     focus(sections[n]);
   }
+  const leave = () => (page ? page.close() : go(1));
   function forget() {
-    state.check = state.choice = ctx.off = ctx.trust = null;
+    state.check = state.choice = state.dupes = ctx.dupes = ctx.off = ctx.trust = null;
   }
   async function next() {
     const token = { busy: true };
@@ -58,7 +63,25 @@ export function openPickMode(model, kept = null, keptChecks = null, preset = nul
     }
     if (state.check !== token) return;
     state.check = check;
-    go(hasSettings() ? 2 : 3);
+    if (hasSettings()) return go(2);
+    if (check.broke) return go(APPLY);
+    await findDuplicates();
+  }
+  const bodyOf = () => useBody(ctx, state.project.dir, state.mode, state.choice, state.check);
+  async function findDuplicates() {
+    const { check } = state;
+    state.dupes = ctx.dupes = null;
+    try {
+      const [report, { agents }] = await twice(() => Promise.all([readDuplicates(bodyOf()), readPlugins(state.project.dir, true)]));
+      if (state.check !== check) return;
+      state.dupes = report;
+      ctx.dupes = report.choices;
+      if (agents.codex?.trusted) ctx.trust = true;
+      go(anyDuplicates(report) ? DUPES : APPLY);
+    } catch (error) {
+      state.check = { broke: true, output: error.message };
+      go(APPLY);
+    }
   }
   function backToProject() {
     state.project = state.mode = state.run = null;
@@ -71,34 +94,28 @@ export function openPickMode(model, kept = null, keptChecks = null, preset = nul
     go(1);
   }
 
+  function drawTrail() {
+    const line = (text, back) => el("li", {}, icon("check"), el("span", {}, text), back && !running() && !applied() ? el("button", { type: "button", className: "small quiet", onclick: back }, "Change") : null);
+    const from = state.run?.result ? state.run.from : hasMode(state.project ?? {}) ? state.project.role : null;
+    bar.replaceChildren(...(state.mode ? [line(from && from !== state.mode ? `${from} to ${state.mode}` : state.mode)] : []),
+      ...(state.choice && state.step >= DUPES ? [line(state.choice === "keep" ? "Keep the existing config too" : "Mode config only", () => go(2))] : []),
+      ...(state.step === APPLY && state.dupes && anyDuplicates(state.dupes) ? [line("Duplicates checked", () => go(DUPES))] : []));
+  }
+
   function drawBar() {
-    const open = applied() ? 4 : state.step === 2 ? 3 : state.step;
-    const applyAt = hasSettings() && !state.choice ? 2 : 3;
+    if (page) return drawTrail();
+    const open = applied() ? 4 : Math.min(state.step === 2 ? 3 : state.step, 3);
+    const applyAt = hasSettings() && !state.choice ? 2 : APPLY;
     const list = [
       { at: 0, step: "Project", label: state.project?.name, to: applied() ? backToProject : null },
       { at: 1, step: "Mode", label: state.mode, to: applied() ? backToMode : null },
-      { at: 3, go: applyAt, step: "Apply", done: applied(), half: state.step === 2 && !applied() },
+      { at: 3, go: applyAt, step: "Apply", done: applied(), half: (state.step === 2 || state.step === DUPES) && !applied() },
       { at: 4, step: "Done", done: applied() },
     ];
     bar.replaceChildren(...list.map((s, i) => {
-      const n = i + 1;
-      const done = s.done ?? Boolean(s.label);
-      const label = s.label ?? s.step;
-      const current = s.at === open;
       const target = s.go ?? s.at;
-      const onclick = s.at === 4 || running() ? null : applied() ? s.to ?? null : reach(target) ? () => go(target) : null;
-      const said = el("span", { className: "visually-hidden" }, label === s.step ? `Step ${n} of 4, ` : `Step ${n} of 4, ${s.step}: `);
-      const state_ = el("span", { className: "visually-hidden" }, s.half ? ", now, the config first" : current ? ", now" : done ? ", done" : "");
-      const parts = [
-        el("span", { className: "journey-bar-dot", ariaHidden: "true" }, done ? icon("check") : el("span", {}, String(n))),
-        said, el("span", { className: "journey-bar-text" }, label), state_,
-      ];
-      const className = `journey-bar-item${done ? " done" : ""}${current ? " current" : ""}${s.half ? " half" : ""}`;
-      const inner = onclick && !current
-        ? el("button", { type: "button", className, onclick, title: `Open the ${s.step.toLowerCase()} step` },
-          ...parts, el("span", { className: "visually-hidden" }, `. Open the ${s.step.toLowerCase()} step`))
-        : el("span", { className }, ...parts);
-      return el("li", { ariaCurrent: current ? "step" : null }, inner);
+      const onclick = s.at === 4 || running() || (page && s.at === 0) ? null : applied() ? s.to ?? null : reach(target) ? () => go(target) : null;
+      return barItem(s, i + 1, { done: s.done ?? Boolean(s.label), label: s.label ?? s.step, current: s.at === open, onclick });
     }));
   }
 
@@ -179,7 +196,7 @@ export function openPickMode(model, kept = null, keptChecks = null, preset = nul
 
   function drawMode() {
     const p = state.project;
-    if (!p || state.step !== 1 || applied()) return show(steps.mode);
+    if (page || !p || state.step !== 1 || applied()) return show(steps.mode);
     const picked = state.modes.find((m) => m.name === state.mode);
     const open = picked?.of ?? picked?.name;
     const subsOf = (role) => state.modes.filter((m) => m.of === role);
@@ -215,86 +232,61 @@ export function openPickMode(model, kept = null, keptChecks = null, preset = nul
   function drawSettings() {
     const p = state.project;
     if (state.step !== 2 || applied() || !hasSettings()) return show(steps.settings);
-    const { settings, codex } = state.check;
-    const pills = (items) => el("ul", { className: "journey-names" }, ...items.map((item) => el("li", {}, item)));
-    const values = settingValues;
-    const row = (term, ...value) => [el("dt", {}, ...termOf(term)), el("dd", {}, ...value)];
-    const list = (term, items) => (items.length ? row(`${term} (${items.length})`, pills(items)) : []);
-    const label = (key) => key.replace(/[._]/g, " ").replace(/^./, (c) => c.toUpperCase());
-    const provider = (key) => AGENT_LABELS[key.split(".")[0]];
-    const models = settings.filter((s) => s.key.split(".").pop() === "model");
-    const other = settings.filter((s) => !["inherit", "mcp_off"].includes(s.key) && !models.includes(s));
-    const mode = hasMode(p) ? state.modes.find((m) => m.name === p.role) : null;
-    const parts = modeParts(mode, model, settings);
-    const { skills, tools, off: offList } = parts;
-    const servers = parts.servers.map((s) => s.name);
-    const providers = [...new Set(settings.map((s) => provider(s.key)).filter(Boolean))];
-    const about = mode?.sub?.description || mode?.role?.description || "";
     const option = (text, line, onclick, primary) => el("button", { type: "button", className: primary ? "primary" : "", onclick },
       el("span", {}, text), line ? el("span", { className: "small-text" }, line) : null);
     const pickChoice = (choice) => () => {
-      if (state.choice !== choice) ctx.off = null;
+      if (state.choice === choice && state.dupes) return go(anyDuplicates(state.dupes) ? DUPES : APPLY);
+      ctx.off = null;
       state.choice = choice;
-      go(3);
+      return findDuplicates();
     };
     show(steps.settings, heading(3, "Unknown config already exists"),
       el("p", { className: "muted" }, ".whystack/config.toml"),
-      el("details", { className: "journey-config", open: state.configOpen, ontoggle: (e) => { state.configOpen = e.target.open; } },
-        el("summary", {},
-          el("span", { className: "journey-config-head" }, el("span", { className: "journey-config-title" }, "Existing config"),
-            el("span", { className: "muted small-text" }, [mode?.name, skills.length && plural(skills.length, "skill"), tools.length && plural(tools.length, "tool"),
-              (servers.length + offList.length) && plural(servers.length + offList.length, "MCP server")].filter(Boolean).join(" · ") || plural(settings.length, "setting"))),
-          icon("chevron")),
-        el("dl", { className: "journey-summary" },
-        ...(mode ? row("Mode", el("strong", {}, mode.name)) : []),
-        ...(about ? row("About", about) : []),
-        ...list("Skills", skills),
-        ...list("Tools", tools),
-        ...(servers.length || offList.length ? row(`MCP servers (${servers.length + offList.length})`, el("ul", { className: "journey-names" },
-          ...servers.map((name) => el("li", {}, name)),
-          ...offList.map((name) => el("li", { className: "journey-mcp" }, el("span", { className: "journey-dot t-muted", ariaHidden: "true" }),
-            name, el("span", { className: "journey-dot-word muted" }, " · off"))))) : []),
-        ...list("Providers", providers),
-        ...list("Models", models.flatMap((s) => values(s.value).map((v) => (provider(s.key) ? `${v} · ${provider(s.key)}` : v)))),
-        ...other.flatMap((s) => (Array.isArray(s.value) ? list(label(s.key), values(s.value)) : row(label(s.key), values(s.value)[0]))),
-        ...(codex.length ? row(`Files (${codex.length})`, el("div", { className: "journey-changes" }, el("ul", { ariaLabel: "Files in the existing config" },
-          ...codex.map((path) => {
-            const slash = path.lastIndexOf("/") + 1;
-            return el("li", { title: FILE_NOTES[path] ?? "" }, el("code", {}, el("span", { className: "muted" }, path.slice(0, slash)), path.slice(slash)));
-          })))) : []))),
+      configFold(state, model, hasMode(p) ? state.modes.find((m) => m.name === p.role) : null),
       el("div", { className: "journey-options" },
-        option("Cancel", "Change nothing.", () => go(1)),
+        option("Cancel", "Change nothing.", leave),
         option("Merge", "Mode config + existing config.", pickChoice("keep"), true),
         option("Override", "Mode config only.", pickChoice("only"))));
   }
 
+  function drawDupes() {
+    if (state.step !== DUPES || applied()) return show(steps.dupes);
+    show(steps.dupes, heading(3, "These come two times"),
+      duplicatesStep({
+        report: state.dupes, choices: ctx.dupes, tab: state.dupeTab ?? "plugins", model, bodyOf,
+        onTab: (tab) => (state.dupeTab = tab), onReport: (report) => (state.dupes = report),
+      }),
+      el("div", { className: "journey-foot sticky" }, button(hasSettings() || !page ? "Back" : "Cancel", hasSettings() ? () => go(2) : leave), button("Next", () => go(APPLY), true)));
+  }
+
   function drawApply() {
     const p = state.project;
-    steps.apply.classList.toggle("bare", state.step !== 3);
-    if (!p || !state.mode || state.step === 0 || state.step === 2) return show(steps.apply);
-    if (!state.run && state.mode === p.role) {
+    steps.apply.classList.toggle("bare", state.step !== APPLY);
+    if (!p || !state.mode || [0, 2, DUPES].includes(state.step)) return show(steps.apply);
+    if (!page && !state.run && state.mode === p.role) {
       return show(steps.apply, el("p", { className: "muted" }, `${p.name} uses ${state.mode} now. Pick another mode to change it.`));
     }
     const steps_ = ["Open Pick a mode.", "Pick a project.", `Pick the mode ${state.mode}.`, "Press Next."];
     if (state.step === 1) {
-      return show(steps.apply, el("div", { className: "journey-foot sticky" }, button("Back", () => go(0)), state.check?.busy
+      return show(steps.apply, page ? el("p", { className: "muted", role: "status" }, "Checking what changes.") : el("div", { className: "journey-foot sticky" }, button("Back", () => go(0)), state.check?.busy
         ? el("button", { type: "button", className: "primary", ariaDisabled: "true" }, "Checking…")
         : button("Next", next, true)));
     }
     if (state.check?.broke) {
-      return show(steps.apply, ...broke({ steps: steps_, output: state.check.output, buttons: [button("Back", () => go(1)), retryButton(next, true)] }));
+      return show(steps.apply, ...broke({ steps: steps_, output: state.check.output, buttons: [button(page ? "Cancel" : "Back", leave), retryButton(next, true)] }));
     }
-    const back = () => go(hasSettings() ? 2 : 1);
+    const asked = state.dupes && anyDuplicates(state.dupes) ? DUPES : hasSettings() ? 2 : null;
+    const back = page || !asked ? leave : () => go(asked);
     if (!state.run) {
       return show(steps.apply, heading(3, `Apply ${state.mode} mode to ${p.name} project`),
         pickSummary(ctx, p, state.modes.find((m) => m.name === state.mode), model, {
           fromMode: hasMode(p) ? state.modes.find((m) => m.name === p.role) : null,
           ...(hasSettings() ? { choice: state.choice, settings: state.check.settings, oldMode: hasMode(p) ? state.modes.find((m) => m.name === p.role) : null } : {}),
-          body: () => useBody(ctx, p.dir, state.mode, state.choice, state.check),
+          body: bodyOf,
         }),
         el("p", { className: "journey-note muted small-text" }, el("strong", {}, "Note: "),
           "Nothing changes until you press Apply. Full diff shows each line that Apply will change. After Full diff, Apply stops if that change is no longer the same."),
-        el("div", { className: "journey-foot sticky" }, button("Back", back), button("Apply", apply, true)));
+        el("div", { className: "journey-foot sticky" }, button(page ? "Cancel" : "Back", back), button("Apply", apply, true)));
     }
     const { result, busy } = state.run;
     if (busy) {
@@ -310,34 +302,35 @@ export function openPickMode(model, kept = null, keptChecks = null, preset = nul
         result.differs ? el("div", { className: "journey-warn" }, el("p", { className: "warn" }, el("strong", {}, "Not the change of the preview: "),
           "another program changed a file while Apply ran. Check the full diff.")) : null,
         nextSession(p, state.run.from),
-        changed ? changedFold(p.dir, changed, el("a", { className: "journey-full-diff", href: `${projectHref(p.dir)}/changes`, onclick: () => closeInspector() }, "Full diff")) : null,
+        changed ? changedFold(p.dir, changed, el("a", { className: "journey-full-diff", href: `${projectHref(p.dir)}/files`, onclick: () => closeInspector() }, "Full diff")) : null,
         el("div", { className: "journey-foot" },
-          changed ? null : el("a", { className: "button primary", href: projectHref(p.dir), onclick: () => closeInspector() }, "Open the project"),
-          button("Pick another project", backToProject)));
+          changed || page ? null : el("a", { className: "button primary", href: projectHref(p.dir), onclick: () => closeInspector() }, "Open the project"),
+          page ? button("Done", page.close, true) : button("Pick another project", backToProject)));
     }
     if (result.stale) {
       const full = el("a", { className: "button primary", href: previewHref(p.dir), onclick: () => {
         state.run = null;
-        previewHref(p.dir, useBody(ctx, p.dir, state.mode, state.choice, state.check), reopen);
+        previewHref(p.dir, bodyOf(), reopen);
       } }, "Full diff");
       return show(steps.apply,
         el("h3", { className: "journey-title", tabIndex: -1 }, "The files changed after the preview"),
         el("p", {}, "Apply stopped and changed nothing. A project file, a home file, or the stack changed after Full diff, so Apply would now make a different change. Open Full diff again to see the new change, then press Apply."),
         el("div", { className: "journey-foot sticky" }, button("Back", back), full));
     }
-    show(steps.apply, ...broke({ steps: [...steps_.slice(0, 3), "Press Next, then Apply."], output: result.output || "", buttons: [button("Back", back), retryButton(() => go(3), true)] }));
+    show(steps.apply, ...broke({ steps: [...steps_.slice(0, 3), "Press Next, then Apply."], output: result.output || "", buttons: [button("Back", back), retryButton(() => go(APPLY), true)] }));
   }
 
   function drawAll() {
     if (state.error) {
       return body.replaceChildren(...broke({ steps: ["Open Pick a mode."], output: state.error, buttons: [retryButton(start, true)] }).filter(Boolean));
     }
-    if (!state.groups) return body.replaceChildren(el("p", { className: "muted" }, "Reading your projects."));
-    if (!bar.isConnected) body.replaceChildren(bar, steps.project, steps.mode, steps.settings, steps.apply);
+    if (!state.groups) return body.replaceChildren(el("p", { className: "muted" }, page ? "Reading the modes." : "Reading your projects."));
+    if (!bar.isConnected) body.replaceChildren(bar, steps.project, steps.mode, steps.settings, steps.dupes, steps.apply);
     drawBar();
     drawProject();
     drawMode();
     drawSettings();
+    drawDupes();
     drawApply();
   }
 
@@ -354,7 +347,7 @@ export function openPickMode(model, kept = null, keptChecks = null, preset = nul
   async function apply() {
     const p = state.project;
     const from = hasMode(p) ? p.role : null;
-    const body = useBody(ctx, p.dir, state.mode, state.choice, state.check);
+    const body = bodyOf();
     const stamp = previewStamp(p.dir, body);
     if (stamp) body.stamp = stamp;
     state.run = { busy: true };
@@ -368,9 +361,9 @@ export function openPickMode(model, kept = null, keptChecks = null, preset = nul
     if (result.ok) {
       forgetPreview(p.dir);
       p.role = state.mode;
+      page?.applied(p.role);
       ctx.off = null;
-      ctx.files.delete(p.dir);
-      ctx.mcp.delete(p.dir);
+      for (const seen of [ctx.files, ctx.mcp]) seen.delete(p.dir);
     } else if (!body.onlyMode && approvalFiles(result.output || "").length) {
       state.run = null;
       return next();
@@ -391,11 +384,17 @@ export function openPickMode(model, kept = null, keptChecks = null, preset = nul
     state.error = null;
     state.groups = null;
     drawAll();
-    load()
+    load().then(() => {
+      if (!page || state.project) return null;
+      pickProject(page.project);
+      state.mode = page.mode;
+      return next();
+    })
       .catch((error) => (state.error = error.message))
       .finally(() => body.isConnected && drawAll());
   }
 
-  openInspector("Pick a mode", body);
+  if (page) page.holder.replaceChildren(body);
+  else openInspector("Pick a mode", body);
   start();
 }

@@ -1,12 +1,12 @@
 use super::*;
-use crate::files::{git_ignored, inside, looks_secret, setup_files, writable};
+use crate::files::{git_ignored, inside, looks_secret, read_file, setup_files, shown_files, writable};
 use crate::project::markers;
 use whystack_base::run_program::{self, Spec};
 
 #[test]
 fn a_worktree_is_no_project_of_its_own() {
     let space = worktree_space("space");
-    let names: Vec<Value> = projects_in(&space).iter().map(|p| p["name"].clone()).collect();
+    let names: Vec<Value> = projects_in(&space, &[]).iter().map(|p| p["name"].clone()).collect();
     assert_eq!(names, vec![json!("main")]);
     fs::remove_dir_all(&space).unwrap();
 }
@@ -62,7 +62,7 @@ fn a_submodule_lists_its_worktrees() {
 #[test]
 fn a_project_lists_its_worktrees_as_children() {
     let space = worktree_space("trees");
-    let rows = projects_in(&space);
+    let rows = projects_in(&space, &[]);
     let names: Vec<Value> = rows.iter().map(|p| p["name"].clone()).collect();
     assert_eq!(names, vec![json!("main")]);
     let trees = rows[0]["worktrees"].as_array().unwrap();
@@ -81,7 +81,7 @@ fn a_project_lists_its_worktrees_as_children() {
 fn a_gone_worktree_is_not_listed() {
     let space = worktree_space("gone");
     fs::remove_dir_all(space.join("side")).unwrap();
-    let rows = projects_in(&space);
+    let rows = projects_in(&space, &[]);
     let names: Vec<Value> = rows[0]["worktrees"].as_array().unwrap().iter().map(|t| t["name"].clone()).collect();
     assert_eq!(names, vec![json!("deep")]);
     fs::remove_dir_all(&space).unwrap();
@@ -134,7 +134,7 @@ fn a_folder_with_no_git_lists_its_git_repos_one_level_down() {
     fs::create_dir_all(space.join("repo/.git")).unwrap();
     fs::create_dir_all(space.join("repo/inner/.git")).unwrap();
 
-    let names: Vec<Value> = projects_in(&space).iter().map(|p| p["name"].clone()).collect();
+    let names: Vec<Value> = projects_in(&space, &[]).iter().map(|p| p["name"].clone()).collect();
     assert_eq!(names, vec![json!("acme"), json!("acme/site"), json!("notes"), json!("repo")]);
     fs::remove_dir_all(&space).unwrap();
 }
@@ -189,6 +189,28 @@ fn removes_only_the_one_missing_folder() {
     let mut list = vec![gone("a"), gone("b")];
     drop_folder(&mut list, &gone("a"));
     assert_eq!(list, vec![gone("b")]);
+}
+
+#[test]
+fn removes_projects_and_the_empty_workspace() {
+    let base = std::env::temp_dir().join(format!("whystack-off-{}", std::process::id()));
+    let (a, b) = (base.join("work/a"), base.join("work/b"));
+    for dir in [&a, &b, &base.join("solo")] {
+        fs::create_dir_all(dir).unwrap();
+    }
+    let (mut workspaces, mut projects, mut hidden) = (vec![base.join("work")], vec![base.join("solo")], Vec::new());
+
+    take_off(&[a.clone(), base.join("solo")], &mut workspaces, &mut projects, &mut hidden);
+    assert_eq!(workspaces, [base.join("work")]);
+    assert!(projects.is_empty());
+    let names: Vec<Value> = projects_in(&workspaces[0], &hidden).iter().map(|p| p["name"].clone()).collect();
+    assert_eq!(names, [json!("b")]);
+
+    take_off(std::slice::from_ref(&b), &mut workspaces, &mut projects, &mut hidden);
+    assert!(workspaces.is_empty());
+    assert_eq!(hidden, [a.clone(), base.join("solo"), b]);
+    assert!(a.is_dir());
+    fs::remove_dir_all(&base).unwrap();
 }
 
 #[test]
@@ -274,6 +296,35 @@ fn lists_only_setup_files() {
 }
 
 #[test]
+fn shows_the_whole_agent_setup() {
+    let root = std::env::temp_dir().join(format!("whystack-shown-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    let deep = ".agents/plugins/x/skills/y/references/a.md";
+    let shown = [deep, ".claude/settings.local.json", ".codex/config.toml", ".whystack/config.toml", "AGENTS.md"];
+    let hidden = [".env", ".claude/.env", ".codex/auth.json", ".claude/credentials.json", ".agents/secrets/a.md"];
+    for file in shown.iter().chain(&hidden) {
+        fs::create_dir_all(root.join(file).parent().unwrap()).unwrap();
+        fs::write(root.join(file), "x").unwrap();
+    }
+    fs::write(root.join(".gitignore"), ".claude/\n.codex/\n.whystack/\n").unwrap();
+    let _ = run_program::run(Spec::new("git").arg("-C").arg(&root).args(["init", "-q"]));
+    for (to, link) in [("AGENTS.md", "CLAUDE.md"), (".env", "GEMINI.md"), (".agents", ".cursor")] {
+        std::os::unix::fs::symlink(to, root.join(link)).unwrap();
+    }
+    let mut wanted = [&shown[..], &["CLAUDE.md", "GEMINI.md", ".cursor"]].concat();
+    wanted.sort();
+    assert_eq!(shown_files(&root), wanted);
+    assert!(!setup_files(&root).contains(&deep.to_string()));
+    let read = |path: &str| read_file(&root, path).unwrap();
+    assert_eq!((&read(deep)["text"], &read(deep)["deletable"]), (&"x".into(), &false.into()));
+    assert_eq!(read(".codex/config.toml")["editable"], true);
+    assert_eq!((&read("CLAUDE.md")["text"], &read("CLAUDE.md")["editable"]), (&"x".into(), &false.into()));
+    assert!(read("GEMINI.md")["text"].is_null() && read(".cursor")["text"].is_null());
+    assert!(hidden.iter().all(|path| read_file(&root, path).is_err()));
+    fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
 fn writes_only_setup_files() {
     for ok in [
         "AGENTS.md",
@@ -298,4 +349,19 @@ fn writes_only_setup_files() {
     ] {
         assert!(writable(bad).is_err(), "{bad}");
     }
+}
+
+#[test]
+fn a_picked_folder_is_a_workspace_only_when_it_holds_projects() {
+    let space = std::env::temp_dir().join(format!("whystack-picked-{}", std::process::id()));
+    for dir in ["work/site/.git", "setup/app/.claude", "repo/.git", "repo/inner/.git", "notes/2026", "empty"] {
+        fs::create_dir_all(space.join(dir)).unwrap();
+    }
+    let holds = |d: &str| holds_projects(&space.join(d));
+    assert!(holds("work"));
+    assert!(holds("setup"));
+    for project in ["repo", "notes", "empty", "work/site"] {
+        assert!(!holds(project), "{project}");
+    }
+    fs::remove_dir_all(&space).unwrap();
 }

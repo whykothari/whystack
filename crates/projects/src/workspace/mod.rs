@@ -6,7 +6,7 @@ pub use page_lists::*;
 
 use crate::folder_picker::pick_folder;
 use crate::git_worktrees::{worktree_paths, worktree_refusal};
-use crate::project::{is_sub_project, project_dir, project_node, subdirs, with_sub_projects};
+use crate::project::{is_sub_project, markers, project_dir, project_node, subdirs, with_sub_projects};
 use serde_json::{Value, json};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -15,6 +15,8 @@ use whystack_stack::find_stack::{home, short};
 pub const WORKSPACES: &str = "workspaces";
 
 pub const ADDED: &str = "projects";
+
+pub const HIDDEN: &str = "hidden-projects";
 
 pub fn list_file(name: &str) -> Result<PathBuf, String> {
     if whystack_stack::find_stack::in_home() {
@@ -62,17 +64,24 @@ pub fn added() -> Result<Vec<PathBuf>, String> {
     Ok(parse(&list_text(ADDED)?).0)
 }
 
+pub fn hidden() -> Result<Vec<PathBuf>, String> {
+    Ok(parse(&list_text(HIDDEN)?).0)
+}
+
 pub fn joined(list: &[PathBuf], kept: &[String]) -> String {
     list.iter().map(|p| short(p)).chain(kept.iter().cloned()).map(|l| format!("{l}\n")).collect()
 }
 
 pub fn store(name: &str, list: &[PathBuf], kept: &[String]) -> Result<(), String> {
+    write_list(name, &joined(list, kept))
+}
+
+pub fn write_list(name: &str, text: &str) -> Result<(), String> {
     let file = list_file(name)?;
     if let Some(dir) = file.parent() {
         fs::create_dir_all(dir).map_err(|e| format!("cannot make {}: {e}", dir.display()))?;
     }
-    whystack_base::safe_write::write(&file, joined(list, kept), None)
-        .map_err(|e| format!("cannot write {}: {e}", file.display()))
+    whystack_base::safe_write::write(&file, text, None).map_err(|e| format!("cannot write {}: {e}", file.display()))
 }
 
 pub static LIST: std::sync::Mutex<()> = std::sync::Mutex::new(());

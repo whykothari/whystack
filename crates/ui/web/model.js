@@ -123,7 +123,7 @@ function toolUsers(marketplace) {
   return users;
 }
 
-function buildSkill(folder, name, kind, paths, text) {
+export function buildSkill(folder, name, kind, paths, text) {
   const body = text.get(`${folder}SKILL.md`) ?? "";
   const meta = frontmatter(body);
   const yaml = text.get(`${folder}agents/openai.yaml`) ?? "";
