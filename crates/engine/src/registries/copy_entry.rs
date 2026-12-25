@@ -149,9 +149,13 @@ impl Source {
         let dir = if let Some(stage) = &self.staged {
             stage.dir()
         } else {
-            git_copy::expand(copy, &self.folder)?;
+            git_copy::expand(copy, &[&self.folder])?;
             copy.to_owned()
         };
+        self.folder_in(&dir)
+    }
+
+    fn folder_in(&self, dir: &Path) -> Result<PathBuf, String> {
         let path = dir.join(&self.folder);
         let real = fs::canonicalize(&path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
         if !real.is_dir() || real != fs::canonicalize(dir).map_err(|e| e.to_string())?.join(&self.folder) {
@@ -182,6 +186,10 @@ fn marketplaces(copy: &Path, kind: &str, name: &str, entry: &str, plugin: &Value
 }
 
 fn lookup(copy: &Path, kind: &str, name: &str) -> Result<(Entry, &'static str), String> {
+    lookup_in(&entries(copy), copy, kind, name)
+}
+
+fn lookup_in(all: &[Entry], copy: &Path, kind: &str, name: &str) -> Result<(Entry, &'static str), String> {
     if kind == "roles" && copy.join("roles").join(name).is_dir() {
         return Ok((
             Entry {
@@ -202,9 +210,10 @@ fn lookup(copy: &Path, kind: &str, name: &str) -> Result<(Entry, &'static str), 
         "plugin" | PLUGINS | HOOKS | "mods" => Kind::Plugin,
         _ => return Err(format!("cannot install {kind}")),
     };
-    let entry = entries(copy)
-        .into_iter()
+    let entry = all
+        .iter()
         .find(|e| e.name == name && e.kind == wanted && e.from.is_none())
+        .cloned()
         .ok_or_else(|| format!("no {kind} named {name}"))?;
     let top = match (wanted, entry.folder.as_deref().and_then(|p| p.split('/').next())) {
         (Kind::Skill, _) => SKILLS,
@@ -219,21 +228,31 @@ pub(crate) fn install_starter(
     stage: &git_copy::Staged,
     stack: &Path,
     shop: &Added,
-    kind: &str,
-    name: &str,
-) -> Result<backup::Markets, String> {
-    items::validate(name)?;
+    items: &[(&str, String)],
+) -> Result<Vec<backup::Markets>, String> {
     let copy = stage.dir();
-    let (entry, top) = lookup(&copy, kind, name)?;
-    let source = Source {
-        url: shop.url.clone(),
-        folder: entry.folder.ok_or("starter items must come from the shop")?,
-        commit: stage.commit.clone(),
-        staged: None,
-    };
-    source.put(&source.materialize(&copy)?, &stack.join(top).join(name))?;
-    lock::put(stack, top, name, source.row(&copy, shop, name)?)?;
-    Ok(marketplaces(&copy, top, name, name, &plugin(&copy, name)))
+    let all = entries(&copy);
+    let mut found = Vec::new();
+    for (kind, name) in items {
+        items::validate(name)?;
+        let (entry, top) = lookup_in(&all, &copy, kind, name)?;
+        let folder = entry.folder.ok_or("starter items must come from the shop")?;
+        let source = Source { url: shop.url.clone(), folder, commit: stage.commit.clone(), staged: None };
+        found.push((source, top, name));
+    }
+    let folders: Vec<&str> = found.iter().map(|(source, ..)| source.folder.as_str()).collect();
+    git_copy::expand(&copy, &folders)?;
+    let trees = git_copy::trees(&copy, &folders)?;
+    let mut rows = lock::read(stack)?;
+    let mut markets = Vec::new();
+    for ((source, top, name), tree) in found.iter().zip(trees) {
+        source.put(&source.folder_in(&copy)?, &stack.join(top).join(name))?;
+        let row = lock::Row { shop: shop.name.clone(), entry: name.to_string(), commit: source.commit.clone(), tree };
+        rows.insert(format!("{top}/{name}"), row);
+        markets.push(marketplaces(&copy, top, name, name, &plugin(&copy, name)));
+    }
+    lock::write(stack, &rows)?;
+    Ok(markets)
 }
 
 pub fn install(
