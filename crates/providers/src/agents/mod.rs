@@ -17,7 +17,7 @@ mod find_agents;
 mod saved_status;
 mod sign_in;
 
-pub use adapters::{AGENTS, Agent, Install};
+pub use adapters::{AGENTS, Agent, Install, acts};
 pub use find_agents::*;
 pub use saved_status::*;
 pub use sign_in::*;

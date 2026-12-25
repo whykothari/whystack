@@ -1,5 +1,5 @@
 use super::agent_table::{Agent, Install};
-use crate::agents::agent_port::{AgentActs, signed};
+use crate::agents::agent_port::{AgentActs, HomeSetup, signed};
 use crate::agents::run_capped_all;
 use serde_json::{Value, json};
 use std::path::Path;
@@ -43,6 +43,14 @@ pub fn signed_in(text: &str) -> Option<bool> {
 }
 
 impl AgentActs for Grok {
+    fn home_setup(&self) -> HomeSetup {
+        HomeSetup {
+            skills: Some(&[".grok/skills", ".agents/skills"]),
+            configs: &[("settings", ".grok/config.toml")],
+            ..HomeSetup::default()
+        }
+    }
+
     fn checks_login(&self) -> bool {
         true
     }

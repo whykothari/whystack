@@ -83,7 +83,7 @@ function productBlock(p, rerender) {
 function connectRow(p, refresh) {
   const on = Boolean(p.connected);
   const can = Boolean(p.found);
-  const line = on && can ? "whystack uses it for MCP servers, tool plugins, limits, resets, and usage."
+  const line = on && can ? "whystack uses it for MCP servers, tool plugins, limits, and usage."
     : on ? "whystack waits until it is installed and signed in again."
     : can ? "whystack does not use it."
     : "Sign in first, then connect it.";
@@ -158,8 +158,8 @@ const LOGIN_STATE = {
   failed: "The sign-in stopped. It may need a terminal.",
   timed_out: "The sign-in took more than 5 minutes, so the page stopped it.",
 };
-function signInButton(p, status, onDone) {
-  const button = el("button", { type: "button", className: "primary" }, icon("play"), `Sign in to ${p.name}`);
+export function signInButton(p, status, onDone, label = `Sign in to ${p.name}`) {
+  const button = el("button", { type: "button", className: "primary" }, icon("play"), label);
   const poll = async () => {
     try {
       const job = (await getJson("api/providers/jobs")).jobs.find((j) => j.id === p.id);

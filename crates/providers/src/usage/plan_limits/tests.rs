@@ -33,3 +33,10 @@ fn reads_codex_log_limits() {
     assert_eq!(out["windows"][0]["label"], "Weekly");
     assert!(codex_log_windows(&limits, 300).is_none());
 }
+
+#[test]
+fn drops_the_claude_resets_of_an_older_version() {
+    let old = json!({ "claude": { "resets": { "count": 1 }, "plan": "max" }, "codex": { "resets": { "count": 2 } } });
+    let kept = without_old_resets(old.as_object().unwrap().clone());
+    assert_eq!(Value::Object(kept), json!({ "claude": { "plan": "max" }, "codex": { "resets": { "count": 2 } } }));
+}
