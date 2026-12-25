@@ -76,9 +76,9 @@ export function pluginList(model) {
   return list;
 }
 
-const hrefOf = (plugin, type = null) => `#/plugins/${type ? `type/${type}/` : ""}${encodeURIComponent(plugin.name)}`;
+export const hrefOf = (plugin, type = null) => `#/plugins/${type ? `type/${type}/` : ""}${encodeURIComponent(plugin.name)}`;
 
-const typeTag = (plugin) => badge(plugin.kind.type === "other" ? "no type" : plugin.kind.type, "type");
+export const typeTag = (plugin) => badge(plugin.kind.type === "other" ? "no type" : plugin.kind.type, "type");
 
 
 const TABS = [["overview", "Overview"], ["setup", "Setup"], ["mcp", "MCP servers"], ["skills", "Skills"], ["plugins", "Plugins"], ["hooks", "Hooks"], ["agents", "Agents"], ["commands", "Commands"], ["roles-projects", "Roles & projects"], ["files", "Files"]];
@@ -165,7 +165,7 @@ addEventListener("hashchange", () => {
 });
 
 const pluginSort = { key: "name", dir: 1, picked: false };
-const COLUMNS = [
+export const COLUMNS = [
   { key: "name", label: "Plugin", value: (p) => p.label ?? p.name },
   { key: "type", label: "Type", value: (p) => p.kind.type },
   { key: "skills", label: "Skills", num: true, first: -1, value: (p) => p.skills },
@@ -176,16 +176,16 @@ const fields = (plugin) => ({ name: plugin.label ?? plugin.name, text: `${plugin
 
 const num = (label, n) => el("span", { className: `role-num${n ? "" : " zero"}` },
   el("span", { className: "visually-hidden" }, `${label}: `),
-  el("span", { className: "role-value" }, String(n)));
+  el("span", { className: "role-value" }, String(n ?? "–")));
 
-function listRow(name, about, href, tag, parts, logo) {
+export function listRow(name, about, href, tag, parts, logo, more = []) {
   const item = el("div", { className: "role-row", role: "listitem" },
     withMark(el("span", { className: "role-name" },
-      el("span", { className: "role-line" }, el("a", { className: "role-open", href }, el("span", { className: "role-leaf" }, name))),
+      el("span", { className: "role-line" }, el(href ? "a" : "span", { className: "role-open", ...(href && { href }) }, el("span", { className: "role-leaf" }, name))),
       el("span", { className: "role-about" }, about)), name, logo, 28),
     el("span", { className: "plugin-type" }, tag),
-    num("Skills", parts.skills), num("MCP servers", parts.mcp), num("Hooks", parts.hooks));
-  item.onclick = (event) => {
+    num("Skills", parts.skills), num("MCP servers", parts.mcp), num("Hooks", parts.hooks), ...more);
+  if (href) item.onclick = (event) => {
     if (!event.target.closest("a, button")) location.hash = href;
   };
   return item;

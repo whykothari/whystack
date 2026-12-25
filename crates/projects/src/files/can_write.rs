@@ -62,8 +62,12 @@ pub fn tracked(root: &Path, path: &str) -> bool {
 }
 
 pub fn file_json(dir: &str, path: &str) -> Result<String, String> {
-    let root = allowed(dir)?;
-    if !setup_files(&root).iter().any(|p| p == path) {
+    read_file(&allowed(dir)?, path).map(|file| file.to_string())
+}
+
+pub fn read_file(root: &Path, path: &str) -> Result<Value, String> {
+    let listed = shown_files(root);
+    if !listed.iter().any(|p| p == path) {
         return Err(format!("{path} is not an agent setup file of this project"));
     }
     let name = path.rsplit('/').next().unwrap_or(path);
@@ -71,22 +75,29 @@ pub fn file_json(dir: &str, path: &str) -> Result<String, String> {
         return Err(format!("{path} can hold a secret, so the page does not read it"));
     }
     let full = root.join(path);
-    inside(&root, &full).map_err(|e| format!("{path}: {e}"))?;
-    let meta = fs::symlink_metadata(&full).map_err(|e| e.to_string())?;
-    if meta.file_type().is_symlink() {
-        let target = fs::read_link(&full).map_err(|e| e.to_string())?;
-        return Ok(
-            json!({ "path": path, "link": target.display().to_string(), "tracked": tracked(&root, path) }).to_string()
-        );
+    inside(root, &full).map_err(|e| format!("{path}: {e}"))?;
+    let link = fs::read_link(&full).ok();
+    let mut file = json!({
+        "path": path,
+        "link": link,
+        "tracked": tracked(root, path),
+        "editable": link.is_none() && writable(path).is_ok() && no_links_between(root, &full).is_ok(),
+        "deletable": link.is_none() && path.split('/').count() <= MAX_PARTS,
+    });
+    let real_root = fs::canonicalize(root).map_err(|e| e.to_string())?;
+    let real = fs::canonicalize(&full).unwrap_or_default();
+    let target_listed = real.strip_prefix(&real_root).is_ok_and(|rel| listed.iter().any(|p| rel == Path::new(p)));
+    if link.is_some() && !target_listed {
+        return Ok(file);
     }
-    let tracked = tracked(&root, path);
-    let editable = writable(path).is_ok() && no_links_between(&root, &full).is_ok();
-    if meta.len() > MAX_TEXT {
-        return Ok(json!({ "path": path, "note": "This file is too large to show.", "tracked": tracked }).to_string());
+    if fs::metadata(&real).map_err(|e| e.to_string())?.len() > MAX_TEXT {
+        file["note"] = json!("This file is too large to show.");
+        return Ok(file);
     }
-    let bytes = fs::read(&full).map_err(|e| format!("cannot read {path}: {e}"))?;
+    let bytes = fs::read(&real).map_err(|e| format!("cannot read {path}: {e}"))?;
     match String::from_utf8(bytes) {
-        Ok(text) => Ok(json!({ "path": path, "text": text, "tracked": tracked, "editable": editable }).to_string()),
-        Err(_) => Ok(json!({ "path": path, "note": "This file is binary.", "tracked": tracked }).to_string()),
+        Ok(text) => file["text"] = json!(text),
+        Err(_) => file["note"] = json!("This file is binary."),
     }
+    Ok(file)
 }

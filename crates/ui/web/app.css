@@ -1007,14 +1007,10 @@ button.danger { color: var(--warn); border-color: var(--warn); }
 .explorer-path { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; z-index: 1; }
 .explorer-path > span:first-child, .explorer-path:not(:has(> span)) { min-width: 0; overflow-wrap: anywhere; }
 .explorer-path .button-row { margin: 0; }
-.tree-reading { margin: 4px 0; padding: 0 8px; }
 .explorer-path button { min-height: 26px; padding-block: 2px; }
 .explorer-note { padding: 8px 12px; margin: 0; }
 .explorer-view .confirm, .explorer-view > p.small-text:not(:empty) { margin: 8px 12px; }
-.explorer-edit { display: block; width: 100%; box-sizing: border-box; min-height: 420px; border: 0; border-radius: 0; padding: 12px; resize: none; background: var(--bg); font: 12.5px/1.5 var(--mono); }
-.explorer-edit:focus-visible { outline-offset: -2px; }
 .explorer-new { padding: 12px; max-width: 440px; }
-.tree-new { color: var(--muted); }
 .explorer-text { margin: 0; padding: 12px; border: 0; border-radius: 0; background: none; font: 12.5px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 
 .goto { display: flex; align-items: center; gap: 8px; width: 100%; padding: 4px 8px 4px 10px; color: var(--muted); background: var(--bg); border-color: var(--control-border); text-align: left; }

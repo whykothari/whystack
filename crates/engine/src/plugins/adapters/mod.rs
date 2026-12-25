@@ -36,6 +36,13 @@ pub trait PluginAdapter: Sync {
         Err(format!("{} has no per-project plugins", whystack_providers::agents::connected_agents::name_of(self.id())))
     }
 
+    fn set_skills(&self, _dir: &Path, _names: &[&str], _on: bool) -> Result<(), String> {
+        Err(format!(
+            "{} cannot turn off one skill in one project",
+            whystack_providers::agents::connected_agents::name_of(self.id())
+        ))
+    }
+
     fn has_trust(&self) -> bool {
         false
     }

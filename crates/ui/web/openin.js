@@ -1,4 +1,4 @@
-import { el, getJson, postJson, roleMenu } from "./dom.js";
+import { el, icon, getJson, postJson, roleMenu } from "./dom.js";
 
 export function openIn(dir) {
   const controls = el("div", { className: "button-row", id: "project-open" });
@@ -9,7 +9,7 @@ export function openIn(dir) {
   };
   getJson(`api/project/open?dir=${encodeURIComponent(dir)}`).then(({ entries }) => {
     if (!entries.length) return;
-    const opener = el("button", { type: "button", ariaHasPopup: "menu", ariaExpanded: "false" }, "Open in ▾");
+    const opener = el("button", { type: "button", className: "quiet", ariaHasPopup: "menu", ariaExpanded: "false" }, icon("folder"), "Open in");
     const menu = el("div", { className: "role-menu", popover: "auto", role: "menu", ariaLabel: "Open in" });
     const launch = async (id) => {
       if (opener.disabled) return;

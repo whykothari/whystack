@@ -14,6 +14,8 @@ pub struct ModeState {
     pub owned: BTreeMap<PathBuf, Option<ProjectMode>>,
     pub trust: Option<Trust>,
     pub asked: String,
+    pub duplicates: Vec<Value>,
+    pub choices: Value,
 }
 
 impl Ctx {

@@ -15,13 +15,13 @@ const COLUMNS = [
   { key: "updated", label: "Updated", num: true, first: -1, value: (p) => facts.get(p.dir)?.updated ?? -1 },
 ];
 
-function sizeText(bytes) {
+export function sizeText(bytes) {
   const units = ["KB", "MB", "GB", "TB"];
   let [n, at] = [bytes / 1000, 0];
   while (n >= 999.5 && at < units.length - 1) [n, at] = [n / 1000, at + 1];
   return `${n < 10 && at ? n.toFixed(1) : Math.round(n)} ${units[at]}`;
 }
-const day = (seconds) => new Date(seconds * 1000).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+export const day = (seconds) => new Date(seconds * 1000).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
 
 function fill(cells, found, exists = true) {
   const reads = exists && !found?.error && found?.size == null;
@@ -108,7 +108,7 @@ export function projectList(projects, href, picked, onPick) {
   return { node, draw, update: (dir) => rows.has(dir) && fill(rows.get(dir), facts.get(dir)) };
 }
 
-function readOne(dir) {
+export function readOne(dir) {
   if (!reading.has(dir)) {
     reading.set(dir, getJson(`api/project/facts?dir=${encodeURIComponent(dir)}`)
       .catch((error) => ({ error: error.message }))

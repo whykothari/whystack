@@ -51,7 +51,7 @@ button.role-add { width: 100%; background: none; font: inherit; }
 .mcp-fold > summary { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 6px 12px; cursor: pointer; list-style: none; }
 .mcp-fold > summary::-webkit-details-marker { display: none; }
 .mcp-fold > summary .icon { width: 14px; height: 14px; color: var(--muted); transition: transform 0.15s; }
-.mcp-fold[open] > summary .icon { transform: rotate(90deg); }
+.mcp-fold[open] > summary > .icon { transform: rotate(90deg); }
 .mcp-fold-name { font-weight: 600; font-size: 14px; }
 .mcp-dots { display: inline-flex; gap: 5px; margin-left: auto; }
 .mcp-dot { width: 8px; height: 8px; border-radius: 50%; border: 1px solid var(--strong-border); }
@@ -77,3 +77,104 @@ button.role-add { width: 100%; background: none; font: inherit; }
 .detail-top > .mode-head { margin-top: 0; }
 body *:not(#main) { scrollbar-width: none; }
 body *:not(#main)::-webkit-scrollbar { display: none; }
+.project-skills { display: grid; gap: 12px; }
+.project-page .project-skills .small-text { margin: 0; }
+.project-skills > .plugin-bar { margin-top: 0; }
+.plugin-bar .add-menu .search { box-sizing: border-box; width: 100%; }
+.plugin-add { display: inline-flex; align-items: center; gap: 6px; }
+.agent-line { display: grid; grid-template-columns: minmax(0, 1fr) 140px minmax(0, 1fr); align-items: center; gap: 12px; box-sizing: border-box; width: 100%; min-height: 44px; padding: 6px 12px; }
+.agent-line-name { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.agent-line-name > .small-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agent-line-name > .icon { flex: none; width: 14px; height: 14px; color: var(--muted); transition: transform 0.15s; }
+.agent-section[aria-expanded="true"] .agent-line-name > .icon { transform: rotate(90deg); }
+.agent-panel .agent-lists > div.agent-line { padding-left: 36px; padding-right: 12px; }
+.agent-panel .agent-lists > div.agent-line > .token-cost { transform: translateX(-12px); }
+.agent-section { min-height: 36px; border: 0; border-radius: 0; background: var(--surface); text-align: left; }
+.token-cost { font-size: 13px; text-align: center; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.agent-lists { border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+.agent-panel { display: grid; gap: 14px; min-width: 0; }
+.agent-panel > .agent-head { padding-inline: 13px; }
+.agent-open { cursor: pointer; }
+.agent-link { color: var(--text); font-weight: 500; text-decoration: none; white-space: nowrap; }
+.agent-link:hover { text-decoration: underline; }
+.agent-panel .agent-head h2 { line-height: 1.2; }
+.mode-rail .agent-rail-row span:first-child { font-family: var(--sans); white-space: nowrap; }
+.mode-rail .agent-rail-row > .with-mark { flex: 1; }
+.agent-open:hover { background: var(--hover); }
+.agent-open .agent-row-end > .icon { width: 14px; height: 14px; color: var(--muted); }
+.agent-lists > * + * { border-top: 1px solid var(--border); }
+.agent-row-end { display: flex; flex: none; align-items: center; gap: 8px; margin-left: auto; }
+.is-off .role-name { color: var(--muted); }
+
+.mode-journey { margin: 12px 0 0; padding: 20px; border: 1px solid var(--border); border-radius: 12px; background: var(--side); }
+.mode-pick { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; }
+.mode-pick .icon { width: 14px; height: 14px; transform: rotate(90deg); }
+.journey-trail { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.journey-trail:empty { display: none; }
+.journey-trail li { display: flex; align-items: center; gap: 8px; font-weight: 600; animation: step-in 0.18s ease-out; }
+.journey-trail li .icon { width: 16px; height: 16px; color: var(--ok, var(--text)); }
+.mode-journey .journey-step:not([hidden]) { animation: step-in 0.18s ease-out; }
+@keyframes step-in { from { opacity: 0; transform: translateY(6px); } }
+@media (prefers-reduced-motion: reduce) { .journey-trail li, .mode-journey .journey-step:not([hidden]) { animation: none; } }
+.mode-journey .journey-foot.sticky { bottom: -40px; margin: 0; padding-bottom: 10px; }
+
+.project-skills .skill-split { margin: 0; }
+
+.project-facts { display: grid; gap: 8px; margin: 0 0 20px; }
+.fact-line { display: flex; flex-wrap: wrap; gap: 4px 20px; margin: 0; }
+.language-bar { display: flex; gap: 2px; height: 8px; border-radius: 999px; overflow: hidden; }
+.language-bar > span { flex: 0 1 0; min-width: 3px; }
+.language-list { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 0; padding: 0; list-style: none; font-size: 12px; }
+.language-list li { display: inline-flex; align-items: center; gap: 6px; }
+.language-list strong { font-weight: 500; }
+.language-dot { width: 8px; height: 8px; border-radius: 50%; }
+.project-skills .seg { flex: none; width: auto; }
+.project-skills .seg button { flex: none; width: auto; padding: 3px 10px; white-space: nowrap; }
+.skill-split:not(.open) .skill-open { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.project-skills .role-list { margin: 0; }
+.project-skills .plugin-list .role-row { grid-template-columns: minmax(0, 1fr) 72px 56px 48px 52px 140px 30px; }
+.project-skills .role-head > :nth-child(6) .sort { margin-inline: auto; }
+.project-skills .is-off :is(.role-leaf, .skill-open) { color: var(--muted); }
+.project-skills .skill-table .col-place { width: 122px; }
+.project-skills .skill-table .col-load { width: 82px; }
+.project-skills .skill-table .col-cost { width: 150px; text-align: center; }
+.project-skills .skill-table .col-here { width: 92px; text-align: right; }
+.project-skills .skill-table .col-uses { width: 140px; }
+.project-skills .skill-table .col-switch { width: 52px; line-height: 0; }
+.project-skills .skill-table th:is(.col-cost, .col-here) .sort { justify-content: center; white-space: nowrap; }
+.project-skills .skill-table th.col-here .sort { justify-content: flex-end; }
+.project-skills .use-bar { width: 50px; }
+.skill-table .first-copy:not(:first-child) td { border-top-color: var(--strong-border); }
+.skill-split.open .skill-table :is(.col-place, .col-cost, .col-here, .col-switch) { display: none; }
+@container (max-width: 860px) {
+  .project-skills .skill-table :is(.col-load, .col-uses) { display: none; }
+}
+@container (max-width: 640px) {
+  .project-skills .skill-table .col-here { display: none; }
+}
+@media (max-width: 1000px) {
+  .project-skills .plugin-list .role-row { grid-template-columns: minmax(0, 1fr) 72px 140px 30px; }
+  .project-skills .plugin-list .role-row > :is(:nth-child(3), :nth-child(4), :nth-child(5)) { display: none; }
+  .agent-line-name .small-text { display: none; }
+}
+.dupes { display: grid; gap: 10px; }
+.dupes .tabs { margin: 0; }
+.dupes button.tab { min-height: 0; border: 0; background: none; font: inherit; }
+.dupes button.tab.active { background: var(--active); font-weight: 600; }
+.dupe-list { border: 1px solid var(--border); border-radius: 8px; }
+.dupe-group + .dupe-group { border-top: 1px solid var(--strong-border); }
+.dupe-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; margin: 0; padding: 10px 12px 4px; font-size: 13px; font-weight: 600; }
+.dupe-head .muted { font-size: 12px; font-weight: 400; }
+.dupe-row { display: grid; grid-template-columns: minmax(0, 1fr) 84px 124px 140px 30px; align-items: center; gap: 12px; min-height: 44px; padding: 4px 12px; }
+.dupe-group .dupe-row + .dupe-row { border-top: 1px solid var(--border); }
+.dupe-cols { min-height: 32px; border-bottom: 1px solid var(--border); font-size: 12px; font-weight: 500; color: var(--muted); }
+.dupe-row > :nth-child(4) { text-align: right; }
+.dupe-text, .dupe-from { display: grid; min-width: 0; }
+.dupe-from > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dupe-name { font-weight: 500; }
+.dupe-about { overflow: hidden; font-size: 13px; color: var(--muted); text-overflow: ellipsis; white-space: nowrap; }
+.dupe-row.is-off > :not(:last-child) { opacity: 0.55; }
+@container (max-width: 620px) {
+  .dupe-row { grid-template-columns: minmax(0, 1fr) 110px 30px; }
+  .dupe-row > :nth-child(2), .dupe-row > :nth-child(4) { display: none; }
+}

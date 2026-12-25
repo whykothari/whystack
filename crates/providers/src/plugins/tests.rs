@@ -143,7 +143,18 @@ fn lists_the_skills_that_load_in_a_project() {
     std::os::unix::fs::symlink(&core, user.join("core-skill")).unwrap();
     fs::create_dir_all(base.join("tool/.claude-plugin")).unwrap();
     fs::write(base.join("tool/.claude-plugin/plugin.json"), r#"{"skills":["./extra"]}"#).unwrap();
-    fs::write(dir.join(".claude/settings.local.json"), r#"{"skillOverrides":{"hidden":"off"}}"#).unwrap();
+    fs::write(
+        dir.join(".claude/settings.local.json"),
+        r#"{"skillOverrides":{"hidden":"off","docs":"off"},"enabledPlugins":{"stopped@m":false}}"#,
+    )
+    .unwrap();
+    fs::write(
+        home.join(".claude/settings.json"),
+        r#"{"skillOverrides":{"mine2":"off"},"enabledPlugins":{"stopped@m":true}}"#,
+    )
+    .unwrap();
+    skill(&user.join("mine2"));
+    skill(&base.join("stopped/skills/paused"));
 
     let places = Places { home, dir, core: HashSet::from([core.canonicalize().unwrap()]) };
     let claude = claude_skills(
@@ -151,6 +162,7 @@ fn lists_the_skills_that_load_in_a_project() {
         &json!([
             { "id": "tool@m", "enabled": true, "readFromFolder": base.join("tool"), "installPath": base.join("old") },
             { "id": "off@m", "enabled": false, "installPath": base.join("off") },
+            { "id": "stopped@m", "enabled": false, "installPath": base.join("stopped") },
             { "id": "shadowed@synced", "enabled": true, "installPath": "" },
         ]),
     );
@@ -165,18 +177,26 @@ fn lists_the_skills_that_load_in_a_project() {
     );
     let rows: Vec<Value> = groups(&[("claude", claude), ("codex", codex)])
         .iter()
-        .map(|g| json!([g["kind"], g["plugin"], g["agents"], g["skills"]]))
+        .flat_map(|g| {
+            g["skills"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|s| json!([g["kind"], g["plugin"], s["name"], s["agents"], s["off"]]))
+        })
         .collect();
     assert_eq!(
         json!(rows),
         json!([
-            ["core", null, ["claude", "codex"], ["core-skill"]],
-            ["project", null, ["claude"], ["local"]],
-            ["computer", null, ["claude"], ["mine"]],
-            ["account", null, ["claude"], ["docs"]],
-            ["plugin", "tool@m", ["claude"], ["extra"]],
-            ["plugin", "tool@m", ["claude", "codex"], ["draw"]],
-            ["built-in", null, ["codex"], ["imagegen"]],
+            ["core", null, "core-skill", ["claude", "codex"], []],
+            ["project", null, "local", ["claude"], []],
+            ["computer", null, "hidden", ["claude"], ["claude"]],
+            ["computer", null, "mine", ["claude"], []],
+            ["account", null, "docs", ["claude"], []],
+            ["plugin", "stopped@m", "paused", ["claude"], ["claude"]],
+            ["plugin", "tool@m", "draw", ["claude", "codex"], []],
+            ["plugin", "tool@m", "extra", ["claude"], []],
+            ["built-in", null, "imagegen", ["codex"], []],
         ])
     );
     fs::remove_dir_all(base).unwrap();

@@ -28,7 +28,7 @@ const asBase64 = (file) => new Promise((resolve, reject) => {
   reader.onerror = () => reject(reader.error);
   reader.readAsDataURL(file);
 });
-export function addSkillModal(model, refresh, opener) {
+export function addSkillModal(model, refresh, opener, added = null) {
   let way = "git";
   let chosen = [];
   const source = el("input", { type: "text", placeholder: "npx skills add owner/repo --skill name", autocomplete: "off", spellcheck: false, ariaLabel: "Command, owner/repo, or GitHub link" });
@@ -88,7 +88,7 @@ export function addSkillModal(model, refresh, opener) {
   const dialog = el("dialog", { className: "app-modal ask-modal add-modal", ariaLabelledby: "add-title" },
     el("form", { method: "dialog", noValidate: true },
       el("h2", { id: "add-title" }, "Add a skill"),
-      model.shelf
+      added ? null : model.shelf
         ? el("label", { className: "add-where" }, el("span", { className: "muted" }, "List it in"), where)
         : el("p", { className: "meta add-where" }, "It goes to roles/core."),
       tabs, ...Object.values(panels), status,
@@ -97,7 +97,7 @@ export function addSkillModal(model, refresh, opener) {
   cancel.onclick = () => dialog.close();
   form.onsubmit = async (event) => {
     event.preventDefault();
-    let body = { owner: model.shelf ? where.value : "roles/core", way };
+    let body = { owner: !model.shelf ? "roles/core" : added ? SHELF : where.value, way };
     if (way === "git") {
       if (!source.value.trim()) return say(status, "Paste a command, owner/repo, or a GitHub link.", "warn");
       body = { ...body, source: source.value.trim(), skill: pick.hidden ? "" : pick.value };
@@ -119,6 +119,7 @@ export function addSkillModal(model, refresh, opener) {
         return;
       }
       dialog.close();
+      if (added) return void (await added(result.name));
       await refresh(`Added the skill ${result.name}.`);
       location.hash = skillHref(result);
     } catch (error) {

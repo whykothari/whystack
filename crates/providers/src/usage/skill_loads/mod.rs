@@ -12,9 +12,11 @@ use whystack_base::whystack_folders::state_dir;
 use whystack_stack::find_stack::{home, stack};
 
 mod load_totals;
+mod project_loads;
 mod read_load_logs;
 mod skill_paths;
 pub use load_totals::*;
+pub use project_loads::*;
 pub use read_load_logs::*;
 pub use skill_paths::*;
 

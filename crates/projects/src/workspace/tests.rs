@@ -1,5 +1,5 @@
 use super::*;
-use crate::files::{git_ignored, inside, looks_secret, setup_files, writable};
+use crate::files::{git_ignored, inside, looks_secret, read_file, setup_files, shown_files, writable};
 use crate::project::markers;
 use whystack_base::run_program::{self, Spec};
 
@@ -292,6 +292,35 @@ fn lists_only_setup_files() {
     let files = setup_files(&root);
     assert_eq!(files, [".claude/settings.json", ".claude/skills/x/SKILL.md", ".codex/config.toml", "AGENTS.md"]);
     assert_eq!(markers(&root), ["AGENTS.md", ".claude", ".codex"]);
+    fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
+fn shows_the_whole_agent_setup() {
+    let root = std::env::temp_dir().join(format!("whystack-shown-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    let deep = ".agents/plugins/x/skills/y/references/a.md";
+    let shown = [deep, ".claude/settings.local.json", ".codex/config.toml", ".whystack/config.toml", "AGENTS.md"];
+    let hidden = [".env", ".claude/.env", ".codex/auth.json", ".claude/credentials.json", ".agents/secrets/a.md"];
+    for file in shown.iter().chain(&hidden) {
+        fs::create_dir_all(root.join(file).parent().unwrap()).unwrap();
+        fs::write(root.join(file), "x").unwrap();
+    }
+    fs::write(root.join(".gitignore"), ".claude/\n.codex/\n.whystack/\n").unwrap();
+    let _ = run_program::run(Spec::new("git").arg("-C").arg(&root).args(["init", "-q"]));
+    for (to, link) in [("AGENTS.md", "CLAUDE.md"), (".env", "GEMINI.md"), (".agents", ".cursor")] {
+        std::os::unix::fs::symlink(to, root.join(link)).unwrap();
+    }
+    let mut wanted = [&shown[..], &["CLAUDE.md", "GEMINI.md", ".cursor"]].concat();
+    wanted.sort();
+    assert_eq!(shown_files(&root), wanted);
+    assert!(!setup_files(&root).contains(&deep.to_string()));
+    let read = |path: &str| read_file(&root, path).unwrap();
+    assert_eq!((&read(deep)["text"], &read(deep)["deletable"]), (&"x".into(), &false.into()));
+    assert_eq!(read(".codex/config.toml")["editable"], true);
+    assert_eq!((&read("CLAUDE.md")["text"], &read("CLAUDE.md")["editable"]), (&"x".into(), &false.into()));
+    assert!(read("GEMINI.md")["text"].is_null() && read(".cursor")["text"].is_null());
+    assert!(hidden.iter().all(|path| read_file(&root, path).is_err()));
     fs::remove_dir_all(&root).unwrap();
 }
 

@@ -15,6 +15,7 @@
 .role-files.folded > .explorer-tree { display: none; }
 .explorer-bar { grid-column: 1 / -1; display: flex; align-items: center; gap: 4px; min-height: 32px; padding: 0 8px 0 2px; background: var(--side); border-bottom: 1px solid var(--border); font: 600 12px var(--mono); color: var(--muted); }
 .explorer-root { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.file-add { margin-left: auto; }
 .role-files-box { container-type: inline-size; }
 .role-files { position: relative; }
 .tree-pick { display: none; }
@@ -357,11 +358,9 @@ a.role-item-main:focus-visible::after { outline: 2px solid var(--focus); outline
 .project-page .role-family:first-child { margin-top: 0; }
 .project-page .mode-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .project-page .mode-line > * { margin: 0; }
-.project-skills .mode-line { margin: 16px 0 8px; }
 .project-page .small-text { margin: 0 0 8px; }
 .project-page .section-head { margin: 0 0 8px; }
 .project-page .section-head h2 { margin: 0; }
-.project-skills .chip { font: 13px var(--mono); }
 .project-page .section-head ~ p { margin: 0 0 8px; }
 .project-path { font-size: 13px; overflow-wrap: anywhere; }
 .agent-setup, .agent-setup .card { display: grid; gap: 12px; min-width: 0; }

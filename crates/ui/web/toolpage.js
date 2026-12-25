@@ -103,7 +103,7 @@ export function toolParts(tool, model, onData, refresh) {
     servers,
     kind: toolKind(servers),
     turnOn: () => pluginSwitches(tool.name),
-    mcp: () => mcpSection({ dir: "~" }, null, null, { key: TOOLS_KEY, pick: (s) => s.stack === base, layout: "agents", title: "MCP servers", auto: true, onData, named: true, actions: addServer(tool, model, refresh, servers),
+    mcp: () => mcpSection({ dir: "~" }, null, null, { key: TOOLS_KEY, pick: (s) => s.stack === base, layout: "agents", title: "MCP servers", auto: true, onData, named: true, changed: refresh, actions: addServer(tool, model, refresh, servers),
       empty: servers.length ? "No agent loads its server now." : "This tool has no MCP server yet." }),
     skills: () => [
       el("div", { className: "section-head" }, el("h2", {}, "Skills"), ...addSkill(tool, model, base, refresh)),

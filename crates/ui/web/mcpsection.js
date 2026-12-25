@@ -1,7 +1,10 @@
 import { el, icon, badge, field, getJson, postJson, openInspector, closeInspector, keepFocus } from "./dom.js";
 import { mark, withMark } from "./marks.js";
+import { askPluginOff } from "./skillrows.js";
 import { sentence } from "./sources.js";
+import { change } from "./toolswitch.js";
 import { ago, TOOLS_KEY } from "./usage.js";
+import { projectHref } from "./workspaces.js";
 
 const MCP_STATE = {
   ok: ["ok", "on"],
@@ -47,7 +50,7 @@ const AGAIN = "Asking each agent again.";
 const mcpLast = new Map();
 const mcpPending = new Map();
 export function mcpSection(project, line = "The servers of this project, with the servers of your user.", only = null, options = {}) {
-  const { collect, pick = null, layout = "table", title = "MCP servers", auto = false, onData = null, empty = null, actions = [], brief = false } = options;
+  const { collect, pick = null, layout = "table", title = "MCP servers", auto = false, onData = null, empty = null, actions = [], changed = null } = options;
   const key = options.key ?? `${project.dir}|${only ?? ""}`;
   const holder = el("div", {}, el("div", { className: "rows" }, el("div", { className: "row empty" }, el("span", { className: "muted" }, "Not checked yet."))));
   const check = el("button", { type: "button" }, icon("sync"), "Check servers");
@@ -149,6 +152,27 @@ export function mcpSection(project, line = "The servers of this project, with th
     return button;
   };
 
+  const pluginSwitch = (agent, server) => {
+    const plugin = server.stack.split("/").at(-1);
+    return el("button", { type: "button", className: "switch", role: "switch", ariaChecked: "true", ariaLabel: `${server.name} in ${AGENT_NAMES[agent]}`, title: `Turn off the ${plugin} plugin in ${AGENT_NAMES[agent]}`, onclick: async () => {
+      if (!await askPluginOff({ name: serverName(server.name).at(-1), kind: "MCP server", plugin, place: `in ${AGENT_NAMES[agent]} on this computer`, hint: "A project that turns it on itself keeps it.", href: `#/plugins/${encodeURIComponent(plugin)}` })) return;
+      try {
+        await change({ dir: "~", agent, what: "every", tool: plugin, on: false });
+      } catch (error) {
+        openInspector("Turn off", el("p", { className: "warn" }, error.message));
+        return;
+      }
+      await load();
+      changed?.();
+    } });
+  };
+  const pluginOffHere = async (agent, plugin) => {
+    const { plugins } = await getJson(`api/project/skills?dir=${encodeURIComponent(project.dir)}`);
+    const id = Object.keys(plugins).find((item) => item.split("@")[0] === plugin);
+    if (!id) throw new Error(`${AGENT_NAMES[agent]} does not list the ${plugin} plugin.`);
+    await postJson("api/project/switch", { dir: project.dir, agents: [agent], plugin: id, on: false });
+  };
+
   const askLogout = (agent, name) => {
     const yes = el("button", { type: "button", className: "primary" }, `Log out of ${name}`);
     yes.onclick = () => act("logout", agent, name);
@@ -162,8 +186,14 @@ export function mcpSection(project, line = "The servers of this project, with th
     if (collect) {
       let saved = !["disabled", "off"].includes(info.state);
       const input = el("input", { type: "checkbox", checked: saved, ariaLabel: `${server.name} in ${AGENT_NAMES[agent]}` });
-      input.onchange = () => {
+      const plugin = server.name.match(/^plugin:([^:]+):/)?.[1] ?? (info.plugin ? server.stack.split("/").at(-1) : null);
+      input.onchange = async () => {
         const on = input.checked;
+        if (plugin && !on && saved) {
+          input.checked = await askPluginOff({ name: serverName(server.name).at(-1), kind: "MCP server", plugin, place: "in this project", href: `${projectHref(project.dir)}/plugins` }) !== true;
+          if (!input.checked) collect(server.name, { plugin, label: `Plugin ${plugin}: off`, save: () => pluginOffHere(agent, plugin) });
+          return;
+        }
         collect(server.name, on === saved ? null : {
           label: `MCP server ${server.name}: ${on ? "on" : "off"}`,
           save: async () => {
@@ -180,6 +210,7 @@ export function mcpSection(project, line = "The servers of this project, with th
     const focusKey = `${agent}:${server.name}`;
     const parts = [];
     if (info.switch) parts.push(switchFor(agent, server.name, info.on));
+    else if (info.plugin && project.dir === "~") parts.push(pluginSwitch(agent, server));
     parts.push(badge(text, tone));
     if (info.plugin) parts.push(el("span", { className: "muted small-text mcp-detail" }, "from the plugin"));
     if (info.why) parts.push(el("span", { className: "muted small-text mcp-detail" }, `Cannot turn on: ${info.why}`));
@@ -263,7 +294,7 @@ export function mcpSection(project, line = "The servers of this project, with th
     show(last.data, last.at);
     if (last.data.cached) load();
   } else if (auto) load(false);
-  const how = brief || layout === "agents" ? line : `${line} ${mcpHow(only)}${project.dir === "~" ? " A switch adds a server to Claude or Codex, or removes it, through its CLI. The page keeps a copy, so an off server stays here." : ""}`;
+  const how = layout === "agents" ? line : `${line} ${mcpHow(only)}${project.dir === "~" ? " A switch adds a server to Claude or Codex, or removes it, through its CLI. The page keeps a copy, so an off server stays here." : ""}`;
   return [el("div", { className: "section-head" }, el("h2", {}, title), el("div", { className: "button-row" }, check, ...actions)), how ? el("p", { className: "muted" }, how) : null, status, holder].filter(Boolean);
 }
 export function lastToolCheck() {

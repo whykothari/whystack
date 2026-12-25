@@ -50,7 +50,7 @@ function changes(dir, codex, canRename, href, refresh) {
     list.replaceChildren(...items.map((item) => el("div", {}, item.label, " · ", el("code", {}, item.file))));
   };
   const collect = (group, path) => (key, item) => {
-    if (item) group.set(key, { ...item, file: path, group, key });
+    if (item) group.set(key, { ...item, file: item.plugin ? file : path, group, key });
     else group.delete(key);
     draw();
   };
@@ -77,14 +77,14 @@ function changes(dir, codex, canRename, href, refresh) {
     plugins: collect(plugins, file),
     servers: collect(servers, codex ? file : "~/.claude.json"),
     renameOption: canRename ? el("label", {}, check, " ", label) : null,
-    footer: box("Apply", note("Nothing changes before you click Apply."), list, error,
+    footer: box("Apply", list, error,
       el("div", { className: "button-row" }, el("a", { href }, "Cancel"), apply)),
   };
 }
 
 export function agentPage(project, id, base, refresh) {
   const agent = project.agents.find((a) => a.id === id);
-  const href = base + "/setup";
+  const href = base + "/agents";
   const back = el("a", { href }, "Back");
   if (!agent) return [back, el("p", { className: "warn" }, "No such agent.")];
   const { dir, instructions, mode } = project;
@@ -97,7 +97,7 @@ export function agentPage(project, id, base, refresh) {
 
   const codex = id === "codex";
   const { agents_md, claude_md } = instructions;
-  const modeBox = box("Mode", note(mode ? `All agents use ${mode}. ` : "This project has no mode. ", el("a", { href }, "Change mode in Setup")));
+  const modeBox = box("Mode", note(mode || "No mode", ". ", el("a", { href: base + "/setup" }, "Change mode")));
   if (agent.servers) {
     const rows = agent.servers.map(({ name, vars, skipped, existing }) => {
       const references = vars.map((key) => "uses $" + key).join(", ");
@@ -108,9 +108,8 @@ export function agentPage(project, id, base, refresh) {
     return [el("div", { className: "agent-setup" }, title,
       modeBox,
       box("Instructions", note(agents_md ? "AGENTS.md exists." : "AGENTS.md is missing.")),
-      box("MCP servers", note("The mode writes to ", el("code", {}, files[0].path), "."),
-        rows.length ? el("div", { className: "rows" }, ...rows) : note("No mode servers recorded for this agent.")),
-      box("Apply", note("This list is read-only. Apply the mode in Setup."),
+      box("MCP servers", rows.length ? el("div", { className: "rows" }, ...rows) : note("No mode servers recorded for this agent.")),
+      box("Apply", note("This list is read-only. Apply the mode in Overview."),
         el("div", { className: "button-row" }, back, el("button", { type: "button", disabled: true }, "Apply"))))];
   }
   const edits = changes(dir, codex, id === "claude" && claude_md && !agents_md, href, refresh);
@@ -121,15 +120,15 @@ export function agentPage(project, id, base, refresh) {
   if (codex) readPlugins(dir).then((data) => {
     const trusted = data.agents.codex.trusted;
     servers.disabled = !trusted;
-    trust.textContent = trusted ? "Codex trusts this project." : "Codex does not trust this project.";
+    trust.textContent = trusted ? "Codex trusts this project." : "Codex does not trust this project. Trust it in the Agents tab.";
   }).catch((e) => { trust.textContent = `Cannot check trust. ${e.message}`; });
   return [el("div", { className: "agent-setup" }, title,
     modeBox,
     box("Instructions", agents_md && claude_md ? el("p", { className: "warn" }, both)
       : note(agents_md ? "AGENTS.md exists." : "AGENTS.md is missing."),
       edits.renameOption),
-    box("Plugins", note(`Change plugins for ${name} only. Follow uses the setting on this computer.`), ...plugins),
-    box("MCP servers", note(`MCP servers that ${name} loads in this project.`), servers),
-    codex ? box("Trust", trust, note("When you change mode in Setup, select Trust this project in Codex so Codex reads its .codex files.")) : null,
+    box("Plugins", note("Follow uses the setting of this computer."), ...plugins),
+    box("MCP servers", servers),
+    codex ? box("Trust", trust) : null,
     edits.footer)];
 }

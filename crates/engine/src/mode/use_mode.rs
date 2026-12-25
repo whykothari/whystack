@@ -12,6 +12,7 @@ pub struct ModeAsk {
     pub only: bool,
     pub mcp_off: Option<Vec<String>>,
     pub no_trust: bool,
+    pub duplicates: Option<skip_loaded::Choices>,
 }
 
 pub struct Seen {

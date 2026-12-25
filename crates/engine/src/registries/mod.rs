@@ -1,4 +1,4 @@
-mod adapters;
+pub(crate) mod adapters;
 mod backup;
 mod copy_entry;
 mod detail;

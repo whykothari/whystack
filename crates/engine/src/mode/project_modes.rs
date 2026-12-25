@@ -12,6 +12,7 @@ pub struct ProjectMode {
     pub id: Option<String>,
     pub approved: Option<String>,
     pub agents: Map<String, Value>,
+    pub duplicates: Value,
 }
 
 fn text(value: &Value) -> Option<String> {
@@ -28,6 +29,7 @@ impl ProjectMode {
             "dir": self.dir.display().to_string(), "name": self.name,
             "worktree": self.worktree.as_ref().map(|w| w.display().to_string()),
             "id": self.id, "approved": self.approved, "agents": self.agents,
+            "duplicates": self.duplicates,
         })
     }
 
@@ -39,6 +41,7 @@ impl ProjectMode {
             id: text(&v["id"]),
             approved: text(&v["approved"]),
             agents: v["agents"].as_object().cloned().unwrap_or_default(),
+            duplicates: v["duplicates"].clone(),
         }
     }
 

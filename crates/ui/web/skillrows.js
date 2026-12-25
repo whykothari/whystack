@@ -59,6 +59,15 @@ export function askModal(title, body, buttons) {
     dialog.querySelector("button").focus();
   });
 }
+export function askPluginOff({ name, kind, plugin, place, others = 0, stays = [], hint = "", href, verb = "Turn off" }) {
+  const link = href ? el("a", { href, onclick: () => link.closest("dialog").close() }, `Manage the ${plugin} plugin yourself`) : null;
+  const more = [others ? `${verb === "Remove" ? "This also removes" : "This also turns off"} its ${others === 1 ? "other skill" : `${others} other skills`}.` : "",
+    stays.length ? `${new Intl.ListFormat("en").format(stays)} ${stays.length === 1 ? "stays" : "stay"} on.` : "", hint].filter(Boolean).join(" ");
+  return askModal(`${verb} the ${plugin} plugin ${place}?`, [
+    el("p", {}, `The ${plugin} plugin brings the ${name} ${kind}, so whystack ${verb === "Remove" ? "removes" : "turns off"} the full ${plugin} plugin.`),
+    more ? el("p", {}, more) : "", link ? el("p", {}, link) : "",
+  ], [{ label: "Cancel", value: false }, { label: `${verb} plugin`, value: true, tone: "danger" }]);
+}
 function pluginGroups(skills) {
   const groups = new Map();
   for (const skill of skills) {
@@ -125,8 +134,9 @@ export function skillFacts(skill, model, text = model.text.get(`${skill.folder}S
   const lazy = tokens(withoutFrontmatter(text));
   const auto = skill.claude === "auto" || skill.codex === "auto";
   const active = auto ? tokens(`${skill.name} ${skill.description}`) : 0;
-  const uses = usesOf(skill);
-  const by = Object.entries(usesBy(skill)).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]);
+  const counted = skill.by !== undefined;
+  const uses = counted ? skill.by && Object.values(skill.by).reduce((sum, n) => sum + n, 0) : usesOf(skill);
+  const by = Object.entries((counted ? skill.by : usesBy(skill)) ?? {}).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]);
   const agent = (id) => id[0].toUpperCase() + id.slice(1);
   const loads = skill.claude === skill.codex
     ? LOAD_TEXT[skill.claude] ?? skill.claude
@@ -187,7 +197,7 @@ function skillDetails(skill, model) {
     ["Updated", updated ? new Date(updated * 1000).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" }) : null],
     ["Model", text(fm.model)],
     ["Arguments", text(fm["argument-hint"])],
-    skill.owner === SHELF ? ["Used by", usedText(skill)] : ["Source", skill.owner],
+    ...(skill.facts ?? [skill.owner === SHELF ? ["Used by", usedText(skill)] : ["Source", skill.owner]]),
   ].filter(([, v]) => v);
   return el("dl", { className: "overview-source" }, ...rows.map(([k, v]) => el("div", {}, el("dt", {}, k), el("dd", {}, v))));
 }

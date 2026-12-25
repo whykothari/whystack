@@ -131,7 +131,10 @@ pub fn apply_mode(
     row.name = Some(name.to_string());
     row.worktree = seen.main.clone();
     row.id = git_worktrees::project_id(&dir);
-    let values = mode_values::mode_values(ctx, &pick);
+    let choices = skip_loaded::Choices::of(ask, name, seen.owned.as_ref());
+    let values = skip_loaded::values(ctx, &stack, &dir, &pick, &choices);
+    row.duplicates = choices.to_json();
+    ctx.domain.choices = row.duplicates.clone();
     let mcp_off = strings(&cfg["mcp_off"]);
     let agents = ctx.env.agents();
     let active = |w: &dyn adapters::ModeAdapter| w.project_ids().iter().any(|id| agents.on(id));

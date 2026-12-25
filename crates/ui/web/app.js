@@ -106,7 +106,7 @@ function route(parts, area) {
         ? page(providersArea(render, decodeURIComponent(parts[1])), [...areaCrumbs, { label: decodeURIComponent(parts[1]), href: location.hash }])
         : page(providersArea(render, null));
     case "projects":
-      return projectRoute(parts, areaCrumbs, state.model);
+      return projectRoute(parts, areaCrumbs, state.model, refreshModel);
     case "updates":
       return page(updatesArea(render));
     case "install":

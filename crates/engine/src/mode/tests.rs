@@ -288,3 +288,34 @@ fn rename_instructions_preserves_files_and_supports_undo() {
     assert!(!new.exists());
     let _ = fs::remove_dir_all(dir);
 }
+
+#[test]
+fn deletes_only_a_skill_folder_of_the_project() {
+    let base = std::env::temp_dir().join(format!("whystack-skill-delete-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&base);
+    let (project, other) = (base.join("project"), base.join("other/skills/mine"));
+    let skill = project.join(".agents/skills/mine");
+    fs::create_dir_all(skill.join("notes")).unwrap();
+    fs::create_dir_all(&other).unwrap();
+    for folder in [&skill, &other] {
+        fs::write(folder.join("SKILL.md"), "---\nname: mine\n---\n").unwrap();
+    }
+    fs::write(skill.join("notes/a.md"), "a").unwrap();
+    let project = project.canonicalize().unwrap();
+    let skill = project.join(".agents/skills/mine");
+    assert_eq!(project_files::skill_files(&project, &skill).unwrap().len(), 2);
+    let source = other.canonicalize().unwrap();
+    assert!(project_files::copy_skill(&project, &source, &[".claude"]).is_ok());
+    assert!(project_files::copy_skill(&project, &source, &[".claude", ".agents"]).is_err());
+    assert!(project_files::skill_files(&project, &other.canonicalize().unwrap()).is_err());
+    assert!(project_files::skill_files(&project, &project).is_err());
+    let copy = project.join(".claude/skills/mine");
+    fs::create_dir_all(&copy).unwrap();
+    fs::copy(skill.join("SKILL.md"), copy.join("SKILL.md")).unwrap();
+    assert_eq!(project_files::equal_copies(&project, &skill), [skill.clone(), copy.clone()]);
+    fs::write(copy.join("SKILL.md"), "another").unwrap();
+    assert_eq!(project_files::equal_copies(&project, &skill), [skill.clone()]);
+    fs::write(skill.join("picture.png"), [0xff, 0xfe]).unwrap();
+    assert!(project_files::skill_files(&project, &skill).is_err());
+    fs::remove_dir_all(&base).unwrap();
+}

@@ -7,7 +7,12 @@ use project_mcp::Format::*;
 
 use super::*;
 use crate::mode::ModeAsk;
+use crate::mode::skip_loaded::Loaded;
+use std::collections::BTreeSet;
 use whystack_stack::stack_files::strings;
+
+pub const ONLY_SKILLS: [&str; 7] =
+    ["skills", "plugin.json", ".claude-plugin", ".codex-plugin", "README.md", "LICENSE", ".DS_Store"];
 
 pub struct OwnedFile {
     pub rel: &'static str,
@@ -57,6 +62,10 @@ pub trait ModeAdapter: Sync {
         None
     }
 
+    fn skill_folder(&self) -> Option<&'static str> {
+        None
+    }
+
     fn old<'a>(&self, row: &'a ProjectMode) -> Option<&'a Value> {
         row.old(self.id())
     }
@@ -70,6 +79,22 @@ pub trait ModeAdapter: Sync {
     }
 
     fn values(&self, _pick: &Value) -> Value {
+        json!({})
+    }
+
+    fn loaded(&self, _ctx: &mut Ctx, _dir: &Path) -> Loaded {
+        Loaded::default()
+    }
+
+    fn plugin_folder(&self, _home: &Path, _id: &str) -> Option<PathBuf> {
+        None
+    }
+
+    fn can_turn_off(&self, _skill: &Path, _dir: &Path) -> bool {
+        false
+    }
+
+    fn skills_off(&self, _skills: &BTreeSet<PathBuf>) -> Value {
         json!({})
     }
 
@@ -97,7 +122,11 @@ pub fn all() -> &'static [&'static dyn ModeAdapter] {
 pub const INSTRUCTIONS: (&str, &str) = ("CLAUDE.md", "AGENTS.md");
 
 pub fn instructions(dir: &Path) -> Value {
-    json!({"agents_md": dir.join(INSTRUCTIONS.1).is_file(), "claude_md": dir.join(INSTRUCTIONS.0).is_file()})
+    let (claude, agents) = (dir.join(INSTRUCTIONS.0), dir.join(INSTRUCTIONS.1));
+    let same = agents.is_file()
+        && (claude.canonicalize().ok() == agents.canonicalize().ok()
+            || std::fs::read_to_string(&claude).is_ok_and(|text| text.contains("@AGENTS.md")));
+    json!({"agents_md": agents.is_file(), "claude_md": claude.is_file() && !same})
 }
 
 pub fn absent(path: &Path) -> bool {
@@ -133,6 +162,11 @@ pub fn plugin_map(pick: &Value, on: Value, off: Value) -> Option<Value> {
         map.insert(p, off.clone());
     }
     (!map.is_empty()).then_some(Value::Object(map))
+}
+
+pub fn loaded(dir: &Path, home: &Path, folder: &str) -> Vec<PathBuf> {
+    let above = whystack_providers::plugins::up_to_repo_root(dir).into_iter();
+    above.chain([home]).map(|d| d.join(folder).join("skills")).collect()
 }
 
 pub fn write_keys(ctx: &mut Ctx, file: &Path, keys: &Value, base: Option<&Value>) -> Result<Value, String> {
