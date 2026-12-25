@@ -1,5 +1,5 @@
 use super::agent_table::{Agent, Install};
-use crate::agents::agent_port::{AgentActs, signed};
+use crate::agents::agent_port::{AgentActs, HomeSetup, signed};
 use crate::agents::run_capped;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
@@ -25,6 +25,27 @@ pub const AGENT: Agent = Agent {
 pub struct Claude;
 
 impl AgentActs for Claude {
+    fn mcp_login_needs_terminal(&self) -> bool {
+        true
+    }
+
+    fn home_setup(&self) -> HomeSetup {
+        HomeSetup {
+            skills: Some(&[".claude/skills"]),
+            instructions: &[".claude/CLAUDE.md"],
+            configs: &[("settings", ".claude/settings.json")],
+            extras: &[
+                ".claude/agents",
+                ".claude/commands",
+                ".claude/hooks",
+                ".claude/output-styles",
+                ".claude/rules",
+                ".claude/keybindings.json",
+                ".claude/statusline.sh",
+            ],
+        }
+    }
+
     fn checks_login(&self) -> bool {
         true
     }

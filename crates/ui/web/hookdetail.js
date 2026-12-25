@@ -30,6 +30,7 @@ function confirmChange(context, title, text, parts, send) {
 
 const has = (context, h, states) => context.agents.filter((a) => states.includes(h.agents[a.id]));
 const ON = ["runs", "not trusted"];
+const hrefOf = (context, id, tab) => `${context.base ?? "#/hooks/"}${id}${tab ? `/${tab}` : ""}`;
 
 const canTurnOn = (context, h) => context.agents.filter((a) => h.agents[a.id] === "off" || h.agents[a.id] === "not set" && h.setup[a.id]?.can);
 
@@ -225,7 +226,7 @@ function setupWindow(context, h, agents) {
   ].filter(Boolean));
 }
 
-function trustWindow(context, h) {
+export function trustWindow(context, h) {
   const agents = context.agents.filter((a) => a.id === "codex");
   wizard(context, h, `Trust ${h.name}`, [{ name: "Review", body: () => review(h, agents) }, trustPage(h), donePage(h, agents)]);
 }
@@ -273,9 +274,9 @@ function agentSwitch(context, h, a, state) {
   return flip(on, `${h.name} in ${a.name}`, () => turn(context, h, [a], !on));
 }
 
-function whyNot(h, a) {
+function whyNot(context, h, a) {
   const other = h.setup[a.id]?.other;
-  if (other) return el("p", {}, `${a.name} already has this hook, as `, el("a", { href: "#/hooks/" + other.id + "/status" }, other.name), ".");
+  if (other) return el("p", {}, `${a.name} already has this hook, as `, el("a", { href: hrefOf(context, other.id, "status") }, other.name), ".");
   if (!h.setup[a.id]?.can) return el("p", {}, h.source === "plugin" ? `This plugin does not work in ${a.name}.` : `This hook is not set up in ${a.name}.`);
   return el("p", {}, `This hook is not in ${a.name}. Use the switch to turn it on.`);
 }
@@ -297,7 +298,7 @@ function status(context, h) {
     if (state === "not supported yet") return el("div", { className: "mcp-fold hook-agent-none" }, ...line);
     const key = h.id + a.id;
     const box = el("details", { className: "mcp-fold", open: opened.has(key) }, el("summary", {}, ...line),
-      set ? eventRows(h.events[a.id]) : el("div", { className: "hook-setup" }, whyNot(h, a)));
+      set ? eventRows(h.events[a.id]) : el("div", { className: "hook-setup" }, whyNot(context, h, a)));
     box.ontoggle = () => { if (box.isConnected) opened[box.open ? "add" : "delete"](key); };
     return box;
   })), h.source === "outside" || h.kind === "block" ? el("div", { className: "button-row hook-actions" },
@@ -346,7 +347,7 @@ export function hookDetail(context, h, selected, tab) {
     return panel;
   }
   if (!h) {
-    panel.append(title("Hook not found"), el("a", { href: "#/hooks" }, "Show hooks"));
+    panel.append(title("Hook not found"), el("a", { href: context.home ?? "#/hooks" }, "Show hooks"));
     return panel;
   }
   const pages = { Overview: () => overview(h) };
@@ -356,7 +357,7 @@ export function hookDetail(context, h, selected, tab) {
   const open = labels.find((label) => label.toLowerCase() === tab) || "Overview";
   const tabs = labels.map((label) => el("a", {
     className: "tab" + (label === open ? " active" : ""), ariaCurrent: label === open ? "page" : null,
-    href: "#/hooks/" + h.id + (label === "Overview" ? "" : "/" + label.toLowerCase()), dataset: { label },
+    href: hrefOf(context, h.id, label === "Overview" ? "" : label.toLowerCase()), dataset: { label },
   }, label));
   panel.append(el("div", { className: "detail-top" },
     el("div", { className: "mode-head" }, el("div", { className: "mode-head-text" },

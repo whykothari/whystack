@@ -134,9 +134,7 @@ pub fn claude() -> Result<Value, String> {
     if response["response"]["rate_limits_available"] == false {
         return Err("Claude gives no plan limits for this sign-in, such as an API key".to_string());
     }
-    let mut result = claude_windows(&response["response"]);
-    result["resets"] = crate::usage::limit_resets::claude_credits();
-    Ok(result)
+    Ok(claude_windows(&response["response"]))
 }
 
 pub fn codex_windows(result: &Value) -> Value {
@@ -258,11 +256,15 @@ pub fn saved() -> Map<String, Value> {
         .and_then(|f| fs::read_to_string(f).ok())
         .and_then(|t| serde_json::from_str::<Value>(&t).ok())
         .and_then(|v| v.as_object().cloned())
+        .map(without_old_resets)
         .unwrap_or_default()
 }
 
-pub fn saved_entry(id: &str) -> Option<Value> {
-    saved().get(id).cloned()
+pub fn without_old_resets(mut all: Map<String, Value>) -> Map<String, Value> {
+    if let Some(claude) = all.get_mut("claude").and_then(Value::as_object_mut) {
+        claude.remove("resets");
+    }
+    all
 }
 
 pub fn store(id: &str, entry: &Value) -> Result<(), String> {

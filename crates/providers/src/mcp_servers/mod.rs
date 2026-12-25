@@ -1,4 +1,4 @@
-use crate::agents::{AGENTS, find_bin, load, run_capped, save_with, seconds_now};
+use crate::agents::{AGENTS, acts, find_bin, load, run_capped, save_with, seconds_now};
 use crate::usage::plan_limits::ask_in;
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -8,6 +8,7 @@ use std::sync::Mutex;
 use std::thread;
 use std::time::{Duration, Instant};
 use whystack_base::run_program::{self, Spec};
+use whystack_base::terminal;
 use whystack_base::whystack_folders::state_dir;
 use whystack_stack::find_stack::home;
 

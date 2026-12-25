@@ -5,7 +5,7 @@ const key = (view) => `whystack-ui.nav-order.${view}`;
 function read(view) {
   try {
     const saved = JSON.parse(localStorage.getItem(key(view)));
-    return Array.isArray(saved) ? saved : null;
+    return Array.isArray(saved) ? saved.map((id) => (id === "mac" ? "devices" : id)) : null;
   } catch {
     return null;
   }

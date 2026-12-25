@@ -111,15 +111,19 @@ The app runs these programs. It does not ship them. A missing program turns off 
 | Program | Who provides it | What the app does with it | Found by |
 | --- | --- | --- | --- |
 | git | git project, Xcode tools | Stack and project status, history, file lists, and a shallow clone of a GitHub repo when you add a skill from it | PATH |
-| /usr/bin/security | macOS | Keychain: the one vault key, the move of old MCP secret items, and the Claude Code login | Fixed path |
+| /usr/bin/security | macOS | Keychain: the one vault key, and the move of old MCP secret items | Fixed path |
 | plutil | macOS | Read the version and the bundle id of an app in /Applications | PATH |
 | /bin/ps | macOS, Linux | Read the start time of the first process of an update that whystack-ui started before a restart | Fixed path |
 | /bin/kill | macOS, Linux | Stop the process group of a program that runs past its time limit, and check with `-0` that the group of an update job is still alive | Fixed path |
 | /bin/bash | macOS, Linux | Run a downloaded agent install script, as a file, with no `-c` string | Fixed path |
 | /usr/bin/osascript | macOS | Show the dialog that lets one more browser sign in, and the folder dialog that adds a workspace | Fixed path |
+| /usr/bin/sw_vers | macOS | Read the macOS version for the Devices page | Fixed path |
+| /usr/sbin/sysctl | macOS | Read the chip, the number of cores, and the memory for the Devices page | Fixed path |
+| /usr/sbin/scutil | macOS | Read the computer name for the Devices page | Fixed path |
+| /bin/df | macOS | Read the size and the free space of the disk for the Devices page | Fixed path |
 | open | macOS | Open the page in the browser | PATH |
 | xdg-open | Linux desktops | Open the page in the browser | PATH |
-| claude | Anthropic | MCP list, add, and remove. Plugin list. Version | PATH and known install folders |
+| claude | Anthropic | MCP list, add, and remove. MCP sign-in, in your terminal. Plugin list, and plugin on and off. Plan limits. Version | PATH and known install folders |
 | codex | OpenAI | app-server for limits and resets. MCP list. Version | PATH and known install folders |
 | agy, copilot, cursor-agent, gemini, opencode, muse | Each agent's vendor | Version, MCP list, and limits where the CLI has them | PATH and known install folders |
 | brew | Homebrew | Agent versions and updates | PATH |
