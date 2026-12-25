@@ -184,6 +184,7 @@ mod tests {
 
     #[test]
     fn refuses_the_name_none_for_a_mode() {
-        assert!(mode_name_free("none").is_err());
+        let refused = mode_name_free_in(Path::new("/no-stack"), "none").unwrap_err();
+        assert!(refused.contains("a word of whystack mode"), "{refused}");
     }
 }

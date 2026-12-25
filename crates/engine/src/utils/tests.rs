@@ -175,6 +175,9 @@ fn undo_stops_when_it_cannot_read_a_copy() {
     let wrong = [7u8; 32];
     let lost = change_history::entries(&db, id, Some(&wrong)).unwrap();
     assert!(lost[0].data.is_none() && lost[0].lost);
+    let skipped = undo_files::revert_all(&db, &dir.join("other"), id, false).unwrap();
+    assert_eq!(skipped.len(), 1);
+    assert!(skipped[0].ends_with("has no old copy"), "{skipped:?}");
     assert_eq!(fs::read_to_string(&file).unwrap(), "new");
     let _ = fs::remove_dir_all(&dir);
 }
