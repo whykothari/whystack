@@ -3,11 +3,15 @@ set -uo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
+logs="$(mktemp -d "${TMPDIR:-/tmp}/whystack-all.XXXXXX")"
+trap 'kill $(jobs -p) 2>/dev/null || true; rm -rf "$logs"' EXIT
 failed=""
+count=0
 step() {
-	printf '\n== %s\n' "$*"
-	"$@" || failed="$failed
-  $*"
+	count=$((count + 1))
+	printf '%s\n' "$*" >"$logs/$count.name"
+	"$@" >"$logs/$count.txt" 2>&1 &
+	echo "$!" >"$logs/$count.pid"
 }
 step cargo fmt --all --check
 step bash tests/comments.sh
@@ -21,6 +25,14 @@ step cargo test --workspace --locked
 step bash tests/cli.sh
 if command -v cargo-deny >/dev/null; then step cargo deny check; else failed="$failed
   cargo deny check: install cargo-deny"; fi
+for n in $(seq 1 "$count"); do
+	code=0
+	wait "$(cat "$logs/$n.pid")" || code=$?
+	printf '\n== %s\n' "$(cat "$logs/$n.name")"
+	cat "$logs/$n.txt"
+	[ "$code" = 0 ] || failed="$failed
+  $(cat "$logs/$n.name")"
+done
 if [ -n "$failed" ]; then
 	printf '\nall: these checks failed:%s\n' "$failed"
 	exit 1

@@ -59,12 +59,6 @@ pub fn write(stack: &Path, rows: &Rows) -> Result<(), String> {
     crate::stack_files::save_text(&stack.join(FILE), FILE, &text)
 }
 
-pub fn put(stack: &Path, kind: &str, name: &str, row: Row) -> Result<(), String> {
-    let mut rows = read(stack)?;
-    rows.insert(format!("{kind}/{name}"), row);
-    write(stack, &rows)
-}
-
 pub fn drop(stack: &Path, kind: &str, name: &str) -> Result<(), String> {
     let mut rows = read(stack)?;
     rows.remove(&format!("{kind}/{name}"));
