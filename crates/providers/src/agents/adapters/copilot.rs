@@ -1,5 +1,5 @@
 use super::agent_table::{Agent, Install};
-use crate::agents::agent_port::AgentActs;
+use crate::agents::agent_port::{AgentActs, HomeSetup};
 
 pub const AGENT: Agent = Agent {
     id: "copilot",
@@ -19,4 +19,13 @@ pub const AGENT: Agent = Agent {
 
 pub struct Copilot;
 
-impl AgentActs for Copilot {}
+impl AgentActs for Copilot {
+    fn home_setup(&self) -> HomeSetup {
+        HomeSetup {
+            skills: Some(&[".copilot/skills", ".agents/skills"]),
+            instructions: &[".copilot/copilot-instructions.md"],
+            configs: &[("settings", ".copilot/settings.json"), ("mcp", ".copilot/mcp-config.json")],
+            extras: &[".copilot/agents"],
+        }
+    }
+}

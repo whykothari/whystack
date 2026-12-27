@@ -6,12 +6,13 @@ import { local, hasRepo, watchStamp } from "./mode.js";
 import { stackRoute } from "./stack.js";
 import { welcome } from "./welcome.js";
 import { setupPalette } from "./palette.js";
+import { setupTips } from "./tips.js";
 import { navOrder, dragToReorder, ordered } from "./navorder.js";
 import { installArea, changesArea as historyArea, feedbackArea } from "./hosted.js";
 
-const [edit, plugins, projects, manage, sidefoot, usage, notices, roles, registries, marketitem, marketplace, hooks] = local
-  ? await Promise.all([import("./edit.js"), import("./plugins.js"), import("./projects.js"), import("./manage.js"), import("./sidefoot.js"), import("./usagemodal.js"), import("./notices.js"), import("./roles.js"), import("./registries.js"), import("./marketitem.js"), import("./marketplace.js"), import("./hooks.js")])
-  : [{}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}];
+const [edit, plugins, projects, manage, sidefoot, usage, notices, roles, registries, marketitem, marketplace, hooks, devices] = local
+  ? await Promise.all([import("./edit.js"), import("./plugins.js"), import("./projects.js"), import("./manage.js"), import("./sidefoot.js"), import("./usagemodal.js"), import("./notices.js"), import("./roles.js"), import("./registries.js"), import("./marketitem.js"), import("./marketplace.js"), import("./hooks.js"), import("./devices.js")])
+  : [{}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}];
 const { rolesArea } = roles;
 const { updatesBox } = registries;
 const { marketplaceArea } = marketplace;
@@ -19,7 +20,7 @@ const { marketplaceItem } = marketitem;
 const { skillsArea, newSkillPage, skillPage, hasDrafts } = edit;
 const { pluginsArea } = plugins;
 const { projectRoute } = projects;
-const { macArea, providersArea, updatesArea, setupPage, prefetchUsage } = manage;
+const { providersArea, updatesArea, setupPage, prefetchUsage } = manage;
 const { setupFooter } = sidefoot;
 const { openUsage, closeUsage, prefetchTokens } = usage;
 
@@ -31,7 +32,7 @@ const AREAS = {
   plugins: { name: "Plugins", icon: "link" },
   marketplace: { name: "Marketplace", icon: "download" },
   hooks: { name: "Hooks", icon: "hook" },
-  mac: { name: "This computer", icon: "mac" },
+  devices: { name: "Devices", icon: "mac" },
   providers: { name: "Providers", icon: "plug" },
   projects: { name: "Projects", icon: "folder" },
   usage: { name: "Usage", icon: "chart" },
@@ -44,7 +45,7 @@ const AREAS = {
 
 const VIEWS = {
   hosted: { name: "Hosted", areas: ["welcome", "stack", "install", "changes", "feedback"] },
-  manage: { name: "Manage", areas: ["welcome", "mac", "projects", "roles", "plugins", "skills", "hooks", "marketplace", "providers"] },
+  manage: { name: "Manage", areas: ["welcome", "devices", "projects", "roles", "plugins", "skills", "hooks", "marketplace", "providers"] },
   setup: { name: "Setup", areas: ["setup"] },
 };
 
@@ -99,8 +100,9 @@ function route(parts, area) {
   switch (area) {
     case "welcome":
       return page(welcome(state.model, state.view));
-    case "mac":
-      return page(macArea(render));
+    case "devices":
+      if (parts[2] === "at" && parts[3]) return page(devices.devicesArea(render, state.model, refreshModel, parts[1], null, decodeURIComponent(parts[3]), parts[4]));
+      return page(devices.devicesArea(render, state.model, refreshModel, parts[1], parts[2]));
     case "providers":
       return parts[1]
         ? page(providersArea(render, decodeURIComponent(parts[1])), [...areaCrumbs, { label: decodeURIComponent(parts[1]), href: location.hash }])
@@ -248,6 +250,7 @@ let shownPage = null;
 function render() {
   const moved = navigated;
   navigated = false;
+  if (location.hash === "#/mac") history.replaceState(null, "", "#/devices");
   const parts = usageRoute(location.hash.replace(/^#\/?/, "").split("/").filter(Boolean));
   if (parts[0] === "tools") return location.replace(parts[1] ? `#/plugins/${parts[1]}` : "#/plugins/type/tool");
   const pageKey = parts.join("/");
@@ -273,7 +276,7 @@ function render() {
   document.title = title && title !== "Welcome" ? `${title} · whystack` : "whystack";
   if (moved) {
     view.style.minHeight = "";
-    if (sameArea && (parts[0] === "providers" || parts[0] === "plugins" || parts[0] === "hooks")) focusDetail();
+    if (sameArea && (parts[0] === "providers" || parts[0] === "plugins" || parts[0] === "hooks" || (parts[0] === "devices" && parts[2]))) focusDetail();
     else if (held !== null) {
       const end = view.getBoundingClientRect().bottom - main.getBoundingClientRect().top + main.scrollTop + parseFloat(getComputedStyle(main).paddingBottom);
       const lack = held + main.clientHeight - Math.min(main.scrollHeight, end);
@@ -316,6 +319,7 @@ function hideStatusBar() {
 }
 
 async function start() {
+  setupTips();
   if (!local) {
     hideStatusBar();
     return load();

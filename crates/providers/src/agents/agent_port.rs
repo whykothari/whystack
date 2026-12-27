@@ -1,7 +1,23 @@
 use serde_json::{Value, json};
 use std::path::Path;
 
+#[derive(Clone, Copy, Default)]
+pub struct HomeSetup {
+    pub skills: Option<&'static [&'static str]>,
+    pub instructions: &'static [&'static str],
+    pub configs: &'static [(&'static str, &'static str)],
+    pub extras: &'static [&'static str],
+}
+
 pub trait AgentActs: Sync {
+    fn home_setup(&self) -> HomeSetup {
+        HomeSetup::default()
+    }
+
+    fn mcp_login_needs_terminal(&self) -> bool {
+        false
+    }
+
     fn checks_login(&self) -> bool {
         false
     }

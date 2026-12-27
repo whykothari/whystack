@@ -32,7 +32,7 @@ impl Kind {
     }
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Entry {
     pub kind: Kind,
     pub name: String,

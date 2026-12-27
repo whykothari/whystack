@@ -1,5 +1,5 @@
 use super::agent_table::{Agent, Install};
-use crate::agents::agent_port::AgentActs;
+use crate::agents::agent_port::{AgentActs, HomeSetup};
 use crate::agents::run_capped_all;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
@@ -25,6 +25,15 @@ pub const AGENT: Agent = Agent {
 pub struct Codex;
 
 impl AgentActs for Codex {
+    fn home_setup(&self) -> HomeSetup {
+        HomeSetup {
+            skills: Some(&[".agents/skills", ".codex/skills", ".codex/skills/.system"]),
+            instructions: &[".codex/AGENTS.override.md", ".codex/AGENTS.md"],
+            configs: &[("settings", ".codex/config.toml"), ("hooks", ".codex/hooks.json")],
+            extras: &[".codex/agents", ".codex/prompts", ".codex/rules", ".codex/keybindings.json"],
+        }
+    }
+
     fn checks_login(&self) -> bool {
         true
     }

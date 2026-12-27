@@ -62,7 +62,11 @@ fn purge(root: &Path, at: u64) {
 }
 
 fn put(root: &Path, folder: &Path, owner: &str, name: &str, at: u64) -> Result<String, String> {
-    let id = format!("{at}-{}-{name}", owner.replace('/', "-"));
+    let first = format!("{at}-{}-{name}", owner.replace('/', "-"));
+    let id = std::iter::once(first.clone())
+        .chain((2..).map(|n| format!("{first}-{n}")))
+        .find(|id| !root.join(id).exists())
+        .unwrap_or(first);
     let dir = root.join(&id);
     fs::create_dir_all(&dir).map_err(|e| format!("cannot make the trash folder: {e}"))?;
     let meta = json!({ "owner": owner, "name": name, "deleted": at }).to_string();
@@ -105,6 +109,22 @@ mod tests {
         assert!(root.join(&id).exists());
         purge(&root, 1000 + KEEP_DAYS * DAY);
         assert!(!root.join(&id).exists());
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn keeps_two_skills_with_one_name_apart() {
+        let base = std::env::temp_dir().join(format!("whystack-trash-twins-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let root = base.join("trash");
+        let ids = ["one", "two"].map(|text| {
+            let folder = base.join(text).join("a");
+            fs::create_dir_all(&folder).unwrap();
+            fs::write(folder.join("SKILL.md"), text).unwrap();
+            put(&root, &folder, "computer", "a", 1000).unwrap()
+        });
+        let kept = ids.map(|id| fs::read_to_string(root.join(id).join("skill/SKILL.md")).unwrap());
+        assert_eq!(kept, ["one", "two"]);
         let _ = fs::remove_dir_all(&base);
     }
 }

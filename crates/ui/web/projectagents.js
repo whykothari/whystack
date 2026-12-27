@@ -39,8 +39,9 @@ export function projectAgents(project, { model, base, selected, agentRow, setupP
     else view.signIns.set(key, "failed");
   });
   const signIn = (agent, server) => attempt(async () => {
-    await postJson("api/mcp/login", { dir, agent, name: server.name });
-    view.signIns.set(`${agent}:${server.name}`, "waiting");
+    const { terminal } = await postJson("api/mcp/login", { dir, agent, name: server.name });
+    view.signIns.set(`${agent}:${server.name}`, terminal ? "terminal" : "waiting");
+    if (terminal) return;
     setTimeout(waitForSignIn(agent, server.name), POLL);
   });
 
@@ -78,6 +79,7 @@ export function projectAgents(project, { model, base, selected, agentRow, setupP
     if (state?.state === "needs_login" && state.remote) {
       const progress = view.signIns.get(`${id}:${entry.server.name}`);
       if (progress === "waiting") return el("span", { className: "muted small-text", role: "status" }, "Finish the sign-in in your browser");
+      if (progress === "terminal") return el("span", { className: "agent-row-end" }, el("span", { className: "muted small-text", role: "status" }, "Finish the sign-in in your terminal"), button("Check", waitForSignIn(id, entry.server.name), `Check ${entry.name} again`));
       const again = button(progress ? "Try again" : "Sign in", signIn(id, entry.server), `Sign in to ${entry.name}`);
       return progress ? el("span", { className: "agent-row-end" }, el("span", { className: "small-text warn", role: "status" }, "Sign-in did not finish"), again) : again;
     }

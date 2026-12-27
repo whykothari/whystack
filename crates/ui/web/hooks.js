@@ -36,7 +36,7 @@ function prepare(h, agents) {
   return { ...h, need, folder, about: events, command: [...new Set(h.entries.map((e) => e.command ?? `${e.raw.server}: ${e.raw.tool}`))].join(" · "), state: has.every(({ id }) => h.agents[id] === "off") ? "off" : "on", on: has.map((a) => a.name).join(", ") };
 }
 
-function prepareAll({ hooks, agents }) {
+export function prepareAll({ hooks, agents }) {
   const items = hooks.map((h) => prepare(h, agents));
   const names = Map.groupBy(items, (h) => h.name);
   return items.map((h) => ({ ...h, twin: names.get(h.name).length > 1 ? h.on : "" }));
