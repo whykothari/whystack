@@ -24,6 +24,14 @@ pub fn checked(body: &str) -> Result<(PathBuf, String, String, PathBuf), String>
 
 pub fn login_json(body: &str) -> Result<String, String> {
     let (dir, agent, name, bin) = checked(body)?;
+    if acts(&agent).mcp_login_needs_terminal() {
+        let (dir, bin) = (dir.to_string_lossy(), bin.to_string_lossy());
+        run_program::run(terminal::launch(&dir, &bin, &["mcp", "login", &name])?.with_stderr())
+            .map_err(|e| e.to_string())
+            .and_then(|out| if out.ok { Ok(()) } else { Err(out.stderr.trim().to_string()) })
+            .map_err(|e| format!("cannot open a terminal for {agent} mcp login: {e}"))?;
+        return Ok(json!({ "ok": true, "terminal": true }).to_string());
+    }
     let mut jobs = JOBS.lock().unwrap_or_else(|p| p.into_inner());
     if jobs.iter().any(|j| j.state == "waiting" && j.dir == dir && j.agent == agent && j.name == name) {
         return Err(format!("a sign-in to {name} in {agent} already waits for the browser"));

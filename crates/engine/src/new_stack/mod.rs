@@ -97,12 +97,13 @@ pub fn write_default(dir: &Path) -> Result<(), String> {
     let items = Starter::read(&Stack::load(&copy.dir())?)?;
     fs::create_dir(dir.join("roles")).map_err(|e| format!("cannot create roles: {e}"))?;
     let mut markets = [Vec::new(), Vec::new()];
-    for (kind, names) in [("roles", items.roles), (SKILLS, items.skills), (PLUGINS, items.plugins)] {
-        for name in names {
-            let entries = install_starter(&copy, dir, &shop, kind, &name)?;
-            for (list, entries) in markets.iter_mut().zip(entries) {
-                list.extend(entries);
-            }
+    let wanted: Vec<(&str, String)> = [("roles", items.roles), (SKILLS, items.skills), (PLUGINS, items.plugins)]
+        .into_iter()
+        .flat_map(|(kind, names)| names.into_iter().map(move |name| (kind, name)))
+        .collect();
+    for item in install_starter(&copy, dir, &shop, &wanted)? {
+        for (list, entries) in markets.iter_mut().zip(item) {
+            list.extend(entries);
         }
     }
     for (file, entries) in MARKETPLACES.into_iter().zip(markets) {

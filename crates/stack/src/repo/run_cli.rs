@@ -38,16 +38,6 @@ pub fn main_clone(dir: &Path) -> Option<PathBuf> {
     (fs::canonicalize(dir).ok()? != main).then_some(main)
 }
 
-pub fn whystack(args: &[&str]) -> Result<String, String> {
-    let _held = one_at_a_time();
-    let mut command = Spec::new(crate::find_stack::cli());
-    command.args(args).current_dir(root()?).limit(crate::find_stack::CLI_LIMIT).with_stderr();
-    let out = run_program::run(&command).map_err(|e| format!("cannot run whystack: {e}"))?;
-    let mut output = out.stdout.clone();
-    output.push_str(&out.stderr);
-    Ok(json!({ "ok": out.ok, "output": output.trim_end() }).to_string())
-}
-
 pub fn check_json() -> Result<String, String> {
     let stack = crate::Stack::load(&root()?)?;
     let found = stack.check();

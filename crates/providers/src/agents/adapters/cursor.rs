@@ -1,5 +1,5 @@
 use super::agent_table::{Agent, Install};
-use crate::agents::agent_port::AgentActs;
+use crate::agents::agent_port::{AgentActs, HomeSetup};
 
 pub const AGENT: Agent = Agent {
     id: "cursor",
@@ -19,4 +19,13 @@ pub const AGENT: Agent = Agent {
 
 pub struct Cursor;
 
-impl AgentActs for Cursor {}
+impl AgentActs for Cursor {
+    fn home_setup(&self) -> HomeSetup {
+        HomeSetup {
+            skills: Some(&[".cursor/skills", ".agents/skills", ".claude/skills", ".codex/skills"]),
+            configs: &[("mcp", ".cursor/mcp.json"), ("hooks", ".cursor/hooks.json")],
+            extras: &[".cursor/agents", ".cursor/commands", ".cursor/rules", ".cursor/skills-cursor"],
+            ..HomeSetup::default()
+        }
+    }
+}
