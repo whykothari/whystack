@@ -69,8 +69,6 @@ pub fn mode_ask(value: &Value) -> Result<(PathBuf, ModeAsk), String> {
 pub fn run_json(body: &str) -> Result<String, String> {
     let value: Value = serde_json::from_str(body).map_err(|e| format!("not valid JSON: {e}"))?;
     match value["command"].as_str() {
-        Some("status") => repo::whystack(&["status"]),
-        Some("log") => repo::whystack(&["log"]),
         Some("link") => {
             let _held = repo::stack_writer()?;
             let done = apply(&crate::device::Link { dry: false }, None);

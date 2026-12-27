@@ -1,16 +1,5 @@
-import { el, icon, badge, getJson, focusLost, toast, keepFocus, announce } from "./dom.js";
+import { el, icon, getJson, focusLost, toast, keepFocus, announce } from "./dom.js";
 
-const STATE = {
-  ok: ["ok", "on"],
-  missing: ["missing", "warning"],
-  broken: ["broken", "warning"],
-  file: ["real file", "warning"],
-  other: ["links elsewhere", "warning"],
-};
-export function stateBadge(state) {
-  const [text, tone] = STATE[state] ?? [state, "muted"];
-  return badge(text, tone);
-}
 export function plural(n, word) {
   return `${n} ${word}${n === 1 ? "" : "s"}`;
 }
@@ -33,17 +22,18 @@ function keepOnFail(next, keep) {
   });
 }
 export function savedFirst(url) {
+  const freshUrl = `${url}${url.includes("?") ? "&" : "?"}fresh=1`;
   let promise = null;
   let fresh = false;
   return {
-    get: () => (promise ??= getJson(fresh ? `${url}?fresh=1` : url)),
+    get: () => (promise ??= getJson(fresh ? freshUrl : url)),
     forget: () => {
       promise = null;
       fresh = true;
     },
     refresh: () => {
       fresh = true;
-      return keepOnFail(getJson(`${url}?fresh=1`), (next) => (promise = next));
+      return keepOnFail(getJson(freshUrl), (next) => (promise = next));
     },
   };
 }
@@ -57,7 +47,8 @@ export function freshAfterSaved(data, source, rerender) {
 }
 const RETRY_WAIT = 3000;
 export const sentence = (text) => `${text}`.replace(/\.?$/, ".");
-export const mac = cached("api/mac");
+export const device = cached("api/device");
+export const allHooks = cached("api/hooks");
 export const projects = cached("api/projects");
 export const usage = savedFirst("api/usage");
 export const providers = savedFirst("api/providers");

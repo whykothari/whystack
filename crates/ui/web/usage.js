@@ -167,78 +167,62 @@ function until(at) {
   const when = timeOf(at);
   return when ? `until ${when.toLocaleString([], { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}` : "no end date";
 }
-function resetChoices(p) {
-  const r = p.resets;
-  if (r?.options?.length) {
-    return r.options.map((o) => {
-      const expires = expiresIn(o.expiresAt);
-      return {
-        credit: o.id,
-        label: o.label,
-        summary: `${o.count} left${expires ? ` · expires in ${expires}` : ""}`,
-        action: `Use ${o.label.toLowerCase().replace(/^fable/, "Fable")}`,
-        confirm: `${o.label}: ${o.description} This cannot be undone.`,
-      };
-    });
-  }
-  const expires = expiresIn(r.nextExpiresAt);
-  const banked = `${r.count} reset ${r.count === 1 ? "credit" : "credits"} banked`;
-  return [{
-    credit: null,
+function resetChoice(p) {
+  const expires = expiresIn(p.resets.nextExpiresAt);
+  const banked = `${p.resets.count} reset ${p.resets.count === 1 ? "credit" : "credits"} banked`;
+  return {
     label: `for ${p.name}`,
     summary: expires ? `${banked} · next expires in ${expires}` : banked,
     action: "Use reset",
     confirm: "This redeems one credit on your account and clears the current rate-limit windows. It cannot be undone.",
-  }];
+  };
 }
 const resetStatus = new Map();
-function drawAndFocus(p, choice) {
+function drawAndFocus(p) {
   const old = limitHolder?.querySelector(`[data-limit="${p.id}"]`);
   const focused = document.activeElement;
   const inCard = !focused || focused === document.body || Boolean(old?.contains(focused));
   drawLimits();
   if (!inCard) return;
   const card = limitHolder?.querySelector(`[data-limit="${p.id}"]`);
-  const button = card?.querySelector(`button[data-choice="${choice.credit ?? "next"}"]:not(:disabled)`);
+  const button = card?.querySelector(`button[data-choice]:not(:disabled)`);
   (button ?? card?.querySelector(".reset-message"))?.focus();
 }
 let confirming = null;
-function askReset(p, choice) {
-  confirming = { id: p.id, credit: choice.credit ?? "next" };
+function askReset(p) {
+  confirming = p.id;
   drawLimits();
   limitHolder?.querySelector(`[data-limit="${p.id}"] [data-confirm="no"]`)?.focus();
 }
-function cancelReset(p, choice) {
+function cancelReset(p) {
   confirming = null;
-  drawAndFocus(p, choice);
+  drawAndFocus(p);
 }
-async function useReset(p, choice) {
-  {
-    confirming = null;
-    resetStatus.set(p.id, "Using…");
-    drawAndFocus(p, choice);
-    let message;
-    let failed = false;
-    try {
-      const result = await postJson("api/limits/reset", choice.credit ? { id: p.id, credit: choice.credit } : { id: p.id });
-      if (result.limits) limitEntries.set(p.id, result.limits);
-      message = RESET_OUTCOME[result.outcome] ?? result.outcome;
-    } catch (error) {
-      message = error.message || "Could not use the reset credit.";
-      failed = true;
-    }
-    resetStatus.set(p.id, message);
-    drawAndFocus(p, choice);
-    sayLimits(`${p.name}: ${message}`);
-    if (failed) toast(`${p.name}: ${message}`);
+async function useReset(p) {
+  confirming = null;
+  resetStatus.set(p.id, "Using…");
+  drawAndFocus(p);
+  let message;
+  let failed = false;
+  try {
+    const result = await postJson("api/limits/reset", { id: p.id });
+    if (result.limits) limitEntries.set(p.id, result.limits);
+    message = RESET_OUTCOME[result.outcome] ?? result.outcome;
+  } catch (error) {
+    message = error.message || "Could not use the reset credit.";
+    failed = true;
   }
+  resetStatus.set(p.id, message);
+  drawAndFocus(p);
+  sayLimits(`${p.name}: ${message}`);
+  if (failed) toast(`${p.name}: ${message}`);
 }
 function confirmBox(p, choice) {
-  const question = el("p", { className: "small-text", id: `reset-question-${p.id}-${choice.credit ?? "next"}` }, choice.confirm);
-  const yes = el("button", { type: "button", className: "primary", onclick: () => useReset(p, choice) }, choice.action);
+  const question = el("p", { className: "small-text", id: `reset-question-${p.id}` }, choice.confirm);
+  const yes = el("button", { type: "button", className: "primary", onclick: () => useReset(p) }, choice.action);
   yes.dataset.confirm = "yes";
   yes.setAttribute("aria-describedby", question.id);
-  const no = el("button", { type: "button", onclick: () => cancelReset(p, choice) }, "Cancel");
+  const no = el("button", { type: "button", onclick: () => cancelReset(p) }, "Cancel");
   no.dataset.confirm = "no";
   const box = el("div", { className: "confirm", role: "group", ariaLabel: "Use a reset credit?" },
     question, el("div", { className: "button-row" }, yes, no));
@@ -246,28 +230,24 @@ function confirmBox(p, choice) {
     if (event.key !== "Escape") return;
     event.preventDefault();
     event.stopPropagation();
-    cancelReset(p, choice);
+    cancelReset(p);
   });
   return box;
 }
 function resetSection(p) {
   const status = resetStatus.get(p.id);
   const message = status ? el("p", { className: "small-text reset-message", tabIndex: -1 }, status) : null;
-  if (p.resets?.error) return el("div", { className: "resets" }, el("p", { className: "small-text muted" }, p.resets.error), message);
   if (!p.resets?.count) return message;
   const busy = status === "Using…";
   const items = (p.resets.items ?? []).map((item) =>
     el("li", {}, `${item.label}${item.count > 1 ? `, ${item.count} left` : ""}, ${until(item.expiresAt)}`));
+  const choice = resetChoice(p);
+  const button = el("button", { type: "button", disabled: busy, ariaLabel: `${busy ? "Using" : choice.action} ${choice.label}`, onclick: () => askReset(p) }, busy ? "Using…" : choice.action);
+  button.dataset.choice = "next";
   return el("div", { className: "resets" },
     el("h4", {}, "Resets"),
     items.length ? el("ul", { className: "small-text" }, ...items) : null,
-    ...resetChoices(p).map((choice) => {
-      const button = el("button", { type: "button", disabled: busy, ariaLabel: choice.credit ? null : `${busy ? "Using" : choice.action} ${choice.label}` }, busy ? "Using…" : choice.action);
-      button.dataset.choice = choice.credit ?? "next";
-      button.onclick = () => askReset(p, choice);
-      const asked = confirming?.id === p.id && confirming.credit === (choice.credit ?? "next");
-      return asked ? confirmBox(p, choice) : el("div", { className: "button-row" }, button, el("span", { className: "muted small-text" }, choice.summary));
-    }),
+    confirming === p.id ? confirmBox(p, choice) : el("div", { className: "button-row" }, button, el("span", { className: "muted small-text" }, choice.summary)),
     message);
 }
 const PLAN_NAMES = { free: "Free", plus: "Plus", pro: "Pro", prolite: "Pro Lite", max: "Max", team: "Team", enterprise: "Enterprise" };

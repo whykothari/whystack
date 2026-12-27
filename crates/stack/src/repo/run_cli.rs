@@ -38,25 +38,6 @@ pub fn main_clone(dir: &Path) -> Option<PathBuf> {
     (fs::canonicalize(dir).ok()? != main).then_some(main)
 }
 
-pub fn whystack(args: &[&str]) -> Result<String, String> {
-    whystack_held(&lock_for(args)?, args)
-}
-
-pub fn lock_for(args: &[&str]) -> Result<RunLock, String> {
-    if args.first().is_some_and(|a| WRITERS.contains(a)) { stack_writer() } else { Ok(one_at_a_time()) }
-}
-
-pub fn whystack_held(held: &RunLock, args: &[&str]) -> Result<String, String> {
-    run_cli(held, &crate::find_stack::cli(), args)
-}
-
-pub fn run_cli(held: &RunLock, cli: &Path, args: &[&str]) -> Result<String, String> {
-    let out = run_out(held, cli, args)?;
-    let mut output = out.stdout.clone();
-    output.push_str(&out.stderr);
-    Ok(json!({ "ok": out.ok, "output": output.trim_end() }).to_string())
-}
-
 pub fn whystack_split_held(held: &RunLock, args: &[&str]) -> Result<(bool, String, String), String> {
     let out = run_out(held, &crate::find_stack::cli(), args)?;
     Ok((out.ok, out.stdout.clone(), out.stderr.trim_end().to_string()))

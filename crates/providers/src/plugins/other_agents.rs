@@ -27,7 +27,7 @@ pub fn read_agent(agent: &str, home: &Path, m: &Market, repo: &Path) -> Agent {
     }
 }
 
-fn listed_plugins(agent: &str) -> Option<Vec<(String, bool)>> {
+pub fn listed_plugins(agent: &str) -> Option<Vec<(String, bool)>> {
     let bin = crate::agents::bin_of(agent)?;
     let (ok, text) = run_capped_all(Spec::new(bin).args(["plugin", "list", "--json"]), Duration::from_secs(15)).ok()?;
     let start = text.find(['[', '{'])?;

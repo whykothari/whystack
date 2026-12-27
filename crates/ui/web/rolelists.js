@@ -23,7 +23,7 @@ async function pickSubRoles(subs, what) {
 
 let tips = 0;
 
-function lockTip(name, reason) {
+export function lockTip(name, reason) {
   const tip = el("span", { className: "lock-tip", role: "tooltip", id: `lock-tip-${++tips}`, popover: "manual" }, reason);
   const button = el("button", { type: "button", className: "role-lock", ariaLabel: `${name} is locked` }, icon("lock"));
   button.setAttribute("aria-describedby", tip.id);
