@@ -1,0 +1,41 @@
+.device-mark { display: grid; place-items: center; width: 40px; height: 40px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
+.device-mark .icon { width: 20px; height: 20px; }
+.device-panel .mode-title h1 { font-size: 17px; line-height: 1.3; overflow-wrap: anywhere; }
+.device-list .role-row { grid-template-columns: minmax(0, 1fr) 76px 64px 64px 14px; padding-right: 12px; }
+.device-list .role-row > .icon { width: 14px; height: 14px; color: var(--muted); }
+.device-agent { font-weight: 500; font-size: 13px; }
+.device-list a { color: inherit; }
+.device-agent-head { display: flex; align-items: center; gap: 10px; }
+.device-agent-head h2 { margin: 0; line-height: 1.2; }
+.device-need { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; align-items: center; gap: 12px; min-height: 52px; box-sizing: border-box; padding: 8px 12px; }
+.device-need > .icon { width: 16px; height: 16px; color: var(--warn); }
+.device-need > div > span { margin: 0; }
+.device-need > div { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.device-split { margin-top: 12px; }
+.device-item-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.device-item-head h2 { margin: 0; line-height: 1.2; overflow-wrap: anywhere; }
+.device-item-head .button { margin-left: auto; }
+.device-line { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 48px; box-sizing: border-box; padding: 8px 12px; }
+.device-line + .device-need { border-top-style: dashed; }
+.device-split .detail-top { position: static; padding-top: 0; box-shadow: none; }
+.device-split .agent-panel .small-text { margin: 0; }
+.device-facts { margin-top: 24px; }
+.device-panel .fact .meta { margin: 0; }
+.device-items .role-row { grid-template-columns: 24px minmax(0, 1fr) 130px; padding-right: 12px; }
+.device-items.tokens .role-row { grid-template-columns: 24px minmax(0, 1fr) 62px 62px 130px; }
+.device-items .role-row.picked { background: var(--active); }
+.device-bar .button-row { margin: 0; gap: 2px; }
+.device-source { display: flex; min-width: 0; overflow: hidden; }
+.device-source .badge { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.device-count { font-size: 13px; }
+.device-files-tab { margin-top: 12px; }
+@container main (max-width: 640px) {
+  .device-list .role-row { grid-template-columns: minmax(0, 1fr) 52px 44px 46px 14px; column-gap: 6px; }
+  .device-list .role-row > :nth-child(3), .device-list .role-row > :nth-child(4) { display: block; }
+  .device-need { grid-template-columns: 16px minmax(0, 1fr); }
+  .device-need .agent-row-end { grid-column: 2; margin-left: 0; }
+  .device-items .role-row { grid-template-columns: 24px minmax(0, 1fr); }
+  .device-items.tokens .role-row { grid-template-columns: 24px minmax(0, 1fr) 50px 50px; }
+  .device-items .role-row > :last-child { display: none; }
+  .device-items .role-row > :nth-child(3):not(:last-child), .device-items .role-row > :nth-child(4):not(:last-child) { display: block; }
+}

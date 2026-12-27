@@ -118,6 +118,10 @@ export function mcpSection(project, line = "The servers of this project, with th
         if (result.ok) (holder.querySelector(`[data-focus-key="${CSS.escape(`${agent}:${name}`)}"]`) ?? check).focus();
         return;
       }
+      if (result.terminal) {
+        openInspector("Sign in", el("p", {}, `whystack opened ${AGENT_NAMES[agent]} in your terminal to sign in to ${name}.`), el("p", { className: "muted" }, "Finish it there. Then check the servers again."));
+        return;
+      }
       openInspector("Sign in", el("p", {}, `${AGENT_NAMES[agent]} opened the sign-in page for ${name} in your browser.`), el("p", { className: "muted" }, "Finish it there. This page checks again when it is done."));
       load();
       timer = setTimeout(poll, 2000);

@@ -31,8 +31,6 @@
 .icon-button.hook-sign, .icon-button.hook-sign:hover { width: 24px; height: 24px; min-height: 0; color: light-dark(#c98a00, #f0b429); cursor: default; }
 button.icon-button.hook-sign { cursor: pointer; }
 .reason-tip .hook-sign svg.icon { width: var(--icon); height: var(--icon); color: light-dark(#c98a00, #f0b429); stroke: currentColor; transform: none; }
-.hook-sign:focus-visible + .reason-tip-text { display: block; }
-.hook-list .reason-tip-text { right: auto; left: 0; }
 .hook-list .reason-tip { align-self: center; margin: -4px 0; }
 .hook-command { font: inherit; }
 .hook-line { display: flex; gap: 12px; align-items: baseline; }

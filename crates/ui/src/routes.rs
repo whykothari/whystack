@@ -6,7 +6,7 @@ use whystack_engine::{self as engine, mode::mode_diff};
 use whystack_projects::{self as projects, files, folder_picker, workspace};
 use whystack_providers::{
     agents::{self, acp_registry, connected_agents},
-    mcp_servers, plugins as agent_plugins, updates,
+    device, mcp_servers, plugins as agent_plugins, updates,
     usage::{limit_resets, plan_limits, skill_loads, tokens},
 };
 use whystack_stack::{find_stack, hooks, plugins, registry, repo, roles, skills, stack_files};
@@ -28,7 +28,9 @@ pub fn route(path: &str, query: &str) -> (&'static str, &'static str, String) {
     let result = match path {
         "/api/mode" => Ok(mode_json()),
         "/api/files" => repo::files_json(repo::WORKTREE),
-        "/api/mac" => projects::this_computer::machine_json(),
+        "/api/device" => device::device_json(),
+        "/api/device/file" => device::file_json(&get("path").unwrap_or_default()),
+        "/api/device/skill" => device::skill_json(&get("path").unwrap_or_default()),
         "/api/projects" => {
             engine::mode::mode_page::forget_gone_worktrees();
             engine::mode::project_list::projects_json()
@@ -114,6 +116,9 @@ pub fn post(path: &str, body: &str) -> (&'static str, &'static str, String) {
         "/api/mcp/logout" => mcp_servers::logout_json(body),
         "/api/mcp/toggle" => engine::mcp_servers::switch_servers::toggle_json(body),
         "/api/project/switch" => engine::plugins::switch_plugins::project_switch_json(body),
+        "/api/device/plugin" => engine::device::computer_setup::plugin_json(body),
+        "/api/device/skill/remove" => engine::device::computer_setup::remove_skill_json(body),
+        "/api/device/write" => engine::device::computer_setup::write_file_json(body),
         "/api/plugins/set" => engine::plugins::switch_plugins::set_json(body),
         "/api/connections/set" => connected_agents::set_json(body),
         "/api/connections/dismiss" => connected_agents::dismiss_json(body),

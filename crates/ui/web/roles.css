@@ -7,7 +7,6 @@
 .form-field input[type="text"], .form-field select { box-sizing: border-box; width: 100%; min-height: 36px; padding: 6px 10px; font-size: 14px; color: var(--text); background: var(--bg); border: 1px solid var(--control-border); border-radius: 8px; }
 .field-hint { margin: 0; font-size: 12px; line-height: 1.5; color: var(--muted); }
 .field-star { color: var(--diff-del-text); }
-.field-head .reason-tip-text { right: auto; left: 0; }
 .explorer-tools { display: flex; align-items: center; gap: 4px; }
 .explorer-tools:empty { display: none; }
 .role-files { grid-template-columns: minmax(150px, 220px) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); margin-top: 0; }
