@@ -20,7 +20,7 @@ publish = false
 
 [workspace.dependencies]
 ring = "0.17.14"
-rusqlite = { version = "0.43.0", default-features = false, features = ["bundled"] }
+rusqlite = { version = "0.44.0", default-features = false, features = ["bundled"] }
 ruzstd = { version = "0.9.1", default-features = false, features = ["std"] }
 serde_json = { version = "1.0.157", features = ["preserve_order"] }
 toml = { version = "1.2.1", default-features = false, features = ["std", "parse", "serde"] }
