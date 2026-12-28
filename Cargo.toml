@@ -20,11 +20,12 @@ publish = false
 
 [workspace.dependencies]
 ring = "0.17.14"
-rusqlite = { version = "0.43.0", default-features = false, features = ["bundled"] }
+rusqlite = { version = "0.44.0", default-features = false, features = ["bundled"] }
+rustls = { version = "0.23.49", default-features = false, features = ["ring", "std", "tls12"] }
 ruzstd = { version = "0.9.1", default-features = false, features = ["std"] }
 serde_json = { version = "1.0.157", features = ["preserve_order"] }
 toml = { version = "1.2.1", default-features = false, features = ["std", "parse", "serde"] }
-ureq = { version = "3.5.2", default-features = false, features = ["rustls", "platform-verifier"] }
+ureq = { version = "3.6.0", default-features = false, features = ["rustls-no-provider", "platform-verifier"] }
 whystack-base = { path = "crates/base" }
 whystack-engine = { path = "crates/engine" }
 whystack-health = { path = "crates/health" }
