@@ -51,8 +51,11 @@ pub fn check_name(name: &str) -> Result<(), String> {
 }
 
 pub fn stack_path(path: &str) -> Result<PathBuf, String> {
-    let stack = stack()?;
-    let path = &crate::registry::real_path(&stack, path);
+    stack_path_in(&stack()?, path)
+}
+
+fn stack_path_in(stack: &Path, path: &str) -> Result<PathBuf, String> {
+    let path = &crate::registry::real_path(stack, path);
     let parts: Vec<&str> = path.split('/').collect();
     let safe = |part: &&str| {
         !part.is_empty()
@@ -175,8 +178,10 @@ mod tests {
         assert!(check_name("pen-design").is_ok());
         assert!(check_name("Pen").is_err());
         assert!(check_name("../x").is_err());
+        let stack = Path::new("/no-stack");
+        assert_eq!(stack_path_in(stack, "roles/a/a/a.toml").unwrap(), stack.join("roles/a/a/a.toml"));
         for bad in ["../x/SKILL.md", "roles/../../x", "bin/whystack", "roles", "roles//x", "/roles/x"] {
-            assert!(stack_path(bad).is_err(), "{bad}");
+            assert!(stack_path_in(stack, bad).is_err(), "{bad}");
         }
     }
 }

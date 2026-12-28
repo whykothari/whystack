@@ -244,10 +244,7 @@ fn ignored_nested_file_is_found() {
     let root = std::env::temp_dir().join(format!("whystack-ign-{}", std::process::id()));
     let _ = fs::remove_dir_all(&root);
     fs::create_dir_all(&root).unwrap();
-    let init = run_program::run(Spec::new("git").arg("-C").arg(&root).args(["init", "-q"]));
-    if !init.is_ok_and(|s| s.ok) {
-        return;
-    }
+    git(&root, &["init", "-q"]);
     fs::write(root.join(".gitignore"), "docs/\n").unwrap();
     assert!(git_ignored(&root, "docs/CLAUDE.md"));
     assert!(!git_ignored(&root, "src/CLAUDE.md"));
@@ -262,11 +259,8 @@ fn leaves_out_a_deleted_tracked_file() {
         fs::create_dir_all(root.join(dir)).unwrap();
         fs::write(root.join(dir).join("CLAUDE.md"), "x").unwrap();
     }
-    let git = |args: &[&str]| run_program::run(Spec::new("git").arg("-C").arg(&root).args(args)).is_ok_and(|s| s.ok);
-    if !git(&["init", "-q"]) || !git(&["add", "."]) {
-        let _ = fs::remove_dir_all(&root);
-        return;
-    }
+    git(&root, &["init", "-q"]);
+    git(&root, &["add", "."]);
     fs::remove_file(root.join("a/CLAUDE.md")).unwrap();
     assert_eq!(setup_files(&root), ["b/CLAUDE.md"]);
     fs::remove_dir_all(&root).unwrap();
@@ -307,7 +301,7 @@ fn shows_the_whole_agent_setup() {
         fs::write(root.join(file), "x").unwrap();
     }
     fs::write(root.join(".gitignore"), ".claude/\n.codex/\n.whystack/\n").unwrap();
-    let _ = run_program::run(Spec::new("git").arg("-C").arg(&root).args(["init", "-q"]));
+    git(&root, &["init", "-q"]);
     for (to, link) in [("AGENTS.md", "CLAUDE.md"), (".env", "GEMINI.md"), (".agents", ".cursor")] {
         std::os::unix::fs::symlink(to, root.join(link)).unwrap();
     }
