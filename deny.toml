@@ -24,7 +24,7 @@ allow = [
   "Apache-2.0",
   # BSD-3-Clause. Used by: subtle.
   "BSD-3-Clause",
-  # CDLA-Permissive-2.0. Used by: webpki-roots.
+  # CDLA-Permissive-2.0. Used by: none today. webpki-roots and webpki-root-certs need it.
   "CDLA-Permissive-2.0",
   # ISC. Used by: ring, rustls, rustls-native-certs, rustls-webpki, untrusted.
   "ISC",
