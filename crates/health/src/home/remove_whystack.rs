@@ -67,7 +67,13 @@ fn plan(found: &Found, state: &Path, stack: Option<&Path>) -> Vec<String> {
         found.projects.iter().map(|dir| format!("would take the mode out of {}", short(dir))).collect();
     match stack.map(|_| engine::plan(&Unlink, false)) {
         Some(Ok(plan)) => {
-            said.push(format!("would remove {} links from the agent folders to the stack", plan.acts.len()))
+            said.push(format!("would remove {} links from the agent folders to the stack", plan.acts.len()));
+            said.extend(
+                plan.changes
+                    .iter()
+                    .filter(|c| !c.real.starts_with(state))
+                    .map(|c| format!("would take the skills that whystack turned off out of {}", short(&c.real))),
+            );
         }
         Some(Err(e)) => said.push(format!("cannot look for links to the stack: {e}")),
         None => said.push("no stack found, so whystack does not look for links to it".to_string()),
