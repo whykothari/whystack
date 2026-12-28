@@ -6,7 +6,7 @@ import { signInButton } from "./providers.js";
 const servers = savedFirst("api/mcp?dir=~");
 const signIns = new Map();
 const POLL = 2000;
-export const ON = ["runs", "not trusted"];
+export const ON = ["runs", "not trusted", "runs through Claude", "runs through Cursor"];
 const SERVER_ISSUE = { needs_login: "This MCP server needs a sign-in", failed: "This MCP server doesn’t start", pending: "This MCP server isn’t approved" };
 const SIGN_IN_ELSEWHERE = { claude: "Sign in with /mcp in Claude Code", codex: "Run codex mcp login", opencode: "Run opencode mcp auth" };
 const CHECKS = { products: "the sign-in", hooks: "the hooks", servers: "the MCP servers" };
