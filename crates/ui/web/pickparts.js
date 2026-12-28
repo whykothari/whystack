@@ -113,17 +113,16 @@ function modeParts(mode, model, settings) {
     .filter((t) => !roleTools.includes(t));
   const tools = [...roleTools, ...configTools];
   const off = settingValues(find("mcp_off")?.value ?? []);
-  const own = role?.mcpServers ?? [];
   const servers = unique([
     ...(model?.tools ?? []).filter((t) => tools.includes(t.name))
       .flatMap((t) => (t.mcpServers ?? []).map((name) => ({ name, from: t.name, tool: t.name, config: configTools.includes(t.name) }))),
-    ...own.map((name) => ({ name })),
+    ...(role?.mcpServers ?? []).map((name) => ({ name })),
     ...modes.flatMap((m) => (m.role.mcpServers ?? []).map((name) => ({ name, from: m.role.name, config: true }))),
   ]).filter((s) => !off.includes(s.name));
   const models = settings.filter((s) => s.key.split(".").pop() === "model").flatMap((s) => settingValues(s.value)
     .map((v) => (AGENT_LABELS[s.key.split(".")[0]] ? `${v} · ${AGENT_LABELS[s.key.split(".")[0]]}` : v)));
   const other = settings.filter((s) => !["inherit", "mcp_off"].includes(s.key) && s.key.split(".").pop() !== "model");
-  return { role, skills: [...skills, ...configSkills], configSkills, tools, configTools, off, own, servers, models, other };
+  return { role, skills: [...skills, ...configSkills], configSkills, tools, configTools, off, servers, models, other };
 }
 const utf8 = new TextEncoder();
 function modeItems(model, parts, sizes) {

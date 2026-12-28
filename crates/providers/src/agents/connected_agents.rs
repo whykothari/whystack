@@ -249,7 +249,6 @@ pub fn status_json(fresh: bool) -> Result<String, String> {
     Ok(json!({
         "connected": state.connected,
         "found": state.seen,
-        "usable": state.connected.iter().filter(|id| state.seen.contains(id)).collect::<Vec<_>>(),
         "events": events,
         "moved": moved,
     })

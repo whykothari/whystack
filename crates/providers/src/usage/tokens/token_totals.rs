@@ -203,9 +203,6 @@ pub fn count_tokens(fresh_prices: bool) -> Result<Value, String> {
         .collect();
     Ok(json!({
         "days": DAYS,
-        "columns": ["hour", "provider", "model", "fast", "uncached", "cached", "cacheWrite",
-                    "output", "reasoning", "cost", "savings"],
-        "costColumns": ["uncached", "cached", "cacheWrite", "output"],
         "rows": rows,
         "sessions": sessions,
         "pricesAt": prices_at,

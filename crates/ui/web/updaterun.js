@@ -126,7 +126,7 @@ export let updatedCount = 0;
 export const updatedSoFar = () => updatedCount;
 
 const fresh = () => ({ items: [], finished: false, done: new Set() });
-const entry = (i, status = "queued") => ({ id: i.id, name: i.name, from: i.installed ?? null, to: i.latest ?? null, command: i.command ?? null, status, startedAt: null, failure: null, pass: true, seen: false });
+const entry = (i, status = "queued") => ({ id: i.id, name: i.name, from: i.installed ?? null, to: i.latest ?? null, status, startedAt: null, failure: null, pass: true, seen: false });
 
 export function enqueue(items, onDone) {
   if (!run || run.finished) run = fresh();
@@ -150,7 +150,7 @@ function follow(jobs, onDone) {
     const old = run.items.find((r) => r.id === j.id);
     if (old && ACTIVE.has(old.status)) continue;
     if (old) run.items = run.items.filter((r) => r !== old);
-    const item = entry({ id: j.id, name: old?.name ?? (j.name || j.id), installed: old?.from, latest: old?.to, command: old?.command }, j.state);
+    const item = entry({ id: j.id, name: old?.name ?? (j.name || j.id), installed: old?.from, latest: old?.to }, j.state);
     item.seen = true;
     item.startedAt = j.started || null;
     run.items.push(item);
@@ -174,7 +174,7 @@ export function retryItem(id, onDone) {
   const old = run?.items.find((i) => i.id === id && i.status === "failed" && !i.lost);
   if (!old) return;
   run.finished = false;
-  enqueue([{ id: old.id, name: old.name, installed: old.from, latest: old.to, command: old.command }], onDone);
+  enqueue([{ id: old.id, name: old.name, installed: old.from, latest: old.to }], onDone);
 }
 
 export function dismissRun() {

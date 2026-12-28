@@ -9,7 +9,6 @@ mod skills_sh;
 
 pub(crate) use adapters::marketplaces::MARKETPLACES;
 pub(crate) use copy_entry::install_starter;
-pub use copy_entry::pick;
 pub use detail::{entry_json, icon};
 pub(crate) use git_copy::stage;
 pub use git_copy::{STAGING, cache_dir, refresh_old};

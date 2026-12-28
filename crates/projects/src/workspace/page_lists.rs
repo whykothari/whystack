@@ -6,7 +6,6 @@ pub fn workspace_groups(saved: &[PathBuf], hidden: &[PathBuf]) -> Vec<Value> {
         .map(|w| {
             json!({
                 "path": short(w),
-                "exists": w.is_dir(),
                 "projects": projects_in(w, hidden),
             })
         })
@@ -20,7 +19,6 @@ pub fn workspaces_json() -> Result<String, String> {
         .map(|p| {
             json!({
                 "path": short(p),
-                "exists": p.is_dir(),
                 "projects": if p.is_dir() { with_sub_projects(p) } else { Vec::new() },
             })
         })

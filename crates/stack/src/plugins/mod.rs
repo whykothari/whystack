@@ -7,15 +7,10 @@ pub use check_marketplaces::*;
 pub use pictures::{PICTURE_PATH, picture};
 
 use crate::find_stack::stack;
-use crate::mcp_servers::MCP_SCHEMA;
 use crate::registry::{HOOKS, PLUGINS};
-use crate::roles::mode_name_free;
-use crate::stack_files::{
-    check_name, no_links, parse, read_json, save, stack_lock, text_of, top_file, write_new, yaml_quote,
-};
+use crate::stack_files::{read_json, save, top_file};
 use crate::text_checks::json_match;
-use serde_json::{Value, json};
-use std::fs;
+use serde_json::Value;
 use std::path::Path;
 
 pub const CLAUDE_MARKETPLACE: &str = ".claude-plugin/marketplace.json";
@@ -139,67 +134,11 @@ pub fn without_plugin(text: &str, name: &str) -> Result<Option<String>, String> 
     Ok(Some(new_text))
 }
 
-pub fn all_or_nothing(dir: &Path, name: &str, make: impl FnOnce() -> Result<(), String>) -> Result<(), String> {
-    let had: Vec<bool> = [CLAUDE_MARKETPLACE, CODEX_MARKETPLACE]
-        .into_iter()
-        .map(|path| plugin_names(path).map(|n| n.iter().any(|n| n == name)))
-        .collect::<Result<_, _>>()?;
-    let result = make();
-    if result.is_err() {
-        if dir.is_dir() && no_links(dir).is_ok() {
-            let _ = fs::remove_dir_all(dir);
-        }
-        for (path, had) in [CLAUDE_MARKETPLACE, CODEX_MARKETPLACE].into_iter().zip(had) {
-            if !had {
-                let _ = remove_plugin(path, name);
-            }
-        }
-    }
-    result
-}
-
-pub fn new_tool_json(body: &str) -> Result<String, String> {
-    let value = parse(body)?;
-    let _lock = stack_lock()?;
-    let name = text_of(&value, "name")?;
-    let description = text_of(&value, "description")?.trim();
-    check_name(name)?;
-    if description.is_empty() || description.contains('\n') {
-        return Err("give a description of one line".to_string());
-    }
-    let dir = stack()?.join(PLUGINS).join(name);
-    if dir.exists() {
-        return Err(format!("a tool named {name} already exists"));
-    }
-    mode_name_free(name)?;
-    plugin_name_free(name)?;
-    let plugin = json!({ "name": name, "description": description, "version": "0.1.0", "extensions": { "com.whykothari.whystack": { "plugin-type": "tool" } } });
-    let mcp = json!({ "$schema": MCP_SCHEMA, "mcpServers": {} });
-    let pretty = |v: &Value| serde_json::to_string_pretty(v).unwrap_or_default() + "\n";
-    let (claude, codex) = market_entry(name, &source_of(PLUGINS, name), description, true);
-    all_or_nothing(&dir, name, || {
-        write_new(&dir.join("plugin.json"), &pretty(&plugin))?;
-        write_new(&dir.join("mcp.json"), &pretty(&mcp))?;
-        write_new(
-            &dir.join("skills").join(name).join("SKILL.md"),
-            &format!(
-                "---\nname: {name}\ndescription: {}\ndisable-model-invocation: true\n---\n\n# {name}\n\nSay how agents use {name}.\n",
-                yaml_quote(description)
-            ),
-        )?;
-        write_new(
-            &dir.join("skills").join(name).join("agents/openai.yaml"),
-            "policy:\n  allow_implicit_invocation: false\n",
-        )?;
-        append_plugin(CLAUDE_MARKETPLACE, &claude)?;
-        append_plugin(CODEX_MARKETPLACE, &codex)
-    })?;
-    Ok(json!({ "ok": true, "path": format!("{PLUGINS}/{name}") }).to_string())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
+    use std::fs;
 
     #[test]
     fn removes_only_its_own_plugin_entry() {

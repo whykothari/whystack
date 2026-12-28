@@ -38,21 +38,6 @@ pub fn main_clone(dir: &Path) -> Option<PathBuf> {
     (fs::canonicalize(dir).ok()? != main).then_some(main)
 }
 
-pub fn whystack_split_held(held: &RunLock, args: &[&str]) -> Result<(bool, String, String), String> {
-    let out = run_out(held, &crate::find_stack::cli(), args)?;
-    Ok((out.ok, out.stdout.clone(), out.stderr.trim_end().to_string()))
-}
-
-pub fn run_out(held: &RunLock, cli: &Path, args: &[&str]) -> Result<run_program::Output, String> {
-    let root = root()?;
-    let mut command = Spec::new(cli);
-    if held.holds_file() {
-        command.env("WHYSTACK_LOCKED", "1");
-    }
-    command.args(args).current_dir(&root).limit(crate::find_stack::CLI_LIMIT).with_stderr();
-    run_program::run(&command).map_err(|e| format!("cannot run whystack: {e}"))
-}
-
 pub fn check_json() -> Result<String, String> {
     let stack = crate::Stack::load(&root()?)?;
     let found = stack.check();

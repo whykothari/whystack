@@ -48,7 +48,6 @@ const WHY = {
   signed_out: "It is signed out.",
   unchecked: "whystack could not check its sign-in.",
   missing: "It is not installed now.",
-  installed: "It is not installed now.",
 };
 
 export function noticesOf(answer) {

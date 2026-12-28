@@ -261,7 +261,8 @@ fn external_sources() {
     assert_eq!(list["updates"], json!([]));
     super::item_update("plugins", "whole").unwrap();
     assert_eq!(rows()["plugins/whole"].commit, later);
-    assert_eq!(super::pick(BUILT_IN, Kind::Plugin, "bad").unwrap_err(), "whystack cannot install this source type yet");
+    let bad = super::copy_entry::install(BUILT_IN, "plugin", "bad", false, None);
+    assert_eq!(bad.unwrap_err(), "whystack cannot install this source type yet");
 }
 
 #[test]
@@ -272,8 +273,7 @@ fn replace_and_restore_own_hook() {
     shop(json!([{"name":"demo","source":"./p"}]), &[("p/data", "shop")]);
     fs::create_dir_all("stack/hooks/demo").unwrap();
     fs::write("stack/hooks/demo/data", "mine").unwrap();
-    let body = r#"{"kind":"hooks","name":"demo"}"#;
-    assert!(item_update_json(body).is_err());
+    assert!(item_update_json(r#"{"kind":"hooks","name":"demo"}"#).is_err());
     let answer = install("demo", false);
     assert_eq!(answer["ok"], false);
     assert_eq!(answer["clash"]["installed"]["kind"], "hooks");
@@ -297,7 +297,7 @@ fn refreshes_skills_and_keeps_only_the_last_backup() {
     fs::create_dir_all("stack/roles/r/r").unwrap();
     fs::write("stack/roles/r/r/r.toml", "skills = ['a']").unwrap();
     fs::create_dir_all("stack/mods/a").unwrap();
-    super::pick(BUILT_IN, Kind::Skill, "a").unwrap();
+    super::copy_entry::install(BUILT_IN, "skill", "a", false, None).unwrap();
     let skill = "stack/roles/r/r/skills/a/SKILL.md";
     assert_eq!(fs::read_to_string(skill).unwrap(), "first");
     assert_eq!(fs::read_to_string("stack/roles/r/r/skills/a/refs/data").unwrap(), "extra");

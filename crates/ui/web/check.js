@@ -44,10 +44,8 @@ export function runCheck() {
       last = result;
       pending = null;
       showStatus(result);
-      document.dispatchEvent(new Event("whystack-check"));
       return result;
     });
-  document.dispatchEvent(new Event("whystack-check"));
   return pending;
 }
 
@@ -67,14 +65,6 @@ function showResult(result) {
     again,
     el("p", { className: "muted small-text gap" }, "It checks the working tree and the links on this computer."),
   );
-}
-
-export function checkRunning() {
-  return pending !== null;
-}
-
-export function checkResult() {
-  return pending ?? Promise.resolve(last);
 }
 
 export async function openCheck(fresh = false) {

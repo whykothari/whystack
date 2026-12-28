@@ -65,13 +65,12 @@ function roleList(model, modes) {
         el("span", { className: "role-line" },
           el("a", { className: "role-open", href: modeHref(mode.name) },
             ...(mode.parent ? [el("span", { className: "role-parent" }, mode.parent), el("span", { className: "role-slash" }, "/")] : []), el("span", { className: "role-leaf" }, mode.name)),
-          stale.includes(mode.name) ? badge("needs Sync", "warning") : el("span", { className: "role-mark" })),
+          stale.includes(mode.name) ? badge("needs Sync", "warning") : null),
         el("span", { className: "role-about" }, aboutOf(mode))), mode.name, null, 28),
       num("Projects", projectText(mode)),
       num("Plugins", isCore ? "–" : String(pluginTotal(mode))),
       num("Skills", String(isCore ? mode.skills.length : skillTotal(modes, mode))),
       el("span", { className: "role-act" }, ...(isCore ? [] : rowMenu(model, mode))));
-    item.dataset.mode = mode.name;
     item.onclick = (event) => {
       if (!event.target.closest("a, button, [popover]")) location.hash = modeHref(mode.name);
     };

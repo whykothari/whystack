@@ -14,7 +14,6 @@ use whystack_stack::find_stack::short;
 
 pub struct Project {
     pub dir: PathBuf,
-    pub role: String,
     pub worktree: Option<PathBuf>,
 }
 
@@ -24,10 +23,6 @@ static MODE_SOURCE: std::sync::OnceLock<ModeSource> = std::sync::OnceLock::new()
 
 pub fn use_mode_source(source: ModeSource) {
     let _ = MODE_SOURCE.set(source);
-}
-
-pub fn mode_of(dir: &Path) -> Option<String> {
-    projects().ok()?.into_iter().find(|p| p.dir == dir).map(|p| p.role)
 }
 
 pub fn projects() -> Result<Vec<Project>, String> {

@@ -30,12 +30,6 @@ function meta(text) {
   return el("p", { className: "meta" }, text);
 }
 
-function preview(value) {
-  if (Array.isArray(value)) return `[${plural(value.length, "item")}]`;
-  if (value && typeof value === "object") return `{${plural(Object.keys(value).length, "key")}}`;
-  return JSON.stringify(value);
-}
-
 function showDoc(path, text) {
   const outline = headings(text);
   openInspector(
@@ -84,7 +78,7 @@ function showJsonFile(title, file, extra) {
 }
 
 function overview(model) {
-  const { roles, tools, claude, codex, stack, docs, styles } = model;
+  const { roles, tools, stack, docs, styles } = model;
   return [
     el("h1", {}, "Stack"),
     el("p", { className: "muted" }, "Roles, tools, skills, and agent config. Click one for detail."),
@@ -113,8 +107,6 @@ function overview(model) {
     el("h2", {}, "Agent config"),
     el("div", { className: "grid" },
       stack ? card({ href: "#/stack/agents" }, "Agent stack", el("p", { className: "clamp" }, "Skills off, plugins, and hooks for Claude and Codex. whystack link copies them."), meta(`${stack.generic.length} shared sections, ${stack.harness.length} harness sections`)) : null,
-      claude ? card({ href: "#/stack/claude" }, "Claude settings", meta(claude.error ? "Not valid JSON" : plural(Object.keys(claude.value).length, "key"))) : null,
-      codex ? card({ href: "#/stack/codex" }, "Codex config", meta(`${codex.sections.length} keys and tables`)) : null,
       ...docs.map((doc) => card({ onclick: () => showDoc(doc.path, doc.text) }, doc.path.replace(/^agents\//, ""), meta(plural(lineCount(doc.text), "line"))))),
     el("h2", {}, "Styles"),
     el("div", { className: "grid" }, ...styles.map((style) =>
@@ -179,17 +171,6 @@ function rolePage(role) {
   ];
 }
 
-function claudePage(claude) {
-  if (claude.error) return [el("h1", {}, "Claude settings"), el("p", { className: "warn" }, `Not valid JSON: ${claude.error}`)];
-  return [
-    el("h1", {}, "Claude settings"),
-    el("p", { className: "muted" }, `${claude.path}: only the keys you chose. Click a key for its full value.`),
-    el("div", { className: "rows" }, ...Object.entries(claude.value).map(([key, value]) =>
-      el("button", { type: "button", className: "row", onclick: () => openInspector(key, pre(JSON.stringify(value, null, 2))) },
-        el("span", {}, key), el("span", { className: "muted" }, preview(value))))),
-  ];
-}
-
 const HARNESS_NAMES = { claude: "Claude", codex: "Codex" };
 
 function targetBadges(targets) {
@@ -224,17 +205,6 @@ function agentStackPage(stack) {
   ];
 }
 
-function codexPage(codex) {
-  return [
-    el("h1", {}, "Codex config"),
-    el("p", { className: "muted" }, `${codex.path}: only the keys you chose. Click a row for its text.`),
-    el("div", { className: "rows" }, ...codex.sections.map((section) =>
-      el("button", { type: "button", className: "row", onclick: () => openInspector(section.name, pre(section.text)) },
-        el("span", {}, section.name),
-        el("span", { className: "muted" }, section.kind === "table" ? `table, ${plural(lineCount(section.text), "line")}` : section.text.split("=").slice(1).join("=").trim())))),
-  ];
-}
-
 export function stackRoute(parts, model) {
   offSkills = offLists(model).skills;
   const base = [{ label: "Welcome", href: "#/" }, { label: "Stack", href: "#/stack" }];
@@ -249,7 +219,5 @@ export function stackRoute(parts, model) {
     if (tool) return { crumbs: [...base, { label: tool.name, href: `#/stack/tool/${name}` }], nodes: toolPage(tool) };
   }
   if (page === "agents" && model.stack) return { crumbs: [...base, { label: "Agent stack", href: "#/stack/agents" }], nodes: agentStackPage(model.stack) };
-  if (page === "claude" && model.claude) return { crumbs: [...base, { label: "Claude settings", href: "#/stack/claude" }], nodes: claudePage(model.claude) };
-  if (page === "codex" && model.codex) return { crumbs: [...base, { label: "Codex config", href: "#/stack/codex" }], nodes: codexPage(model.codex) };
   return { crumbs: base, nodes: [el("h1", {}, "Not in the stack"), el("p", { className: "muted" }, "The stack has no such item."), el("a", { href: "#/stack" }, "Back to Stack")] };
 }

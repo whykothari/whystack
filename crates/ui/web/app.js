@@ -35,7 +35,6 @@ const AREAS = {
   devices: { name: "Devices", icon: "mac" },
   providers: { name: "Providers", icon: "plug" },
   projects: { name: "Projects", icon: "folder" },
-  usage: { name: "Usage", icon: "chart" },
   updates: { name: "Updates", icon: "download" },
   install: { name: "Install", icon: "download" },
   changes: { name: "What changed", icon: "history" },

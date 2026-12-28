@@ -61,12 +61,6 @@ fn main_clone_skips_a_separate_git_dir_with_no_checkout_on_record() {
 }
 
 #[test]
-fn knows_the_commands_that_write() {
-    assert!(WRITERS.contains(&"deps") && WRITERS.contains(&"mode"));
-    assert!(!WRITERS.contains(&"check") && !WRITERS.contains(&"status"));
-}
-
-#[test]
 fn keeps_the_newest_time_of_each_file() {
     let times = parse_times("@200\n\nroles/a/SKILL.md\n@100\n\nroles/a/SKILL.md\nroles/a/LICENSE\n");
     assert_eq!(times["roles/a/SKILL.md"], 200);

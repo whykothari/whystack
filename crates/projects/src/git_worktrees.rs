@@ -1,4 +1,4 @@
-use crate::project::{file_name, is_dir_not_link, is_empty_dir, markers};
+use crate::project::{file_name, is_dir_not_link, is_empty_dir};
 use serde_json::{Value, json};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -103,11 +103,6 @@ pub fn worktrees_of(dir: &Path) -> Vec<Value> {
             json!({
                 "name": file_name(path),
                 "dir": short(path),
-                "git": true,
-                "setup": markers(path),
-                "worktree": true,
-                "main": short(dir),
-                "mode": crate::project::mode_of(path),
                 "picked": crate::project::picked_mode(path),
             })
         })

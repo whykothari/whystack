@@ -202,25 +202,14 @@ impl Page<'_> {
             })
             .collect();
         let mut hooks = Vec::new();
-        let mut count = 0;
         for mut item in std::mem::take(&mut self.items).into_values() {
-            let sources = item.as_object_mut().unwrap().remove("_sources").unwrap_or_default();
+            item.as_object_mut().unwrap().remove("_sources");
             item.as_object_mut().unwrap().remove("_roots");
-            let mut files: Vec<_> =
-                sources.as_array().into_iter().flatten().filter_map(|s| s["file"].as_str()).collect();
-            files.extend(item["file"].as_str().filter(|_| files.is_empty()));
-            let mut seen = BTreeSet::new();
-            files.retain(|file| seen.insert(*file));
-            item["settings"] =
-                files.iter().map(|f| json!({"path":f,"where":find_stack::short(Path::new(f))})).collect();
             checks::finish(&mut item, &self.connected, disabled);
-            if item["problems"].as_array().unwrap().iter().any(|p| p["ok"] == false && p["check"] != "trust") {
-                count += 1;
-            }
             hooks.push(item);
         }
         self.relations(&mut hooks);
-        json!({"agents":agents,"disableAll":{"claude":disabled},"hooks":hooks,"errors":self.errors.0,"counts":{"total":hooks.len(),"mayNotRun":count}})
+        json!({"agents":agents,"hooks":hooks,"errors":self.errors.0})
     }
 }
 

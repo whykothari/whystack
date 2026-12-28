@@ -27,7 +27,6 @@
   .hook-list .role-row { grid-template-columns: minmax(0, 1fr) 132px 32px; padding-block: 8px; }
   .hook-list .role-head { grid-template-columns: minmax(0, 1fr) 132px 40px; }
 }
-.hook-list .role-family + .role-family { margin-top: 20px; }
 .icon-button.hook-sign, .icon-button.hook-sign:hover { width: 24px; height: 24px; min-height: 0; color: light-dark(#c98a00, #f0b429); cursor: default; }
 button.icon-button.hook-sign { cursor: pointer; }
 .reason-tip .hook-sign svg.icon { width: var(--icon); height: var(--icon); color: light-dark(#c98a00, #f0b429); stroke: currentColor; transform: none; }

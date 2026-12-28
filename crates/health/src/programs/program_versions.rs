@@ -5,8 +5,7 @@ use whystack_base::run_program::{self, Spec};
 pub const CLI: &str = "whystack-cli";
 pub const UI: &str = "whystack-ui";
 pub const MCP: &str = "whystack-mcp";
-pub const STAMP: Option<&str> = option_env!("WHYSTACK_VERSION");
-pub const VERSION: &str = match STAMP {
+pub const VERSION: &str = match option_env!("WHYSTACK_VERSION") {
     Some(version) => version,
     None => concat!(env!("CARGO_PKG_VERSION"), "-dev"),
 };

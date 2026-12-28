@@ -1,5 +1,5 @@
 use crate::stack_files::{names_in, read_json};
-use serde_json::{Map, Value, json};
+use serde_json::{Map, Value};
 use std::path::{Path, PathBuf};
 
 pub struct Stack {
@@ -30,9 +30,5 @@ impl Stack {
             return rest.display().to_string();
         }
         crate::find_stack::short(path)
-    }
-
-    pub fn summary(&self) -> Value {
-        json!({ "roles": self.roles(), "tools": self.tools() })
     }
 }

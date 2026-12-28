@@ -199,7 +199,6 @@ pub fn count_usage() -> Result<Value, String> {
         by
     };
     let mut skills = Vec::new();
-    let mut stack_loads: ByProvider = BTreeMap::new();
     for (kind, list) in [("role", &roles), ("tool", &tools)] {
         for (owner, dir) in list {
             let plugin = plugin_of(&market, kind, owner);
@@ -219,9 +218,6 @@ pub fn count_usage() -> Result<Value, String> {
                     name: name.clone(),
                 };
                 let by = loads_of(&skill);
-                for (id, n) in &by {
-                    *stack_loads.entry(id).or_default() += n;
-                }
                 skills
                     .push(json!({ "name": name, "owner": owner, "kind": kind, "by": by_json(&by), "total": sum(&by) }));
             }
@@ -267,14 +263,11 @@ pub fn count_usage() -> Result<Value, String> {
         .map(|p| {
             let read = has_logs(p.id) && crate::agents::connected_agents::usable(p.id);
             let sessions = SOURCES.iter().position(|s| s.id == p.id).map(|i| files.iter().filter(|f| f.1 == i).count());
-            let calls: u64 = mcp_calls.values().filter_map(|by| by.get(p.id)).sum();
             json!({
                 "id": p.id,
                 "name": p.name,
                 "logs": read,
                 "sessions": sessions,
-                "skill_loads": stack_loads.get(p.id).copied().unwrap_or(0),
-                "mcp_calls": calls,
             })
         })
         .collect();
