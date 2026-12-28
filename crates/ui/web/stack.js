@@ -102,7 +102,7 @@ function overview(model) {
       : el("p", { className: "muted" }, "The stack has no tools."),
     el("h2", {}, "Agent config"),
     el("div", { className: "grid" },
-      stack ? card({ href: "#/stack/agents" }, "Agent stack", el("p", { className: "clamp" }, "Skills off, plugins, and hooks for Claude and Codex. whystack link copies them."), meta(`${stack.generic.length} shared sections, ${stack.harness.length} harness sections`)) : null,
+      stack ? card({ href: "#/stack/agents" }, "Agent stack", el("p", { className: "clamp" }, "Skills off for each connected agent, and the plugins and hooks for Claude and Codex. whystack link copies them."), meta(`${stack.generic.length} shared sections, ${stack.harness.length} harness sections`)) : null,
       ...docs.map((doc) => card({ onclick: () => showDoc(doc.path, doc.text) }, doc.path.replace(/^agents\//, ""), meta(plural(lineCount(doc.text), "line"))))),
     el("h2", {}, "Styles"),
     el("div", { className: "grid" }, ...styles.map((style) =>
@@ -187,7 +187,7 @@ function showStackKey(section, key) {
 function agentStackPage(stack) {
   return [
     el("h1", {}, "Agent stack"),
-    el("p", { className: "muted" }, `${stack.path}: whystack link copies only the skills that are off, the plugins, and the hooks into ~/.claude/settings.json and ~/.codex/config.toml. You manage the other settings in each agent.`),
+    el("p", { className: "muted" }, `${stack.path}: whystack link copies only the skills that are off, the plugins, and the hooks into ~/.claude/settings.json and ~/.codex/config.toml. Each other connected agent gets the skills that are off. You manage the other settings in each agent.`),
     ...stack.generic.flatMap((section) => [
       el("h2", {}, section.name),
       el("div", { className: "rows" }, ...section.keys.map((key) =>

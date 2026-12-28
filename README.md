@@ -53,14 +53,26 @@ flowchart LR
 
 ## Harness compatibility
 
-| Item | Claude Code | Codex | Grok Build | Antigravity | GitHub Copilot | OpenCode |
+Muse Spark gets the MCP servers of a mode only. For the other agents:
+
+| Agent | Skills and rules | Plugins | MCP servers | Hooks | Mode per project | Usage |
 | --- | --- | --- | --- | --- | --- | --- |
-| Skills | Core linked, others via plugin | Core linked, others via plugin | Not yet | Not yet | Not yet | Not yet |
-| Plugins | Installed | Installed | Not yet | Not yet | Not yet | Not yet |
-| Hooks | Via plugin | Via plugin | Not yet | Not yet | Not yet | Not yet |
-| Output styles | Linked | Not yet | Not yet | Not yet | Not yet | Not yet |
-| Mods | Via plugin, status line linked | Not yet | Not yet | Not yet | Not yet | Not yet |
-| Roles | Via plugin per project | Via plugin per project | Not yet | Not yet | Not yet | Not yet |
+| Claude Code | Yes | Yes | Yes | Yes | Yes | Tokens and limits |
+| Codex | Yes | Yes | Yes | Yes | Yes | Tokens and limits |
+| Antigravity | Yes | Yes | Yes | Yes | Yes | Tokens and limits |
+| GitHub Copilot | Yes | Yes | Yes | Yes | Yes | Tokens |
+| VS Code | Yes, shared with Copilot | Shared with Copilot | Yes | Shared with Copilot | Yes | No log on this computer |
+| Cursor | Skills only | Yes | Yes | Yes | Yes | No log on this computer |
+| Grok Build | Yes | Yes | Yes | Yes | Yes | Tokens |
+| OpenCode | Yes | It runs no such plugins | Yes | It has no command hooks | Yes | Tokens |
+| Pi | Yes | It runs no such plugins | Yes | It has no command hooks | Yes | Tokens |
+
+Output styles and mods work in Claude Code only. In a project, a mode turns on plugins in Claude Code and Codex. The other agents get the skills and MCP servers of the mode, not its hooks. Limits of single agents:
+
+- Cursor and VS Code cannot turn off an MCP server or a skill for one project.
+- Antigravity cannot read a secret from the environment, so a mode leaves out a server that needs one.
+- Grok Build, Pi, and GitHub Copilot read project files only after you trust the folder in the agent.
+- A project with an `opencode.jsonc` file gets no mode in OpenCode, because whystack cannot keep its comments.
 
 ## Use a role
 
@@ -72,7 +84,7 @@ flowchart LR
 | A project, from the page | Open the project in whystack-ui and pick a mode. |
 | Stop | `whystack mode none` |
 
-Each role is a group of modes: `roles/<role>/<role>/` is the mode of the role, and `roles/<role>/<sub-role>/` is a sub-role. Each mode folder holds `<mode>.toml`, `plugin.json`, and a skill of the same name, and it is a plugin of its own. A sub-role holds its whole lists and inherits nothing from its role. Sync with role in whystack-ui copies the changes that you pick, and a save on the role offers the same change to its sub-roles. `whystack mode` merges core, the mode file, and the project's `.whystack/config.toml` into `.claude/settings.local.json` and `.codex/config.toml`, at the top folder of the project. That is the top of the git repo. A folder with no git can get a mode too. In a workspace of whystack-ui, each folder right inside the workspace is a project, with git or without. A project that is no git repo can hold sub-projects: each git repo right inside it. Nothing else makes a sub-project, and only that one level counts. A git repo deeper down is no project. A linked git worktree is a worktree of its project: it can have its own mode, and "none" in it gives back the default settings of the project. Outside a workspace, the top is the top of the git repo, else the nearest folder with `.whystack/config.toml`, else the folder itself. The home folder gets no mode, as it holds the config of the whole computer. The project wins. Lists replace, except `inherit` and `skills`, which add up. `.whystack/config.toml` holds the mode pick and the project's own changes. whystack hides none of these files from git: you decide what to commit. A switch takes out the keys of the old mode and keeps your own. Start a new agent session after a switch. Codex finds the top of a project by `.git`, and by `.whystack` too when you add it to `project_root_markers` in `~/.codex/config.toml`. Claude Code finds it by `.git` only and has no such key. So in a project with no git, start Claude in the top folder itself: a Claude session in a subfolder gets no mode. The Claude status line shows the mode of the project, and an arrow to a pick in `.whystack/config.toml` that is not applied yet. In a subfolder of a project with no git, it says that the mode is not loaded. `claude --settings <top>/.claude/settings.local.json` loads the mode settings in a subfolder too, but not the MCP servers of the mode.
+Each role is a group of modes: `roles/<role>/<role>/` is the mode of the role, and `roles/<role>/<sub-role>/` is a sub-role. Each mode folder holds `<mode>.toml`, `plugin.json`, and a skill of the same name, and it is a plugin of its own. A sub-role holds its whole lists and inherits nothing from its role. Sync with role in whystack-ui copies the changes that you pick, and a save on the role offers the same change to its sub-roles. `whystack mode` merges core, the mode file, and the project's `.whystack/config.toml` into `.claude/settings.local.json`, `.codex/config.toml`, and the project files of each other connected agent, at the top folder of the project. That is the top of the git repo. A folder with no git can get a mode too. In a workspace of whystack-ui, each folder right inside the workspace is a project, with git or without. A project that is no git repo can hold sub-projects: each git repo right inside it. Nothing else makes a sub-project, and only that one level counts. A git repo deeper down is no project. A linked git worktree is a worktree of its project: it can have its own mode, and "none" in it gives back the default settings of the project. Outside a workspace, the top is the top of the git repo, else the nearest folder with `.whystack/config.toml`, else the folder itself. The home folder gets no mode, as it holds the config of the whole computer. The project wins. Lists replace, except `inherit` and `skills`, which add up. `.whystack/config.toml` holds the mode pick and the project's own changes. whystack hides none of these files from git: you decide what to commit. A switch takes out the keys of the old mode and keeps your own. Start a new agent session after a switch. Codex finds the top of a project by `.git`, and by `.whystack` too when you add it to `project_root_markers` in `~/.codex/config.toml`. Claude Code finds it by `.git` only and has no such key. So in a project with no git, start Claude in the top folder itself: a Claude session in a subfolder gets no mode. The Claude status line shows the mode of the project, and an arrow to a pick in `.whystack/config.toml` that is not applied yet. In a subfolder of a project with no git, it says that the mode is not loaded. `claude --settings <top>/.claude/settings.local.json` loads the mode settings in a subfolder too, but not the MCP servers of the mode.
 
 `.whystack/config.toml` can turn on plugins and MCP servers, and the file can come from someone else, in git or from a setup script of the repo. Each file in a `.codex` folder needs the same approval before whystack trusts the repo in Codex. So `whystack mode` lists the keys of the file other than `mode`, and asks before it applies a file that this computer has not approved, tracked by git or not. With no terminal, it stops: read the file, then run `whystack mode <name> --yes`, `/mode <name> --yes`, or click "I read the file. Apply it" in whystack-ui.
 
