@@ -201,3 +201,18 @@ fn a_cli_list_gives_the_state_and_the_folder() {
     assert_eq!((direct.id.as_str(), direct.on), ("one", true));
     assert!(cli_plugin(&json!({"name":"one"}), home).is_none());
 }
+
+#[test]
+fn one_unreadable_entry_does_not_hide_the_others() {
+    let read = |items: Value| {
+        let list = readable_plugins(items.as_array().unwrap(), Path::new("/h"))?;
+        Some(list.into_iter().map(|p| p.id).collect::<Vec<_>>())
+    };
+    let strange = json!({"name":"strange"});
+    let builtin = json!({"name":"core","enabled":true,"source":"builtin"});
+    let good = json!({"name":"one","enabled":true});
+    assert_eq!(read(json!([strange, good, builtin])), Some(vec!["one".to_string()]));
+    assert_eq!(read(json!([strange, builtin])), None);
+    assert_eq!(read(json!([builtin])), Some(vec![]));
+    assert_eq!(read(json!([])), Some(vec![]));
+}

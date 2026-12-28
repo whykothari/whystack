@@ -76,8 +76,14 @@ pub fn cli_list(agent: &str, home: &Path, args: &[&str]) -> Option<Vec<Value>> {
 }
 
 pub fn cli_plugins(agent: &str, home: &Path) -> Option<Vec<Plugin>> {
-    let items = cli_list(agent, home, &["plugin", "list", "--json"])?;
-    items.iter().filter(|p| p["source"] != "builtin").map(|p| cli_plugin(p, home)).collect()
+    readable_plugins(&cli_list(agent, home, &["plugin", "list", "--json"])?, home)
+}
+
+pub fn readable_plugins(items: &[Value], home: &Path) -> Option<Vec<Plugin>> {
+    let items: Vec<_> = items.iter().filter(|p| p["source"] != "builtin").collect();
+    let list: Vec<_> = items.iter().filter_map(|p| cli_plugin(p, home)).collect();
+    let unknown_format = list.is_empty() && !items.is_empty();
+    (!unknown_format).then_some(list)
 }
 
 pub fn listed_plugins(agent: &str) -> Option<Vec<(String, bool)>> {
