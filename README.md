@@ -53,7 +53,7 @@ flowchart LR
 
 ## Harness compatibility
 
-Muse Spark gets the MCP servers of a mode only. For the other agents:
+Muse Code gets the MCP servers of a mode only. For the other agents:
 
 | Agent | Skills and rules | Plugins | MCP servers | Hooks | Mode per project | Usage |
 | --- | --- | --- | --- | --- | --- | --- |

@@ -4,6 +4,7 @@ import { withMark } from "./marks.js";
 import { updates } from "./updatesarea.js";
 import { addProvider } from "./provideradd.js";
 import { productBlock, fillUsage } from "./providerdetail.js";
+import { openFeatures } from "./providerfeatures.js";
 
 export { signInButton } from "./providerdetail.js";
 
@@ -134,10 +135,11 @@ export function providersArea(_rerender, selected) {
     picker = addProvider(missing, refresh);
   }
   const plus = button("Add provider", "plus", add);
+  const features = el("button", { type: "button", onclick: openFeatures }, "Supported features");
   const body = el("div", {});
   const error = el("p", { className: "warn", role: "alert" });
   const root = el("div", { className: "providers" },
-    el("div", { className: "provider-top" }, el("h1", {}, "Providers"), time, reload, plus), error, body);
+    el("div", { className: "provider-top" }, el("h1", {}, "Providers"), time, features, reload, plus), error, body);
   const usage = () => fillUsage(body, servers);
   function busy() {
     time.textContent = reading ? "Checking" : data ? age(data.checkedAt) : "";
