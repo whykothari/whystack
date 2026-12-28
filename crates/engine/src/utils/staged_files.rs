@@ -248,14 +248,7 @@ pub fn to_write_from(c: &staged_files::Change, before: Option<Option<String>>) -
 pub fn put(w: &Write) -> Result<(), String> {
     match &w.text {
         Some(text) if fs::read_to_string(&w.path).ok().as_ref() == Some(text) => Ok(()),
-        Some(text) => {
-            if let Some(parent) = w.path.parent() {
-                fs::create_dir_all(parent).map_err(|e| format!("cannot make {}: {e}", short(parent)))?;
-            }
-            let mode = (!w.path.exists()).then_some(w.mode);
-            whystack_base::safe_write::write(&w.path, text, mode)
-                .map_err(|e| format!("cannot write {}: {e}", short(&w.path)))
-        }
+        Some(text) => undo_files::write_text(&w.path, text, Some(w.mode)),
         None => match fs::remove_file(&w.path) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(format!("cannot remove {}: {e}", short(&w.path))),
             _ => Ok(()),

@@ -86,12 +86,8 @@ fn edits_a_toml_file() {
 fn finds_where_an_outside_skill_comes_from() {
     let home = std::env::temp_dir().join(format!("whystack-sources-{}", std::process::id()));
     let _ = fs::remove_dir_all(&home);
-    let skill = |dir: &str| {
-        fs::create_dir_all(home.join(dir)).unwrap();
-        fs::write(home.join(dir).join("SKILL.md"), "x").unwrap();
-    };
-    skill(".codex/plugins/cache/openai-curated/gmail/1.0.0/skills/gmail");
-    skill(".codex/.tmp/plugins/plugins/superpowers/skills/writing-plans");
+    skill(&home.join(".codex/plugins/cache/openai-curated/gmail/1.0.0/skills/gmail"));
+    skill(&home.join(".codex/.tmp/plugins/plugins/superpowers/skills/writing-plans"));
     fs::write(home.join(".codex/config.toml"), "[plugins.\"gmail@openai-curated\"]\nenabled = false\n").unwrap();
 
     let gmail = skill_sources(&home, "gmail:gmail");

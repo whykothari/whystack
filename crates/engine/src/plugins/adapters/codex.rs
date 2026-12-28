@@ -1,9 +1,9 @@
-use super::super::register_plugins::{act, same_dir};
+use super::super::register_plugins::act;
 use super::super::switch_plugins::edit_toml;
 use super::*;
 use crate::utils::run_acts::run_text;
 use whystack_providers::agents::adapters::codex::codex_config;
-use whystack_providers::plugins::{codex_trusted, read_codex, run};
+use whystack_providers::plugins::{codex_trusted, read_codex, run, same_dir};
 
 pub struct Codex;
 

@@ -1,4 +1,4 @@
-import { el, icon, returnTo } from "./dom.js";
+import { closeOnBackdrop, el, icon, returnTo } from "./dom.js";
 import { marketBrowse } from "./marketplace.js";
 import { serverPick } from "./marketreg.js";
 
@@ -19,12 +19,7 @@ export function modal(title, className, ...parts) {
     dialog.remove();
     setTimeout(back);
   });
-  let down = false;
-  dialog.addEventListener("pointerdown", (event) => (down = event.target === dialog));
-  dialog.addEventListener("click", (event) => {
-    if (down && event.target === dialog) dialog.close();
-    down = false;
-  });
+  closeOnBackdrop(dialog);
   document.body.append(dialog);
   dialog.showModal();
   return dialog;

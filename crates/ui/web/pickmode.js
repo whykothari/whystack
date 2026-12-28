@@ -1,6 +1,6 @@
-import { el, icon, getJson, postJson, openInspector, closeInspector } from "./dom.js";
+import { el, icon, getJson, plural, postJson, openInspector, closeInspector } from "./dom.js";
 import { approvalFiles, approvalSum, forgetPreview, previewHref, previewStamp, projectHref, workspaceAdder } from "./projects.js";
-import { barItem, broke, configFold, hasMode, modeList, pickSummary, plural, projectGroups, projectSettings, projectTag, SEARCH_FROM, twice, warnings, worktreeTag } from "./pickparts.js";
+import { barItem, broke, configFold, hasMode, modeList, pickSummary, projectGroups, projectSettings, projectTag, SEARCH_FROM, twice, warnings, worktreeTag } from "./pickparts.js";
 import { changedFold, keepReopen, newChecks, nextSession, reopen, useBody } from "./pickfolds.js";
 import { anyDuplicates, duplicatesStep, readDuplicates } from "./pickduplicates.js";
 import { findAll, byName } from "./search.js";

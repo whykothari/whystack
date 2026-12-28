@@ -1,5 +1,6 @@
 import { el, icon, badge, field, getJson, postJson, openInspector, closeInspector, keepFocus } from "./dom.js";
 import { mark, withMark } from "./marks.js";
+import { AGENT_LABELS as AGENT_NAMES } from "./pickfolds.js";
 import { askPluginOff } from "./skillrows.js";
 import { sentence } from "./sources.js";
 import { change } from "./toolswitch.js";
@@ -29,7 +30,6 @@ function serverName(name) {
 const SIGN_IN_ELSEWHERE = { claude: "Sign in with /mcp in Claude.", codex: "Run codex mcp login.", opencode: "Run opencode mcp auth." };
 const MCP_RANK = { needs_login: 0, failed: 0, pending: 1 };
 const mcpRank = (server, agents) => Math.min(...agents.map((a) => MCP_RANK[server[a]?.state] ?? 2));
-const AGENT_NAMES = { claude: "Claude", codex: "Codex", opencode: "OpenCode", antigravity: "Antigravity", cursor: "Cursor", vscode: "VS Code", copilot: "Copilot" };
 const mcpLast = new Map();
 const mcpPending = new Map();
 export function mcpSection(project, line, only = null, options = {}) {

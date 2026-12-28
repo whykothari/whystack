@@ -1,8 +1,8 @@
-import { el, icon, badge, loadBadge, getJson, postJson } from "./dom.js";
+import { el, icon, badge, loadBadge, getJson, plural, postJson } from "./dom.js";
 import { withMark } from "./marks.js";
 import { markdown, withoutFrontmatter } from "./md.js";
 import { skillLoad, OFF_TABLES, offLists } from "./model.js";
-import { message, plural, say, skillHref, SHELF, usedText } from "./forms.js";
+import { message, say, skillHref, SHELF, usedText } from "./forms.js";
 import { LOAD_TEXT, picked, ROUGH, skillKey, sortSkills, tokens, tokenText, usageCounts, usesBy, usesOf } from "./skillsarea.js";
 import { fileMenu, fileTree } from "./skillpage.js";
 

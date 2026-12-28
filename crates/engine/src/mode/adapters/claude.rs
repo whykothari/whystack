@@ -161,9 +161,6 @@ impl ModeAdapter for Claude {
     }
 
     fn skills_off(&self, skills: &BTreeSet<PathBuf>) -> Value {
-        if skills.is_empty() {
-            return json!({});
-        }
         let names = skills.iter().filter_map(|skill| skill.file_name());
         let off: serde_json::Map<_, _> = names.map(|n| (n.to_string_lossy().into_owned(), json!("off"))).collect();
         json!({ "skillOverrides": off })

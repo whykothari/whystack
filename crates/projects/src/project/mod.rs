@@ -8,9 +8,9 @@ pub use find_top::*;
 pub use refuse_links::*;
 pub use sub_projects::*;
 
-use std::fs;
 use std::path::{Path, PathBuf};
 use whystack_stack::find_stack::short;
+use whystack_stack::stack_files::toml_json;
 
 pub struct Project {
     pub dir: PathBuf,
@@ -30,28 +30,8 @@ pub fn projects() -> Result<Vec<Project>, String> {
 }
 
 pub fn picked_mode(dir: &Path) -> String {
-    let Ok(text) = fs::read_to_string(dir.join(".whystack/config.toml")) else {
-        return String::new();
-    };
-    for line in text.lines() {
-        let line = line.trim();
-        if line.starts_with('[') {
-            break;
-        }
-        let Some((key, value)) = line.split_once('=') else {
-            continue;
-        };
-        let key = key.trim();
-        let key = ['"', '\''].iter().find_map(|q| key.strip_prefix(*q).and_then(|k| k.strip_suffix(*q))).unwrap_or(key);
-        if key == "mode" {
-            let value = value.trim();
-            return match value.chars().next() {
-                Some(q @ ('"' | '\'')) => value[1..].split(q).next().unwrap_or("").to_string(),
-                _ => value.split('#').next().unwrap_or("").trim().to_string(),
-            };
-        }
-    }
-    String::new()
+    let config = toml_json(&dir.join(".whystack/config.toml")).unwrap_or_default();
+    config["mode"].as_str().unwrap_or_default().to_string()
 }
 
 pub fn project_dir(dir: &str) -> Result<PathBuf, String> {
@@ -82,7 +62,7 @@ mod tests {
             ("'mode' = 'design'\n", "design"),
             ("modes = \"x\"\n", ""),
             ("# a note\n[codex]\nmode = \"weird\"\n", ""),
-            ("mode = none # bare\n", "none"),
+            ("mode = none # bare\n", ""),
         ] {
             fs::write(&file, text).unwrap();
             assert_eq!(picked_mode(&dir), want, "{text}");

@@ -1,24 +1,10 @@
-import { el, icon, announce, shortVersion } from "./dom.js";
+import { el, icon, announce, readStored, shortVersion, store } from "./dom.js";
 import { readUpdates } from "./manage.js";
 import { currentRun, onRun, onCheckVersions, resumeRun, updatedSoFar } from "./updaterun.js";
 import { stableHtml, tickElapsed } from "./updaterows.js";
 import { openUpdates, runLabel, runList } from "./updatepane.js";
 
 const DISMISS_KEY = "whystack-ui.updates-dismissed";
-
-function dismissed() {
-  try {
-    return localStorage.getItem(DISMISS_KEY);
-  } catch {
-    return null;
-  }
-}
-
-function dismiss(key) {
-  try {
-    localStorage.setItem(DISMISS_KEY, key);
-  } catch {}
-}
 
 const keyOf = (outdated) => outdated.map((i) => `${i.id}@${i.latest}`).sort().join(",");
 
@@ -74,13 +60,6 @@ export function setupFooter({ onUsage }) {
   });
   pop.addEventListener("toggle", (event) => event.newState === "open" && pop.querySelector(".pop-title")?.focus());
   addEventListener("resize", () => pop.matches(":popover-open") && place());
-  pop.addEventListener("keydown", (event) => {
-    if (event.key !== "Escape") return;
-    event.stopPropagation();
-    event.preventDefault();
-    pop.hidePopover();
-    button.focus();
-  });
   addEventListener("keydown", (event) => {
     if (event.key !== "Escape" || !pop.matches(":popover-open")) return;
     event.preventDefault();
@@ -133,7 +112,7 @@ export function setupFooter({ onUsage }) {
     const short = checking ? "Checking" : failed ? "Not checked" : out.length ? `${out.length} ${out.length === 1 ? "update" : "updates"}` : justChecked ? "Up to date" : "Updates";
     button.replaceChildren(icon(checking ? "sync" : failed ? "warn" : out.length ? "download" : justChecked ? "check" : "sync"), el("span", { className: "foot-label", ariaHidden: "true" }, short));
     const key = keyOf(out);
-    if (!out.length || checking || dismissed() === key) {
+    if (!out.length || checking || readStored(DISMISS_KEY) === key) {
       pill.hidden = true;
       return;
     }
@@ -141,7 +120,7 @@ export function setupFooter({ onUsage }) {
     const main = el("button", { type: "button", className: "pill-main", onclick: open }, icon("download"), el("span", {}, text));
     const close = el("button", { type: "button", className: "pill-close", ariaLabel: "Dismiss the update notice", title: "Dismiss" }, icon("close"));
     close.onclick = () => {
-      dismiss(key);
+      store(DISMISS_KEY, key);
       draw();
       button.focus();
     };

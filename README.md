@@ -188,7 +188,7 @@ A `v*` tag builds the release for macOS and Linux. Each push to main of whystack
 
 ## Agent plugin
 
-The whystack plugin lets an agent change whystack only through the whystack MCP tools. The agent plans a change, shows it to you, and applies it after you agree. The harness asks you before each apply. With no MCP tools, the agent runs `whystack ui` and you make the change on the page. The plugin starts `whystack-mcp --write`, so `whystack-mcp` must be on PATH. `whystack mcp` is gone. After an update from an older version, run `whystack link`, which updates the plugin.
+The whystack plugin lets an agent change whystack only through the whystack MCP tools. The agent plans a change, shows it to you, and applies it after you agree. The harness asks you before each apply. With no MCP tools, the agent runs `whystack ui` and you make the change on the page. The plugin starts `whystack-mcp --write`, so `whystack-mcp` must be on PATH.
 
 The whystack-mod plugin is for Claude Code only. `/whystack-mod` opens a pane with the root, the mode, the plugins, MCP servers and skills of the session, and the whystack MCP tools. Its buttons open whystack-ui and refresh the pane. `/mode` shows or switches the mode of the repo.
 

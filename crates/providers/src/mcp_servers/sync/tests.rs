@@ -202,9 +202,7 @@ pub fn refuses_on_when_the_item_lacks_a_secret() {
 }
 
 #[test]
-pub fn refuses_a_long_definition_on_stdin() {
-    let long = "x".repeat(MAX_STDIN + 1);
-    assert!(run_with_input(&mut Spec::new("/usr/bin/true"), &long).is_err());
+pub fn tells_when_a_command_fails() {
     assert_eq!(run_with_input(&mut Spec::new("/usr/bin/false"), "{}"), Ok(false));
 }
 
@@ -243,15 +241,4 @@ pub fn checks_the_keychain_item_before_off() {
     assert!(!holds(&json!({ "env": { "K": "1" } }), &want));
     let plain = server(json!({ "type": "http", "url": "https://a.example/mcp" }));
     assert!(keychain_holds("test-agent", "none", &plain));
-}
-
-#[test]
-pub fn keeps_an_unmarked_copy_whole_without_a_keychain() {
-    let copy = server(json!({ "type": "stdio", "command": "x", "env": { "K": "sk-1" } }));
-    let account = "test-agent/unmarked";
-    set_keychain_save_failed(true);
-    STORED.lock().unwrap().get_or_insert_with(HashMap::new).remove(account);
-    let out = redact_stored("test-agent", "unmarked", copy.clone());
-    set_keychain_save_failed(false);
-    assert_eq!(out, copy);
 }

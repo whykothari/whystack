@@ -1,12 +1,7 @@
 use super::*;
 
 pub fn load_seen() -> Seen {
-    let Some(saved) = seen_file()
-        .ok()
-        .and_then(|f| fs::read_to_string(f).ok())
-        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
-        .filter(|v| v["version"] == READ_VERSION)
-    else {
+    let Some(saved) = seen_file().ok().and_then(|f| load(&f)).filter(|v| v["version"] == READ_VERSION) else {
         return HashMap::new();
     };
     saved["files"]
@@ -216,18 +211,5 @@ pub fn result_file() -> Result<PathBuf, String> {
 }
 
 pub fn tokens_json(fresh: bool) -> Result<String, String> {
-    let file = result_file()?;
-    if !fresh
-        && let Some(mut saved) = fs::read_to_string(&file).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok())
-    {
-        saved["cached"] = json!(true);
-        return Ok(saved.to_string());
-    }
-    let mut result = count_tokens(false)?;
-    result["readAt"] = json!(seconds_now());
-    if let Err(e) = save(&file, &result.to_string()) {
-        result["saveError"] = json!(e);
-    }
-    result["cached"] = json!(false);
-    Ok(result.to_string())
+    cached_result(&result_file()?, fresh, || count_tokens(false))
 }

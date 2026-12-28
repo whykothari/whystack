@@ -44,15 +44,8 @@ fetch() {
 
 fetch "whystack-ui-$target.tar.gz"
 mkdir -p "$BIN"
-mv "$work/whystack-ui" "$BIN/whystack-ui"
-mv "$work/whystack-cli" "$BIN/whystack-cli"
-chmod +x "$BIN/whystack-ui" "$BIN/whystack-cli"
-say "installed $BIN/whystack-ui and $BIN/whystack-cli"
-if [ -f "$work/whystack-mcp" ]; then
-	mv "$work/whystack-mcp" "$BIN/whystack-mcp"
-	chmod +x "$BIN/whystack-mcp"
-	say "installed $BIN/whystack-mcp"
-fi
+mv "$work/whystack-ui" "$work/whystack-cli" "$work/whystack-mcp" "$BIN/"
+say "installed whystack-ui, whystack-cli, and whystack-mcp in $BIN"
 
 fetch whystack-cli.tar.gz
 mkdir -p "$(dirname "$SHARE")"
@@ -60,7 +53,6 @@ rm -rf "$SHARE.new"
 mv "$work/whystack" "$SHARE.new"
 rm -rf "$SHARE"
 mv "$SHARE.new" "$SHARE"
-chmod +x "$SHARE/bin/whystack"
 ln -sf "$SHARE/bin/whystack" "$BIN/whystack"
 say "installed $BIN/whystack"
 command -v git >/dev/null || say "the whystack command also needs git. Install it with your package manager."

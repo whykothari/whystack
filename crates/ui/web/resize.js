@@ -1,3 +1,5 @@
+import { readStored, store } from "./dom.js";
+
 const PANELS = {
   sidebar: { min: 180, max: 480, initial: 220, edge: "left" },
   inspector: { min: 408, max: 720, initial: 408, edge: "right" },
@@ -8,19 +10,8 @@ const root = document.documentElement;
 
 const storageKey = (name) => `whystack-ui.${name}-width`;
 
-function read(name) {
-  try {
-    return Number(localStorage.getItem(storageKey(name))) || null;
-  } catch {
-    return null;
-  }
-}
-
-function save(name, width) {
-  try {
-    localStorage.setItem(storageKey(name), String(width));
-  } catch {}
-}
+const read = (name) => Number(readStored(storageKey(name))) || null;
+const save = (name, width) => store(storageKey(name), String(width));
 
 function current(name) {
   return parseFloat(getComputedStyle(root).getPropertyValue(`--${name}-width`)) || PANELS[name].initial;

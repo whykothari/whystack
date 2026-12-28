@@ -19,17 +19,6 @@ pub fn on(stack: &Path) -> bool {
     stack.join(SKILLS).is_dir()
 }
 
-pub fn old_names(stack: &Path) -> Vec<String> {
-    [("tools", PLUGINS), ("skills-registry", SKILLS), ("plugin-registry", PLUGINS), ("skill-registry", SKILLS)]
-        .into_iter()
-        .filter(|(old, _)| {
-            stack.join(old).is_dir()
-                && (*old != "tools" || fs::read_dir(stack.join(old)).is_ok_and(|mut entries| entries.next().is_some()))
-        })
-        .map(|(old, new)| format!("rename {old}/ to {new}/"))
-        .collect()
-}
-
 pub fn safe(name: &str) -> bool {
     !name.is_empty() && !name.starts_with('.') && name.chars().all(|c| c.is_ascii_alphanumeric() || "._-".contains(c))
 }
@@ -91,21 +80,11 @@ pub fn mode_listed(config: &Path, key: &str) -> Vec<String> {
 }
 
 pub fn skill_dirs(stack: &Path, role: &str) -> Vec<PathBuf> {
-    if on(stack) {
-        return listed(stack, role)
-            .into_iter()
-            .map(|name| stack.join(SKILLS).join(name))
-            .filter(|dir| dir.join("SKILL.md").is_file())
-            .collect();
-    }
-    let mut dirs: Vec<PathBuf> = config_files(stack, role)
-        .iter()
-        .filter_map(|file| fs::read_dir(file.with_file_name("skills")).ok())
-        .flat_map(|e| e.flatten().map(|e| e.path()))
-        .filter(|p| p.join("SKILL.md").is_file())
-        .collect();
-    dirs.sort();
-    dirs
+    listed(stack, role)
+        .into_iter()
+        .map(|name| stack.join(SKILLS).join(name))
+        .filter(|dir| dir.join("SKILL.md").is_file())
+        .collect()
 }
 
 pub fn real_path(stack: &Path, path: &str) -> String {

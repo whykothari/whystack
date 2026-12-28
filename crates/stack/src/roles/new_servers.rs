@@ -1,11 +1,12 @@
 use super::mode_name_free_in;
-use super::new_mode_files::Files;
+use super::new_mode_files::{Files, manifest};
 use crate::mcp_servers::{MCP_SCHEMA, server_ok};
-use crate::plugins::{PLUGIN_SCHEMA, market_entry, source_of};
+use crate::plugins::{market_entry, source_of};
 use crate::registry::PLUGINS;
 use crate::stack_files::{check_name, text_of};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
+use whystack_base::json_paths::pretty;
 
 pub type CopyServer<'a> = &'a dyn Fn(&str) -> Result<Value, String>;
 
@@ -23,8 +24,8 @@ impl NewServers {
     }
 }
 
-fn plugin_server(name: &str, definition: &Value) -> Result<Value, String> {
-    let mut server = definition.clone();
+fn plugin_server(name: &str, given: &Value, copy: CopyServer) -> Result<Value, String> {
+    let mut server = if given["installed"] == true { copy(name)? } else { given["definition"].clone() };
     if !server.is_object() {
         return Err(format!("the server {name} has no definition"));
     }
@@ -63,7 +64,7 @@ pub fn tool_servers(stack: &Path, value: &Value, copy: CopyServer) -> Result<(Fi
     let mut file: Value = serde_json::from_str(&old).map_err(|e| format!("{path} is not valid JSON: {e}"))?;
     let mut secrets = Files::new();
     put_servers(&mut file, tool, value, copy, &mut secrets)?;
-    let text = serde_json::to_string_pretty(&file).unwrap_or_default() + "\n";
+    let text = pretty(&file);
     Ok((vec![(path, text)], secrets))
 }
 
@@ -83,8 +84,7 @@ pub fn put_servers(
         if file["mcpServers"].get(name).is_some() {
             return Err(format!("{tool} already has a server named {name}"));
         }
-        let copied = if server["installed"] == true { Some(copy(name)?) } else { None };
-        let definition = plugin_server(name, copied.as_ref().unwrap_or(&server["definition"]))?;
+        let definition = plugin_server(name, server, copy)?;
         secrets_of(name, server, &definition.to_string(), secrets)?;
         file["mcpServers"][name] = definition;
     }
@@ -92,7 +92,6 @@ pub fn put_servers(
 }
 
 pub fn new_servers(stack: &Path, value: &Value, copy: CopyServer) -> Result<NewServers, String> {
-    let pretty = |v: &Value| serde_json::to_string_pretty(v).unwrap_or_default() + "\n";
     let mut out = NewServers::default();
     for server in value["servers"].as_array().into_iter().flatten() {
         let name = text_of(server, "name")?;
@@ -101,17 +100,11 @@ pub fn new_servers(stack: &Path, value: &Value, copy: CopyServer) -> Result<NewS
         if stack.join(PLUGINS).join(name).exists() || out.names.iter().any(|n| n == name) {
             return Err(format!("{PLUGINS}/ already has a plugin named {name}"));
         }
-        let copied = if server["installed"] == true { Some(copy(name)?) } else { None };
-        let definition = plugin_server(name, copied.as_ref().unwrap_or(&server["definition"]))?;
+        let definition = plugin_server(name, server, copy)?;
         let text = pretty(&json!({ "$schema": MCP_SCHEMA, "mcpServers": { name: definition } }));
         secrets_of(name, server, &text, &mut out.secrets)?;
         let description = format!("The {name} MCP server.");
-        let plugin = json!({
-            "$schema": PLUGIN_SCHEMA,
-            "name": name, "version": "0.1.0", "description": description,
-            "extensions": { "com.whykothari.whystack": { "plugin-type": "tool" } },
-        });
-        out.files.push((format!("{PLUGINS}/{name}/plugin.json"), pretty(&plugin)));
+        out.files.push((format!("{PLUGINS}/{name}/plugin.json"), manifest(name, &description, "tool")));
         out.files.push((format!("{PLUGINS}/{name}/mcp.json"), text));
         out.entries.push(market_entry(name, &source_of(PLUGINS, name), &description, true));
         out.names.push(name.to_string());

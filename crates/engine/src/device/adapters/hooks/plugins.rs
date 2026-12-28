@@ -13,10 +13,6 @@ struct Plugin {
     installed: BTreeMap<&'static str, PathBuf>,
 }
 
-fn leaf(path: &Path) -> String {
-    path.file_name().unwrap_or_default().to_string_lossy().into_owned()
-}
-
 impl Errors {
     fn dirs(&mut self, dir: &Path) -> Vec<PathBuf> {
         let list = match fs::read_dir(dir) {
@@ -133,7 +129,7 @@ impl Page<'_> {
                     for root in roots {
                         let id = names.remove(&root).unwrap_or_else(|| {
                             let manifest = self.errors.read(&root.join("plugin.json"));
-                            let name = manifest["name"].as_str().map(str::to_owned).unwrap_or_else(|| leaf(&root));
+                            let name = manifest["name"].as_str().map(str::to_owned).unwrap_or_else(|| file_name(&root));
                             format!("{name}@{market}")
                         });
                         plugins.entry(id).or_default().stack = Some(root);
@@ -145,7 +141,7 @@ impl Page<'_> {
             let cache = dir.with_file_name("plugins").join("cache");
             for market in self.errors.dirs(&cache) {
                 for plugin in self.errors.dirs(&market) {
-                    let id = format!("{}@{}", leaf(&plugin), leaf(&market));
+                    let id = format!("{}@{}", file_name(&plugin), file_name(&market));
                     let version = self
                         .errors
                         .dirs(&plugin)

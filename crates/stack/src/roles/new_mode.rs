@@ -24,6 +24,17 @@ struct Plan {
     deps: bool,
 }
 
+pub(super) fn description_of(value: &Value) -> Result<&str, String> {
+    let description = text_of(value, "description")?.trim();
+    if description.is_empty() || description.contains('\n') {
+        return Err("give a description of one line".to_string());
+    }
+    if description.chars().count() > MAX_DESCRIPTION {
+        return Err(format!("keep the description to {MAX_DESCRIPTION} characters"));
+    }
+    Ok(description)
+}
+
 fn picked_lists(stack: &Path, value: &Value, name: &str) -> Result<Lists, String> {
     let inherit = names(value, "inherit")?;
     let tools = tool_plugins()?;
@@ -49,13 +60,7 @@ fn picked_lists(stack: &Path, value: &Value, name: &str) -> Result<Lists, String
 fn plan(value: &Value, copy: CopyServer) -> Result<Plan, String> {
     let name = text_of(value, "name")?.trim();
     check_name(name)?;
-    let description = text_of(value, "description")?.trim();
-    if description.is_empty() || description.contains('\n') {
-        return Err("give a description of one line".to_string());
-    }
-    if description.chars().count() > MAX_DESCRIPTION {
-        return Err(format!("keep the description to {MAX_DESCRIPTION} characters"));
-    }
+    let description = description_of(value)?;
     let stack = stack()?;
     if !on(&stack) {
         return Err(format!("a new mode needs {SKILLS}/ in the stack"));
@@ -128,7 +133,7 @@ fn role_server_plan(stack: &Path, value: &Value, copy: CopyServer) -> Result<(Fi
     Ok((files, added))
 }
 
-pub(super) fn write_files(stack: &Path, files: &Files) -> (Written, Result<(), String>) {
+fn write_files(stack: &Path, files: &Files) -> (Written, Result<(), String>) {
     let mut written = Vec::new();
     for (path, text) in files {
         let full = stack.join(path);
@@ -142,7 +147,7 @@ pub(super) fn write_files(stack: &Path, files: &Files) -> (Written, Result<(), S
     (written, Ok(()))
 }
 
-pub(super) fn undo(written: Written, dirs: &[PathBuf]) {
+fn undo(written: Written, dirs: &[PathBuf]) {
     for (full, old) in written.into_iter().rev() {
         let _ = match old {
             Some(text) => whystack_base::safe_write::write(&full, text, None).map_err(|e| e.to_string()),
@@ -154,6 +159,27 @@ pub(super) fn undo(written: Written, dirs: &[PathBuf]) {
             let _ = fs::remove_dir_all(dir);
         }
     }
+}
+
+pub(super) fn write_or_undo(stack: &Path, files: &Files, dirs: &[PathBuf], deps: bool) -> Result<(), String> {
+    let (written, mut result) = write_files(stack, files);
+    if result.is_ok() && deps {
+        result = write_deps(stack).map(|_| ());
+    }
+    result.map_err(|e| {
+        undo(written, dirs);
+        format!("{e}. The page put the stack back as it was")
+    })
+}
+
+pub(super) fn dry_files(stack: &Path, files: &Files) -> Vec<Value> {
+    files
+        .iter()
+        .map(|(path, text)| {
+            let before = fs::read_to_string(stack.join(path)).ok();
+            json!({ "path": path, "new": before.is_none(), "before": before.unwrap_or_default(), "after": text })
+        })
+        .collect()
 }
 
 pub(super) fn keep_secrets(secrets: &Files) -> Vec<String> {
@@ -169,11 +195,7 @@ pub fn role_servers_json(body: &str, copy: CopyServer) -> Result<String, String>
     let lock = stack_lock()?;
     let stack = stack()?;
     let (files, added) = role_server_plan(&stack, &value, copy)?;
-    let (written, result) = write_files(&stack, &files);
-    if let Err(e) = result.and_then(|()| write_deps(&stack).map(|_| ())) {
-        undo(written, &added.dirs(&stack));
-        return Err(format!("{e}. The page put the stack back as it was"));
-    }
+    write_or_undo(&stack, &files, &added.dirs(&stack), true)?;
     drop(lock);
     let warnings = keep_secrets(&added.secrets);
     Ok(json!({ "ok": true, "names": added.names, "warnings": warnings }).to_string())
@@ -184,11 +206,7 @@ pub fn tool_servers_json(body: &str, copy: CopyServer) -> Result<String, String>
     let lock = stack_lock()?;
     let stack = stack()?;
     let (files, secrets) = tool_servers(&stack, &value, copy)?;
-    let (written, result) = write_files(&stack, &files);
-    if let Err(e) = result {
-        undo(written, &[]);
-        return Err(format!("{e}. The page put the stack back as it was"));
-    }
+    write_or_undo(&stack, &files, &[], false)?;
     drop(lock);
     Ok(json!({ "ok": true, "warnings": keep_secrets(&secrets) }).to_string())
 }
@@ -199,24 +217,9 @@ pub fn mode_json(body: &str, copy: CopyServer) -> Result<String, String> {
     let plan = plan(&value, copy)?;
     let stack = stack()?;
     if value["dry"] == true {
-        let files: Vec<Value> = plan
-            .files
-            .iter()
-            .map(|(path, text)| {
-                let before = fs::read_to_string(stack.join(path)).ok();
-                json!({ "path": path, "new": before.is_none(), "before": before.unwrap_or_default(), "after": text })
-            })
-            .collect();
-        return Ok(json!({ "files": files, "role": plan.role }).to_string());
+        return Ok(json!({ "files": dry_files(&stack, &plan.files), "role": plan.role }).to_string());
     }
-    let (written, mut result) = write_files(&stack, &plan.files);
-    if result.is_ok() && plan.deps {
-        result = write_deps(&stack).map(|_| ());
-    }
-    if let Err(e) = result {
-        undo(written, &plan.dirs);
-        return Err(format!("{e}. The page put the stack back as it was"));
-    }
+    write_or_undo(&stack, &plan.files, &plan.dirs, plan.deps)?;
     let mut warnings = Vec::new();
     if let Err(e) = Stack::load(&stack).and_then(|s| copy_mode_skills(&s, &plan.name)) {
         warnings.push(format!("whystack refresh {} failed: {e}", plan.name));

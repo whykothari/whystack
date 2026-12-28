@@ -1,5 +1,5 @@
 import { el, icon, badge, postJson } from "./dom.js";
-import { offLists } from "./model.js";
+import { offLists, toolServers } from "./model.js";
 import { mcpSection, TOOLS_KEY } from "./manage.js";
 import { pluginSwitches } from "./toolswitch.js";
 import { applyBar } from "./forms.js";
@@ -11,15 +11,8 @@ import { addServers } from "./serveradd.js";
 import { mark } from "./marks.js";
 import { projectHref, readWorkspaces } from "./workspaces.js";
 
-function definitions(model, name) {
-  try {
-    return Object.entries(JSON.parse(model.text.get(`plugins/${name}/mcp.json`) ?? "{}")?.mcpServers ?? {});
-  } catch {
-    return [];
-  }
-}
-function toolServers(tool, model) {
-  return definitions(model, tool.name).map(([name, s]) => ({
+function serverRows(tool) {
+  return toolServers(tool).map(([name, s]) => ({
     name,
     kind: s?.type === "stdio" ? "command" : s?.url ? "URL" : "other",
     runs: s?.type === "stdio" ? [s.command, ...(s.args ?? [])].join(" ") : s?.url ?? "",
@@ -39,7 +32,7 @@ function addServer(tool, model, refresh, servers) {
       await refresh(`Cannot add ${names} to ${tool.name}: ${error.message}`);
     }
   };
-  const stackServers = model.tools.filter((t) => t.name !== tool.name).flatMap((t) => definitions(model, t.name).map(([name, definition]) => ({ name, about: `In the tool ${t.name}`, definition })))
+  const stackServers = model.tools.filter((t) => t.name !== tool.name).flatMap((t) => toolServers(t).map(([name, definition]) => ({ name, about: `In the tool ${t.name}`, definition })))
     .filter((s) => !taken.has(s.name));
   const create = () => addServers({ name: tool.name, refresh, taken: (n) => taken.has(n),
     onAdd: (picked) => send(picked.map((s) => ({ name: s.name, installed: s.source === "mac", definition: s.definition ?? null, secrets: s.secrets ?? {} }))) });
@@ -97,7 +90,7 @@ function usedBy(tool, model, refresh) {
     column("Projects", addToProject(tool), projects))];
 }
 export function toolParts(tool, model, onData, refresh) {
-  const servers = toolServers(tool, model);
+  const servers = serverRows(tool);
   const base = `plugins/${tool.name}`;
   return {
     servers,

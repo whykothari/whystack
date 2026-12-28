@@ -49,6 +49,5 @@ pub fn project_usage_json(dir: &str) -> Result<String, String> {
             *loads.entry(name.clone()).or_default().entry(source.id).or_default() += n;
         }
     }
-    let loads: Map<String, Value> = loads.iter().map(|(key, by)| (key.clone(), by_json(by))).collect();
     Ok(json!({ "days": DAYS, "loads": loads }).to_string())
 }

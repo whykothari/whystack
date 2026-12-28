@@ -1,12 +1,8 @@
 use super::super::own_plugin::{ID, MARKET, MOD, try_run, version};
 use super::*;
-use crate::utils::run_acts::run_text;
+use crate::utils::run_acts::{listed, run_text};
 
 pub struct Claude;
-
-fn listed(text: String) -> Value {
-    serde_json::from_str(&text).unwrap_or(json!([]))
-}
 
 impl DeviceAdapter for Claude {
     fn id(&self) -> &'static str {

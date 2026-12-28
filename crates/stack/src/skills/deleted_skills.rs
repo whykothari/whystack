@@ -1,18 +1,12 @@
 use serde_json::{Value, json};
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const KEEP_DAYS: u64 = 7;
 const DAY: u64 = 24 * 60 * 60;
 const META: &str = "meta.json";
 const ITEM: &str = "skill";
-
-fn root() -> Result<PathBuf, String> {
-    crate::find_stack::whystack_home()
-        .map(|home| home.join("trash"))
-        .ok_or_else(|| "cannot find the whystack home folder".to_string())
-}
 
 fn now() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
@@ -81,7 +75,7 @@ fn put(root: &Path, folder: &Path, owner: &str, name: &str, at: u64) -> Result<S
 }
 
 pub fn put_skill(folder: &Path, owner: &str, name: &str) -> Result<String, String> {
-    let root = root()?;
+    let root = whystack_base::whystack_folders::home_dir_of("trash")?;
     let at = now();
     purge(&root, at);
     put(&root, folder, owner, name, at)

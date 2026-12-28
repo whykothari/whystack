@@ -1,7 +1,9 @@
-import { el, icon, postJson } from "./dom.js";
+import { el, icon, plural, postJson } from "./dom.js";
+import { buildTree } from "./explorer.js";
 import { mark } from "./marks.js";
 import { markdown, withoutFrontmatter } from "./md.js";
-import { allSkills, dropDraft, editor, message, nameField, plural, savedAs, say, skillHref, toDisk, SHELF } from "./forms.js";
+import { frontmatter } from "./model.js";
+import { allSkills, dropDraft, editor, message, nameField, savedAs, say, skillHref, toDisk, SHELF } from "./forms.js";
 import { askModal, deleteSkills, skillFacts } from "./skillrows.js";
 import { openFolders, readCounts, reopenLater, skillKey } from "./skillsarea.js";
 
@@ -177,10 +179,9 @@ export function newSkillPage(model, refresh, preset) {
   };
   return [el("h1", {}, "New skill"), el("p", { className: "muted" }, "It gets a folder with a SKILL.md in the Agent Skills format."), form];
 }
-const frontDescription = (text) => /^---\r?\n[\s\S]*?^description:\s*(.*)$/m.exec(text ?? "")?.[1]?.trim().replace(/^["']|["']$/g, "") ?? "";
 function skillPreview(skill, text, model) {
   return [
-    el("p", { className: "skill-panel-about" }, frontDescription(text) || "No description."),
+    el("p", { className: "skill-panel-about" }, frontmatter(text).description || "No description."),
     skillFacts(skill, model, text),
     el("div", { className: "md" }, ...markdown(withoutFrontmatter(text))),
   ];
@@ -254,16 +255,7 @@ function fileRow(skill, file, current, depth, pick, label = file) {
   return row;
 }
 export function fileTree(skill, current, top = 1, pick = null, withSkill = false) {
-  const root = { dirs: new Map(), files: [] };
-  for (const file of skill.files.filter((f) => withSkill || f !== "SKILL.md")) {
-    const parts = file.split("/");
-    let node = root;
-    for (const dir of parts.slice(0, -1)) {
-      if (!node.dirs.has(dir)) node.dirs.set(dir, { dirs: new Map(), files: [] });
-      node = node.dirs.get(dir);
-    }
-    node.files.push(file);
-  }
+  const root = buildTree(skill.files.filter((f) => withSkill || f !== "SKILL.md"));
   const draw = (node, prefix, depth) => el("ul", { className: "tree", role: "group" },
     ...[...node.dirs].sort(([a], [b]) => a.localeCompare(b)).map(([dir, child]) => {
       const key = `${skill.folder}${prefix}${dir}`;
@@ -281,7 +273,7 @@ export function fileTree(skill, current, top = 1, pick = null, withSkill = false
       };
       return el("li", {}, row, kids);
     }),
-    ...node.files.sort((a, b) => a.localeCompare(b)).map((file) => el("li", {}, fileRow(skill, file, current, depth, pick, file.split("/").pop()))));
+    ...node.files.sort((a, b) => a.name.localeCompare(b.name)).map((file) => el("li", {}, fileRow(skill, file.path, current, depth, pick, file.name))));
   return draw(root, "", top);
 }
 export function skillPage(owner, name, file, model, refresh) {

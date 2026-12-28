@@ -1,7 +1,5 @@
 # OS
 .DS_Store
-Thumbs.db
-desktop.ini
 
 # Editors
 .vscode/
@@ -16,9 +14,6 @@ desktop.ini
 *.pem
 *.key
 
-# Local install state from the skills CLI
-.skill-lock.json
-
 # Per-machine agent settings and session data
 .claude/settings.local.json
 .claude/projects/
@@ -28,9 +23,6 @@ desktop.ini
 # Plugin and script build output
 node_modules/
 /target/
-crates/ui/target/
-dist/
-build/
 __pycache__/
 *.pyc
 .venv/
@@ -38,7 +30,6 @@ __pycache__/
 
 # Scratch work
 tmp/
-scratch/
 
 # Claude Code keeps a note of its own writes here.
 **/.claude/.cc-writes

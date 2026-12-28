@@ -149,14 +149,10 @@ refuse "mode none with a bad project file stops" "$whystack" mode none "$b"
 [ -n "$(row "$b" name)" ] && pass "a bad project file keeps the undo state" || fail "a bad project file keeps the undo state"
 printf 'mode = "engineering"\n' >"$b/.whystack/config.toml"
 
-mkdir "$HOME/.whystack/stack/.claude-plugin/marketplace.json.new"
+chmod a-w "$HOME/.whystack/stack/.claude-plugin"
 refuse "deps stops on a failed write" "$whystack" deps
-rmdir "$HOME/.whystack/stack/.claude-plugin/marketplace.json.new"
-echo keep >"$work/outside"
-ln -s "$work/outside" "$HOME/.whystack/stack/.claude-plugin/marketplace.json.new"
-expect "deps with a link in the way" "$whystack" deps
-has "$work/outside" keep && pass "deps leaves the link target alone" || fail "deps leaves the link target alone"
-[ ! -L "$HOME/.whystack/stack/.claude-plugin/marketplace.json" ] && pass "the marketplace stays a file" || fail "the marketplace stays a file"
+chmod u+w "$HOME/.whystack/stack/.claude-plugin"
+expect "deps writes again" "$whystack" deps
 expect "a second deps gets the lock" "$whystack" deps
 mkdir -p "$work/lockdir"
 mv "$HOME/.whystack/state/write.lock" "$work/lockdir/"

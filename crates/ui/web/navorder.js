@@ -1,4 +1,4 @@
-import { el, icon } from "./dom.js";
+import { announce, el, icon, store } from "./dom.js";
 
 const key = (view) => `whystack-ui.nav-order.${view}`;
 
@@ -9,21 +9,6 @@ function read(view) {
   } catch {
     return null;
   }
-}
-
-function write(view, ids) {
-  try {
-    localStorage.setItem(key(view), JSON.stringify(ids));
-  } catch {}
-}
-
-function announce(text) {
-  let live = document.getElementById("nav-live");
-  if (!live) {
-    live = el("p", { id: "nav-live", className: "visually-hidden", role: "status" });
-    document.body.append(live);
-  }
-  live.textContent = text;
 }
 
 export function ordered(view, ids) {
@@ -41,7 +26,7 @@ export function navOrder({ view, ids, item, name, onChange }) {
     const order = ordered(view, ids).filter((other) => other !== id);
     const place = Math.max(0, Math.min(order.length, to));
     order.splice(place, 0, id);
-    write(view, order);
+    store(key(view), JSON.stringify(order));
     onChange(focusKey);
     announce(`${name(id)} is now ${place + 1} of ${order.length}.`);
   };

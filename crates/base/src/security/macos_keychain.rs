@@ -32,7 +32,7 @@ static TEST_STORE: std::sync::Mutex<Option<std::collections::HashMap<(String, St
     std::sync::Mutex::new(None);
 
 #[cfg(any(test, feature = "testing"))]
-fn test_store<T>(f: impl FnOnce(&mut std::collections::HashMap<(String, String), String>) -> T) -> T {
+pub(super) fn test_store<T>(f: impl FnOnce(&mut std::collections::HashMap<(String, String), String>) -> T) -> T {
     let mut store = TEST_STORE.lock().unwrap_or_else(|p| p.into_inner());
     f(store.get_or_insert_with(Default::default))
 }
@@ -88,20 +88,14 @@ pub fn lookup(service: &str, account: &str) -> Result<Option<String>, String> {
         let (ok, code, out) = run(&["find-generic-password", "-s", &word(service), "-a", &word(account), "-w"], "")
             .ok_or("the Keychain did not answer")?;
         match (ok, code) {
-            (true, _) => unhex(out.trim()).map(Some).ok_or_else(|| "the Keychain item is not readable".to_string()),
+            (true, _) => super::encryption::unhex(&out)
+                .and_then(|bytes| String::from_utf8(bytes).ok())
+                .map(Some)
+                .ok_or_else(|| "the Keychain item is not readable".to_string()),
             (false, Some(NOT_FOUND)) => Ok(None),
             _ => Err("the Keychain did not answer".to_string()),
         }
     }
-}
-
-#[cfg(any(test, not(feature = "testing")))]
-fn unhex(text: &str) -> Option<String> {
-    let bytes = (0..text.len())
-        .step_by(2)
-        .map(|i| u8::from_str_radix(text.get(i..i + 2)?, 16).ok())
-        .collect::<Option<Vec<u8>>>()?;
-    String::from_utf8(bytes).ok()
 }
 
 pub fn delete(service: &str, account: &str) {
@@ -115,6 +109,7 @@ pub fn delete(service: &str, account: &str) {
 
 #[cfg(test)]
 mod tests {
+    use super::super::encryption::unhex;
     use super::*;
 
     #[test]
@@ -122,7 +117,7 @@ mod tests {
         assert_eq!(word("agent/my-server"), "agent/my-server");
         assert_eq!(word("other/a b"), "x-6f746865722f612062");
         assert_eq!(word("a\"b"), "x-612262");
-        assert_eq!(unhex(&hex("é {}".as_bytes())).as_deref(), Some("é {}"));
+        assert_eq!(unhex(&hex("é {}".as_bytes())).as_deref(), Some("é {}".as_bytes()));
         let line = set_line("whystack-ui-mcp-secrets", "agent/a", &"k".repeat(1100)).unwrap();
         assert!(line.len() <= MAX_LINE && line.contains(&"6b".repeat(1100)));
         assert_eq!(set_line("s", "a", &"k".repeat(2100)), Err(SetError::TooLong));

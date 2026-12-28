@@ -1,12 +1,13 @@
-import { el, icon, badge, keepFocus, announce } from "./dom.js";
+import { el, icon, badge, keepFocus, announce, plural } from "./dom.js";
 import { findAll } from "./search.js";
 import { skillLoad, offLists } from "./model.js";
 import { readUsage, readUsageAgain } from "./manage.js";
-import { allSkills, message, plural, say, SHELF } from "./forms.js";
+import { allSkills, message, say, SHELF } from "./forms.js";
 import { deleteSkills, firstSentence, offBadges, showSources, skillPanel } from "./skillrows.js";
 import { addSkillModal } from "./skillpage.js";
 import { marketModal } from "./serveradd.js";
 import { mark } from "./marks.js";
+import { sortBy } from "./sortcol.js";
 
 let skillQuery = "";
 let skillSort = null;
@@ -57,29 +58,22 @@ export const tokens = (text) => Math.round((text ?? "").length / 4);
 export const tokenText = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e4 ? `${Math.round(n / 1e3)}k` : n.toLocaleString());
 export const ROUGH = "Rough estimate (bytes ÷ 4). Varies by model.";
 const usesText = (skill) => (usageCounts ? String(usesOf(skill) ?? 0) : "–");
-const SORTS = {
-  name: { label: "Name", value: (s) => s.name, first: 1 },
-  load: { label: "Starts", value: (s) => LOAD_TEXT[skillLoad(s)] ?? "", first: 1 },
-  uses: { label: "Uses", value: (s) => usesOf(s) ?? -1, first: -1 },
-};
-export function sortSkills(list) {
-  const sort = skillSort ?? NAME_FIRST;
-  const { value } = SORTS[sort.key];
-  return [...list].sort((a, b) => {
-    const [x, y] = [value(a), value(b)];
-    const order = typeof x === "number" ? x - y : x.localeCompare(y);
-    return order * sort.dir || a.name.localeCompare(b.name);
-  });
-}
+const SORTS = [
+  { key: "name", label: "Name", value: (s) => s.name, first: 1 },
+  { key: "load", label: "Starts", value: (s) => LOAD_TEXT[skillLoad(s)] ?? "", first: 1 },
+  { key: "uses", label: "Uses", value: (s) => usesOf(s) ?? -1, first: -1 },
+];
+export const sortSkills = (list) => sortBy(list, skillSort ?? NAME_FIRST, SORTS);
 function skillTable(list, show, redraw, label, offTags = () => []) {
   const most = Math.max(1, ...list.map((s) => usesOf(s) ?? 0));
   const head = (key) => {
     const sort = skillSort ?? NAME_FIRST;
     const on = sort.key === key;
-    const button = el("button", { type: "button", className: "sort" }, SORTS[key].label, icon(on ? (sort.dir > 0 ? "sortUp" : "sortDown") : "sortBoth"));
-    button.title = `Sort by ${SORTS[key].label.toLowerCase()}`;
+    const { label: title, first } = SORTS.find((column) => column.key === key);
+    const button = el("button", { type: "button", className: "sort" }, title, icon(on ? (sort.dir > 0 ? "sortUp" : "sortDown") : "sortBoth"));
+    button.title = `Sort by ${title.toLowerCase()}`;
     button.onclick = () => {
-      skillSort = on ? { key, dir: -sort.dir } : { key, dir: SORTS[key].first };
+      skillSort = on ? { key, dir: -sort.dir } : { key, dir: first };
       redraw();
     };
     return el("th", { scope: "col", className: `col-${key}`, ariaSort: on ? (sort.dir > 0 ? "ascending" : "descending") : null }, button);

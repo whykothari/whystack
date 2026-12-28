@@ -142,13 +142,10 @@ pub fn run(ctx: &mut Ctx, ask: &ModeAsk, applying: bool) -> Result<Vec<String>, 
             asks.push("codex");
         }
     }
-    let codex_file = dir.join(".codex/config.toml");
-    if ctx.view.exists(&codex_file) && ctx.read_json(&codex_file).is_err() {
-        return Err(format!("{} is not valid TOML, so nothing changed", short(&codex_file)));
-    }
-    let settings = dir.join(".claude/settings.local.json");
-    if ctx.view.exists(&settings) && ctx.read_json(&settings).is_err() {
-        return Err(format!("{}/.claude/settings.local.json is not valid JSON, so nothing changed", short(&dir)));
+    for file in [".codex/config.toml", ".claude/settings.local.json"].map(|rel| dir.join(rel)) {
+        if !adapters::valid(ctx, &file) {
+            return Err(format!("{} is not valid {}, so nothing changed", short(&file), adapters::kind_of(&file)));
+        }
     }
     if ask.check {
         let file = ctx.view.at(&project)?;

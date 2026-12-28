@@ -1,6 +1,7 @@
-import { el, icon, getJson } from "./dom.js";
+import { changeCounts, el, icon, getJson, plural } from "./dom.js";
+import { commandRow } from "./hosted.js";
 import { previewHref } from "./projects.js";
-import { plural, wordTag } from "./pickparts.js";
+import { wordTag } from "./pickparts.js";
 
 const SHOWN_TOOLS = 6;
 let toolsOpen = false;
@@ -34,32 +35,11 @@ function shellDir(dir) {
   const [lead, rest] = dir.startsWith("~/") ? ["~/", dir.slice(2)] : ["", dir];
   return `${lead}'${rest.replace(/'/g, "'\\''")}'`;
 }
-function commandRow(command) {
-  const say = el("span", { className: "visually-hidden", ariaLive: "polite" });
-  const copy = el("button", { type: "button", className: "icon-button", ariaLabel: `Copy ${command}`, title: "Copy" }, icon("copy"));
-  const back = (ms) => setTimeout(() => {
-    copy.replaceChildren(icon("copy"));
-    say.textContent = "";
-  }, ms);
-  const code = el("code", {}, command);
-  const select = () => {
-    const range = document.createRange();
-    range.selectNodeContents(code);
-    getSelection().removeAllRanges();
-    getSelection().addRange(range);
-    say.textContent = "The command is selected. Copy it with the keyboard.";
-    back(4000);
-  };
-  copy.onclick = () => (navigator.clipboard ? navigator.clipboard.writeText(command) : Promise.reject(new Error("no clipboard"))).then(
-    () => { copy.replaceChildren(icon("check")); say.textContent = "Copied"; back(2000); }, select);
-  return el("div", { className: "journey-command" }, code, copy, say);
-}
 let changesOpen = false;
 export function changedFold(dir, n, link) {
   const data = getJson(`api/project/changes?dir=${encodeURIComponent(dir)}`);
-  const lines = (added, removed) => [el("span", { className: "token-add" }, `+${added}`), " ", el("span", { className: "token-del" }, `\u2212${removed}`)];
   const counts = el("span", { className: "journey-changed-sum" });
-  data.then((d) => counts.replaceChildren(...lines(d.changes.reduce((s, c) => s + c.added, 0), d.changes.reduce((s, c) => s + c.removed, 0))), () => {});
+  data.then((d) => counts.replaceChildren(...changeCounts(d.changes.reduce((s, c) => s + c.added, 0), d.changes.reduce((s, c) => s + c.removed, 0))), () => {});
   const holder = el("div", { className: "journey-changed" });
   const button = el("button", { type: "button", className: "link-button journey-fold" }, icon("chevron"), `${plural(n, "file")} changed`, counts);
   let list = null;
@@ -68,7 +48,7 @@ export function changedFold(dir, n, link) {
     if (changesOpen && !list) {
       holder.append((list = el("ul", { className: "journey-changed-list" }, el("li", { className: "muted" }, "Reading the changes."))));
       data.then(
-        (d) => list.replaceChildren(...d.changes.map((c) => el("li", {}, el("code", {}, c.path), el("span", {}, ...lines(c.added, c.removed))))),
+        (d) => list.replaceChildren(...d.changes.map((c) => el("li", {}, el("code", {}, c.path), el("span", {}, ...changeCounts(c.added, c.removed))))),
         (error) => list.replaceChildren(el("li", { className: "warn" }, `Cannot read the changes: ${error.message}`)));
     }
     if (list) list.hidden = !changesOpen;
@@ -253,13 +233,17 @@ export function useBody(ctx, dir, role, choice, check) {
   const merge = choice === "keep" && check?.approval;
   return { dir, role, ...(merge ? { yesFor: check.approval } : {}), onlyMode: choice === "only", ...(off ? { mcpOff: off } : {}), trustCodex: Boolean(ctx.trust), ...(ctx.dupes ? { duplicates: ctx.dupes } : {}) };
 }
-export const FILE_NOTES = {
+const FILE_NOTES = {
   ".whystack/config.toml": "the mode pick",
   ".claude/settings.local.json": "plugins for Claude",
   ".codex/config.toml": "plugins and MCP servers for Codex",
   "~/.codex/config.toml": "Codex trust for this project",
   "~/.claude.json": "MCP servers for this project, and the ones it leaves off",
 };
+export function fileRow(path, ...rest) {
+  const slash = path.lastIndexOf("/") + 1;
+  return el("li", { title: FILE_NOTES[path] ?? "" }, el("code", {}, el("span", { className: "muted" }, path.slice(0, slash)), path.slice(slash)), ...rest);
+}
 export function changeList(ctx, p, mcp, body) {
   const holder = el("div", { className: "journey-changes" }, el("p", { className: "muted small-text" }, "Checking the files…"));
   let files = null;
@@ -277,13 +261,9 @@ export function changeList(ctx, p, mcp, body) {
     holder.replaceChildren(
       el("div", { className: "journey-changes-head" },
         el("p", { className: "muted small-text" }, `${plural(shown.length, "file")} that Apply writes · ${made} new, ${shown.length - made} existing`), full),
-      el("ul", { ariaLabel: "Files that Apply writes" }, ...shown.map((f) => {
-        const slash = f.path.lastIndexOf("/") + 1;
-        return el("li", { title: FILE_NOTES[f.path] ?? "" },
-          el("code", {}, el("span", { className: "muted" }, f.path.slice(0, slash)), f.path.slice(slash)),
-          el("span", { className: `journey-change-mark ${f.exists ? "mod" : "add"}`, title: f.exists ? "Existing file" : "New file" },
-            icon(f.exists ? "square-dot" : "square-plus"), el("span", { className: "visually-hidden" }, f.exists ? ", existing" : ", new")));
-      })),
+      el("ul", { ariaLabel: "Files that Apply writes" }, ...shown.map((f) => fileRow(f.path,
+        el("span", { className: `journey-change-mark ${f.exists ? "mod" : "add"}`, title: f.exists ? "Existing file" : "New file" },
+          icon(f.exists ? "square-dot" : "square-plus"), el("span", { className: "visually-hidden" }, f.exists ? ", existing" : ", new"))))),
       ...(asksTrust ? [el("label", { className: "small-text" }, trustBox, " Trust this project in Codex. Codex then reads its .codex files and runs their hooks and MCP servers.")] : []));
   };
   holder.redraw = () => files && draw();

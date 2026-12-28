@@ -71,13 +71,6 @@ pub fn check_mcp_files(r: &mut Report) {
             files.push(file);
         }
     }
-    let old = r.stack.root.join("mcp-registry");
-    for name in names_in(&old).into_iter().filter(|n| n.ends_with(".json")) {
-        r.fail(
-            &old.join(name),
-            "mcp-registry/ is gone. Make the server a plugin: plugins/<name>/ with plugin.json and mcp.json",
-        );
-    }
     for file in files {
         if !file.is_file() {
             r.fail(&file, "the plugin has no mcp.json");

@@ -3,10 +3,6 @@ use whystack_providers::plugins::{read_json, read_toml};
 
 const NAMES: [(&str, &str); 2] = [("claude", "Claude Code"), ("codex", "Codex")];
 
-fn agent_name(id: &str) -> &'static str {
-    NAMES.iter().find(|(agent, _)| *agent == id).map_or("whystack", |(_, name)| name)
-}
-
 pub(super) fn is_set(item: &Value, agent: &str) -> bool {
     matches!(item["agents"][agent].as_str(), Some("runs" | "not trusted" | "off"))
 }
@@ -109,11 +105,11 @@ impl Page<'_> {
             } else {
                 "claude".to_owned()
             };
-            let name = agent_name(&agent);
+            let name = connected_agents::name_of(&agent);
             let from = if own {
                 "whystack".to_owned()
             } else if let Some(dir) = item["project"].as_str() {
-                Path::new(dir).file_name().unwrap_or_default().to_string_lossy().into_owned()
+                file_name(Path::new(dir))
             } else if item["source"] == "plugin" {
                 format!("{name} plugin")
             } else {

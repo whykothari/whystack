@@ -82,24 +82,23 @@ mod tests {
             fs::create_dir_all(dir.join(name)).unwrap();
         }
         let later = SystemTime::now() + OLD + Duration::from_secs(60);
-        let found = leftovers(&dir, &dir, &dir, later);
-        let names: Vec<String> =
-            found.iter().map(|f| f.path.file_name().unwrap().to_string_lossy().to_string()).collect();
-        assert_eq!(names, ["whystack-plan.1.0.aa", "install-9-bb.sh", ".stack-clone.77"]);
+        let names = |at: SystemTime| -> Vec<String> {
+            leftovers(&dir, &dir, &dir, at)
+                .iter()
+                .map(|f| f.path.file_name().unwrap().to_string_lossy().to_string())
+                .collect()
+        };
+        assert_eq!(names(later), ["whystack-plan.1.0.aa", "install-9-bb.sh", ".stack-clone.77"]);
         assert!(leftovers(&dir, &dir, &dir, SystemTime::now()).is_empty());
         let lock = |name: &str| whystack_base::run_lock::lock_in(&dir.join(name));
         let held = whystack_base::run_lock::hold(&lock("whystack-plan.1.0.aa")).unwrap();
         drop(whystack_base::run_lock::hold(&lock(".stack-clone.77")).unwrap());
-        let names: Vec<String> = leftovers(&dir, &dir, &dir, later)
-            .iter()
-            .map(|f| f.path.file_name().unwrap().to_string_lossy().to_string())
-            .collect();
-        assert_eq!(names, ["install-9-bb.sh", ".stack-clone.77"], "a run that still holds its lock keeps its folder");
-        let names: Vec<String> = leftovers(&dir, &dir, &dir, SystemTime::now())
-            .iter()
-            .map(|f| f.path.file_name().unwrap().to_string_lossy().to_string())
-            .collect();
-        assert_eq!(names, [".stack-clone.77"], "a free lock marks a stopped run at once");
+        assert_eq!(
+            names(later),
+            ["install-9-bb.sh", ".stack-clone.77"],
+            "a run that still holds its lock keeps its folder"
+        );
+        assert_eq!(names(SystemTime::now()), [".stack-clone.77"], "a free lock marks a stopped run at once");
         drop(held);
         let _ = fs::remove_dir_all(&dir);
     }

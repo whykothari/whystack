@@ -1,21 +1,13 @@
 use super::adapters;
 use super::*;
 use crate::staged_files;
+use whystack_projects::files::no_link_at;
 use whystack_providers::plugins::*;
-use whystack_stack::find_stack::{home, root, short};
+use whystack_stack::find_stack::{home, root};
 
 pub fn edit_toml(project: Option<&Path>, path: &Path, at: [&str; 3], value: Option<Value>) -> Result<(), String> {
     let _lock = config_lock();
     staged_files::set_toml_key(HISTORY, project, path, at, value)
-}
-
-fn can_write(adapter: &dyn adapters::PluginAdapter, dir: &Path) -> Result<(), String> {
-    let file = adapter.project_file(dir);
-    whystack_projects::files::no_links_between(dir, &file)?;
-    if fs::symlink_metadata(&file).is_ok_and(|m| m.file_type().is_symlink()) {
-        return Err(format!("{} is a link, so the page does not write through it", short(&file)));
-    }
-    Ok(())
 }
 
 pub fn project_switch_json(body: &str) -> Result<String, String> {
@@ -27,7 +19,7 @@ pub fn project_switch_json(body: &str) -> Result<String, String> {
     for agent in strings("agents") {
         let adapter = adapters::find(agent).ok_or_else(|| format!("the page cannot change {agent}"))?;
         whystack_providers::agents::connected_agents::require(agent)?;
-        can_write(adapter, &dir)?;
+        no_link_at(&dir, &adapter.project_file(&dir))?;
         if let Some(id) = value["plugin"].as_str() {
             adapter.set_project(&home, &dir, id, None)?;
             if plugin_on(agent, &home, &dir, id) != on {
@@ -82,12 +74,12 @@ pub fn set_json(body: &str) -> Result<String, String> {
             adapter.set_every(&home, &id, on)?;
         }
         "project" => {
-            if !adapter.has_project() {
+            if !has_project(agent) {
                 return Err(format!("{agent} has no per-project plugins"));
             }
             let dir =
                 resolve(value["dir"].as_str().unwrap_or_default())?.ok_or("pick a project for a project setting")?;
-            can_write(adapter, &dir)?;
+            no_link_at(&dir, &adapter.project_file(&dir))?;
             if on == Some(true) && !added(&home) {
                 return Err(format!("add {tool} to this computer in {agent} first"));
             }

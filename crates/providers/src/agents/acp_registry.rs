@@ -1,6 +1,6 @@
-use crate::agents::{AGENTS, save, seconds_now};
+use crate::agents::{AGENTS, load, save, seconds_now};
+use crate::mcp_servers::public_registry::{https, text};
 use serde_json::{Value, json};
-use std::fs;
 use std::time::Duration;
 use whystack_base::whystack_folders::state_dir;
 
@@ -14,17 +14,6 @@ fn valid_id(id: &str) -> bool {
     id.len() <= 128
         && chars.next().is_some_and(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
         && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || "._-".contains(c))
-}
-
-fn https(value: &Value) -> Value {
-    match value.as_str() {
-        Some(url) if url.starts_with("https://") && url.len() <= 2048 => json!(url),
-        _ => Value::Null,
-    }
-}
-
-fn text(value: &Value, limit: usize) -> String {
-    value.as_str().unwrap_or("").trim().chars().take(limit).collect()
 }
 
 fn slim(registry: &Value) -> Vec<Value> {
@@ -69,7 +58,7 @@ fn fetch() -> Result<Vec<Value>, String> {
 
 pub fn registry_json(fresh: bool) -> Result<String, String> {
     let file = state_dir()?.join("acp-registry.json");
-    let saved: Option<Value> = fs::read_to_string(&file).ok().and_then(|t| serde_json::from_str(&t).ok());
+    let saved = load(&file);
     let age = saved.as_ref().and_then(|s| s["fetchedAt"].as_u64()).map(|at| seconds_now().saturating_sub(at));
     if let Some(saved) = &saved
         && !fresh

@@ -1,5 +1,6 @@
 use super::*;
 use whystack_base::file_hash;
+use whystack_stack::text_checks::toml_array;
 
 pub const HEAD: &str =
     "# whystack project config. mode picks the mode of this repo. Other keys change the mode for this repo only.";
@@ -22,9 +23,13 @@ fn parse_table(text: &str, path: &Path) -> Result<Value, String> {
     whystack_base::toml_text::parse(text).map_err(|e| format!("{} is not valid TOML: {e}", path.display()))
 }
 
-pub fn json_list(names: &[String]) -> String {
-    let parts: Vec<String> = names.iter().map(|n| serde_json::to_string(n).unwrap_or_default()).collect();
-    format!("[{}]", parts.join(", "))
+fn only_key_changed(old: &str, text: &str, file: &Path, key: &str, value: Option<Value>) -> Result<bool, String> {
+    let mut want = parse_table(old, file)?;
+    if let Value::Object(map) = &mut want {
+        map.remove(key);
+        map.extend(value.map(|value| (key.to_string(), value)));
+    }
+    Ok(whystack_base::toml_text::parse(text).ok() == Some(want))
 }
 
 pub fn project_file(ctx: &mut Ctx, file: &Path) -> Result<(), String> {
@@ -59,15 +64,7 @@ pub fn set_mode(ctx: &mut Ctx, file: &Path, name: &str, check: bool) -> Result<(
         (None, None) => {}
     }
     let text = lines.concat();
-    let mut want = parse_table(&old, file)?;
-    let got = whystack_base::toml_text::parse(&text).ok();
-    if let Value::Object(map) = &mut want {
-        map.remove("mode");
-        if new.is_some() {
-            map.insert("mode".into(), json!(name));
-        }
-    }
-    if got.as_ref() != Some(&want) {
+    if !only_key_changed(&old, &text, file, "mode", new.map(|_| json!(name)))? {
         return Err(format!(
             "whystack cannot set the mode in {} safely. Set mode = \"{name}\" at its top yourself.",
             file.display()
@@ -92,7 +89,7 @@ pub fn set_mcp_off(ctx: &mut Ctx, file: &Path, names: &[String]) -> Result<(), S
     let mut lines = lines_of(&old);
     let top = first_table(&lines);
     let at = (0..top).find(|&i| key_line(&lines[i], "mcp_off"));
-    let new = (!names.is_empty()).then(|| format!("mcp_off = {}\n", json_list(names)));
+    let new = (!names.is_empty()).then(|| format!("mcp_off = {}\n", toml_array(names, true)));
     if let Some(at) = at {
         let mut end = at + 1;
         while end < top && whystack_base::toml_text::parse(&lines[at..end].concat()).is_err() {
@@ -110,18 +107,11 @@ pub fn set_mcp_off(ctx: &mut Ctx, file: &Path, names: &[String]) -> Result<(), S
         lines.insert(top, line.clone());
     }
     let text = lines.concat();
-    let mut want = parse_table(&old, file)?;
-    if let Value::Object(map) = &mut want {
-        map.remove("mcp_off");
-        if !names.is_empty() {
-            map.insert("mcp_off".into(), json!(names));
-        }
-    }
-    if whystack_base::toml_text::parse(&text).ok().as_ref() != Some(&want) {
+    if !only_key_changed(&old, &text, file, "mcp_off", new.map(|_| json!(names)))? {
         return Err(format!(
             "whystack cannot set mcp_off in {} safely. Set mcp_off = {} at its top yourself.",
             file.display(),
-            json_list(names)
+            toml_array(names, true)
         ));
     }
     ctx.view.write(file, &text)

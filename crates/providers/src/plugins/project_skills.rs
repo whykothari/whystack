@@ -1,6 +1,6 @@
 use super::*;
 use crate::agents::connected_agents::{name_of, usable};
-use crate::usage::plan_limits::ask_in;
+use crate::usage::plan_limits::codex_ask;
 use std::collections::{BTreeMap, BTreeSet};
 use std::thread;
 use std::time::UNIX_EPOCH;
@@ -40,7 +40,7 @@ pub struct Places {
     pub core: HashSet<PathBuf>,
 }
 
-fn real(path: &Path) -> PathBuf {
+pub fn real(path: &Path) -> PathBuf {
     path.canonicalize().unwrap_or_else(|_| path.to_path_buf())
 }
 
@@ -265,22 +265,8 @@ fn read(agent: &str, places: &Places) -> Result<Read, String> {
         let plugins = serde_json::from_str(&text).ok().filter(|_| ok).ok_or("cannot read its plugin list")?;
         return Ok(claude_skills(places, &plugins));
     }
-    let reply = ask_in(
-        Some(&places.dir),
-        &bin,
-        &["app-server"],
-        &[
-            json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize",
-                    "params": { "clientInfo": { "name": "whystack-ui", "version": env!("CARGO_PKG_VERSION") } } }),
-            json!({ "jsonrpc": "2.0", "method": "initialized" }),
-            json!({ "jsonrpc": "2.0", "id": 2, "method": "skills/list", "params": { "cwds": [places.dir] } }),
-        ],
-        |v| v["id"] == 2,
-    )?;
-    match reply["error"]["message"].as_str() {
-        Some(error) => Err(error.to_string()),
-        None => Ok(codex_skills(places, &reply)),
-    }
+    let reply = codex_ask(Some(&places.dir), &bin, "skills/list", json!({ "cwds": [places.dir] }))?;
+    Ok(codex_skills(places, &reply))
 }
 
 pub fn project_skills_json(dir: &str) -> Result<String, String> {

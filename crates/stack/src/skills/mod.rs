@@ -9,10 +9,7 @@ pub use registry_skills::*;
 use crate::Stack;
 use crate::check_all::Report;
 use crate::registry::PLUGINS;
-use crate::roles::add_to_list;
-use crate::stack_files::{
-    check_name, make_dir, names_in, no_links, parse, stack_lock, text_of, write_file, yaml_quote,
-};
+use crate::stack_files::{check_name, names_in, no_links, parse, stack_lock, text_of, yaml_quote};
 use crate::text_checks::frontmatter;
 use serde_json::json;
 use std::collections::BTreeSet;
@@ -64,7 +61,6 @@ impl Stack {
 
 pub fn new_skill_json(body: &str) -> Result<String, String> {
     let value = parse(body)?;
-    let _lock = stack_lock()?;
     let owner = text_of(&value, "owner")?;
     let name = text_of(&value, "name")?;
     let description = text_of(&value, "description")?.trim();
@@ -73,36 +69,16 @@ pub fn new_skill_json(body: &str) -> Result<String, String> {
     if description.is_empty() || description.contains('\n') {
         return Err("give a description of one line".to_string());
     }
-    let folder = skill_folder(owner, name)?;
-    let config = own_config(owner);
-    if folder.exists() {
-        let holder = if config.is_some() { format!("{}/", crate::registry::SKILLS) } else { owner.to_string() };
-        return Err(format!("{holder} already has a skill named {name}"));
-    }
-    if let Some((path, full)) = &config
-        && !full.is_file()
-    {
-        return Err(format!("{path} does not exist"));
-    }
     let invoke = if call_only { "disable-model-invocation: true\n" } else { "" };
     let text = format!(
         "---\nname: {name}\ndescription: {}\n{invoke}---\n\n# {name}\n\nWrite the steps of the skill here.\n",
         yaml_quote(description)
     );
-    make_dir(&folder)?;
-    write_file(&folder.join("SKILL.md"), &text)?;
+    let mut files = vec![("SKILL.md".to_string(), text.into_bytes())];
     if call_only {
-        make_dir(&folder.join("agents"))?;
-        write_file(&folder.join("agents/openai.yaml"), "policy:\n  allow_implicit_invocation: false\n")?;
+        files.push(("agents/openai.yaml".to_string(), b"policy:\n  allow_implicit_invocation: false\n".to_vec()));
     }
-    let path = match config {
-        Some((path, full)) => {
-            add_to_list(&full, &path, "skills", name)?;
-            format!("{}/{name}/SKILL.md", crate::registry::SKILLS)
-        }
-        None => format!("{owner}/skills/{name}/SKILL.md"),
-    };
-    Ok(json!({ "ok": true, "path": path }).to_string())
+    add_from_url::place(owner, name, &files)
 }
 
 pub fn delete_skill_json(body: &str) -> Result<String, String> {

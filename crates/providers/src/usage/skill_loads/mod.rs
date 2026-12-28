@@ -1,4 +1,5 @@
-use crate::agents::{AGENTS, save, seconds_now};
+use crate::agents::{AGENTS, cached_result, load, save};
+use crate::plugins::dirs;
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, HashMap};
 use std::fs::{self, File};
@@ -10,6 +11,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use whystack_base::shell_text::shell_commands;
 use whystack_base::whystack_folders::state_dir;
 use whystack_stack::find_stack::{home, stack};
+use whystack_stack::roles::skills_in;
 
 mod load_totals;
 mod project_loads;

@@ -1,6 +1,6 @@
-import { el, icon, badge, getJson, postJson } from "./dom.js";
+import { el, icon, badge, getJson, plural, postJson, roleMenu } from "./dom.js";
 import { message, say, askModal } from "./edit.js";
-import { firstSentence, plural } from "./wizardparts.js";
+import { firstSentence } from "./wizardparts.js";
 import { KIND_LABEL, copyEntry, itemButton, itemHref, pageOf, readRegistries, undoable } from "./registries.js";
 import { mark, shopIcon } from "./marks.js";
 import { macServers, pluginFromServer, registrySection, registryServers } from "./marketreg.js";
@@ -22,23 +22,12 @@ function age(at) {
 
 function moreMenu(items) {
   const opener = el("button", { type: "button", className: "icon-button market-more", ariaLabel: "Marketplace actions", title: "More", ariaHaspopup: "menu", ariaExpanded: "false" }, icon("more"));
-  const menu = el("div", { className: "role-menu market-menu", popover: "auto", role: "menu", ariaLabel: "Marketplace actions" },
+  const menu = el("div", { className: "role-menu", popover: "auto", role: "menu", ariaLabel: "Marketplace actions" },
     ...items.map(([label, action]) => el("button", { type: "button", className: "role-menu-item", role: "menuitem", onclick: () => {
       menu.hidePopover();
       action();
     } }, label)));
-  menu.addEventListener("beforetoggle", (event) => {
-    if (event.newState !== "open") return;
-    const box = opener.getBoundingClientRect();
-    menu.style.setProperty("top", `${Math.round(box.bottom + 4)}px`);
-    menu.style.setProperty("left", `${Math.round(box.right - 220)}px`);
-  });
-  menu.addEventListener("toggle", (event) => {
-    opener.ariaExpanded = String(event.newState === "open");
-    if (event.newState === "open") menu.querySelector(".role-menu-item")?.focus();
-  });
-  opener.popoverTargetElement = menu;
-  return [opener, menu];
+  return roleMenu(opener, menu, 220);
 }
 
 export function marketBrowse(refresh, opts = {}) {

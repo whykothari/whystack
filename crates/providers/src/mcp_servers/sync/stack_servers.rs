@@ -1,27 +1,15 @@
 use super::*;
+use crate::mcp_servers::public_registry::env_name;
+use whystack_stack::registry::PLUGINS;
 
 fn server_files(root: &Path) -> Vec<(PathBuf, String)> {
-    let mut files = Vec::new();
-    for group in ["roles", whystack_stack::registry::PLUGINS] {
-        let Ok(dirs) = fs::read_dir(root.join(group)) else {
-            continue;
-        };
-        let mut dirs: Vec<PathBuf> = dirs.flatten().map(|d| d.path()).collect();
-        if group == "roles" {
-            dirs = dirs
-                .iter()
-                .filter_map(|d| fs::read_dir(d).ok())
-                .flat_map(|e| e.flatten().map(|m| m.path()))
-                .filter(|m| m.is_dir())
-                .collect();
-        }
-        dirs.sort();
-        for dir in dirs {
-            let from = format!("{group}/{}", dir.file_name().unwrap_or_default().to_string_lossy());
-            files.push((dir.join("mcp.json"), from));
-        }
-    }
-    files
+    let mut names: Vec<_> =
+        fs::read_dir(root.join(PLUGINS)).into_iter().flatten().flatten().map(|d| d.file_name()).collect();
+    names.sort();
+    names
+        .iter()
+        .map(|name| (root.join(PLUGINS).join(name).join("mcp.json"), format!("{PLUGINS}/{}", name.to_string_lossy())))
+        .collect()
 }
 
 pub fn stack_servers() -> Vec<(String, Server, String)> {
@@ -40,10 +28,6 @@ pub fn stack_servers() -> Vec<(String, Server, String)> {
         }
     }
     out
-}
-
-fn env_name(key: &str) -> String {
-    key.chars().map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_uppercase() } else { '_' }).collect()
 }
 
 pub fn stack_copy(name: &str) -> Result<Value, String> {

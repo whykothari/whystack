@@ -11,10 +11,6 @@ pub struct OtherCli {
 pub static ANTIGRAVITY: OtherCli = OtherCli { id: "antigravity", from_market: false };
 pub static COPILOT: OtherCli = OtherCli { id: "copilot", from_market: true };
 
-fn tool_of(id: &str) -> &str {
-    id.split('@').next().unwrap_or(id)
-}
-
 impl PluginAdapter for OtherCli {
     fn id(&self) -> &'static str {
         self.id
@@ -45,9 +41,5 @@ impl PluginAdapter for OtherCli {
             return Err(format!("{} has no per-project plugins", name_of(self.id)));
         }
         run(self.id, home, &["plugin", "enable", tool_of(id)])
-    }
-
-    fn has_project(&self) -> bool {
-        false
     }
 }

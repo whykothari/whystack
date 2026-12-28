@@ -18,14 +18,6 @@ pub mod version;
 
 use crate::terminal::print;
 use whystack_engine::{self as engine, mode::Forget};
-use whystack_stack::find_stack;
-
-pub fn own_stack() {
-    match find_stack::cli_root() {
-        Ok(stack) => find_stack::set_root(&stack),
-        Err(_) => find_stack::load(),
-    }
-}
 
 pub fn forget(quiet: bool) {
     let gone = whystack_base::database::open().is_ok_and(|db| engine::mode::forget_worktrees::any_gone(&db));

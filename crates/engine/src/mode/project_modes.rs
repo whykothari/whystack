@@ -100,11 +100,10 @@ impl ProjectMode {
 
     pub fn sealed(&self) -> bool {
         self.olds().into_iter().any(|f| {
-            encryption::is_sealed(f)
-                || f.as_array()
-                    .into_iter()
-                    .flatten()
-                    .any(|e| encryption::is_sealed(&e["value"]) || encryption::is_sealed(&e["wrote"]))
+            f.as_array()
+                .into_iter()
+                .flatten()
+                .any(|e| encryption::is_sealed(&e["value"]) || encryption::is_sealed(&e["wrote"]))
         })
     }
 
@@ -126,9 +125,6 @@ impl ProjectMode {
         })?;
         let plain = |v: &Value| encryption::open_value(&key, v);
         for field in out.olds_mut() {
-            if encryption::is_sealed(field) {
-                *field = plain(field).unwrap_or(Value::Null);
-            }
             let Some(list) = field.as_array_mut() else {
                 continue;
             };
@@ -216,8 +212,7 @@ pub fn all(db: &Connection) -> Result<Vec<ProjectMode>, String> {
 }
 
 pub fn applied_in(state: &Path, start: &Path, stop: &Path) -> Option<(PathBuf, String)> {
-    let file = state.join(database::FILE);
-    let db = Connection::open_with_flags(&file, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).ok()?;
+    let db = read_store(state).ok()??;
     let mut dir = Some(start);
     while let Some(d) = dir.filter(|d| *d != Path::new("/") && *d != stop) {
         let row = load(&db, d)
@@ -240,13 +235,8 @@ pub fn applied(start: &Path) -> Option<(PathBuf, String)> {
     let start = std::fs::canonicalize(start).ok()?;
     let stop = whystack_stack::find_stack::home().and_then(|h| std::fs::canonicalize(h).ok())?;
     let state = whystack_base::whystack_folders::state_dir().ok()?;
-    let list = |name: &str| {
-        whystack_projects::workspace::list_file(name)
-            .map(|f| whystack_projects::project::list_paths(&f))
-            .unwrap_or_default()
-    };
-    let (workspaces, added) =
-        (list(whystack_projects::workspace::WORKSPACES), list(whystack_projects::workspace::ADDED));
+    let workspaces = whystack_projects::workspace::real_paths(whystack_projects::workspace::WORKSPACES);
+    let added = whystack_projects::workspace::real_paths(whystack_projects::workspace::ADDED);
     match whystack_projects::project::project_top(&start, &workspaces, &added, &mut Vec::new()) {
         Ok(top) if top != stop => applied_in(&state, &top, top.parent().unwrap_or(&stop)),
         _ => applied_in(&state, &start, &stop),

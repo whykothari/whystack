@@ -3,12 +3,9 @@ use crate::utils::secret_values::{secret_at, secret_word};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 use whystack_base::encryption::is_sealed;
-use whystack_providers::mcp_servers::sync::only_reference;
+use whystack_providers::mcp_servers::public_registry::env_name;
+use whystack_providers::mcp_servers::sync::{only_reference, plain_name};
 use whystack_stack::mcp_servers::server_ok;
-
-fn variable(key: &str) -> String {
-    key.chars().map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_uppercase() } else { '_' }).collect()
-}
 
 fn reference(format: Format, muse: bool, key: &str) -> String {
     match format {
@@ -19,11 +16,6 @@ fn reference(format: Format, muse: bool, key: &str) -> String {
     }
 }
 
-fn valid(key: &str) -> bool {
-    key.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
-        && key.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
-}
-
 fn expand(text: &str, vars: &mut BTreeSet<String>, format: Format, muse: bool) -> Option<String> {
     let mut rest = text;
     let mut out = String::new();
@@ -32,7 +24,7 @@ fn expand(text: &str, vars: &mut BTreeSet<String>, format: Format, muse: bool) -
         let (key, tail) = after.split_once('}')?;
         let key = key.split_once(":-").map_or(key, |(k, _)| k);
         let key = key.strip_prefix("env:").or_else(|| key.strip_prefix("input:")).unwrap_or(key);
-        if !valid(key) {
+        if !plain_name(key) {
             return None;
         }
         vars.insert(key.into());
@@ -68,8 +60,8 @@ pub(super) fn prepare(
             if single {
                 *value = json!(expand(text, &mut vars, format, muse).ok_or_else(invalid)?);
             } else if secret || text.contains("${") {
-                let var = if field == "env" { key.clone() } else { variable(key) };
-                if !valid(&var) {
+                let var = if field == "env" { key.clone() } else { env_name(key) };
+                if !plain_name(&var) {
                     return Err(invalid());
                 }
                 *value = json!(reference(format, muse, &var));

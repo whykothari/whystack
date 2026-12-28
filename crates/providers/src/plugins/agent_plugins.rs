@@ -1,7 +1,7 @@
 use super::*;
 
 pub const LIMIT: Duration = Duration::from_secs(90);
-pub const MARKETPLACE: &str = ".claude-plugin/marketplace.json";
+
 pub struct Market {
     pub name: String,
     pub tools: Vec<String>,
@@ -10,7 +10,8 @@ pub struct Market {
 
 pub fn market() -> Result<Market, String> {
     let stack = root()?;
-    let text = fs::read_to_string(stack.join(MARKETPLACE)).map_err(|e| format!("cannot read the marketplace: {e}"))?;
+    let text = fs::read_to_string(stack.join(whystack_stack::plugins::CLAUDE_MARKETPLACE))
+        .map_err(|e| format!("cannot read the marketplace: {e}"))?;
     let value: Value = serde_json::from_str(&text).map_err(|e| format!("the marketplace is not valid JSON: {e}"))?;
     let name = value["name"].as_str().ok_or("the marketplace has no name")?.to_string();
     let entries: Vec<&Value> = value["plugins"]
@@ -56,10 +57,6 @@ pub struct Agent {
 
 pub fn claude_home(home: &Path) -> PathBuf {
     home.join(".claude")
-}
-
-pub fn codex_config(home: &Path) -> PathBuf {
-    home.join(".codex/config.toml")
 }
 
 pub fn read_claude(home: &Path, m: &Market, repo: &Path) -> Agent {
@@ -134,11 +131,6 @@ pub fn project_value(agent: &str, dir: &Path, id: &str) -> Value {
     }
 }
 
-pub fn codex_tracked(dir: &Path) -> bool {
-    run_program::run(Spec::new("git").args(["ls-files", ".codex/config.toml"]).current_dir(dir))
-        .is_ok_and(|o| !o.stdout.is_empty())
-}
-
 pub fn codex_trusted(home: &Path, dir: &Path) -> bool {
     let config = read_toml(&codex_config(home));
     config["projects"][dir.to_string_lossy().as_ref()]["trust_level"] == "trusted"
@@ -170,7 +162,7 @@ pub fn status_json(dir: &str) -> Result<String, String> {
         });
         if let (Some(dir), "codex") = (&project, agent) {
             info["trusted"] = json!(codex_trusted(&home, dir));
-            info["tracked"] = json!(codex_tracked(dir));
+            info["tracked"] = json!(whystack_projects::files::tracked(dir, ".codex/config.toml"));
         }
         agents.insert(agent.to_string(), info);
         states.push((agent, state));

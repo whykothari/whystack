@@ -1,13 +1,13 @@
-import { el, icon, getJson, pre } from "./dom.js";
+import { el, icon, getJson, plural, pre } from "./dom.js";
 import { feedbackHref } from "./hosted.js";
-import { AGENT_LABELS, changeList, FILE_NOTES, inToolsFold, mcpList, serverKey } from "./pickfolds.js";
+import { AGENT_LABELS, changeList, fileRow, inToolsFold, mcpList, serverKey } from "./pickfolds.js";
+import { diffChip, fmt, signed } from "./modes.js";
 
 export const SEARCH_FROM = 6;
 function firstSentence(text) {
   const sentence = (text || "").trim().split(/(?<=\.)\s/)[0];
   return sentence.length > 90 ? `${sentence.slice(0, 88).trimEnd()}…` : sentence;
 }
-export const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 export function modeList(model, names) {
   const known = new Set(names);
   const list = [];
@@ -160,31 +160,15 @@ function sizesOf(ctx) {
 }
 const DIFF_PARTS = { mode: "per new session", skills: "from skills", tools: "from tool skills and MCP tool names", servers: "from MCP tool names" };
 function tokenDiffs(ctx, model, was, now) {
-  const fmt = (n) => (Math.round(n / 10) * 10).toLocaleString();
   const mark = (kind) => {
-    const numbers = el("span", { className: "token-numbers" });
-    const squares = el("span", { className: "token-squares", ariaHidden: "true" });
-    const button = el("button", { type: "button", className: "token-diff" }, numbers, squares);
-    const id = `token-tip-${kind}`;
-    button.setAttribute("aria-describedby", id);
-    const tip = el("span", { className: "reason-tip-text token-tip", role: "tooltip", id });
+    const { node, button, tip, setBar } = diffChip(`token-tip-${kind}`);
     const later = el("span", { className: "token-later muted", hidden: true });
-    const node = el("span", { className: "reason-tip token-diff-tip" }, button, tip);
     node.later = later;
     node.fill = ({ added, removed }, extra = "", lists = null) => {
-      numbers.replaceChildren(...[
-        added ? el("span", { className: "token-add" }, `+${fmt(added)}`) : null,
-        removed ? el("span", { className: "token-del" }, `−${fmt(removed)}`) : null,
-        added || removed ? null : el("span", { className: "muted" }, "±0"),
-      ].filter(Boolean));
-      const total = added + removed;
-      const green = total ? Math.round((5 * added) / total) : 0;
-      const red = total ? 5 - green : 0;
-      squares.replaceChildren(...Array.from({ length: 5 }, (_, n) =>
-        el("span", { className: n < green ? "add" : n < green + red ? "del" : "" })));
+      setBar(added, removed);
       button.ariaLabel = `Tokens: about ${fmt(added)} added, ${fmt(removed)} removed`;
-      const nums = [added ? `+${fmt(added)}` : "", removed ? `−${fmt(removed)}` : ""].filter(Boolean).join(" ");
-      const full = lists ? [lists.added ? `+${fmt(lists.added)}` : "", lists.removed ? `−${fmt(lists.removed)}` : ""].filter(Boolean).join(" ") : "";
+      const nums = signed(added, removed);
+      const full = lists ? signed(lists.added, lists.removed) : "";
       later.hidden = !full;
       later.replaceChildren(...(lists ? [
         lists.added ? el("span", { className: "token-add" }, `+${fmt(lists.added)}`) : null,
@@ -206,8 +190,7 @@ function tokenDiffs(ctx, model, was, now) {
     const a = modeItems(model, was, sizes);
     const b = modeItems(model, now, sizes);
     const parts = ["skills", "tools", "servers"].map((k) => [k, tokenDiff(a.items[k], b.items[k])]);
-    const servers = (n) => (n === 1 ? "1 server" : `${n} servers`);
-    const gapOf = (n) => (n ? `${servers(n)} not counted.` : "");
+    const gapOf = (n) => (n ? `${plural(n, "server")} not counted.` : "");
     const count = (k) => new Set([...(a.missing[k] ?? []), ...(b.missing[k] ?? [])]).size;
     const missing = count("tools") + count("servers");
     const lists = { tools: tokenDiff(a.items.toolLists, b.items.toolLists), servers: tokenDiff(a.items.lists, b.items.lists) };
@@ -215,7 +198,7 @@ function tokenDiffs(ctx, model, was, now) {
     const sum = (ds) => ds.reduce((t, d) => ({ added: t.added + d.added, removed: t.removed + d.removed }), { added: 0, removed: 0 });
     marks.mode.fill(sum(parts.map(([, d]) => d)), gapOf(missing), sum([lists.tools, lists.servers]));
     note.hidden = !missing;
-    note.textContent = `Not counted yet: ${servers(missing)}. A status check with Codex counts them.`;
+    note.textContent = `Not counted yet: ${plural(missing, "server")}. A status check with Codex counts them.`;
   };
   draw({});
   const load = () => sizesOf(ctx).then(draw);
@@ -226,6 +209,7 @@ function termOf(text) {
   const m = /^(.*) \((\d+)\)$/.exec(text);
   return m ? [m[1], el("span", { className: "journey-count" }, m[2])] : [text];
 }
+const row = (term, ...value) => [el("dt", {}, ...termOf(term)), el("dd", {}, ...value)];
 export function pickSummary(ctx, p, mode, model, { choice = null, settings = [], oldMode = null, fromMode = null, body = null } = {}) {
   const merged = choice === "keep";
   const now = modeParts(mode, model, merged ? settings : []);
@@ -239,7 +223,6 @@ export function pickSummary(ctx, p, mode, model, { choice = null, settings = [],
     ? el("ul", { className: `journey-names ${kind}`.trim() }, ...items.map((n) => el("li", { className: n.tag === "gone" ? "gone" : "" }, n.name, wordTag(n.tag))))
     : el("span", { className: "muted" }, none);
   const count = (items) => items.filter((n) => n.tag !== "gone").length;
-  const row = (term, ...value) => [el("dt", {}, ...termOf(term)), el("dd", {}, ...value)];
   const diffRow = (dt, mark, value, ...below) => [dt, el("dd", { className: "journey-diff-row" }, el("div", { className: "journey-diff-main" }, value), mark,
     mark.later ?? null, ...below.filter(Boolean).map((node) => {
       node.classList.add("journey-diff-below");
@@ -311,14 +294,11 @@ let summaryOpen = true;
 export function configFold(state, model, mode) {
   const { settings, codex } = state.check;
   const pills = (items) => el("ul", { className: "journey-names" }, ...items.map((item) => el("li", {}, item)));
-  const row = (term, ...value) => [el("dt", {}, ...termOf(term)), el("dd", {}, ...value)];
   const list = (term, items) => (items.length ? row(`${term} (${items.length})`, pills(items)) : []);
   const label = (key) => key.replace(/[._]/g, " ").replace(/^./, (c) => c.toUpperCase());
   const provider = (key) => AGENT_LABELS[key.split(".")[0]];
-  const models = settings.filter((s) => s.key.split(".").pop() === "model");
-  const other = settings.filter((s) => !["inherit", "mcp_off"].includes(s.key) && !models.includes(s));
   const parts = modeParts(mode, model, settings);
-  const { skills, tools, off: offList } = parts;
+  const { skills, tools, off: offList, models, other } = parts;
   const servers = parts.servers.map((s) => s.name);
   const providers = [...new Set(settings.map((s) => provider(s.key)).filter(Boolean))];
   const about = mode?.sub?.description || mode?.role?.description || "";
@@ -338,13 +318,10 @@ export function configFold(state, model, mode) {
       ...offList.map((name) => el("li", { className: "journey-mcp" }, el("span", { className: "journey-dot t-muted", ariaHidden: "true" }),
         name, el("span", { className: "journey-dot-word muted" }, " · off"))))) : []),
     ...list("Providers", providers),
-    ...list("Models", models.flatMap((s) => settingValues(s.value).map((v) => (provider(s.key) ? `${v} · ${provider(s.key)}` : v)))),
+    ...list("Models", models),
     ...other.flatMap((s) => (Array.isArray(s.value) ? list(label(s.key), settingValues(s.value)) : row(label(s.key), settingValues(s.value)[0]))),
     ...(codex.length ? row(`Files (${codex.length})`, el("div", { className: "journey-changes" }, el("ul", { ariaLabel: "Files in the existing config" },
-      ...codex.map((path) => {
-        const slash = path.lastIndexOf("/") + 1;
-        return el("li", { title: FILE_NOTES[path] ?? "" }, el("code", {}, el("span", { className: "muted" }, path.slice(0, slash)), path.slice(slash)));
-      })))) : [])));
+      ...codex.map((path) => fileRow(path))))) : [])));
 }
 
 export function barItem(s, n, { done, label, current, onclick }) {

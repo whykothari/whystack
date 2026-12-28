@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use whystack_base::json_paths;
 use whystack_projects::project;
 use whystack_providers::agents::adapters::codex::codex_config;
+use whystack_providers::plugins::real;
 use whystack_stack::find_stack::short;
 use whystack_stack::stack_files::strings;
 
@@ -19,10 +20,6 @@ const SKILLS_OFF: &str = "skillsOff";
 
 fn switches() -> Vec<String> {
     vec!["skills".into(), "config".into()]
-}
-
-fn real(path: &Path) -> PathBuf {
-    path.canonicalize().unwrap_or_else(|_| path.to_path_buf())
 }
 
 fn turn_off(value: &mut Value, files: &[String]) {
@@ -186,9 +183,6 @@ impl ModeAdapter for Codex {
     }
 
     fn skills_off(&self, skills: &BTreeSet<PathBuf>) -> Value {
-        if skills.is_empty() {
-            return json!({});
-        }
         json!({ SKILLS_OFF: skills.iter().map(|skill| real(skill).join("SKILL.md")).collect::<Vec<_>>() })
     }
 
@@ -207,13 +201,6 @@ impl ModeAdapter for Codex {
         }
         if ctx.read_json(&home_cfg).is_err() {
             return Err("~/.codex/config.toml is not valid TOML, so whystack cannot undo the mode. Fix the file, then run again".into());
-        }
-        let new = ctx.env.home.join(".codex/config.toml.new");
-        if new.exists() && !new.is_file() {
-            return Err(
-                "~/.codex/config.toml.new is in the way, so whystack cannot undo the mode. Remove it, then run again"
-                    .into(),
-            );
         }
         if !staged_files::writable(&ctx.env.home.join(".codex")) {
             return Err("~/.codex is read-only, so whystack cannot undo the mode. Nothing changed".into());

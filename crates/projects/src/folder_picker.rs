@@ -1,4 +1,3 @@
-use crate::workspace::{add_folder_json, add_json};
 use serde_json::json;
 use whystack_base::run_program::{self, Spec};
 
@@ -69,16 +68,9 @@ pub fn ready_json() -> Result<String, String> {
     Ok(json!({ "ready": true }).to_string())
 }
 
-pub fn choose_json() -> Result<String, String> {
+pub fn choose(next: fn(&str) -> Result<String, String>) -> Result<String, String> {
     match pick_folder()? {
-        Some(path) => add_json(&json!({ "path": path }).to_string()),
-        None => Ok(json!({ "cancelled": true }).to_string()),
-    }
-}
-
-pub fn choose_folder_json() -> Result<String, String> {
-    match pick_folder()? {
-        Some(path) => add_folder_json(&json!({ "path": path }).to_string()),
+        Some(path) => next(&json!({ "path": path }).to_string()),
         None => Ok(json!({ "cancelled": true }).to_string()),
     }
 }

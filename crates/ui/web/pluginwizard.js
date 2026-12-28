@@ -1,26 +1,18 @@
-import { el, icon, keepFocus, postJson } from "./dom.js";
+import { el, icon, keepFocus, plural, postJson } from "./dom.js";
 import { readUsage } from "./manage.js";
+import { toolServers } from "./model.js";
 import { shelfSkills, costs, readSizes, modesOf } from "./modes.js";
 import { addServers } from "./serveradd.js";
 import { journeyBar } from "./wizard.js";
-import { MAX_DESCRIPTION, nameCheck, nameStep, pickRow, plural, sw } from "./wizardparts.js";
-import { drawDiffs, skillsStep } from "./wizardsteps.js";
+import { MAX_DESCRIPTION, nameCheck, nameStep, pickRow, sw } from "./wizardparts.js";
+import { drawDiffs, skillsStep, tokenFields } from "./wizardsteps.js";
 
 const STEPS = ["Name", "MCP servers", "Skills", "Preview"];
 let state = null;
 
 const fresh = () => ({ step: 0, reached: 0, name: "", description: "", servers: [], copied: new Map(), skills: new Set(), skillQuery: "", serverQuery: "", preview: null });
 
-function stackServers(model) {
-  return model.tools.flatMap((tool) => {
-    try {
-      return Object.entries(JSON.parse(model.text.get(`plugins/${tool.name}/mcp.json`) ?? "{}")?.mcpServers ?? {})
-        .map(([name, definition]) => ({ name, tool: tool.name, definition }));
-    } catch {
-      return [];
-    }
-  });
-}
+const stackServers = (model) => model.tools.flatMap((tool) => toolServers(tool).map(([name, definition]) => ({ name, tool: tool.name, definition })));
 
 function serversStep(w) {
   const { state, model, draw, go } = w;
@@ -44,20 +36,12 @@ function serversStep(w) {
   const picked = all.filter(on);
   const rest = all.filter((s) => !on(s));
   const newRows = state.servers.map((s) => {
-    const fields = (s.inputs ?? []).map((input) => {
-      const field = el("input", { type: input.secret ? "password" : "text", autocomplete: "off", spellcheck: false, value: s.secrets?.[input.name] ?? "", placeholder: input.name, ariaLabel: `${input.name} for ${s.name}` });
-      field.dataset.focusKey = `input:${s.name}:${input.name}`;
-      field.oninput = () => {
-        s.secrets = { ...(s.secrets ?? {}), [input.name]: field.value };
-      };
-      return el("label", { className: "token-field" }, el("span", { className: "muted small-text" }, input.name, input.secret ? " · goes to the Keychain" : ""), field);
-    });
     const remove = sw(s.name, true, () => {
       state.servers = state.servers.filter((x) => x !== s);
       changed();
     });
     return pickRow(s.name, s.source === "mac" ? "From this Mac" : s.source === "registry" ? "From the registry" : "Custom", null, remove,
-      fields.length ? el("span", { className: "token-fields" }, ...fields) : null);
+      tokenFields(s, " · goes to the Keychain"));
   });
   const taken = (n) => state.copied.has(n) || state.servers.some((s) => s.name === n);
   const add = el("button", { type: "button", className: "quiet add-server" }, icon("plus"), "Add a new MCP server");

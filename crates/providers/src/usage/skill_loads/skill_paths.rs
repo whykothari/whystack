@@ -69,26 +69,7 @@ fn script_paths(script: &str) -> Vec<String> {
 }
 
 pub fn file_url_path(url: &str) -> PathBuf {
-    let raw = url.strip_prefix("file://").unwrap_or(url).as_bytes();
-    let mut out = Vec::with_capacity(raw.len());
-    let mut i = 0;
-    while i < raw.len() {
-        let hex = raw
-            .get(i + 1..i + 3)
-            .and_then(|h| std::str::from_utf8(h).ok())
-            .and_then(|h| u8::from_str_radix(h, 16).ok());
-        match (raw[i], hex) {
-            (b'%', Some(b)) => {
-                out.push(b);
-                i += 3;
-            }
-            (b, _) => {
-                out.push(b);
-                i += 1;
-            }
-        }
-    }
-    PathBuf::from(String::from_utf8_lossy(&out).into_owned())
+    PathBuf::from(whystack_base::web_request::percent_decode(url.strip_prefix("file://").unwrap_or(url)))
 }
 
 pub fn skill_key(path: &str, home: Option<&Path>, cwd: Option<&Path>) -> String {

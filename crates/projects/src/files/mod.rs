@@ -11,3 +11,4 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use whystack_base::run_program::{self, Spec};
 use whystack_stack::find_stack::short;
+use whystack_stack::repo::inside;

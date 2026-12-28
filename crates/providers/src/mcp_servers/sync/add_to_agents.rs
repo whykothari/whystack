@@ -83,24 +83,8 @@ pub fn server_to_add(agent: &str, name: &str, all: &Map<String, Value>) -> Resul
     Ok((restore(&from, name, server)?, secret))
 }
 
-pub const MAX_STDIN: usize = 16 * 1024;
-
 pub fn run_with_input(spec: &mut Spec, input: &str) -> Result<bool, String> {
-    if input.len() > MAX_STDIN {
-        return Err(format!(
-            "the definition is {} bytes, more than the {MAX_STDIN} that the page gives a command on stdin",
-            input.len()
-        ));
-    }
-    match run_program::run(spec.input(input).limit(TOGGLE_LIMIT)) {
-        Ok(out) => Ok(out.ok),
-        Err(run_program::Error::Limit(_)) => Err("the command took too long".into()),
-        Err(e) => Err(e.into()),
-    }
-}
-
-pub fn codex_config(home: &Path) -> PathBuf {
-    home.join(".codex/config.toml")
+    Ok(run_program::run(spec.input(input).limit(TOGGLE_LIMIT))?.ok)
 }
 
 pub fn codex_tables(home: &Path) -> toml::Table {
