@@ -57,10 +57,22 @@ pub fn market_state(path: Option<&str>, repo: &Path) -> &'static str {
     }
 }
 
+#[derive(Default)]
 pub struct Agent {
     pub market: &'static str,
     pub added: HashSet<String>,
     pub every: Map<String, Value>,
+    pub unreadable: Vec<String>,
+}
+
+pub fn can_be(unreadable: &str, tool: &str) -> bool {
+    unreadable.is_empty() || tool_of(unreadable) == tool
+}
+
+impl Agent {
+    pub fn may_have(&self, tool: &str, m: &Market) -> bool {
+        !self.added.contains(&format!("{tool}@{}", m.name)) && self.unreadable.iter().any(|name| can_be(name, tool))
+    }
 }
 
 pub fn claude_home(home: &Path) -> PathBuf {
@@ -81,7 +93,7 @@ pub fn read_claude(home: &Path, m: &Market, repo: &Path) -> Agent {
         .map(|(id, _)| id.clone())
         .collect();
     let every = read_json(&dir.join("settings.json"))["enabledPlugins"].as_object().cloned().unwrap_or_default();
-    Agent { market: market_state(path, repo), added, every }
+    Agent { market: market_state(path, repo), added, every, ..Agent::default() }
 }
 
 pub fn read_codex(home: &Path, m: &Market, repo: &Path) -> Agent {
@@ -96,7 +108,7 @@ pub fn read_codex(home: &Path, m: &Market, repo: &Path) -> Agent {
         }
         every.insert(id.clone(), json!(table["enabled"] != false));
     }
-    Agent { market: market_state(path, repo), added, every }
+    Agent { market: market_state(path, repo), added, every, ..Agent::default() }
 }
 
 pub fn added_tools(agent: &str) -> HashSet<String> {
@@ -173,6 +185,7 @@ pub fn status_json(dir: &str) -> Result<String, String> {
         let mut info = json!({
             "found": found,
             "market": state.market,
+            "unreadable": state.unreadable,
             "name": crate::agents::connected_agents::name_of(agent),
             "project": has_project(agent),
             "eachProject": each_project(agent),
@@ -202,6 +215,7 @@ pub fn status_json(dir: &str) -> Result<String, String> {
                 let mut cell = json!({
                     "added": state.added.contains(&id),
                     "every": state.every.get(&id) == Some(&json!(true)),
+                    "unreadable": state.may_have(tool, &m),
                 });
                 if let Some(dir) = &project {
                     cell["project"] = project_value(agent, &home, dir, &id);
@@ -210,6 +224,7 @@ pub fn status_json(dir: &str) -> Result<String, String> {
                         "antigravity" =>
                             state.every.get(&id) == Some(&json!(true))
                                 || !state.added.contains(&id)
+                                    && !state.may_have(tool, &m)
                                     && m.dirs.get(tool).is_some_and(|p| manifest_name(p, true).as_ref() == Some(tool)),
                         _ => state.added.contains(&id),
                     });
@@ -254,9 +269,16 @@ pub fn run(agent: &str, dir: &Path, args: &[&str]) -> Result<(), String> {
     Err(format!("{agent} {} failed: {last}", args.join(" ")))
 }
 
-pub fn ensure_market(agent: &str, home: &Path, m: &Market, repo: &Path) -> Result<(), String> {
-    let state = read_agent(agent, home, m, repo).market;
-    match state {
+pub fn unreadable_error(agent: &str, tool: &str) -> String {
+    format!("whystack cannot read if {agent} has {tool}. Check `plugin list` in {agent}")
+}
+
+pub fn ensure_market(agent: &str, home: &Path, m: &Market, repo: &Path, tool: &str) -> Result<(), String> {
+    let state = read_agent(agent, home, m, repo);
+    if state.may_have(tool, m) {
+        return Err(unreadable_error(agent, tool));
+    }
+    match state.market {
         "ok" => Ok(()),
         "unknown" => Err(format!("cannot read the plugin list in {agent}")),
         "other" => Err(format!("{agent} has a marketplace named {} from another folder; remove it first", m.name)),

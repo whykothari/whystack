@@ -205,14 +205,30 @@ fn a_cli_list_gives_the_state_and_the_folder() {
 #[test]
 fn one_unreadable_entry_does_not_hide_the_others() {
     let read = |items: Value| {
-        let list = readable_plugins(items.as_array().unwrap(), Path::new("/h"))?;
-        Some(list.into_iter().map(|p| p.id).collect::<Vec<_>>())
+        let (list, unreadable) = split_plugins(items.as_array().unwrap(), Path::new("/h"))?;
+        Some((list.into_iter().map(|p| p.id).collect::<Vec<_>>(), unreadable))
     };
     let strange = json!({"name":"strange"});
     let builtin = json!({"name":"core","enabled":true,"source":"builtin"});
     let good = json!({"name":"one","enabled":true});
-    assert_eq!(read(json!([strange, good, builtin])), Some(vec!["one".to_string()]));
+    assert_eq!(read(json!([strange, good, builtin])), Some((vec!["one".to_string()], vec!["strange".to_string()])));
+    assert_eq!(read(json!([good, {"enabled":"yes"}])), Some((vec!["one".to_string()], vec![String::new()])));
     assert_eq!(read(json!([strange, builtin])), None);
-    assert_eq!(read(json!([builtin])), Some(vec![]));
-    assert_eq!(read(json!([])), Some(vec![]));
+    assert_eq!(read(json!([builtin])), Some((vec![], vec![])));
+    assert_eq!(read(json!([])), Some((vec![], vec![])));
+}
+
+#[test]
+fn an_unreadable_entry_can_be_a_tool_that_the_list_lacks() {
+    let m = Market { name: "mk".into(), tools: vec!["one".into(), "two".into()], dirs: Default::default() };
+    let state = |names: &[&str]| Agent {
+        added: ["one@mk".to_string()].into(),
+        unreadable: names.iter().map(|n| n.to_string()).collect(),
+        ..Agent::default()
+    };
+    assert!(state(&["two"]).may_have("two", &m));
+    assert!(state(&["two@mk"]).may_have("two", &m));
+    assert!(state(&[""]).may_have("two", &m));
+    assert!(!state(&["other"]).may_have("two", &m));
+    assert!(!state(&["one", ""]).may_have("one", &m));
 }

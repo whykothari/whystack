@@ -84,7 +84,7 @@ async function addPlugin(project, mode, name) {
   if (!place) return null;
   const data = await readPlugins(project.dir, true);
   const row = data.tools.find((tool) => tool.name === name);
-  for (const agent of connected(project, data).filter((id) => data.agents[id].eachProject && !data.agents[id].homeNote && !row?.[id].added)) {
+  for (const agent of connected(project, data).filter((id) => data.agents[id].eachProject && !data.agents[id].homeNote && !row?.[id].added && !row?.[id].unreadable)) {
     await postJson("api/plugins/set", { agent, what: "mac", tool: name, on: true });
   }
   if (place === MODE) {
