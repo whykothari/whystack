@@ -2,7 +2,7 @@ import { badge, el, keepFocus } from "./dom.js";
 import { COST_LABEL } from "./forms.js";
 import { COLUMNS, hrefOf, listRow, pluginList, typeTag } from "./plugins.js";
 import { pluginAdder } from "./projectadd.js";
-import { agentText, costCell, costOf, finder, note, pluginAgents, pluginEntries, pluginLock, problem, readServers, readTools, seen, servers, setEntry, setPlugin, start, tools, viewOf } from "./projectskills.js";
+import { agentText, costCell, costOf, entryAgents, entryLock, finder, note, pluginEntries, problem, readServers, readTools, seen, servers, setEntry, setPlugin, start, tools, viewOf } from "./projectskills.js";
 import { sortBy, sortHeads } from "./sortcol.js";
 import { locked } from "./projectskilllist.js";
 import { firstSentence, sw } from "./wizardparts.js";
@@ -47,8 +47,8 @@ export function projectPlugins(project, model, refreshModel) {
 
   const pluginRow = ({ entry, plugin, name, about, skills, mcp, hooks, cost }) => {
     const back = entry.off && entry.id && (model.roles ?? []).some((role) => role.name === project.mode && role.tools?.includes(name));
-    const lock = entry.id ? pluginLock(dir, entry.agents) : null;
-    const on = entry.id ? pluginAgents(dir, entry.on).length > 0 : !entry.off;
+    const lock = entryLock(dir, entry);
+    const on = entryAgents(dir, entry, entry.on).length > 0;
     const left = !on && !lock && !entry.off;
     const text = left ? `Still on in ${agentText(entry.on)}.` : entry.off ? `Removed from this project.${back ? ` It comes back if you apply the ${project.mode} mode again.` : ""}` : about;
     const toggle = () => {

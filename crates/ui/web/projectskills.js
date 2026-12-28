@@ -26,7 +26,9 @@ const pluginNote = (dir, id) => {
   return agent && !agent.project ? agent.projectNote : null;
 };
 export const pluginAgents = (dir, ids) => ids.filter((id) => !pluginNote(dir, id));
-export const pluginLock = (dir, ids) => (ids.length && !pluginAgents(dir, ids).length ? [...new Set(ids.map((id) => pluginNote(dir, id)))].join(" ") : null);
+export const entryAgents = (dir, entry, ids) => (entry.id ? pluginAgents(dir, ids) : ids.filter((id) => entry.server[id]?.switch !== false));
+export const entryLock = (dir, entry) => (entry.agents.length && !entryAgents(dir, entry, entry.agents).length
+  ? [...new Set(entry.agents.map((id) => (entry.id ? pluginNote(dir, id) : entry.server[id].why)))].join(" ") : null);
 
 export function viewOf(dir) {
   if (!views.has(dir)) views.set(dir, { agentsShut: new Set(), signIns: new Map(), query: "", pluginQuery: "", pluginSort: { key: "name", dir: 1 }, duplicates: false, skill: null, sort: { key: "always", dir: -1 }, error: "", queue: Promise.resolve(), waiting: 0 });
@@ -123,7 +125,7 @@ function setServer(dir, server, agents, on, draw) {
 }
 
 export function setEntry(dir, entry, agents, on, draw) {
-  return entry.id ? setPlugin(dir, entry.id, agents, on, draw) : setServer(dir, entry.server, agents, on, draw);
+  return entry.id ? setPlugin(dir, entry.id, agents, on, draw) : setServer(dir, entry.server, entryAgents(dir, entry, agents), on, draw);
 }
 
 export function costOf(skills, agent = null) {
