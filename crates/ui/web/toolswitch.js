@@ -90,12 +90,12 @@ export function pluginSwitches(tool, onChange = null) {
   };
 
   const agentRow = (a, row) => {
-    const other = data.agents[a].market === "other" || row[a].unreadable;
-    const name = el("span", { className: other ? "tip-host" : "" }, nameOf(data, a));
-    if (other) name.dataset.tip = blocked(data, a, row, "off");
+    const locked = data.agents[a].market === "other" || row[a].unreadable;
+    const name = el("span", { className: locked ? "tip-host" : "" }, nameOf(data, a));
+    if (locked) name.dataset.tip = blocked(data, a, row, "off");
     const now = stateOf(data, a, row);
-    return el("div", { className: `plain-row${other ? " grey" : ""}` }, name,
-      segment(`${tool} in ${nameOf(data, a)}`, other ? null : now, a, (to, label, group) => run(group, `${label} in ${nameOf(data, a)}`, [[a, now, to]], `${a}:${to}`), (v) => blocked(data, a, row, v)));
+    return el("div", { className: `plain-row${locked ? " grey" : ""}` }, name,
+      segment(`${tool} in ${nameOf(data, a)}`, locked ? null : now, a, (to, label, group) => run(group, `${label} in ${nameOf(data, a)}`, [[a, now, to]], `${a}:${to}`), (v) => blocked(data, a, row, v)));
   };
 
   const setAll = (row, usable) => {

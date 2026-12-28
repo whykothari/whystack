@@ -76,7 +76,11 @@ pub fn cli_list(agent: &str, home: &Path, args: &[&str]) -> Option<Vec<Value>> {
 }
 
 pub fn cli_plugins(agent: &str, home: &Path) -> Option<Vec<Plugin>> {
-    Some(split_plugins(&cli_list(agent, home, &["plugin", "list", "--json"])?, home)?.0)
+    Some(cli_entries(agent, home)?.0)
+}
+
+pub fn cli_entries(agent: &str, home: &Path) -> Option<(Vec<Plugin>, Vec<String>)> {
+    split_plugins(&cli_list(agent, home, &["plugin", "list", "--json"])?, home)
 }
 
 pub fn split_plugins(items: &[Value], home: &Path) -> Option<(Vec<Plugin>, Vec<String>)> {
@@ -111,8 +115,7 @@ fn read_other(agent: &str, home: &Path, m: &Market, repo: &Path) -> Agent {
         "cursor" => cursor_plugins(home),
         "opencode" | "pi" => return state,
         _ => {
-            let items = cli_list(agent, home, &["plugin", "list", "--json"]);
-            let Some((list, unreadable)) = items.and_then(|items| split_plugins(&items, home)) else {
+            let Some((list, unreadable)) = cli_entries(agent, home) else {
                 state.market = "unknown";
                 return state;
             };

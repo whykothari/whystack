@@ -212,6 +212,7 @@ fn one_unreadable_entry_does_not_hide_the_others() {
     let builtin = json!({"name":"core","enabled":true,"source":"builtin"});
     let good = json!({"name":"one","enabled":true});
     assert_eq!(read(json!([strange, good, builtin])), Some((vec!["one".to_string()], vec!["strange".to_string()])));
+    assert_eq!(read(json!([good, {"enabled":"yes"}])), Some((vec!["one".to_string()], vec![String::new()])));
     assert_eq!(read(json!([strange, builtin])), None);
     assert_eq!(read(json!([builtin])), Some((vec![], vec![])));
     assert_eq!(read(json!([])), Some((vec![], vec![])));

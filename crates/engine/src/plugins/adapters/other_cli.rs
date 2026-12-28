@@ -1,5 +1,7 @@
 use super::*;
-use whystack_providers::plugins::{agy_plugins, cli_plugins, manifest_name, market, plugin_on, read_agent, run};
+use whystack_providers::plugins::{
+    agy_plugins, can_be, cli_entries, manifest_name, market, plugin_on, read_agent, run, unreadable_error,
+};
 use whystack_stack::find_stack::short;
 
 pub struct OtherCli {
@@ -38,10 +40,13 @@ impl OtherCli {
                 edit_lists::add(&file, text, &["exclude"], json!(name))
             });
         }
-        let mut here = cli_plugins(self.id, home).ok_or("cannot read the plugins of Antigravity")?;
+        let (mut here, unreadable) = cli_entries(self.id, home).ok_or("cannot read the plugins of Antigravity")?;
         here.extend(agy_plugins(home, home, false));
         if here.iter().any(|p| p.id == name) {
             return Err(format!("{name} is off in Antigravity on this computer, so a project cannot turn it on"));
+        }
+        if unreadable.iter().any(|entry| can_be(entry, name)) {
+            return Err(unreadable_error(self.id, name));
         }
         if manifest_name(&source?, true).as_deref() != Some(name) {
             return Err(format!("{name} has no plugin.json that Antigravity reads"));

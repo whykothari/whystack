@@ -65,10 +65,13 @@ pub struct Agent {
     pub unreadable: Vec<String>,
 }
 
+pub fn can_be(unreadable: &str, tool: &str) -> bool {
+    unreadable.is_empty() || tool_of(unreadable) == tool
+}
+
 impl Agent {
     pub fn may_have(&self, tool: &str, m: &Market) -> bool {
-        !self.added.contains(&format!("{tool}@{}", m.name))
-            && self.unreadable.iter().any(|name| name.is_empty() || tool_of(name) == tool)
+        !self.added.contains(&format!("{tool}@{}", m.name)) && self.unreadable.iter().any(|name| can_be(name, tool))
     }
 }
 
@@ -221,6 +224,7 @@ pub fn status_json(dir: &str) -> Result<String, String> {
                         "antigravity" =>
                             state.every.get(&id) == Some(&json!(true))
                                 || !state.added.contains(&id)
+                                    && !state.may_have(tool, &m)
                                     && m.dirs.get(tool).is_some_and(|p| manifest_name(p, true).as_ref() == Some(tool)),
                         _ => state.added.contains(&id),
                     });
