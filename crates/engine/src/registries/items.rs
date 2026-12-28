@@ -1,6 +1,7 @@
 use super::Kind;
 use super::adapters::marketplaces::MANIFESTS;
 use super::{copy_entry, git_copy, read_entries::source_folder};
+use crate::versions;
 use serde_json::{Value, json};
 use std::path::Path;
 use whystack_stack::find_stack::root;
@@ -139,8 +140,14 @@ fn installed_kind(stack: &Path, kind: &str, name: &str) -> Result<&'static str, 
 pub fn item_update(kind: &str, name: &str) -> Result<String, String> {
     validate(name)?;
     let kind = installed_kind(&root()?, kind, name)?;
+    let key = format!("{kind}/{name}");
+    let waits = versions::pending(&crate::Env::load()?).yours.into_iter().find(|item| item.row == key);
+    if let Some(item) = waits {
+        versions::settle_now()?;
+        return Ok(json!({"ok":true,"changed":false,"said":versions::moved_text(&item, "is now")}).to_string());
+    }
     let rows = lock::read(&root()?)?;
-    let row = rows.get(&format!("{kind}/{name}")).ok_or("this item is yours, so whystack cannot update it")?;
+    let row = rows.get(&key).ok_or("this item is yours, so whystack cannot update it")?;
     copy_entry::install(&row.shop, kind, name, true, Some((kind, row))).map(|answer| answer.to_string())
 }
 

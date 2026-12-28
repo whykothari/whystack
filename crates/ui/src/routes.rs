@@ -2,7 +2,7 @@ use crate::pairing;
 use crate::transport::{JSON, TEXT, param};
 use crate::web_files::{PAGES, content_type, watch, web_dir};
 use std::time::UNIX_EPOCH;
-use whystack_engine::{self as engine, mode::mode_diff};
+use whystack_engine::{self as engine, mode::mode_diff, new_stack::project_items};
 use whystack_projects::{self as projects, files, folder_picker, workspace};
 use whystack_providers::{
     agents::{self, acp_registry, connected_agents},
@@ -53,6 +53,7 @@ pub fn route(path: &str, query: &str) -> (&'static str, &'static str, String) {
         "/api/projects/grid" => engine::mode::project_grid::grid_json(),
         "/api/project/open" => agents::adapters::open_in::list_json(&get("dir").unwrap_or_default()),
         "/api/project/setup" => engine::mode::project_grid::setup_json(&get("dir").unwrap_or_default()),
+        "/api/project/versions" => engine::versions::project_json(&get("dir").unwrap_or_default()),
         "/api/project/skills" => agent_plugins::project_skills_json(&get("dir").unwrap_or_default()),
         "/api/project/skill" => agent_plugins::project_skill_json(&get("path").unwrap_or_default()),
         "/api/project/facts" => projects::project::folder_facts::facts_json(&get("dir").unwrap_or_default()),
@@ -126,16 +127,18 @@ pub fn post(path: &str, body: &str) -> (&'static str, &'static str, String) {
         "/api/updates/cancel" => updates::cancel_json(body),
         "/api/updates/confirm" => updates::confirm_json(body),
         "/api/limits/reset" => limit_resets::reset_json(body),
-        "/api/setup" => find_stack::setup_json(body),
-        "/api/workspaces/add" => workspace::add_json(body),
-        "/api/workspaces/choose" => folder_picker::choose(workspace::add_json),
-        "/api/folders/add" => workspace::add_folder_json(body),
-        "/api/folders/choose" => folder_picker::choose(workspace::add_folder_json),
+        "/api/setup" => engine::new_stack::from_mac::setup_json(body),
+        "/api/setup/preview" => engine::new_stack::from_mac::preview_json(body),
+        "/api/workspaces/add" => project_items::add_json(body),
+        "/api/workspaces/choose" => folder_picker::choose(project_items::add_json),
+        "/api/folders/add" => project_items::add_folder_json(body),
+        "/api/folders/choose" => folder_picker::choose(project_items::add_folder_json),
         "/api/folders/pick" => folder_picker::choose(workspace::preview_json),
         "/api/folders/preview" => workspace::preview_json(body),
         "/api/workspaces/ready" => folder_picker::ready_json(),
         "/api/projects/remove" => workspace::remove_projects_json(body),
         "/api/project/open" => agents::adapters::open_in::open_json(body),
+        "/api/project/refresh" => engine::versions::refresh_json(body),
         "/api/project/write" => engine::mode::project_files::write_json(body),
         "/api/project/instructions/rename" => engine::mode::project_files::rename_json(body),
         "/api/project/skill/add" => engine::mode::project_files::add_skill_json(body),
@@ -152,7 +155,7 @@ pub fn post(path: &str, body: &str) -> (&'static str, &'static str, String) {
         "/api/stack/role/servers" => roles::role_servers_json(body, &mcp_servers::sync::stack_copy),
         "/api/stack/tool/servers" => roles::tool_servers_json(body, &mcp_servers::sync::stack_copy),
         "/api/stack/plugin" => roles::plugin_json(body, &mcp_servers::sync::stack_copy),
-        "/api/stack/refresh" => registry::refresh_json(body),
+        "/api/stack/refresh" => engine::versions::refresh_modes_json(body),
         "/api/registries/add" => engine::registries::add_json(body),
         "/api/registries/remove" => engine::registries::remove_json(body),
         "/api/registries/update" => engine::registries::update_json(body),

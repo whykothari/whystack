@@ -12,6 +12,13 @@ export function forgetWorkspaces() {
 export function projectHref(dir) {
   return `#/projects/${encodeURIComponent(dir)}`;
 }
+function tellCopied({ copied = [], copyErrors = [] }, lead = "") {
+  const names = copied.slice(0, 5).map((item) => `${item.name} (${item.kind})`).join(", ");
+  const more = copied.length > 5 ? ` and ${copied.length - 5} more` : "";
+  const text = copied.length ? `Copied to your stack, off until you add them to a role: ${names}${more}.` : "";
+  if (lead || text) toast(`${lead} ${text}`.trim());
+  return copyErrors.join(" ");
+}
 export function workspaceAdder({ picker, hint, onAdded }) {
   const status = el("p", { className: "small-text", role: "status" });
   const fail = (error) => { status.className = "small-text warn"; status.textContent = error.message; };
@@ -28,6 +35,8 @@ export function workspaceAdder({ picker, hint, onAdded }) {
         if (!result.cancelled) {
           workspaces = Promise.resolve(result);
           await onAdded(result);
+          const left = tellCopied(result);
+          if (left) fail(new Error(left));
         }
       } catch (error) {
         fail(error);
@@ -49,6 +58,8 @@ export function workspaceAdder({ picker, hint, onAdded }) {
       const result = await postJson("api/workspaces/add", { path: input.value });
       workspaces = Promise.resolve(result);
       await onAdded(result);
+      const left = tellCopied(result);
+      if (left) fail(new Error(left));
     } catch (error) {
       fail(error);
     }
@@ -115,9 +126,10 @@ function folderButton(picker, report, onAdded) {
       const found = await ask();
       report("");
       if (found.cancelled) return;
-      toast(found.known ? `${found.path} is already on this page.`
+      const left = tellCopied(found, found.known ? `${found.path} is already on this page.`
         : found.workspace ? `Added ${found.path} with ${plural(found.projects, "project")}.` : `Added the project ${found.path}.`);
       if (!found.known) onAdded();
+      if (left) report(left);
     } catch (error) {
       report(error.message);
     } finally {
@@ -126,18 +138,6 @@ function folderButton(picker, report, onAdded) {
     }
   };
   return button;
-}
-export async function saveWorkspaces(text) {
-  const failed = [];
-  for (const path of text.split("\n").map((l) => l.trim()).filter(Boolean)) {
-    try {
-      await postJson("api/workspaces/add", { path });
-    } catch (error) {
-      failed.push(error.message);
-    }
-  }
-  forgetWorkspaces();
-  return failed;
 }
 
 function buildSection() {

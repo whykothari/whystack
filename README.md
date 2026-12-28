@@ -117,7 +117,7 @@ whystack brings skills, plugins, MCP servers, and hooks. It does not manage agen
 | `whystack deps` | Write the dependencies of each role in `.claude-plugin/marketplace.json` from `inherit` in its config. |
 | `whystack undo [folder \| --computer]` | Undo the last change that whystack made in a project, or with `--computer` on this computer. |
 | `whystack stats` | Count how often each connected agent loaded each skill in the last 30 days. |
-| `whystack init [--default \| --empty \| --from <git URL or folder>]` | Put a stack in `~/.whystack/stack`. See [A stack of your own](#a-stack-of-your-own). |
+| `whystack init [--default \| --empty \| --this-mac \| --from <git URL or folder>]` | Put a stack in `~/.whystack/stack`. See [A stack of your own](#a-stack-of-your-own). |
 | `whystack registry list \| add \| remove \| update` | Manage the registries that the Add menus read. See [Registries](#registries). |
 | `whystack ui` | Open whystack-ui. In a clone with no whystack-ui on PATH, it builds one with cargo first. |
 | `whystack doctor` | Check the home, the stack, the state folder, the records, the vault key, git, and the versions of whystack-cli and whystack-ui. It changes nothing. |
@@ -136,6 +136,7 @@ Run `whystack init` to set up `~/.whystack/stack`. The first page of whystack-ui
 | --- | --- | --- |
 | Starter roles | `whystack init --default` | Core and the roles in the registry's `starter.toml`, with their sub-roles, inherited roles, skills, and plugins. |
 | Empty | `whystack init --empty` | Core with empty lists and an empty `whystack.lock`. This works offline. |
+| This Mac | `whystack init --this-mac` | Core with the skills, plugins, hooks, and MCP servers that your agents have now. It shows each change first. `whystack undo --computer` puts your files back. |
 | Your stack | `whystack init --from <git URL or folder>` | A clone that keeps its `origin`, or a link to an existing local folder. |
 
 Starter roles and Empty each create a new git repo with one commit and no `origin`.

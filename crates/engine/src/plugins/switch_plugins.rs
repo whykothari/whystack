@@ -71,6 +71,7 @@ pub fn set_json(body: &str) -> Result<String, String> {
     match what {
         "mac" => {
             if on.ok_or("on is missing")? {
+                crate::versions::settle_now()?;
                 ensure_market(agent, &home, &m, &repo, tool)?;
                 adapter.add(&home, &id)?;
             } else {

@@ -52,7 +52,7 @@ impl Format {
                 && file.extension().is_some_and(|e| e == "json"))
     }
 
-    fn files(self, dir: &Path, project: bool, errors: &mut Errors) -> Vec<PathBuf> {
+    pub fn files(self, dir: &Path, project: bool, errors: &mut Errors) -> Vec<PathBuf> {
         let path = self.path(dir, project);
         if !path.ends_with("whystack.json") {
             return vec![path];

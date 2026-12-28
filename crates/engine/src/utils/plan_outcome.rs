@@ -44,6 +44,10 @@ pub trait Job {
 
     fn history(&self) -> &'static str;
 
+    fn settles(&self) -> bool {
+        false
+    }
+
     fn run(&self, ctx: &mut Ctx<Self::State>, applying: bool) -> Result<(bool, Vec<String>), String>;
 }
 
@@ -179,6 +183,13 @@ pub fn apply_with<J: Job>(env: Env, job: &J, want: Option<&str>) -> Outcome {
     }
 }
 
+const NOT_ALL: &str = "but not all of it";
+const NOT_BACK: &str = "The roll back failed too";
+
+pub fn rolled_back_in_part(outcome: &Outcome) -> bool {
+    outcome.out.iter().any(|l| matches!(l, Line::Say(text) if text.contains(NOT_ALL) || text.contains(NOT_BACK)))
+}
+
 fn roll_back(db: &Connection, state: &Path, id: Option<i64>, why: String, done_note: &str) -> String {
     let Some(id) = id else {
         return format!("{why}{done_note}");
@@ -193,9 +204,9 @@ fn roll_back(db: &Connection, state: &Path, id: Option<i64>, why: String, done_n
     match done {
         Ok(left) if left.is_empty() => format!("{why}{done_note}"),
         Ok(left) => {
-            format!("{why}, so whystack put back what this run changed, but not all of it: {}", left.join("; "))
+            format!("{why}, so whystack put back what this run changed, {NOT_ALL}: {}", left.join("; "))
         }
-        Err(e) => format!("{why}. The roll back failed too: {e}"),
+        Err(e) => format!("{why}. {NOT_BACK}: {e}"),
     }
 }
 
@@ -216,9 +227,39 @@ pub fn left_over(expect: &[Expect]) -> Vec<String> {
         .collect()
 }
 
+fn settle_first<'a, J: Job>(
+    env: Env,
+    job: &J,
+    want: Option<&'a str>,
+    out: &mut Vec<Line>,
+) -> Result<(Env, Option<&'a str>), String> {
+    if !job.settles() {
+        return Ok((env, want));
+    }
+    if versions::pending(&env).is_empty() {
+        versions::settle(&env.stack, &env.state)?;
+        return Ok((env, want));
+    }
+    let env = match want {
+        None => env,
+        Some(sum) => {
+            let mut ctx = Ctx::<J::State>::new(env, job.kind(), true)?;
+            ctx.dry = false;
+            let plan = finish_plan(&mut ctx, job, true);
+            if plan.error.is_some() || plan.sum != sum {
+                return Ok((ctx.env, want));
+            }
+            ctx.env
+        }
+    };
+    out.extend(versions::settle(&env.stack, &env.state)?);
+    Ok((env, None))
+}
+
 fn apply_inner<J: Job>(env: Env, job: &J, want: Option<&str>, out: &mut Vec<Line>) -> Result<(bool, bool), String> {
     let state = env.state.clone();
     let _lock = change_lock::lock(&state)?;
+    let (env, want) = settle_first(env, job, want, out)?;
     let mut ctx = Ctx::<J::State>::new(env, job.kind(), false)?;
     ctx.dry = false;
     out.extend(undo_files::rollback_stale(&ctx.db, &state)?.into_iter().map(Line::Say));

@@ -239,7 +239,9 @@ pub fn has_copies(db: &Connection, id: i64) -> bool {
     if files.iter().any(|f| f["data"].is_null()) {
         return false;
     }
-    !files.is_empty() || undos(db, id).is_ok_and(|u| u.iter().any(|u| !matches!(u, run_acts::Undo::Keep(_))))
+    !files.is_empty()
+        || undos(db, id)
+            .is_ok_and(|u| u.iter().any(|u| !matches!(u, run_acts::Undo::Keep(_) | run_acts::Undo::AfterFail(_))))
 }
 
 pub fn drop_copies(db: &Connection, project: &str, keep: Option<i64>) -> Result<(), String> {

@@ -1,7 +1,7 @@
 use super::git_copy::{Record, is_old};
 use super::read_entries::{Kind, entries, shape};
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 const SERVER: &str = r#"{"mcpServers":{"s":{"type":"stdio","command":"npx"}}}"#;
 
@@ -118,7 +118,7 @@ fn tries_a_refresh_once_a_day_even_after_a_failure() {
 use super::adapters::marketplaces::MARKETPLACES;
 use super::{BUILT_IN, cache_dir, item_undo_json, item_update_json, list_json, pick_json, update};
 use serde_json::{Value, json};
-use std::path::Path;
+mod edited;
 use std::process::Command;
 use whystack_stack::registry::lock;
 

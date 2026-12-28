@@ -54,12 +54,15 @@ export function folderPicker() {
       item.remove();
       say("");
       relabel();
+      changed();
     };
     list.append(item);
     say("");
     relabel();
+    changed();
   };
   let relabel = () => {};
+  let changed = () => {};
   const typed = () => {
     const input = el("input", { type: "text", placeholder: "~/workspace", spellcheck: false, autocomplete: "off", ariaLabel: "Folder path" });
     const button = el("button", { type: "button" }, "Add folder");
@@ -101,5 +104,5 @@ export function folderPicker() {
     return button;
   };
   getJson("api/workspaces").then((data) => controls.replaceChildren(data.picker ? native() : typed()), () => controls.replaceChildren(typed()));
-  return { node: el("div", { className: "folder-picker" }, list, controls, status), paths: () => [...paths] };
+  return { node: el("div", { className: "folder-picker" }, list, controls, status), paths: () => [...paths], onChange: (run) => { changed = run; } };
 }

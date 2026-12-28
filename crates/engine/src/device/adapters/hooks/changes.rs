@@ -34,7 +34,7 @@ fn backup(home: &Path, path: &Path, text: &str) -> Result<(), String> {
     safe_write::write(&dest, text, Some(0o600)).map_err(err)
 }
 
-fn without_tables(text: &str, prefix: &str) -> (String, usize) {
+pub(crate) fn without_tables(text: &str, prefix: &str) -> (String, usize) {
     let (mut out, mut notes) = (String::new(), String::new());
     let (mut at, mut inside) = (None, false);
     for line in text.split_inclusive('\n') {

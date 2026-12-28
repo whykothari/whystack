@@ -20,6 +20,7 @@ step bash tests/lines.sh
 step bash tests/arch.sh
 step bash tests/public.sh
 step bash tests/docs.sh
+step bash tests/pages.sh
 step bash tests/dependencies.sh
 step cargo test --workspace --locked
 step bash tests/cli.sh

@@ -257,7 +257,12 @@ impl Job for Link {
         HISTORY
     }
 
+    fn settles(&self) -> bool {
+        !self.dry
+    }
+
     fn run(&self, ctx: &mut Ctx, _applying: bool) -> Result<(bool, Vec<String>), String> {
+        versions::say_pending(ctx);
         if !self.dry && whystack_stack::registry::on(&ctx.env.stack.root) {
             whystack_stack::registry::refresh(&ctx.env.stack, &[])?;
         }

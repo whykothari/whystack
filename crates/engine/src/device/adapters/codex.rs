@@ -15,6 +15,13 @@ impl DeviceAdapter for Codex {
         whystack_providers::agents::adapters::codex::codex_config(home)
     }
 
+    fn own_plugin(&self) -> (&'static str, &'static str) {
+        (
+            "~/.codex/plugins",
+            "whystack@whystack-plugins\nthe marketplace claude-plugins-official\nin config.toml, whystack.default_tools_approval_mode = \"writes\"\n",
+        )
+    }
+
     fn install_plugin(&self, ctx: &mut Ctx, bin: &str, top: &str) -> Result<(), String> {
         let listed = run_text(bin, &["plugin", "marketplace", "list"]);
         let has = |name: &str| listed.lines().any(|l| l.split_whitespace().next() == Some(name));

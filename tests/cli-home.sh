@@ -267,3 +267,14 @@ sub="$(ls "$HOME/.whystack/stack/roles/engineering/" | grep -vx engineering | he
 { echo 'tools = []'; cat "$HOME/.whystack/stack/roles/engineering/$sub/$sub.toml"; } >"$work/sub.toml"
 mv "$work/sub.toml" "$HOME/.whystack/stack/roles/engineering/$sub/$sub.toml"
 refuse "check fails on the tools key" "$whystack" check
+
+fresh "this mac home"
+mkdir -p "$HOME/.claude/skills/My_Skill"
+printf -- '---\nname: my-skill\ndescription: Test skill.\n---\nText\n' >"$HOME/.claude/skills/My_Skill/SKILL.md"
+echo '{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"DB_PASSWORD=hunter2 true"}]}]}}' >"$HOME/.claude/settings.json"
+expect "init from this Mac" "$whystack" init --this-mac --yes
+! has "$work/out" hunter2 && pass "the import does not print a password" || fail "the import does not print a password"
+has "$work/out" "a hook in ~/.claude/settings.json" && pass "the import names the file of a hook that stays" || fail "the import names the file of a hook that stays"
+! grep -rq hunter2 "$HOME/.whystack/stack" && pass "no password is in the stack" || fail "no password is in the stack"
+[ -f "$HOME/.whystack/stack/skills/my-skill/SKILL.md" ] && [ ! -e "$HOME/.claude/skills/My_Skill" ] && pass "a renamed skill moves" || fail "a renamed skill moves"
+refuse "init with the same option twice" "$whystack" init --this-mac --this-mac

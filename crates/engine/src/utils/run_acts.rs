@@ -37,6 +37,7 @@ pub enum Undo {
     Act(Act),
     Put { from: PathBuf, to: PathBuf },
     Keep(String),
+    AfterFail(Act),
     IfLink { path: PathBuf, now: Option<PathBuf>, then: Box<Undo> },
     IfServer { dir: PathBuf, name: String, sum: String, then: Box<Undo> },
     Plugin { id: String, scope: String, reinstall: bool },
@@ -48,6 +49,7 @@ impl Undo {
             Undo::Act(act) => json!({ "act": act.to_json() }),
             Undo::Put { from, to } => json!({ "put": from.display().to_string(), "to": to.display().to_string() }),
             Undo::Keep(why) => json!({ "keep": why }),
+            Undo::AfterFail(act) => json!({ "after_fail": act.to_json() }),
             Undo::IfLink { path, now, then } => json!({ "if_link": path.display().to_string(),
                 "now": now.as_ref().map(|n| n.display().to_string()), "then": then.to_json() }),
             Undo::IfServer { dir, name, sum, then } => {
@@ -61,6 +63,9 @@ impl Undo {
         let path = |k: &str| v[k].as_str().map(PathBuf::from);
         if let Some(why) = v["keep"].as_str() {
             return Some(Undo::Keep(why.to_string()));
+        }
+        if v["after_fail"].is_object() {
+            return Act::from_json(&v["after_fail"]).map(Undo::AfterFail);
         }
         let then = || Undo::from_json(&v["then"]).map(Box::new);
         if let Some(at) = path("if_link") {
@@ -84,6 +89,7 @@ impl Undo {
             Undo::Act(act) => act.shown(),
             Undo::Put { from, to } => format!("move {} back to {}", short(from), short(to)),
             Undo::Keep(why) => why.clone(),
+            Undo::AfterFail(act) => format!("{} after a failed run", act.shown()),
             Undo::IfLink { then, .. } | Undo::IfServer { then, .. } => then.shown(),
             Undo::Plugin { id, reinstall: false, .. } => {
                 format!("remove the plugin {id} after a failed run, else turn it off")
@@ -110,6 +116,11 @@ impl Act {
     }
 }
 
+fn after_fail(program: &str, args: &[&str]) -> Undo {
+    let args = args.iter().map(|a| a.to_string()).collect();
+    Undo::AfterFail(Act::Run { program: program.into(), args, dir: None, stdin: None })
+}
+
 pub fn undo_of_run(program: &str, args: &[String], dir: &Option<PathBuf>) -> Undo {
     let words: Vec<&str> = args.iter().map(String::as_str).collect();
     match (program, words.as_slice()) {
@@ -123,6 +134,13 @@ pub fn undo_of_run(program: &str, args: &[String], dir: &Option<PathBuf>) -> Und
             Undo::Plugin { id: id.to_string(), scope: scope.to_string(), reinstall: false }
         }
         ("claude", ["mcp", "remove", ..]) => Undo::Keep("the undo copy of ~/.claude.json puts the server back".into()),
+        (_, ["plugin", "add", id]) => after_fail(program, &["plugin", "remove", id]),
+        (_, ["plugin", "marketplace", "add", from]) if Path::new(from).is_dir() => {
+            match Stack::load(Path::new(from)).ok().and_then(|s| s.market["name"].as_str().map(str::to_string)) {
+                Some(name) => after_fail(program, &["plugin", "marketplace", "remove", &name]),
+                None => Undo::Keep("the marketplace has no name, so it stays".into()),
+            }
+        }
         _ => Undo::Keep("plugins and marketplaces serve all projects, so they stay".into()),
     }
 }
@@ -146,6 +164,12 @@ pub fn undo_after_replace(before: &[Act], act: &Act, undo: Undo) -> Undo {
     };
     if let Some((scope, id, _)) = replaced("plugin", "install", "uninstall") {
         return Undo::Plugin { id, scope, reinstall: true };
+    }
+    if let (Undo::AfterFail(Act::Run { args: back, .. }), Act::Run { program, args, .. }) = (&undo, act)
+        && args.get(1).is_some_and(|verb| verb == "add")
+        && before.iter().any(|a| matches!(a, Act::Run { program: p, args, .. } if p == program && args == back))
+    {
+        return Undo::Keep("the plugin was there before this run, so it stays".into());
     }
     match replaced("mcp", "add-json", "remove") {
         Some(_) => Undo::Keep("the undo copy of ~/.claude.json puts the old server back".into()),
@@ -217,7 +241,7 @@ pub fn plugin_run(verb: &str, id: &str, scope: &str) -> Act {
 
 pub fn run_undo(undo: &Undo, state: &Path, out: &mut Vec<Line>) -> Result<(), String> {
     match undo {
-        Undo::Act(act) => run_act(act, state, out).map(drop),
+        Undo::Act(act) | Undo::AfterFail(act) => run_act(act, state, out).map(drop),
         Undo::Put { from, to } => {
             match fs::symlink_metadata(to) {
                 Ok(m) if m.file_type().is_symlink() => {

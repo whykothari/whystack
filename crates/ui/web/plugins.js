@@ -11,6 +11,7 @@ import { findAll, byName } from "./search.js";
 import { sortHeads, sortBy } from "./sortcol.js";
 import { marketModal } from "./serveradd.js";
 import { mark, stackIcon, withMark } from "./marks.js";
+import { manifestVersion } from "./versions.js";
 
 const CLAUDE = ".claude-plugin/marketplace.json";
 const EXTENSION = "com.whykothari.whystack";
@@ -97,12 +98,13 @@ function pictureUrl(folder, src) {
   return `/stack-pictures/${parts.map(encodeURIComponent).join("/")}`;
 }
 
-function facts(plugin, servers) {
+function facts(plugin, servers, model) {
   const m = plugin.manifest;
+  const version = m.version ?? manifestVersion(model, plugin.path);
   const repo = typeof m.repository === "string" ? m.repository : m.repository?.url;
   const rows = [
     ...servers.map((s) => ["URL", s.runs || s.name]),
-    ["Version", [m.version, m.license].filter(Boolean).join(" · ")],
+    ["Version", [version, m.license].filter(Boolean).join(" · ")],
     ["Author", m.author?.name ?? (typeof m.author === "string" ? m.author : "")],
     ["Source", /^https:\/\//.test(repo ?? "") ? el("a", { href: repo, target: "_blank", rel: "noopener noreferrer" }, repo.replace(/^https:\/\/(www\.)?(github\.com\/)?/, "")) : repo],
   ].filter(([, value]) => value);
@@ -113,7 +115,7 @@ function overview(plugin, list, model, servers) {
   const readme = model.text.get(`${plugin.path}/README.md`);
   const links = (title, names) => (names.length ? [el("h2", {}, title), plainRows(names.map((n) => pluginLink(n, list)))] : []);
   return [
-    facts(plugin, servers),
+    facts(plugin, servers, model),
     ...(plugin.tool?.usedBy.length ? [] : links("Needed by", plugin.neededBy)),
     readme ? el("div", { className: "md" }, ...markdown(withoutFrontmatter(readme).replace(/^\s*# .*\n/, ""), (src) => pictureUrl(plugin.path, src))) : null,
   ];

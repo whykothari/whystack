@@ -25,6 +25,9 @@ fn put_back(
     if now == wrote || now == old {
         return Some(old.cloned());
     }
+    if now.is_none() && old == Some(&json!({})) {
+        return None;
+    }
     if json_paths::is_server(at) {
         left.push(at.to_vec());
         return None;
@@ -54,14 +57,30 @@ fn put_back(
     if out.is_empty() && old.is_none() { Some(None) } else { Some(Some(Value::Object(out))) }
 }
 
+fn exact(entry: &Entry) -> bool {
+    entry.data.as_ref().is_some_and(|d| d["exact"] == true) && same_hash(&entry.path, &entry.new_hash)
+}
+
+fn puts_plugins_back(entry: &Entry) -> bool {
+    let keys = entry.data.as_ref().and_then(|d| d["keys"].as_array()).into_iter().flatten();
+    exact(entry) && keys.into_iter().any(|k| k["path"][0] == "enabledPlugins")
+}
+
 pub fn revert(entry: &Entry, skipped: &mut Vec<String>) -> Result<(), String> {
     let path = &entry.path;
+    if same_hash(path, &entry.old_hash) {
+        return Ok(());
+    }
     let Some(data) = &entry.data else {
         skipped.push(format!("{} has no old copy", short(path)));
         return Ok(());
     };
     match entry.kind.as_str() {
         "skill-list" => crate::device::adapters::skill_lists::revert(path, data, skipped),
+        "keys" if exact(entry) => match data["old"].as_str() {
+            Some(old) => write_text(path, old, None)?,
+            None => fs::remove_file(path).map_err(|e| e.to_string())?,
+        },
         "keys" => {
             let Some(text) = fs::read_to_string(path).ok() else {
                 if data["made"] != Value::Bool(true) {
@@ -125,7 +144,7 @@ pub fn revert_all(db: &Connection, state: &Path, id: i64, failed_run: bool) -> R
     let mut said = Vec::new();
     let undos = change_history::undos(db, id)?;
     for undo in undos.iter().rev() {
-        if !failed_run && matches!(undo, run_acts::Undo::Plugin { .. }) {
+        if !failed_run && matches!(undo, run_acts::Undo::Plugin { .. } | run_acts::Undo::AfterFail(_)) {
             continue;
         }
         if let Err(e) = run_acts::run_undo(undo, state, &mut said) {
@@ -135,10 +154,12 @@ pub fn revert_all(db: &Connection, state: &Path, id: i64, failed_run: bool) -> R
     skipped.extend(said.into_iter().map(|line| match line {
         Line::Say(text) | Line::Raw(text) => text,
     }));
-    for entry in change_history::entries(db, id, key.as_ref())?.iter().rev() {
+    let entries = change_history::entries(db, id, key.as_ref())?;
+    let plugins_back = entries.iter().any(puts_plugins_back);
+    for entry in entries.iter().rev() {
         revert(entry, &mut skipped)?;
     }
-    for undo in undos.iter().filter(|_| !failed_run) {
+    for undo in undos.iter().filter(|_| !failed_run && !plugins_back) {
         if let run_acts::Undo::Plugin { id, scope, reinstall: false } = undo
             && let Err(e) = run_acts::run_act(&run_acts::plugin_run("disable", id, scope), state, &mut Vec::new())
         {

@@ -83,6 +83,13 @@ fn dry_run(ask: ModeAsk) -> ExitCode {
     ExitCode::SUCCESS
 }
 
+fn apply(ask: &ModeAsk, sum: Option<&str>) -> ExitCode {
+    match whystack_stack::repo::stack_writer() {
+        Ok(_held) => done(engine::apply(ask, sum)),
+        Err(e) => fail(&e, 1),
+    }
+}
+
 fn interactive(mut ask: ModeAsk) -> ExitCode {
     ask.yes = true;
     let plan = match engine::plan(&ask.clone(), true) {
@@ -116,7 +123,7 @@ fn interactive(mut ask: ModeAsk) -> ExitCode {
             Err(e) => return fail(&e, 1),
         }
     }
-    done(engine::apply(&ask, Some(&sum)))
+    apply(&ask, Some(&sum))
 }
 
 pub fn run(args: &[String]) -> ExitCode {
@@ -136,7 +143,7 @@ pub fn run(args: &[String]) -> ExitCode {
     if std::io::stdin().is_terminal() && !ask.yes {
         return interactive(ask);
     }
-    done(engine::apply(&ask, None))
+    apply(&ask, None)
 }
 
 pub fn applied(dir: Option<&str>) -> ExitCode {

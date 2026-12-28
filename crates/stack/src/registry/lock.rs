@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 
-const FILE: &str = "whystack.lock";
+pub const FILE: &str = "whystack.lock";
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Row {
@@ -53,10 +53,13 @@ pub fn read(stack: &Path) -> Result<Rows, String> {
     rows.into_iter().map(|(key, table)| Ok((key, Row::from_fields(&table)?))).collect()
 }
 
-pub fn write(stack: &Path, rows: &Rows) -> Result<(), String> {
+pub fn text(rows: &Rows) -> String {
     let tables: BTreeMap<_, _> = rows.iter().map(|(k, v)| (k, v.fields())).collect();
-    let text = whystack_base::toml_text::to_toml(&serde_json::json!(tables));
-    crate::stack_files::save_text(&stack.join(FILE), FILE, &text)
+    whystack_base::toml_text::to_toml(&serde_json::json!(tables))
+}
+
+pub fn write(stack: &Path, rows: &Rows) -> Result<(), String> {
+    crate::stack_files::save_text(&stack.join(FILE), FILE, &text(rows))
 }
 
 pub fn drop(stack: &Path, kind: &str, name: &str) -> Result<(), String> {

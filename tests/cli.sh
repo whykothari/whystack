@@ -2,7 +2,7 @@
 set -euo pipefail
 exec </dev/null
 
-parts="home spaces files dry modes worktrees registries health"
+parts="home spaces files dry modes versions worktrees registries health"
 part="${1:-}"
 repo="$(cd "$(dirname "$0")/.." && pwd -P)"
 work="$(mktemp -d "${TMPDIR:-/tmp}/whystack-test.XXXXXX")"
@@ -11,10 +11,13 @@ work="$(cd "$work" && pwd -P)"
 mkdir -p "$work/bin"
 built="${2:-}"
 if [ -z "$built" ]; then
-	cargo build --quiet --manifest-path "$repo/Cargo.toml" -p whystack-cli -p whystack-mcp
+	cargo build --quiet --manifest-path "$repo/Cargo.toml" -p whystack-cli -p whystack-mcp -p whystack-ui
 	built="$repo/target/debug"
 fi
 cp "$built/whystack-cli" "$built/whystack-mcp" "$work/bin/"
+server="$built/page-server"
+[ -f "$server" ] || server="$built/whystack-ui"
+cp "$server" "$work/bin/page-server"
 
 if [ -z "$part" ]; then
 	failed=""
