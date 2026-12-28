@@ -93,7 +93,7 @@ const MCP_STATES = {
   needs_login: [6, "warn", "sign in"],
   failed: [7, "fail", "failed"],
 };
-export const AGENT_LABELS = { claude: "Claude", codex: "Codex", opencode: "OpenCode", antigravity: "Antigravity", cursor: "Cursor", vscode: "VS Code", copilot: "Copilot" };
+export const AGENT_LABELS = { claude: "Claude", codex: "Codex", opencode: "OpenCode", antigravity: "Antigravity", cursor: "Cursor", vscode: "VS Code", copilot: "Copilot", grok: "Grok", pi: "Pi" };
 export const serverKey = (name) => name.replace(/^plugin:[^:]+:/, "").replace(/^claude\.ai /, "").toLowerCase();
 export const newChecks = () => ({ files: new Map(), mcp: new Map(), off: null });
 function filesOf(ctx, dir) {

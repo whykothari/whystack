@@ -14,7 +14,7 @@ pub const AGENT: Agent = Agent {
     bins: &["grok"],
     apps: &[],
     config: ".grok",
-    mcp: false,
+    mcp: true,
     acp: "grok-build",
     install: Install::Npm("@xai-official/grok"),
     site: "https://x.ai/cli",

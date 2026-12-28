@@ -22,6 +22,11 @@ pub fn checked(body: &str) -> Result<(PathBuf, String, String, PathBuf), String>
     Ok((dir, agent, name, bin))
 }
 
+fn sign_in_args(agent: &str, act: &str, dir: &Path, name: &str) -> Result<Vec<String>, String> {
+    let home = home().ok_or("cannot find your home folder")?;
+    Ok(adapters::sign_in_args(agent, act, &home, dir, name))
+}
+
 pub fn login_json(body: &str) -> Result<String, String> {
     let (dir, agent, name, bin) = checked(body)?;
     if acts(&agent).mcp_login_needs_terminal() {
@@ -37,7 +42,7 @@ pub fn login_json(body: &str) -> Result<String, String> {
         return Err(format!("a sign-in to {name} in {agent} already waits for the browser"));
     }
     let child = run_program::spawn(
-        Spec::new(bin).current_dir(&dir).args(["mcp", "login", &name]),
+        Spec::new(bin).current_dir(&dir).args(sign_in_args(&agent, "login", &dir, &name)?),
         Stdio::null(),
         Stdio::null(),
     )
@@ -48,9 +53,9 @@ pub fn login_json(body: &str) -> Result<String, String> {
 }
 
 pub fn logout_json(body: &str) -> Result<String, String> {
-    let (dir, _, name, bin) = checked(body)?;
+    let (dir, agent, name, bin) = checked(body)?;
     let mut command = Spec::new(bin);
-    command.current_dir(&dir).args(["mcp", "logout", &name]);
+    command.current_dir(&dir).args(sign_in_args(&agent, "logout", &dir, &name)?);
     let (ok, _) = run_capped(&mut command, LOGOUT_LIMIT)?;
     Ok(json!({ "ok": ok }).to_string())
 }

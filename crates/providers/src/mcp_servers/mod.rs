@@ -12,6 +12,7 @@ use whystack_base::terminal;
 use whystack_base::whystack_folders::state_dir;
 use whystack_stack::find_stack::home;
 
+pub mod adapters;
 mod config_files;
 pub mod public_registry;
 mod read_servers;

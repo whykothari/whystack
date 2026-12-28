@@ -9,7 +9,7 @@ pub const AGENT: Agent = Agent {
     bins: &["pi"],
     apps: &[],
     config: ".pi",
-    mcp: false,
+    mcp: true,
     acp: "pi-acp",
     install: Install::Npm("@earendil-works/pi-coding-agent"),
     site: "https://pi.dev",

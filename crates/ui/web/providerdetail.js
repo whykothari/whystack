@@ -4,6 +4,7 @@ import { askUpdate, updates } from "./updatesarea.js";
 import { limitList, resetText } from "./usage.js";
 import { data, tokensOf, whole } from "./usagedata.js";
 import { summary } from "./usagechart.js";
+import { mcpSection } from "./mcpsection.js";
 
 const LOGIN_STATE = {
   waiting: "Finish the sign-in in the browser.",
@@ -119,6 +120,16 @@ function limits(w) {
   return row(w.label, bar, `${Math.round(percent)}% used`, el("span", { className: "muted" }, resetText(w.resetsAt)));
 }
 
+const serverPanels = new Map();
+function serverPanel(p) {
+  if (!serverPanels.has(p.id)) {
+    const panel = el("details", { className: "mcp-fold" }, el("summary", {}, icon("chevron"), "MCP servers"));
+    panel.addEventListener("toggle", () => panel.append(el("div", { style: "padding: 0 12px 12px" }, ...mcpSection({ dir: "~" }, null, [p.id], { title: "On this computer", empty: "This agent lists no MCP server." }))), { once: true });
+    serverPanels.set(p.id, panel);
+  }
+  return serverPanels.get(p.id);
+}
+
 function serverRow(id, servers) {
   const states = servers.map((s) => s[id]).filter((s) => s && s.copy !== false).map((s) => s.state);
   const count = (...values) => states.filter((s) => values.includes(s)).length;
@@ -161,6 +172,7 @@ export function productBlock(p, refresh, toggle, warning) {
     warning && p.message ? el("p", { className: "provider-issue" }, p.message) : null,
     agent ? el("dl", {}, account(p, refresh), row("In whystack", connection(p))) : null,
     agent ? el("dl", { dataset: { providerUsage: p.id, mcp: p.mcpCheck || "" } }) : null,
+    agent && p.connected && p.mcpCheck ? serverPanel(p) : null,
     el("dl", {}, ...paths.map(([name, path]) => row(name, el("code", {}, path)))),
     p.kind === "app" ? el("p", { className: "muted" }, "whystack does not use chat apps.") : null);
 }

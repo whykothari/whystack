@@ -2,6 +2,7 @@ import { el, icon, keepFocus, getJson, plural, postJson } from "./dom.js";
 import { COST_LABEL } from "./forms.js";
 import { warnSign } from "./hookdetail.js";
 import { mark, withMark } from "./marks.js";
+import { mcpSection } from "./mcpsection.js";
 import { AGENTS, askTrust, costCell, costOf, flip, logosOf, note, pluginEntries, prepare, problem, readServers, readTools, seen, servers, start, tools, viewOf } from "./projectskills.js";
 
 const SERVER_ISSUE = { needs_login: "Needs a sign-in", failed: "Does not start", pending: "Not approved" };
@@ -12,6 +13,11 @@ export function projectAgents(project, { model, base, selected, agentRow, setupP
   const view = viewOf(dir);
   const logos = logosOf(model);
   const holder = el("div", { className: "project-skills" });
+  const serverPanels = new Map();
+  const serverPanel = (id) => {
+    if (!serverPanels.has(id)) serverPanels.set(id, el("div", {}, ...mcpSection(project, "A switch changes this project only.", [id], { title: "MCP servers", empty: "This agent lists no MCP server here." })));
+    return serverPanels.get(id);
+  };
   const button = (label, onclick, name) => el("button", { type: "button", className: "small", ariaLabel: name, onclick }, label);
   const attempt = (work) => async () => {
     view.error = "";
@@ -142,7 +148,7 @@ export function projectAgents(project, { model, base, selected, agentRow, setupP
   const panel = (agent, data) => {
     if (!agent) return el("div", { className: "split-detail" }, note("No such agent.", "warn"));
     const { id, name } = agent;
-    if (!AGENTS[id]) return el("div", { className: "split-detail" }, ...setupPage(id));
+    if (!AGENTS[id]) return el("div", { className: "split-detail" }, ...setupPage(id), serverPanel(id));
     const { plugins, skills, cost } = factsOf(agent, data);
     const [reason, action] = agentIssue(agent);
     const errors = [data.agents[id]?.error, servers.get(dir)?.errors?.[id]].filter(Boolean);
