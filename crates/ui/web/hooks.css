@@ -83,5 +83,6 @@ button.icon-button.hook-sign { cursor: pointer; }
 .wizard-done { display: grid; justify-items: center; align-content: center; gap: 14px; min-height: 250px; font-size: 16px; font-weight: 500; }
 .wizard-done-mark { display: grid; place-items: center; width: 52px; height: 52px; border-radius: 50%; background: var(--text); color: var(--bg); }
 .wizard-done-mark .icon { width: 24px; height: 24px; }
+.hook-actions { margin-top: 16px; }
 .hook-message { margin: 20px 0; }
 .hook-split .hook-message span > .meta { margin-left: 10px; }

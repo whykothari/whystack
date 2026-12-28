@@ -118,7 +118,7 @@ export function deviceNeeds(holder, reload, draw) {
       } };
       return [{ key, name: hook.name, about: `${agent.name} skips this hook until you trust it`, end: () => [small("Trust", `Trust ${hook.name} in ${agent.name}`, () => trustWindow(context, hook))] }];
     }
-    const broken = hook.problems.find((problem) => !problem.ok && !["trust", "off"].includes(problem.check));
+    const broken = hook.problems.find((problem) => !problem.ok);
     return broken ? [{ key, name: hook.name, about: broken.text, end: () => [el("a", { className: "button small", href: `#/devices/hooks/at/${encodeURIComponent(hook.id)}/status`, ariaLabel: `Open the hook ${hook.name}` }, "Open hook")] }] : [];
   });
   const isFrom = (plugin, server, state) => server.name.startsWith(`plugin:${plugin.name}:`) || state.plugin === plugin.name || server.stack === `plugins/${plugin.name}`;
