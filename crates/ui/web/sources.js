@@ -1,6 +1,5 @@
 import { el, icon, getJson, focusLost, toast, keepFocus, announce } from "./dom.js";
 
-export { plural } from "./dom.js";
 export function stat(value, label) {
   const text = typeof value === "number" ? value.toLocaleString() : String(value);
   return el("div", { className: "stat" }, el("b", {}, text), el("span", { className: "muted" }, label));

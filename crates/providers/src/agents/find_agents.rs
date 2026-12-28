@@ -1,4 +1,5 @@
 use super::*;
+use adapters::chat_apps::CHAT_APPS;
 
 pub fn search_dirs() -> Vec<PathBuf> {
     let mut dirs = run_program::path_dirs();
@@ -114,9 +115,24 @@ pub fn detect(agent: &Agent, home: &Path) -> Value {
     })
 }
 
+fn provider_row(agent: &Agent, mut row: Value) -> Value {
+    row["kind"] = json!("agent");
+    if let Some(path) = row["app"].as_str()
+        && CHAT_APPS.iter().any(|app| Path::new(path).ends_with(app.file))
+    {
+        let own: Vec<&str> =
+            agent.apps.iter().copied().filter(|name| !CHAT_APPS.iter().any(|app| app.file == *name)).collect();
+        row["app"] = json!(app_path(&own).as_deref().map(short));
+    }
+    let (state, message) = status(agent, &row);
+    row["status"] = json!(state);
+    row["message"] = json!(message);
+    row
+}
+
 pub fn providers_json(fresh: bool) -> Result<String, String> {
     let file = cache_file()?;
-    let saved = load(&file);
+    let saved = load(&file).filter(|read| connected_agents::products(read).any(|p| p["kind"] == "app"));
     if !fresh && let Some(mut saved) = saved.clone() {
         crate::agents::connected_agents::after_read(&saved);
         crate::agents::connected_agents::annotate(&mut saved);
@@ -127,20 +143,20 @@ pub fn providers_json(fresh: bool) -> Result<String, String> {
     let last: Vec<Value> = saved.iter().flat_map(crate::agents::connected_agents::products).cloned().collect();
     let home = home().ok_or("cannot find your home folder")?;
     let rows: Vec<Value> = thread::scope(|scope| {
+        let registry = scope.spawn(acp_registry::found_rows);
         let handles: Vec<_> = AGENTS
             .iter()
             .map(|p| {
                 let home = &home;
-                scope.spawn(move || {
-                    let mut row = detect(p, home);
-                    let (state, message) = status(p, &row);
-                    row["status"] = json!(state);
-                    row["message"] = json!(message);
-                    row
-                })
+                scope.spawn(move || provider_row(p, detect(p, home)))
             })
             .collect();
-        handles.into_iter().map(|h| h.join().unwrap_or(Value::Null)).collect()
+        handles
+            .into_iter()
+            .filter_map(|h| h.join().ok())
+            .chain(CHAT_APPS.iter().map(|app| app.row()))
+            .chain(registry.join().unwrap_or_default())
+            .collect()
     });
     let mut companies: Vec<(String, Vec<Value>)> = Vec::new();
     for mut row in rows {
@@ -163,4 +179,20 @@ pub fn providers_json(fresh: bool) -> Result<String, String> {
     result["cached"] = json!(false);
     result["jobs"] = json!(login_jobs());
     Ok(result.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn chat_apps_do_not_supply_an_agent() {
+        let row = provider_row(&AGENTS[0], json!({"app": "~/Applications/Claude.app"}));
+        assert!(row["app"].is_null());
+        assert_eq!(row["status"], "missing");
+        let row = provider_row(&AGENTS[1], json!({"app": "~/Applications/ChatGPT.app"}));
+        assert!(!row["app"].as_str().is_some_and(|path| path.ends_with("ChatGPT.app")));
+        let row = provider_row(&AGENTS[1], json!({"app": "/Applications/Codex.app"}));
+        assert_eq!(row["status"], "ready");
+    }
 }

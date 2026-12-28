@@ -1,4 +1,4 @@
-use crate::agents::{AGENTS, Install, app_path, find_bin, install_command, run_capped, search_path};
+use crate::agents::{AGENTS, app_path, find_bin, install_command, run_capped, search_path};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::fs;

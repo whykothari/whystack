@@ -1,8 +1,20 @@
-use crate::agents::{AGENTS, load, save, seconds_now};
+use crate::agents::{AGENTS, Install, load, save, seconds_now};
 use crate::mcp_servers::public_registry::{https, text};
+use plan::{PLATFORM, binary_name, command, package};
 use serde_json::{Value, json};
+use std::path::PathBuf;
 use std::time::Duration;
 use whystack_base::whystack_folders::state_dir;
+use whystack_stack::find_stack::short;
+
+mod found;
+mod install;
+mod plan;
+#[cfg(test)]
+mod tests;
+
+pub(crate) use found::found_rows;
+pub(crate) use install::enqueue_install;
 
 const REGISTRY_URL: &str = "https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json";
 const MAX_AGE: u64 = 24 * 60 * 60;
@@ -11,9 +23,45 @@ const MAX_BYTES: u64 = 2_097_152;
 
 fn valid_id(id: &str) -> bool {
     let mut chars = id.chars();
-    id.len() <= 128
+    !id.contains("..")
+        && id.len() <= 128
         && chars.next().is_some_and(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
         && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || "._-".contains(c))
+}
+
+fn company(authors: &[String], fallback: &str) -> String {
+    let first = authors.first().map_or("", String::as_str);
+    let mut name = first.split(['<', '(']).next().unwrap_or("").trim();
+    if name.contains('@') {
+        let before = name.split('@').next().unwrap_or("");
+        name = before.rsplit_once(char::is_whitespace).map_or("", |(base, _)| base);
+    }
+    loop {
+        name = name.trim_end_matches([' ', ',', '.']);
+        let Some((base, suffix)) = name.rsplit_once([' ', ',']) else { break };
+        if !matches!(
+            suffix.to_ascii_lowercase().as_str(),
+            "inc"
+                | "incorporated"
+                | "llc"
+                | "ltd"
+                | "limited"
+                | "corp"
+                | "corporation"
+                | "gmbh"
+                | "co"
+                | "plc"
+                | "pbc"
+                | "pty"
+        ) {
+            break;
+        }
+        name = base;
+    }
+    if name.is_empty() {
+        return fallback.to_string();
+    }
+    AGENTS.iter().find(|a| a.company.eq_ignore_ascii_case(name)).map_or(name, |a| a.company).to_string()
 }
 
 fn slim(registry: &Value) -> Vec<Value> {
@@ -30,9 +78,14 @@ fn slim(registry: &Value) -> Vec<Value> {
                 ["binary", "npx", "uvx"].into_iter().filter(|way| !agent["distribution"][way].is_null()).collect();
             let authors: Vec<String> =
                 agent["authors"].as_array().into_iter().flatten().take(4).map(|a| text(a, 80)).collect();
+            let name = text(&agent["name"], 160);
+            let dist = &agent["distribution"];
+            let spec = |key: &str| dist[key]["package"].as_str().filter(|s| package(s, key == "npx").is_some());
             json!({
                 "id": id,
-                "name": text(&agent["name"], 160),
+                "company": company(&authors, &name),
+                "npx": spec("npx"), "uvx": spec("uvx"), "bin": binary_name(&dist["binary"][PLATFORM]),
+                "name": name,
                 "version": text(&agent["version"], 64),
                 "description": text(&agent["description"], 300),
                 "authors": authors,
@@ -56,50 +109,58 @@ fn fetch() -> Result<Vec<Value>, String> {
     Ok(agents)
 }
 
-pub fn registry_json(fresh: bool) -> Result<String, String> {
-    let file = state_dir()?.join("acp-registry.json");
-    let saved = load(&file);
-    let age = saved.as_ref().and_then(|s| s["fetchedAt"].as_u64()).map(|at| seconds_now().saturating_sub(at));
-    if let Some(saved) = &saved
-        && !fresh
-        && age.is_some_and(|a| a < MAX_AGE)
-    {
-        return Ok(saved.to_string());
+const FORMAT: u64 = 2;
+
+fn file() -> Result<PathBuf, String> {
+    Ok(state_dir()?.join("acp-registry.json"))
+}
+
+fn saved() -> Option<Value> {
+    load(&file().ok()?).filter(|v| v["format"] == FORMAT && v["agents"].is_array() && v["platform"] == PLATFORM)
+}
+
+fn registry(max_age: Option<u64>) -> Result<Value, String> {
+    let file = file()?;
+    let saved = saved();
+    if let Some(data) = &saved {
+        let age = seconds_now().saturating_sub(data["fetchedAt"].as_u64().unwrap_or(0));
+        if max_age.is_none_or(|limit| age < limit) {
+            return Ok(data.clone());
+        }
     }
     match fetch() {
         Ok(agents) => {
-            let mut result = json!({ "agents": agents, "fetchedAt": seconds_now() });
+            let mut result =
+                json!({ "format": FORMAT, "platform": PLATFORM, "agents": agents, "fetchedAt": seconds_now() });
             if let Err(e) = save(&file, &result.to_string()) {
                 result["saveError"] = json!(e);
             }
-            Ok(result.to_string())
+            Ok(result)
         }
         Err(e) => match saved {
             Some(mut saved) => {
                 saved["error"] = json!(e);
-                Ok(saved.to_string())
+                Ok(saved)
             }
             None => Err(e),
         },
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+pub fn registry_json(fresh: bool) -> Result<String, String> {
+    let mut result = registry(Some(if fresh { 0 } else { MAX_AGE }))?;
+    describe(&mut result, &found::Scan::new()?);
+    Ok(result.to_string())
+}
 
-    #[test]
-    fn keeps_safe_fields() {
-        let registry = json!({ "agents": [
-            { "id": "muse-code", "name": "Muse Code", "version": "1.4.24", "authors": ["Meta"],
-              "website": "javascript:alert(1)",
-              "distribution": { "binary": {} } },
-            { "id": "../bad", "name": "Bad" }
-        ]});
-        let agents = slim(&registry);
-        assert_eq!(agents.len(), 1);
-        assert_eq!(agents[0]["provider"], "muse");
-        assert_eq!(agents[0]["website"], Value::Null);
-        assert_eq!(agents[0]["distribution"], json!(["binary"]));
+fn describe(result: &mut Value, scan: &found::Scan) {
+    for agent in result["agents"].as_array_mut().into_iter().flatten() {
+        agent["install"] = json!(command(agent).map(|words| words.join(" ")));
+        agent["installed"] = json!(scan.locate(agent).is_some());
+        if let Some(fields) = agent.as_object_mut() {
+            for key in ["npx", "uvx", "bin"] {
+                fields.remove(key);
+            }
+        }
     }
 }

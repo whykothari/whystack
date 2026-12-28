@@ -902,9 +902,6 @@ body.resizing { cursor: col-resize; user-select: none; }
 .row.agent-row .muted, .row.agent-row .prefix { color: var(--muted); }
 .row.agent-row .badge { white-space: nowrap; }
 .product-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
-.product { border: 1px solid var(--border); border-radius: var(--radius); padding: 12px 16px; margin-top: 12px; }
-.product h3 { margin: 0; }
-.product.missing { border-style: dashed; color: var(--muted); }
 @container main (max-width: 760px) {
   .split { grid-template-columns: minmax(0, 1fr); }
   .split-list.rows { grid-template-columns: repeat(auto-fill, minmax(min(200px, 100%), 1fr)); gap: 6px; border: 0; border-radius: 0; overflow: visible; }
@@ -1023,8 +1020,8 @@ dialog > .toast:empty { height: 0; margin: 0; padding: 0; overflow: hidden; }
   .badge, .card, .chip { border: 1px solid CanvasText; }
   .bar > span { forced-color-adjust: none; }
 }
-.row.acp-row, .row.update-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: start; }
-.row.acp-row p, .row.update-row p { margin: 2px 0 0; max-width: none; white-space: normal; }
+.row.update-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: start; }
+.row.update-row p { margin: 2px 0 0; max-width: none; white-space: normal; }
 .limit { display: grid; gap: 4px; margin: 8px 0; }
 .limit.muted .bar > span { opacity: 0.6; }
 .resets h4 { font-size: 13px; font-weight: 600; margin: 8px 0 4px; }
@@ -1033,10 +1030,9 @@ dialog > .toast:empty { height: 0; margin: 0; padding: 0; overflow: hidden; }
 .resets .button-row .small-text { margin: 0; }
 .sign-in { margin-top: 8px; }
 .sign-in p { margin: 4px 0 0; }
-.row.update-row .badge, .row.acp-row .badge { max-width: none; }
-.row.acp-row .badges a { display: inline-flex; align-items: center; min-height: 24px; min-width: 24px; padding: 0 4px; }
+.row.update-row .badge { max-width: none; }
 .row.update-row { align-items: center; }
-.row.update-row .product-head, .row.acp-row .product-head { justify-content: flex-start; align-items: baseline; gap: 8px; }
+.row.update-row .product-head { justify-content: flex-start; align-items: baseline; gap: 8px; }
 .limit .bar { width: 100%; background: var(--border); }
 
 .plugin-detail .meta { margin: 4px 0 0; }
@@ -1054,16 +1050,11 @@ dialog > .toast:empty { height: 0; margin: 0; padding: 0; overflow: hidden; }
 .more > summary { cursor: pointer; color: var(--muted); padding: 4px 0; min-height: 24px; }
 .more > summary:hover { color: var(--text); }
 .more[open] > summary { margin-bottom: 4px; }
-.update-slot { display: contents; }
-.product .button-row { margin-top: 12px; }
 .split-list .badge.muted { border-color: transparent; padding-inline: 0; }
 .row.empty > span { font: 13px/1.55 var(--sans); color: var(--muted); }
 .limit-card { display: flex; flex-direction: column; }
 .limit-card > .meta:last-child { margin-top: auto; padding-top: 12px; }
-.read-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 0 0 16px; }
-.read-line p { margin: 0; }
 .grid.pair { grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); }
-.pane-title { margin: 0 0 12px; }
 .plugin-detail .meta a { display: inline-block; min-height: 24px; line-height: 24px; text-decoration-color: var(--control-border); text-underline-offset: 3px; }
 .plugin-detail .meta a:hover { text-decoration-color: currentColor; }
 
@@ -1445,10 +1436,6 @@ dialog > .toast:empty { height: 0; margin: 0; padding: 0; overflow: hidden; }
   @container main (max-width: 520px) { .notice-tag { display: none; } }
   @container main (max-width: 400px) { .notices { display: none; } }
 }
-
-.connect-row { display: flex; align-items: center; gap: 12px; margin: 10px 0 2px; padding: 8px 10px; border-radius: 8px; background: var(--surface); }
-.connect-row p { margin: 0; }
-.connect-state { font-weight: 500; }
 
 .setup-agents { display: grid; gap: 8px; }
 .form label.setup-agent { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border: 1px solid var(--border); border-radius: 8px; font-size: 14px; cursor: pointer; }

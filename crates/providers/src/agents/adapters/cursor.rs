@@ -11,7 +11,7 @@ pub const AGENT: Agent = Agent {
     config: ".cursor",
     mcp: false,
     acp: "cursor",
-    install: Install::Script("https://cursor.com/install"),
+    install: Install::Cask("cursor-cli"),
     site: "https://cursor.com/cli",
     login: &[],
     logout: &[],

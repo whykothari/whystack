@@ -114,11 +114,8 @@ pub fn lane(source: &Source, id: &str) -> String {
     }
 }
 
-pub fn install_lane(install: Install, job: &str) -> String {
-    match install {
-        Install::Npm(_) => npm_lane(npm_prefix()),
-        _ => job.to_string(),
-    }
+pub fn install_lane(program: &str) -> String {
+    if program == "npm" { npm_lane(npm_prefix()) } else { program.to_string() }
 }
 
 pub fn npm_prefix() -> Option<PathBuf> {

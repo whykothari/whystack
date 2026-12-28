@@ -1,1 +1,1 @@
-1741 crates/ui/web/app.css
+1728 crates/ui/web/app.css

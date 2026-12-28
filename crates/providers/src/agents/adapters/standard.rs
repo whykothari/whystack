@@ -43,7 +43,7 @@ pub const OPENCODE: Agent = Agent {
     config: ".config/opencode",
     mcp: false,
     acp: "opencode",
-    install: Install::Script("https://opencode.ai/install"),
+    install: Install::Formula("opencode"),
     site: "https://opencode.ai",
     login: &[],
     logout: &[],

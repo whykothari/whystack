@@ -1,4 +1,5 @@
 use super::*;
+use crate::agents::adapters::chat_apps::CHAT_APPS;
 
 pub const QUERY_LIMIT: Duration = Duration::from_secs(20);
 pub const CHECK_LIMIT: Duration = Duration::from_secs(60);
@@ -55,15 +56,15 @@ pub fn version_word(line: &str) -> Option<String> {
         .map(str::to_string)
 }
 
-pub const APP_SITE: [(&str, &str); 2] =
-    [("claude", "https://claude.com/download"), ("cursor", "https://cursor.com/download")];
-
 pub fn site(item: &Item) -> Option<&'static str> {
-    let id = item.id.split("-app").next().unwrap_or(&item.id);
     if item.kind == "app"
-        && let Some((_, page)) = APP_SITE.iter().find(|(p, _)| *p == id)
+        && let Some(app) = CHAT_APPS.iter().find(|a| item.path.ends_with(a.file))
     {
-        return Some(page);
+        return Some(app.site);
+    }
+    let id = item.id.split("-app").next().unwrap_or(&item.id);
+    if item.kind == "app" && id == "cursor" {
+        return Some("https://cursor.com/download");
     }
     AGENTS.iter().find(|p| p.id == id).map(|p| p.site).filter(|s| !s.is_empty())
 }
@@ -215,6 +216,11 @@ pub fn items(home: &Path, casks: &CaskApps) -> Vec<Item> {
             let name = app.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
             let id = if n == 0 { format!("{}-app", p.id) } else { format!("{}-app-{}", p.id, n + 1) };
             add(id, name, "app", app);
+        }
+    }
+    for app in CHAT_APPS {
+        if let Some(path) = app_path(&[app.file]) {
+            add(format!("{}-app", app.id.trim_end_matches("-chat")), app.name.to_string(), "app", path);
         }
     }
     fold_bundled(&mut list);

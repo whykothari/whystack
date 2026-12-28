@@ -1,5 +1,6 @@
 pub mod agent_table;
 pub mod antigravity;
+pub mod chat_apps;
 pub mod claude;
 pub mod codex;
 pub mod copilot;

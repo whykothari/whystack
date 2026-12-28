@@ -43,7 +43,6 @@ write 3 crates/projects/src/project/mod.rs
 write 2 crates/projects/src/workspace/mod.rs
 write 2 crates/providers/src/agents/saved_status.rs
 write 3 crates/providers/src/mcp_servers/public_registry/mod.rs
-write 1 crates/providers/src/updates/install_update.rs
 write 4 crates/providers/src/updates/tests_more.rs
 write 8 crates/stack/src/plugins/mod.rs
 write 5 crates/stack/src/registry/refresh.rs

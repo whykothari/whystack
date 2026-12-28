@@ -52,48 +52,37 @@ pub fn run_json(body: &str) -> Result<String, String> {
 pub fn install_json(body: &str) -> Result<String, String> {
     let value: Value = serde_json::from_str(body).map_err(|e| format!("not valid JSON: {e}"))?;
     let id = value["id"].as_str().ok_or("id is missing")?;
+    if let Some(acp) = id.strip_prefix("acp-") {
+        return crate::agents::acp_registry::enqueue_install(acp);
+    }
     let (name, install) = install_command(id).ok_or_else(|| format!("whystack has no install command for {id}"))?;
     let provider = AGENTS.iter().find(|p| p.id == id).ok_or("no such provider")?;
     if provider.bins.iter().any(|b| find_bin(b).is_some()) {
         return Err(format!("{name} is on this computer already. Update it instead."));
     }
-    if matches!(install, Install::Npm(_)) && find_bin("npm").is_none() {
-        return Err(format!("{name} installs with npm, and npm is not on this computer. Install Node.js first."));
-    }
-    let job = format!("install:{id}");
-    let task_id = job.clone();
-    let task: Task = Box::new(move || {
-        let ran = install_spec(install).and_then(|(mut spec, script)| {
-            let out = run_job(&task_id, &mut spec);
-            if let Some(script) = script {
-                let _ = fs::remove_file(script);
-            }
-            out
-        });
-        match ran {
-            Ok((true, text)) => ("done", tail(&text)),
-            Ok((false, text)) => ("failed", tail(&text)),
-            Err(e) => ("failed", e),
-        }
-    });
-    enqueue(&job, name, install_lane(install, &job), task, format!("{name} is installing already"))?;
-    Ok(json!({ "ok": true }).to_string())
+    let command = install.command().ok_or("whystack has no install command for this agent")?;
+    enqueue_command(id, name, &command)
 }
 
-pub fn install_spec(install: Install) -> Result<(Spec, Option<PathBuf>), String> {
-    match install {
-        Install::None => Err("whystack has no install command for this agent".to_string()),
-        Install::Npm(package) => {
-            let npm = find_bin("npm").ok_or("npm is not on this computer")?;
-            let mut spec = Spec::new(npm);
-            spec.args(["install", "-g", package]).env("PATH", search_path());
-            Ok((spec, None))
-        }
-        Install::Script(url) => {
-            let (mut spec, file) =
-                whystack_base::install_script::fetch(url, &whystack_base::whystack_folders::state_dir()?)?;
-            spec.env("PATH", search_path());
-            Ok((spec, Some(file)))
-        }
-    }
+pub fn enqueue_command(id: &str, name: &str, command: &[&str]) -> Result<String, String> {
+    let (program, args) = command.split_first().ok_or("the install command is empty")?;
+    let bin = find_bin(program).ok_or_else(|| {
+        let first = match *program {
+            "npm" => "Node.js",
+            "brew" => "Homebrew",
+            other => other,
+        };
+        format!("{name} installs with {program}, and {program} is not on this computer. Install {first} first.")
+    })?;
+    let mut spec = Spec::new(bin);
+    spec.args(args).env("PATH", search_path());
+    let job = format!("install:{id}");
+    let task_id = job.clone();
+    let task: Task = Box::new(move || match run_job(&task_id, &mut spec) {
+        Ok((true, text)) => ("done", tail(&text)),
+        Ok((false, text)) => ("failed", tail(&text)),
+        Err(e) => ("failed", e),
+    });
+    enqueue(&job, name, install_lane(program), task, format!("{name} is installing already"))?;
+    Ok(json!({ "ok": true }).to_string())
 }

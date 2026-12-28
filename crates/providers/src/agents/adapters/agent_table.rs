@@ -2,16 +2,22 @@
 pub enum Install {
     None,
     Npm(&'static str),
-    Script(&'static str),
+    Formula(&'static str),
+    Cask(&'static str),
 }
 
 impl Install {
-    pub fn line(&self) -> Option<String> {
+    pub fn command(&self) -> Option<Vec<&'static str>> {
         match self {
             Install::None => None,
-            Install::Npm(package) => Some(format!("npm install -g {package}")),
-            Install::Script(url) => Some(format!("curl -fsSL {url} | bash")),
+            Install::Npm(package) => Some(vec!["npm", "install", "-g", package]),
+            Install::Formula(name) => Some(vec!["brew", "install", "--formula", name]),
+            Install::Cask(name) => Some(vec!["brew", "install", "--cask", name]),
         }
+    }
+
+    pub fn line(&self) -> Option<String> {
+        self.command().map(|words| words.join(" "))
     }
 }
 
@@ -54,10 +60,7 @@ mod tests {
     fn install_line_is_what_the_page_shows() {
         use super::Install;
         assert_eq!(Install::Npm("@openai/codex").line().unwrap(), "npm install -g @openai/codex");
-        assert_eq!(
-            Install::Script("https://claude.ai/install.sh").line().unwrap(),
-            "curl -fsSL https://claude.ai/install.sh | bash"
-        );
+        assert_eq!(Install::Cask("claude-code").line().unwrap(), "brew install --cask claude-code");
         assert_eq!(Install::None.line(), None);
     }
 }
