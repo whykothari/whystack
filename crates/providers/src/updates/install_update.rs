@@ -52,6 +52,9 @@ pub fn run_json(body: &str) -> Result<String, String> {
 pub fn install_json(body: &str) -> Result<String, String> {
     let value: Value = serde_json::from_str(body).map_err(|e| format!("not valid JSON: {e}"))?;
     let id = value["id"].as_str().ok_or("id is missing")?;
+    if let Some(acp) = id.strip_prefix("acp-") {
+        return crate::agents::acp_registry::enqueue_install(acp);
+    }
     let (name, install) = install_command(id).ok_or_else(|| format!("whystack has no install command for {id}"))?;
     let provider = AGENTS.iter().find(|p| p.id == id).ok_or("no such provider")?;
     if provider.bins.iter().any(|b| find_bin(b).is_some()) {

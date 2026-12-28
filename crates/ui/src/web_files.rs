@@ -12,7 +12,7 @@ macro_rules! page {
     };
 }
 
-pub const PAGES: [(&str, &str, &str); 91] = [
+pub const PAGES: [(&str, &str, &str); 94] = [
     page!("/", "index.html"),
     page!("/agentsetup.js", "agentsetup.js"),
     page!("/openin.js", "openin.js"),
@@ -67,6 +67,9 @@ pub const PAGES: [(&str, &str, &str); 91] = [
     page!("/projectmode.js", "projectmode.js"),
     page!("/projectskilllist.js", "projectskilllist.js"),
     page!("/providers.js", "providers.js"),
+    page!("/providers.css", "providers.css"),
+    page!("/providerdetail.js", "providerdetail.js"),
+    page!("/provideradd.js", "provideradd.js"),
     page!("/marketitem.js", "marketitem.js"),
     page!("/marks.js", "marks.js"),
     page!("/marketplace.js", "marketplace.js"),
