@@ -4,10 +4,20 @@ use super::*;
 #[test]
 pub fn keeps_a_secret_in_the_keychain() {
     let live = server(json!({ "type": "stdio", "command": "x", "env": { "K": "sk-2" } }));
-    set_keychain_save_failed(false);
+    set_keychain_save_failed(None);
     let copy = redact("test-agent", "moved", live, None);
     assert_eq!(copy["env"]["K"], json!(""));
     assert_eq!(copy["kept"], json!(true));
+}
+
+#[test]
+pub fn says_why_a_secret_was_not_kept() {
+    let live = server(json!({ "type": "stdio", "command": "x", "env": { "K": "sk-3" } }));
+    set_keychain_save_failed(Some("the store is old".into()));
+    let copy = redact("test-agent", "unkept", live, None);
+    set_keychain_save_failed(None);
+    assert_eq!(copy["kept"], json!(false));
+    assert!(can_add("claude", "unkept", &copy).unwrap_err().contains("the store is old"));
 }
 
 #[test]

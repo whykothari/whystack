@@ -36,7 +36,7 @@ pub fn toggle_json(body: &str) -> Result<String, String> {
     }
     let home = home().ok_or("cannot find your home folder")?;
     let _lock = TOGGLE.lock().unwrap_or_else(|p| p.into_inner());
-    set_keychain_save_failed(false);
+    set_keychain_save_failed(None);
     let all = catalog()?;
     let live = own(&agent, &home);
     let mine = live.get(&name).and_then(Value::as_object);
