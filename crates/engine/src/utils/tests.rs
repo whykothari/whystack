@@ -103,14 +103,13 @@ fn a_stale_pending_record_rolls_back() {
     let db = whystack_base::database::open_in(&state).unwrap();
     let file = dir.join("whole.txt");
     fs::write(&file, "old").unwrap();
-    let id = applied(&db, &state, &[change(&file, Some("old"), Some("new"))], change_history::PENDING);
+    applied(&db, &state, &[change(&file, Some("old"), Some("new"))], change_history::PENDING);
     assert_eq!(fs::read_to_string(&file).unwrap(), "new");
     let said = undo_files::rollback_stale(&db, &state).unwrap();
     assert_eq!(said.len(), 1);
     assert_eq!(fs::read_to_string(&file).unwrap(), "old");
     assert!(change_history::pending(&db).unwrap().is_empty());
-    let row = change_history::list(&db, "/p").unwrap().into_iter().find(|r| r.id == id).unwrap();
-    assert_eq!(row.state, change_history::ROLLED_BACK);
+    assert!(change_history::newest(&db, "/p").unwrap().is_none());
     let _ = fs::remove_dir_all(&dir);
 }
 

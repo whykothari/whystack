@@ -218,7 +218,6 @@ impl Page<'_> {
                     item["_roots"]["stack"] = json!(plugin.stack);
                     if stack_hook {
                         item["kind"] = json!("plugin");
-                        item["files"] = json!({"json":fs::read_to_string(default).ok()});
                     }
                 }
                 let desired = if agent == "claude" {

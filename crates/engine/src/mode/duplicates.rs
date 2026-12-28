@@ -85,7 +85,6 @@ impl Found<'_> {
                 row["on"] = json!(copy.on);
                 row["locked"] = json!(copy.locked);
                 row["same"] = json!(added.contains(copy.skill.text.as_str()));
-                row["path"] = json!(copy.skill.dir);
                 skills.push(row);
             }
         }

@@ -14,10 +14,6 @@ pub fn hash_of(text: &Option<String>) -> Option<String> {
     text.as_ref().map(|t| sha256(t.as_bytes()))
 }
 
-pub fn file_sha1(path: &std::path::Path) -> Option<String> {
-    std::fs::read(path).ok().map(|b| sha1(&b))
-}
-
 pub struct Sha256Writer(ring::digest::Context);
 
 impl Default for Sha256Writer {

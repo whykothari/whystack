@@ -105,30 +105,11 @@ pub(super) fn finish(item: &mut Value, connected: &[String], disabled: bool) {
             .unwrap_or(if matches!(agent, "claude" | "codex") { "not set" } else { "not supported yet" })
             .to_owned();
         states[agent] = json!(state);
-        if state == "not supported yet" {
-            continue;
-        }
-        if state == "not set" {
-            if !item["agents"][agent].is_null() {
-                check(item, "off", false, format!("{agent} has no linked hook"));
-            }
-            continue;
-        }
-        let on = state != "off";
-        check(item, "off", on, format!("{agent} hook is {}", if on { "on" } else { "off" }));
-        if agent == "claude" {
+        if agent == "claude" && state != "not set" {
             check(item, "disableAllHooks", !disabled, format!("Claude disableAllHooks is {disabled}"));
-        } else if on {
-            let trusted = state == "runs";
-            check(item, "trust", trusted, format!("Codex hook is {}", if trusted { "trusted" } else { "not trusted" }));
         }
     }
     item["agents"] = states;
-    if item["source"] != "plugin"
-        && !item["agents"].as_object().unwrap().values().any(|s| s == "runs" || s == "off" || s == "not trusted")
-    {
-        check(item, "off", false, "No connected agent has this hook set".into());
-    }
     for entry in item["entries"].as_array().unwrap().clone() {
         if let Some(pattern) = entry["matcher"].as_str() {
             let ok = valid(pattern);

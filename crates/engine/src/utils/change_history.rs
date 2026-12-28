@@ -21,12 +21,7 @@ pub struct Entry {
 pub struct Row {
     pub id: i64,
     pub table: String,
-    pub project: String,
-    pub kind: String,
-    pub mode: Option<String>,
     pub state: String,
-    pub started: i64,
-    pub acts: Value,
     pub before: Option<Value>,
 }
 
@@ -170,22 +165,16 @@ pub fn finish(db: &Connection, id: i64, state: &str, note: Option<&str>) -> Resu
 }
 
 fn row(r: &rusqlite::Row, table: &str) -> rusqlite::Result<Row> {
-    let acts: String = r.get(6)?;
-    let before: Option<String> = r.get(7)?;
+    let before: Option<String> = r.get(2)?;
     Ok(Row {
         id: r.get(0)?,
         table: table.to_string(),
-        project: r.get(1)?,
-        kind: r.get(2)?,
-        mode: r.get(3)?,
-        state: r.get(4)?,
-        started: r.get(5)?,
-        acts: serde_json::from_str(&acts).unwrap_or(json!([])),
+        state: r.get(1)?,
         before: before.and_then(|b| serde_json::from_str(&b).ok()),
     })
 }
 
-const COLUMNS: &str = "id, project, kind, mode, state, started, json(acts), json(before)";
+const COLUMNS: &str = "id, state, json(before)";
 
 fn rows(db: &Connection, filter: &str, project: &str) -> Result<Vec<Row>, String> {
     let mut out = Vec::new();
@@ -196,12 +185,6 @@ fn rows(db: &Connection, filter: &str, project: &str) -> Result<Vec<Row>, String
         out.extend(found.flatten());
     }
     out.sort_by_key(|r| std::cmp::Reverse(r.id));
-    Ok(out)
-}
-
-pub fn list(db: &Connection, project: &str) -> Result<Vec<Row>, String> {
-    let mut out = rows(db, "", project)?;
-    out.truncate(50);
     Ok(out)
 }
 
@@ -273,17 +256,6 @@ pub fn drop_copies(db: &Connection, project: &str, keep: Option<i64>) -> Result<
         db.execute(&format!("UPDATE {table} SET before = NULL WHERE id = ?1"), params![r.id]).map_err(database::err)?;
     }
     Ok(())
-}
-
-pub fn to_json(db: &Connection, r: &Row, undo: bool) -> Value {
-    let files: Vec<Value> = files_of(db, r.id)
-        .map(|(_, files)| files)
-        .unwrap_or_default()
-        .iter()
-        .map(|f| json!({ "path": short(Path::new(f["path"].as_str().unwrap_or_default())), "kind": f["kind"] }))
-        .collect();
-    json!({ "id": r.id, "kind": r.kind, "mode": r.mode, "state": r.state, "at": r.started,
-        "files": files, "acts": r.acts, "undo": undo })
 }
 
 pub fn changelog(state: &Path, log: &[(PathBuf, String, String)]) {

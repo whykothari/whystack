@@ -98,7 +98,7 @@ pub trait ModeAdapter: Sync {
         json!({})
     }
 
-    fn ready(&self, _ctx: &mut Ctx, _dir: &Path, _owned: &ProjectMode) -> Result<(), String> {
+    fn ready(&self, _ctx: &mut Ctx, _owned: &ProjectMode) -> Result<(), String> {
         Ok(())
     }
 

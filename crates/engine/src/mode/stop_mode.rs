@@ -71,7 +71,7 @@ fn files_ready(ctx: &mut Ctx, dir: &Path, owned: &ProjectMode) -> Result<(), Str
 
 pub fn undo_ready(ctx: &mut Ctx, dir: &Path, owned: &ProjectMode) -> Result<(), String> {
     for writer in adapters::all() {
-        writer.ready(ctx, dir, owned)?;
+        writer.ready(ctx, owned)?;
     }
     files_ready(ctx, dir, owned)
 }

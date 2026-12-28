@@ -1,5 +1,3 @@
-use std::path::Path;
-
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Install {
     None,
@@ -34,10 +32,6 @@ pub struct Agent {
 }
 
 impl Agent {
-    pub fn config_dir(&self, home: &Path) -> Option<std::path::PathBuf> {
-        (!self.config.is_empty()).then(|| home.join(self.config))
-    }
-
     pub fn login_command(&self) -> Option<String> {
         let bin = self.bins.first()?;
         (!self.login.is_empty()).then(|| format!("{bin} {}", self.login.join(" ")))

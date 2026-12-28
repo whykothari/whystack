@@ -7,9 +7,9 @@ pub fn projects() -> Result<Vec<Project>, String> {
     let mut list: Vec<Project> = project_modes::all(&db)?
         .into_iter()
         .filter_map(|row| {
-            let role = row.name.clone()?;
+            row.name.as_ref()?;
             let worktree = row.worktree.clone().or_else(|| repo::main_clone(&row.dir));
-            Some(Project { dir: row.dir, role, worktree })
+            Some(Project { dir: row.dir, worktree })
         })
         .collect();
     list.sort_by(|a, b| a.dir.cmp(&b.dir));

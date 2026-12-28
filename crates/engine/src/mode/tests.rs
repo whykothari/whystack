@@ -179,7 +179,7 @@ fn grid_and_setup_show_the_same_project() {
     assert_eq!(
         grid,
         json!({
-            "workspaces": [{"path": short(&root), "exists": true, "projects": [{
+            "workspaces": [{"path": short(&root), "projects": [{
                 "name": "p", "dir": short(&dir), "exists": true,
                 "differs": false, "worktrees": 0
             }]}],

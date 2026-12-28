@@ -58,8 +58,7 @@ export function openUpdates(known, check, onDone, knownAt = null) {
   let changed = false;
   let pressNote = "";
   const setNote = (text) => {
-    const m = /^(The update list changed\. [^.]*\.)\s*(.*)$/.exec(text);
-    note.replaceChildren(...(m ? [el("strong", { className: "update-change" }, m[1]), m[2] ? ` ${m[2]}` : ""] : [text]));
+    note.textContent = text;
     note.hidden = !text;
   };
   const noteNow = (ready, checking) => (pressNote && !checking ? `${pressNote}${at ? ` Checked ${ago(at)}.` : ""}` : noteText(ready, checking));

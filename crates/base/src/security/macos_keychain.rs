@@ -27,10 +27,6 @@ fn run(args: &[&str], input: &str) -> Option<(bool, Option<i32>, String)> {
     Some((out.ok, out.code, out.stdout))
 }
 
-pub fn kill_group(group: u32) {
-    crate::run_program::kill_group(group);
-}
-
 #[cfg(any(test, feature = "testing"))]
 static TEST_STORE: std::sync::Mutex<Option<std::collections::HashMap<(String, String), String>>> =
     std::sync::Mutex::new(None);

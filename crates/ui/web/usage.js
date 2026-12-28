@@ -220,7 +220,6 @@ async function useReset(p) {
 function confirmBox(p, choice) {
   const question = el("p", { className: "small-text", id: `reset-question-${p.id}` }, choice.confirm);
   const yes = el("button", { type: "button", className: "primary", onclick: () => useReset(p) }, choice.action);
-  yes.dataset.confirm = "yes";
   yes.setAttribute("aria-describedby", question.id);
   const no = el("button", { type: "button", onclick: () => cancelReset(p) }, "Cancel");
   no.dataset.confirm = "no";

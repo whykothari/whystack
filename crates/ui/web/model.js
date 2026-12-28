@@ -207,8 +207,6 @@ export function buildModel(files) {
 
   const shelf = paths.some((path) => path.startsWith("skills/"));
   const shelfSkills = shelf ? buildShelf(paths, text, roles) : [];
-  const claudePath = "agents/claude/settings.json";
-  const codexPath = "agents/codex/config.toml";
   const stackPath = "agents/stack.toml";
   const styles = paths
     .filter((path) => /^output-styles\/[^/]+\.md$/.test(path))
@@ -217,15 +215,13 @@ export function buildModel(files) {
       return { path, name: meta.name ?? path, description: meta.description ?? "", text: text.get(path) ?? "" };
     });
   const docs = paths
-    .filter((path) => (path.startsWith("agents/") && ![claudePath, codexPath, stackPath].includes(path)) || ["mods/statusline/statusline.sh", "hooks/privacy-guard/privacy-guard.py"].includes(path))
+    .filter((path) => (path.startsWith("agents/") && path !== stackPath) || ["mods/statusline/statusline.sh", "hooks/privacy-guard/privacy-guard.py"].includes(path))
     .map((path) => ({ path, text: text.get(path) ?? "" }));
 
   return {
     text,
     roles,
     tools,
-    claude: text.has(claudePath) ? { path: claudePath, ...parseJson(text.get(claudePath)) } : null,
-    codex: text.has(codexPath) ? { path: codexPath, sections: tomlSections(text.get(codexPath)) } : null,
     stack: text.has(stackPath) ? buildStack(stackPath, text.get(stackPath) ?? "") : null,
     docs,
     styles,
