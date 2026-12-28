@@ -29,6 +29,7 @@ function agentNotes(data, agents, row) {
     if (!info.found) notes.push(`${nameOf(data, a)} is not on this computer.`);
     else if (info.market === "missing") notes.push(`${nameOf(data, a)} does not have the ${data.marketplace} marketplace yet. The first change adds it.`);
     else if (info.market === "unknown") notes.push(`whystack cannot read the plugins of ${nameOf(data, a)}.`);
+    if (info.unreadable.length && !info.homeNote) notes.push(`whystack skipped ${info.unreadable.length} plugin ${info.unreadable.length > 1 ? "entries" : "entry"} of ${nameOf(data, a)} that it cannot read: ${info.unreadable.map((n) => n || "no name").join(", ")}.`);
     if (info.found && info.homeNote) notes.push(info.homeNote);
   }
   const copies = agents.filter((a) => data.agents[a].copies && row[a]?.added).map((a) => nameOf(data, a));
@@ -50,7 +51,7 @@ function steps(from, to, project = true) {
   if (to === "project") return from === "off" ? [["mac", true]] : [["every", false]];
   return from === "off" ? [["mac", true], ["every", true]] : [["every", true]];
 }
-const blocked = (data, a, value) => (data.agents[a].market === "other" ? `${nameOf(data, a)} has a marketplace named ${data.marketplace} from another folder` : value === "project" && !data.agents[a].eachProject ? data.agents[a].projectNote : null);
+const blocked = (data, a, row, value) => (row[a].unreadable ? `whystack cannot read if ${nameOf(data, a)} has this plugin` : data.agents[a].market === "other" ? `${nameOf(data, a)} has a marketplace named ${data.marketplace} from another folder` : value === "project" && !data.agents[a].eachProject ? data.agents[a].projectNote : null);
 
 export function pluginSwitches(tool, onChange = null) {
   const holder = el("div", {}, el("p", { className: "muted" }, "Reading the agents."));
@@ -89,12 +90,12 @@ export function pluginSwitches(tool, onChange = null) {
   };
 
   const agentRow = (a, row) => {
-    const other = data.agents[a].market === "other";
+    const other = data.agents[a].market === "other" || row[a].unreadable;
     const name = el("span", { className: other ? "tip-host" : "" }, nameOf(data, a));
-    if (other) name.dataset.tip = blocked(data, a, "off");
+    if (other) name.dataset.tip = blocked(data, a, row, "off");
     const now = stateOf(data, a, row);
     return el("div", { className: `plain-row${other ? " grey" : ""}` }, name,
-      segment(`${tool} in ${nameOf(data, a)}`, other ? null : now, a, (to, label, group) => run(group, `${label} in ${nameOf(data, a)}`, [[a, now, to]], `${a}:${to}`), (v) => blocked(data, a, v)));
+      segment(`${tool} in ${nameOf(data, a)}`, other ? null : now, a, (to, label, group) => run(group, `${label} in ${nameOf(data, a)}`, [[a, now, to]], `${a}:${to}`), (v) => blocked(data, a, row, v)));
   };
 
   const setAll = (row, usable) => {
@@ -105,7 +106,7 @@ export function pluginSwitches(tool, onChange = null) {
         const item = el("button", { type: "button", className: "role-menu-item", role: "menuitem" }, text);
         item.onclick = () => {
           menu.hidePopover();
-          run(button, `${text} in every agent`, usable.filter((a) => !blocked(data, a, value) && stateOf(data, a, row) !== value).map((a) => [a, stateOf(data, a, row), value]), "all");
+          run(button, `${text} in every agent`, usable.filter((a) => !blocked(data, a, row, value) && stateOf(data, a, row) !== value).map((a) => [a, stateOf(data, a, row), value]), "all");
         };
         return item;
       }));

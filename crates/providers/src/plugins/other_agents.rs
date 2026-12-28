@@ -76,14 +76,20 @@ pub fn cli_list(agent: &str, home: &Path, args: &[&str]) -> Option<Vec<Value>> {
 }
 
 pub fn cli_plugins(agent: &str, home: &Path) -> Option<Vec<Plugin>> {
-    readable_plugins(&cli_list(agent, home, &["plugin", "list", "--json"])?, home)
+    Some(split_plugins(&cli_list(agent, home, &["plugin", "list", "--json"])?, home)?.0)
 }
 
-pub fn readable_plugins(items: &[Value], home: &Path) -> Option<Vec<Plugin>> {
-    let items: Vec<_> = items.iter().filter(|p| p["source"] != "builtin").collect();
-    let list: Vec<_> = items.iter().filter_map(|p| cli_plugin(p, home)).collect();
-    let unknown_format = list.is_empty() && !items.is_empty();
-    (!unknown_format).then_some(list)
+pub fn split_plugins(items: &[Value], home: &Path) -> Option<(Vec<Plugin>, Vec<String>)> {
+    let mut list = Vec::new();
+    let mut unreadable = Vec::new();
+    for item in items.iter().filter(|p| p["source"] != "builtin") {
+        match cli_plugin(item, home) {
+            Some(plugin) => list.push(plugin),
+            None => unreadable.push(item["name"].as_str().or(item["id"].as_str()).unwrap_or_default().to_string()),
+        }
+    }
+    let unknown_format = list.is_empty() && !unreadable.is_empty();
+    (!unknown_format).then_some((list, unreadable))
 }
 
 pub fn listed_plugins(agent: &str) -> Option<Vec<(String, bool)>> {
@@ -99,16 +105,18 @@ fn copilot_market(home: &Path, m: &Market, repo: &Path) -> &'static str {
 }
 
 fn read_other(agent: &str, home: &Path, m: &Market, repo: &Path) -> Agent {
-    let mut state = Agent { market: "ok", added: HashSet::new(), every: Map::new() };
+    let mut state = Agent { market: "ok", ..Agent::default() };
     let plugins = match agent {
         "grok" => grok_plugins(home, None),
         "cursor" => cursor_plugins(home),
         "opencode" | "pi" => return state,
         _ => {
-            let Some(list) = cli_plugins(agent, home) else {
+            let items = cli_list(agent, home, &["plugin", "list", "--json"]);
+            let Some((list, unreadable)) = items.and_then(|items| split_plugins(&items, home)) else {
                 state.market = "unknown";
                 return state;
             };
+            state.unreadable = unreadable;
             if matches!(agent, "copilot" | "vscode") {
                 state.market = copilot_market(home, m, repo);
             }

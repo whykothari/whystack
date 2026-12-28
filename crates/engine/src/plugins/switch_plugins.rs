@@ -60,11 +60,18 @@ pub fn set_json(body: &str) -> Result<String, String> {
     let home = home().ok_or("cannot find your home folder")?;
     let repo = root()?;
     let id = format!("{tool}@{}", m.name);
-    let added = |h: &Path| adapter.read(h, &m, &repo).added.contains(&id);
+    let need_added = || {
+        let state = adapter.read(&home, &m, &repo);
+        if state.may_have(tool, &m) {
+            return Err(unreadable_error(agent, tool));
+        }
+        let added = state.added.contains(&id);
+        added.then_some(()).ok_or_else(|| format!("add {tool} to this computer in {agent} first"))
+    };
     match what {
         "mac" => {
             if on.ok_or("on is missing")? {
-                ensure_market(agent, &home, &m, &repo)?;
+                ensure_market(agent, &home, &m, &repo, tool)?;
                 adapter.add(&home, &id)?;
             } else {
                 adapter.remove(&home, &id)?;
@@ -72,9 +79,7 @@ pub fn set_json(body: &str) -> Result<String, String> {
         }
         "every" => {
             let on = on.ok_or("on is missing")?;
-            if !added(&home) {
-                return Err(format!("add {tool} to this computer in {agent} first"));
-            }
+            need_added()?;
             adapter.set_every(&home, &id, on)?;
         }
         "project" => {
@@ -84,8 +89,8 @@ pub fn set_json(body: &str) -> Result<String, String> {
             let dir =
                 resolve(value["dir"].as_str().unwrap_or_default())?.ok_or("pick a project for a project setting")?;
             no_link_at(&dir, &adapter.project_file(&dir))?;
-            if on == Some(true) && adapter.needs_home() && !added(&home) {
-                return Err(format!("add {tool} to this computer in {agent} first"));
+            if on == Some(true) && adapter.needs_home() {
+                need_added()?;
             }
             adapter.set_project(&home, &dir, &id, on)?;
         }
