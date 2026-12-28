@@ -37,6 +37,30 @@ pub fn plugin_hash(dir: &Path) -> String {
     whystack_base::file_hash::sha1(all.as_bytes())
 }
 
+pub fn outdated(env: &Env, names: &[String]) -> Vec<String> {
+    let (market, hashes, on) = (env.market(), env.plugin_hashes(), env.agents());
+    let agents: Vec<&str> = registrars::<()>()
+        .into_iter()
+        .map(|(id, _)| id)
+        .filter(|id| on.on(id) && run_program::find(id).is_some())
+        .collect();
+    let plugins = env.stack.plugins();
+    let source = |name: &str| plugins.iter().find(|p| p["name"] == name)?.get("source")?.as_str();
+    names
+        .iter()
+        .filter(|name| {
+            source(name).is_some_and(|source| {
+                let now = plugin_hash(&env.repo().join(source));
+                agents.iter().any(|agent| {
+                    let old = fs::read_to_string(hashes.join(format!("{agent}.{market}.{name}")));
+                    old.map_or(true, |t| t.trim() != now)
+                })
+            })
+        })
+        .cloned()
+        .collect()
+}
+
 pub(in crate::plugins) fn act<X: Default>(ctx: &mut Ctx<X>, program: &str, args: &[&str]) -> bool {
     ctx.act(Act::Run {
         program: program.into(),

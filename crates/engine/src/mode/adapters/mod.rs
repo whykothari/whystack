@@ -5,6 +5,7 @@ pub mod project_mcp;
 pub mod project_skills;
 mod references;
 pub mod standard;
+pub use codex::trusted_by_mode;
 use project_mcp::Format::*;
 
 use super::*;

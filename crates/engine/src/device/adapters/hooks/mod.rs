@@ -4,6 +4,7 @@ mod checks;
 mod compatibility;
 mod edit;
 mod facts;
+pub(crate) mod import;
 mod live;
 mod managed;
 mod plugins;

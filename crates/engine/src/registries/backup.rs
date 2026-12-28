@@ -198,6 +198,7 @@ pub fn change(
     } else if prior.is_some() && backup.join("previous").exists() {
         fs::remove_dir_all(backup.join("previous")).map_err(io)?;
     }
+    let _ = crate::versions::record(&Stack::load(stack)?, &state_dir()?);
     Ok(())
 }
 

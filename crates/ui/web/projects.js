@@ -8,7 +8,7 @@ import { projectAgents } from "./projectagents.js";
 import { projectPlugins } from "./projectplugins.js";
 import { projectHref, workspacesSection } from "./workspaces.js";
 import { explorer } from "./explorer.js";
-export { projectHref, saveWorkspaces, workspaceAdder } from "./workspaces.js";
+export { projectHref, workspaceAdder } from "./workspaces.js";
 export { folderPicker } from "./folderpicker.js";
 
 export const approvalSum = (output) => output.match(/^whystack: approval: ([0-9a-f]+)$/m)?.[1] ?? null;
@@ -54,7 +54,7 @@ function diffRows(text) {
   return rows;
 }
 const DIFF_ROWS = 400;
-function diffFile(change, index) {
+export function diffFile(change, index) {
   const rows = diffRows(change.diff);
   const body = el("div", { className: "diff", role: "region", ariaLabel: `Diff of ${change.path}`, tabIndex: 0, style: `--digits: ${rows.digits}ch` }, ...rows.slice(0, DIFF_ROWS).map((row) => row()));
   const more = rows.length > DIFF_ROWS

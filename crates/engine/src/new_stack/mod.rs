@@ -1,4 +1,6 @@
 mod adapters;
+pub mod from_mac;
+pub mod project_items;
 
 use crate::registries::{BUILT_IN, MARKETPLACES, built_in, install_starter, stage};
 use adapters::empty_files::EMPTY;

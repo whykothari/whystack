@@ -3,6 +3,8 @@ use serde_json::Value;
 use std::fs;
 use std::path::Path;
 
+pub const MANIFESTS: [&str; 2] = ["plugin.json", ".claude-plugin/plugin.json"];
+
 pub fn market_entry(name: &str, source: &str, description: &str, tool: bool) -> (String, String) {
     let quote = |t: &str| Value::String(t.to_string());
     let servers = if tool { ",\n      \"mcpServers\": \"./mcp.json\"" } else { "" };

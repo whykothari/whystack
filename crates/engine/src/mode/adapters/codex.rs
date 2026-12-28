@@ -18,6 +18,10 @@ pub struct Codex;
 const CONFIG: &str = ".codex/config.toml";
 const SKILLS_OFF: &str = "skillsOff";
 
+pub fn trusted_by_mode(row: &ProjectMode) -> bool {
+    row.flag("codex", "trust")
+}
+
 fn switches() -> Vec<String> {
     vec!["skills".into(), "config".into()]
 }
@@ -49,11 +53,11 @@ fn turn_back_on(value: &mut Value, files: &[String]) -> bool {
 }
 
 fn wrote_home(row: &ProjectMode) -> bool {
-    row.flag("codex", "trust") || !row.list("codex", SKILLS_OFF).is_empty()
+    trusted_by_mode(row) || !row.list("codex", SKILLS_OFF).is_empty()
 }
 
 fn undo_home(value: &mut Value, dir: &str, row: &ProjectMode) -> bool {
-    let trust = row.flag("codex", "trust") && untrust(value, dir);
+    let trust = trusted_by_mode(row) && untrust(value, dir);
     turn_back_on(value, &row.list("codex", SKILLS_OFF)) || trust
 }
 

@@ -151,7 +151,7 @@ pub fn key(dir: &Path) -> String {
     dir.display().to_string()
 }
 
-pub(super) fn store() -> Result<Option<Connection>, String> {
+pub(crate) fn store() -> Result<Option<Connection>, String> {
     database::open_to_read(&whystack_base::whystack_folders::state_dir()?)
 }
 

@@ -10,8 +10,8 @@ import { setupTips } from "./tips.js";
 import { navOrder, dragToReorder, ordered } from "./navorder.js";
 import { installArea, changesArea as historyArea, feedbackArea } from "./hosted.js";
 
-const [edit, plugins, projects, manage, providers, updatesPage, limits, sidefoot, usage, notices, roles, registries, marketitem, marketplace, hooks, devices] = local
-  ? await Promise.all([import("./edit.js"), import("./plugins.js"), import("./projects.js"), import("./manage.js"), import("./providers.js"), import("./updatesarea.js"), import("./usage.js"), import("./sidefoot.js"), import("./usagemodal.js"), import("./notices.js"), import("./roles.js"), import("./registries.js"), import("./marketitem.js"), import("./marketplace.js"), import("./hooks.js"), import("./devices.js")])
+const [edit, plugins, projects, setupWindow, providers, updatesPage, limits, sidefoot, usage, notices, roles, registries, marketitem, marketplace, hooks, devices] = local
+  ? await Promise.all([import("./edit.js"), import("./plugins.js"), import("./projects.js"), import("./setupwindow.js"), import("./providers.js"), import("./updatesarea.js"), import("./usage.js"), import("./sidefoot.js"), import("./usagemodal.js"), import("./notices.js"), import("./roles.js"), import("./registries.js"), import("./marketitem.js"), import("./marketplace.js"), import("./hooks.js"), import("./devices.js")])
   : Array(16).fill({});
 const { rolesArea } = roles;
 const { updatesBox } = registries;
@@ -20,7 +20,7 @@ const { marketplaceItem } = marketitem;
 const { skillsArea, newSkillPage, skillPage, hasDrafts } = edit;
 const { pluginsArea } = plugins;
 const { projectRoute } = projects;
-const { setupPage } = manage;
+const { setupPage } = setupWindow;
 const { providersArea } = providers;
 const { updatesArea } = updatesPage;
 const { prefetchUsage } = limits;

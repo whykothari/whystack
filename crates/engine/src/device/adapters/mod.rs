@@ -1,7 +1,7 @@
 pub mod claude;
 pub mod codex;
 pub mod hooks;
-pub(super) mod links;
+pub(crate) mod links;
 pub(crate) mod skill_lists;
 #[cfg(test)]
 mod tests;

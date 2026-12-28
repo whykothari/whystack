@@ -1,5 +1,6 @@
-use crate::terminal::{fail, say};
+use crate::terminal::{fail, print, say};
 use std::process::ExitCode;
+use whystack_engine::versions;
 use whystack_stack::{Stack, find_stack, registry};
 
 pub fn run(args: &[String]) -> ExitCode {
@@ -27,7 +28,12 @@ pub fn run(args: &[String]) -> ExitCode {
         Ok(lock) => lock,
         Err(e) => return fail(&e, 1),
     };
-    match registry::refresh(&stack, &modes) {
+    match whystack_base::whystack_folders::state_dir().and_then(|state| versions::settle(&stack, &state)).and_then(
+        |said| {
+            print(&said);
+            registry::refresh(&stack, &modes)
+        },
+    ) {
         Ok(done) => {
             say(&format!(
                 "copied the listed skills into the plugin of: {}. Claude uses them at the next chat. Codex uses them when you pick the mode again",

@@ -17,6 +17,7 @@ pub mod new_stack;
 pub mod plugins;
 pub mod registries;
 pub mod utils;
+pub mod versions;
 
 pub use utils::plan_outcome::*;
 use utils::run_acts::Act;

@@ -4,6 +4,7 @@ use super::*;
 pub struct DeviceState {
     pub(super) lists: BTreeMap<PathBuf, Value>,
     pub links: Option<BTreeMap<PathBuf, PathBuf>>,
+    pub exact: bool,
 }
 
 pub fn owned_links(db: &Connection) -> Result<Vec<(PathBuf, PathBuf)>, String> {
@@ -23,7 +24,7 @@ impl DomainState for DeviceState {
             write.entry.kind = "skill-list".into();
             write.entry.data = Some(data.clone());
         }
-        Ok(())
+        if ctx.domain.exact { exact_copy(ctx, change, write) } else { Ok(()) }
     }
 
     fn before(ctx: &Ctx) -> Option<Value> {
@@ -36,6 +37,22 @@ impl DomainState for DeviceState {
         };
         save_links(tx, links)
     }
+}
+
+fn exact_copy(ctx: &Ctx, change: &staged_files::Change, write: &mut staged_files::Write) -> Result<(), String> {
+    use crate::utils::secret_values::{secret_copy, secret_text};
+    let (path, off) = (&write.path, whystack_base::encryption::off());
+    let Some(data) = write.entry.data.as_mut().filter(|_| write.entry.kind == "keys") else { return Ok(()) };
+    let secret = change.orig.as_deref().is_some_and(|text| secret_text(path, text));
+    if !(off && secret) {
+        data["exact"] = json!(true);
+        data["old"] = json!(change.orig);
+    }
+    let found = secret_copy(path, data);
+    if !off && (found.old || found.new) && change_history::key(&ctx.env.state).is_none() {
+        return Err(format!("cannot keep an undo copy of {}: the Keychain did not give the vault key", short(path)));
+    }
+    Ok(())
 }
 
 pub fn restore(tx: &Connection, before: &Value) -> Result<(), String> {

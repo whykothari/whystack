@@ -44,6 +44,10 @@ pub trait Job {
 
     fn history(&self) -> &'static str;
 
+    fn settles(&self) -> bool {
+        false
+    }
+
     fn run(&self, ctx: &mut Ctx<Self::State>, applying: bool) -> Result<(bool, Vec<String>), String>;
 }
 
@@ -216,9 +220,39 @@ pub fn left_over(expect: &[Expect]) -> Vec<String> {
         .collect()
 }
 
+fn settle_first<'a, J: Job>(
+    env: Env,
+    job: &J,
+    want: Option<&'a str>,
+    out: &mut Vec<Line>,
+) -> Result<(Env, Option<&'a str>), String> {
+    if !job.settles() {
+        return Ok((env, want));
+    }
+    if versions::pending(&env).is_empty() {
+        versions::settle(&env.stack, &env.state)?;
+        return Ok((env, want));
+    }
+    let env = match want {
+        None => env,
+        Some(sum) => {
+            let mut ctx = Ctx::<J::State>::new(env, job.kind(), true)?;
+            ctx.dry = false;
+            let plan = finish_plan(&mut ctx, job, true);
+            if plan.error.is_some() || plan.sum != sum {
+                return Ok((ctx.env, want));
+            }
+            ctx.env
+        }
+    };
+    out.extend(versions::settle(&env.stack, &env.state)?);
+    Ok((env, None))
+}
+
 fn apply_inner<J: Job>(env: Env, job: &J, want: Option<&str>, out: &mut Vec<Line>) -> Result<(bool, bool), String> {
     let state = env.state.clone();
     let _lock = change_lock::lock(&state)?;
+    let (env, want) = settle_first(env, job, want, out)?;
     let mut ctx = Ctx::<J::State>::new(env, job.kind(), false)?;
     ctx.dry = false;
     out.extend(undo_files::rollback_stale(&ctx.db, &state)?.into_iter().map(Line::Say));

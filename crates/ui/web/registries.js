@@ -56,7 +56,8 @@ export function itemButton(item, undo, act) {
       const result = await postJson(`api/registries/item/${undo ? "undo" : "update"}`, { kind: item.kind, name: item.name });
       if (undo) undoable.delete(itemKey(item.kind, item.name));
       else if (result.changed !== false) undoable.set(itemKey(item.kind, item.name), item);
-    }, undo ? `Restored ${item.name}.` : `Updated ${item.name}.`) }, icon(undo ? "undo" : "sync"), undo ? "Undo" : "Update");
+      return result;
+    }, (result) => result?.said ? `${result.said}.` : `${undo ? "Restored" : "Updated"} ${item.name}.`) }, icon(undo ? "undo" : "sync"), undo ? "Undo" : "Update");
 }
 
 const PAGE_KINDS = { plugins: ["plugins", "mods"], hooks: ["hooks"], skills: ["skills"], roles: ["roles"] };
@@ -73,8 +74,8 @@ export function updatesBox(area, refresh) {
     box.inert = true;
     say(status, text);
     try {
-      await work();
-      await refresh(done);
+      const result = await work();
+      await refresh(done(result));
     } catch (error) {
       say(status, error.message, "warn");
       box.inert = false;

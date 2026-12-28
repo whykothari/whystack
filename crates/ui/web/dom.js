@@ -310,11 +310,11 @@ export function inspectorOpen() {
   return !inspector().hidden;
 }
 
-export function closeOnBackdrop(dialog) {
+export function closeOnBackdrop(dialog, busy = () => false) {
   let downOnBackdrop = false;
   dialog.addEventListener("pointerdown", (event) => (downOnBackdrop = event.target === dialog));
   dialog.addEventListener("click", (event) => {
-    if (downOnBackdrop && event.target === dialog) dialog.close();
+    if (downOnBackdrop && event.target === dialog && !busy()) dialog.close();
     downOnBackdrop = false;
   });
 }

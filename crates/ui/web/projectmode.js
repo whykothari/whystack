@@ -6,6 +6,7 @@ import { approvalFiles, approvalSum } from "./projects.js";
 import { addMenu } from "./rolelists.js";
 import { askModal } from "./skillrows.js";
 import { projects } from "./sources.js";
+import { versionsBox } from "./versions.js";
 import { forgetWorkspaces } from "./workspaces.js";
 
 const NO_MODE = "No mode";
@@ -91,6 +92,7 @@ export function projectMode({ dir, name, mode, picked }, { model, base, refresh,
   return el("section", {},
     el("div", { className: "mode-line" }, el("h2", {}, "Mode"), opener, menu),
     error, holder,
+    versionsBox({ dir, mode: has ? mode : null }, refresh),
     picked && picked !== (mode || "none") ? el("p", { className: "warn" },
       `.whystack/config.toml picks ${picked}, but the project uses ${mode || "none"}. Pick ${picked} to apply it.`) : null);
 }

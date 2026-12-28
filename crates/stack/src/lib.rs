@@ -11,5 +11,6 @@ pub mod skills;
 pub mod stack_files;
 pub mod stack_model;
 pub mod text_checks;
+pub mod versions;
 
 pub use stack_model::Stack;

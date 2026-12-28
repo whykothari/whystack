@@ -123,9 +123,10 @@ const USAGE: &str = r#"Usage: whystack <command>
   purge [--yes]  Take whystack off this computer: mode none in each project, the links to the stack, the records,
                  and the vault key. It keeps the stack and the programs. With no --yes it only lists the steps.
   version        Print the version. --version does the same.
-  init [--default | --empty | --from <git URL or folder>]
+  init [--default | --empty | --this-mac [--yes] | --from <git URL or folder>]
                  Put a stack in ~/.whystack/stack. --default installs core, starter roles and their dependencies
-                 from the whystack registry. --empty makes a stack with only core. --from clones your stack, or links to a stack folder.
+                 from the whystack registry. --empty makes a stack with only core. --this-mac shows
+                 what your agents have here, asks, then moves it into a stack. --from clones your stack, or links to a stack folder.
   refresh [mode...] [--check]  Copy the skills that each mode lists from skills/ into its plugin, over the old copies.
                  No mode means every mode. --check names each mode whose copies differ, and changes nothing.
   registry list | add <owner/repo or git URL> [--ref <ref>] [--name <name>] | remove <name> [--yes] | update [name]

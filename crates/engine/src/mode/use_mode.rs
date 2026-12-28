@@ -221,7 +221,14 @@ impl Job for ModeAsk {
         HISTORY
     }
 
+    fn settles(&self) -> bool {
+        !self.check && self.name.as_ref().is_some_and(|name| name != "none")
+    }
+
     fn run(&self, ctx: &mut Ctx, applying: bool) -> Result<(bool, Vec<String>), String> {
+        if self.settles() {
+            versions::say_pending(ctx);
+        }
         run(ctx, self, applying).map(|a| (true, a))
     }
 }
