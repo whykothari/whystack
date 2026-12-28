@@ -10,13 +10,23 @@ export const tools = new Map();
 const views = new Map();
 const TITLES = { core: "Core", project: "This project", computer: "This computer", account: "claude.ai account", "built-in": "Built in" };
 export const SINGLE = ["core", "computer", "project"];
-export const AGENTS = { claude: "Claude Code", codex: "Codex" };
-export const STILL = "Off in Claude Code. On in Codex.";
+const names = { claude: "Claude Code", codex: "Codex" };
 
 export const note = (text, className = "muted small-text") => el("p", { className }, text);
-export const agentText = (ids) => [...ids].sort().map((id) => AGENTS[id] ?? id).join(", ");
+export const agentText = (ids) => [...ids].sort().map((id) => names[id] ?? id).join(", ");
 const serverOn = (agent) => agent?.state && !["disabled", "off"].includes(agent.state);
-export const isOff = (skill) => skill.off.includes("claude");
+const skillNote = ({ name, skillNote: note, trusted }) => note ?? (trusted ? null : `${name} does not trust this project, so it skips the project settings.`);
+export const switchable = (data, skill) => skill.agents.filter((id) => !skillNote(data.agents[id]));
+export const lockText = (data, skill) => skill.agents.map((id) => skillNote(data.agents[id])).join(" ");
+export const isOff = (data, skill) => skill.off.length > 0 && switchable(data, skill).every((id) => skill.off.includes(id));
+export const stillText = (skill) => `Off in ${agentText(skill.off)}. On in ${agentText(skill.agents.filter((id) => !skill.off.includes(id)))}.`;
+export const knows = (dir, id) => Boolean(seen.get(dir)?.agents[id]);
+const pluginNote = (dir, id) => {
+  const agent = tools.get(dir)?.agents[id];
+  return agent && !agent.project ? agent.projectNote : null;
+};
+export const pluginAgents = (dir, ids) => ids.filter((id) => !pluginNote(dir, id));
+export const pluginLock = (dir, ids) => (ids.length && !pluginAgents(dir, ids).length ? [...new Set(ids.map((id) => pluginNote(dir, id)))].join(" ") : null);
 
 export function viewOf(dir) {
   if (!views.has(dir)) views.set(dir, { agentsShut: new Set(), signIns: new Map(), query: "", pluginQuery: "", pluginSort: { key: "name", dir: 1 }, duplicates: false, skill: null, sort: { key: "always", dir: -1 }, error: "", queue: Promise.resolve(), waiting: 0 });
@@ -33,6 +43,7 @@ export async function read(dir) {
   const data = await getJson(`api/project/skills?dir=${encodeURIComponent(dir)}`);
   const same = JSON.stringify(data) === JSON.stringify(seen.get(dir));
   seen.set(dir, data);
+  for (const [id, agent] of Object.entries(data.agents)) names[id] = agent.name;
   return !same;
 }
 
@@ -44,15 +55,17 @@ export async function readServers(dir, fresh = false) {
   servers.set(dir, await getJson(`api/mcp?dir=${encodeURIComponent(dir)}${fresh ? "&fresh=1" : ""}`));
 }
 
+const SKIP = "skip";
+const TRUST = "trust";
 export const askTrust = (only = true) => askModal("Trust this project in Codex?", [
   el("p", {}, "Codex reads project settings only when you trust the project. It then also runs the hooks and MCP servers in its .codex folder."),
-], [{ label: "Cancel", value: null }, ...(only ? [{ label: "Only Claude Code", value: ["claude"] }] : []), { label: "Trust", value: ["claude", "codex"], tone: "primary" }]);
+], [{ label: "Cancel", value: null }, ...(only ? [{ label: "Skip Codex", value: SKIP }] : []), { label: "Trust", value: TRUST, tone: "primary" }]);
 
 async function save(dir, body, draw) {
   const view = viewOf(dir);
   if (body.agents.includes("codex") && tools.get(dir)?.agents.codex?.trusted === false) {
     const chosen = await askTrust();
-    const agents = body.agents.filter((agent) => chosen?.includes(agent));
+    const agents = body.agents.filter((agent) => chosen === TRUST || (chosen === SKIP && agent !== "codex"));
     if (!agents.length) {
       await read(dir);
       return draw();
@@ -76,12 +89,14 @@ async function save(dir, body, draw) {
   return view.queue;
 }
 
-export function setSkills(dir, skills, on, draw) {
-  for (const skill of skills) skill.off = on ? skill.off.filter((agent) => agent !== "claude") : [...skill.off, "claude"];
-  return save(dir, { agents: ["claude"], skills: skills.map((skill) => skill.name), on }, draw);
+export function setSkill(dir, skill, on, draw) {
+  const agents = switchable(seen.get(dir), skill).filter((id) => skill.off.includes(id) === on);
+  skill.off = on ? skill.off.filter((id) => !agents.includes(id)) : [...skill.off, ...agents];
+  return save(dir, { agents, skills: [skill.name], on }, draw);
 }
 
-export function setPlugin(dir, id, agents, on, draw) {
+export function setPlugin(dir, id, ids, on, draw) {
+  const agents = pluginAgents(dir, ids);
   const data = seen.get(dir);
   data.plugins[id] = { ...data.plugins[id], ...Object.fromEntries(agents.map((agent) => [agent, on])) };
   for (const skill of data.groups.find((group) => group.plugin === id)?.skills ?? []) {
@@ -156,7 +171,7 @@ export function start(dir, holder, draw) {
 
 export function pluginEntries(dir, only = null) {
   const data = prepare(seen.get(dir));
-  const agentIds = only ? [only] : Object.keys(AGENTS);
+  const agentIds = only ? [only] : Object.keys(data.agents);
   const listing = servers.get(dir)?.servers ?? [];
   const all = listing.filter((server) => agentIds.some((id) => server[id]?.state));
   const skills = new Map(data.groups.filter((group) => group.kind === "plugin").map((group) => [group.id, group]));

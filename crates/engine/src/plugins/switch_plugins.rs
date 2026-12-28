@@ -16,18 +16,22 @@ pub fn project_switch_json(body: &str) -> Result<String, String> {
     let dir = resolve(value["dir"].as_str().unwrap_or_default())?.ok_or("pick a project")?;
     let home = home().ok_or("cannot find your home folder")?;
     let strings = |key: &str| value[key].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<Vec<_>>();
-    for agent in strings("agents") {
+    let switch = |agent: &str| {
         let adapter = adapters::find(agent).ok_or_else(|| format!("the page cannot change {agent}"))?;
         whystack_providers::agents::connected_agents::require(agent)?;
         no_link_at(&dir, &adapter.project_file(&dir))?;
-        if let Some(id) = value["plugin"].as_str() {
-            adapter.set_project(&home, &dir, id, None)?;
-            if plugin_on(agent, &home, &dir, id) != on {
-                adapter.set_project(&home, &dir, id, Some(on))?;
-            }
-        } else {
-            adapter.set_skills(&dir, &strings("skills"), on)?;
+        let Some(id) = value["plugin"].as_str() else {
+            return adapter.set_skills(&home, &dir, &strings("skills"), on);
+        };
+        adapter.set_project(&home, &dir, id, None)?;
+        if plugin_on(agent, &home, &dir, id)? != on {
+            adapter.set_project(&home, &dir, id, Some(on))?;
         }
+        Ok(())
+    };
+    let failed: Vec<String> = strings("agents").into_iter().filter_map(|agent| switch(agent).err()).collect();
+    if !failed.is_empty() {
+        return Err(failed.join(". "));
     }
     Ok(json!({ "ok": true }).to_string())
 }
@@ -75,12 +79,12 @@ pub fn set_json(body: &str) -> Result<String, String> {
         }
         "project" => {
             if !has_project(agent) {
-                return Err(format!("{agent} has no per-project plugins"));
+                return Err(project_note(agent).unwrap_or("this agent has no project setting for plugins").into());
             }
             let dir =
                 resolve(value["dir"].as_str().unwrap_or_default())?.ok_or("pick a project for a project setting")?;
             no_link_at(&dir, &adapter.project_file(&dir))?;
-            if on == Some(true) && !added(&home) {
+            if on == Some(true) && adapter.needs_home() && !added(&home) {
                 return Err(format!("add {tool} to this computer in {agent} first"));
             }
             adapter.set_project(&home, &dir, &id, on)?;

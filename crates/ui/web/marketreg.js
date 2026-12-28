@@ -2,6 +2,7 @@ import { el, icon, badge, getJson, plural, postJson } from "./dom.js";
 import { askModal, outsideServers } from "./edit.js";
 import { firstSentence } from "./wizardparts.js";
 import { mark } from "./marks.js";
+import { AGENT_LABELS } from "./pickfolds.js";
 
 const TAG_TIPS = {
   hosted: "Runs on the maker's server. The agent connects to it by URL.",
@@ -94,7 +95,7 @@ export function macServers(redraw) {
   let list = null;
   getJson("api/mcp?dir=~").then((data) => {
     list = outsideServers(data).filter((s) => !s.name.startsWith("plugin:") && !s.name.includes(" ")).map((s) => ({
-      name: s.name, agents: ["claude", "codex"].filter((a) => s[a]).map((a) => (a === "claude" ? "Claude" : "Codex")).join(" · "),
+      name: s.name, agents: Object.keys(AGENT_LABELS).filter((a) => s[a]).map((a) => AGENT_LABELS[a]).join(" · "),
     }));
   }, () => (list = [])).finally(redraw);
   return (q, onPick) => {

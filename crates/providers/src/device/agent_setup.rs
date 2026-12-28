@@ -49,7 +49,10 @@ fn agent_plugins(agent: &str, home: &Path) -> Option<Vec<(String, bool)>> {
     match agent {
         "claude" => Some(claude_plugins(home)),
         "codex" => Some(codex_plugins(home)),
-        "antigravity" | "copilot" => connected_agents::usable(agent).then(|| listed_plugins(agent)).flatten(),
+        "grok" => Some(crate::plugins::grok_plugins(home, None).into_iter().map(|p| (p.id, p.on)).collect()),
+        "antigravity" | "copilot" | "vscode" => {
+            connected_agents::usable(agent).then(|| listed_plugins(agent)).flatten()
+        }
         _ => {
             let dir = local_plugins(agent, home)?;
             Some(crate::plugins::dirs(&dir).into_iter().map(|(name, _)| (name, true)).collect())
@@ -58,9 +61,7 @@ fn agent_plugins(agent: &str, home: &Path) -> Option<Vec<(String, bool)>> {
 }
 
 pub fn plugins(agents: &[&str], home: &Path, stack: Option<&Path>) -> Items {
-    let market = stack
-        .map(|s| read_json(&s.join(whystack_stack::plugins::CLAUDE_MARKETPLACE))["name"].clone())
-        .and_then(|name| name.as_str().map(str::to_string));
+    let market = stack.and_then(|s| crate::plugins::market_in(s).ok());
     let found: Vec<_> = thread::scope(|scope| {
         let reads: Vec<_> = agents.iter().map(|agent| (*agent, scope.spawn(|| agent_plugins(agent, home)))).collect();
         reads.into_iter().map(|(agent, read)| (agent, read.join().ok().flatten())).collect()
@@ -71,13 +72,14 @@ pub fn plugins(agents: &[&str], home: &Path, stack: Option<&Path>) -> Items {
         let Some(list) = list else { continue };
         read.push(agent.to_string());
         for (id, on) in list {
+            let id = market.iter().fold(id, |id, m| crate::plugins::stack_id(m, id));
             let (name, source) = id.split_once('@').unwrap_or((&id, ""));
             let row = rows.entry(id.clone()).or_insert_with(|| {
                 json!({
                     "id": id,
                     "name": name,
                     "source": source,
-                    "inStack": market.as_deref() == Some(source),
+                    "inStack": market.as_ref().is_some_and(|m| m.name == source),
                     "agents": {},
                 })
             });
@@ -116,10 +118,23 @@ pub fn skills(agents: &[&str], home: &Path, stack: Option<&Path>) -> Items {
     for agent in agents {
         let Some(places) = acts(agent).home_setup().skills else { continue };
         read.push(agent.to_string());
-        for (name, path, source) in skill_folders(home, places) {
+        let folders: Vec<_> = if matches!(*agent, "claude" | "codex") {
+            skill_folders(home, places)
+                .into_iter()
+                .map(|(name, path, source)| {
+                    let on = *agent != "claude" || overrides[&name] != "off";
+                    (name, path, source, on)
+                })
+                .collect()
+        } else {
+            crate::plugins::home_skills(agent, home)
+                .into_iter()
+                .map(|(name, path, on)| (name, path, "computer", on))
+                .collect()
+        };
+        for (name, path, source, on) in folders {
             let folder = real(&path);
             let in_stack = stack.as_ref().is_some_and(|s| folder.starts_with(s));
-            let on = *agent != "claude" || overrides[&name] != "off";
             let row = rows.entry((name.clone(), folder.clone())).or_insert_with(|| {
                 let text = fs::read_to_string(folder.join("SKILL.md")).unwrap_or_default();
                 let description = plain_text(&frontmatter(&text, "description"));

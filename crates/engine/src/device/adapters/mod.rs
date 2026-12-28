@@ -2,12 +2,12 @@ pub mod claude;
 pub mod codex;
 pub mod hooks;
 pub(super) mod links;
-mod list_text;
 pub(crate) mod skill_lists;
 #[cfg(test)]
 mod tests;
 
 use super::*;
+use crate::utils::list_text;
 
 pub trait DeviceAdapter: Sync {
     fn id(&self) -> &'static str;

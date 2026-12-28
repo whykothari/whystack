@@ -1,9 +1,7 @@
 import { el, icon, getJson, postJson, openInspector, roleMenu } from "./dom.js";
 
-const NAMES = { claude: "Claude", codex: "Codex" };
-const AGENTS = ["claude", "codex"];
-const COPIES = ["codex", "cursor", "antigravity", "grok"];
-const nameOf = (data, a) => data.agents[a]?.name ?? NAMES[a] ?? a;
+const FIRST_ROWS = 2;
+const nameOf = (data, a) => data.agents[a]?.name ?? a;
 const reads = new Map();
 
 export function readPlugins(dir = "~", fresh = false) {
@@ -27,12 +25,13 @@ const failed = (title, error) => openInspector(title, el("p", { className: "warn
 
 function agentNotes(data, agents, row) {
   const notes = [];
-  for (const a of AGENTS) {
-    const info = data.agents[a];
-    if (!info?.found) notes.push(`${nameOf(data, a)} is not on this computer.`);
+  for (const [a, info] of Object.entries(data.agents)) {
+    if (!info.found) notes.push(`${nameOf(data, a)} is not on this computer.`);
     else if (info.market === "missing") notes.push(`${nameOf(data, a)} does not have the ${data.marketplace} marketplace yet. The first change adds it.`);
+    else if (info.market === "unknown") notes.push(`whystack cannot read the plugins of ${nameOf(data, a)}.`);
+    if (info.found && info.homeNote) notes.push(info.homeNote);
   }
-  const copies = agents.filter((a) => COPIES.includes(a) && row[a]?.added).map((a) => nameOf(data, a));
+  const copies = agents.filter((a) => data.agents[a].copies && row[a]?.added).map((a) => nameOf(data, a));
   if (copies.length) notes.push(`After you change a tool, set ${copies.join(", ")} to Off and back, because ${copies.length > 1 ? "they keep their own copy" : "it keeps its own copy"}.`);
   return notes.map((n) => el("p", { className: "meta" }, n));
 }
@@ -42,13 +41,16 @@ const STATES = [
   ["project", "Per project", "The agent has it. Each project turns it on."],
   ["every", "Everywhere", "On in every project, unless a project turns it off."],
 ];
-const stateOf = (info) => (!info.added ? "off" : info.every ? "every" : "project");
+const stateOf = (data, a, row) => {
+  if (row[a].added && row[a].every) return "every";
+  return row[a].added && data.agents[a].eachProject ? "project" : "off";
+};
 function steps(from, to, project = true) {
   if (to === "off") return [...(from === "every" && project ? [["every", false]] : []), ["mac", false]];
   if (to === "project") return from === "off" ? [["mac", true]] : [["every", false]];
   return from === "off" ? [["mac", true], ["every", true]] : [["every", true]];
 }
-const blocked = (data, a, value) => (data.agents[a].market === "other" ? `${nameOf(data, a)} has a marketplace named ${data.marketplace} from another folder` : value === "project" && !data.agents[a].project ? data.agents[a].projectNote : null);
+const blocked = (data, a, value) => (data.agents[a].market === "other" ? `${nameOf(data, a)} has a marketplace named ${data.marketplace} from another folder` : value === "project" && !data.agents[a].eachProject ? data.agents[a].projectNote : null);
 
 export function pluginSwitches(tool, onChange = null) {
   const holder = el("div", {}, el("p", { className: "muted" }, "Reading the agents."));
@@ -62,7 +64,7 @@ export function pluginSwitches(tool, onChange = null) {
     group.ariaBusy = "true";
     status.textContent = `Setting ${tool} to ${label}. This can take a while.`;
     try {
-      for (const [agent, from, to] of jobs) for (const [what, on] of steps(from, to, data.agents[agent].project)) await change({ dir: "~", agent, tool, what, on });
+      for (const [agent, from, to] of jobs) for (const [what, on] of steps(from, to, data.agents[agent].eachProject)) await change({ dir: "~", agent, tool, what, on });
       status.textContent = `${tool}: ${label}.`;
     } catch (error) {
       status.textContent = "";
@@ -90,7 +92,7 @@ export function pluginSwitches(tool, onChange = null) {
     const other = data.agents[a].market === "other";
     const name = el("span", { className: other ? "tip-host" : "" }, nameOf(data, a));
     if (other) name.dataset.tip = blocked(data, a, "off");
-    const now = stateOf(row[a]);
+    const now = stateOf(data, a, row);
     return el("div", { className: `plain-row${other ? " grey" : ""}` }, name,
       segment(`${tool} in ${nameOf(data, a)}`, other ? null : now, a, (to, label, group) => run(group, `${label} in ${nameOf(data, a)}`, [[a, now, to]], `${a}:${to}`), (v) => blocked(data, a, v)));
   };
@@ -103,7 +105,7 @@ export function pluginSwitches(tool, onChange = null) {
         const item = el("button", { type: "button", className: "role-menu-item", role: "menuitem" }, text);
         item.onclick = () => {
           menu.hidePopover();
-          run(button, `${text} in every agent`, usable.filter((a) => !blocked(data, a, value) && stateOf(row[a]) !== value).map((a) => [a, stateOf(row[a]), value]), "all");
+          run(button, `${text} in every agent`, usable.filter((a) => !blocked(data, a, value) && stateOf(data, a, row) !== value).map((a) => [a, stateOf(data, a, row), value]), "all");
         };
         return item;
       }));
@@ -116,11 +118,11 @@ export function pluginSwitches(tool, onChange = null) {
       holder.replaceChildren(el("p", { className: "warn" }, "The marketplace has no plugin for this tool."));
       return;
     }
-    const agents = Object.keys(data.agents).filter((a) => data.agents[a]?.found);
+    const agents = Object.keys(data.agents).filter((a) => data.agents[a].found && !data.agents[a].homeNote);
     const usable = agents.filter((a) => data.agents[a].market !== "other");
     head.replaceChildren(el("h2", {}, "Agent harness"), ...(agents.length > 1 ? setAll(row, usable) : []));
-    const shown = agents.filter((a) => AGENTS.includes(a));
-    const folded = agents.filter((a) => !AGENTS.includes(a));
+    const shown = agents.slice(0, FIRST_ROWS);
+    const folded = agents.slice(FIRST_ROWS);
     const toggle = el("button", { type: "button", className: "more-agents", ariaExpanded: String(more) }, more ? "Show fewer" : `Show ${folded.length} more agent${folded.length > 1 ? "s" : ""}`, icon("chevron"));
     toggle.onclick = () => {
       more = !more;
@@ -152,9 +154,9 @@ export function projectTools(dir, { only, collect }) {
     const info = row[agent];
     const follow = info.added && info.every ? "on" : "off";
     let value = info.project === true ? "on" : info.project === false ? "off" : "follow";
-    const select = el("select", { ariaLabel: `${row.name} in ${NAMES[agent]}` },
+    const select = el("select", { ariaLabel: `${row.name} in ${nameOf(data, agent)}` },
       el("option", { value: "follow", selected: value === "follow" }, `Follow: ${follow}`),
-      el("option", { value: "on", selected: value === "on", disabled: !info.added && value !== "on" }, info.added ? "On" : "On (add it first)"),
+      el("option", { value: "on", selected: value === "on", disabled: !info.canEnable && value !== "on" }, info.canEnable ? "On" : info.added ? "On (it is off on this computer)" : "On (add it first)"),
       el("option", { value: "off", selected: value === "off" }, "Off"));
     if (agent === "codex" && !data.agents.codex.trusted) {
       for (const option of select.options) if (option.value !== "follow" && option.value !== value) option.disabled = true;
@@ -164,6 +166,7 @@ export function projectTools(dir, { only, collect }) {
       const next = select.value;
       collect(row.name, next === value ? null : {
         label: `Plugin ${row.name}: ${next}`,
+        file: data.agents[agent].projectFile,
         save: async () => {
           await change({ dir, agent, tool: row.name, what: "project", on: next === "follow" ? null : next === "on" });
           value = next;
@@ -174,22 +177,24 @@ export function projectTools(dir, { only, collect }) {
   };
 
   const draw = (data) => {
-    const agents = Object.keys(data.agents).filter((a) => only === a && data.agents[a]?.found && data.agents[a].project);
+    const { found, project, projectNote } = data.agents[only] ?? {};
+    const agents = found && project ? [only] : [];
     const tracked = agents.includes("codex") && data.agents.codex.tracked;
     holder.replaceChildren(
       data.tools.length && agents.length
         ? el("div", { className: "rows", role: "table", ariaLabel: "Tools in this project", style: `--agents:${agents.length}` },
           el("div", { className: "row mcp-row head", role: "row" },
             el("span", { role: "columnheader" }, "Tool"),
-            ...agents.map((a) => el("span", { role: "columnheader" }, NAMES[a]))),
+            ...agents.map((a) => el("span", { role: "columnheader" }, nameOf(data, a)))),
           ...data.tools.map((row) => el("div", { className: "row mcp-row", role: "row" },
             el("span", { role: "rowheader" }, el("a", { href: `#/plugins/${encodeURIComponent(row.name)}` }, row.name)),
             ...agents.map((a) => {
               const node = el("span", { role: "cell", className: "mcp-cell" }, choice(data, row, a));
-              node.dataset.agent = NAMES[a];
+              node.dataset.agent = nameOf(data, a);
               return node;
             }))))
-        : el("p", { className: "muted" }, agents.length ? "The stack has no tool plugins." : "No project plugins available."),
+        : el("p", { className: "muted" }, agents.length ? "The stack has no tool plugins." : projectNote ?? "No project plugins available."),
+      ...(agents.length && projectNote ? [el("p", { className: "meta" }, projectNote)] : []),
       ...(tracked ? [el("p", { className: "meta" }, "The repo tracks .codex/config.toml. A Codex change here shows in git, and you decide whether to commit it.")] : []));
   };
 

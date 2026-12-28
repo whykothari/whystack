@@ -7,7 +7,7 @@ use std::time::UNIX_EPOCH;
 use whystack_stack::repo::{MAX_TEXT, to_text, walk};
 use whystack_stack::text_checks::frontmatter;
 
-const READERS: [&str; 2] = ["claude", "codex"];
+const READERS: [&str; 9] = ALL_AGENTS;
 const MAX_FILES: usize = 200;
 const READ_LIMIT: Duration = Duration::from_secs(20);
 
@@ -22,10 +22,10 @@ pub enum Source {
 }
 
 pub struct Skill {
-    source: Source,
-    name: String,
-    path: PathBuf,
-    on: bool,
+    pub(super) source: Source,
+    pub(super) name: String,
+    pub(super) path: PathBuf,
+    pub(super) on: bool,
 }
 
 #[derive(Default)]
@@ -45,7 +45,7 @@ pub fn real(path: &Path) -> PathBuf {
 }
 
 impl Places {
-    fn source(&self, skill: &Path) -> Source {
+    pub(super) fn source(&self, skill: &Path) -> Source {
         if self.core.contains(&real(skill)) {
             Source::Core
         } else if skill.components().any(|c| c.as_os_str() == "synced") {
@@ -71,7 +71,18 @@ pub fn up_to_repo_root(dir: &Path) -> Vec<&Path> {
 
 pub fn plugin_skills(folder: &Path) -> BTreeMap<String, PathBuf> {
     let mut found: BTreeMap<String, PathBuf> = skills_in(&folder.join("skills")).into_iter().collect();
-    let more = &read_json(&folder.join(".claude-plugin/plugin.json"))["skills"];
+    let manifest = [
+        "plugin.json",
+        ".claude-plugin/plugin.json",
+        ".antigravity-plugin/plugin.json",
+        ".gemini-plugin/plugin.json",
+        ".github/plugin/plugin.json",
+    ]
+    .iter()
+    .map(|file| read_json(&folder.join(file)))
+    .find(|v| !v["skills"].is_null())
+    .unwrap_or_default();
+    let more = &manifest["skills"];
     let paths = more.as_array().map_or_else(|| vec![more], |list| list.iter().collect());
     for path in paths.into_iter().filter_map(Value::as_str) {
         let path = folder.join(path);
@@ -120,7 +131,7 @@ pub fn claude_skills(places: &Places, plugins: &Value) -> Read {
     for plugin in plugins.as_array().into_iter().flatten() {
         let Some(id) = plugin["id"].as_str() else { continue };
         let on = plugin["enabled"] == true;
-        let off_here = enabled[id] == true && project_value("claude", &places.dir, id) == false;
+        let off_here = enabled[id] == true && project_value("claude", &places.home, &places.dir, id) == false;
         if (!on && !off_here) || listed.contains_key(id) {
             continue;
         }
@@ -138,12 +149,16 @@ pub fn claude_skills(places: &Places, plugins: &Value) -> Read {
     Read { skills: found, plugins: listed.into_iter().collect() }
 }
 
-pub fn plugin_on(agent: &str, home: &Path, dir: &Path, id: &str) -> bool {
+pub fn plugin_on(agent: &str, home: &Path, dir: &Path, id: &str) -> Result<bool, String> {
+    if !matches!(agent, "claude" | "codex") {
+        let list = loaded_plugins(agent, home, dir)?;
+        return Ok(list.iter().any(|p| p.on && (p.id == id || p.id == tool_of(id))));
+    }
     let everywhere = match agent {
         "claude" => read_json(&claude_home(home).join("settings.json"))["enabledPlugins"][id] == true,
         _ => read_toml(&codex_config(home))["plugins"][id]["enabled"] == true,
     };
-    project_value(agent, dir, id).as_bool().unwrap_or(everywhere)
+    Ok(project_value(agent, home, dir, id).as_bool().unwrap_or(everywhere))
 }
 
 pub fn codex_plugin_folder(home: &Path, id: &str) -> Option<PathBuf> {
@@ -158,7 +173,7 @@ fn codex_plugins(places: &Places) -> Vec<(String, bool)> {
     plugins
         .filter_map(|(id, table)| {
             let everywhere = table["enabled"] != false;
-            let here = project_value("codex", &places.dir, id).as_bool().filter(|_| trusted);
+            let here = project_value("codex", &places.home, &places.dir, id).as_bool().filter(|_| trusted);
             let on = here.unwrap_or(everywhere);
             ((on || everywhere) && codex_plugin_folder(&places.home, id).is_some()).then(|| (id.clone(), on))
         })
@@ -205,7 +220,9 @@ pub fn weigh(name: &str, folder: &Path, agents: &BTreeSet<&str>) -> Value {
     let body = text.strip_prefix("---\n").and_then(|t| t.split_once("\n---\n")).map_or(text.as_str(), |(_, body)| body);
     let yaml = fs::read_to_string(folder.join("agents/openai.yaml")).unwrap_or_default();
     let manual = |agent: &str| match agent {
-        "claude" => frontmatter(&text, "disable-model-invocation").trim() == "true",
+        "claude" | "copilot" | "vscode" | "pi" | "grok" | "cursor" | "antigravity" | "opencode" => {
+            frontmatter(&text, "disable-model-invocation").trim() == "true"
+        }
         _ => yaml
             .lines()
             .any(|l| l.trim().strip_prefix("allow_implicit_invocation:").is_some_and(|v| v.trim() == "false")),
@@ -219,10 +236,13 @@ pub fn weigh(name: &str, folder: &Path, agents: &BTreeSet<&str>) -> Value {
 }
 
 pub fn groups(read: &[(&str, Read)]) -> Vec<Value> {
-    let mut groups: BTreeMap<&Source, BTreeMap<&str, Row>> = BTreeMap::new();
+    let mut groups: BTreeMap<&Source, BTreeMap<(&str, PathBuf), Row>> = BTreeMap::new();
     for (agent, read) in read {
         for Skill { source, name, path, on } in &read.skills {
-            let row = groups.entry(source).or_default().entry(name);
+            let row = groups
+                .entry(source)
+                .or_default()
+                .entry((name, if matches!(source, Source::Plugin(_)) { PathBuf::new() } else { real(path) }));
             let row = row.or_insert(Row { path, agents: BTreeSet::new(), off: BTreeSet::new() });
             row.agents.insert(agent);
             if !on {
@@ -235,7 +255,7 @@ pub fn groups(read: &[(&str, Read)]) -> Vec<Value> {
         .map(|(source, skills)| {
             let skills: Vec<Value> = skills
                 .into_iter()
-                .map(|(name, row)| {
+                .map(|((name, _), row)| {
                     let mut skill = weigh(name, row.path, &row.agents);
                     skill["path"] = json!(real(row.path));
                     skill["agents"] = json!(row.agents);
@@ -257,6 +277,15 @@ pub fn groups(read: &[(&str, Read)]) -> Vec<Value> {
 }
 
 fn read(agent: &str, places: &Places) -> Result<Read, String> {
+    if !matches!(agent, "claude" | "codex") {
+        let mut plugins = loaded_plugins(agent, &places.home, &places.dir)?;
+        if let Ok(m) = market() {
+            for plugin in &mut plugins {
+                plugin.id = stack_id(&m, std::mem::take(&mut plugin.id));
+            }
+        }
+        return Ok(native_skills(agent, places, plugins));
+    }
     let bin = crate::agents::bin_of(agent).ok_or("cannot find its CLI on this computer")?;
     if agent == "claude" {
         let mut command = Spec::new(bin);
@@ -286,7 +315,7 @@ pub fn project_skills_json(dir: &str) -> Result<String, String> {
     let mut loaded = Vec::new();
     let mut plugins: BTreeMap<String, BTreeMap<&str, bool>> = BTreeMap::new();
     for (agent, result) in results {
-        let mut info = json!({ "name": name_of(agent) });
+        let mut info = json!({ "name": name_of(agent), "trusted": trusts_project(agent, &places.home, &places.dir), "skillNote": skill_note(agent) });
         match result {
             Ok(read) => {
                 for (id, on) in &read.plugins {
@@ -298,7 +327,7 @@ pub fn project_skills_json(dir: &str) -> Result<String, String> {
         }
         agents.insert(agent.to_string(), info);
     }
-    Ok(json!({ "home": places.home, "agents": agents, "plugins": plugins, "groups": groups(&loaded) }).to_string())
+    Ok(json!({ "home": places.home, "dir": real(&places.dir), "agents": agents, "plugins": plugins, "groups": groups(&loaded) }).to_string())
 }
 
 pub fn project_skill_json(path: &str) -> Result<String, String> {

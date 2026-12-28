@@ -118,7 +118,7 @@ fn update(ctx: &mut Ctx, list: &List, path: &Path, old: &Value, want: &[Value], 
         let new = if original == 0 && next == json!({}) {
             None
         } else {
-            Some(list_text::render(path, text.as_deref().unwrap_or_default(), &keys, &next)?)
+            Some(list_text::render(path, text.as_deref().unwrap_or_default(), list.keys, &next)?)
         };
         let verb = if dry { "would update" } else { "update" };
         ctx.say(format!("{verb} {} in {}", keys.join("."), short(path)));
@@ -228,5 +228,6 @@ fn take_back(path: &Path, data: &Value) -> Result<(), String> {
     if depth == 0 && doc == json!({}) {
         return fs::remove_file(path).map_err(|e| e.to_string());
     }
+    let keys: Vec<_> = keys.iter().map(String::as_str).collect();
     undo_files::write_text(path, &list_text::render(path, &text, &keys, &doc)?, None)
 }
