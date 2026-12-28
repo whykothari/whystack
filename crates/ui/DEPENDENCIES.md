@@ -115,7 +115,7 @@ The app runs these programs. It does not ship them. A missing program turns off 
 | plutil | macOS | Read the version and the bundle id of an app in /Applications | PATH |
 | /bin/ps | macOS, Linux | Read the start time of the first process of an update that whystack-ui started before a restart | Fixed path |
 | /bin/kill | macOS, Linux | Stop the process group of a program that runs past its time limit, and check with `-0` that the group of an update job is still alive | Fixed path |
-| /bin/bash | macOS, Linux | Run a downloaded agent install script, as a file, with no `-c` string | Fixed path |
+| /bin/bash | macOS, Linux | Run the downloaded whystack install script for a self-update, as a file, with no `-c` string | Fixed path |
 | /usr/bin/osascript | macOS | Show the dialog that lets one more browser sign in, and the folder dialog that adds a workspace | Fixed path |
 | /usr/bin/sw_vers | macOS | Read the macOS version for the Devices page | Fixed path |
 | /usr/sbin/sysctl | macOS | Read the chip, the number of cores, and the memory for the Devices page | Fixed path |
@@ -126,8 +126,9 @@ The app runs these programs. It does not ship them. A missing program turns off 
 | claude | Anthropic | MCP list, add, and remove. MCP sign-in, in your terminal. Plugin list, and plugin on and off. Plan limits. Version | PATH and known install folders |
 | codex | OpenAI | app-server for limits and resets. MCP list. Version | PATH and known install folders |
 | agy, copilot, cursor-agent, gemini, opencode, muse | Each agent's vendor | Version, MCP list, and limits where the CLI has them | PATH and known install folders |
-| brew | Homebrew | Agent versions and updates | PATH |
-| npm | npm | Agent versions and updates | PATH |
+| brew | Homebrew | Agent installs, versions, and updates | PATH |
+| npm | npm | Agent installs, versions, and updates. Its global folder shows which ACP registry agents are here | PATH |
+| uv | Astral, MIT OR Apache-2.0 | Install an ACP registry agent that ships as a Python package | PATH and known install folders |
 | whystack | This repo | Mode, link, and check from the page | The app's own folder, then ~/.local/bin/whystack, then PATH |
 | secret-tool | GNOME libsecret, LGPL-2.1-or-later. The package is `libsecret-tools` on Debian and Ubuntu, and `libsecret` on Fedora and Arch | Linux only: keep the vault key in Secret Service (GNOME Keyring or KWallet). `store` reads the key on stdin, and `lookup` prints it to stdout. No CVE is filed against libsecret or secret-tool. CVE-2018-19358, which is disputed, says that any program of the user can read an unlocked GNOME Keyring over D-Bus | PATH. With no secret-tool or no unlocked Secret Service, the vault stays off |
 

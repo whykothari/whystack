@@ -4,7 +4,6 @@ use std::collections::HashSet;
 use whystack_base::run_program::{Spec, find_in};
 
 pub(super) struct Scan {
-    pub home: PathBuf,
     pub npm: Option<PathBuf>,
     pub dirs: Vec<PathBuf>,
 }
@@ -19,9 +18,7 @@ fn npm_root() -> Option<PathBuf> {
 
 fn commands(agent: &Value) -> Vec<&str> {
     let mut names = Vec::new();
-    if let Some(bin) = Binary::read(&agent["binary"]) {
-        names.push(bin.name());
-    }
+    names.extend(agent["bin"].as_str());
     for key in ["npx", "uvx"] {
         if let Some(spec) = agent[key].as_str()
             && let Some(name) = package(spec, key == "npx")
@@ -37,7 +34,7 @@ fn commands(agent: &Value) -> Vec<&str> {
 
 impl Scan {
     pub fn new() -> Result<Self, String> {
-        Ok(Self { home: home().ok_or("cannot find your home folder")?, npm: npm_root(), dirs: search_dirs() })
+        Ok(Self { npm: npm_root(), dirs: search_dirs() })
     }
 
     pub fn locate(&self, agent: &Value) -> Option<(PathBuf, Option<String>)> {
@@ -52,29 +49,12 @@ impl Scan {
             Some((dir, version))
         });
         let version = npm.as_ref().and_then(|(_, v)| v.clone());
-        let root = self.home.join(ROOT).join(id);
-        if let Some(bin) = Binary::read(&agent["binary"]) {
-            let path = root.join(bin.cmd);
-            if path.is_file() {
-                return Some((path, version));
-            }
-            if let Some(app) = bin.app() {
-                let path = self.home.join("Applications").join(app);
-                if path.is_dir() {
-                    return Some((path, version));
-                }
-            }
-        }
         if let Some(provider) = AGENTS.iter().find(|p| p.acp == id)
             && let Some(path) = provider.bins.iter().find_map(|b| find_in(b, &self.dirs))
         {
             return Some((path, version));
         }
         for cmd in commands(agent) {
-            let local = root.join(cmd);
-            if local.is_file() {
-                return Some((local, version));
-            }
             if let Some(path) = find_in(cmd, &self.dirs) {
                 return Some((path, version));
             }

@@ -1,8 +1,9 @@
 use super::*;
+use crate::agents::Install;
 
 #[test]
 fn an_agent_with_no_install_gets_no_command() {
-    assert!(install_spec(Install::None).is_err());
+    assert!(Install::None.command().is_none());
     assert!(install_command("antigravity").is_none());
     assert_eq!(install_command("codex"), Some(("Codex", Install::Npm("@openai/codex"))));
 }

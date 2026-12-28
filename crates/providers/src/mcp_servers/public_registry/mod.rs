@@ -4,7 +4,7 @@ use crate::agents::{save, seconds_now};
 use serde_json::{Map, Value, json};
 pub use server_shape::env_name;
 use server_shape::slim;
-pub(crate) use server_shape::text;
+pub(crate) use server_shape::{https, text};
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};

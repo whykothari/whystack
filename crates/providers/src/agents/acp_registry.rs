@@ -1,13 +1,12 @@
 use crate::agents::{AGENTS, Install, load, save, seconds_now};
-use crate::mcp_servers::public_registry::text;
-use plan::{Binary, PLATFORM, ROOT, Way, https, package, steps, way};
+use crate::mcp_servers::public_registry::{https, text};
+use plan::{PLATFORM, binary_name, command, package};
 use serde_json::{Value, json};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::time::Duration;
 use whystack_base::whystack_folders::state_dir;
-use whystack_stack::find_stack::{home, short};
+use whystack_stack::find_stack::short;
 
-mod binary;
 mod found;
 mod install;
 mod plan;
@@ -82,12 +81,10 @@ fn slim(registry: &Value) -> Vec<Value> {
             let name = text(&agent["name"], 160);
             let dist = &agent["distribution"];
             let spec = |key: &str| dist[key]["package"].as_str().filter(|s| package(s, key == "npx").is_some());
-            let binary = Binary::read(&dist["binary"][PLATFORM])
-                .map(|b| json!({"archive": b.url, "cmd": b.cmd, "sha256": b.sha}));
             json!({
                 "id": id,
                 "company": company(&authors, &name),
-                "npx": spec("npx"), "binary": binary, "uvx": spec("uvx"),
+                "npx": spec("npx"), "uvx": spec("uvx"), "bin": binary_name(&dist["binary"][PLATFORM]),
                 "name": name,
                 "version": text(&agent["version"], 64),
                 "description": text(&agent["description"], 300),
@@ -158,12 +155,10 @@ pub fn registry_json(fresh: bool) -> Result<String, String> {
 
 fn describe(result: &mut Value, scan: &found::Scan) {
     for agent in result["agents"].as_array_mut().into_iter().flatten() {
-        let plan = way(agent).map(|w| steps(agent["id"].as_str().unwrap_or_default(), w)).unwrap_or_default();
-        agent["installable"] = json!(!plan.is_empty());
-        agent["steps"] = json!(plan);
+        agent["install"] = json!(command(agent).map(|words| words.join(" ")));
         agent["installed"] = json!(scan.locate(agent).is_some());
         if let Some(fields) = agent.as_object_mut() {
-            for key in ["npx", "binary", "uvx"] {
+            for key in ["npx", "uvx", "bin"] {
                 fields.remove(key);
             }
         }

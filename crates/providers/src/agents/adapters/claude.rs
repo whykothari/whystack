@@ -16,7 +16,7 @@ pub const AGENT: Agent = Agent {
     config: ".claude",
     mcp: true,
     acp: "claude-acp",
-    install: Install::Script("https://claude.ai/install.sh"),
+    install: Install::Cask("claude-code"),
     site: "https://claude.com/product/claude-code",
     login: &["auth", "login"],
     logout: &["auth", "logout"],

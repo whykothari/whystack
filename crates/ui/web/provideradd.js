@@ -13,12 +13,12 @@ const states = {
 const fields = (p) => ({ name: p.name, text: [p.company, p.description, p.id].join(" ") });
 
 function choice(p, registry) {
-  const agent = p.install ? null : registry;
+  const agent = p.id === "acp-" + registry?.id || !p.install ? registry : null;
   return {
     ...p,
     site: p.site || agent?.website,
-    installId: agent?.installable ? "acp-" + agent.id : p.id,
-    steps: p.install ? [{ code: p.install }] : agent?.installable ? agent.steps : [],
+    install: p.install || agent?.install,
+    installId: agent?.install ? "acp-" + agent.id : p.id,
   };
 }
 
@@ -29,10 +29,8 @@ function confirmInstall(dialog, body, p, back, refresh) {
   const output = el("pre", {});
   const cancel = el("button", { type: "button", onclick: () => dialog.close() }, "Cancel");
   const install = el("button", { type: "button", className: "primary" }, "Install");
-  const steps = p.steps.map((step) => el("li", {}, step.title, el("code", {}, step.code)));
   body.replaceChildren(el("div", { className: "provider-confirm" }, previous, title,
-    el("p", {}, p.install ? "whystack runs this command." : `whystack follows the ACP registry steps for ${p.name}.`),
-    el("ol", {}, ...steps),
+    el("p", {}, "whystack runs this command."), el("code", {}, p.install),
     el("p", { className: "warn" }, "This downloads a program and installs it on this Mac."),
     siteLink(p.name, p.site, p.id), status, output,
     el("div", { className: "button-row" }, cancel, install)));
@@ -111,7 +109,7 @@ export function addProvider(missing, refresh) {
   function item(p) {
     const text = el("span", { className: "provider-name" }, p.name, el("span", { className: "muted" }, p.company),
       p.description ? el("span", { className: "dupe-about", title: p.description }, p.description) : null);
-    const action = p.steps.length ? el("button", { type: "button", className: "small", ariaLabel: `Install ${p.name}`,
+    const action = p.install ? el("button", { type: "button", className: "small", ariaLabel: `Install ${p.name}`,
       dataset: { focusKey: "install-" + p.id }, onclick: () => open(p) }, "Install") : siteLink(p.name, p.site, p.id);
     return el("div", { className: "plain-row" }, withMark(text, p.name, null, 28), action ?? el("span", { className: "muted" }, "No site"));
   }
@@ -119,7 +117,7 @@ export function addProvider(missing, refresh) {
     return items.length ? el("div", { className: "plain-rows" }, ...items.map(item)) : el("p", { className: "muted" }, "No matches.");
   }
   function draw() {
-    const known = findAll(missing(), search.value, fields).map((p) => choice(p, agents.find((a) => a.provider === p.id && a.installable)));
+    const known = findAll(missing(), search.value, fields).map((p) => choice(p, agents.find((a) => a.provider === p.id && a.install)));
     const more = findAll(agents.filter((a) => !a.provider && !a.installed), search.value, fields)
       .map((a) => choice({ ...a, id: "acp-" + a.id }, a));
     const results = more.length || reload.ariaDisabled !== "true" ? section(more) : el("div", {});

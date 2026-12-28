@@ -25,13 +25,9 @@ pub fn save(path: &Path, text: &str) -> Result<(), String> {
 }
 
 pub fn save_with(path: &Path, text: &str, mode: Option<u32>) -> Result<(), String> {
-    save_bytes(path, text.as_bytes(), mode)
-}
-
-pub(super) fn save_bytes(path: &Path, bytes: &[u8], mode: Option<u32>) -> Result<(), String> {
     let dir = path.parent().ok_or("the cache file has no folder")?;
     fs::create_dir_all(dir).map_err(|e| format!("cannot make {}: {e}", short(dir)))?;
-    whystack_base::safe_write::write(path, bytes, mode).map_err(|e| format!("cannot save {}: {e}", short(path)))
+    whystack_base::safe_write::write(path, text, mode).map_err(|e| format!("cannot save {}: {e}", short(path)))
 }
 
 pub fn load(path: &Path) -> Option<Value> {

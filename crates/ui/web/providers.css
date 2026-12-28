@@ -43,9 +43,7 @@
 .provider-modal .plain-row { padding: 8px 0; }
 .provider-modal .plain-row > :last-child { flex: none; font-size: 13px; }
 .provider-confirm { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; justify-items: start; }
-.provider-confirm ol { width: 100%; box-sizing: border-box; margin: 0; padding-left: 24px; }
-.provider-confirm li + li { margin-top: 12px; }
-.provider-confirm code, .provider-confirm pre { display: block; padding: 8px 12px; border-radius: 8px; background: var(--surface); white-space: pre-wrap; overflow: visible; max-height: none; max-width: 100%; box-sizing: border-box; user-select: text; }
+.provider-confirm code, .provider-confirm pre { display: block; width: 100%; padding: 8px 12px; border-radius: 8px; background: var(--surface); white-space: pre-wrap; overflow: visible; max-height: none; max-width: 100%; box-sizing: border-box; user-select: text; }
 .provider-confirm .button-row { justify-self: end; }
 @container main (width >= 760px) {
   .crumbs:has(+ #view .provider-card) { display: none; }

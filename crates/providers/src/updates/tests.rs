@@ -72,8 +72,7 @@ fn picks_a_lane_per_installer() {
         lane(&Source::Npm(fs::canonicalize(&real).unwrap(), "pkg".into()), "codex")
     );
     assert_eq!(npm_lane(None), "npm");
-    assert_eq!(install_lane(Install::Script("https://x"), "install:x"), "install:x");
-    assert_eq!(install_lane(Install::None, "install:x"), "install:x");
+    assert_eq!(install_lane("brew"), lane(&Source::Cask("claude-code".into()), "claude"));
 }
 
 fn slow(script: &'static str) -> impl FnOnce() -> Result<String, String> + Send + 'static {
