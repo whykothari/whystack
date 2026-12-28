@@ -18,8 +18,8 @@ pub const AGENT: Agent = Agent {
     acp: "grok-build",
     install: Install::Npm("@xai-official/grok"),
     site: "https://x.ai/cli",
-    login: &["login"],
-    logout: &[],
+    login: &["login", "--oauth"],
+    logout: &["logout"],
 };
 
 pub struct Grok;
@@ -46,8 +46,10 @@ impl AgentActs for Grok {
     fn home_setup(&self) -> HomeSetup {
         HomeSetup {
             skills: Some(&[".grok/skills", ".agents/skills"]),
+            instructions: &[".grok/AGENTS.md"],
+            stack_rules: Some(".grok/AGENTS.md"),
             configs: &[("settings", ".grok/config.toml")],
-            ..HomeSetup::default()
+            extras: &[".grok/rules", ".grok/hooks", ".grok/plugins"],
         }
     }
 

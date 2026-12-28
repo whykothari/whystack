@@ -1,31 +1,5 @@
 use super::*;
 
-pub const TOP_FILES: [&str; 10] = [
-    "AGENTS.md",
-    "AGENTS.override.md",
-    "CLAUDE.md",
-    "CLAUDE.local.md",
-    "GEMINI.md",
-    ".mcp.json",
-    ".cursorrules",
-    ".windsurfrules",
-    "opencode.json",
-    ".github/copilot-instructions.md",
-];
-
-pub const SETUP_DIRS: [&str; 10] = [
-    ".whystack",
-    ".claude",
-    ".codex",
-    ".agents",
-    ".cursor",
-    ".gemini",
-    ".opencode",
-    ".windsurf",
-    ".github/instructions",
-    ".github/prompts",
-];
-
 pub const SKIP: [&str; 8] =
     ["node_modules", ".git", "sessions", "projects", "cache", "worktrees", "secrets", "credentials"];
 

@@ -15,7 +15,7 @@ agent-name 9 crates/engine/src/utils/run_acts.rs
 agent-name 1 crates/engine/src/utils/secret_values.rs
 agent-name 1 crates/engine/src/utils/undo_files.rs
 agent-name 1 crates/projects/src/files/can_write.rs
-agent-name 11 crates/projects/src/files/file_tree.rs
+agent-name 1 crates/projects/src/files/file_tree.rs
 agent-name 1 crates/projects/src/project/mod.rs
 agent-name 10 crates/projects/src/project/refuse_links.rs
 agent-name 5 crates/projects/src/this_computer.rs

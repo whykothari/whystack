@@ -105,12 +105,13 @@ mod tests {
                 "vscode",
                 "copilot",
                 "opencode",
+                "pi",
                 "muse"
             ]
         );
         assert_eq!(
             menu(&state, false),
-            ["claude", "codex", "antigravity", "grok", "cursor", "vscode", "copilot", "opencode", "muse"]
+            ["claude", "codex", "antigravity", "grok", "cursor", "vscode", "copilot", "opencode", "pi", "muse"]
         );
         state.connected.retain(|id| id == "claude" || id == "codex");
         state.seen.retain(|id| id != "claude");
