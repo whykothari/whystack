@@ -31,10 +31,9 @@ export function instructionsWarning(dir, { claude_md, agents_md }, refresh) {
     agents_md ? both : "Claude Code reads CLAUDE.md here and skips AGENTS.md.", agents_md ? null : button);
 }
 
-function changes(dir, codex, canRename, href, refresh) {
+function changes(dir, serverFile, canRename, href, refresh) {
   const plugins = new Map();
   const servers = new Map();
-  const file = codex ? ".codex/config.toml" : ".claude/settings.local.json";
   const list = el("div", { role: "status" });
   const error = el("p", { className: "warn", role: "alert" });
   const apply = el("button", { type: "button", className: "primary", disabled: true }, "Apply");
@@ -49,8 +48,8 @@ function changes(dir, codex, canRename, href, refresh) {
     apply.disabled = !items.length;
     list.replaceChildren(...items.map((item) => el("div", {}, item.label, " · ", el("code", {}, item.file))));
   };
-  const collect = (group, path) => (key, item) => {
-    if (item) group.set(key, { ...item, file: item.plugin ? file : path, group, key });
+  const collect = (group) => (key, item) => {
+    if (item) group.set(key, { ...item, file: item.file ?? serverFile, group, key });
     else group.delete(key);
     draw();
   };
@@ -74,8 +73,8 @@ function changes(dir, codex, canRename, href, refresh) {
     }
   };
   return {
-    plugins: collect(plugins, file),
-    servers: collect(servers, codex ? file : "~/.claude.json"),
+    plugins: collect(plugins),
+    servers: collect(servers),
     renameOption: canRename ? el("label", {}, check, " ", label) : null,
     footer: box("Apply", list, error,
       el("div", { className: "button-row" }, el("a", { href }, "Cancel"), apply)),
@@ -105,14 +104,15 @@ export function agentPage(project, id, base, refresh) {
         : existing ? "Kept the existing project server." : references;
       return el("div", { className: "row" }, el("code", {}, name), note(detail));
     });
+    const edits = changes(dir, null, false, href, refresh);
     return [el("div", { className: "agent-setup" }, title,
       modeBox,
       box("Instructions", note(agents_md ? "AGENTS.md exists." : "AGENTS.md is missing.")),
-      box("MCP servers", rows.length ? el("div", { className: "rows" }, ...rows) : note("No mode servers recorded for this agent.")),
-      box("Apply", note("This list is read-only. Apply the mode in Overview."),
-        el("div", { className: "button-row" }, back, el("button", { type: "button", disabled: true }, "Apply"))))];
+      box("Plugins", ...projectTools(dir, { only: id, collect: edits.plugins })),
+      box("MCP servers", note("The mode sets these servers. Change them in Overview."), rows.length ? el("div", { className: "rows" }, ...rows) : note("No mode servers recorded for this agent.")),
+      edits.footer)];
   }
-  const edits = changes(dir, codex, id === "claude" && claude_md && !agents_md, href, refresh);
+  const edits = changes(dir, codex ? ".codex/config.toml" : "~/.claude.json", id === "claude" && claude_md && !agents_md, href, refresh);
   const plugins = projectTools(dir, { only: id, collect: edits.plugins });
   const servers = el("fieldset", { disabled: codex, style: "border:0;padding:0;margin:0;min-width:0" },
     ...mcpSection(project, null, [id], { collect: edits.servers }));

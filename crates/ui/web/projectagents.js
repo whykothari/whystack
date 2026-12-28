@@ -2,7 +2,7 @@ import { el, icon, keepFocus, getJson, plural, postJson } from "./dom.js";
 import { COST_LABEL } from "./forms.js";
 import { warnSign } from "./hookdetail.js";
 import { mark, withMark } from "./marks.js";
-import { AGENTS, askTrust, costCell, costOf, flip, logosOf, note, pluginEntries, prepare, problem, readServers, readTools, seen, servers, start, tools, viewOf } from "./projectskills.js";
+import { askTrust, costCell, costOf, flip, knows, logosOf, note, pluginEntries, prepare, problem, readServers, readTools, seen, servers, start, tools, viewOf } from "./projectskills.js";
 
 const SERVER_ISSUE = { needs_login: "Needs a sign-in", failed: "Does not start", pending: "Not approved" };
 const POLL = 2000;
@@ -47,6 +47,7 @@ export function projectAgents(project, { model, base, selected, agentRow, setupP
 
   const agentIssue = (agent) => {
     if (agent.id === "codex" && tools.get(dir)?.agents.codex?.trusted === false) return ["Codex does not trust this project, so it skips the project settings", button("Trust", trust, "Trust this project in Codex")];
+    if (agent.id !== "codex" && seen.get(dir)?.agents[agent.id]?.trusted === false) return [`${agent.name} does not trust this project, so it skips the project files. Start ${agent.name} here and trust the folder`, null];
     if (agent.state !== "set") return [`${agent.name} is not set up in this project`, el("a", { className: "button small", href: `${base}/agents/${agent.id}/setup` }, "Set up")];
     return [];
   };
@@ -137,26 +138,26 @@ export function projectAgents(project, { model, base, selected, agentRow, setupP
 
   const rail = (data) => el("nav", { className: "rows split-list mode-rail", ariaLabel: "Agents" }, ...project.agents.map((agent) =>
     link(agent.id, { className: `row agent-rail-row${agent.id === selected ? " active" : ""}`, ariaCurrent: agent.id === selected ? "page" : null },
-      withMark(el("span", {}, agent.name), agent.name, null, 20), AGENTS[agent.id] ? factsOf(agent, data).warning : "")));
+      withMark(el("span", {}, agent.name), agent.name, null, 20), knows(dir, agent.id) ? factsOf(agent, data).warning : "")));
 
   const panel = (agent, data) => {
     if (!agent) return el("div", { className: "split-detail" }, note("No such agent.", "warn"));
     const { id, name } = agent;
-    if (!AGENTS[id]) return el("div", { className: "split-detail" }, ...setupPage(id));
+    if (!knows(dir, id)) return el("div", { className: "split-detail" }, ...setupPage(id));
     const { plugins, skills, cost } = factsOf(agent, data);
     const [reason, action] = agentIssue(agent);
     const errors = [data.agents[id]?.error, servers.get(dir)?.errors?.[id]].filter(Boolean);
     return el("div", { className: "split-detail agent-panel" },
       el("div", { className: "agent-line agent-head" }, el("div", { className: "agent-line-name" }, mark(name, null, 32), el("h2", {}, name)), costCell(cost)),
-      reason ? el("div", { className: "journey-warn button-row", role: "note" }, reason, action) : "",
+      reason ? el("div", { className: "journey-warn button-row", role: "note" }, reason, action ?? "") : "",
       ...errors.map((error) => note(error, "warn")),
       el("div", { className: "agent-lists" }, ...section(id, "Plugins", plugins.map(pluginLine(id)))),
       el("div", { className: "agent-lists" }, ...section(id, "Skills", skills.map(skillLine(id)))));
   };
 
   const list = (data) => {
-    const own = project.agents.filter((agent) => AGENTS[agent.id]);
-    const others = project.agents.filter((agent) => !AGENTS[agent.id]);
+    const own = project.agents.filter((agent) => knows(dir, agent.id));
+    const others = project.agents.filter((agent) => !knows(dir, agent.id));
     return [
       own.length ? el("div", { className: "agent-lists" }, el("div", { className: "agent-line agent-section" }, el("span", { className: "muted" }, "Agent"), el("span", { className: "token-cost muted" }, COST_LABEL)),
         ...own.map((agent) => listRow(agent, data))) : "",

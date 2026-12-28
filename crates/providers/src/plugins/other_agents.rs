@@ -1,14 +1,55 @@
 use super::*;
+use crate::agents::{adapters::agent as agent_of, run_capped};
 
-pub const ALL_AGENTS: [&str; 6] = ["claude", "codex", "cursor", "antigravity", "copilot", "grok"];
+pub const ALL_AGENTS: [&str; 9] =
+    ["claude", "codex", "cursor", "antigravity", "copilot", "vscode", "grok", "opencode", "pi"];
 
 pub fn has_project(agent: &str) -> bool {
-    matches!(agent, "claude" | "codex")
+    project_file(agent).is_some()
 }
 
-pub fn project_note(agent: &str) -> Option<String> {
-    (!has_project(agent))
-        .then(|| format!("No per-project plugins in {}", crate::agents::connected_agents::name_of(agent)))
+pub fn each_project(agent: &str) -> bool {
+    matches!(agent, "claude" | "codex" | "copilot" | "vscode")
+}
+
+pub fn project_note(agent: &str) -> Option<&'static str> {
+    match agent {
+        "cursor" => Some("Cursor has no project setting for plugins."),
+        "grok" => {
+            Some("Grok Build can turn on a plugin in one project only if the computer does not have the plugin yet.")
+        }
+        "antigravity" => {
+            Some("Antigravity can turn on a plugin in one project only if the computer does not have the plugin yet.")
+        }
+        "copilot" | "vscode" => {
+            Some("GitHub Copilot CLI and VS Code share this setting. It works after you trust the project there.")
+        }
+        _ => home_note(agent),
+    }
+}
+
+pub fn home_note(agent: &str) -> Option<&'static str> {
+    match agent {
+        "opencode" => Some("OpenCode does not run these plugins. A mode still gives it the skills and MCP servers."),
+        "pi" => Some("Pi does not run these plugins. A mode still gives it the skills and MCP servers."),
+        "vscode" => Some("VS Code uses the plugins of GitHub Copilot CLI."),
+        _ => None,
+    }
+}
+
+pub fn project_file(agent: &str) -> Option<&'static str> {
+    match agent {
+        "claude" => Some(".claude/settings.local.json"),
+        "codex" => Some(".codex/config.toml"),
+        "copilot" | "vscode" => Some(".github/copilot/settings.local.json"),
+        "antigravity" => Some(".agents/plugins.json"),
+        "grok" => Some(".grok/config.toml"),
+        _ => None,
+    }
+}
+
+pub fn start_command(agent: &str) -> Option<&'static str> {
+    if agent == "vscode" { Some("code .") } else { agent_of(agent)?.bins.first().copied() }
 }
 
 pub fn local_plugins(agent: &str, home: &Path) -> Option<PathBuf> {
@@ -23,46 +64,55 @@ pub fn read_agent(agent: &str, home: &Path, m: &Market, repo: &Path) -> Agent {
     match agent {
         "claude" => read_claude(home, m, repo),
         "codex" => read_codex(home, m, repo),
-        _ => read_other(agent, home, m),
+        _ => read_other(agent, home, m, repo),
     }
+}
+
+pub fn cli_list(agent: &str, home: &Path, args: &[&str]) -> Option<Vec<Value>> {
+    let bin = crate::agents::bin_of(if agent == "vscode" { "copilot" } else { agent })?;
+    let (ok, text) = run_capped(Spec::new(bin).current_dir(home).args(args), Duration::from_secs(15)).ok()?;
+    let value: Value = serde_json::from_str(text.trim()).ok().filter(|_| ok)?;
+    value.as_array().or_else(|| value["plugins"].as_array()).cloned()
+}
+
+pub fn cli_plugins(agent: &str, home: &Path) -> Option<Vec<Plugin>> {
+    let items = cli_list(agent, home, &["plugin", "list", "--json"])?;
+    items.iter().filter(|p| p["source"] != "builtin").map(|p| cli_plugin(p, home)).collect()
 }
 
 pub fn listed_plugins(agent: &str) -> Option<Vec<(String, bool)>> {
-    let bin = crate::agents::bin_of(agent)?;
-    let (ok, text) = run_capped_all(Spec::new(bin).args(["plugin", "list", "--json"]), Duration::from_secs(15)).ok()?;
-    let start = text.find(['[', '{'])?;
-    let value: Value = serde_json::from_str(&text[start..]).ok().filter(|_| ok)?;
-    let list = value.as_array().cloned().or_else(|| value["plugins"].as_array().cloned())?;
-    Some(
-        list.iter()
-            .filter_map(|p| {
-                let name = p["name"].as_str().or(p["id"].as_str())?.to_string();
-                let off = p["enabled"] == false
-                    || p["disabled"] == true
-                    || p["state"].as_str().or(p["status"].as_str()).is_some_and(|s| s.contains("disabled"));
-                Some((name, !off))
-            })
-            .collect(),
-    )
+    Some(cli_plugins(agent, &home()?)?.into_iter().map(|p| (p.id, p.on)).collect())
 }
 
-fn read_other(agent: &str, home: &Path, m: &Market) -> Agent {
-    let id = |tool: &str| format!("{tool}@{}", m.name);
-    let mut added = HashSet::new();
-    let mut every = Map::new();
-    if let Some(dir) = local_plugins(agent, home) {
-        for tool in m.tools.iter().filter(|t| dir.join(t).is_dir()) {
-            added.insert(id(tool));
-            every.insert(id(tool), json!(true));
-        }
-    } else {
-        for (name, on) in listed_plugins(agent).unwrap_or_default() {
-            let tool = name.split('@').next().unwrap_or_default();
-            if m.tools.iter().any(|t| t == tool) {
-                added.insert(id(tool));
-                every.insert(id(tool), json!(on));
+fn copilot_market(home: &Path, m: &Market, repo: &Path) -> &'static str {
+    let Some(items) = cli_list("copilot", home, &["plugin", "marketplace", "list", "--json"]) else { return "unknown" };
+    let entry = items.iter().find(|p| p["name"] == m.name);
+    let Some(entry) = entry else { return "missing" };
+    let source = entry["source"].as_str().unwrap_or_default();
+    market_state(Some(source.trim_start_matches("Local: ")), repo)
+}
+
+fn read_other(agent: &str, home: &Path, m: &Market, repo: &Path) -> Agent {
+    let mut state = Agent { market: "ok", added: HashSet::new(), every: Map::new() };
+    let plugins = match agent {
+        "grok" => grok_plugins(home, None),
+        "cursor" => cursor_plugins(home),
+        "opencode" | "pi" => return state,
+        _ => {
+            let Some(list) = cli_plugins(agent, home) else {
+                state.market = "unknown";
+                return state;
+            };
+            if matches!(agent, "copilot" | "vscode") {
+                state.market = copilot_market(home, m, repo);
             }
+            list
         }
+    };
+    for p in plugins {
+        let id = stack_id(m, p.id);
+        state.added.insert(id.clone());
+        state.every.insert(id, json!(p.on));
     }
-    Agent { market: "ok", added, every }
+    state
 }

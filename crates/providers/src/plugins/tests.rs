@@ -1,5 +1,7 @@
 use super::*;
 
+mod agents;
+
 fn edit(file: &Path, table: &str, name: &str, key: &str, value: Option<Value>) -> Result<(), String> {
     if let Some(text) = toml_edit(file, table, name, key, value)? {
         fs::write(file, text).map_err(|e| e.to_string())?;
@@ -113,7 +115,7 @@ fn reads_a_tool_from_a_plugin_folder() {
     assert_eq!(cursor.every.get("apify@m"), Some(&json!(true)));
     assert!(read_agent("grok", &home, &m, &home).added.is_empty());
     assert!(!has_project("cursor") && has_project("codex"));
-    assert_eq!(project_note("antigravity").as_deref(), Some("No per-project plugins in Antigravity"));
+    assert!(has_project("antigravity"));
     fs::remove_dir_all(&home).unwrap();
 }
 

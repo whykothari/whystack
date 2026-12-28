@@ -2,8 +2,9 @@ import { badge, el, keepFocus } from "./dom.js";
 import { COST_LABEL } from "./forms.js";
 import { COLUMNS, hrefOf, listRow, pluginList, typeTag } from "./plugins.js";
 import { pluginAdder } from "./projectadd.js";
-import { costCell, costOf, finder, note, pluginEntries, problem, readServers, readTools, seen, servers, setEntry, setPlugin, start, tools, viewOf } from "./projectskills.js";
+import { agentText, costCell, costOf, finder, note, pluginAgents, pluginEntries, pluginLock, problem, readServers, readTools, seen, servers, setEntry, setPlugin, start, tools, viewOf } from "./projectskills.js";
 import { sortBy, sortHeads } from "./sortcol.js";
+import { locked } from "./projectskilllist.js";
 import { firstSentence, sw } from "./wizardparts.js";
 
 const OUTSIDE = { type: "outside", name: "Outside" };
@@ -46,15 +47,18 @@ export function projectPlugins(project, model, refreshModel) {
 
   const pluginRow = ({ entry, plugin, name, about, skills, mcp, hooks, cost }) => {
     const back = entry.off && entry.id && (model.roles ?? []).some((role) => role.name === project.mode && role.tools?.includes(name));
-    const text = entry.off ? `Removed from this project.${back ? ` It comes back if you apply the ${project.mode} mode again.` : ""}` : about;
+    const lock = entry.id ? pluginLock(dir, entry.agents) : null;
+    const on = entry.id ? pluginAgents(dir, entry.on).length > 0 : !entry.off;
+    const left = !on && !lock && !entry.off;
+    const text = left ? `Still on in ${agentText(entry.on)}.` : entry.off ? `Removed from this project.${back ? ` It comes back if you apply the ${project.mode} mode again.` : ""}` : about;
     const toggle = () => {
-      if (entry.off) return turnOn(entry);
+      if (!on) return turnOn(entry);
       kept.set(entry.key, entry);
       return setEntry(dir, entry, entry.on, false, draw);
     };
     const row = listRow(name, text, plugin ? hrefOf(plugin) : null, plugin ? typeTag(plugin) : badge("outside", "type"),
       { skills, mcp: mcp.length, hooks: plugin || !entry.id ? hooks.length : null }, plugin?.logo,
-      [costCell(cost), sw(`${name} in this project`, !entry.off, toggle)]);
+      [costCell(cost), lock ? locked(lock) : sw(`${name} in this project`, on, toggle)]);
     row.classList.toggle("is-off", entry.off);
     return row;
   };

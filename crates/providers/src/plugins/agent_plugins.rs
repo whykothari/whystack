@@ -9,7 +9,10 @@ pub struct Market {
 }
 
 pub fn market() -> Result<Market, String> {
-    let stack = root()?;
+    market_in(&root()?)
+}
+
+pub fn market_in(stack: &Path) -> Result<Market, String> {
     let text = fs::read_to_string(stack.join(whystack_stack::plugins::CLAUDE_MARKETPLACE))
         .map_err(|e| format!("cannot read the marketplace: {e}"))?;
     let value: Value = serde_json::from_str(&text).map_err(|e| format!("the marketplace is not valid JSON: {e}"))?;
@@ -18,12 +21,17 @@ pub fn market() -> Result<Market, String> {
         .as_array()
         .into_iter()
         .flatten()
-        .filter(|p| whystack_stack::plugins::plugin_type(&stack, p) == "tool")
+        .filter(|p| whystack_stack::plugins::plugin_type(stack, p) == "tool")
         .collect();
     let tools = entries.iter().filter_map(|p| p["name"].as_str().map(str::to_string)).collect();
     let dirs = entries
         .iter()
-        .filter_map(|p| Some((p["name"].as_str()?.to_string(), stack.join(p["source"].as_str()?))))
+        .filter_map(|p| {
+            Some((
+                p["name"].as_str()?.to_string(),
+                stack.join(p["source"].as_str().or_else(|| p["source"]["path"].as_str())?),
+            ))
+        })
         .collect();
     Ok(Market { name, tools, dirs })
 }
@@ -114,7 +122,16 @@ pub fn tools_where(agent: &str, enabled: bool) -> HashSet<String> {
         .collect()
 }
 
-pub fn project_value(agent: &str, dir: &Path, id: &str) -> Value {
+pub fn project_value(agent: &str, home: &Path, dir: &Path, id: &str) -> Value {
+    if matches!(agent, "copilot" | "vscode") {
+        return copilot_value(dir, id);
+    }
+    if agent == "grok" {
+        return grok_project(home, dir, tool_of(id));
+    }
+    if agent == "antigravity" {
+        return agy_project(home, dir, tool_of(id));
+    }
     if agent == "claude" {
         for file in ["settings.local.json", "settings.json"] {
             let value = &read_json(&dir.join(".claude").join(file))["enabledPlugins"][id];
@@ -148,8 +165,8 @@ pub fn status_json(dir: &str) -> Result<String, String> {
     let mut agents = Map::new();
     let mut states = Vec::new();
     for agent in ALL_AGENTS {
-        let found = crate::agents::bin_of(agent).is_some() && crate::agents::connected_agents::usable(agent);
-        if !found && !has_project(agent) {
+        let found = crate::agents::connected_agents::usable(agent);
+        if !found && !matches!(agent, "claude" | "codex") {
             continue;
         }
         let state = read_agent(agent, &home, &m, &repo);
@@ -158,8 +175,16 @@ pub fn status_json(dir: &str) -> Result<String, String> {
             "market": state.market,
             "name": crate::agents::connected_agents::name_of(agent),
             "project": has_project(agent),
+            "eachProject": each_project(agent),
             "projectNote": project_note(agent),
+            "projectFile": project_file(agent),
+            "command": start_command(agent),
+            "homeNote": home_note(agent),
+            "copies": matches!(agent, "codex" | "cursor" | "antigravity" | "grok"),
         });
+        if let (Some(dir), "grok") = (&project, agent) {
+            info["trusted"] = json!(grok_trusted(&home, dir));
+        }
         if let (Some(dir), "codex") = (&project, agent) {
             info["trusted"] = json!(codex_trusted(&home, dir));
             info["tracked"] = json!(whystack_projects::files::tracked(dir, ".codex/config.toml"));
@@ -179,7 +204,15 @@ pub fn status_json(dir: &str) -> Result<String, String> {
                     "every": state.every.get(&id) == Some(&json!(true)),
                 });
                 if let Some(dir) = &project {
-                    cell["project"] = project_value(agent, dir, &id);
+                    cell["project"] = project_value(agent, &home, dir, &id);
+                    cell["canEnable"] = json!(match *agent {
+                        "grok" => grok_can_enable(&home, dir, tool),
+                        "antigravity" =>
+                            state.every.get(&id) == Some(&json!(true))
+                                || !state.added.contains(&id)
+                                    && m.dirs.get(tool).is_some_and(|p| manifest_name(p, true).as_ref() == Some(tool)),
+                        _ => state.added.contains(&id),
+                    });
                 }
                 row[*agent] = cell;
             }
@@ -207,6 +240,7 @@ pub fn status_json(dir: &str) -> Result<String, String> {
 
 pub fn run(agent: &str, dir: &Path, args: &[&str]) -> Result<(), String> {
     crate::agents::connected_agents::require(agent)?;
+    let agent = if agent == "vscode" { "copilot" } else { agent };
     let bin = crate::agents::bin_of(agent).ok_or_else(|| format!("cannot find the {agent} CLI on this computer"))?;
     let mut command = Spec::new(bin);
     command.current_dir(dir).args(args);
@@ -224,6 +258,7 @@ pub fn ensure_market(agent: &str, home: &Path, m: &Market, repo: &Path) -> Resul
     let state = read_agent(agent, home, m, repo).market;
     match state {
         "ok" => Ok(()),
+        "unknown" => Err(format!("cannot read the plugin list in {agent}")),
         "other" => Err(format!("{agent} has a marketplace named {} from another folder; remove it first", m.name)),
         _ => {
             let path = repo.to_string_lossy();
