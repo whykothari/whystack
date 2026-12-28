@@ -1,4 +1,5 @@
 use super::*;
+use whystack_providers::plugins::opencode_path;
 use whystack_stack::{agent_settings::offs, stack_files::toml_json};
 
 struct List {
@@ -21,11 +22,10 @@ impl List {
     }
 
     fn settings(&self, home: &Path) -> PathBuf {
-        let file = home.join(self.file);
-        if self.id() == "opencode" && file.with_extension("jsonc").is_file() {
-            return file.with_extension("jsonc");
+        if self.id() == "opencode" {
+            return opencode_path(&home.join(".config/opencode"));
         }
-        file
+        home.join(self.file)
     }
 
     fn entries(&self, stack: &Value, connected: &[&str]) -> Vec<Value> {

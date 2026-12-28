@@ -1,5 +1,6 @@
 use super::*;
 use serde_json::Map;
+use whystack_providers::mcp_servers::adapters::off_entry;
 use whystack_stack::{stack_files::read_json, text_checks::simple_name};
 
 #[derive(Clone, Copy, PartialEq)]
@@ -168,13 +169,7 @@ impl ModeAdapter for Format {
                 let mut at = path.clone();
                 at.push(name.clone());
                 paths.push(at);
-                let mut entry = self.shape(server);
-                if *self == Shared && job.agents.on("copilot") && !job.agents.on("muse") && entry["command"].is_string()
-                {
-                    entry["type"] = json!("local");
-                    entry["tools"] = json!(["*"]);
-                }
-                add.insert(name.clone(), entry);
+                add.insert(name.clone(), self.shape(server));
             }
             list.push(json!({"name":name,"vars":vars,"skipped":skip,"existing":present}));
         }
@@ -194,7 +189,10 @@ impl ModeAdapter for Format {
                     at.push(field.to_string());
                     add.insert(name.clone(), json!({field:value}));
                 } else {
-                    let mut entry = json!({field:value});
+                    let mut entry = match self {
+                        OpenCode | Antigravity => off_entry(self.id()),
+                        _ => json!({field:value}),
+                    };
                     if *self == Grok {
                         let Some((transport, target)) = grok_transport(job, name) else {
                             ctx.say(format!(

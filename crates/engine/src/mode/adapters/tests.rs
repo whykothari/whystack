@@ -54,15 +54,11 @@ fn round_trip(ids: &[&str], rel: &str, before: &str, expected: &str) {
 
 fn shared(ids: &[&str], token: &str, key: &str, auth: &str) {
     let prior = json!({"mcpServers":{"mine":{"command":"keep"}}});
-    let mut expected = json!({"mcpServers":{
+    let expected = json!({"mcpServers":{
         "mine":{"command":"keep"},
         "local":{"command":"run","args":["demo"],"env":{"TOKEN":token,"LANG":"en"}},
         "web":{"url":"https://example.org/mcp","headers":{"X-Key":key,"Authorization":auth},"type":"http"}
     }});
-    if ids == ["copilot"] {
-        expected["mcpServers"]["local"]["type"] = json!("local");
-        expected["mcpServers"]["local"]["tools"] = json!(["*"]);
-    }
     round_trip(ids, ".mcp.json", &json_paths::pretty(&prior), &json_paths::pretty(&expected));
 }
 
@@ -111,7 +107,7 @@ fn opencode() {
         &json_paths::pretty(&json!({"mcp":{"servers":{
             "local":{"type":"local","command":["run","demo"],"environment":{"TOKEN":"{env:TOKEN}","LANG":"en"}},
             "web":{"url":"https://example.org/mcp","headers":{"X-Key":"{env:X_KEY}","Authorization":"Bearer {env:ACCESS}"},"type":"remote"},
-            "off":{"disabled":true}
+            "off":{"type":"local","command":["whystack-off"],"disabled":true}
         }}})),
     );
 }
@@ -153,7 +149,7 @@ fn antigravity_skips_secrets() {
         &json_paths::pretty(&json!({"mcpServers":{
             "public":{"serverUrl":"https://example.org/mcp"},
             "plain":{"command":"run","env":{"LANG":"en"}},
-            "off":{"disabled":true}
+            "off":{"command":"whystack-off","disabled":true}
         }})),
     );
 }

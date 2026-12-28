@@ -34,6 +34,9 @@ pub fn off_blocker(agent: &str, name: &str, live: &Server, copy: Option<&Value>)
         return Some("Claude may keep a sign-in for it, and claude mcp remove deletes that sign-in, so you would have to sign in again. Remove it with claude mcp remove if you mean to".into());
     }
     if live.get("definition").is_some_and(|d| d["oauth"]["clientId"].is_string()) {
+        if agent != "claude" {
+            return Some("it signs in with an OAuth client of its own, and whystack keeps no copy of that, so remove it in the settings file if you mean to".into());
+        }
         return Some("it signs in with an OAuth client of its own, and turning it off would delete the client secret that Claude keeps, so remove it with claude mcp remove if you mean to".into());
     }
     let Some(copy) = copy.and_then(Value::as_object) else {
