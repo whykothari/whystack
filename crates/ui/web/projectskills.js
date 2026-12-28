@@ -1,5 +1,6 @@
 import { el, getJson, plural, postJson } from "./dom.js";
 import { hrefOf, pluginList } from "./plugins.js";
+import { connected } from "./projectadd.js";
 import { askModal } from "./skillrows.js";
 import { ROUGH, tokenText } from "./skillsarea.js";
 import { projectHref } from "./workspaces.js";
@@ -30,6 +31,25 @@ export const pluginAgents = (dir, ids) => ids.filter((id) => !pluginNote(dir, id
 export const entryAgents = (dir, entry, ids) => (entry.id ? pluginAgents(dir, ids) : ids.filter((id) => entry.server[id]?.switch !== false));
 export const entryLock = (dir, entry) => (entry.agents.length && !entryAgents(dir, entry, entry.agents).length
   ? [...new Set(entry.agents.map((id) => (entry.id ? pluginNote(dir, id) : entry.server[id].why)))].join(" ") : null);
+
+const skippers = (project) => {
+  const data = tools.get(project.dir);
+  return data ? connected(project, data).filter((id) => !data.agents[id].homeNote).map((id) => [id, data.agents[id]]) : [];
+};
+
+export function skippedText(project, id) {
+  const data = tools.get(project.dir);
+  const row = data?.tools.find((tool) => `${tool.name}@${data.marketplace}` === id);
+  const agents = row ? skippers(project).filter(([agent]) => row[agent].unreadable).map(([, agent]) => agent.name) : [];
+  return agents.length ? `whystack cannot read if ${agents.join(" or ")} has the ${row.name} plugin. Check it there.` : null;
+}
+
+export function skippedPlugins(project, model) {
+  const data = tools.get(project.dir);
+  const names = new Set(skippers(project).flatMap(([, agent]) => agent.unreadable.map((entry) => entry.split("@")[0])));
+  return model.tools.filter((tool) => names.has(tool.name)).map((tool) => ({ id: `${tool.name}@${data.marketplace}`, name: tool.name, skills: tool.skills }))
+    .filter((plugin) => skippedText(project, plugin.id));
+}
 
 export function viewOf(dir) {
   if (!views.has(dir)) views.set(dir, { agentsShut: new Set(), signIns: new Map(), query: "", pluginQuery: "", pluginSort: { key: "name", dir: 1 }, duplicates: false, skill: null, sort: { key: "always", dir: -1 }, error: "", queue: Promise.resolve(), waiting: 0 });
