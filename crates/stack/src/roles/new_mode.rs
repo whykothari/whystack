@@ -185,8 +185,13 @@ pub(super) fn dry_files(stack: &Path, files: &Files) -> Vec<Value> {
 pub(super) fn keep_secrets(secrets: &Files) -> Vec<String> {
     secrets
         .iter()
-        .filter(|(account, secret)| whystack_base::secret_store::set(SECRETS, account, secret).is_err())
-        .map(|(account, _)| format!("cannot keep the secret {account} in the Keychain"))
+        .filter_map(|(account, secret)| {
+            let why = match whystack_base::secret_store::set(SECRETS, account, secret).err()? {
+                whystack_base::secret_store::SetError::TooLong => "it is too long".to_string(),
+                whystack_base::secret_store::SetError::Failed(why) => why,
+            };
+            Some(format!("cannot keep the secret {account}: {why}"))
+        })
         .collect()
 }
 

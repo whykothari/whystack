@@ -233,7 +233,7 @@ pub fn checks_the_keychain_item_before_off() {
     .unwrap();
     assert!(keychain_holds("test-agent", "held", &live));
     let item: Value =
-        serde_json::from_str(&whystack_base::secret_store::get(SECRETS, "test-agent/held").unwrap()).unwrap();
+        serde_json::from_str(&whystack_base::secret_store::get(SECRETS, "test-agent/held").unwrap().unwrap()).unwrap();
     assert_eq!(item["env"]["K"], "1");
     let want = take_secrets(&mut live.clone());
     assert!(holds(&item, &want));

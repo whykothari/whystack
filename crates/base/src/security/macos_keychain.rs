@@ -40,7 +40,7 @@ pub(super) fn test_store<T>(f: impl FnOnce(&mut std::collections::HashMap<(Strin
 #[derive(Debug, PartialEq)]
 pub enum SetError {
     TooLong,
-    Failed,
+    Failed(String),
 }
 
 const MAX_LINE: usize = 4096;
@@ -70,7 +70,11 @@ pub fn set(service: &str, account: &str, secret: &str) -> Result<(), SetError> {
     }
 
     #[cfg(not(any(test, feature = "testing")))]
-    if run(&["-i"], &line).is_some_and(|(ok, _, _)| ok) { Ok(()) } else { Err(SetError::Failed) }
+    if run(&["-i"], &line).is_some_and(|(ok, _, _)| ok) {
+        Ok(())
+    } else {
+        Err(SetError::Failed("the Keychain did not save the secret".into()))
+    }
 }
 
 pub fn get(service: &str, account: &str) -> Option<String> {

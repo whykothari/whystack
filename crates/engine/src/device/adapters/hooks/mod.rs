@@ -14,7 +14,6 @@ pub use write::post;
 
 use super::{DeviceAdapter, claude::Claude, codex::Codex};
 use crate::mode::project_modes;
-use rusqlite::{Connection, OpenFlags};
 use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -229,11 +228,9 @@ fn entry_item(key: &str, entry: &Entry, source: &str, file: &Path, project: Opti
 }
 
 fn project_dirs(state: &Path) -> Result<Vec<PathBuf>, String> {
-    let file = database::path_in(state);
-    if !file.try_exists().map_err(|e| e.to_string())? {
+    let Some(db) = database::open_to_read(state)? else {
         return Ok(vec![]);
-    }
-    let db = Connection::open_with_flags(file, OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(database::err)?;
+    };
     Ok(project_modes::all(&db)?.into_iter().filter(|p| p.has_mode()).map(|p| p.dir).collect())
 }
 

@@ -46,7 +46,7 @@ fn turn_off(job: Toggle) -> Result<bool, String> {
         .insert(name.to_string(), copy.clone());
     let saved = save_catalog(&all);
     if let Some(why) = off_blocker("claude", name, server, saved.then_some(&copy)) {
-        return Err(format!("The page does not turn {name} off: {why}."));
+        return Err(format!("The page does not turn {name} off: {}.", why.trim_end_matches('.')));
     }
     if !keychain_holds("claude", name, server) {
         return Err(format!(

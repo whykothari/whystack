@@ -118,8 +118,29 @@ pub fn open_preview(dir: &Path) -> Result<Connection, String> {
     Ok(db)
 }
 
+pub fn open_to_read(dir: &Path) -> Result<Option<Connection>, String> {
+    let path = path_in(dir);
+    if !path.try_exists().map_err(|e| e.to_string())? {
+        return Ok(None);
+    }
+    let db = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(err)?;
+    refuse_old(&db)?;
+    Ok(Some(db))
+}
+
 pub fn open() -> Result<Connection, String> {
     open_in(&crate::whystack_folders::state_dir()?)
+}
+
+fn refuse_old(db: &Connection) -> Result<i64, String> {
+    let version: i64 = db.pragma_query_value(None, "user_version", |r| r.get(0)).map_err(err)?;
+    if version > 0 && !db.table_exists(None, "project_modes").map_err(err)? {
+        return Err(format!(
+            "{} is from an old whystack version that this version cannot read. Move the file to another folder, then try again. Do not delete it, because it can hold saved secrets. whystack starts a new file, so add those secrets again.",
+            db.path().unwrap_or(FILE)
+        ));
+    }
+    Ok(version)
 }
 
 fn setup(db: &Connection) -> Result<(), String> {
@@ -131,13 +152,7 @@ fn setup(db: &Connection) -> Result<(), String> {
     }
     let tx = rusqlite::Transaction::new_unchecked(db, rusqlite::TransactionBehavior::Immediate)
         .map_err(|e| format!("cannot update the store: {e}"))?;
-    let version: i64 = tx.pragma_query_value(None, "user_version", |r| r.get(0)).map_err(|e| e.to_string())?;
-    if version > 0 && !tx.table_exists(None, "project_modes").map_err(|e| e.to_string())? {
-        return Err(format!(
-            "{} is from an old whystack version that this version cannot read. Move the file to another folder, then try again. Do not delete it, because it can hold saved secrets.",
-            db.path().unwrap_or(FILE)
-        ));
-    }
+    let version = refuse_old(&tx)?;
     for (at, step) in SCHEMA.iter().enumerate().skip(version.max(0) as usize) {
         tx.execute_batch(step)
             .and_then(|_| tx.pragma_update(None, "user_version", at as i64 + 1))
@@ -183,6 +198,7 @@ mod tests {
             said.contains(FILE) && said.contains("old whystack version") && said.contains("Move the file"),
             "{said}"
         );
+        assert_eq!(open_to_read(&dir).unwrap_err(), said);
         std::fs::rename(path_in(&dir), dir.join("moved.db")).unwrap();
         assert!(open_in(&dir).is_ok());
         let _ = std::fs::remove_dir_all(&dir);
