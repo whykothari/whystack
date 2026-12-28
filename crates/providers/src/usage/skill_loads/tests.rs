@@ -1,11 +1,13 @@
 use super::*;
 
+fn once(names: &[&str]) -> Loads {
+    names.iter().map(|name| (name.to_string(), 1)).collect()
+}
+
 #[test]
 fn finds_skill_names() {
     let claude = r#"{"input":{"skill":"grilling"}} <command-name>/unslop</command-name> {"skill":"codex:rescue"}"#;
-    let found: Vec<&str> =
-        names_between(claude, "\"skill\":\"", '"').chain(names_between(claude, "<command-name>/", '<')).collect();
-    assert_eq!(found, ["grilling", "codex:rescue", "unslop"]);
+    assert_eq!(count_record(claude, Kind::Claude, None).skills, once(&["grilling", "codex:rescue", "unslop"]));
     assert_eq!(skill_key("~/p/skills/c", Some(Path::new("/h")), None), "/h/p/skills/c");
     assert_eq!(skill_key("skills/c", None, Some(Path::new("/w/plug"))), "/w/plug/skills/c");
     assert_eq!(skill_key("skills/c", None, None), "skills/c");
@@ -170,10 +172,9 @@ fn counts_each_record_on_its_day() {
 #[test]
 fn finds_mcp_calls() {
     let claude = r#"{"name":"mcp__pencil__get_style","defer_loading":true} {"type":"tool_use","id":"toolu_1","name":"mcp__pencil__execute","input":{}} {"type":"tool_use","id":"toolu_2","name":"Bash"}"#;
-    let found: Vec<&str> = value_after(claude, "\"type\":\"tool_use\",", "name").filter_map(mcp_server).collect();
-    assert_eq!(found, ["pencil"]);
+    assert_eq!(count_record(claude, Kind::Claude, None).mcp, once(&["pencil"]));
     let codex = r#"{"payload":{"type":"item_completed","item":{"type":"McpToolCall","id":"x","server":"codex_apps","tool":"drive.list"}}}"#;
-    assert_eq!(value_after(codex, "\"type\":\"McpToolCall\",", "server").collect::<Vec<_>>(), ["codex_apps"]);
+    assert_eq!(count_record(codex, Kind::Codex, None).mcp, once(&["codex_apps"]));
 }
 
 #[test]

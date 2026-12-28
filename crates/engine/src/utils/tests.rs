@@ -172,9 +172,9 @@ fn undo_stops_when_it_cannot_read_a_copy() {
     fs::write(&file, "password=old").unwrap();
     let id = applied(&db, &state, &[change(&file, Some("password=old"), Some("new"))], change_history::DONE);
     assert!(change_history::entries(&db, id, None).is_err());
-    let wrong = [7u8; 32];
-    let lost = change_history::entries(&db, id, Some(&wrong)).unwrap();
-    assert!(lost[0].data.is_none() && lost[0].lost);
+    assert!(change_history::entries(&db, id, Some(&[7u8; 32])).unwrap()[0].lost);
+    let skipped = undo_files::revert_all(&db, &dir.join("other"), id, false).unwrap();
+    assert!(skipped.len() == 1 && skipped[0].ends_with("has no old copy"), "{skipped:?}");
     assert_eq!(fs::read_to_string(&file).unwrap(), "new");
     let _ = fs::remove_dir_all(&dir);
 }
