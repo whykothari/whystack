@@ -40,3 +40,17 @@ fn drops_the_claude_resets_of_an_older_version() {
     let kept = without_old_resets(old.as_object().unwrap().clone());
     assert_eq!(Value::Object(kept), json!({ "claude": { "plan": "max" }, "codex": { "resets": { "count": 2 } } }));
 }
+
+#[test]
+fn reads_antigravity_limits() {
+    let bucket = |name: &str, left: Value| json!({ "name": name, "remaining_fraction": left, "reset_time": "2026-12-28T11:00:00Z" });
+    let gemini = json!({ "name": "Gemini", "buckets": [bucket("5-hour", json!(0.25)), bucket("Weekly", Value::Null)] });
+    let claude = json!({ "name": "Claude", "buckets": [bucket("Weekly", json!(0))] });
+    let out = antigravity_windows(&json!({ "usage": { "groups": [gemini, claude] } })).unwrap();
+    let windows = out["windows"].as_array().unwrap();
+    assert_eq!(windows.len(), 2);
+    assert_eq!((&windows[0]["label"], &windows[0]["percent"]), (&json!("Gemini 5-hour"), &json!(75.0)));
+    assert_eq!((&windows[1]["label"], &windows[1]["percent"]), (&json!("Claude weekly"), &json!(100.0)));
+    assert_eq!(windows[0]["resetsAt"], "2026-12-28T11:00:00Z");
+    assert!(antigravity_windows(&json!({ "error": "x" })).is_none());
+}

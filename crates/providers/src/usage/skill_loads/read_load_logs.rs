@@ -1,7 +1,7 @@
 use super::*;
 
 pub const DAYS: u64 = 30;
-pub const COUNT_VERSION: u64 = 11;
+pub const COUNT_VERSION: u64 = 12;
 pub const DAY_NANOS: u64 = 24 * 60 * 60 * 1_000_000_000;
 pub const SKIP_FOLDERS: [&str; 2] = ["memory", "tool-results"];
 
@@ -10,6 +10,9 @@ pub enum Kind {
     Claude,
     Codex,
     Copilot,
+    Antigravity,
+    Grok,
+    Pi,
 }
 
 pub struct Source {
@@ -18,14 +21,19 @@ pub struct Source {
     pub kind: Kind,
 }
 
-pub const SOURCES: [Source; 3] = [
+pub const SOURCES: [Source; 8] = [
     Source { id: "claude", dir: ".claude/projects", kind: Kind::Claude },
     Source { id: "codex", dir: ".codex/sessions", kind: Kind::Codex },
     Source { id: "copilot", dir: ".copilot/session-state", kind: Kind::Copilot },
+    Source { id: "antigravity", dir: ".gemini/antigravity/brain", kind: Kind::Antigravity },
+    Source { id: "antigravity", dir: ".gemini/antigravity-cli/brain", kind: Kind::Antigravity },
+    Source { id: "antigravity", dir: ".gemini/antigravity-ide/brain", kind: Kind::Antigravity },
+    Source { id: "grok", dir: ".grok/sessions", kind: Kind::Grok },
+    Source { id: "pi", dir: ".pi/agent/sessions", kind: Kind::Pi },
 ];
 
 pub fn has_logs(id: &str) -> bool {
-    SOURCES.iter().any(|s| s.id == id)
+    id == "opencode" || SOURCES.iter().any(|s| s.id == id)
 }
 
 pub type Loads = HashMap<String, u64>;
@@ -58,6 +66,12 @@ impl Counts {
         }
     }
 
+    pub fn add_day(&mut self, day: u64, counts: &DayCounts) {
+        if !counts.skills.is_empty() || !counts.mcp.is_empty() {
+            self.days.entry(day).or_default().add(counts);
+        }
+    }
+
     pub fn since(&self, day: u64) -> DayCounts {
         let mut out = DayCounts::default();
         for counts in self.days.range(day..).map(|(_, c)| c) {
@@ -79,7 +93,11 @@ pub fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
 pub fn record_day(line: &str) -> Option<u64> {
     let key = "\"timestamp\":\"";
     let at = line.find(key)? + key.len();
-    let date = line.get(at..at + 10)?;
+    date_day(&line[at..])
+}
+
+pub fn date_day(text: &str) -> Option<u64> {
+    let date = text.get(..10)?;
     let part = |r: std::ops::Range<usize>| date.get(r)?.parse::<i64>().ok();
     if date.as_bytes().get(4) != Some(&b'-') || date.as_bytes().get(7) != Some(&b'-') {
         return None;
@@ -163,6 +181,10 @@ pub fn store_seen(seen: &Seen) -> Result<(), String> {
 }
 
 pub fn logs(dir: &Path, since: SystemTime, source: usize, out: &mut Vec<LogFile>) {
+    scan(dir, since, source, false, out)
+}
+
+pub(crate) fn scan(dir: &Path, since: SystemTime, source: usize, tokens: bool, out: &mut Vec<LogFile>) {
     let Ok(entries) = fs::read_dir(dir) else {
         return;
     };
@@ -174,10 +196,18 @@ pub fn logs(dir: &Path, since: SystemTime, source: usize, out: &mut Vec<LogFile>
         let modified = meta.modified().unwrap_or(SystemTime::UNIX_EPOCH);
         if meta.is_dir() {
             if !SKIP_FOLDERS.contains(&entry.file_name().to_string_lossy().as_ref()) {
-                logs(&path, since, source, out);
+                scan(&path, since, source, tokens, out);
             }
         } else if meta.is_file()
-            && (path.extension().is_some_and(|x| x == "jsonl") || is_zst(&path) && !path.with_extension("").exists())
+            && match SOURCES[source].kind {
+                Kind::Copilot => path.ends_with("events.jsonl"),
+                Kind::Antigravity => path.ends_with(".system_generated/logs/transcript.jsonl"),
+                Kind::Grok if tokens => path.ends_with("usage.json"),
+                Kind::Grok => path.ends_with("updates.jsonl"),
+                _ => {
+                    path.extension().is_some_and(|x| x == "jsonl") || is_zst(&path) && !path.with_extension("").exists()
+                }
+            }
             && modified >= since
         {
             out.push((path, source, meta.len(), nanos(modified)));
@@ -248,13 +278,13 @@ pub fn copilot_cwd(log: &Path) -> Option<PathBuf> {
 }
 
 pub fn count_text(text: &str, kind: Kind, fallback: u64, cwd: Option<&Path>) -> Counts {
+    if !matches!(kind, Kind::Claude | Kind::Codex) {
+        return agent_calls::from_log(text, kind, fallback, cwd);
+    }
     let mut out = Counts::default();
     for line in text.lines() {
         let day = record_day(line).unwrap_or(fallback);
-        let counts = count_record(line, kind, cwd);
-        if !counts.skills.is_empty() || !counts.mcp.is_empty() {
-            out.days.entry(day).or_default().add(&counts);
-        }
+        out.add_day(day, &count_record(line, kind, cwd));
     }
     out
 }
@@ -276,12 +306,7 @@ pub fn count_record(text: &str, kind: Kind, cwd: Option<&Path>) -> DayCounts {
                 add(&mut counts.skills, &name);
             }
         }
-        Kind::Copilot => {
-            let home = home();
-            for path in text.lines().flat_map(copilot_reads) {
-                add(&mut counts.skills, &skill_key(&path, home.as_deref(), cwd));
-            }
-        }
+        _ => return agent_calls::from_log(text, kind, 0, cwd).since(0),
     }
     if kind == Kind::Codex {
         for line in text.lines().filter(|l| l.contains("\"type\":\"item_completed\"")) {
@@ -293,10 +318,16 @@ pub fn count_record(text: &str, kind: Kind, cwd: Option<&Path>) -> DayCounts {
     counts
 }
 
-pub fn plan(seen: &Seen, (path, _, size, time): &LogFile) -> Option<(u64, Counts)> {
+pub fn plan(seen: &Seen, (path, source, size, time): &LogFile) -> Option<(u64, Counts)> {
     match seen.get(path) {
         Some(e) if e.size == *size && e.time == *time => None,
-        Some(e) if *size >= e.size && *time >= e.time && e.offset <= *size && !is_zst(path) => {
+        Some(e)
+            if *size >= e.size
+                && *time >= e.time
+                && e.offset <= *size
+                && !is_zst(path)
+                && SOURCES[*source].kind != Kind::Grok =>
+        {
             Some((e.offset, e.counts.clone()))
         }
         _ => Some((0, Counts::default())),

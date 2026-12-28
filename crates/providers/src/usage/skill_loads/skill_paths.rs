@@ -1,19 +1,14 @@
 use super::*;
 
-pub fn copilot_reads(line: &str) -> Vec<String> {
+pub fn copilot_reads(record: &Value) -> Vec<String> {
     let mut out = Vec::new();
-    if line.contains("\"tool.execution_start\"")
-        && let Ok(record) = serde_json::from_str::<Value>(line)
-        && record["type"] == "tool.execution_start"
-    {
-        let args = &record["data"]["arguments"];
-        let decoded = args.as_str().and_then(|text| serde_json::from_str::<Value>(text).ok());
-        json_paths(decoded.as_ref().unwrap_or(args), "", &mut out);
+    if record["type"] == "tool.execution_start" {
+        json_paths(&agent_calls::decoded(&record["data"]["arguments"]), "", &mut out);
     }
     out
 }
 
-fn json_paths(value: &Value, key: &str, out: &mut Vec<String>) {
+pub(super) fn json_paths(value: &Value, key: &str, out: &mut Vec<String>) {
     let key = key.to_ascii_lowercase();
     match value {
         Value::Object(map) => map.iter().for_each(|(k, v)| json_paths(v, k, out)),

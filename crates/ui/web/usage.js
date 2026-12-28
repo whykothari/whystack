@@ -1,10 +1,10 @@
 import { el, icon, badge, getJson, plural, postJson, toast, keepFocus } from "./dom.js";
 import { again, asyncArea, freshAfterSaved, stat, usage } from "./sources.js";
-import { AGENT_TONES } from "./usagedata.js";
+import { SERIES_FILL } from "./usagedata.js";
 
 export const TOOLS_KEY = "~|tools";
 function readers(data) {
-  return data.providers.filter((p) => p.logs).map((p, i) => ({ ...p, tone: AGENT_TONES[i % AGENT_TONES.length] }));
+  return data.providers.filter((p) => p.logs).map((p) => ({ ...p, tone: SERIES_FILL[p.id] }));
 }
 function bar(by, from, provider, max) {
   const shown = provider ? from.filter((p) => p.id === provider) : from;
@@ -59,7 +59,7 @@ function analytics(data, provider) {
     unused.length
       ? el("div", {}, ...[...byOwner].flatMap(([owner, names]) => [el("h4", {}, owner), el("div", { className: "chips" }, ...names.map((n) => el("span", { className: "chip static" }, n)))]))
       : el("p", {}, "Every skill loaded at least once."),
-    el("p", { className: "meta" }, "A skill load is a Skill tool call or a /name command in Claude, and a read of SKILL.md in Codex and Copilot. A tool use is a load of its skills or a call to the MCP servers in its mcp.json. The logs stay on this computer."),
+    el("p", { className: "meta" }, "A skill load is a skill call or command that the agent logs, or a read of SKILL.md. A tool use is a load of its skills or a call to the MCP servers in its mcp.json. OpenCode does not log which MCP server a call goes to, so its MCP calls are not counted. The logs stay on this computer."),
   ];
 }
 export function skillsUsage(rerender, provider) {
@@ -273,5 +273,6 @@ export function limitsSection() {
   askLimits(false);
   const button = el("button", { type: "button" }, icon("sync"), "Refresh limits");
   button.onclick = () => askLimits(true);
-  return [el("div", { className: "section-head" }, el("h2", {}, "Plan limits"), button), limitStatus, limitHolder];
+  return [el("div", { className: "section-head" }, el("h2", {}, "Plan limits"), button), limitStatus, limitHolder,
+    el("p", { className: "meta" }, "GitHub Copilot, Cursor, Grok Build, OpenCode, Pi and VS Code give no plan limits that whystack can read.")];
 }

@@ -21,7 +21,7 @@ pub fn count_all(files: &[LogFile], first_day: u64) -> Vec<Counts> {
                             let (offset, text) = read_lines(path, *from)?;
                             let mut counts = before.clone();
                             let kind = SOURCES[*source].kind;
-                            let cwd = (kind == Kind::Copilot).then(|| copilot_cwd(path)).flatten();
+                            let cwd = if kind == Kind::Codex { None } else { log_cwd(kind, path) };
                             counts.add(&count_text(&text, kind, *time / DAY_NANOS, cwd.as_deref()));
                             Some((*i, Entry { size: *size, time: *time, offset, counts }))
                         })
@@ -110,11 +110,18 @@ pub fn log_files(home: &Path) -> (Vec<LogFile>, u64) {
     let since = SystemTime::now() - Duration::from_secs(DAYS * 24 * 60 * 60);
     let mut files = Vec::new();
     for (i, source) in SOURCES.iter().enumerate() {
-        if crate::agents::connected_agents::usable(source.id) {
+        if crate::usage::enabled(source.id) {
             logs(&home.join(source.dir), since, i, &mut files);
         }
     }
     (files, nanos(since) / DAY_NANOS)
+}
+
+pub(super) fn opencode_sessions(home: &Path, first_day: u64) -> Vec<crate::usage::opencode::Session> {
+    if !crate::usage::enabled("opencode") {
+        return Vec::new();
+    }
+    crate::usage::opencode::sessions(home, first_day * DAY_NANOS / 1_000_000)
 }
 
 pub fn count_usage() -> Result<Value, String> {
@@ -127,14 +134,18 @@ pub fn count_usage() -> Result<Value, String> {
     let (files, first_day) = log_files(&home);
     let mut skill_loads: HashMap<String, ByProvider> = HashMap::new();
     let mut mcp_calls: HashMap<String, ByProvider> = HashMap::new();
-    for (counts, file) in count_all(&files, first_day).iter().zip(&files) {
-        let id = SOURCES[file.1].id;
-        let counts = counts.since(first_day);
+    let mut counted: Vec<(&'static str, DayCounts)> = count_all(&files, first_day)
+        .iter()
+        .zip(&files)
+        .map(|(counts, file)| (SOURCES[file.1].id, counts.since(first_day)))
+        .collect();
+    counted.extend(opencode_sessions(&home, first_day).iter().map(|s| ("opencode", s.counts.since(first_day))));
+    for (id, counts) in &counted {
         for (name, n) in &counts.skills {
-            *skill_loads.entry(name.clone()).or_default().entry(id).or_default() += n;
+            *skill_loads.entry(name.clone()).or_default().entry(*id).or_default() += n;
         }
         for (server, n) in &counts.mcp {
-            *mcp_calls.entry(server.clone()).or_default().entry(id).or_default() += n;
+            *mcp_calls.entry(server.clone()).or_default().entry(*id).or_default() += n;
         }
     }
 
@@ -214,8 +225,8 @@ pub fn count_usage() -> Result<Value, String> {
     let providers: Vec<Value> = AGENTS
         .iter()
         .map(|p| {
-            let read = has_logs(p.id) && crate::agents::connected_agents::usable(p.id);
-            let sessions = SOURCES.iter().position(|s| s.id == p.id).map(|i| files.iter().filter(|f| f.1 == i).count());
+            let read = has_logs(p.id) && crate::usage::enabled(p.id);
+            let sessions = has_logs(p.id).then(|| counted.iter().filter(|c| c.0 == p.id).count());
             json!({
                 "id": p.id,
                 "name": p.name,
