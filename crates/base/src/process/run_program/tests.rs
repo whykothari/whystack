@@ -59,7 +59,8 @@ fn stderr_and_dir() {
 
 #[test]
 fn lookup() {
-    assert!(find("sh").is_some() || find_in("sh", &[PathBuf::from("/bin")]).is_some());
+    assert!(find("sh").is_some());
+    assert_eq!(find_in("sh", &[PathBuf::from("/bin")]), Some(PathBuf::from("/bin/sh")));
     assert!(find_in("no-such-program-x", &[PathBuf::from("/bin")]).is_none());
 }
 
