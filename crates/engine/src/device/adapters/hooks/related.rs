@@ -88,7 +88,7 @@ impl Page<'_> {
             } else if codex {
                 "Codex"
             } else {
-                "Claude Code"
+                connected_agents::name_of(source["agent"].as_str().unwrap_or("claude"))
             });
             let name = project
                 .and_then(|dir| file.strip_prefix(dir).ok())

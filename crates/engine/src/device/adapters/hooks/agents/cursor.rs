@@ -1,0 +1,31 @@
+use super::*;
+
+pub(super) const FORMAT: Format = Format {
+    id: "cursor",
+    home: ".cursor/hooks.json",
+    project: ".cursor/hooks.json",
+    shape: Shape::Flat("command", "timeout"),
+    events: &[
+        ("SessionStart", "sessionStart"),
+        ("SessionEnd", "sessionEnd"),
+        ("UserPromptSubmit", "beforeSubmitPrompt"),
+        ("PreToolUse", "preToolUse"),
+        ("PostToolUse", "postToolUse"),
+        ("PostToolUseFailure", "postToolUseFailure"),
+        ("SubagentStart", "subagentStart"),
+        ("SubagentStop", "subagentStop"),
+        ("PreCompact", "preCompact"),
+        ("Stop", "stop"),
+        ("BeforeShellExecution", "beforeShellExecution"),
+        ("AfterShellExecution", "afterShellExecution"),
+        ("BeforeMCPExecution", "beforeMCPExecution"),
+        ("AfterMCPExecution", "afterMCPExecution"),
+        ("BeforeReadFile", "beforeReadFile"),
+        ("AfterFileEdit", "afterFileEdit"),
+        ("AfterAgentResponse", "afterAgentResponse"),
+        ("AfterAgentThought", "afterAgentThought"),
+        ("BeforeTabFileRead", "beforeTabFileRead"),
+        ("AfterTabFileEdit", "afterTabFileEdit"),
+        ("WorkspaceOpen", "workspaceOpen"),
+    ],
+};

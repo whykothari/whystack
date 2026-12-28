@@ -7,13 +7,19 @@ use whystack_stack::{
     stack_files::{check_name, read_json, text_of},
 };
 
-pub(super) const AGENTS: [&str; 2] = ["claude", "codex"];
+pub(super) const AGENTS: [&str; 6] = ["claude", "codex", "antigravity", "copilot", "cursor", "grok"];
 
 pub(super) fn selected(body: &Value) -> Result<Vec<&str>, String> {
     let mut out = vec![];
     for item in body["agents"].as_array().ok_or("expected an agents list")? {
-        let agent = item.as_str().filter(|v| AGENTS.contains(v)).ok_or("expected claude or codex")?;
-        out.push(agent);
+        let agent = item
+            .as_str()
+            .map(agents::canonical)
+            .filter(|v| AGENTS.contains(v))
+            .ok_or("This agent has no command hooks")?;
+        if !out.contains(&agent) {
+            out.push(agent);
+        }
     }
     Ok(out)
 }
@@ -27,6 +33,9 @@ pub(super) fn switch(c: &mut Changes, stack: &Path, id: &str, agents: &[&str], o
     let mut edited = text.clone();
     let key = quote(id);
     for &agent in agents {
+        if agents::get(agent).is_some() {
+            continue;
+        }
         let (table, field, keys) = if agent == "claude" {
             ("claude.enabledPlugins".to_owned(), key.as_str(), vec![agent, "enabledPlugins", id])
         } else {
@@ -156,6 +165,7 @@ pub(super) fn save(c: &mut Changes, stack: &Path, body: &Value) -> Result<String
             *c.text(&stack.join(path))? = after;
         }
     } else {
+        read_json(&file)?;
         let doc = read_json(&root.join("plugin.json"))?;
         if doc["extensions"]["com.whykothari.whystack"]["plugin-type"] != "hook" || !file.is_file() {
             return Err("expected an existing stack hook plugin".into());

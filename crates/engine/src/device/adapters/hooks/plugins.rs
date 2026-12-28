@@ -247,6 +247,18 @@ impl Page<'_> {
                     None
                 };
                 for Declaration { origin, entry, .. } in entries {
+                    if local && stack_hook {
+                        let list = item
+                            .as_object_mut()
+                            .unwrap()
+                            .entry("_stackEntries")
+                            .or_insert(json!([]))
+                            .as_array_mut()
+                            .unwrap();
+                        if !list.contains(&entry.data) {
+                            list.push(entry.data.clone());
+                        }
+                    }
                     let prefix = format!("{id}:{origin}");
                     let state = match on {
                         Some(false) => "off",

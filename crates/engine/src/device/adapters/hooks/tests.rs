@@ -39,7 +39,7 @@ hooks = [{type="command", command="echo hello"}]"#,
     let block = hooks.iter().find(|v| v["kind"] == "block").unwrap();
     assert_eq!(block["agents"]["claude"], "runs");
     let outside = hooks.iter().find(|v| v["source"] == "outside").unwrap();
-    assert_eq!(outside["agents"], json!({"claude":"runs","codex":"not trusted","other":"not supported yet"}));
+    assert_eq!(outside["agents"], json!({"claude":"runs","codex":"not trusted","other":"not supported"}));
     assert_ne!(block["id"], outside["id"]);
     fs::remove_dir_all(dir).unwrap();
 }
@@ -190,4 +190,5 @@ fn manifest_and_default_file_share_one_plugin() {
     fs::remove_dir_all(dir).unwrap();
 }
 
+mod agents_files;
 mod writes;

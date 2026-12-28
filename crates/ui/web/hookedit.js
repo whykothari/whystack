@@ -19,8 +19,9 @@ const select = (values, value) => el("select", {}, ...[...new Set([...values, va
 const button = (label, onclick) => el("button", { type: "button", onclick }, label);
 
 function agentChoices(agents) {
-  const choices = agents.filter((a) => a.supported).map((a) => ({
-    name: a.name, control: el("input", { type: "checkbox", value: a.id, checked: true }),
+  const groups = Map.groupBy(agents.filter((a) => a.supported), (a) => a.file ?? a.id);
+  const choices = [...groups.values()].map((list) => ({
+    name: list.map((a) => a.name).join(" and "), control: el("input", { type: "checkbox", value: list[0].id, checked: !list[0].file }),
   }));
   const box = el("fieldset", { className: "hook-choices" }, el("legend", {}, "Agents"),
     ...choices.map(({ name, control }) => el("label", {}, control, " ", name)),
