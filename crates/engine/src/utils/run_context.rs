@@ -12,6 +12,11 @@ pub struct Env {
 pub struct Agents(Option<whystack_providers::agents::connected_agents::State>);
 
 impl Agents {
+    pub fn only(ids: &[String]) -> Agents {
+        let (connected, seen) = (ids.to_vec(), ids.to_vec());
+        Agents(Some(whystack_providers::agents::connected_agents::State { connected, seen, ..Default::default() }))
+    }
+
     pub fn on(&self, id: &str) -> bool {
         !whystack_providers::agents::connected_agents::known(id) || self.0.as_ref().is_some_and(|s| s.usable(id))
     }

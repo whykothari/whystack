@@ -39,28 +39,41 @@ fn state_of(home: &Path) -> BTreeMap<PathBuf, String> {
     out
 }
 
-fn child(name: &str) {
+fn made_up(name: &str) -> PathBuf {
     let home = fs::canonicalize(std::env::temp_dir()).unwrap().join(format!("from-mac-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&home);
     for tool in ["claude", "codex"] {
         put(
             &home,
             &format!("bin/{tool}"),
-            "#!/bin/sh\ncase \"$*\" in\n*\"add $FAIL_ON\"*) [ -z \"$FAIL_ON\" ] || exit 1 ;;\n*--json*) echo '[]' ;;\nesac\n",
+            "#!/bin/sh\necho \"${0##*/} $*\" >> \"$HOME/tmp/log\"\ncase \"$*\" in\n*--json*) echo '[]' ;;\n\"plugin add echo\"*) [ ! -f \"$HOME/tmp/stop\" ] || . \"$HOME/tmp/stop\" ;;\nesac\n",
         );
         fs::set_permissions(home.join("bin").join(tool), fs::Permissions::from_mode(0o755)).unwrap();
     }
+    put(&home, "pkg/bin/whystack", "");
+    put(&home, "pkg/.claude-plugin/marketplace.json", r#"{"name":"whystack-plugins"}"#);
     fs::create_dir(home.join("tmp")).unwrap();
+    home
+}
+
+fn inner(home: &Path, name: &str) -> (bool, String) {
     let out = Command::new(std::env::current_exe().unwrap())
         .args(["--exact", &format!("new_stack::from_mac::tests::{name}"), "--ignored", "--nocapture"])
         .env_clear()
-        .env("HOME", &home)
+        .env("HOME", home)
         .env("TMPDIR", home.join("tmp"))
         .env("PATH", format!("{}:/usr/bin:/bin", home.join("bin").display()))
+        .env("WHYSTACK_BIN", home.join("pkg/bin/whystack"))
         .output()
         .unwrap();
     let text = String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr);
-    assert!(out.status.success() && text.contains("1 passed"), "{text}");
+    (out.status.success() && text.contains("1 passed"), text)
+}
+
+fn child(name: &str) {
+    let home = made_up(name);
+    let (ok, text) = inner(&home, name);
+    assert!(ok, "{text}");
     fs::remove_dir_all(home).unwrap();
 }
 
@@ -154,6 +167,7 @@ fn full() {
     fs::remove_file(home.join(".agents/skills/draw/more.md")).unwrap();
     apply(&want, sum).unwrap();
 
+    assert_eq!(fs::read_link(home.join(".local/bin/whystack")).unwrap(), home.join("pkg/bin/whystack"));
     let stack = home.join(".whystack/stack");
     for at in [".agents/skills/draw", ".claude/skills/draw", ".agents/skills/draw-codex"] {
         let name = at.rsplit('/').next().unwrap();
@@ -198,10 +212,124 @@ fn failed() {
     let (home, want) = here();
     fill(&home);
     let before = state_of(&home);
-    put(&home, "bin/codex", "#!/bin/sh\ncase \"$*\" in *\"plugin add\"*) exit 1 ;; esac\n");
-    assert!(apply(&want, None).unwrap_err().contains("codex plugin failed"));
+    put(&home, "tmp/stop", "exit 1");
+    let why = apply(&want, None).unwrap_err();
+    assert!(why.contains("codex plugin failed") && !why.contains("stays in"), "{why}");
     assert_eq!(state_of(&home), before);
     assert!(!home.join(".whystack/stack").exists());
+    assert!(!home.join(".whystack/state/connected.json").exists());
+    let log = fs::read_to_string(home.join("tmp/log")).unwrap();
+    for tool in ["claude", "codex"] {
+        assert!(log.contains(&format!("{tool} plugin marketplace remove whystack-home\n")), "{log}");
+    }
+
+    let link = home.join(".agents/skills/draw");
+    put(&home, "tmp/stop", &format!("rm '{0}'; echo mine > '{0}'; exit 1", link.display()));
+    let why = apply(&want, None).unwrap_err();
+    assert!(why.contains("Your stack stays in ~/.whystack/stack"), "{why}");
+    assert!(home.join(".whystack/stack/skills/draw/SKILL.md").is_file());
+    assert_eq!(fs::read_to_string(link).unwrap(), "mine\n");
+}
+
+#[test]
+fn a_killed_setup_can_run_again() {
+    let home = made_up("killed");
+    put(&home, ".whystack/state/vault.key", &"0a".repeat(32));
+    fill(&home);
+    let before = state_of(&home);
+    put(&home, "tmp/stop", "kill -9 $PPID; exit 1");
+    let (ok, text) = inner(&home, "again");
+    assert!(!ok, "{text}");
+    let stack = home.join(".whystack/stack");
+    assert!(stack.is_dir() && state_of(&home) != before);
+    fs::remove_file(home.join("tmp/stop")).unwrap();
+    put(&home, ".whystack/stack/mine.txt", "mine");
+    let (ok, text) = inner(&home, "again");
+    assert!(!ok && text.contains("is not empty"), "{text}");
+    fs::remove_file(stack.join("mine.txt")).unwrap();
+    let (ok, text) = inner(&home, "again");
+    assert!(ok, "{text}");
+    let rooms = |dir: &str| {
+        let names = fs::read_dir(home.join(dir)).unwrap().flatten().map(|e| e.file_name().into_string().unwrap());
+        names.filter(|n| n.starts_with(leftover::ROOM)).count()
+    };
+    assert_eq!(rooms(".whystack") + rooms("tmp"), 0);
+    let (ok, text) = inner(&home, "undone");
+    assert!(ok, "{text}");
+    assert_eq!(state_of(&home), before);
+    fs::remove_dir_all(home).unwrap();
+}
+
+#[test]
+#[ignore = "runs in its own process with a made-up home"]
+fn again() {
+    apply(&here().1, None).unwrap();
+}
+
+#[test]
+#[ignore = "runs in its own process with a made-up home"]
+fn undone() {
+    whystack_stack::find_stack::load();
+    crate::undo(crate::Env::load().unwrap(), Path::new("")).unwrap();
+}
+
+#[test]
+fn moves_renamed_skills_and_shows_each_path() {
+    child("renamed");
+}
+
+#[test]
+#[ignore = "runs in its own process with a made-up home"]
+fn renamed() {
+    let (home, _) = here();
+    let want = Want::new(&["codex".to_string()]).unwrap();
+    whystack_stack::find_stack::load();
+    connected(&["claude"]);
+    skill(&home, ".agents/skills", "My_Skill", "one");
+    skill(&home, ".agents/skills", "PDF", "two");
+    skill(&home, ".agents/skills", "foo", &TOKEN.concat());
+    skill(&home, ".codex/skills", "foo", "clean");
+    skill(&home, ".codex/skills", "bar", "three");
+    put(&home, ".local/bin/whystack", "my own file");
+    let before = state_of(&home);
+    let plan = preview(&want).unwrap();
+    let rows: Vec<&str> = plan["files"].as_array().unwrap().iter().map(|r| r["path"].as_str().unwrap()).collect();
+    for path in ["~/.agents/skills/my-skill", "~/.agents/skills/bar", "~/.agents/styles", "~/.codex/plugins"] {
+        assert!(rows.contains(&path), "{path} {rows:?}");
+    }
+    assert!(!rows.iter().any(|path| path.starts_with("~/.claude") || path.starts_with("~/.local")), "{rows:?}");
+    assert!(plan["left"].as_array().unwrap().iter().any(|l| l["kind"] == "command"));
+
+    apply(&want, plan["sum"].as_str()).unwrap();
+    let skills = home.join(".whystack/stack/skills");
+    let mut found: Vec<String> = fs::read_dir(home.join(".agents/skills"))
+        .unwrap()
+        .flatten()
+        .map(|e| e.file_name().into_string().unwrap())
+        .collect();
+    found.sort();
+    assert_eq!(found, ["bar", "foo", "my-skill", "pdf"]);
+    for name in ["bar", "my-skill", "pdf"] {
+        assert_eq!(fs::read_link(home.join(".agents/skills").join(name)).unwrap(), skills.join(name));
+    }
+    assert!(!home.join(".agents/skills/foo").is_symlink());
+    assert_eq!(fs::read_link(home.join(".codex/skills/foo")).unwrap(), skills.join("foo"));
+    assert!(!home.join(".codex/skills/bar").exists() && !home.join(".claude").exists());
+    assert_eq!(fs::read_to_string(home.join(".local/bin/whystack")).unwrap(), "my own file");
+    let log = fs::read_to_string(home.join("tmp/log")).unwrap();
+    assert!(!log.contains("claude plugin"), "{log}");
+    let state = whystack_providers::agents::connected_agents::load().unwrap();
+    assert_eq!(state.connected, ["codex"]);
+
+    crate::undo(crate::Env::load().unwrap(), Path::new("")).unwrap();
+    assert_eq!(state_of(&home), before);
+}
+
+fn connected(ids: &[&str]) {
+    let ids: Vec<String> = ids.iter().map(|id| id.to_string()).collect();
+    let state =
+        whystack_providers::agents::connected_agents::State { connected: ids.clone(), seen: ids, ..Default::default() };
+    whystack_providers::agents::connected_agents::store(&state).unwrap();
 }
 
 #[test]

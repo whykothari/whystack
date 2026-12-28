@@ -183,6 +183,13 @@ pub fn apply_with<J: Job>(env: Env, job: &J, want: Option<&str>) -> Outcome {
     }
 }
 
+const NOT_ALL: &str = "but not all of it";
+const NOT_BACK: &str = "The roll back failed too";
+
+pub fn rolled_back_in_part(outcome: &Outcome) -> bool {
+    outcome.out.iter().any(|l| matches!(l, Line::Say(text) if text.contains(NOT_ALL) || text.contains(NOT_BACK)))
+}
+
 fn roll_back(db: &Connection, state: &Path, id: Option<i64>, why: String, done_note: &str) -> String {
     let Some(id) = id else {
         return format!("{why}{done_note}");
@@ -197,9 +204,9 @@ fn roll_back(db: &Connection, state: &Path, id: Option<i64>, why: String, done_n
     match done {
         Ok(left) if left.is_empty() => format!("{why}{done_note}"),
         Ok(left) => {
-            format!("{why}, so whystack put back what this run changed, but not all of it: {}", left.join("; "))
+            format!("{why}, so whystack put back what this run changed, {NOT_ALL}: {}", left.join("; "))
         }
-        Err(e) => format!("{why}. The roll back failed too: {e}"),
+        Err(e) => format!("{why}. {NOT_BACK}: {e}"),
     }
 }
 

@@ -18,6 +18,8 @@ pub trait DeviceAdapter: Sync {
         &[]
     }
 
+    fn own_plugin(&self) -> (&'static str, &'static str);
+
     fn install_plugin(&self, ctx: &mut Ctx, bin: &str, top: &str) -> Result<(), String>;
 }
 

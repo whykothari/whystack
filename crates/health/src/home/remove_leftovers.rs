@@ -41,6 +41,9 @@ pub fn leftovers(temp: &Path, state: &Path, home: &Path, now: SystemTime) -> Vec
     let mut out = list(temp, "whystack-plan.", "a plan folder of a run that stopped");
     out.extend(list(state, "install-", "an installer script of a run that stopped"));
     out.extend(list(home, ".stack-clone.", "a stack clone of an init that stopped"));
+    for dir in [temp, home] {
+        out.extend(list(dir, whystack_engine::new_stack::from_mac::leftover::ROOM, "a copy of a setup that stopped"));
+    }
     out.extend(list(
         &state.join("cache/registries"),
         whystack_engine::registries::STAGING,

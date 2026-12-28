@@ -19,6 +19,42 @@ const PREFIXES: [&str; 14] = [
     "figd_",
 ];
 
+const NAMES: [&str; 11] = [
+    "password",
+    "passwd",
+    "passphrase",
+    "secret",
+    "api_key",
+    "apikey",
+    "private_key",
+    "privatekey",
+    "access_key",
+    "accesskey",
+    "signing_key",
+];
+
+const PLACEHOLDERS: [&str; 9] =
+    ["your", "xxx", "changeme", "change_me", "change-me", "example", "placeholder", "redacted", "..."];
+
+const PLAIN_WORDS: [&str; 16] = [
+    "string",
+    "required",
+    "optional",
+    "number",
+    "boolean",
+    "integer",
+    "object",
+    "inherit",
+    "hidden",
+    "missing",
+    "invalid",
+    "default",
+    "undefined",
+    "unknown",
+    "secret",
+    "password",
+];
+
 fn value_char(c: char) -> bool {
     c.is_ascii_alphanumeric() || c == '_' || c == '-'
 }
@@ -39,12 +75,59 @@ fn after_bearer(text: &str) -> bool {
         .any(|(at, word)| text.get(at + word.len()..).is_some_and(literal))
 }
 
+fn secret_name(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase().replace('-', "_");
+    let upper = name.bytes().all(|b| !b.is_ascii_lowercase());
+    NAMES.iter().any(|n| lower.contains(n))
+        || ["token", "credential", "credentials"].iter().any(|n| lower.ends_with(n))
+        || (upper && ["_KEY", "_PASS", "_PWD", "_PAT"].iter().any(|n| name.ends_with(n)))
+}
+
+fn stand_in(name: &str, value: &str) -> bool {
+    let (name, value) = (name.to_ascii_lowercase(), value.to_ascii_lowercase());
+    let ends = |long: &str, short: &str| {
+        long.strip_suffix(short).is_some_and(|rest| rest.is_empty() || rest.ends_with(['_', '-', '.']))
+    };
+    value.contains(['$', '{', '<', '(', '[', '*'])
+        || value.starts_with(['/', '~', '.', '%'])
+        || PLACEHOLDERS.iter().any(|p| value.contains(p))
+        || PLAIN_WORDS.contains(&value.as_str())
+        || ends(&value, &name)
+        || ends(&name, &value)
+}
+
+fn short_secret(name: &str, sep: char, after: &str) -> bool {
+    if !secret_name(name.trim_start_matches('-')) || after.starts_with('=') {
+        return false;
+    }
+    let text = after.trim_start_matches([' ', '\\']);
+    let quote = text.chars().next().filter(|c| ['"', '\''].contains(c));
+    let (value, rest) = match quote {
+        Some(quote) => text[1..].split_once(quote).unwrap_or((&text[1..], "")),
+        None => {
+            let end = text.find(|c: char| c.is_whitespace() || "\"'`,;)&|".contains(c)).unwrap_or(text.len());
+            text.split_at(end)
+        }
+    };
+    let value = value.trim_end_matches('\\');
+    let mixed = value.bytes().any(|b| b.is_ascii_digit()) && value.bytes().any(|b| b.is_ascii_alphabetic());
+    let fits = match (quote, sep) {
+        (Some(_), _) => !value.contains(char::is_whitespace),
+        (None, ':') => mixed && rest.trim_matches([',', ';', ' ', '"', '\'']).is_empty(),
+        (None, '=') if !after.starts_with(' ') => mixed || !rest.starts_with([',', ')']),
+        _ => mixed,
+    };
+    fits && value.chars().count() >= 6 && !stand_in(name.trim_start_matches('-'), value)
+}
+
 fn assigned(line: &str) -> bool {
-    line.match_indices(['=', ':', ' ']).any(|(at, _)| {
+    line.match_indices(['=', ':', ' ']).any(|(at, sep)| {
         let name = line[..at].trim_end_matches(['"', '\'', ' ', '\\']);
         let start = name.rfind(|c: char| !value_char(c)).map_or(0, |i| i + 1);
         let flag = name[start..].starts_with("--");
-        secret_word(&name[start..]) && (flag || !line[at..].starts_with(' ')) && literal(&line[at + 1..])
+        let (name, after) = (&name[start..], &line[at + 1..]);
+        let sep = sep.chars().next().unwrap_or(' ');
+        (flag || sep != ' ') && ((secret_word(name) && literal(after)) || short_secret(name, sep, after))
     })
 }
 
@@ -120,12 +203,40 @@ mod tests {
             token.clone(),
             format!("curl -H 'Authorization: Bearer {token}'"),
             "API_KEY=\"abcd1234efgh5678\"".into(),
+            "export DB_PASSWORD=hunter2".into(),
+            "SMTP_PASS=correcthorse".into(),
+            "password: hunter2".into(),
+            r#"{ "client_secret": "abcdef" }"#.into(),
+            r#"{\"password\": \"hunter2\"}"#.into(),
+            "db_password = 's3cr3t!'".into(),
+            "tool --password hunter2".into(),
             "run --token abcd1234efgh5678".into(),
             "https://me:pass@example.com/x".into(),
         ] {
             assert!(holds_secret(&text), "{text}");
         }
-        for text in ["API_KEY=your_api_key_here", "Bearer ${TOKEN}", "python3 check-tokens.py", "a key: value"] {
+        for text in [
+            "API_KEY=your_api_key_here",
+            "Bearer ${TOKEN}",
+            "python3 check-tokens.py",
+            "a key: value",
+            "export DB_PASSWORD=$PASSWORD",
+            "DB_PASSWORD=<password>",
+            "DB_PASSWORD=changeme",
+            "password: the one that you use to sign in",
+            "Password: at least 8 characters",
+            "secrets: inherit",
+            "token: string;",
+            "const token = await getToken()",
+            "client = Client(api_key=api_key, token=access_token)",
+            "api_key=settings.api_key",
+            "if password == \"\":",
+            "max_tokens=100000",
+            "sort_key=created_at",
+            "Use --token to pass a token, and --password prompts for it.",
+            "password_file=/run/secrets/db",
+            "authors: Jane2 and others",
+        ] {
             assert!(!holds_secret(text), "{text}");
         }
         assert!(secret_server(&json!({ "env": { "TOKEN": "short" } })));

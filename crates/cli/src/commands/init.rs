@@ -68,11 +68,21 @@ fn parse(args: &[String]) -> Result<Option<Kind>, String> {
     Ok(kind)
 }
 
+fn skips_question(args: &[String]) -> Result<bool, String> {
+    let mut rest: Vec<&str> = args.iter().map(String::as_str).collect();
+    rest.sort();
+    match rest.as_slice() {
+        [THIS_MAC] => Ok(false),
+        [THIS_MAC, "--yes"] => Ok(true),
+        _ => Err(format!("{THIS_MAC} takes only --yes, and each option once")),
+    }
+}
+
 pub fn run(args: &[String]) -> ExitCode {
     if args.iter().any(|a| a == THIS_MAC) {
-        return match args.iter().find(|a| *a != THIS_MAC && *a != "--yes") {
-            Some(other) => fail(&format!("unknown option {other}"), 2),
-            None => told(this_mac(args.len() > 1)),
+        return match skips_question(args) {
+            Ok(yes) => told(this_mac(yes)),
+            Err(e) => fail(&e, 2),
         };
     }
     let kind = match parse(args) {
@@ -88,4 +98,18 @@ pub fn run(args: &[String]) -> ExitCode {
         Err(e) => return fail(&e, 2),
     };
     told(whystack_health::home::make_home::init(kind))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_yes_skips_the_question() {
+        let ask = |args: &[&str]| skips_question(&args.iter().map(|a| a.to_string()).collect::<Vec<_>>());
+        assert_eq!(ask(&["--this-mac"]), Ok(false));
+        assert_eq!(ask(&["--yes", "--this-mac"]), Ok(true));
+        assert!(ask(&["--this-mac", "--this-mac"]).is_err());
+        assert!(ask(&["--this-mac", "--yes", "--default"]).is_err());
+    }
 }

@@ -123,3 +123,20 @@ fn a_role_plugin_install_has_a_plugin_undo() {
     assert_eq!(again, Undo::Plugin { id: "eng@stack".into(), scope: "user".into(), reinstall: true });
     assert_eq!(Undo::from_json(&again.to_json()), Some(again));
 }
+
+#[test]
+fn a_failed_run_takes_back_a_plugin_that_it_added() {
+    let add = |program: &str| Act::Run {
+        program: program.into(),
+        args: words(&["plugin", "add", "docs@stack"]),
+        dir: None,
+        stdin: None,
+    };
+    let remove =
+        Act::Run { program: "tool".into(), args: words(&["plugin", "remove", "docs@stack"]), dir: None, stdin: None };
+    let undo = run_acts::undo_of_run("tool", &words(&["plugin", "add", "docs@stack"]), &None);
+    assert_eq!(undo, Undo::AfterFail(remove.clone()));
+    assert_eq!(Undo::from_json(&undo.to_json()), Some(undo.clone()));
+    assert_eq!(undo_after_replace(&[], &add("tool"), undo.clone()), undo);
+    assert!(matches!(undo_after_replace(&[remove], &add("tool"), undo), Undo::Keep(_)));
+}

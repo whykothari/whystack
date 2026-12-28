@@ -17,6 +17,10 @@ impl DeviceAdapter for Claude {
         &[&["skillOverrides"]]
     }
 
+    fn own_plugin(&self) -> (&'static str, &'static str) {
+        ("~/.claude/plugins", "whystack@whystack-plugins\nwhystack-mod@whystack-plugins\n")
+    }
+
     fn install_plugin(&self, ctx: &mut Ctx, bin: &str, top: &str) -> Result<(), String> {
         let markets = listed(run_text(bin, &["plugin", "marketplace", "list", "--json"]));
         if !markets.as_array().into_iter().flatten().any(|m| m["name"] == MARKET) {

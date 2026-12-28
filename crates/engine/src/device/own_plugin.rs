@@ -5,8 +5,8 @@ pub const MARKET: &str = "whystack-plugins";
 pub const ID: &str = "whystack@whystack-plugins";
 pub const MOD: &str = "whystack-mod@whystack-plugins";
 
-fn top(ctx: &Ctx) -> Option<String> {
-    let dir = ctx.env.bin.as_deref()?.parent()?.parent()?;
+pub fn top(bin: Option<&Path>) -> Option<String> {
+    let dir = bin?.parent()?.parent()?;
     let file = dir.join(".claude-plugin/marketplace.json");
     let name = whystack_stack::stack_files::read_json(&file).ok()?["name"].clone();
     (name == MARKET).then(|| dir.display().to_string())
@@ -22,7 +22,7 @@ pub(super) fn try_run(ctx: &mut Ctx, program: &str, args: &[&str]) {
 }
 
 pub fn install(ctx: &mut Ctx) -> Result<(), String> {
-    let Some(top) = top(ctx) else {
+    let Some(top) = top(ctx.env.bin.as_deref()) else {
         ctx.say("cannot find the whystack plugin next to the whystack command, so link skips it");
         return Ok(());
     };

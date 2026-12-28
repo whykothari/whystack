@@ -1,5 +1,5 @@
 use super::secrets::holds_secret;
-use super::{Built, Left, Move, Want};
+use super::{Built, Left, Move, Want, same_place};
 use crate::device::adapters::{all, links::EXTRA_SKILLS};
 use std::collections::BTreeMap;
 use std::fs;
@@ -138,20 +138,24 @@ pub fn folders(root: &Path) -> Vec<(String, PathBuf)> {
     found
 }
 
-fn roots(want: &Want) -> Vec<(&'static str, String, bool)> {
+type Root = (&'static str, String, Vec<&'static str>);
+
+fn roots(want: &Want) -> Vec<Root> {
     let on = |id: &str| want.agents.iter().any(|a| a == id);
     let off: Vec<PathBuf> = all()
         .iter()
         .filter(|a| !on(a.id()))
         .filter_map(|a| a.settings(&want.home).parent().map(Path::to_path_buf))
         .collect();
-    let mut out: Vec<(&'static str, String, bool)> = Vec::new();
+    let is_off = |root: &str| off.iter().any(|o| want.home.join(root).starts_with(o));
+    let mut out: Vec<Root> = Vec::new();
     for id in &want.agents {
         let list = acts(id).home_setup().skills.unwrap_or_default();
-        let shared = list.iter().any(|r| [SHARED, EXTRA_SKILLS].contains(r));
-        for root in list.iter().filter(|r| !r.contains("/.") && !off.iter().any(|o| want.home.join(r).starts_with(o))) {
+        let linked: Vec<_> = [SHARED, EXTRA_SKILLS].into_iter().filter(|r| list.contains(r) && !is_off(r)).collect();
+        for root in list.iter().filter(|r| !r.contains("/.") && !is_off(r)) {
             if !out.iter().any(|(r, ..)| r == root) {
-                out.push((root, id.clone(), shared));
+                let linked = if [SHARED, EXTRA_SKILLS].contains(root) { vec![*root] } else { linked.clone() };
+                out.push((root, id.clone(), linked));
             }
         }
     }
@@ -167,7 +171,8 @@ pub fn in_stack(path: &Path) -> bool {
 pub fn add(built: &mut Built, want: &Want) -> Result<Vec<String>, String> {
     let mut kept: BTreeMap<String, Folder> = BTreeMap::new();
     let mut seen = Vec::new();
-    for (root, agent, shared) in roots(want) {
+    let mut places = Vec::new();
+    for (root, agent, linked) in roots(want) {
         let dir = want.home.join(root);
         let Ok(real) = fs::canonicalize(&dir) else { continue };
         if seen.contains(&real) {
@@ -195,9 +200,20 @@ pub fn add(built: &mut Built, want: &Want) -> Result<Vec<String>, String> {
             };
             built.items.add("skills", &name, &short(&path), (old != name).then_some(old.as_str()));
             let standard = [SHARED, EXTRA_SKILLS].contains(&root);
-            built.moves.push(Move { from: path.clone(), skill: name.clone(), relink: !standard, keep: !shared });
+            built.moves.push(Move {
+                from: path.clone(),
+                skill: name.clone(),
+                relink: !standard || old != name,
+                keep: false,
+            });
+            places.push(linked.iter().map(|r| want.home.join(r).join(&name)).collect::<Vec<_>>());
             built.row(&path, "move", &format!("{SKILLS}/{name}"));
         }
+    }
+    let from: Vec<PathBuf> = built.moves.iter().map(|m| m.from.clone()).collect();
+    let free = |place: &PathBuf| fs::symlink_metadata(place).is_err() || from.iter().any(|f| same_place(f, place));
+    for (one, places) in built.moves.iter_mut().zip(&places) {
+        one.keep = !places.iter().any(free);
     }
     Ok(kept.into_keys().collect())
 }

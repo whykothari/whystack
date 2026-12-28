@@ -25,6 +25,9 @@ fn put_back(
     if now == wrote || now == old {
         return Some(old.cloned());
     }
+    if now.is_none() && old == Some(&json!({})) {
+        return None;
+    }
     if json_paths::is_server(at) {
         left.push(at.to_vec());
         return None;
@@ -65,6 +68,9 @@ fn puts_plugins_back(entry: &Entry) -> bool {
 
 pub fn revert(entry: &Entry, skipped: &mut Vec<String>) -> Result<(), String> {
     let path = &entry.path;
+    if same_hash(path, &entry.old_hash) {
+        return Ok(());
+    }
     let Some(data) = &entry.data else {
         skipped.push(format!("{} has no old copy", short(path)));
         return Ok(());
@@ -138,7 +144,7 @@ pub fn revert_all(db: &Connection, state: &Path, id: i64, failed_run: bool) -> R
     let mut said = Vec::new();
     let undos = change_history::undos(db, id)?;
     for undo in undos.iter().rev() {
-        if !failed_run && matches!(undo, run_acts::Undo::Plugin { .. }) {
+        if !failed_run && matches!(undo, run_acts::Undo::Plugin { .. } | run_acts::Undo::AfterFail(_)) {
             continue;
         }
         if let Err(e) = run_acts::run_undo(undo, state, &mut said) {

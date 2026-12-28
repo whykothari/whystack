@@ -64,14 +64,15 @@ pub(crate) fn move_all(
         let Some(item) = next else { break };
         let (id, name) = (text_of(item, "id")?.to_owned(), text_of(item, "name")?.to_owned());
         seen.insert(id.clone());
+        let from = item["_sources"].as_array().into_iter().flatten().filter_map(|s| s["file"].as_str());
+        let mut from: Vec<String> = from.map(|f| f.replace(&*scratch.to_string_lossy(), "~")).collect();
+        from.dedup();
         if secret(&item["entries"].to_string()) {
+            let name = if secret(&name) { format!("a hook in {}", from.join(", ")) } else { name };
             out.left.push((name, "It holds a secret, so its file keeps it.".into()));
             continue;
         }
         let on = edit::enabled(item);
-        let from = item["_sources"].as_array().into_iter().flatten().filter_map(|s| s["file"].as_str());
-        let mut from: Vec<String> = from.map(|f| f.replace(&*scratch.to_string_lossy(), "~")).collect();
-        from.dedup();
         let moved = page.plan("/api/hooks/move", &json!({ "id": id })).and_then(|(changes, more, _)| {
             changes.apply(scratch, Some(stack))?;
             Ok(more["name"].as_str().unwrap_or_default().to_owned())

@@ -1,5 +1,6 @@
 mod apply;
 pub mod build;
+pub mod leftover;
 mod rows;
 pub mod secrets;
 pub mod skills;
@@ -11,9 +12,7 @@ pub use apply::{apply, setup_json};
 use crate::device::adapters::hooks::import::Edits;
 use serde_json::{Value, json};
 use std::fs;
-use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
-use whystack_base::encryption::random_hex;
 use whystack_providers::agents::connected_agents::known;
 use whystack_stack::find_stack::{home, short};
 
@@ -118,26 +117,13 @@ impl Built {
     }
 }
 
-struct Room(PathBuf);
-
-impl Room {
-    fn new(parent: &Path) -> Result<Room, String> {
-        let parent = fs::canonicalize(parent).map_err(|e| format!("cannot read {}: {e}", parent.display()))?;
-        let dir = parent.join(format!(".whystack-import.{}", random_hex(8)?));
-        fs::DirBuilder::new().mode(0o700).create(&dir).map_err(|e| format!("cannot make {}: {e}", dir.display()))?;
-        Ok(Room(dir))
-    }
-}
-
-impl Drop for Room {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
+pub fn same_place(a: &Path, b: &Path) -> bool {
+    a.as_os_str().eq_ignore_ascii_case(b)
 }
 
 pub fn preview(want: &Want) -> Result<Value, String> {
-    let room = Room::new(&std::env::temp_dir())?;
-    Ok(build::build(&room.0, want)?.json())
+    let room = leftover::Room::new(&std::env::temp_dir())?;
+    Ok(build::build(&room.dir, want)?.json())
 }
 
 pub fn preview_json(body: &str) -> Result<String, String> {
