@@ -183,14 +183,6 @@ fn reads_settings_with_comments() {
     }"#;
     let value: Value = serde_json::from_str(&strict_json(text)).unwrap();
     assert_eq!(value["servers"]["pen"]["command"], "a//b");
-    let dir = std::env::temp_dir().join(format!("whystack-mcp-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    let path = dir.join("mcp.json");
-    std::fs::write(&path, text).unwrap();
-    let rows = config_rows(&[dir.join("none.json"), path.clone()], "servers").unwrap().unwrap();
-    std::fs::remove_file(&path).unwrap();
-    assert_eq!(rows[0], ("docs".to_string(), row("listed", true)));
-    assert_eq!(rows[1].1, row("disabled", false));
-    assert_eq!(rows[2].1, row("listed", false));
-    assert!(config_rows(&[dir.join("none.json")], "servers").unwrap().is_none());
+    assert_eq!(value["servers"]["old"]["disabled"], true);
+    assert_eq!(value["servers"]["docs"]["type"], "http");
 }

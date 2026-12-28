@@ -30,11 +30,12 @@ pub fn agent_bin(agent: &str) -> Result<PathBuf, String> {
     find_bin(agent).ok_or_else(|| format!("cannot find the {agent} CLI on this computer"))
 }
 
-pub const READERS: [&str; 7] = ["claude", "codex", "opencode", "antigravity", "cursor", "vscode", "copilot"];
+pub const READERS: [&str; 9] =
+    ["claude", "codex", "vscode", "cursor", "copilot", "antigravity", "grok", "opencode", "pi"];
 
 pub fn check_kind(agent: &str) -> Option<&'static str> {
     match agent {
-        "claude" | "codex" | "opencode" => Some("health"),
+        "claude" | "codex" | "opencode" | "pi" | "grok" => Some("health"),
         "antigravity" | "cursor" | "vscode" | "copilot" => Some("config"),
         _ => None,
     }

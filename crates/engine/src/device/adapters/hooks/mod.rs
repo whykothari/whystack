@@ -1,8 +1,11 @@
+mod agents;
 mod changes;
 mod checks;
+mod compatibility;
 mod edit;
 mod facts;
 mod live;
+mod managed;
 mod plugins;
 mod related;
 mod save;
@@ -115,6 +118,8 @@ struct Page<'a> {
     connected: Vec<String>,
     settings: Value,
     config: Value,
+    grok: Value,
+    local: Value,
     items: BTreeMap<String, Value>,
     errors: Errors,
 }
@@ -122,7 +127,17 @@ struct Page<'a> {
 impl<'a> Page<'a> {
     fn new(home: &'a Path, stack: Option<&'a Path>, connected: Vec<String>, errors: Errors) -> Page<'a> {
         let (settings, config) = (Value::Null, Value::Null);
-        Page { home, stack, connected, settings, config, items: BTreeMap::new(), errors }
+        Page {
+            home,
+            stack,
+            connected,
+            settings,
+            config,
+            grok: Value::Null,
+            local: Value::Null,
+            items: BTreeMap::new(),
+            errors,
+        }
     }
 
     fn files(&mut self, agent: &str, file: &Path, hooks: &Value, source: &str, project: Option<&Path>) {
@@ -175,6 +190,7 @@ impl<'a> Page<'a> {
         self.settings = self.errors.read(&settings);
         self.config = self.errors.read(&config);
         self.disabled(self.home, None);
+        self.native_files(self.home, None);
         self.files("claude", &settings, &self.settings["hooks"].clone(), "outside", None);
         self.files("codex", &config, &self.config["hooks"].clone(), "outside", None);
         let file = config.with_file_name("hooks.json");
@@ -182,6 +198,7 @@ impl<'a> Page<'a> {
         self.files("codex", &file, hooks.get("hooks").unwrap_or(&hooks), "outside", None);
         for dir in projects {
             self.disabled(dir, Some(dir));
+            self.native_files(dir, Some(dir));
             for (agent, file) in write::locations(dir) {
                 let doc = self.errors.read(&file);
                 let hooks = if agent == "codex" { doc.get("hooks").unwrap_or(&doc) } else { &doc["hooks"] };
@@ -189,6 +206,8 @@ impl<'a> Page<'a> {
             }
         }
         self.plugins();
+        self.match_installed();
+        self.compatibility();
     }
 
     fn finish(mut self) -> Value {
@@ -198,14 +217,17 @@ impl<'a> Page<'a> {
             .connected
             .iter()
             .map(|id| {
-                let supported = matches!(id.as_str(), "claude" | "codex");
-                json!({"id":id,"name":connected_agents::name_of(id),"supported":supported})
+                let supported = save::AGENTS.contains(&agents::canonical(id));
+                let file = agents::get(id).map(|f| find_stack::short(&self.home.join(f.home)));
+                json!({"id":id,"name":connected_agents::name_of(id),"supported":supported,"file":file,"store":agents::canonical(id)})
             })
             .collect();
         let mut hooks = Vec::new();
         for mut item in std::mem::take(&mut self.items).into_values() {
             item.as_object_mut().unwrap().remove("_sources");
-            item.as_object_mut().unwrap().remove("_roots");
+            for key in ["_roots", "_managed", "_stackEntries"] {
+                item.as_object_mut().unwrap().remove(key);
+            }
             checks::finish(&mut item, &self.connected, disabled);
             hooks.push(item);
         }

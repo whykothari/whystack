@@ -57,7 +57,7 @@ fn plugin(home: &Path, stack: Option<&Path>, agent: &str, id: &str, on: bool) ->
 }
 
 fn refresh(home: &Path, stack: Option<&Path>, id: &str) -> Result<(), String> {
-    for agent in save::AGENTS {
+    for agent in ["claude", "codex"] {
         let now = installed(home, agent, id);
         let Some(adapter) = adapters::find(agent).filter(|_| now.there) else {
             continue;

@@ -10,13 +10,19 @@ use whystack_stack::find_stack::{home, root, short};
 
 mod agent_plugins;
 mod edit_codex_config;
+mod native_plugins;
+mod native_skills;
 mod other_agents;
 mod project_skills;
+mod skill_settings;
 mod skill_sources;
 pub use agent_plugins::*;
 pub use edit_codex_config::*;
+pub use native_plugins::*;
+pub use native_skills::*;
 pub use other_agents::*;
 pub use project_skills::*;
+pub use skill_settings::*;
 pub use skill_sources::*;
 
 #[cfg(test)]

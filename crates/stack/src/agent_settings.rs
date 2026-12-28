@@ -27,7 +27,7 @@ pub fn strip(value: &Value) -> Value {
     Value::Object(out)
 }
 
-fn offs(s: &Value, harness: &str) -> Vec<Value> {
+pub fn offs(s: &Value, harness: &str) -> Vec<Value> {
     let mut list: Vec<Value> = s["skills"]["off"].as_array().cloned().unwrap_or_default();
     list.extend(s[harness]["skills"]["off"].as_array().cloned().unwrap_or_default());
     list

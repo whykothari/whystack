@@ -15,7 +15,7 @@ const EXPLORE = [
 const FLOW = [
   ["Repo", "Roles, skills, and agent config"],
   ["whystack link", null],
-  ["This computer", "~/.agents, ~/.claude, ~/.codex"],
+  ["This computer", "~/.agents, and the home folder of each agent"],
   ["whystack mode", null],
   ["Projects", ".whystack/config.toml and the agent files, which you commit or not"],
 ];

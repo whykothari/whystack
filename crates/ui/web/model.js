@@ -81,7 +81,7 @@ const STACK_TARGETS = {
   "skills.off": { claude: "skillOverrides", codex: "skills.config" },
 };
 
-export const HARNESSES = ["claude", "codex"];
+const HARNESSES = ["claude", "codex"];
 
 function tomlKeys(text) {
   const keys = [];

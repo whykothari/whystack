@@ -1,6 +1,8 @@
 pub mod claude;
 pub mod codex;
+pub(super) mod project_lists;
 pub mod project_mcp;
+pub mod project_skills;
 mod references;
 pub mod standard;
 use project_mcp::Format::*;
@@ -35,6 +37,7 @@ pub struct ModeJob<'a> {
     pub dir: &'a Path,
     pub ask: &'a ModeAsk,
     pub values: &'a Value,
+    pub skills: &'a BTreeMap<String, skip_loaded::Text>,
     pub servers: &'a serde_json::Map<String, Value>,
     pub agents: &'a crate::utils::run_context::Agents,
     pub mcp_off: &'a [String],
@@ -190,8 +193,15 @@ pub fn put_back(ctx: &mut Ctx, dir: &Path, file: &OwnedFile, old: &Value) -> Res
     let Some(have) = ctx.read_json(&path)? else {
         return Ok(());
     };
-    let mut left = json_paths::put_back(&have, old);
-    if let Some(empty) = old[0].get("emptyParent") {
+    let mut old = old.clone();
+    for entry in old.as_array_mut().into_iter().flatten().filter(|e| e.get("added").is_some()) {
+        let now = json_paths::get(&have, &json_paths::path_of(entry));
+        let value = project_lists::restore(entry, now);
+        entry["had"] = json!(value.is_some());
+        entry["value"] = value.unwrap_or_default();
+    }
+    let mut left = json_paths::put_back(&have, &old);
+    for empty in old.as_array().into_iter().flatten().filter_map(|entry| entry.get("emptyParent")) {
         let path = strings(empty);
         if json_paths::get(&have, &path).is_some_and(Value::is_object) && json_paths::get(&left, &path).is_none() {
             json_paths::set(&mut left, &path, json!({}));
@@ -200,6 +210,9 @@ pub fn put_back(ctx: &mut Ctx, dir: &Path, file: &OwnedFile, old: &Value) -> Res
     if left == json!({}) && file.remove_empty {
         ctx.view.remove(&path)?;
         prune_dirs(ctx, &path, file.prune);
+        return Ok(());
+    }
+    if left == have {
         return Ok(());
     }
     ctx.write_json(&path, &left)
@@ -255,8 +268,20 @@ pub fn main_defaults(ctx: &Ctx, main: Option<&Path>) -> Result<Value, String> {
     Ok(Value::Object(out))
 }
 
-const ALL: &[&dyn ModeAdapter] =
-    &[&claude::Claude, &codex::Codex, &standard::Standard, &Shared, &VsCode, &Cursor, &Grok, &OpenCode, &Antigravity];
+const ALL: &[&dyn ModeAdapter] = &[
+    &claude::Claude,
+    &codex::Codex,
+    &standard::Standard,
+    &Shared,
+    &VsCode,
+    &Cursor,
+    &Grok,
+    &OpenCode,
+    &Antigravity,
+    &Pi,
+];
 
+#[cfg(test)]
+mod skill_tests;
 #[cfg(test)]
 mod tests;

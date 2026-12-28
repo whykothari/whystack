@@ -29,6 +29,7 @@ impl AgentActs for Codex {
         HomeSetup {
             skills: Some(&[".agents/skills", ".codex/skills", ".codex/skills/.system"]),
             instructions: &[".codex/AGENTS.override.md", ".codex/AGENTS.md"],
+            stack_rules: Some(".codex/AGENTS.md"),
             configs: &[("settings", ".codex/config.toml"), ("hooks", ".codex/hooks.json")],
             extras: &[".codex/agents", ".codex/prompts", ".codex/rules", ".codex/keybindings.json"],
         }

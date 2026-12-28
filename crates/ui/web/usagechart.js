@@ -1,5 +1,5 @@
 import { closeOnBackdrop, el, icon, returnTo } from "./dom.js";
-import { addRow, BAR_FILL, buckets, costOf, costText, data, emptyTotals, KIND_TONES, noPrice, percent, PROVIDERS, SERIES_FILL, SERIES_ORDER, tokensOf, tokensText, usd, whole } from "./usagedata.js";
+import { addRow, BAR_FILL, BAR_PATTERNS, buckets, costOf, costText, data, emptyTotals, KIND_TONES, noPrice, percent, PROVIDERS, SERIES_FILL, SERIES_ORDER, tokensOf, tokensText, usd, whole } from "./usagedata.js";
 
 export function summary(prefs) {
   const period = buckets(prefs.days);
@@ -107,8 +107,8 @@ function chart(sum, metric) {
         i % every === 0 ? svg("text", { x: x + barW / 2, y: H - 8, "text-anchor": "middle", class: "axis" }, info.label) : "");
     });
     const node = svg("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": `${name}, ${sum.period.list[0].long} to ${sum.period.list.at(-1).long}.` },
-      svg("defs", {}, svg("pattern", { id: "codex-stripes", width: 4, height: 4, patternUnits: "userSpaceOnUse", patternTransform: "rotate(45)" },
-        svg("rect", { width: 2, height: 4, class: "stripe-fill" }))),
+      svg("defs", {}, ...BAR_PATTERNS.map((a) => svg("pattern", { id: `bar-${a.id}`, width: 4, height: 4, patternUnits: "userSpaceOnUse", patternTransform: `rotate(${a.turn ?? 0})` },
+        svg("path", { d: a.path, class: "stripe-fill" })))),
       ...lines, ...bars);
     node.dataset.width = String(W);
     return node;

@@ -1,6 +1,8 @@
+pub mod adapters;
 mod can_write;
 mod file_tree;
 
+pub use adapters::agent_paths::*;
 pub use can_write::*;
 pub use file_tree::*;
 

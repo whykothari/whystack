@@ -11,11 +11,15 @@ use whystack_base::run_program::{self, Spec};
 use whystack_base::whystack_folders::state_dir;
 use whystack_stack::find_stack::home;
 
+mod antigravity;
+pub use antigravity::*;
+
 #[cfg(test)]
 mod tests;
 
 pub const LIMIT: Duration = Duration::from_secs(30);
-pub const LIST: [(&str, &str); 3] = [("claude", "Claude Code"), ("codex", "Codex"), ("muse", "Muse Code")];
+pub const LIST: [(&str, &str); 4] =
+    [("claude", "Claude Code"), ("codex", "Codex"), ("antigravity", "Antigravity"), ("muse", "Muse Code")];
 pub const MAX_AGE: u64 = 5 * 60;
 pub const LOG_AGE: Duration = Duration::from_secs(60 * 60);
 pub const LOG_TAIL: u64 = 1024 * 1024;
@@ -282,8 +286,13 @@ pub fn read(id: &str, fresh: bool) -> Result<Value, String> {
         "claude" => claude(),
         "codex" if fresh => codex(),
         "codex" => codex_from_log().map_or_else(codex, Ok),
+        "antigravity" => antigravity(),
         _ => muse(),
     }
+}
+
+fn bin_name(id: &str) -> &str {
+    if id == "antigravity" { "agy" } else { id }
 }
 
 pub fn limits_json(id: Option<&str>, fresh: bool) -> Result<String, String> {
@@ -291,7 +300,7 @@ pub fn limits_json(id: Option<&str>, fresh: bool) -> Result<String, String> {
     let Some(id) = id else {
         let providers: Vec<Value> = LIST
             .iter()
-            .filter(|(id, _)| find_bin(id).is_some() && crate::agents::connected_agents::usable(id))
+            .filter(|(id, _)| find_bin(bin_name(id)).is_some() && crate::agents::connected_agents::usable(id))
             .map(|(id, name)| {
                 all.get(*id).cloned().unwrap_or_else(|| json!({ "id": id, "name": name, "pending": true }))
             })

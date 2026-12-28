@@ -33,6 +33,7 @@ impl AgentActs for Claude {
         HomeSetup {
             skills: Some(&[".claude/skills"]),
             instructions: &[".claude/CLAUDE.md"],
+            stack_rules: None,
             configs: &[("settings", ".claude/settings.json")],
             extras: &[
                 ".claude/agents",

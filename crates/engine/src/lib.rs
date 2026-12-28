@@ -25,7 +25,17 @@ use utils::staged_files::View;
 use utils::{change_history, staged_files, undo_files};
 
 pub fn undo(env: Env, project: &Path) -> Result<Vec<Line>, String> {
-    undo_files::undo(env, project, mode::mode_state::restore_before, |db, dir| {
-        mode::project_modes::load(db, dir).ok().flatten().and_then(|row| row.id)
-    })
+    undo_files::undo(
+        env,
+        project,
+        |tx, row, dir, key| {
+            if row.table == device::HISTORY
+                && let Some(before) = row.before.as_ref().filter(|b| b["links"].is_array())
+            {
+                return device::device_state::restore(tx, before);
+            }
+            mode::mode_state::restore_before(tx, row, dir, key)
+        },
+        |db, dir| mode::project_modes::load(db, dir).ok().flatten().and_then(|row| row.id),
+    )
 }

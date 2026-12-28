@@ -87,60 +87,6 @@ pub fn strict_json(text: &str) -> String {
     out
 }
 
-pub fn config_file(path: &Path, key: &str) -> Result<Option<Rows>, String> {
-    let Ok(text) = std::fs::read_to_string(path) else {
-        return Ok(None);
-    };
-    let value: Value =
-        serde_json::from_str(&strict_json(&text)).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
-    let Some(servers) = value[key].as_object() else {
-        return Ok(Some(Vec::new()));
-    };
-    Ok(Some(
-        servers
-            .iter()
-            .map(|(name, server)| {
-                let off = server["disabled"] == true || server["enabled"] == false;
-                let kind = server["type"].as_str().unwrap_or("");
-                let remote = server["url"].is_string() || matches!(kind, "http" | "sse" | "streamable-http");
-                (name.clone(), row(if off { "disabled" } else { "listed" }, remote))
-            })
-            .collect(),
-    ))
-}
-
-pub fn config_rows(files: &[PathBuf], key: &str) -> Result<Option<Rows>, String> {
-    let mut found = None;
-    for path in files {
-        if let Some(rows) = config_file(path, key)? {
-            let all: &mut Rows = found.get_or_insert_with(Vec::new);
-            for (name, value) in rows {
-                if !all.iter().any(|(n, _)| *n == name) {
-                    all.push((name, value));
-                }
-            }
-        }
-    }
-    Ok(found)
-}
-
-pub fn config_files(agent: &str, dir: &Path, home: &Path) -> (Vec<PathBuf>, &'static str) {
-    let project = |rel: &str| (dir != home).then(|| dir.join(rel));
-    let user_code = if cfg!(target_os = "macos") {
-        home.join("Library/Application Support/Code/User/mcp.json")
-    } else {
-        home.join(".config/Code/User/mcp.json")
-    };
-    match agent {
-        "cursor" => {
-            (project(".cursor/mcp.json").into_iter().chain([home.join(".cursor/mcp.json")]).collect(), "mcpServers")
-        }
-        "vscode" => (project(".vscode/mcp.json").into_iter().chain([user_code]).collect(), "servers"),
-        "copilot" => (vec![home.join(".copilot/mcp-config.json")], "mcpServers"),
-        _ => (Vec::new(), ""),
-    }
-}
-
 pub fn run_in(agent: &str, bin: &Path, dir: &Path, args: &[&str]) -> Result<String, String> {
     let mut command = Spec::new(bin);
     command.current_dir(dir).args(args);
@@ -188,26 +134,11 @@ pub fn list(agent: &str, dir: &Path) -> Result<Option<Rows>, String> {
             }
             codex_rows(&config, status.as_deref().map_err(String::as_str))
         }
-        "opencode" => {
-            let Some(bin) = bin("opencode") else {
-                return Ok(None);
-            };
-            parse_opencode(&run_in(agent, &bin, dir, &["mcp", "list"])?)
-        }
-        "antigravity" => {
-            let Some(bin) = bin("agy") else {
-                return Ok(None);
-            };
-            parse_antigravity(&run_in(agent, &bin, dir, &["mcp", "list"])?)
-        }
-        _ => {
+        _ if READERS.contains(&agent) => {
             let home = home().ok_or("cannot find your home folder")?;
-            let (files, key) = config_files(agent, dir, &home);
-            match config_rows(&files, key)? {
-                Some(rows) => rows,
-                None => return Ok(None),
-            }
+            adapters::checked_rows(agent, &home, dir)?
         }
+        _ => return Ok(None),
     };
     if AGENTS.iter().any(|p| p.id == agent && p.mcp) {
         let remote: Vec<String> = rows.iter().filter(|(_, r)| r["remote"] == true).map(|(n, _)| n.clone()).collect();
@@ -309,7 +240,8 @@ pub fn read_all(dir: &Path) -> Value {
             }
         }
     }
-    if user && let Err(e) = crate::mcp_servers::sync::add_switches(&mut servers, &agents) {
+    let available: Vec<_> = agents.iter().copied().filter(|a| !errors.contains_key(*a)).collect();
+    if user && let Err(e) = crate::mcp_servers::sync::add_switches(&mut servers, &available) {
         for agent in crate::mcp_servers::sync::AGENTS.iter().filter(|a| agents.contains(a)) {
             errors.entry(agent.to_string()).or_insert_with(|| json!(e));
         }

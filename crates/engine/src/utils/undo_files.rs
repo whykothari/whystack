@@ -3,7 +3,7 @@ use change_history::Entry;
 use whystack_base::config_text::{parse, render};
 use whystack_base::file_hash::hash_of;
 
-pub(super) fn write_text(path: &Path, text: &str, mode: Option<u32>) -> Result<(), String> {
+pub(crate) fn write_text(path: &Path, text: &str, mode: Option<u32>) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|e| format!("cannot make {}: {e}", short(parent)))?;
     }
@@ -61,6 +61,7 @@ pub fn revert(entry: &Entry, skipped: &mut Vec<String>) -> Result<(), String> {
         return Ok(());
     };
     match entry.kind.as_str() {
+        "skill-list" => crate::device::adapters::skill_lists::revert(path, data, skipped),
         "keys" => {
             let Some(text) = fs::read_to_string(path).ok() else {
                 if data["made"] != Value::Bool(true) {

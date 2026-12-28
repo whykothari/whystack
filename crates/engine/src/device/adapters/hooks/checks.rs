@@ -55,7 +55,7 @@ const CODEX: &[&str] = &[
     "Interrupt",
 ];
 
-fn check(item: &mut Value, key: &str, ok: bool, text: String) {
+pub(super) fn check(item: &mut Value, key: &str, ok: bool, text: String) {
     let problems = item["problems"].as_array_mut().unwrap();
     let problem = json!({"check":key,"ok":ok,"text":text});
     if !problems.contains(&problem) {
@@ -90,9 +90,8 @@ pub(super) fn record(item: &mut Value, agent: &str, entry: &Entry, state: &str) 
     if item["agents"][agent].as_str().is_none_or(|prior| rank(state) > rank(prior)) {
         item["agents"][agent] = json!(state);
     }
-    let events = if agent == "claude" { CLAUDE } else { CODEX };
     let event = entry.event();
-    let ok = events.contains(&event);
+    let ok = knows(agent, event);
     check(item, "event", ok, format!("{agent} {} {event}", if ok { "supports" } else { "does not support" }));
 }
 
@@ -102,9 +101,35 @@ pub(super) fn finish(item: &mut Value, connected: &[String], disabled: bool) {
         let agent = id.as_str();
         let state = item["agents"][agent]
             .as_str()
-            .unwrap_or(if matches!(agent, "claude" | "codex") { "not set" } else { "not supported yet" })
+            .unwrap_or(if save::AGENTS.contains(&agents::canonical(agent)) { "not set" } else { "not supported" })
             .to_owned();
         states[agent] = json!(state);
+        let name = connected_agents::name_of(agent);
+        if state == "not supported" {
+            item["reasons"][agent] = json!(format!("{name} has no command hooks"));
+            continue;
+        }
+        let missing: Vec<_> = item["entries"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|e| e["event"].as_str())
+            .filter(|event| !knows(agent, event))
+            .collect();
+        if let Some(event) = missing.first() {
+            item["reasons"][agent] = json!(format!("{name} does not support {event}"));
+        }
+        let runs = state == "runs" || state.starts_with("runs through");
+        let mut notes = compatibility::sharing(agent, connected);
+        for (key, text) in compatibility::limits(item, agent) {
+            if runs {
+                check(item, key, false, text.clone());
+            }
+            notes.push(text);
+        }
+        if !notes.is_empty() {
+            item["notes"][agent] = json!(notes);
+        }
         if agent == "claude" && state != "not set" {
             check(item, "disableAllHooks", !disabled, format!("Claude disableAllHooks is {disabled}"));
         }
@@ -116,6 +141,19 @@ pub(super) fn finish(item: &mut Value, connected: &[String], disabled: bool) {
             check(item, "matcher", ok, format!("Matcher {pattern} is {}", if ok { "valid" } else { "invalid" }));
         }
     }
+}
+
+pub(super) fn exits_two(item: &Value) -> bool {
+    let blocks = |text: &str| {
+        text.lines().any(|line| {
+            let line = line.split('#').next().unwrap_or_default();
+            let tokens: Vec<_> =
+                line.split(|c: char| !c.is_alphanumeric() && c != '_').filter(|s| !s.is_empty()).collect();
+            tokens.windows(2).any(|pair| matches!(pair[0], "exit" | "SystemExit" | "exitCode") && pair[1] == "2")
+        })
+    };
+    item["entries"].as_array().into_iter().flatten().any(|e| e["command"].as_str().is_some_and(blocks))
+        || item["scripts"].as_array().into_iter().flatten().any(|s| s["text"].as_str().is_some_and(blocks))
 }
 
 fn words(command: &str) -> Vec<String> {
@@ -208,9 +246,19 @@ pub(super) fn program(command: &str) -> Option<String> {
     if candidate(&words).is_some() { None } else { words.into_iter().next() }
 }
 
+fn knows(agent: &str, event: &str) -> bool {
+    match agent {
+        "claude" => CLAUDE.contains(&event),
+        "codex" => CODEX.contains(&event),
+        _ => agents::get(agent).is_some_and(|a| a.event(event).is_some()),
+    }
+}
+
 pub(super) fn supported(entries: &Value, agent: &str) -> Value {
-    let events = if agent == "claude" { CLAUDE } else { CODEX };
-    let runs = |e: &&Value| e["event"].as_str().is_some_and(|event| events.contains(&event));
+    let runs = |e: &&Value| {
+        e["event"].as_str().is_some_and(|event| knows(agent, event))
+            && (agents::get(agent).is_none() || e["command"].is_string())
+    };
     entries.as_array().into_iter().flatten().filter(runs).cloned().collect()
 }
 

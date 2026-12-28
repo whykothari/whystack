@@ -21,7 +21,7 @@ pub enum Source {
     Unknown,
 }
 
-pub const CHANGELOGS: [(&str, &str); 16] = [
+pub const CHANGELOGS: [(&str, &str); 17] = [
     ("claude", "https://github.com/anthropics/claude-code/blob/main/CHANGELOG.md"),
     ("codex", "https://learn.chatgpt.com/docs/changelog?type=codex-cli"),
     ("Codex.app", "https://learn.chatgpt.com/docs/changelog?type=codex-app"),
@@ -34,6 +34,7 @@ pub const CHANGELOGS: [(&str, &str); 16] = [
     ("Visual Studio Code.app", "https://code.visualstudio.com/updates"),
     ("copilot", "https://github.com/github/copilot-cli/releases"),
     ("opencode", "https://opencode.ai/changelog"),
+    ("pi", "https://github.com/earendil-works/pi/blob/main/packages/coding-agent/CHANGELOG.md"),
     ("muse", "https://dev.meta.ai/docs/muse-code/changelog"),
     ("Claude.app", "https://support.claude.com/en/articles/12138966-release-notes"),
     ("grok", "https://x.ai/changelog/build"),

@@ -19,7 +19,7 @@ function serverRows(tool) {
   }));
 }
 const toolKind = (servers) => [...new Set(servers.map((s) => s.kind))].join(", ") || "skills only";
-const SWITCH_LINE = "A switch adds the server to Claude or Codex, or removes it, through the agent's own CLI.";
+const SWITCH_LINE = "A switch turns the server on or off in one agent on this computer.";
 const openRow = (href, name, note = null, sub = false) => el("a", { className: `plain-row used-row${sub ? " sub" : ""}`, href, ariaLabel: `Open ${name}` }, el("span", {}, name, note ? el("span", { className: "muted" }, ` ${note}`) : null), icon("chevron"));
 function addServer(tool, model, refresh, servers) {
   const taken = new Set(servers.map((s) => s.name));

@@ -1,19 +1,9 @@
 use super::*;
 
 pub const DAYS: u64 = 30;
-pub const READ_VERSION: u64 = 2;
+pub const READ_VERSION: u64 = 3;
 
-#[derive(Clone, Copy, PartialEq)]
-pub enum Kind {
-    Claude,
-    Codex,
-}
-
-pub const SOURCES: [(&str, &str, Kind); 3] = [
-    ("claude", ".claude/projects", Kind::Claude),
-    ("codex", ".codex/sessions", Kind::Codex),
-    ("codex", ".codex/archived_sessions", Kind::Codex),
-];
+pub use crate::usage::skill_loads::{Kind, SOURCES};
 
 pub const UNCACHED: usize = 0;
 pub const CACHED: usize = 1;

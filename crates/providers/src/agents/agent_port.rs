@@ -5,6 +5,7 @@ use std::path::Path;
 pub struct HomeSetup {
     pub skills: Option<&'static [&'static str]>,
     pub instructions: &'static [&'static str],
+    pub stack_rules: Option<&'static str>,
     pub configs: &'static [(&'static str, &'static str)],
     pub extras: &'static [&'static str],
 }

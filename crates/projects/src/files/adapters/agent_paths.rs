@@ -1,0 +1,31 @@
+pub const TOP_FILES: [&str; 12] = [
+    "AGENTS.md",
+    "AGENTS.override.md",
+    "CLAUDE.md",
+    "CLAUDE.local.md",
+    "GEMINI.md",
+    ".mcp.json",
+    ".cursorrules",
+    ".windsurfrules",
+    "opencode.json",
+    "opencode.jsonc",
+    ".vscode/mcp.json",
+    ".github/copilot-instructions.md",
+];
+
+pub const SETUP_DIRS: [&str; 14] = [
+    ".whystack",
+    ".claude",
+    ".codex",
+    ".agents",
+    ".cursor",
+    ".gemini",
+    ".opencode",
+    ".grok",
+    ".pi",
+    ".github/hooks",
+    ".github/skills",
+    ".windsurf",
+    ".github/instructions",
+    ".github/prompts",
+];

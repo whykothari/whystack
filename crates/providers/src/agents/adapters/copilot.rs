@@ -13,7 +13,7 @@ pub const AGENT: Agent = Agent {
     acp: "github-copilot-cli",
     install: Install::Npm("@github/copilot"),
     site: "https://github.com/features/copilot/cli",
-    login: &[],
+    login: &["login"],
     logout: &[],
 };
 
@@ -24,8 +24,9 @@ impl AgentActs for Copilot {
         HomeSetup {
             skills: Some(&[".copilot/skills", ".agents/skills"]),
             instructions: &[".copilot/copilot-instructions.md"],
+            stack_rules: Some(".copilot/copilot-instructions.md"),
             configs: &[("settings", ".copilot/settings.json"), ("mcp", ".copilot/mcp-config.json")],
-            extras: &[".copilot/agents"],
+            extras: &[".copilot/agents", ".copilot/hooks"],
         }
     }
 }
