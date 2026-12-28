@@ -49,7 +49,8 @@ impl Entry {
             Some("agent") => "Agent".to_owned(),
             Some("mcp_tool") => or(raw("tool"), "Tool"),
             Some("http") => {
-                let host = raw("url").split(['/', '?', '#']).nth(2).unwrap_or_default();
+                let rest = raw("url").split_once("://").map_or("", |(_, rest)| rest);
+                let host = rest.split(['/', '?', '#']).next().unwrap_or_default();
                 or(host.rsplit('@').next().unwrap_or_default(), "URL")
             }
             _ => checks::name(self.command()),
