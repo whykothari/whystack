@@ -1,5 +1,5 @@
 import { closeOnBackdrop, el, icon, keepFocus } from "./dom.js";
-import { limitsSection, skillsUsage } from "./manage.js";
+import { limitsSection, skillsUsage } from "./usage.js";
 import { costOf, data, load, METRICS, PERIODS, PROVIDERS, readError, reading, readPrefs, savePrefs, SERIES_ORDER, tokensOf } from "./usagedata.js";
 import { breakdown, overview, summary, toggleGroup, totals } from "./usagechart.js";
 export { costAmount, costValue, noPrice, PROVIDERS, tokensOf, tokensText } from "./usagedata.js";

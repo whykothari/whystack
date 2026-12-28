@@ -66,34 +66,6 @@ pub(super) fn free(stack: &Path, name: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn hook_text(body: &Value) -> Result<String, String> {
-    let text = if let Some(value) = body.get("json") {
-        if body.get("entries").is_some() {
-            return Err("choose json or entries".into());
-        }
-        value.as_str().ok_or("json must be text")?.to_owned()
-    } else {
-        let mut hooks = json!({});
-        for e in body["entries"].as_array().ok_or("give json or entries")? {
-            let event = text_of(e, "event")?;
-            let mut raw = json!({"type":"command","command":text_of(e,"command")?});
-            for k in ["timeout", "onFailure"] {
-                if !e[k].is_null() {
-                    raw[k] = e[k].clone();
-                }
-            }
-            let mut group = json!({"hooks":[raw]});
-            if !e["matcher"].is_null() {
-                group["matcher"] = e["matcher"].clone();
-            }
-            hooks.as_object_mut().unwrap().entry(event).or_insert(json!([])).as_array_mut().unwrap().push(group);
-        }
-        pretty(&json!({"hooks":hooks}))
-    };
-    validate(&text)?;
-    Ok(text)
-}
-
 pub(super) fn validate(text: &str) -> Result<(), String> {
     let doc: Value = serde_json::from_str(text).map_err(|e| format!("invalid hooks.json: {e}"))?;
     let events = doc["hooks"].as_object().filter(|o| !o.is_empty()).ok_or("expected a nonempty hooks object")?;
@@ -125,45 +97,31 @@ pub(super) fn validate(text: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn with_codex_hooks(mut manifest: Value) -> Value {
-    manifest["extensions"]["com.openai"]["hooks"] = json!("./hooks/hooks.json");
-    manifest
-}
-
 pub(super) fn save(c: &mut Changes, stack: &Path, body: &Value) -> Result<String, String> {
     let name = text_of(body, "name")?;
     check_name(name)?;
-    let text = hook_text(body)?;
+    let text = text_of(body, "json")?;
+    validate(text)?;
     let root = stack.join("hooks").join(name);
-    let file = root.join("hooks/hooks.json");
-    if body["new"].as_bool().ok_or("new must be a boolean")? {
-        free(stack, name)?;
-        if root.exists() {
-            return Err(format!("hooks/{name} already exists"));
-        }
-        let desc = body["description"].as_str().unwrap_or(name);
-        let manifest = json!({"$schema":PLUGIN_SCHEMA,"name":name,"version":"0.1.0","description":desc,
-            "extensions":{"com.whykothari.whystack":{"plugin-type":"hook"}}});
-        *c.text(&root.join(".claude-plugin/plugin.json"))? = pretty(&manifest);
-        *c.text(&root.join("plugin.json"))? = pretty(&with_codex_hooks(manifest));
-        let entry = market_entry(name, &source_of("hooks", name), desc, false);
-        let selected = selected(body)?;
-        for (path, after) in market_files(stack, &[entry])? {
-            let agent = if path == CLAUDE_MARKETPLACE { "claude" } else { "codex" };
-            let market = read_json(&stack.join(&path))?;
-            let id = format!("{name}@{}", text_of(&market, "name")?);
-            switch(c, stack, &id, &[agent], selected.contains(&agent))?;
-            *c.text(&stack.join(path))? = after;
-        }
-    } else {
-        let doc = read_json(&root.join("plugin.json"))?;
-        if doc["extensions"]["com.whykothari.whystack"]["plugin-type"] != "hook" || !file.is_file() {
-            return Err("expected an existing stack hook plugin".into());
-        }
-        if doc["extensions"]["com.openai"]["hooks"].is_null() {
-            *c.text(&root.join("plugin.json"))? = pretty(&with_codex_hooks(doc));
-        }
+    free(stack, name)?;
+    if root.exists() {
+        return Err(format!("hooks/{name} already exists"));
     }
-    *c.text(&file)? = text;
+    let desc = body["description"].as_str().unwrap_or(name);
+    let mut manifest = json!({"$schema":PLUGIN_SCHEMA,"name":name,"version":"0.1.0","description":desc,
+        "extensions":{"com.whykothari.whystack":{"plugin-type":"hook"}}});
+    *c.text(&root.join(".claude-plugin/plugin.json"))? = pretty(&manifest);
+    manifest["extensions"]["com.openai"]["hooks"] = json!("./hooks/hooks.json");
+    *c.text(&root.join("plugin.json"))? = pretty(&manifest);
+    let entry = market_entry(name, &source_of("hooks", name), desc, false);
+    let selected = selected(body)?;
+    for (path, after) in market_files(stack, &[entry])? {
+        let agent = if path == CLAUDE_MARKETPLACE { "claude" } else { "codex" };
+        let market = read_json(&stack.join(&path))?;
+        let id = format!("{name}@{}", text_of(&market, "name")?);
+        switch(c, stack, &id, &[agent], selected.contains(&agent))?;
+        *c.text(&stack.join(path))? = after;
+    }
+    *c.text(&root.join("hooks/hooks.json"))? = text.to_owned();
     Ok(name.to_owned())
 }

@@ -1,12 +1,13 @@
-use super::{is_plugin_ref, write_deps};
-use crate::find_stack::{root, stack};
+use super::is_plugin_ref;
+use super::new_mode::write_or_undo;
+use crate::find_stack::stack;
 use crate::plugins::{CLAUDE_MARKETPLACE, plugin_type};
 use crate::registry::{SKILLS, mode_path};
-use crate::stack_files::{check_name, parse, save, stack_lock, stack_path, text_of, top_file};
+use crate::stack_files::{check_name, parse, save, stack_lock, text_of, top_file};
 use crate::text_checks::{first_table, matching, toml_array};
 use serde_json::{Value, json};
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 pub type KeyList = (Vec<String>, Option<(usize, usize)>);
 
@@ -86,8 +87,6 @@ pub fn tool_plugins() -> Result<Vec<String>, String> {
         .collect())
 }
 
-type Change = (PathBuf, String, String, String);
-
 fn targets<'a>(value: &'a Value, role: &str, key: &str) -> Result<Vec<(String, &'a Value)>, String> {
     let mode = value["mode"].as_str().unwrap_or(role);
     check_name(mode)?;
@@ -102,34 +101,16 @@ fn targets<'a>(value: &'a Value, role: &str, key: &str) -> Result<Vec<(String, &
     Ok(out)
 }
 
-fn change(role: &str, mode: &str, edit: impl FnOnce(&str) -> Result<String, String>) -> Result<Change, String> {
+fn change(
+    stack: &Path,
+    role: &str,
+    mode: &str,
+    edit: impl FnOnce(&str) -> Result<String, String>,
+) -> Result<(String, String), String> {
     let path = mode_path(role, mode);
-    let full = stack_path(&path)?;
-    let text = fs::read_to_string(&full).map_err(|e| format!("cannot read {path}: {e}"))?;
+    let text = fs::read_to_string(stack.join(&path)).map_err(|e| format!("cannot read {path}: {e}"))?;
     let new = edit(&text)?;
-    Ok((full, path, text, new))
-}
-
-fn put_back(changes: &[Change], error: String) -> String {
-    let failed: Vec<&str> = changes
-        .iter()
-        .filter(|(full, _, old, _)| whystack_base::safe_write::write(full, old, None).is_err())
-        .map(|(_, path, _, _)| path.as_str())
-        .collect();
-    if failed.is_empty() {
-        format!("{error}. The page put each file back as it was")
-    } else {
-        format!("{error}. The page could not put back {}", failed.join(", "))
-    }
-}
-
-fn save_all(changes: &[Change]) -> Result<(), String> {
-    for (at, (full, path, _, new)) in changes.iter().enumerate() {
-        if let Err(e) = save(full, path, new) {
-            return Err(put_back(&changes[..at], e));
-        }
-    }
-    Ok(())
+    Ok((path, new))
 }
 
 pub fn role_tools_json(body: &str) -> Result<String, String> {
@@ -137,6 +118,7 @@ pub fn role_tools_json(body: &str) -> Result<String, String> {
     let lock = stack_lock()?;
     let role = text_of(&value, "role")?;
     check_name(role)?;
+    let stack = stack()?;
     let tool_names = tool_plugins()?;
     let mut changes = Vec::new();
     let mut lists = Vec::new();
@@ -146,7 +128,7 @@ pub fn role_tools_json(body: &str) -> Result<String, String> {
         if let Some(bad) = wanted.iter().find(|t| !tool_names.contains(t)) {
             return Err(format!("{bad} is not a tool plugin in the marketplace"));
         }
-        changes.push(change(role, &mode, |text| {
+        changes.push(change(&stack, role, &mode, |text| {
             let (old, _) = key_list(text, "inherit")?;
             let mut list: Vec<String> = old.into_iter().filter(|e| !tool_names.contains(e)).collect();
             list.extend(wanted.iter().cloned());
@@ -154,10 +136,7 @@ pub fn role_tools_json(body: &str) -> Result<String, String> {
             with_list(text, "inherit", &list)
         })?);
     }
-    save_all(&changes)?;
-    if let Err(e) = write_deps(&root()?) {
-        return Err(put_back(&changes, e));
-    }
+    write_or_undo(&stack, &changes, &[], true)?;
     drop(lock);
     Ok(json!({ "ok": true, "inherit": lists[0] }).to_string())
 }
@@ -197,10 +176,10 @@ pub fn role_list_json(body: &str) -> Result<String, String> {
     let mut lists = Vec::new();
     for (mode, names) in targets(&value, role, "names")? {
         let list = listed_names(&stack, key, names)?;
-        changes.push(change(role, &mode, |text| with_list(text, key, &list))?);
+        changes.push(change(&stack, role, &mode, |text| with_list(text, key, &list))?);
         lists.push(list);
     }
-    save_all(&changes)?;
+    write_or_undo(&stack, &changes, &[], false)?;
     Ok(json!({ "ok": true, "names": lists[0] }).to_string())
 }
 

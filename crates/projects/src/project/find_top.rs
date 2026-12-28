@@ -7,49 +7,18 @@ pub fn canon(path: &Path) -> Option<PathBuf> {
     fs::canonicalize(path).ok()
 }
 
-fn text(path: &Path) -> String {
-    path.display().to_string()
-}
-
-fn first_part(rest: &str) -> &str {
-    rest.split('/').next().unwrap_or(rest)
-}
-
 pub fn workspace_top(dir: &Path, workspaces: &[PathBuf], added: &[PathBuf]) -> Option<PathBuf> {
-    let dir_text = text(dir);
-    let mut top = String::new();
-    for w in workspaces {
-        let w = text(w).trim_end_matches('/').to_string();
-        let Some(rest) = dir_text.strip_prefix(&format!("{w}/")) else {
-            continue;
-        };
-        if rest.is_empty() || rest.starts_with('.') {
-            continue;
-        }
-        let sub = format!("{w}/{}", first_part(rest));
-        if sub.len() > top.len() {
-            top = sub;
-        }
-    }
-    for w in added {
-        let w = text(w).trim_end_matches('/').to_string();
-        if format!("{dir_text}/").starts_with(&format!("{w}/")) && w.len() > top.len() {
-            top = w;
-        }
-    }
-    if top.is_empty() {
-        return None;
-    }
-    let top_path = PathBuf::from(&top);
-    if dir_text != top && !top_path.join(".git").exists() {
-        let rest = dir_text.strip_prefix(&format!("{top}/")).unwrap_or("");
-        let part = first_part(rest);
-        let sub = top_path.join(part);
-        if !part.starts_with('.') && sub.join(".git").exists() {
-            return Some(sub);
-        }
-    }
-    Some(top_path)
+    let part = |base: &Path| {
+        let name = dir.strip_prefix(base).ok()?.iter().next()?;
+        (!name.to_string_lossy().starts_with('.')).then(|| base.join(name))
+    };
+    let top = workspaces
+        .iter()
+        .filter_map(|w| part(w))
+        .chain(added.iter().filter(|w| dir.starts_with(w)).cloned())
+        .max_by_key(|p| p.iter().count())?;
+    let inner = part(&top).filter(|sub| !top.join(".git").exists() && sub.join(".git").exists());
+    Some(inner.unwrap_or(top))
 }
 
 pub fn git_top(dir: &Path) -> Option<PathBuf> {
@@ -124,6 +93,8 @@ mod tests {
             Some(ws.join("acme/site"))
         );
         assert_eq!(workspace_top(&ws, std::slice::from_ref(&ws), &[]), None);
+        let added = [ws.join("notes/deep")];
+        assert_eq!(workspace_top(&added[0], std::slice::from_ref(&ws), &added), Some(added[0].clone()));
         fs::remove_dir_all(root).unwrap();
     }
 }

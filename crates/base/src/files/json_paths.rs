@@ -13,40 +13,22 @@ pub fn get<'a>(value: &'a Value, path: &[String]) -> Option<&'a Value> {
 }
 
 pub fn set(value: &mut Value, path: &[String], new: Value) {
-    let Some((last, parents)) = path.split_last() else {
-        *value = new;
-        return;
-    };
     let mut at = value;
-    for key in parents {
+    for key in path {
         if !at.is_object() {
             *at = json!({});
         }
-        at = at
-            .as_object_mut()
-            .map(|m| m.entry(key.clone()).or_insert_with(|| json!({})))
-            .unwrap_or_else(|| unreachable!());
+        at = &mut at[key.as_str()];
     }
-    if !at.is_object() {
-        *at = json!({});
-    }
-    if let Some(map) = at.as_object_mut() {
-        map.insert(last.clone(), new);
-    }
+    *at = new;
 }
 
 pub fn del(value: &mut Value, path: &[String]) {
     let Some((last, parents)) = path.split_last() else {
         return;
     };
-    let mut at = value;
-    for key in parents {
-        match at.as_object_mut().and_then(|m| m.get_mut(key)) {
-            Some(next) => at = next,
-            None => return,
-        }
-    }
-    if let Some(map) = at.as_object_mut() {
+    let parent = parents.iter().try_fold(value, |v, k| v.as_object_mut()?.get_mut(k));
+    if let Some(map) = parent.and_then(Value::as_object_mut) {
         map.shift_remove(last);
     }
 }

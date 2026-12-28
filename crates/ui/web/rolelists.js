@@ -252,7 +252,7 @@ export function modeLists(model, modes, mode, refresh, title) {
   const toolOf = (name) => model.tools.find((t) => t.name === name);
   const skillOf = (name) => model.shelfSkills.find((s) => s.name === name);
   const skillItem = (name, pick, source) => {
-    const row = item(name, about(skillOf(name)?.description), model.shelf ? `#/skills/${name}` : null, model.shelf && pick, source);
+    const row = item(name, about(skillOf(name)?.description), `#/skills/${name}`, pick, source);
     if (name === mode.name) row.dataset.self = "true";
     return row;
   };
@@ -309,13 +309,13 @@ export function modeLists(model, modes, mode, refresh, title) {
         if (own.length) setList("skills", without(mode.skills, own), removed(own, "skill"));
       };
       const newSkill = mode.parent ? null : { label: "Create a new skill", href: `#/skills/new/roles/${mode.role.name}` };
-      const pick = model.shelf ? picker(rows, "skill", removeSkills) : {};
+      const pick = picker(rows, "skill", removeSkills);
       return fill(
         head([
           pick.button,
-          ...(model.shelf ? addMenu(`Add a skill to ${mode.name}`, model.shelfSkills.filter((s) => !taken.has(s.name) && !modes.some((m) => m.name === s.name)).map((s) => ({ name: s.name, about: about(s.description) })),
+          ...addMenu(`Add a skill to ${mode.name}`, model.shelfSkills.filter((s) => !taken.has(s.name) && !modes.some((m) => m.name === s.name)).map((s) => ({ name: s.name, about: about(s.description) })),
             (name, entry) => setList("skills", [...mode.skills, name], `Added ${name} to ${mode.name}.`, entry), newSkill,
-            async () => (await registryChoices("skill")).filter((e) => !taken.has(e.name) && !modes.some((m) => m.name === e.name))) : [newSkill && el("a", { className: "button quiet", href: newSkill.href }, icon("plus"), newSkill.label)]),
+            async () => (await registryChoices("skill")).filter((e) => !taken.has(e.name) && !modes.some((m) => m.name === e.name))),
         ]),
         rows);
     },

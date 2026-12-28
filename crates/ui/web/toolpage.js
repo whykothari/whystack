@@ -1,6 +1,7 @@
 import { el, icon, badge, postJson } from "./dom.js";
 import { offLists, toolServers } from "./model.js";
-import { mcpSection, TOOLS_KEY } from "./manage.js";
+import { mcpSection } from "./mcpsection.js";
+import { TOOLS_KEY } from "./usage.js";
 import { pluginSwitches } from "./toolswitch.js";
 import { applyBar } from "./forms.js";
 import { ownerSkills } from "./skillrows.js";

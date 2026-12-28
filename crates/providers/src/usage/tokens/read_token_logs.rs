@@ -264,21 +264,14 @@ pub fn read_codex(text: &str) -> Vec<Rec> {
     text.lines().filter(|l| CODEX_MARKS.iter().any(|m| l.contains(m))).filter_map(|l| state.line(l)).collect()
 }
 
-#[derive(Clone)]
-pub struct Entry {
-    pub size: u64,
-    pub time: u64,
-    pub offset: u64,
-    pub recs: Vec<Rec>,
-}
-
-pub type Seen = HashMap<PathBuf, Entry>;
-
-pub static SEEN: Mutex<Option<Seen>> = Mutex::new(None);
-
-pub fn seen_file() -> Result<PathBuf, String> {
-    Ok(state_dir()?.join("token-records.json"))
-}
+pub static SEEN: LogCache<Vec<Rec>> = LogCache {
+    file: "token-records.json",
+    version: READ_VERSION,
+    key: "recs",
+    to_json: |recs| recs.iter().map(rec_json).collect(),
+    from_json: |v| Some(v.as_array()?.iter().filter_map(rec_of).collect()),
+    seen: Mutex::new(None),
+};
 
 pub fn rec_json(r: &Rec) -> Value {
     json!([r.key, r.hour, r.model, r.fast, r.tokens])

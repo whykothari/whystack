@@ -90,16 +90,14 @@ export function addSkillModal(model, refresh, opener, added = null) {
   const dialog = el("dialog", { className: "app-modal ask-modal add-modal", ariaLabelledby: "add-title" },
     el("form", { method: "dialog", noValidate: true },
       el("h2", { id: "add-title" }, "Add a skill"),
-      added ? null : model.shelf
-        ? el("label", { className: "add-where" }, el("span", { className: "muted" }, "List it in"), where)
-        : el("p", { className: "meta add-where" }, "It goes to roles/core."),
+      added ? null : el("label", { className: "add-where" }, el("span", { className: "muted" }, "List it in"), where),
       tabs, ...Object.values(panels), status,
       el("div", { className: "button-row add-foot" }, cancel, submit)));
   const form = dialog.querySelector("form");
   cancel.onclick = () => dialog.close();
   form.onsubmit = async (event) => {
     event.preventDefault();
-    let body = { owner: !model.shelf ? "roles/core" : added ? SHELF : where.value, way };
+    let body = { owner: added ? SHELF : where.value, way };
     if (way === "git") {
       if (!source.value.trim()) return say(status, "Paste a command, owner/repo, or a GitHub link.", "warn");
       body = { ...body, source: source.value.trim(), skill: pick.hidden ? "" : pick.value };

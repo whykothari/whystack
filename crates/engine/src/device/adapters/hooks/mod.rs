@@ -37,6 +37,17 @@ impl Entry {
     fn command(&self) -> &str {
         self.data["command"].as_str().unwrap_or_default()
     }
+    fn name(&self) -> String {
+        let raw = |key: &str| self.data["raw"][key].as_str().unwrap_or_default();
+        let or = |name: &str, other: &str| if name.is_empty() { other } else { name }.to_owned();
+        match self.data["type"].as_str() {
+            Some("prompt") => "Prompt".to_owned(),
+            Some("agent") => "Agent".to_owned(),
+            Some("mcp_tool") => or(raw("tool"), "Tool"),
+            Some("http") => or(raw("url").split('/').nth(2).unwrap_or_default(), "URL"),
+            _ => checks::name(self.command()),
+        }
+    }
     fn key(&self, source: &str, project: Option<&Path>) -> String {
         let mut raw = self.data["raw"].clone();
         if raw["type"].is_null() {
@@ -219,7 +230,7 @@ fn new_item(key: &str, name: &str, source: &str, file: &Path) -> Value {
 }
 
 fn entry_item(key: &str, entry: &Entry, source: &str, file: &Path, project: Option<&Path>) -> Value {
-    let mut item = new_item(key, &checks::name(entry.command()), source, file);
+    let mut item = new_item(key, &entry.name(), source, file);
     if let Some(dir) = project {
         item["project"] = json!(dir);
     }

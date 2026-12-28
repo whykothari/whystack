@@ -111,6 +111,7 @@ fn makes_a_plugin_with_servers_and_skills() {
 
 #[test]
 fn says_why_it_cannot_keep_a_secret() {
-    let said = keep_secrets(&vec![("short".into(), "x".into()), ("long".into(), "x".repeat(5000))]);
-    assert_eq!(said, ["cannot keep the secret long: it is too long"]);
+    let refused = whystack_base::secret_store::REFUSED;
+    let said = keep_secrets(&vec![("kept".into(), "x".into()), (refused.into(), "x".into())]);
+    assert_eq!(said, [format!("cannot keep the secret {refused}: the store refuses this account")]);
 }

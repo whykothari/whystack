@@ -27,7 +27,7 @@ fn first(page: &Page) -> Value {
 }
 fn run(page: &Page, path: &str, body: &Value) -> Result<Value, String> {
     let (changes, more, _) = page.plan(path, body)?;
-    let mut out = changes.apply(page.home, page.stack, body["dry"] == true)?;
+    let mut out = changes.apply(page.home, page.stack)?;
     out.as_object_mut().unwrap().extend(more);
     Ok(out)
 }
@@ -37,14 +37,16 @@ fn saved(home: &Path, file: &str) -> bool {
 }
 
 #[test]
-fn create_preview_edit_and_switch() {
+fn create_and_switch() {
     let (home, stack) = setup("save");
     let p = scan(&home, &stack);
-    let mut body = json!({"new":true,"name":"demo","agents":["claude"],"entries":[{"event":"Stop","command":"date","timeout":10,"onFailure":"block"}],"dry":true});
-    assert_eq!(run(&p, SAVE, &body).unwrap()["files"].as_array().unwrap().len(), 6);
+    let body = |text: &str| json!({"name":"demo","agents":["claude"],"json":text});
+    for text in ["{", "{}", "{\"hooks\":{\"Stop\":[{}]}}"] {
+        assert!(run(&p, SAVE, &body(text)).is_err());
+    }
     assert!(!stack.join("hooks").exists());
-    body["dry"] = json!(false);
-    assert!(run(&p, SAVE, &body).unwrap()["next"].is_string());
+    assert!(run(&p, SAVE, &body(DOC)).unwrap()["next"].is_string());
+    assert!(run(&p, SAVE, &body(DOC)).is_err());
     for file in [CLAUDE_MARKETPLACE, CODEX_MARKETPLACE] {
         assert_eq!(read_json(&stack.join(file)).unwrap()["plugins"][0]["name"], "demo");
     }
@@ -56,10 +58,6 @@ fn create_preview_edit_and_switch() {
     let config = || toml_json(&stack.join("agents/stack.toml")).unwrap();
     assert_eq!(config()["claude"]["enabledPlugins"]["demo@sample"], true);
     assert_eq!(config()["codex"]["plugins"]["demo@sample"]["enabled"], false);
-    for text in ["{", "{}", "{\"hooks\":{\"Stop\":[{}]}}"] {
-        assert!(run(&p, SAVE, &json!({"name":"demo","new":false,"json":text})).is_err());
-    }
-    run(&p, SAVE, &json!({"name":"demo","new":false,"json":DOC})).unwrap();
     let p = scan(&home, &stack);
     let item = p.items.values().next().unwrap();
     assert_eq!(fs::read_to_string(root.join("hooks/hooks.json")).unwrap(), DOC);
@@ -87,6 +85,23 @@ fn move_outside_with_backup() {
         assert!(read_json(&home.join(file)).unwrap()["hooks"]["Stop"].is_null());
         assert!(saved(&home, file));
     }
+    fs::remove_dir_all(home).unwrap();
+}
+
+#[test]
+fn a_hook_with_no_command_has_a_name() {
+    let (home, stack) = setup("names");
+    let named = |raw: Value| {
+        put(&home, ".claude/settings.json", &json!({"hooks":{"Stop":[{"hooks":[raw]}]}}).to_string());
+        scan(&home, &stack).items.values().next().unwrap()["name"].clone()
+    };
+    assert_eq!(named(json!({"type":"prompt","prompt":"Is the work done?"})), "Prompt");
+    assert_eq!(named(json!({"type":"agent","prompt":"Run the tests"})), "Agent");
+    assert_eq!(named(json!({"type":"mcp_tool","server":"notes","tool":"add_note"})), "add_note");
+    assert_eq!(named(json!({"type":"http","url":"https://hooks.example.com/stop"})), "hooks.example.com");
+    assert_eq!(named(json!({"type":"mcp_tool","server":"notes"})), "Tool");
+    assert_eq!(named(json!({"type":"http","url":"hooks"})), "URL");
+    assert_eq!(named(json!({"command":"python3 ~/bin/guard.py"})), "guard.py");
     fs::remove_dir_all(home).unwrap();
 }
 
@@ -277,7 +292,7 @@ fn rollback_keeps_concurrent_change() {
     *plan.text(&stack.join("hooks/new/plugin.json")).unwrap() = "{}".into();
     *plan.text(&last).unwrap() = "new = true".into();
     put(&stack, "z.toml", "other = true");
-    assert!(plan.apply(&home, Some(&stack), false).is_err());
+    assert!(plan.apply(&home, Some(&stack)).is_err());
     assert_eq!(fs::read_to_string(first).unwrap(), "flag = true\n");
     assert!(!stack.join("hooks").exists());
     assert_eq!(fs::read_to_string(last).unwrap(), "other = true");

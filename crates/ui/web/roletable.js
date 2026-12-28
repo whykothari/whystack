@@ -90,12 +90,10 @@ function roleList(model, modes) {
   }).catch(() => {
     failed = true;
   }).then(draw);
-  if (model.shelf) {
-    staleRoles().then((list) => {
-      stale = list;
-      draw();
-    });
-  }
+  staleRoles().then((list) => {
+    stale = list;
+    draw();
+  });
   return el("div", { className: "role-list" }, head, body,
     el("a", { className: "role-add", href: "#/roles/new" }, icon("plus"), "New role"));
 }

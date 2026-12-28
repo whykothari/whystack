@@ -18,13 +18,10 @@ pub fn post(path: &str, body: &str) -> Result<String, String> {
             page.scan(&projects);
         }
         let (changes, more, jobs) = page.plan(path, &request)?;
-        let dry = request["dry"] == true;
-        if !dry {
-            jobs.iter().try_for_each(Live::ready)?;
-        }
-        let mut out = changes.apply(&home, stack.as_deref(), dry)?;
+        jobs.iter().try_for_each(Live::ready)?;
+        let mut out = changes.apply(&home, stack.as_deref())?;
         out.as_object_mut().unwrap().extend(more);
-        (out, if dry { vec![] } else { jobs })
+        (out, jobs)
     };
     let failed: Vec<_> = jobs.iter().filter_map(|job| job.run(&home, stack.as_deref()).err()).collect();
     if !failed.is_empty() {
@@ -77,9 +74,6 @@ impl Page<'_> {
     }
 
     pub(super) fn plan(&self, path: &str, body: &Value) -> Result<Plan, String> {
-        if body.get("dry").is_some_and(|v| !v.is_boolean() || (v == true && path != "/api/hooks/save")) {
-            return Err("dry must be a boolean and is only available for save".into());
-        }
         let mut c = Changes::default();
         let mut jobs = vec![];
         let mut more = json!({});
@@ -87,11 +81,7 @@ impl Page<'_> {
         if path == "/api/hooks/save" {
             let name = save::save(&mut c, stack()?, body)?;
             let id = stack_id(stack()?, &name)?;
-            jobs = if body["new"] == true {
-                plugin_jobs(&id, &save::selected(body)?, true)
-            } else {
-                vec![Live::Refresh { id }]
-            };
+            jobs = plugin_jobs(&id, &save::selected(body)?, true);
             more = json!({"name":name,"next":format!("Saved {name}.")});
         } else {
             let id = text_of(body, "id")?;
@@ -172,5 +162,5 @@ fn promote(c: &mut Changes, stack: &Path, home: &Path, item: &Value, agents: &[&
     }
     let event = text_of(data, "event")?;
     let text = whystack_base::json_paths::pretty(&json!({"hooks":{event:[group]}}));
-    save::save(c, stack, &json!({"name":name,"agents":agents,"new":true,"json":text}))
+    save::save(c, stack, &json!({"name":name,"agents":agents,"json":text}))
 }

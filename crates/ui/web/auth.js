@@ -13,55 +13,26 @@
     return url.origin === location.origin && url.pathname.startsWith("/api/");
   };
 
-  // Lucide 1.70.0. The licence notice is in dom.js.
-  const ICONS = {
-    lock: '<rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
-    signin: '<path d="m10 17 5-5-5-5"/><path d="M15 12H3"/><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/>',
-    again: '<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>',
-    spinner: '<path d="M21 12a9 9 0 1 1-6.219-8.56"/>',
-    check: '<path d="M20 6 9 17l-5-5"/>',
-  };
-  const icon = (name, spin) => {
-    const ns = "http://www.w3.org/2000/svg";
-    const svg = document.createElementNS(ns, "svg");
-    svg.setAttribute("viewBox", "0 0 24 24");
-    svg.setAttribute("class", spin ? "icon spin" : "icon");
-    svg.setAttribute("aria-hidden", "true");
-    svg.innerHTML = ICONS[name];
-    return svg;
-  };
-  const make = (tag, className, ...children) => {
-    const node = document.createElement(tag);
-    if (className) node.className = className;
-    node.append(...children);
-    return node;
-  };
-
   let said = false;
-  const locked = () => {
+  const locked = async () => {
     if (said) return;
     said = true;
     document.documentElement.classList.add("signed-out");
-    const note = make("div", "warn signin");
-    note.setAttribute("role", "alert");
+    const { el, icon } = await import("./dom.js");
+    const note = el("div", { className: "warn signin", role: "alert" });
 
     const show = (state) => {
-      const text = make("div", "signin-text");
-      if (state.title) text.append(make("b", "", state.title));
-      if (state.body) text.append(state.body);
-      const parts = [icon(state.icon, state.spin), text];
-      if (state.code) parts.push(make("div", "signin-code", state.code));
+      const mark = icon(state.icon);
+      mark.classList.toggle("spin", Boolean(state.spin));
+      const parts = [mark, el("div", { className: "signin-text" }, state.title && el("b", {}, state.title), state.body)];
+      if (state.code) parts.push(el("div", { className: "signin-code" }, state.code));
       if (state.button) {
         const primary = state.button === "signin";
-        const button = make(
-          "button",
-          primary ? "primary" : "again",
-          icon(state.busy ? "spinner" : primary ? "signin" : "again", state.busy),
-          primary ? "Sign in" : "Try again",
-        );
-        button.type = "button";
-        if (state.busy) button.setAttribute("aria-busy", "true");
-        else button.addEventListener("click", ask);
+        const sign = icon(state.busy ? "spinner" : primary ? "signin" : "sync");
+        sign.classList.toggle("spin", Boolean(state.busy));
+        const button = el("button", { type: "button", className: primary ? "primary" : "again" }, sign, primary ? "Sign in" : "Try again");
+        if (state.busy) button.ariaBusy = "true";
+        else button.onclick = ask;
         parts.push(button);
       }
       const hadFocus = note.contains(document.activeElement);

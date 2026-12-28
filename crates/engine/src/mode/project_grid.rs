@@ -1,6 +1,5 @@
 use super::*;
 use std::collections::BTreeSet;
-use whystack_base::encryption;
 use whystack_projects::workspace;
 use whystack_providers::agents::{AGENTS, Agent, connected_agents};
 use whystack_stack::repo;
@@ -8,12 +7,7 @@ use whystack_stack::repo;
 fn differs(row: &ProjectMode) -> bool {
     stop_mode::owned_files(row).into_iter().any(|(file, old)| {
         let entries = old.as_array().into_iter().flatten();
-        let mut recorded = entries
-            .filter_map(|entry| {
-                let wrote = entry.get("wrote")?;
-                (!encryption::is_sealed(wrote)).then_some((entry, wrote))
-            })
-            .peekable();
+        let mut recorded = entries.filter_map(|entry| Some((entry, entry.get("wrote")?))).peekable();
         if recorded.peek().is_none() {
             return false;
         }

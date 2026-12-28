@@ -189,7 +189,6 @@ pub fn undo(env: Env, project: &Path, restore: Restore, owner: Owner) -> Result<
     let row = can_undo(&db, &key).ok_or_else(|| format!("{} has no change to undo", short(project)))?;
     let old = row.before.as_ref().and_then(|b| b["id"].as_str().map(str::to_string)).or_else(|| owner(&db, project));
     if let Some(old) = old.as_deref()
-        && whystack_projects::git_worktrees::project_id(project).as_deref() != Some(old)
         && !whystack_projects::git_worktrees::is_project(old, project)
     {
         change_history::drop_copies(&db, &key, None)?;

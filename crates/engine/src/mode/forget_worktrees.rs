@@ -47,11 +47,6 @@ pub fn run(ctx: &mut Ctx, quiet: bool, strict: bool) -> Result<(), String> {
                 row.id = Some(id);
                 ctx.set_owned(&dir, Some(row));
             }
-            Some(old) if *old != id && git_worktrees::is_project(old, &dir) => {
-                let mut row = row.clone();
-                row.id = Some(id);
-                ctx.set_owned(&dir, Some(row));
-            }
             Some(old) if *old != id => {
                 let kind = if row.worktree.is_some() { "worktree" } else { "project" };
                 let note = (!quiet).then(|| {

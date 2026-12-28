@@ -113,18 +113,10 @@ impl Changes {
         Ok(())
     }
 
-    pub fn apply(mut self, home: &Path, stack: Option<&Path>, dry: bool) -> Result<Value, String> {
+    pub fn apply(mut self, home: &Path, stack: Option<&Path>) -> Result<Value, String> {
         self.0.retain(|_, (old, new)| old.as_ref() != Some(new));
-        let mut files = vec![];
-        for (path, (before, after)) in &self.0 {
+        for (path, (_, after)) in &self.0 {
             stack_files::check_syntax(&path.to_string_lossy(), after)?;
-            let relative = stack.and_then(|s| path.strip_prefix(s).ok());
-            if dry {
-                files.push(json!({"path":relative.unwrap_or(path),"new":before.is_none(),"before":before.as_deref().unwrap_or(""),"after":after}));
-            }
-        }
-        if dry {
-            return Ok(json!({"files":files}));
         }
         for (path, (old, _)) in &self.0 {
             if !stack.is_some_and(|s| path.starts_with(s))

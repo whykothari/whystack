@@ -19,38 +19,15 @@ current() {
 	done
 	true
 }
-if [ "${1:-}" = "--update" ]; then
-	current >"$baseline"
-	echo "arch: baseline updated, $(grep -c . "$baseline" || true) files hold old exceptions"
-	exit 0
-fi
-[ -f "$baseline" ] || : >"$baseline"
-now="$(current)"
-fail=0
-set -f
-IFS='
-'
-for row in $now; do
-	IFS=' '
-	set -- $row
-	rule="$1" n="$2" f="$3"
-	allowed="$(awk -v r="$rule" -v f="$f" '$1 == r && $3 == f { print $2 }' "$baseline")"
-	allowed="${allowed:-0}"
-	if [ "$n" -gt "$allowed" ]; then
-		case "$rule" in
-		agent-name) echo "arch: $f names an agent $n times, the limit is $allowed. Put agent knowledge in an adapters/ file." >&2 ;;
-		write) echo "arch: $f writes or removes files $n times, the limit is $allowed. Only Engine and base write files: call an Engine job." >&2 ;;
-		esac
-		fail=1
-	fi
-done
-IFS=' 	
-'
-set +f
-if [ "$fail" = 0 ] && [ "$now" != "$(cat "$baseline")" ]; then
-	echo "arch: an old exception got smaller. Run tests/arch.sh --update and commit the new baseline." >&2
-	fail=1
-fi
+total() { echo "$(grep -c . "$baseline" || true) files hold old exceptions"; }
+over() {
+	case "$4" in
+	agent-name) echo "arch: $1 names an agent $2 times, the limit is $3. Put agent knowledge in an adapters/ file." ;;
+	write) echo "arch: $1 writes or removes files $2 times, the limit is $3. Only Engine and base write files: call an Engine job." ;;
+	esac
+}
+. tests/ratchet.sh
+ratchet arch 0 "an old exception got smaller" "${1:-}"
 layers="base stack projects providers engine health"
 before=""
 for c in $layers cli mcp ui; do

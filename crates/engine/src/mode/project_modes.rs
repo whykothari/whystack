@@ -99,12 +99,10 @@ impl ProjectMode {
     }
 
     pub fn sealed(&self) -> bool {
-        self.olds().into_iter().any(|f| {
-            f.as_array()
-                .into_iter()
-                .flatten()
-                .any(|e| encryption::is_sealed(&e["value"]) || encryption::is_sealed(&e["wrote"]))
-        })
+        self.olds()
+            .into_iter()
+            .flat_map(|f| f.as_array().into_iter().flatten())
+            .any(|e| encryption::is_sealed(&e["value"]))
     }
 
     pub fn plain_old(&self) -> bool {
@@ -123,15 +121,10 @@ impl ProjectMode {
         let key = key().ok_or_else(|| {
             format!("cannot read the old settings of {shown}: the vault key is not available. Nothing changed")
         })?;
-        let plain = |v: &Value| encryption::open_value(&key, v);
         for field in out.olds_mut() {
-            let Some(list) = field.as_array_mut() else {
-                continue;
-            };
-            let mut keep = Vec::with_capacity(list.len());
-            for entry in list.iter_mut() {
+            for entry in field.as_array_mut().into_iter().flatten() {
                 if encryption::is_sealed(&entry["value"]) {
-                    match plain(&entry["value"]) {
+                    match encryption::open_value(&key, &entry["value"]) {
                         Some(v) => entry["value"] = v,
                         None => {
                             entry["had"] = Value::Bool(false);
@@ -139,14 +132,7 @@ impl ProjectMode {
                         }
                     }
                 }
-                let wrote = encryption::is_sealed(&entry["wrote"]).then(|| plain(&entry["wrote"]));
-                keep.push(!matches!(wrote, Some(None)));
-                if let Some(Some(v)) = wrote {
-                    entry["wrote"] = v;
-                }
             }
-            let mut flags = keep.into_iter();
-            list.retain(|_| flags.next().unwrap_or(true));
         }
         Ok(out)
     }

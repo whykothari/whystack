@@ -207,7 +207,7 @@ function tokenLine(chip) {
   return el("div", { className: "preview-line" }, el("span", { className: "preview-label" }, "Tokens"), chip);
 }
 
-export function drawDiffs(holder, sums, files, button) {
+function drawDiffs(holder, sums, files, button) {
   const counted = files.map((f) => ({ ...f, lines: lineDiff(f.before, f.after) }));
   const total = (kind, list) => list.filter((l) => l.kind === kind).length;
   sums.replaceChildren(...changeCounts(counted.reduce((s, f) => s + total("add", f.lines), 0), counted.reduce((s, f) => s + total("del", f.lines), 0)));
@@ -223,67 +223,79 @@ export function drawDiffs(holder, sums, files, button) {
           el("span", { className: "diff-text" }, l.text)))))))));
 }
 
-export function previewStep(w) {
-  const { state, refresh, parent, go, tokens } = w;
-  const repeats = dropRepeats(w);
-  if (repeats.length) {
-    state.repeats = [...(state.repeats ?? []), ...repeats];
-    state.preview = null;
-  }
+export function previewFrame(w, { url, body, button, writing, lines, extra = null, done }) {
+  const { state, go } = w;
   const line = (n, label, text) => el("div", { className: "preview-line" },
     el("span", { className: "preview-label" }, label), el("span", { className: "preview-text" }, text),
     el("button", { type: "button", className: "link-button", onclick: () => go(n) }, "Edit", el("span", { className: "visually-hidden" }, ` ${label}`)));
-  const list = (names, none = "none") => (names.length ? names.join(", ") : none);
-  const holder = el("div", { className: "preview-files" }, el("p", { className: "muted", role: "status" }, "Reading what Apply writes."));
-  const status = el("p", { className: "small-text", role: "status" });
-  const apply = el("button", { type: "button", className: "primary" }, "Apply");
-  const missing = state.servers.flatMap((s) => (s.inputs ?? []).filter((i) => i.secret && !s.secrets?.[i.name]).map((i) => `${s.name} ${i.name}`));
+  const list = (names) => (names.length ? names.join(", ") : "none");
+  const holder = el("div", { className: "preview-files" }, el("p", { className: "muted", role: "status" }, `Reading what ${button} writes.`));
   const sums = el("span", { className: "diff-sums" });
-  const drawFiles = (files) => drawDiffs(holder, sums, files, "Apply");
-  if (state.preview?.files) drawFiles(state.preview.files);
-  else if (state.preview?.error) holder.replaceChildren(el("p", { className: "warn" }, state.preview.error));
+  const status = el("p", { className: "small-text", role: "status" });
+  const apply = el("button", { type: "button", className: "primary" }, button);
+  const missing = state.servers.flatMap((s) => (s.inputs ?? []).filter((i) => i.secret && !s.secrets?.[i.name]).map((i) => `${s.name} ${i.name}`));
+  const show = ({ files, error }) => {
+    if (files) return drawDiffs(holder, sums, files, button);
+    holder.replaceChildren(el("p", { className: "warn" }, error));
+    apply.disabled = true;
+  };
+  if (state.preview) show(state.preview);
   else {
-    postJson("api/stack/mode", body(w, true)).then((data) => {
-      state.preview = { files: data.files };
-      if (state.step === 3) drawFiles(data.files);
-    }).catch((error) => {
-      state.preview = { error: error.message };
-      if (state.step === 3) {
-        holder.replaceChildren(el("p", { className: "warn" }, error.message));
-        apply.disabled = true;
-      }
+    postJson(url, body(true)).then(({ files }) => ({ files }), (error) => ({ error: error.message })).then((preview) => {
+      state.preview = preview;
+      if (state.step === 3) show(preview);
     });
   }
-  apply.disabled = Boolean(state.preview?.error);
   apply.onclick = async () => {
     if (apply.ariaDisabled === "true") return;
     apply.ariaDisabled = "true";
     status.className = "small-text muted";
-    status.textContent = "Writing the files, then running whystack.";
+    status.textContent = writing;
     try {
-      const result = await postJson("api/stack/mode", body(w, false));
-      const name = state.name;
-      w.reset();
-      showMade(name);
-      await refresh(`Made ${name}.${result.warnings?.length ? ` ${result.warnings.join(" ")}` : ""}`);
-      location.hash = modeHref(name);
+      await done(await postJson(url, body(false)));
     } catch (error) {
       status.className = "small-text warn";
       status.textContent = error.message;
       apply.ariaDisabled = null;
     }
   };
-  const p = parent();
   return el("div", {},
-    el("div", { className: "preview-lines" },
-      line(0, "Name", `${state.name} · ${p ? `sub-role of ${p.name}` : "role"}${state.template ? ` · from ${state.template}` : ""} · ${state.description.trim()}`),
-      line(1, "Plugins", `${list([...state.tools, ...state.servers.map((s) => s.name)])}${pluginList(w).length ? ` · outside: ${pluginList(w).join(", ")}` : ""}`),
-      line(2, "Skills", list([state.name, ...state.skills])),
-      tokenLine(tokens())),
-    serverSection(w),
+    el("div", { className: "preview-lines" }, ...lines(line, list)),
+    extra,
     missing.length ? el("p", { className: "small-text warn" }, `No token typed for ${missing.join(", ")}. The server cannot sign in until you add it.`) : null,
     el("div", { className: "preview-head" }, el("h3", {}, "Full diff"), sums),
     holder,
     el("div", { className: "journey-foot" }, el("button", { type: "button", onclick: () => go(2) }, "Back"), apply),
     status);
+}
+
+export function previewStep(w) {
+  const { state, refresh, parent, tokens } = w;
+  const repeats = dropRepeats(w);
+  if (repeats.length) {
+    state.repeats = [...(state.repeats ?? []), ...repeats];
+    state.preview = null;
+  }
+  const p = parent();
+  const outside = pluginList(w);
+  return previewFrame(w, {
+    url: "api/stack/mode",
+    body: (dry) => body(w, dry),
+    button: "Apply",
+    writing: "Writing the files, then running whystack.",
+    lines: (line, list) => [
+      line(0, "Name", `${state.name} · ${p ? `sub-role of ${p.name}` : "role"}${state.template ? ` · from ${state.template}` : ""} · ${state.description.trim()}`),
+      line(1, "Plugins", `${list([...state.tools, ...state.servers.map((s) => s.name)])}${outside.length ? ` · outside: ${outside.join(", ")}` : ""}`),
+      line(2, "Skills", list([state.name, ...state.skills])),
+      tokenLine(tokens()),
+    ],
+    extra: serverSection(w),
+    done: async (result) => {
+      const { name } = state;
+      w.reset();
+      showMade(name);
+      await refresh(`Made ${name}.${result.warnings?.length ? ` ${result.warnings.join(" ")}` : ""}`);
+      location.hash = modeHref(name);
+    },
+  });
 }

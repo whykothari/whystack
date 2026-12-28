@@ -1,5 +1,5 @@
 import { el, icon, announce, readStored, shortVersion, store } from "./dom.js";
-import { readUpdates } from "./manage.js";
+import { readUpdates } from "./updatesarea.js";
 import { currentRun, onRun, onCheckVersions, resumeRun, updatedSoFar } from "./updaterun.js";
 import { stableHtml, tickElapsed } from "./updaterows.js";
 import { openUpdates, runLabel, runList } from "./updatepane.js";

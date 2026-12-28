@@ -67,14 +67,18 @@ fn stack_path_in(stack: &Path, path: &str) -> Result<PathBuf, String> {
 }
 
 pub fn no_links(full: &Path) -> Result<(), String> {
-    let root = root()?;
-    let rest = full.strip_prefix(&root).map_err(|_| "the path is not in the stack".to_string())?;
-    let mut at = root.clone();
+    no_links_in(&root()?, full)
+}
+
+pub fn no_links_in(root: &Path, full: &Path) -> Result<(), String> {
+    let rest = full.strip_prefix(root).map_err(|_| "the path is not in the stack".to_string())?;
+    let mut at = root.to_path_buf();
     for part in rest.components() {
         at.push(part);
         match fs::symlink_metadata(&at) {
             Ok(meta) if meta.file_type().is_symlink() => {
-                return Err(format!("{} is a link, so the page does not change what is in it", in_repo(&at)));
+                let shown = at.strip_prefix(root).unwrap_or(&at).display();
+                return Err(format!("{shown} is a link, so whystack does not change what is in it"));
             }
             Ok(_) => {}
             Err(_) => break,

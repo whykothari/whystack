@@ -69,7 +69,9 @@ function timeLimit(seconds) {
 
 const webLink = (url, hide) => /^https:\/\//.test(url ?? "") ? el("a", { href: url, target: "_blank", rel: "noreferrer" }, url.replace(hide, "")) : null;
 
-const runs = (e) => e.raw?.tool ? `${e.raw.tool}, from ${e.raw.server}` : e.command ?? e.type;
+export const runs = (e) => e.raw?.tool ? `${e.raw.tool}, from ${e.raw.server}` : e.command ?? e.raw?.prompt ?? e.raw?.url ?? e.type;
+
+const RUNS_TITLES = { prompt: "Prompt", agent: "Prompt", http: "URL", mcp_tool: "Tool" };
 
 function overview(h) {
   const box = (e) => e.raw?.tool ? row(runs(e)) : copyBox(runs(e));
@@ -89,7 +91,7 @@ function overview(h) {
     messages.length ? el("div", { className: "fact hook-message" }, el("span", { className: "meta" }, "Status message"),
       ...messages.map((e) => el("span", {}, e.raw.statusMessage, h.entries.length > 1 ? el("span", { className: "meta" }, e.event) : null))) : null,
     el("div", { className: "fact-columns" }, ...facts.map(([key, value]) => el("div", { className: "fact" }, el("span", { className: "meta" }, key), el("span", {}, value)))),
-    title(h.entries[0].raw?.tool ? "Tool" : "Command"),
+    title(RUNS_TITLES[h.entries[0].type] ?? "Command"),
     ...(same ? [box(h.entries[0])] : h.entries.flatMap((e) => [el("div", { className: "meta hook-copy-for" }, e.event), box(e)])),
   ];
 }

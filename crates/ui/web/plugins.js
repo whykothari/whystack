@@ -5,7 +5,7 @@ import { fileBox } from "./rolefiles.js";
 import { markdown, withoutFrontmatter } from "./md.js";
 import { modePanel } from "./roles.js";
 import { modesOf } from "./modes.js";
-import { lastToolCheck } from "./manage.js";
+import { lastToolCheck } from "./mcpsection.js";
 import { firstSentence } from "./wizardparts.js";
 import { findAll, byName } from "./search.js";
 import { sortHeads, sortBy } from "./sortcol.js";

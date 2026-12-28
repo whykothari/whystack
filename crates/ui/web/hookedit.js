@@ -196,7 +196,7 @@ export function newHook(context, cancel) {
       validate(JSON.parse(data));
       editor.inert = true;
       await context.done(await postJson("api/hooks/save", {
-        name: name.value.trim(), description: description.value.trim() || undefined, new: true, agents: choices.selected(), json: data,
+        name: name.value.trim(), description: description.value.trim() || undefined, agents: choices.selected(), json: data,
       }));
     } catch (error) {
       status.textContent = error.message;

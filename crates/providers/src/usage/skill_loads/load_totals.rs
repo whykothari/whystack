@@ -1,46 +1,16 @@
 use super::*;
 
 pub fn count_all(files: &[LogFile], first_day: u64) -> Vec<Counts> {
-    let mut lock = SEEN.lock().unwrap_or_else(|p| p.into_inner());
-    let seen = lock.get_or_insert_with(load_seen);
-    let todo: Vec<(usize, u64, Counts)> = files
-        .iter()
-        .enumerate()
-        .filter_map(|(i, file)| plan(seen, file).map(|(from, before)| (i, from, before)))
-        .collect();
-    let workers = thread::available_parallelism().map_or(4, |n| n.get());
-    let chunk = todo.len().div_ceil(workers).max(1);
-    let counted: Vec<(usize, Entry)> = thread::scope(|scope| {
-        let handles: Vec<_> = todo
-            .chunks(chunk)
-            .map(|part| {
-                scope.spawn(move || {
-                    part.iter()
-                        .filter_map(|(i, from, before)| {
-                            let (path, source, size, time) = &files[*i];
-                            let (offset, text) = read_lines(path, *from)?;
-                            let mut counts = before.clone();
-                            let kind = SOURCES[*source].kind;
-                            let cwd = (kind == Kind::Copilot).then(|| copilot_cwd(path)).flatten();
-                            counts.add(&count_text(&text, kind, *time / DAY_NANOS, cwd.as_deref()));
-                            Some((*i, Entry { size: *size, time: *time, offset, counts }))
-                        })
-                        .collect::<Vec<_>>()
-                })
-            })
-            .collect();
-        handles.into_iter().flat_map(|h| h.join().unwrap_or_default()).collect()
-    });
-    let changed = !counted.is_empty() || seen.len() != files.len();
-    for (i, mut entry) in counted {
-        entry.counts.days.retain(|day, _| *day >= first_day);
-        seen.insert(files[i].0.clone(), entry);
-    }
-    seen.retain(|path, _| files.iter().any(|f| &f.0 == path));
-    if changed {
-        let _ = store_seen(seen);
-    }
-    files.iter().map(|f| seen.get(&f.0).map(|e| e.counts.clone()).unwrap_or_default()).collect()
+    SEEN.read(
+        files,
+        |e, (path, _, _, time)| *time >= e.time && !is_zst(path),
+        |counts, (path, source, _, time), text| {
+            let kind = SOURCES[*source].kind;
+            let cwd = (kind == Kind::Copilot).then(|| copilot_cwd(path)).flatten();
+            counts.add(&count_text(text, kind, *time / DAY_NANOS, cwd.as_deref()));
+            counts.days.retain(|day, _| *day >= first_day);
+        },
+    )
 }
 
 pub type ByProvider = BTreeMap<&'static str, u64>;

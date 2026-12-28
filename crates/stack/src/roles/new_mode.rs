@@ -5,7 +5,7 @@ use crate::Stack;
 use crate::find_stack::stack;
 use crate::plugins::{market_entry, market_files, plugin_name_free, source_of};
 use crate::registry::{SKILLS, copy_mode_skills, mode_path, names_in, on};
-use crate::stack_files::{check_name, make_dir, no_links, parse, save, stack_lock, text_of};
+use crate::stack_files::{check_name, in_repo, make_dir, no_links, parse, save, stack_lock, text_of};
 use serde_json::{Value, json};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -147,18 +147,23 @@ fn write_files(stack: &Path, files: &Files) -> (Written, Result<(), String>) {
     (written, Ok(()))
 }
 
-fn undo(written: Written, dirs: &[PathBuf]) {
+fn undo(written: Written, dirs: &[PathBuf]) -> Vec<String> {
+    let mut left = Vec::new();
     for (full, old) in written.into_iter().rev() {
-        let _ = match old {
-            Some(text) => whystack_base::safe_write::write(&full, text, None).map_err(|e| e.to_string()),
-            None => fs::remove_file(&full).map_err(|e| e.to_string()),
+        let back = match old {
+            Some(text) => whystack_base::safe_write::write(&full, text, None),
+            None => fs::remove_file(&full),
         };
+        if back.is_err() {
+            left.push(in_repo(&full));
+        }
     }
     for dir in dirs {
         if dir.is_dir() && no_links(dir).is_ok() {
             let _ = fs::remove_dir_all(dir);
         }
     }
+    left
 }
 
 pub(super) fn write_or_undo(stack: &Path, files: &Files, dirs: &[PathBuf], deps: bool) -> Result<(), String> {
@@ -167,8 +172,12 @@ pub(super) fn write_or_undo(stack: &Path, files: &Files, dirs: &[PathBuf], deps:
         result = write_deps(stack).map(|_| ());
     }
     result.map_err(|e| {
-        undo(written, dirs);
-        format!("{e}. The page put the stack back as it was")
+        let left = undo(written, dirs);
+        if left.is_empty() {
+            format!("{e}. The page put the stack back as it was")
+        } else {
+            format!("{e}. The page could not put back {}", left.join(", "))
+        }
     })
 }
 
@@ -186,10 +195,7 @@ pub(super) fn keep_secrets(secrets: &Files) -> Vec<String> {
     secrets
         .iter()
         .filter_map(|(account, secret)| {
-            let why = match whystack_base::secret_store::set(SECRETS, account, secret).err()? {
-                whystack_base::secret_store::SetError::TooLong => "it is too long".to_string(),
-                whystack_base::secret_store::SetError::Failed(why) => why,
-            };
+            let why = whystack_base::secret_store::set(SECRETS, account, secret).err()?;
             Some(format!("cannot keep the secret {account}: {why}"))
         })
         .collect()
