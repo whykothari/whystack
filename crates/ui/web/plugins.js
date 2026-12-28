@@ -186,7 +186,7 @@ export function listRow(name, about, href, tag, parts, logo, more = []) {
     el("span", { className: "plugin-type" }, tag),
     num("Skills", parts.skills), num("MCP servers", parts.mcp), num("Hooks", parts.hooks), ...more);
   if (href) item.onclick = (event) => {
-    if (!event.target.closest("a, button")) location.hash = href;
+    if (!event.target.closest("a, button, .reason-tip")) location.hash = href;
   };
   return item;
 }

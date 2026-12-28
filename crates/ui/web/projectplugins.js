@@ -61,7 +61,7 @@ export function projectPlugins(project, model, refreshModel) {
       { skills, mcp: mcp.length, hooks: plugin || !entry.id ? hooks.length : null }, plugin?.logo,
       [costCell(cost), entry.skipped ? el("span") : lock ? locked(lock) : sw(`${name} in this project`, on, toggle)]);
     row.classList.toggle("is-off", entry.off);
-    const skipped = skippedText(project, name);
+    const skipped = skippedText(project, entry.id);
     if (skipped) row.querySelector(".role-line").append(warnSign(skipped));
     return row;
   };
@@ -74,8 +74,8 @@ export function projectPlugins(project, model, refreshModel) {
     const entries = [...found, ...gone];
     adder.setOff(entries, tools.get(dir));
     const shown = entries.filter((entry) => !entry.off || kept.has(entry.key));
-    const skipped = skippedPlugins(project).filter((name) => !shown.some((entry) => entry.name === name))
-      .map((name) => ({ key: name, name, count: 0, skills: [], agents: [], on: [], skipped: true }));
+    const skipped = skippedPlugins(project, model).filter(({ id }) => !shown.some((entry) => entry.id === id))
+      .map(({ id, name, skills }) => ({ key: id, id, name, count: skills.length, skills: [], agents: [], on: [], off: false, skipped: true }));
     const here = [...shown, ...skipped].map(rowOf)
       .filter((row) => `${row.name} ${row.about}`.toLowerCase().includes(query));
     keepFocus(rows, () => rows.replaceChildren(...[

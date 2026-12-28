@@ -37,15 +37,18 @@ const skippers = (project) => {
   return data ? connected(project, data).filter((id) => !data.agents[id].homeNote).map((id) => [id, data.agents[id]]) : [];
 };
 
-export function skippedText(project, name) {
-  const row = tools.get(project.dir)?.tools.find((tool) => tool.name === name);
-  const agents = row ? skippers(project).filter(([id]) => row[id].unreadable).map(([, agent]) => agent.name) : [];
-  return agents.length ? `whystack cannot read if ${agents.join(" or ")} has the ${name} plugin. Check it there.` : null;
+export function skippedText(project, id) {
+  const data = tools.get(project.dir);
+  const row = data?.tools.find((tool) => `${tool.name}@${data.marketplace}` === id);
+  const agents = row ? skippers(project).filter(([agent]) => row[agent].unreadable).map(([, agent]) => agent.name) : [];
+  return agents.length ? `whystack cannot read if ${agents.join(" or ")} has the ${row.name} plugin. Check it there.` : null;
 }
 
-export function skippedPlugins(project) {
+export function skippedPlugins(project, model) {
+  const data = tools.get(project.dir);
   const names = new Set(skippers(project).flatMap(([, agent]) => agent.unreadable.map((entry) => entry.split("@")[0])));
-  return (tools.get(project.dir)?.tools ?? []).map((tool) => tool.name).filter((name) => names.has(name));
+  return model.tools.filter((tool) => names.has(tool.name)).map((tool) => ({ id: `${tool.name}@${data.marketplace}`, name: tool.name, skills: tool.skills }))
+    .filter((plugin) => skippedText(project, plugin.id));
 }
 
 export function viewOf(dir) {

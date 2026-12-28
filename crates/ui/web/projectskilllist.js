@@ -185,7 +185,7 @@ export function projectSkills(project, model, refreshModel) {
       const isOpen = view.skill === skill.path;
       const open = el("button", { type: "button", className: "skill-open", ariaExpanded: String(isOpen), onclick: show(skill) }, icon("chevron"), mark(skill.name, null, 24), skill.name);
       open.dataset.focusKey = `skill:${skill.path}`;
-      const skipped = group.kind === "plugin" ? skippedText(project, group.title) : null;
+      const skipped = group.kind === "plugin" ? skippedText(project, group.id) : null;
       return el("tr", { className: [isOpen && "open", gone(skill) && "is-off", first && "first-copy"].filter(Boolean).join(" "), onclick: (event) => !event.target.closest("button, a, .reason-tip") && show(skill)() },
         el("td", { className: "col-name" }, open, skipped ? warnSign(skipped) : "", el("span", { className: "skill-about" }, aboutOf(row))),
         el("td", { className: "col-place", title: `${group.title}: ${shortPath(skill.path)}` }, badge(row.place)),
@@ -197,13 +197,12 @@ export function projectSkills(project, model, refreshModel) {
         el("td", { className: "col-switch" }, control(group, skill)));
     };
     const skippedRow = (plugin, skill) => el("tr", {},
-      el("td", { className: "col-name" }, el("a", { className: "skill-open", href: `#/skills/plugins/${encodeURIComponent(plugin)}/${encodeURIComponent(skill.name)}` }, mark(skill.name, null, 24), skill.name),
-        warnSign(skippedText(project, plugin)), el("span", { className: "skill-about" }, firstSentence(skill.description))),
+      el("td", { className: "col-name" }, el("a", { className: "skill-open", href: `#/skills/plugins/${encodeURIComponent(plugin.name)}/${encodeURIComponent(skill.name)}` }, mark(skill.name, null, 24), skill.name),
+        warnSign(skippedText(project, plugin.id)), el("span", { className: "skill-about" }, firstSentence(skill.description))),
       el("td", { className: "col-place" }, badge("This device")),
       ...["col-load", "col-cost", "col-here", "col-uses", "col-switch"].map((className) => el("td", { className })));
-    const skippedRows = () => skippedPlugins(project).filter((plugin) => !listing.some(({ group }) => group.title === plugin))
-      .flatMap((plugin) => (model.tools.find((tool) => tool.name === plugin)?.skills ?? [])
-        .filter((skill) => `${skill.name} ${skill.description} ${plugin}`.toLowerCase().includes(query)).map((skill) => skippedRow(plugin, skill)));
+    const skippedRows = () => skippedPlugins(project, model).filter((plugin) => !data.groups.some((group) => group.id === plugin.id && group.skills.some(stays)))
+      .flatMap((plugin) => plugin.skills.filter((skill) => `${skill.name} ${skill.description} ${plugin.name}`.toLowerCase().includes(query)).map((skill) => skippedRow(plugin, skill)));
     const copyRows = () => sortBy(twice.map((copies) => copies.map(({ group, skill }) => rowOf(group, skill))).filter((copies) => copies.some(matches))
       .map((copies) => ({ ...copies[0], copies })), view.sort, COLUMNS).flatMap(({ copies }) => copies.map((row, i) => skillRow(row, i === 0)));
 
