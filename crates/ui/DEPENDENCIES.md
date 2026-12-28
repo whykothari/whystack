@@ -6,7 +6,7 @@ Data from crates.io, `cargo tree`, `cargo deny check advisories`, the RustSec ad
 
 ## Crates
 
-The owner approved serde_json and toml on 2026-11-21, ureq on 2026-11-23, and ruzstd on 2026-11-24. On 2026-12-02 the owner approved the `preserve_order` feature of serde_json, so whystack keeps the key order of each JSON file it writes, as jq did. It builds indexmap, hashbrown, equivalent, and foldhash. The other crates come with them. ureq has default features off, with `rustls-no-provider` and `platform-verifier` on, so the computer's own certificate store checks each server. Since 3.6.0 the `rustls` feature of ureq uses aws-lc-rs, which adds five crates and a second crypto library in C. whystack gives ureq the `ring` provider instead, so `rustls` is a direct crate with only `ring`, `std`, and `tls12` on. ruzstd has default features off, with only `std` on, so it brings in no other crate. `tests/dependencies.sh` checks that each built crate has a row. The rest are in `Cargo.lock` but turned off by the features in use or the target.
+The owner approved serde_json and toml on 2026-11-21, ureq on 2026-11-23, and ruzstd on 2026-11-24. On 2026-12-02 the owner approved the `preserve_order` feature of serde_json, so whystack keeps the key order of each JSON file it writes, as jq did. It builds indexmap, hashbrown, equivalent, and foldhash. The other crates come with them. ureq has default features off, with `rustls-no-provider` and `platform-verifier` on, so the computer's own certificate store checks each server. Since 3.6.0 the `rustls` feature of ureq uses aws-lc-rs, which adds five crates and a second crypto library in C. whystack gives ureq the `ring` provider instead, so `rustls` is a direct crate with `ring`, `std`, and `tls12` on. ureq also turns on its `logging`. On 2026-12-27 the owner asked for both updates with the packages consolidated. ruzstd has default features off, with only `std` on, so it brings in no other crate. `tests/dependencies.sh` checks that each built crate has a row. The rest are in `Cargo.lock` but turned off by the features in use or the target.
 
 The table lists each crate that a release builds for macOS or Linux, and some crates that are in Cargo.lock but not built. It leaves out the crates that Cargo.lock holds only for Windows, Android, and other targets that whystack does not ship, such as the windows-* crates, jni, schannel, walkdir, and thiserror.
 
@@ -67,6 +67,7 @@ The table lists each crate that a release builds for macOS or Linux, and some cr
 
 Watch:
 - zmij is new: its first release is 2025-12-18. dtolnay, the owner of serde_json, maintains it.
+- rustls marks its `ring` provider as deprecated since 0.23.48, because `ring` has no post-quantum key exchange. It works the same today. When rustls drops it, whystack must move to aws-lc-rs, for ureq and for the vault.
 - ureq 3.6.1 and ureq-proto 0.7.3 came out on 2026-12-26. Lock them when they are two weeks old.
 - memchr and hashbrown use much unsafe code for speed. Both are widely used, and hashbrown is the hash map of Rust std.
 - ring has one owner, briansmith. It is the crypto of most Rust TLS. untrusted, by the same owner, has had no release since 2021-07-13, because it is small and complete.
