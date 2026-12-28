@@ -146,6 +146,12 @@ body *:not(#main)::-webkit-scrollbar { display: none; }
 @container (max-width: 640px) {
   .project-skills .skill-table .col-here { display: none; }
 }
+@container (max-width: 480px) {
+  .project-skills .skill-table .col-place { display: none; }
+  .project-skills .skill-table .col-cost { width: 104px; }
+  .project-skills .skill-table th.col-cost .sort { white-space: normal; }
+  .project-skills .skill-split:not(.open) .skill-open { flex: 0 1 auto; white-space: normal; }
+}
 @media (max-width: 1000px) {
   .project-skills .plugin-list .role-row { grid-template-columns: minmax(0, 1fr) 72px 140px 30px; }
   .project-skills .plugin-list .role-row > :is(:nth-child(3), :nth-child(4), :nth-child(5)) { display: none; }
