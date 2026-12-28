@@ -14,9 +14,7 @@ pub fn post(path: &str, body: &str) -> Result<String, String> {
         let _config = whystack_providers::plugins::config_lock();
         let projects = if path == "/api/hooks/save" { vec![] } else { project_dirs(&whystack_folders::state_dir()?)? };
         let mut page = Page::new(&home, stack.as_deref(), vec![], Errors::default());
-        if path != "/api/hooks/save" {
-            page.scan(&projects);
-        }
+        page.scan(&projects);
         let (changes, more, jobs) = page.plan(path, &request)?;
         jobs.iter().try_for_each(Live::ready)?;
         let mut out = changes.apply(&home, stack.as_deref())?;
@@ -40,7 +38,11 @@ pub(super) fn locations(dir: &Path) -> [(&'static str, PathBuf); 3] {
 }
 
 fn plugin_jobs(id: &str, agents: &[&str], on: bool) -> Vec<Live> {
-    agents.iter().map(|agent| Live::Plugin { agent: (*agent).to_owned(), id: id.to_owned(), on }).collect()
+    agents
+        .iter()
+        .filter(|agent| agents::get(agent).is_none())
+        .map(|agent| Live::Plugin { agent: (*agent).to_owned(), id: id.to_owned(), on })
+        .collect()
 }
 
 fn stack_id(stack: &Path, name: &str) -> Result<String, String> {
@@ -54,11 +56,19 @@ impl Page<'_> {
         let file = edit::off_file(self.home, project);
         let doc = self.errors.read(&file);
         for saved in doc["hooks"]["off"].as_array().into_iter().flatten() {
-            let Some((agent, path)) = locations(dir).into_iter().find(|(_, p)| saved["file"] == json!(p)) else {
+            let Some(path) = saved["file"].as_str().map(PathBuf::from) else { continue };
+            let agent = locations(dir)
+                .into_iter()
+                .find(|(_, p)| p == &path)
+                .map(|(a, _)| a)
+                .or_else(|| agents::ALL.into_iter().find(|f| f.owns(dir, project.is_some(), &path)).map(|f| f.id));
+            let Some(agent) = agent else {
                 continue;
             };
             let Some(event) = saved["event"].as_str() else { continue };
-            let group = json!({"matcher":saved["matcher"],"hooks":[saved["raw"]]});
+            let encoded =
+                saved["encoded"].as_str().and_then(|s| serde_json::from_str::<Value>(s).ok()).unwrap_or_default();
+            let group = json!({"matcher":saved["matcher"],"hooks":[encoded.get("raw").unwrap_or(&saved["raw"])]});
             for entry in self.errors.entries(&file, &json!({event:[group]})) {
                 let key = entry.key(source, project);
                 let item =
@@ -68,7 +78,7 @@ impl Page<'_> {
                 item["_sources"]
                     .as_array_mut()
                     .unwrap()
-                    .push(json!({"agent":agent,"file":path,"saved":saved,"data":entry.data}));
+                    .push(json!({"agent":agent,"file":path,"saved":saved,"data":entry.data,"group":saved["group"],"index":saved["index"],"shared":saved["shared"],"native":encoded["native"]}));
             }
         }
     }
@@ -81,7 +91,9 @@ impl Page<'_> {
         if path == "/api/hooks/save" {
             let name = save::save(&mut c, stack()?, body)?;
             let id = stack_id(stack()?, &name)?;
-            jobs = plugin_jobs(&id, &save::selected(body)?, true);
+            let selected = save::selected(body)?;
+            self.copy_new(&mut c, &name, &id, &selected, &Value::Null)?;
+            jobs = plugin_jobs(&id, &selected, true);
             more = json!({"name":name,"next":format!("Saved {name}.")});
         } else {
             let id = text_of(body, "id")?;
@@ -95,13 +107,17 @@ impl Page<'_> {
                         return Err("select at least one agent".into());
                     }
                     let on = body["on"].as_bool().ok_or("on must be a boolean")?;
+                    let agents = self.targets(item, &agents, on)?;
                     match kind {
                         "outside" | "project" => edit::switch(&mut c, self.home, item, &agents, on, &mut jobs)?,
                         "block" => return Err("Move this hook to whystack first".into()),
                         _ => {
                             let id = text_of(item, "plugin")?;
                             if kind == "stack" {
+                                self.install(&mut c, item, &agents, on)?;
                                 save::switch(&mut c, stack()?, id, &agents, on)?;
+                            } else if agents.iter().any(|a| agents::get(a).is_some()) {
+                                return Err("Only stack hooks can be copied to this agent".into());
                             }
                             jobs = plugin_jobs(id, &agents, on);
                         }
@@ -111,7 +127,9 @@ impl Page<'_> {
                 ("/api/hooks/move", "outside" | "block") => {
                     let agents = edit::enabled(item);
                     let new = promote(&mut c, stack()?, self.home, item, &agents)?;
-                    jobs = plugin_jobs(&stack_id(stack()?, &new)?, &agents, true);
+                    let id = stack_id(stack()?, &new)?;
+                    self.copy_new(&mut c, &new, &id, &agents, &item["id"])?;
+                    jobs = plugin_jobs(&id, &agents, true);
                     more = json!({"name":new,"next":format!("Moved {name} into whystack.")});
                 }
                 ("/api/hooks/remove", "outside") => {
@@ -127,7 +145,9 @@ impl Page<'_> {
                     more["next"] = json!(format!("Saved {name}."));
                 }
                 ("/api/hooks/refresh", "stack") => {
-                    jobs.push(Live::Refresh { id: text_of(item, "plugin")?.to_owned() });
+                    let id = text_of(item, "plugin")?;
+                    self.copy_again(&mut c, id)?;
+                    jobs.push(Live::Refresh { id: id.to_owned() });
                     more["next"] = json!(format!("Saved {name}."));
                 }
                 ("/api/hooks/move", _) => return Err("only outside hooks and stack blocks can move".into()),

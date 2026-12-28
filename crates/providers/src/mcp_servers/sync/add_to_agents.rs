@@ -79,6 +79,7 @@ pub fn server_to_add(agent: &str, name: &str, all: &Map<String, Value>) -> Resul
     if from != agent && app_managed(&server) {
         return Err(format!("an app on this computer runs {name}, so turn it on in that app"));
     }
+    can_add(agent, name, &server)?;
     let secret = server.contains_key("secrets");
     Ok((restore(&from, name, server)?, secret))
 }

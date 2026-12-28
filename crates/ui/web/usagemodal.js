@@ -48,7 +48,7 @@ export function openUsage({ tab, provider, onClose }) {
       draw();
     };
     const choose = el("select", { ariaLabel: "Provider" },
-      ...[["all", "All providers"], ...SERIES_ORDER.map((id) => [id, PROVIDERS[id]])].map(([id, text]) => el("option", { value: id, selected: p.provider === id }, text)));
+      ...[["all", "All providers"], ...SERIES_ORDER.filter((id) => id === p.provider || data?.rows.some((r) => r[1] === id)).map((id) => [id, PROVIDERS[id]])].map(([id, text]) => el("option", { value: id, selected: p.provider === id }, text)));
     choose.onchange = () => setPrefs({ provider: choose.value });
     const filters = el("div", { className: "modal-filters" }, choose, toggleGroup("Usage period", PERIODS, p.days, (days) => setPrefs({ days })), refresh);
     filters.classList.toggle("idle", !tokenView);
@@ -94,7 +94,7 @@ export function openUsage({ tab, provider, onClose }) {
       ? [el("p", { className: "muted usage-empty" }, "No activity for this provider and period. Choose another provider or a longer period.")]
       : [overview(sum, p.metric), totals(sum), breakdown(sum, p, setPrefs)];
     body.replaceChildren(...notes.filter(Boolean), ...views,
-      el("p", { className: "meta" }, `From the Claude Code and Codex session logs on this computer. Costs are API estimates from the ${data.priceSource} price list${data.pricesAt ? `, read ${new Date(data.pricesAt * 1000).toLocaleDateString()}` : ""}. Plans bill differently.`));
+      el("p", { className: "meta" }, `From the session logs on this computer. Cursor and VS Code keep no token counts here. GitHub Copilot writes its counts when a session ends. Costs are API estimates from the ${data.priceSource} price list${data.pricesAt ? `, read ${new Date(data.pricesAt * 1000).toLocaleDateString()}` : ""}. Plans bill differently.`));
     const table = body.querySelector(".chart-numbers");
     if (tableOpen && table) table.open = true;
     body.scrollTop = scroll;

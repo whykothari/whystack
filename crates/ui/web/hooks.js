@@ -2,7 +2,7 @@ import { el, icon, badge, foldToggle, getJson, toast, keepFocus } from "./dom.js
 import { findAll } from "./search.js";
 import { sortHeads, sortBy } from "./sortcol.js";
 import { withMark } from "./marks.js";
-import { hookDetail, runs, toggleHook, warnSign } from "./hookdetail.js";
+import { hookDetail, runs, toggleHook, warnSign, THROUGH } from "./hookdetail.js";
 
 const state = { query: "", rail: "", folded: false };
 const sort = { key: "name", dir: 1 };
@@ -29,7 +29,7 @@ function shortCommand(h) {
 
 function prepare(h, agents) {
   const failures = h.problems.filter((p) => !p.ok);
-  const has = agents.filter(({ id }) => ["runs", "not trusted", "off"].includes(h.agents[id]));
+  const has = agents.filter(({ id }) => ["runs", "not trusted", "off", ...THROUGH].includes(h.agents[id]));
   const waits = agents.filter(({ id }) => h.agents[id] === "not trusted");
   const folder = h.project?.split("/").at(-1);
   const events = [...new Set(h.entries.map((e) => e.event))].join(", ");

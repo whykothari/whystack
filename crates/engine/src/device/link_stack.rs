@@ -1,4 +1,4 @@
-use super::adapters::{self, DeviceAdapter};
+use super::adapters::{self, DeviceAdapter, links, skill_lists};
 use super::*;
 
 fn keys(list: &[&[&str]]) -> Vec<Vec<String>> {
@@ -131,7 +131,7 @@ fn stale_links(ctx: &mut Ctx, want: &[PathBuf], off: &[PathBuf]) -> Result<usize
         .filter(|(path, target)| !kept(path) && fs::read_link(path).is_ok_and(|t| &t == target))
         .map(|(path, _)| path)
         .collect();
-    for dir in [".agents/skills", ".claude/skills", ".claude/output-styles", ".codex/skills"] {
+    for dir in links::SCAN {
         let Ok(entries) = fs::read_dir(ctx.env.home.join(dir)) else {
             continue;
         };
@@ -160,18 +160,9 @@ fn stale_links(ctx: &mut Ctx, want: &[PathBuf], off: &[PathBuf]) -> Result<usize
     Ok(gone.len())
 }
 
-fn off_dirs(ctx: &Ctx) -> Vec<PathBuf> {
-    let agents = ctx.env.agents();
-    adapters::all()
-        .iter()
-        .filter(|a| !agents.on(a.id()))
-        .filter_map(|a| a.settings(&ctx.env.home).parent().map(Path::to_path_buf))
-        .collect()
-}
-
 fn places(ctx: &Ctx) -> Result<Vec<(PathBuf, PathBuf)>, String> {
     let h = |p: &str| ctx.env.home.join(p);
-    let mut out = whystack_projects::this_computer::stack_links(ctx.env.repo(), &ctx.env.home);
+    let mut out = links::destinations(ctx.env.repo(), &ctx.env.home);
     let roles: Vec<String> = if ctx.env.stack.config_of("core").is_some() { vec!["core".into()] } else { vec![] };
     let mut names = Vec::new();
     for skill in ctx.env.stack.role_skills(&roles) {
@@ -181,7 +172,7 @@ fn places(ctx: &Ctx) -> Result<Vec<(PathBuf, PathBuf)>, String> {
         }
         names.push(name.clone());
         out.push((skill.clone(), h(&format!(".agents/skills/{name}"))));
-        out.push((skill, h(&format!(".claude/skills/{name}"))));
+        out.push((skill, h(links::EXTRA_SKILLS).join(name)));
     }
     Ok(out)
 }
@@ -189,15 +180,7 @@ fn places(ctx: &Ctx) -> Result<Vec<(PathBuf, PathBuf)>, String> {
 pub fn run(ctx: &mut Ctx, dry: bool) -> Result<bool, String> {
     let home = ctx.env.home.clone();
     let agents = ctx.env.agents();
-    let on: Vec<&dyn DeviceAdapter> = adapters::all().iter().copied().filter(|a| agents.on(a.id())).collect();
-    if dry {
-        for agent in &on {
-            unpack(ctx, *agent, false)?;
-        }
-        return Ok(true);
-    }
-    let root = ctx.env.repo().to_path_buf();
-    let off = off_dirs(ctx);
+    let off = links::off(&home, &agents);
     let mut want = Vec::new();
     let mut owned = BTreeMap::new();
     for (src, dst) in places(ctx)?.into_iter().filter(|(_, dst)| !off.iter().any(|o| dst.starts_with(o))) {
@@ -211,17 +194,22 @@ pub fn run(ctx: &mut Ctx, dry: bool) -> Result<bool, String> {
         }
         place(ctx, &mut want, bin, home.join(".local/bin/whystack"));
     }
-    for agent in &on {
-        unpack(ctx, *agent, true)?;
+    let removed = stale_links(ctx, &want, &off)?;
+    for agent in adapters::all().iter().filter(|a| agents.on(a.id())) {
+        unpack(ctx, *agent, !dry)?;
+    }
+    skill_lists::sync(ctx, Some(&agents), dry)?;
+    if dry {
+        for act in std::mem::take(&mut ctx.acts) {
+            ctx.say(format!("would {}", act.shown()));
+        }
+        return Ok(true);
     }
     let plugins_ok = plugins::register(ctx, None).is_ok();
-    own_plugin::install(ctx)?;
-    if root.join("hooks/privacy-guard/privacy-guard.py").exists()
-        && !home.join(".claude/hooks/private-terms.txt").is_file()
-    {
-        ctx.say("add your private terms to ~/.claude/hooks/private-terms.txt, one per line, so the privacy guard can find them");
+    if adapters::all().iter().any(|a| agents.on(a.id())) {
+        own_plugin::install(ctx)?;
     }
-    let removed = stale_links(ctx, &want, &off)?;
+    links::privacy_notice(ctx, &agents);
     if removed > 0 {
         ctx.say(format!(
             "removed {removed} links that whystack no longer wants, such as role skills. This computer holds core only"
@@ -239,6 +227,7 @@ pub fn run(ctx: &mut Ctx, dry: bool) -> Result<bool, String> {
 }
 
 pub fn unlink(ctx: &mut Ctx) -> Result<bool, String> {
+    skill_lists::sync(ctx, None, false)?;
     let mut seen = Vec::new();
     for (src, dst) in places(ctx)? {
         if fs::read_link(&dst).is_ok_and(|t| t == src) && !seen.contains(&dst) {

@@ -12,6 +12,7 @@ fn reads_only_the_new_lines_of_a_log() {
         key: "lines",
         to_json: |lines| json!(lines),
         from_json: |v| Some(whystack_stack::stack_files::strings(v)),
+        read_log: crate::usage::skill_loads::read_lines,
         seen: Mutex::new(None),
     };
     let add = |lines: &mut Vec<String>, _: &LogFile, text: &str| {

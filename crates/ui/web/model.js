@@ -58,8 +58,6 @@ function parseJson(text) {
   }
 }
 
-export const HARNESSES = ["claude", "codex"];
-
 const STACK_FILE = "agents/stack.toml";
 
 export function skillLoad(skill) {

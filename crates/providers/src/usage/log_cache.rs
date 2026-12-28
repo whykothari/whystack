@@ -1,8 +1,8 @@
 use crate::agents::{load, save};
-use crate::usage::skill_loads::{LogFile, read_lines};
+use crate::usage::skill_loads::LogFile;
 use serde_json::{Map, Value, json};
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::thread;
 use whystack_base::whystack_folders::state_dir;
@@ -22,6 +22,7 @@ pub struct LogCache<T> {
     pub key: &'static str,
     pub to_json: fn(&T) -> Value,
     pub from_json: fn(&Value) -> Option<T>,
+    pub read_log: fn(&Path, u64) -> Option<(u64, String)>,
     pub seen: Mutex<Option<Seen<T>>>,
 }
 
@@ -77,7 +78,7 @@ impl<T: Clone + Default + Send + Sync> LogCache<T> {
         let chunk = todo.len().div_ceil(workers).max(1);
         let read: Vec<(PathBuf, Entry<T>)> = thread::scope(|scope| {
             let read_one = |(file, from, before): &(&LogFile, u64, T)| {
-                let (offset, text) = read_lines(&file.0, *from)?;
+                let (offset, text) = (self.read_log)(&file.0, *from)?;
                 let mut data = before.clone();
                 add(&mut data, file, &text);
                 Some((file.0.clone(), Entry { size: file.2, time: file.3, offset, data }))

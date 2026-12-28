@@ -34,7 +34,6 @@ pub fn stack_copy(name: &str) -> Result<Value, String> {
     let all = catalog()?;
     let mut server = AGENTS
         .iter()
-        .chain(&READ_ONLY)
         .find_map(|agent| all.get(*agent)?.get(name)?.as_object().cloned())
         .ok_or_else(|| format!("no agent on this computer has an MCP server named {name}"))?;
     let marks = server.remove("secrets").unwrap_or(Value::Null);

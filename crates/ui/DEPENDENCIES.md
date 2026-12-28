@@ -125,7 +125,7 @@ The app runs these programs. It does not ship them. A missing program turns off 
 | xdg-open | Linux desktops | Open the page in the browser | PATH |
 | claude | Anthropic | MCP list, add, and remove. MCP sign-in, in your terminal. Plugin list, and plugin on and off. Plan limits. Version | PATH and known install folders |
 | codex | OpenAI | app-server for limits and resets. MCP list. Version | PATH and known install folders |
-| agy, copilot, cursor-agent, gemini, opencode, muse | Each agent's vendor | Version, MCP list, and limits where the CLI has them | PATH and known install folders |
+| agy, copilot, cursor-agent, gemini, grok, opencode, pi, muse | Each agent's vendor | Version, MCP list, and limits where the CLI has them | PATH and known install folders |
 | brew | Homebrew | Agent installs, versions, and updates | PATH |
 | npm | npm | Agent installs, versions, and updates. Its global folder shows which ACP registry agents are here | PATH |
 | uv | Astral, MIT OR Apache-2.0 | Install an ACP registry agent that ships as a Python package | PATH and known install folders |

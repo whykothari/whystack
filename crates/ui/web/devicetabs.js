@@ -13,7 +13,7 @@ import { coloredText } from "./highlight.js";
 import { at, isOn, withTwins } from "./deviceitems.js";
 import { firstSentence } from "./wizardparts.js";
 
-const ACTIVE = ["runs", "not trusted"];
+const ACTIVE = ["runs", "not trusted", "runs through Claude", "runs through Cursor"];
 const HOOK_SOURCES = { stack: "stack", plugin: "plugin", outside: "computer" };
 const hrefOf = (tab, agent) => `#/devices/${tab}${agent ? `/${agent}` : ""}`;
 

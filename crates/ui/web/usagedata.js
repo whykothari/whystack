@@ -1,17 +1,28 @@
 import { getJson, store } from "./dom.js";
 import { modal } from "./usagemodal.js";
 
-export const PROVIDERS = { claude: "Claude Code", codex: "Codex" };
-export const BAR_FILL = { claude: "var(--text)", codex: "url(#codex-stripes)" };
-export const SERIES_FILL = { claude: "var(--text)", codex: "repeating-linear-gradient(135deg, var(--muted) 0 2px, transparent 2px 4px)" };
-export const SERIES_ORDER = ["claude", "codex"];
+const lines = (angle, width) => `repeating-linear-gradient(${angle}deg, var(--muted) 0 ${width}px, transparent ${width}px 4px)`;
+const AGENTS = [
+  { id: "claude", name: "Claude Code", tone: "var(--text)" },
+  { id: "codex", name: "Codex", tone: lines(135, 2), path: "M0 0h2v4h-2z", turn: 45 },
+  { id: "copilot", name: "GitHub Copilot", tone: "radial-gradient(circle, var(--muted) 1px, transparent 1.3px) 0 0 / 4px 4px", path: "M2 .8a1.2 1.2 0 1 0 .01 0z" },
+  { id: "antigravity", name: "Antigravity", tone: lines(90, 2), path: "M0 0h2v4h-2z" },
+  { id: "grok", name: "Grok Build", tone: lines(0, 2), path: "M0 0h4v2h-4z" },
+  { id: "opencode", name: "OpenCode", tone: "var(--muted)" },
+  { id: "pi", name: "Pi", tone: `${lines(45, 1)}, ${lines(135, 1)}`, path: "M0 0h4v1h-4zM0 1h1v3h-1z", turn: 45 },
+];
+const byAgent = (value) => Object.fromEntries(AGENTS.map((a) => [a.id, value(a)]));
+export const PROVIDERS = byAgent((a) => a.name);
+export const SERIES_ORDER = AGENTS.map((a) => a.id);
+export const SERIES_FILL = byAgent((a) => a.tone);
+export const BAR_FILL = byAgent((a) => (a.path ? `url(#bar-${a.id})` : a.tone));
+export const BAR_PATTERNS = AGENTS.filter((a) => a.path);
 export const KIND_TONES = [
   "var(--text)",
   "repeating-linear-gradient(135deg, var(--text) 0 2px, transparent 2px 4px)",
   "radial-gradient(circle, var(--muted) 1px, transparent 1.3px) 0 0 / 3px 3px",
   "var(--muted)",
 ];
-export const AGENT_TONES = [...KIND_TONES.slice(0, 3), "repeating-linear-gradient(90deg, var(--muted) 0 2px, transparent 2px 4px)"];
 export const METRICS = [["tokens", "Tokens"], ["cost", "Cost"], ["limits", "Limits"], ["skills", "Skills and tools"]];
 export const PERIODS = [[1, "24h"], [7, "7d"], [30, "30d"]];
 const PREFS_KEY = "whystack-ui.usage";

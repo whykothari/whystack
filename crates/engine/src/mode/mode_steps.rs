@@ -45,6 +45,7 @@ fn install_missing(ctx: &mut Ctx, pick: &Value) -> Result<(), String> {
         let list: Vec<&str> = unknown.iter().map(|s| s.as_str()).collect();
         ctx.say(format!("warning: these names in inherit are no plugin in the stack: {}", list.join(" ")));
     }
+    let agents = ctx.env.agents();
     let hashes = ctx.env.plugin_hashes();
     let repo = ctx.env.repo().to_path_buf();
     let sources: Vec<(String, String)> = ctx
@@ -61,7 +62,8 @@ fn install_missing(ctx: &mut Ctx, pick: &Value) -> Result<(), String> {
             let source = sources.iter().find(|(n, _)| n == p).map(|(_, s)| s.clone()).unwrap_or_default();
             let now = plugins::plugin_hash(&repo.join(source));
             ["claude", "codex"].iter().any(|tool| {
-                run_program::find(tool).is_some()
+                agents.on(tool)
+                    && run_program::find(tool).is_some()
                     && ctx.state_file(&hashes.join(format!("{tool}.{market}.{p}"))).map(|t| t.trim().to_string())
                         != Some(now.clone())
             })
@@ -138,12 +140,13 @@ pub fn apply_mode(
     let mcp_off = strings(&cfg["mcp_off"]);
     let agents = ctx.env.agents();
     let active = |w: &dyn adapters::ModeAdapter| w.project_ids().iter().any(|id| agents.on(id));
-    let servers = if adapters::all().iter().any(|w| active(*w)) {
-        adapters::project_mcp::selected(&stack, &pick, &mcp_off)?
+    let (skills, servers) = if adapters::all().iter().any(|w| active(*w)) {
+        (skip_loaded::picked_skills(&stack, &pick), adapters::project_mcp::selected(&stack, &pick, &mcp_off)?)
     } else {
         Default::default()
     };
     let job = adapters::ModeJob {
+        skills: &skills,
         servers: &servers,
         agents: &agents,
         dir: &dir,
@@ -174,14 +177,15 @@ pub fn apply_mode(
         row.approved = file_sum(ctx, &project);
     }
     ctx.set_owned(&dir, Some(row));
-    ctx.say(format!(
-        "{} now uses the mode {name}. Start a new agent session there: Claude and Codex read the mode when a session starts.",
-        short(&dir)
-    ));
+    ctx.say(format!("{} now uses the mode {name}.", short(&dir)));
+    adapters::project_skills::session_notes(ctx, &agents);
     if project::is_git(&dir) {
         ctx.say(format!("{} holds the pick. Commit it, or leave it out of git: that is your call.", short(&project)));
     } else {
         ctx.say(format!("{} holds the pick.", short(&project)));
+        if !agents.on("claude") {
+            return Ok(());
+        }
         ctx.say(format!(
             "The project has no git, so start Claude in {} itself. A Claude session in a subfolder gets no mode.",
             short(&dir)

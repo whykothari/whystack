@@ -1,7 +1,13 @@
 use super::*;
 
+mod agents;
+
 fn once(names: &[&str]) -> Loads {
     names.iter().map(|name| (name.to_string(), 1)).collect()
+}
+
+fn reads(line: &str) -> Vec<String> {
+    copilot_reads(&serde_json::from_str(line).unwrap())
 }
 
 #[test]
@@ -19,25 +25,25 @@ fn finds_skill_names() {
     let wc = r#"{"payload":{"type":"item_completed","item":{"type":"CommandExecution","command":["wc","-c","/nowhere/My Stack/skills/r/SKILL.md"]}}}"#;
     assert_eq!(codex_reads(wc), ["/nowhere/My Stack/skills/r"]);
     assert_eq!(
-        copilot_reads(
+        reads(
             r#"{"type":"tool.execution_start","data":{"toolName":"x","arguments":{"path":"/work/My Stack/skills/r/SKILL.md"}}}"#
         ),
         ["/work/My Stack/skills/r"]
     );
     assert_eq!(
-        copilot_reads(
+        reads(
             r#"{"type":"tool.execution_start","data":{"toolName":"x","arguments":{"command":"/bin/cat /work/skills/r/SKILL.md"}}}"#
         ),
         ["/work/skills/r"]
     );
     assert_eq!(
-        copilot_reads(
+        reads(
             r#"{"type":"tool.execution_start","data":{"toolName":"x","arguments":{"command":"cat /work/My\\ Stack/skills/r/SKILL.md"}}}"#
         ),
         ["/work/My Stack/skills/r"]
     );
     assert_eq!(
-        copilot_reads(
+        reads(
             r#"{"type":"tool.execution_start","data":{"toolName":"x","arguments":"{\"path\":\"/w/My Stack/skills/r/SKILL.md\"}"}}"#
         ),
         ["/w/My Stack/skills/r"]
@@ -56,18 +62,16 @@ fn finds_skill_names() {
     );
     assert_eq!(counts.skills.keys().collect::<Vec<_>>(), ["/nowhere/role/skills/r"]);
     let _ = fs::remove_dir_all(&dir);
-    assert!(copilot_reads(r#"{"type":"tool.execution_start","data":{"toolName":"create","arguments":{"file_text":"{\"command\":\"cat /work/skills/r/SKILL.md\"}"}}}"#).is_empty());
-    assert!(
-        copilot_reads(r#"{"type":"user.message","data":{"content":"Please explain skills/r/SKILL.md"}}"#).is_empty()
-    );
+    assert!(reads(r#"{"type":"tool.execution_start","data":{"toolName":"create","arguments":{"file_text":"{\"command\":\"cat /work/skills/r/SKILL.md\"}"}}}"#).is_empty());
+    assert!(reads(r#"{"type":"user.message","data":{"content":"Please explain skills/r/SKILL.md"}}"#).is_empty());
     assert_eq!(
-        copilot_reads(
+        reads(
             r#"{"type":"tool.execution_start","data":{"toolName":"x","arguments":{"command":"cd ../second && cat skills/r/SKILL.md"}}}"#
         ),
         ["../second/skills/r"]
     );
     assert_eq!(
-        copilot_reads(
+        reads(
             r#"{"type":"tool.execution_start","data":{"toolName":"x","arguments":{"command":"bash -c 'cat /work/skills/r/SKILL.md'"}}}"#
         ),
         ["/work/skills/r"]

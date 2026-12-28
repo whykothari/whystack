@@ -1,8 +1,8 @@
 import { badge, el, getJson, icon, keepFocus, plural, postJson } from "./dom.js";
 import { COST_LABEL, SHELF } from "./forms.js";
-import { buildSkill, HARNESSES } from "./model.js";
+import { buildSkill } from "./model.js";
 import { skillAdder } from "./projectadd.js";
-import { agentText, costCell, finder, isOff, manageOf, note, pluginOff, prepare, problem, read, readTools, seen, setPlugin, setSkills, SINGLE, start, STILL, viewOf } from "./projectskills.js";
+import { agentText, costCell, entryLock, finder, isOff, lockText, manageOf, note, pluginAgents, pluginOff, prepare, problem, read, readTools, seen, setPlugin, setSkill, SINGLE, start, stillText, switchable, viewOf } from "./projectskills.js";
 import { mark } from "./marks.js";
 import { askModal, askPluginOff, skillPanel } from "./skillrows.js";
 import { LOAD_TEXT } from "./skillsarea.js";
@@ -67,7 +67,7 @@ export const locked = (text) => el("span", { className: "reason-tip" },
   el("span", { className: "role-lock", role: "img", tabIndex: 0, ariaLabel: text }, icon("lock")),
   el("span", { className: "reason-tip-text", role: "tooltip" }, text));
 
-const loadsTwice = (copies, counts) => HARNESSES.some((id) => copies.filter(({ skill }) => counts(skill, id)).length > 1);
+const loadsTwice = (ids, copies, counts) => ids.some((id) => copies.filter(({ skill }) => counts(skill, id)).length > 1);
 const listsIt = (skill, id) => skill.agents.includes(id);
 const loadsIt = (skill, id) => listsIt(skill, id) && !skill.off.includes(id);
 
@@ -115,8 +115,9 @@ export function projectSkills(project, model, refreshModel) {
     const query = view.query.trim().toLowerCase();
     const shortPath = (path) => (path.startsWith(data.home) ? `~${path.slice(data.home.length)}` : path);
     const matches = ({ group, skill }) => `${skill.name} ${skill.about} ${group.title} ${shortPath(skill.path)}`.toLowerCase().includes(query);
-    const twice = [...data.copies.values()].filter((copies) => loadsTwice(copies, listsIt)).sort(([a], [b]) => a.skill.name.localeCompare(b.skill.name));
-    const left = twice.filter((copies) => loadsTwice(copies, loadsIt)).length;
+    const ids = Object.keys(data.agents);
+    const twice = [...data.copies.values()].filter((copies) => loadsTwice(ids, copies, listsIt)).sort(([a], [b]) => a.skill.name.localeCompare(b.skill.name));
+    const left = twice.filter((copies) => loadsTwice(ids, copies, loadsIt)).length;
     const duplicates = view.duplicates && twice.length > 0;
 
     const rowOf = (group, skill) => ({ group, skill, name: skill.name, place: PLACES[group.kind] ?? "This device", starts: startOf(skill), always: skill.always, perUse: skill.perUse, here: total(usesOf(data.home, group, skill, here.get(dir))), uses: total(usesOf(data.home, group, skill, loads)) });
@@ -142,17 +143,20 @@ export function projectSkills(project, model, refreshModel) {
     };
     const control = (group, skill) => {
       const label = `${skill.name} in this project`;
-      if (group.kind === "plugin") return sw(label, !gone(skill), async () => {
-        if (!gone(skill) && !await askPluginOff({ name: skill.name, kind: "skill", plugin: group.title, place: `in ${project.name}`, others: group.skills.length - 1, ...manageOf(model, dir, group.id, data.plugins) })) return;
+      const locks = group.kind === "plugin" ? entryLock(dir, { id: group.id, agents: skill.agents }) : null;
+      if (locks) return locked(locks);
+      const pluginGone = pluginAgents(dir, skill.agents).every((id) => skill.off.includes(id));
+      if (group.kind === "plugin") return sw(label, !pluginGone, async () => {
+        if (!pluginGone && !await askPluginOff({ name: skill.name, kind: "skill", plugin: group.title, place: `in ${project.name}`, others: group.skills.length - 1, ...manageOf(model, dir, group.id, data.plugins) })) return;
         kept.add(skill.path);
-        await setPluginOn(group, gone(skill));
+        await setPluginOn(group, pluginGone);
       });
       if (group.kind === "account") return locked("From your claude.ai account. Change it there.");
-      if (group.kind === "project") return sw(label, true, async () => await askDelete(skill) && deleteFiles(skill));
-      if (!SINGLE.includes(group.kind) || !skill.agents.includes("claude")) return locked("Only Codex loads it, and Codex cannot turn it off in one project.");
-      return sw(label, !isOff(skill), () => {
+      if (group.kind === "project" && skill.path.startsWith(`${data.dir}/`)) return sw(label, true, async () => await askDelete(skill) && deleteFiles(skill));
+      if (!SINGLE.includes(group.kind) || !switchable(data, skill).length) return locked(lockText(data, skill));
+      return sw(label, !isOff(data, skill), () => {
         kept.add(skill.path);
-        return setSkills(dir, [skill], isOff(skill), draw);
+        return setSkill(dir, skill, isOff(data, skill), draw);
       });
     };
     const show = (skill) => () => {
@@ -172,7 +176,7 @@ export function projectSkills(project, model, refreshModel) {
     const most = Math.max(1, ...listing.map((row) => row.uses));
     const aboutOf = ({ group, skill }) => {
       if (gone(skill)) return group.kind === "plugin" ? `Off, with the ${group.title} plugin.` : "Removed from this project.";
-      if (isOff(skill)) return STILL;
+      if (skill.off.length) return stillText(skill);
       return duplicates ? `From ${group.title}` : firstSentence(skill.about);
     };
     const skillRow = (row, first = false) => {
@@ -213,7 +217,7 @@ export function projectSkills(project, model, refreshModel) {
     const taken = data.groups.flatMap((group) => group.skills).filter((skill) => !gone(skill)).map((skill) => skill.name);
     const off = data.groups.flatMap((group) => {
       if (group.kind === "plugin") return pluginOff(data, group.id) ? [{ name: group.title, about: `Plugin with ${plural(group.skills.length, "skill")}`, off: () => setPluginOn(group, true) }] : [];
-      return group.skills.filter(gone).map((skill) => ({ name: skill.name, about: group.title, off: () => setSkills(dir, [skill], true, draw) }));
+      return group.skills.filter(gone).map((skill) => ({ name: skill.name, about: group.title, off: () => setSkill(dir, skill, true, draw) }));
     });
     adder.setOff(taken, off);
     const agents = Object.entries(data.agents);
@@ -229,7 +233,7 @@ export function projectSkills(project, model, refreshModel) {
     seg.hidden = !twice.length;
     keepFocus(seg, () => seg.replaceChildren(tab("All sources", false), tab(`Duplicates (${left})`, true)));
     keepFocus(rowsBox, () => rowsBox.replaceChildren(...[
-      agents.length ? null : note("Neither Claude Code nor Codex is connected."),
+      agents.length ? null : note("No agent is connected."),
       ...agents.filter(([, agent]) => agent.error).map(([, agent]) => note(`Cannot read the skills of ${agent.name}: ${agent.error}`, "warn")),
       problem(view),
       el("div", { className: `skill-split${detail ? " open" : ""}` }, column, detail ?? ""),
@@ -239,7 +243,7 @@ export function projectSkills(project, model, refreshModel) {
 
   const holder = el("div", { className: "project-skills" }, el("div", { className: "plugin-bar" }, search, seg, ...adder.nodes), rowsBox);
   start(dir, rowsBox, draw);
-  readTools(dir).catch(() => {});
+  readTools(dir).then(() => holder.isConnected && draw()).catch(() => {});
   readHere(dir, () => holder.isConnected && seen.has(dir) && draw());
   readLoads(() => holder.isConnected && seen.has(dir) && draw());
   return holder;

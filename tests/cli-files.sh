@@ -118,7 +118,8 @@ expect "--mcp-off again" "$whystack" mode design "$o" --mcp-off '["pencil", "cla
 has "$o/.codex/config.toml" '[mcp_servers.pencil]' && has "$o/.codex/config.toml" 'enabled = false' &&
 	pass "Codex leaves a server of the user off" || fail "Codex leaves a server of the user off"
 ! has "$o/.codex/config.toml" 'Gmail' && pass "Codex gets no table for a server that it lacks" || fail "Codex gets no table for a server that it lacks"
-[ ! -e "$o/.github" ] && [ ! -e "$HOME/.cursor" ] && pass "a mode writes no home file of other agents" || fail "a mode writes no home file of other agents"
+has "$o/.github/copilot/settings.local.json" '"disabledMcpServers"' && pass "Copilot turns the servers off" || fail "Copilot turns the servers off"
+[ ! -e "$HOME/.cursor" ] && [ ! -e "$HOME/.copilot/settings.json" ] && pass "a mode writes no home file of other agents" || fail "a mode writes no home file of other agents"
 expect "mode none with mcp_off" "$whystack" mode none "$o"
 { [ ! -f "$o/.codex/config.toml" ] || ! has "$o/.codex/config.toml" pencil; } && pass "mode none turns the Codex server on again" || fail "mode none turns the Codex server on again"
 expect "a pick after mode none does not ask about the file that whystack wrote" "$whystack" mode design "$o" --mcp-off '["pencil"]'

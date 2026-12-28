@@ -2,6 +2,7 @@ import { changeCounts, el, icon, getJson, plural } from "./dom.js";
 import { commandRow } from "./hosted.js";
 import { previewHref } from "./projects.js";
 import { wordTag } from "./pickparts.js";
+import { readPlugins } from "./toolswitch.js";
 
 const SHOWN_TOOLS = 6;
 let toolsOpen = false;
@@ -23,12 +24,14 @@ function toolPills(chips) {
   draw();
   return list;
 }
-const SESSION_AGENTS = ["claude", "codex"];
 export function nextSession(p, from) {
+  const commands = el("div", {});
+  readPlugins(p.dir).then(({ agents }) => commands.replaceChildren(...Object.values(agents).filter((a) => a.found && a.command)
+    .map((a) => commandRow(`cd ${shellDir(p.dir)} && ${a.command}`)))).catch(() => {});
   return el("section", { className: "journey-next", ariaLabel: "Next step" },
     el("p", { className: "journey-next-head" }, "Start a new agent session"),
     el("p", { className: "muted small-text" }, from ? `A session that is open now keeps ${from}.` : "A session that is open now keeps its old setup."),
-    ...SESSION_AGENTS.map((agent) => commandRow(`cd ${shellDir(p.dir)} && ${agent}`)));
+    commands);
 }
 function shellDir(dir) {
   if (/^[\w./~+-]+$/.test(dir)) return dir;
@@ -93,7 +96,7 @@ const MCP_STATES = {
   needs_login: [6, "warn", "sign in"],
   failed: [7, "fail", "failed"],
 };
-export const AGENT_LABELS = { claude: "Claude", codex: "Codex", opencode: "OpenCode", antigravity: "Antigravity", cursor: "Cursor", vscode: "VS Code", copilot: "Copilot" };
+export const AGENT_LABELS = { claude: "Claude", codex: "Codex", opencode: "OpenCode", antigravity: "Antigravity", cursor: "Cursor", vscode: "VS Code", copilot: "Copilot", grok: "Grok", pi: "Pi" };
 export const serverKey = (name) => name.replace(/^plugin:[^:]+:/, "").replace(/^claude\.ai /, "").toLowerCase();
 export const newChecks = () => ({ files: new Map(), mcp: new Map(), off: null });
 function filesOf(ctx, dir) {
@@ -237,6 +240,16 @@ const FILE_NOTES = {
   ".whystack/config.toml": "the mode pick",
   ".claude/settings.local.json": "plugins for Claude",
   ".codex/config.toml": "plugins and MCP servers for Codex",
+  ".github/copilot/settings.local.json": "plugins and skills for Copilot and VS Code",
+  ".agents/skills.json": "skills for Antigravity",
+  ".agents/mcp_config.json": "MCP servers for Antigravity",
+  ".vscode/mcp.json": "MCP servers for VS Code",
+  ".cursor/mcp.json": "MCP servers for Cursor",
+  ".grok/config.toml": "plugins and MCP servers for Grok",
+  "opencode.json": "skills and MCP servers for OpenCode",
+  "opencode.jsonc": "skills and MCP servers for OpenCode",
+  ".pi/settings.json": "skills for Pi",
+  ".pi/mcp.json": "MCP servers for Pi",
   "~/.codex/config.toml": "Codex trust for this project",
   "~/.claude.json": "MCP servers for this project, and the ones it leaves off",
 };

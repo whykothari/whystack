@@ -27,13 +27,16 @@ pub fn off_blocker(agent: &str, name: &str, live: &Server, copy: Option<&Value>)
     if app_managed(live) {
         return Some("an app on this computer runs it, so turn it off in that app".into());
     }
-    if agent == "codex" {
+    if agent != "claude" && !adapters::removes_entry(agent) {
         return None;
     }
-    if may_be_signed_in(live) {
+    if agent == "claude" && may_be_signed_in(live) {
         return Some("Claude may keep a sign-in for it, and claude mcp remove deletes that sign-in, so you would have to sign in again. Remove it with claude mcp remove if you mean to".into());
     }
     if live.get("definition").is_some_and(|d| d["oauth"]["clientId"].is_string()) {
+        if agent != "claude" {
+            return Some("it signs in with an OAuth client of its own, and whystack keeps no copy of that, so remove it in the settings file if you mean to".into());
+        }
         return Some("it signs in with an OAuth client of its own, and turning it off would delete the client secret that Claude keeps, so remove it with claude mcp remove if you mean to".into());
     }
     let Some(copy) = copy.and_then(Value::as_object) else {
@@ -45,7 +48,9 @@ pub fn off_blocker(agent: &str, name: &str, live: &Server, copy: Option<&Value>)
     if let Err(why) = can_add(agent, name, copy) {
         return Some(format!("the page could not turn it on again: {why}"));
     }
-    if let Err(why) = claude_stdin() {
+    if agent == "claude"
+        && let Err(why) = claude_stdin()
+    {
         let risk = match to_claude(copy) {
             Ok(definition) => argv_risk(&definition),
             Err(e) => Some(e),
@@ -120,13 +125,14 @@ pub fn source_for(
         |a: &str| all.get(a).and_then(|m| m.get(name)).and_then(Value::as_object).cloned().map(|s| (a.to_string(), s));
     saved(agent)
         .or_else(|| stacked.iter().find(|(n, _, _)| n == name).map(|(_, s, _)| ("stack".to_string(), s.clone())))
-        .or_else(|| AGENTS.iter().chain(&READ_ONLY).filter(|a| **a != agent).find_map(|a| saved(a)))
+        .or_else(|| AGENTS.iter().filter(|a| **a != agent).find_map(|a| saved(a)))
 }
 
 pub fn can_add(agent: &str, name: &str, server: &Server) -> Result<(), String> {
     match agent {
         "claude" => to_claude(server).map(|_| ()),
-        _ => codex_table(name, server).map(|_| ()),
+        "codex" => codex_table(name, server).map(|_| ()),
+        _ => adapters::to_file(agent, server).map(|_| ()),
     }?;
     if lost_secrets(server) {
         return Err(match server.get("keptWhy").and_then(Value::as_str) {
@@ -155,8 +161,14 @@ pub fn add_switches(servers: &mut Vec<(String, Map<String, Value>)>, present: &[
     };
     let codex_plugins = plugin_servers("codex");
     let claude_tools = crate::plugins::added_tools("claude");
+    let mut blocked = HashMap::new();
     let mut owned: Vec<(&str, Map<String, Value>)> = Vec::new();
     for agent in AGENTS.iter().filter(|a| present.contains(a)) {
+        if !matches!(*agent, "claude" | "codex")
+            && let Err(why) = adapters::write_blocker(agent, &home, false)
+        {
+            blocked.insert(*agent, why);
+        }
         let mut mine = own(agent, &home);
         if *agent == "codex" {
             let tables = codex_tables(&home);
@@ -168,28 +180,19 @@ pub fn add_switches(servers: &mut Vec<(String, Map<String, Value>)>, present: &[
                 let Some(server) = server.as_object() else {
                     continue;
                 };
+                if !server.contains_key("type") {
+                    continue;
+                }
                 let copy = redact(agent, name, server.clone(), saved.get(name));
                 saved.insert(name.clone(), Value::Object(copy));
             }
         }
         owned.push((agent, mine));
     }
-    for agent in READ_ONLY {
-        let before = all.get(agent).cloned().unwrap_or(Value::Null);
-        let copies: Map<String, Value> = own(agent, &home)
-            .into_iter()
-            .filter_map(|(name, server)| {
-                let server = server.as_object()?.clone();
-                let copy = redact(agent, &name, server, before.get(&name));
-                Some((name, Value::Object(copy)))
-            })
-            .collect();
-        all.insert(agent.to_string(), Value::Object(copies));
-    }
     let saved = save_catalog(&all);
     drop(lock);
     let mut names: Vec<String> = servers.iter().map(|(n, _)| n.clone()).collect();
-    for agent in AGENTS.iter().chain(&READ_ONLY) {
+    for agent in AGENTS.iter() {
         names.extend(all.get(*agent).and_then(Value::as_object).into_iter().flat_map(|m| m.keys().cloned()));
     }
     names.extend(stacked.iter().map(|(n, _, _)| n.clone()));
@@ -214,7 +217,8 @@ pub fn add_switches(servers: &mut Vec<(String, Map<String, Value>)>, present: &[
         for (agent, mine) in &owned {
             let plugin = match *agent {
                 "claude" => claude_plugin.is_some(),
-                _ => codex_plugins.contains(&name) && !mine.contains_key(&name),
+                "codex" => codex_plugins.contains(&name) && !mine.contains_key(&name),
+                _ => false,
             };
             if plugin {
                 if let Some(cell) = row.get_mut(*agent).and_then(Value::as_object_mut) {
@@ -223,6 +227,16 @@ pub fn add_switches(servers: &mut Vec<(String, Map<String, Value>)>, present: &[
                 continue;
             }
             let cell = row.entry(agent.to_string()).or_insert_with(|| json!({ "state": "off", "remote": false }));
+            if let Some(why) = blocked.get(agent) {
+                cell["why"] = json!(why);
+                continue;
+            }
+            if cell["inherited"] == true {
+                cell["on"] = json!(cell["state"] != "disabled");
+                cell["switch"] = json!(true);
+                switches.insert((agent.to_string(), name.clone()));
+                continue;
+            }
             if let Some(server) = mine.get(&name).and_then(Value::as_object) {
                 let on = server.get("enabled") != Some(&json!(false));
                 cell["switch"] = json!(true);
@@ -230,7 +244,7 @@ pub fn add_switches(servers: &mut Vec<(String, Map<String, Value>)>, present: &[
                 let blocked = if on {
                     let copy = all.get(*agent).and_then(|m| m.get(&name)).filter(|_| saved);
                     off_blocker(agent, &name, server, copy)
-                } else if *agent == "codex" {
+                } else if *agent != "claude" {
                     None
                 } else {
                     can_add(agent, &name, server).err()
@@ -251,7 +265,7 @@ pub fn add_switches(servers: &mut Vec<(String, Map<String, Value>)>, present: &[
             }
             cell["on"] = json!(false);
             let own_copy = all.get(*agent).and_then(|m| m.get(&name)).is_some();
-            if in_stack.is_some() && !own_copy {
+            if in_stack.is_some() && !own_copy && matches!(*agent, "claude" | "codex") {
                 cell["copy"] = json!(false);
                 continue;
             }

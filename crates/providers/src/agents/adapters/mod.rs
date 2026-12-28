@@ -7,22 +7,26 @@ pub mod copilot;
 pub mod cursor;
 pub mod grok;
 pub mod open_in;
+pub mod opencode;
+pub mod pi;
 pub mod standard;
+pub mod vscode;
 
 pub use agent_table::{Agent, Install};
 
 use crate::agents::agent_port::AgentActs;
 
-pub const AGENTS: [Agent; 10] = [
+pub const AGENTS: [Agent; 11] = [
     claude::AGENT,
     codex::AGENT,
     antigravity::AGENT,
     grok::AGENT,
     standard::GROK_BOT,
     cursor::AGENT,
-    standard::VSCODE,
+    vscode::AGENT,
     copilot::AGENT,
-    standard::OPENCODE,
+    opencode::AGENT,
+    pi::AGENT,
     standard::MUSE,
 ];
 
@@ -38,6 +42,9 @@ pub fn acts(id: &str) -> &'static dyn AgentActs {
         "copilot" => &copilot::Copilot,
         "antigravity" => &antigravity::Antigravity,
         "grok" => &grok::Grok,
+        "opencode" => &opencode::OpenCode,
+        "pi" => &pi::Pi,
+        "vscode" => &vscode::VsCode,
         _ => &standard::Standard,
     }
 }

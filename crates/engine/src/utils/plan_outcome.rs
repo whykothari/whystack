@@ -22,6 +22,10 @@ pub trait DomainState: Default + Sized {
         None
     }
 
+    fn prepare_write(_ctx: &Ctx<Self>, _change: &staged_files::Change, _write: &mut Write) -> Result<(), String> {
+        Ok(())
+    }
+
     fn before(_ctx: &Ctx<Self>) -> Option<Value> {
         None
     }
@@ -238,7 +242,11 @@ fn apply_inner<J: Job>(env: Env, job: &J, want: Option<&str>, out: &mut Vec<Line
             .iter()
             .chain(&plan.kept)
             .zip(before.iter().cloned())
-            .map(|(c, b)| to_write_from(c, Some(b)))
+            .map(|(c, b)| {
+                let mut write = to_write_from(c, Some(b))?;
+                J::State::prepare_write(&ctx, c, &mut write)?;
+                Ok(write)
+            })
             .collect()
     };
     let first = writes_now(&before)?;

@@ -63,12 +63,28 @@ fn read(skills: impl IntoIterator<Item = (String, PathBuf)>) -> BTreeMap<String,
     skills.into_iter().filter_map(text).collect()
 }
 
-fn bundle(stack: &Stack, home: &Path, writer: &dyn ModeAdapter, id: &str) -> Bundle {
+fn source(stack: &Stack, id: &str) -> Option<PathBuf> {
     let market = stack.market["name"].as_str().unwrap_or_default();
     let name = id.strip_suffix(&format!("@{market}"));
     let plugins = stack.plugins();
     let source = plugins.iter().find(|p| p.get("name").and_then(Value::as_str) == name && name.is_some());
-    let own = source.and_then(|p| p.get("source")?.as_str()).map(|s| stack.root.join(s));
+    source.and_then(|p| p.get("source")?.as_str()).map(|s| stack.root.join(s))
+}
+
+pub fn picked_skills(stack: &Stack, pick: &Value) -> BTreeMap<String, Text> {
+    let mut skills = BTreeMap::new();
+    for id in strings(&pick["plugins"]) {
+        if let Some(folder) = source(stack, &id) {
+            for (name, skill) in read(plugin_skills(&folder)) {
+                skills.entry(name).or_insert(skill);
+            }
+        }
+    }
+    skills
+}
+
+fn bundle(stack: &Stack, home: &Path, writer: &dyn ModeAdapter, id: &str) -> Bundle {
+    let own = source(stack, id);
     let only_skills = own.as_ref().and_then(|folder| fs::read_dir(folder).ok()).is_some_and(|entries| {
         entries
             .flatten()
@@ -90,7 +106,7 @@ pub fn values(ctx: &mut Ctx, stack: &Stack, dir: &Path, pick: &Value, choices: &
     let agents = ctx.env.agents();
     let mut all = serde_json::Map::new();
     for writer in adapters::all() {
-        let on = agents.on(writer.id());
+        let on = writer.project_ids().is_empty() && agents.on(writer.id());
         let value = if on { agent_values(ctx, stack, dir, pick, choices, *writer) } else { json!({}) };
         all.insert(writer.id().to_string(), value);
     }

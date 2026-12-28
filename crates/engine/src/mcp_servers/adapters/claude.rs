@@ -36,23 +36,7 @@ fn turn_off(job: Toggle) -> Result<bool, String> {
     let Some(server) = job.mine else {
         return Err(format!("The page does not turn {name} off: Claude does not keep it in your user settings."));
     };
-    let mut all = job.all;
-    let before = all.get("claude").and_then(|m| m.get(name)).cloned();
-    let copy = Value::Object(redact("claude", name, server.clone(), before.as_ref()));
-    all.entry("claude")
-        .or_insert_with(|| json!({}))
-        .as_object_mut()
-        .ok_or("the saved copies are not valid")?
-        .insert(name.to_string(), copy.clone());
-    let saved = save_catalog(&all);
-    if let Some(why) = off_blocker("claude", name, server, saved.then_some(&copy)) {
-        return Err(format!("The page does not turn {name} off: {}.", why.trim_end_matches('.')));
-    }
-    if !keychain_holds("claude", name, server) {
-        return Err(format!(
-            "The page does not turn {name} off: the Keychain does not hold its secrets now, so the page could not turn it on again."
-        ));
-    }
+    keep_copy("claude", name, server, job.all)?;
     let mut command = Spec::new(find_bin("claude").ok_or("cannot find the claude CLI on this computer")?);
     command.current_dir(job.home).args(["mcp", "remove", "--scope", "user", name]);
     Ok(run_capped_all(&mut command, TOGGLE_LIMIT)?.0)

@@ -69,7 +69,7 @@ fn joins_one_skill_that_two_agents_share() {
     put(&home, ".codex/skills/.system/maker/SKILL.md", text);
     put(&home, ".claude/skills/empty/notes.md", "no skill");
     put(&home, ".claude/settings.json", r#"{"skillOverrides":{"pdf":"off"}}"#);
-    let found = agent_setup::skills(&AGENTS, &home, Some(&home.join("stack")));
+    let found = agent_setup::skills(&["claude", "codex"], &home, Some(&home.join("stack")));
     let tdd = named(&found.rows, "tdd");
     assert_eq!(tdd["agents"], json!({ "claude": "on", "codex": "on" }));
     assert_eq!((&tdd["source"], &tdd["description"]), (&json!("stack"), &json!("Test \"first\".")));

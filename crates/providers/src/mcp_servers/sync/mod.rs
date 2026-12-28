@@ -1,3 +1,4 @@
+use super::adapters;
 pub use crate::agents::adapters::codex::codex_config;
 use crate::agents::{find_bin, run_capped_all, save_with};
 use serde_json::{Map, Value, json};

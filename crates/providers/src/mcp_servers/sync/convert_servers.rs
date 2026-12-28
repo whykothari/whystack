@@ -1,6 +1,6 @@
 use super::*;
 
-pub const AGENTS: [&str; 2] = ["claude", "codex"];
+pub use crate::mcp_servers::READERS as AGENTS;
 
 pub const TOGGLE_LIMIT: Duration = Duration::from_secs(30);
 
@@ -119,6 +119,9 @@ pub fn non_empty(value: &Value) -> bool {
 }
 
 pub fn codex_only(server: &Server) -> Option<&'static str> {
+    if server.contains_key("privateSettings") {
+        return Some("it needs settings from its original agent");
+    }
     if Value::Object(server.clone()).to_string().contains("${input:") {
         return Some("it asks VS Code for an input");
     }
@@ -166,23 +169,9 @@ pub fn to_claude(server: &Server) -> Result<Value, String> {
     Ok(Value::Object(out))
 }
 
-pub const READ_ONLY: [&str; 3] = ["vscode", "cursor", "copilot"];
-
 pub fn own(agent: &str, home: &Path) -> Map<String, Value> {
     let mut out = Map::new();
     match agent {
-        "vscode" | "cursor" | "copilot" => {
-            let (files, key) = crate::mcp_servers::config_files(agent, home, home);
-            for file in files {
-                let text = fs::read_to_string(&file).unwrap_or_default();
-                let value: Value = serde_json::from_str(&crate::mcp_servers::strict_json(&text)).unwrap_or(Value::Null);
-                for (name, server) in value[key].as_object().into_iter().flatten() {
-                    if let Some(server) = from_claude(server) {
-                        out.insert(name.clone(), Value::Object(server));
-                    }
-                }
-            }
-        }
         "claude" => {
             let text = fs::read_to_string(home.join(".claude.json")).unwrap_or_default();
             let value: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
@@ -201,7 +190,7 @@ pub fn own(agent: &str, home: &Path) -> Map<String, Value> {
                 }
             }
         }
-        _ => {}
+        _ => return adapters::settings(agent, home, false).unwrap_or_default(),
     }
     out
 }

@@ -2,12 +2,18 @@ use super::*;
 use adapters::{ModeAdapter, OwnedFile};
 
 pub(super) fn owned_files(owned: &ProjectMode) -> Vec<(OwnedFile, &Value)> {
-    adapters::all()
-        .iter()
-        .filter_map(|w| {
-            let mut file = w.settings()?;
-            file.remove_empty |= owned.flag(w.id(), "made");
-            Some((file, w.old(owned)?))
+    let writers = adapters::all().iter().filter_map(|w| Some((w.id(), w.settings()?, w.old(owned)?)));
+    let lists = adapters::project_lists::EXTRA
+        .into_iter()
+        .filter_map(|(id, _)| Some((id, adapters::project_lists::extra(id), owned.old(id)?)));
+    writers
+        .chain(lists)
+        .map(|(id, mut file, old)| {
+            file.remove_empty |= owned.flag(id, "made");
+            if let Some(depth) = owned.agent(id)["prune"].as_u64() {
+                file.prune = (depth as usize).min(file.rel.matches('/').count());
+            }
+            (file, old)
         })
         .collect()
 }
@@ -27,7 +33,11 @@ pub fn expect_none(ctx: &mut Ctx, dir: &Path, owned: &ProjectMode) -> Result<(),
                 ));
                 continue;
             }
-            let value = (entry["had"] == Value::Bool(true)).then(|| entry["value"].clone());
+            let value = if entry.get("added").is_some() {
+                adapters::project_lists::restore(entry, have.as_ref().and_then(|h| json_paths::get(h, &at)))
+            } else {
+                (entry["had"] == Value::Bool(true)).then(|| entry["value"].clone())
+            };
             ctx.expect.push(crate::utils::run_context::Expect { path: path.clone(), at, value });
         }
     }
@@ -72,6 +82,7 @@ pub fn unuse(ctx: &mut Ctx, dir: &Path, owned: Option<&ProjectMode>) -> Result<(
         return Ok(());
     };
     undo_ready(ctx, dir, owned)?;
+    adapters::project_skills::unuse(ctx, dir, owned)?;
     for writer in adapters::all() {
         writer.unuse(ctx, dir, owned)?;
     }
@@ -93,9 +104,6 @@ fn seed_old(
 ) -> Result<Option<Value>, String> {
     if writer.settings().is_none() {
         return Ok(None);
-    }
-    if !writer.project_ids().is_empty() {
-        return Ok(row.and_then(|r| writer.old(r)).cloned());
     }
     match (values, row) {
         (Some(values), _) => {
@@ -123,7 +131,19 @@ pub fn worktree_seed(ctx: &mut Ctx, dir: &Path, main: &Path) -> Result<(), Strin
         Some(mode_values::mode_values(ctx, &pick))
     });
     let main_row = ctx.owned(main)?.filter(|r| r.has_mode() && r.dir == main);
-    for writer in adapters::all() {
+    if let Some(row) = &main_row {
+        adapters::project_skills::unuse(ctx, dir, row)?;
+        for (file, old) in owned_files(row) {
+            if adapters::all()
+                .iter()
+                .any(|w| w.project_ids().is_empty() && w.settings().is_some_and(|f| f.rel == file.rel))
+            {
+                continue;
+            }
+            adapters::put_back(ctx, dir, &file, old)?;
+        }
+    }
+    for writer in adapters::all().iter().filter(|w| w.project_ids().is_empty()) {
         let Some(old) = seed_old(ctx, main, *writer, from_copy.as_ref(), main_row.as_ref())? else {
             continue;
         };

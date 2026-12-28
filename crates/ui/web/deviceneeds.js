@@ -6,9 +6,9 @@ import { signInButton } from "./providers.js";
 const servers = savedFirst("api/mcp?dir=~");
 const signIns = new Map();
 const POLL = 2000;
-export const ON = ["runs", "not trusted"];
+export const ON = ["runs", "not trusted", "runs through Claude", "runs through Cursor"];
 const SERVER_ISSUE = { needs_login: "This MCP server needs a sign-in", failed: "This MCP server doesn’t start", pending: "This MCP server isn’t approved" };
-const SIGN_IN_ELSEWHERE = { claude: "Sign in with /mcp in Claude Code", codex: "Run codex mcp login", opencode: "Run opencode mcp auth" };
+const SIGN_IN_ELSEWHERE = { claude: "Sign in with /mcp in Claude Code", codex: "Run codex mcp login", opencode: "Run opencode mcp auth", grok: "Run grok mcp login", pi: "Run /login in Pi" };
 const CHECKS = { products: "the sign-in", hooks: "the hooks", servers: "the MCP servers" };
 export const note = (text, className = "muted small-text") => el("p", { className }, text);
 const small = (label, name, onclick) => el("button", { type: "button", className: "small", ariaLabel: name, onclick }, label);
@@ -80,11 +80,11 @@ export function deviceNeeds(holder, reload, draw) {
   });
 
   const serverAction = (agent, server) => {
-    const { state, remote } = server[agent];
+    const { state, remote, providerLogin } = server[agent];
     const progress = signIns.get(`${agent}:${server.name}`);
     if (progress === "waiting") return [progressText("Finish the sign-in in your browser")];
     if (progress === "terminal") return [progressText("Finish the sign-in in your terminal"), again("Check", `Check ${server.name} again`, () => checkSignIn(agent, server.name, "terminal"))];
-    if (state === "needs_login" && remote) {
+    if (state === "needs_login" && remote && !providerLogin) {
       return [progress ? progressText("The sign-in didn’t finish", "warn") : null,
         again(progress ? "Try again" : "Sign in", `Sign in to ${server.name}`, () => signIn(agent, server.name))];
     }
@@ -126,8 +126,8 @@ export function deviceNeeds(holder, reload, draw) {
     const state = server[agent.id];
     return state?.copy !== false && SERVER_ISSUE[state?.state] && (!plugin || isFrom(plugin, server, state));
   }).map((server) => {
-    const { state, remote, detail } = server[agent.id];
-    const how = state === "needs_login" && !remote ? SIGN_IN_ELSEWHERE[agent.id] : detail;
+    const { state, remote, providerLogin, detail } = server[agent.id];
+    const how = state === "needs_login" && (!remote || providerLogin) ? SIGN_IN_ELSEWHERE[agent.id] : detail;
     return { key: `${agent.id}:server:${server.name}`, name: server.name.replace(/^plugin:[^:]+:/, ""), about: [SERVER_ISSUE[state], how].filter(Boolean).join(". "), end: () => serverAction(agent.id, server) };
   });
 

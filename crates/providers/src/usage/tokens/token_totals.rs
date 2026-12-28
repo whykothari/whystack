@@ -3,13 +3,8 @@ use super::*;
 pub fn read_all(files: &[LogFile]) -> Vec<Vec<Rec>> {
     SEEN.read(
         files,
-        |_, (_, source, ..)| SOURCES[*source].2 == Kind::Claude,
-        |recs, (_, source, ..), text| {
-            recs.extend(match SOURCES[*source].2 {
-                Kind::Claude => read_claude(text),
-                Kind::Codex => read_codex(text),
-            });
-        },
+        |_, (_, source, ..)| SOURCES[*source].kind == Kind::Claude,
+        |recs, (_, source, ..), text| recs.extend(agent_tokens::read(SOURCES[*source].kind, text)),
     )
 }
 
@@ -78,29 +73,43 @@ pub fn count_tokens(fresh_prices: bool) -> Result<Value, String> {
     let home = home().ok_or("cannot find your home folder")?;
     let since = SystemTime::now() - Duration::from_secs(DAYS * 24 * 60 * 60);
     let mut files: Vec<LogFile> = Vec::new();
-    for (i, (id, dir, _)) in SOURCES.iter().enumerate() {
-        if !crate::agents::connected_agents::usable(id) {
+    for (i, source) in SOURCES.iter().enumerate() {
+        if !crate::usage::enabled(source.id) {
             continue;
         }
-        logs(&home.join(dir), since, i, &mut files);
+        scan(&home.join(source.dir), since, i, true, &mut files);
+        if source.kind == Kind::Codex {
+            scan(&home.join(".codex/archived_sessions"), since, i, true, &mut files);
+        }
     }
+    agent_tokens::drop_grok_children(&mut files);
     let first_hour = nanos(since) / 3_600_000_000_000;
     let read = read_all(&files);
     let (table, prices_at, price_error) = model_prices::table(fresh_prices);
 
     let recs = read.into_iter().enumerate().map(|(i, recs)| {
         let recs = recs.into_iter().filter(|r| r.hour >= first_hour).collect();
-        (i, SOURCES[files[i].1].0, recs)
+        (i, SOURCES[files[i].1].id, recs)
     });
     let mut rows: BTreeMap<(u64, &str, String, bool), Row> = BTreeMap::new();
-    let mut sessions: BTreeMap<usize, Vec<u64>> = BTreeMap::new();
+    let mut sessions: BTreeMap<(&str, usize), Vec<u64>> = BTreeMap::new();
     for (rec, i) in once(recs) {
-        let provider = SOURCES[files[i].1].0;
+        let provider = SOURCES[files[i].1].id;
         let row = rows.entry((rec.hour, provider, rec.model.clone(), rec.fast)).or_default();
         add_rec(row, &rec, &table);
         let name = files[i].0.file_name().map(|n| n.to_string_lossy().into_owned());
         if !name.is_some_and(|n| n.starts_with("agent-")) {
-            sessions.entry(i).or_default().push(rec.hour);
+            sessions.entry((provider, i)).or_default().push(rec.hour);
+        }
+    }
+    if crate::usage::enabled("opencode") {
+        for (i, session) in crate::usage::opencode::sessions(&home, first_hour * 3_600_000).iter().enumerate() {
+            for rec in &session.recs {
+                add_rec(rows.entry((rec.hour, "opencode", rec.model.clone(), false)).or_default(), rec, &table);
+                if !session.child {
+                    sessions.entry(("opencode", i)).or_default().push(rec.hour);
+                }
+            }
         }
     }
     let rows: Vec<Value> = rows
@@ -124,11 +133,11 @@ pub fn count_tokens(fresh_prices: bool) -> Result<Value, String> {
         .collect();
     let sessions: Vec<Value> = sessions
         .into_iter()
-        .map(|(i, mut hours)| {
+        .map(|((provider, _), mut hours)| {
             hours.sort_unstable();
             hours.dedup();
             let seconds: Vec<u64> = hours.iter().map(|h| h * 3600).collect();
-            json!([SOURCES[files[i].1].0, seconds])
+            json!([provider, seconds])
         })
         .collect();
     Ok(json!({

@@ -136,7 +136,7 @@ const USAGE: &str = r#"Usage: whystack <command>
   link           Link the agent files, the core skills and the skills of the tools that core uses, and unpack agents/stack.toml.
                  It also copies the skills that each mode lists into the plugin of the mode, as refresh does.
                  A role is never linked to the computer. Pick one per project with whystack mode.
-                 --dry-run shows what the unpack changes and writes nothing.
+                 --dry-run shows the links and settings that would change and writes nothing.
 
 The MCP server for agents is its own program: whystack-mcp [--write]. It offers plan and read tools on stdin and
 stdout. --write adds the apply tools, which the agent harness asks the user about before each run."#;

@@ -48,6 +48,10 @@ pub fn take_secrets(server: &mut Server) -> Map<String, Value> {
     if let Some(definition) = server.get_mut("definition").and_then(Value::as_object_mut) {
         take(definition);
     }
+    if let Some(raw) = server.get_mut("native") {
+        found.insert("native".into(), raw.take());
+        *raw = json!("");
+    }
     found
 }
 
