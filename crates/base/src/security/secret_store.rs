@@ -9,8 +9,8 @@ fn put(service: &str, account: &str, secret: &str) -> Result<(), String> {
 }
 
 #[cfg(any(test, feature = "testing"))]
-fn take(service: &str, account: &str) -> Option<String> {
-    test_store(|s| s.get(&(format!("db:{service}"), account.into())).cloned())
+fn take(service: &str, account: &str) -> Result<Option<String>, String> {
+    Ok(test_store(|s| s.get(&(format!("db:{service}"), account.into())).cloned()))
 }
 
 #[cfg(any(test, feature = "testing"))]
@@ -34,9 +34,14 @@ fn put(service: &str, account: &str, secret: &str) -> Result<(), String> {
 }
 
 #[cfg(not(any(test, feature = "testing")))]
-fn take(service: &str, account: &str) -> Option<String> {
-    let state = crate::whystack_folders::state_dir().ok()?;
-    let db = crate::database::open_in(&state).ok()?;
+fn take(service: &str, account: &str) -> Result<Option<String>, String> {
+    let state = crate::whystack_folders::state_dir()?;
+    let db = crate::database::open_in(&state)?;
+    Ok(read_row(&state, &db, service, account))
+}
+
+#[cfg(not(any(test, feature = "testing")))]
+fn read_row(state: &std::path::Path, db: &rusqlite::Connection, service: &str, account: &str) -> Option<String> {
     let (nonce, data): (Vec<u8>, Vec<u8>) = db
         .query_row(
             "SELECT nonce, data FROM secrets WHERE service = ?1 AND account = ?2",
@@ -44,7 +49,7 @@ fn take(service: &str, account: &str) -> Option<String> {
             |r| Ok((r.get(0)?, r.get(1)?)),
         )
         .ok()?;
-    let key = crate::encryption::find_key(&state).ok()??;
+    let key = crate::encryption::find_key(state).ok()??;
     String::from_utf8(crate::encryption::open(&key, &nonce, &data).ok()?).ok()
 }
 
@@ -58,23 +63,23 @@ fn drop_row(service: &str, account: &str) {
 
 pub fn set(service: &str, account: &str, secret: &str) -> Result<(), SetError> {
     crate::macos_keychain::check_size(service, account, secret)?;
-    put(service, account, secret).map_err(|e| {
-        eprintln!("whystack: {e}");
-        SetError::Failed
-    })?;
+    put(service, account, secret).map_err(SetError::Failed)?;
     crate::macos_keychain::delete(service, account);
     Ok(())
 }
 
-pub fn get(service: &str, account: &str) -> Option<String> {
-    if let Some(found) = take(service, account) {
-        return Some(found);
+pub fn get(service: &str, account: &str) -> Result<Option<String>, String> {
+    let found = take(service, account);
+    if let Ok(Some(_)) = found {
+        return found;
     }
-    let old = crate::macos_keychain::get(service, account)?;
-    if put(service, account, &old).is_ok() && take(service, account).as_deref() == Some(&old) {
+    let Some(old) = crate::macos_keychain::get(service, account) else {
+        return found;
+    };
+    if put(service, account, &old).is_ok() && take(service, account).is_ok_and(|t| t.as_ref() == Some(&old)) {
         crate::macos_keychain::delete(service, account);
     }
-    Some(old)
+    Ok(Some(old))
 }
 
 pub fn delete(service: &str, account: &str) {
@@ -89,11 +94,11 @@ mod tests {
     #[test]
     fn moves_an_old_keychain_item_once() {
         crate::macos_keychain::set("move-test", "a", "old").unwrap();
-        assert_eq!(get("move-test", "a").as_deref(), Some("old"));
+        assert_eq!(get("move-test", "a").unwrap().as_deref(), Some("old"));
         assert_eq!(crate::macos_keychain::get("move-test", "a"), None);
-        assert_eq!(get("move-test", "a").as_deref(), Some("old"));
+        assert_eq!(get("move-test", "a").unwrap().as_deref(), Some("old"));
         delete("move-test", "a");
-        assert_eq!(get("move-test", "a"), None);
+        assert_eq!(get("move-test", "a"), Ok(None));
     }
 
     #[test]

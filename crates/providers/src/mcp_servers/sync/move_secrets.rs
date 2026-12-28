@@ -80,27 +80,27 @@ pub fn redact(agent: &str, name: &str, mut server: Server, before: Option<&Value
     let secret = Value::Object(found).to_string();
     let mut stored = STORED.lock().unwrap_or_else(|p| p.into_inner());
     let stored = stored.get_or_insert_with(HashMap::new);
-    let mut too_long = false;
+    let mut why = None;
     let kept = stored.get(&account) == Some(&secret)
-        || (!keychain_save_failed()
+        || (keychain_save_failed().is_none()
             && match whystack_base::secret_store::set(SECRETS, &account, &secret) {
                 Ok(()) => {
                     stored.insert(account, secret);
                     true
                 }
                 Err(whystack_base::secret_store::SetError::TooLong) => {
-                    too_long = true;
+                    why = Some("its secrets are too long for one Keychain item".to_string());
                     false
                 }
-                Err(whystack_base::secret_store::SetError::Failed) => {
-                    set_keychain_save_failed(true);
+                Err(whystack_base::secret_store::SetError::Failed(e)) => {
+                    set_keychain_save_failed(Some(e));
                     false
                 }
             });
     server.insert("secrets".into(), Value::Object(names));
     server.insert("kept".into(), json!(kept));
-    if too_long {
-        server.insert("keptWhy".into(), json!("its secrets are too long for one Keychain item"));
+    if let Some(why) = why.or_else(keychain_save_failed).filter(|_| !kept) {
+        server.insert("keptWhy".into(), json!(why));
     }
     server
 }
@@ -142,6 +142,7 @@ pub fn restore(from: &str, name: &str, mut server: Server) -> Result<Server, Str
         return Err(lost());
     }
     let values: Value = whystack_base::secret_store::get(SECRETS, &format!("{from}/{name}"))
+        .map_err(|e| format!("the page cannot read the secrets of {name}: {e}"))?
         .and_then(|text| serde_json::from_str(&text).ok())
         .ok_or_else(lost)?;
     let missing = names.as_object().into_iter().flatten().find_map(|(field, keys)| {
@@ -192,7 +193,10 @@ pub fn keychain_holds(agent: &str, name: &str, live: &Server) -> bool {
     }
     let account = format!("{agent}/{name}");
     let read = || {
-        whystack_base::secret_store::get(SECRETS, &account).and_then(|text| serde_json::from_str::<Value>(&text).ok())
+        whystack_base::secret_store::get(SECRETS, &account)
+            .ok()
+            .flatten()
+            .and_then(|text| serde_json::from_str::<Value>(&text).ok())
     };
     if read().is_some_and(|item| holds(&item, &want)) {
         return true;

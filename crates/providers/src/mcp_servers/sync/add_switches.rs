@@ -140,7 +140,7 @@ pub fn can_add(agent: &str, name: &str, server: &Server) -> Result<(), String> {
 pub fn add_switches(servers: &mut Vec<(String, Map<String, Value>)>, present: &[&str]) -> Result<(), String> {
     let Some(home) = home() else { return Ok(()) };
     let lock = TOGGLE.lock().unwrap_or_else(|p| p.into_inner());
-    set_keychain_save_failed(false);
+    set_keychain_save_failed(None);
     let mut all = catalog()?;
     let stacked = stack_servers();
     let plugin_servers = |agent: &str| -> HashSet<String> {

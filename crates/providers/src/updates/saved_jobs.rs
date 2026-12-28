@@ -8,7 +8,9 @@ pub const CONFIRM_FIRST: &str =
 
 #[cfg(not(test))]
 pub fn db() -> Option<Connection> {
-    whystack_base::database::open().ok()
+    whystack_base::database::open()
+        .inspect_err(|e| eprintln!("whystack-ui: cannot read or save the update history: {e}"))
+        .ok()
 }
 
 #[cfg(test)]

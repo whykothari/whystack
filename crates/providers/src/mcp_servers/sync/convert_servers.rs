@@ -15,25 +15,27 @@ pub static STORED: Mutex<Option<HashMap<String, String>>> = Mutex::new(None);
 pub static TOGGLE: Mutex<()> = Mutex::new(());
 
 #[cfg(not(test))]
-pub static KEYCHAIN_SAVE_FAILED: AtomicBool = AtomicBool::new(false);
+pub static KEYCHAIN_SAVE_FAILED: Mutex<Option<String>> = Mutex::new(None);
 
 #[cfg(test)]
 thread_local! {
-    static KEYCHAIN_SAVE_FAILED_TEST: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static KEYCHAIN_SAVE_FAILED_TEST: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
 }
 
-pub fn keychain_save_failed() -> bool {
+pub fn keychain_save_failed() -> Option<String> {
     #[cfg(test)]
-    return KEYCHAIN_SAVE_FAILED_TEST.with(|c| c.get());
+    return KEYCHAIN_SAVE_FAILED_TEST.with(|c| c.borrow().clone());
     #[cfg(not(test))]
-    KEYCHAIN_SAVE_FAILED.load(Ordering::Relaxed)
+    KEYCHAIN_SAVE_FAILED.lock().unwrap_or_else(|p| p.into_inner()).clone()
 }
 
-pub fn set_keychain_save_failed(failed: bool) {
+pub fn set_keychain_save_failed(why: Option<String>) {
     #[cfg(test)]
-    KEYCHAIN_SAVE_FAILED_TEST.with(|c| c.set(failed));
+    KEYCHAIN_SAVE_FAILED_TEST.with(|c| c.replace(why));
     #[cfg(not(test))]
-    KEYCHAIN_SAVE_FAILED.store(failed, Ordering::Relaxed);
+    {
+        *KEYCHAIN_SAVE_FAILED.lock().unwrap_or_else(|p| p.into_inner()) = why;
+    }
 }
 
 pub fn keep_codex(list: Vec<Value>) {

@@ -5,13 +5,11 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::time::Duration;
 use whystack_base::run_program::{self, Spec};
 use whystack_base::whystack_folders::state_dir;
 use whystack_stack::find_stack::{home, stack};
 
-#[cfg(not(test))]
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
 mod add_switches;
 mod add_to_agents;
 mod convert_servers;
