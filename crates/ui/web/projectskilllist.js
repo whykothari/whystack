@@ -2,7 +2,7 @@ import { badge, el, getJson, icon, keepFocus, plural, postJson } from "./dom.js"
 import { COST_LABEL, SHELF } from "./forms.js";
 import { buildSkill } from "./model.js";
 import { skillAdder } from "./projectadd.js";
-import { agentText, costCell, finder, isOff, lockText, manageOf, note, pluginAgents, pluginLock, pluginOff, prepare, problem, read, readTools, seen, setPlugin, setSkill, SINGLE, start, stillText, switchable, viewOf } from "./projectskills.js";
+import { agentText, costCell, entryLock, finder, isOff, lockText, manageOf, note, pluginAgents, pluginOff, prepare, problem, read, readTools, seen, setPlugin, setSkill, SINGLE, start, stillText, switchable, viewOf } from "./projectskills.js";
 import { mark } from "./marks.js";
 import { askModal, askPluginOff, skillPanel } from "./skillrows.js";
 import { LOAD_TEXT } from "./skillsarea.js";
@@ -143,7 +143,7 @@ export function projectSkills(project, model, refreshModel) {
     };
     const control = (group, skill) => {
       const label = `${skill.name} in this project`;
-      const locks = group.kind === "plugin" ? pluginLock(dir, skill.agents) : null;
+      const locks = group.kind === "plugin" ? entryLock(dir, { id: group.id, agents: skill.agents }) : null;
       if (locks) return locked(locks);
       const pluginGone = pluginAgents(dir, skill.agents).every((id) => skill.off.includes(id));
       if (group.kind === "plugin") return sw(label, !pluginGone, async () => {

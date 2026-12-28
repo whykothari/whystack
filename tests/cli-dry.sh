@@ -8,6 +8,7 @@ claude_with_servers
 mode_files() {
 	printf '%s\n' "$1/.whystack/config.toml" "$1/.claude/settings.local.json" "$1/.codex/config.toml" "$1/.git/info/exclude" \
 		"$1/.mcp.json" "$1/.vscode/mcp.json" "$1/.cursor/mcp.json" "$1/.grok/config.toml" "$1/opencode.json" "$1/.agents/mcp_config.json" \
+		"$1/.agents/skills.json" "$1/.github/copilot/settings.local.json" "$1/.pi/settings.json" "$1/.pi/mcp.json" \
 		"$HOME/.codex/config.toml" "${CLAUDE_CONFIG_DIR:-$HOME}/.claude.json" "$HOME/.claude/settings.json"
 }
 dry_matches() {
