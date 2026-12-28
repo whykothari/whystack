@@ -721,11 +721,6 @@ button.switch:hover:not([aria-checked="true"])::before { border-color: var(--con
 button.switch[aria-checked="true"]::after { transform: translateX(12px); background: var(--bg); }
 button.switch[aria-disabled="true"] { opacity: 0.5; cursor: progress; }
 @media (prefers-reduced-motion: no-preference) { button.switch::after { transition: transform 0.15s; } }
-.row.stack-row { display: grid; grid-template-columns: 180px minmax(0, 1fr) 130px; align-items: center; }
-.row.stack-row > span:nth-child(2) { overflow-wrap: anywhere; font: 12px var(--mono); }
-.row.stack-row > span.inline-badges { margin: 0; justify-content: flex-end; max-width: none; overflow: visible; }
-.stack-row .inline-badges .badge { font-family: var(--sans); font-size: 12px; max-width: none; }
-.stack-row .inline-badges .badge.warning { color: var(--warn); }
 .row { display: flex; justify-content: space-between; gap: 16px; padding: 10px 16px; text-align: left; }
 .row > span:first-child { font-family: var(--mono); font-size: 13px; }
 .row.skill-row .usage-name { font-size: 14px; font-weight: 500; }
@@ -992,10 +987,9 @@ dialog > .toast:empty { height: 0; margin: 0; padding: 0; overflow: hidden; }
   main { padding: 20px 16px 32px; }
   .crumbs, .notices, #view { min-width: 0; }
   .inspector { position: fixed; inset: 0; width: auto; z-index: 10; }
-  .row.skill-row, .row.stack-row, .usage-row, .row.mcp-row, .change-row { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+  .row.skill-row, .usage-row, .row.mcp-row, .change-row { grid-template-columns: minmax(0, 1fr); gap: 4px; }
   .row.mcp-row:not(.head) > .mcp-cell::before { content: attr(data-agent) ":"; color: var(--muted); font-size: 12px; }
   .row.mcp-row.head > span:not(:first-child) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-  .row.stack-row > span.inline-badges { justify-content: flex-start; }
   .row.skill-row { grid-template-columns: minmax(0, 1fr) auto; column-gap: 8px; }
   .row.skill-row .skill-text { display: contents; }
   .row.skill-row .skill-about { grid-column: 1 / -1; grid-row: 2; white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }

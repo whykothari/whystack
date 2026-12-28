@@ -10,9 +10,9 @@ import { setupTips } from "./tips.js";
 import { navOrder, dragToReorder, ordered } from "./navorder.js";
 import { installArea, changesArea as historyArea, feedbackArea } from "./hosted.js";
 
-const [edit, plugins, projects, manage, sidefoot, usage, notices, roles, registries, marketitem, marketplace, hooks, devices] = local
-  ? await Promise.all([import("./edit.js"), import("./plugins.js"), import("./projects.js"), import("./manage.js"), import("./sidefoot.js"), import("./usagemodal.js"), import("./notices.js"), import("./roles.js"), import("./registries.js"), import("./marketitem.js"), import("./marketplace.js"), import("./hooks.js"), import("./devices.js")])
-  : [{}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}];
+const [edit, plugins, projects, manage, providers, updatesPage, limits, sidefoot, usage, notices, roles, registries, marketitem, marketplace, hooks, devices] = local
+  ? await Promise.all([import("./edit.js"), import("./plugins.js"), import("./projects.js"), import("./manage.js"), import("./providers.js"), import("./updatesarea.js"), import("./usage.js"), import("./sidefoot.js"), import("./usagemodal.js"), import("./notices.js"), import("./roles.js"), import("./registries.js"), import("./marketitem.js"), import("./marketplace.js"), import("./hooks.js"), import("./devices.js")])
+  : Array(16).fill({});
 const { rolesArea } = roles;
 const { updatesBox } = registries;
 const { marketplaceArea } = marketplace;
@@ -20,7 +20,10 @@ const { marketplaceItem } = marketitem;
 const { skillsArea, newSkillPage, skillPage, hasDrafts } = edit;
 const { pluginsArea } = plugins;
 const { projectRoute } = projects;
-const { providersArea, updatesArea, setupPage, prefetchUsage } = manage;
+const { setupPage } = manage;
+const { providersArea } = providers;
+const { updatesArea } = updatesPage;
+const { prefetchUsage } = limits;
 const { setupFooter } = sidefoot;
 const { openUsage, closeUsage, prefetchTokens } = usage;
 
@@ -147,17 +150,14 @@ function paletteEntries() {
   if (state.view !== "manage") {
     return [...areas, ...widths, ...model.roles.map((r) => ({ label: r.name, hint: "role", href: `#/stack/role/${encodeURIComponent(r.name)}` })), ...moves];
   }
-  const skills = (owner, list) => list.flatMap((o) => o.skills.map((s) => ({ label: s.name, hint: `skill in ${o.name}`, href: `#/skills/${owner}/${o.name}/${s.name}` })));
   return [
     ...areas,
     ...widths,
     { label: "New skill", hint: "action", href: "#/skills/new" },
     ...model.roles.map((r) => ({ label: r.name, hint: "role", href: `#/roles/${r.name}` })),
     ...model.tools.map((t) => ({ label: t.name, hint: "tool plugin", href: `#/plugins/${encodeURIComponent(t.name)}` })),
-    ...(model.shelf
-      ? model.shelfSkills.map((s) => ({ label: s.name, hint: "stack skill", href: `#/skills/${s.name}` }))
-      : skills("roles", model.roles)),
-    ...skills("plugins", model.tools),
+    ...model.shelfSkills.map((s) => ({ label: s.name, hint: "stack skill", href: `#/skills/${s.name}` })),
+    ...model.tools.flatMap((t) => t.skills.map((s) => ({ label: s.name, hint: `skill in ${t.name}`, href: `#/skills/plugins/${t.name}/${s.name}` }))),
     ...moves,
   ];
 }
@@ -192,8 +192,8 @@ function editRoute(area, parts, model) {
       return c ? [marketplaceItem(a, b, c, refreshModel), c] : [marketplaceArea(refreshModel)];
     case "skills":
       if (a === "new") return [newSkillPage(model, refreshModel, b && c ? `${b}/${c}` : null), "New skill"];
-      if (a === "roles" && c && model.shelf) return [skillPage("skills", c, more.join("/"), model, refreshModel), c];
-      if ((a === "roles" || a === "plugins") && b && c) return [skillPage(`${a}/${b}`, c, more.join("/"), model, refreshModel), c];
+      if (a === "roles" && c) return [skillPage("skills", c, more.join("/"), model, refreshModel), c];
+      if (a === "plugins" && b && c) return [skillPage(`plugins/${b}`, c, more.join("/"), model, refreshModel), c];
       if (a && a !== "roles" && a !== "plugins") return [skillPage("skills", a, [b, c, ...more].filter(Boolean).join("/"), model, refreshModel), a];
       return [skillsArea(model, refreshModel)];
   }

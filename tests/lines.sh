@@ -11,33 +11,9 @@ current() {
 		if [ "$n" -gt "$limit" ]; then printf '%s %s\n' "$n" "$f"; fi
 	done
 }
-if [ "${1:-}" = "--update" ]; then
-	current >"$baseline"
-	echo "lines: baseline updated, $(grep -c . "$baseline" || true) files over $limit lines"
-	exit 0
-fi
-[ -f "$baseline" ] || : >"$baseline"
-now="$(current)"
-fail=0
-set -f
-IFS='
-'
-for row in $now; do
-	n="${row%% *}"
-	f="${row#* }"
-	allowed="$(awk -v f="$f" '$2 == f { print $1 }' "$baseline")"
-	allowed="${allowed:-$limit}"
-	if [ "$n" -gt "$allowed" ]; then
-		echo "lines: $f has $n lines, the limit is $allowed. Split it into files of $limit lines or fewer." >&2
-		fail=1
-	fi
-done
-IFS=' 	
-'
-set +f
-if [ "$fail" = 0 ] && [ "$now" != "$(cat "$baseline")" ]; then
-	echo "lines: a file in the baseline got shorter. Run tests/lines.sh --update and commit the new baseline." >&2
-	fail=1
-fi
+total() { echo "$(grep -c . "$baseline" || true) files over $limit lines"; }
+over() { echo "lines: $1 has $2 lines, the limit is $3. Split it into files of $limit lines or fewer."; }
+. tests/ratchet.sh
+ratchet lines "$limit" "a file in the baseline got shorter" "${1:-}"
 [ "$fail" = 0 ] && echo "lines: no source file grew past $limit lines or past its baseline"
 exit "$fail"

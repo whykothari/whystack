@@ -78,7 +78,7 @@ async function saveCore(core, names) {
 }
 
 function skillKind({ data, chosen, model }) {
-  const core = model?.shelf ? modesOf(model).find((m) => m.name === "core") : null;
+  const core = model ? modesOf(model).find((m) => m.name === "core") : null;
   const inCore = (s) => s.inStack && core?.skills.includes(s.name) && s.name !== core.name;
   const here = new Set(data.skills.map((s) => s.name));
   return {

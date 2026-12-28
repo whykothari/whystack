@@ -84,7 +84,6 @@ pub fn redact(agent: &str, name: &str, mut server: Server, before: Option<&Value
     let secret = Value::Object(found).to_string();
     let mut stored = STORED.lock().unwrap_or_else(|p| p.into_inner());
     let stored = stored.get_or_insert_with(HashMap::new);
-    let mut why = None;
     let kept = stored.get(&account) == Some(&secret)
         || (keychain_save_failed().is_none()
             && match whystack_base::secret_store::set(SECRETS, &account, &secret) {
@@ -92,18 +91,14 @@ pub fn redact(agent: &str, name: &str, mut server: Server, before: Option<&Value
                     stored.insert(account, secret);
                     true
                 }
-                Err(whystack_base::secret_store::SetError::TooLong) => {
-                    why = Some("its secrets are too long for one Keychain item".to_string());
-                    false
-                }
-                Err(whystack_base::secret_store::SetError::Failed(e)) => {
+                Err(e) => {
                     set_keychain_save_failed(Some(e));
                     false
                 }
             });
     server.insert("secrets".into(), Value::Object(names));
     server.insert("kept".into(), json!(kept));
-    if let Some(why) = why.or_else(keychain_save_failed).filter(|_| !kept) {
+    if let Some(why) = keychain_save_failed().filter(|_| !kept) {
         server.insert("keptWhy".into(), json!(why));
     }
     server

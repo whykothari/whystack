@@ -1,7 +1,7 @@
 import { el, icon, badge, keepFocus, announce, plural } from "./dom.js";
 import { findAll } from "./search.js";
 import { skillLoad, offLists } from "./model.js";
-import { readUsage, readUsageAgain } from "./manage.js";
+import { readUsage, readUsageAgain } from "./usage.js";
 import { allSkills, message, say, SHELF } from "./forms.js";
 import { deleteSkills, firstSentence, offBadges, showSources, skillPanel } from "./skillrows.js";
 import { addSkillModal } from "./skillpage.js";

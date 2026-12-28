@@ -1,5 +1,5 @@
 import { el, icon, badge, loadBadge, plural, pre, field, openInspector } from "./dom.js";
-import { headings, lineCount, skillLoad, offLists } from "./model.js";
+import { headings, lineCount, skillLoad } from "./model.js";
 
 const KINDS = [
   ["role", "Role skill", "Loads by itself and routes to its sub-roles."],
@@ -8,13 +8,9 @@ const KINDS = [
   ["tool", "Tool skills", "How to use one outside program or service."],
 ];
 
-let offSkills = [];
-
 function loadSummary(skills) {
-  const on = skills.filter((s) => !offSkills.includes(s.name));
-  const auto = on.filter((s) => skillLoad(s) === "auto").length;
-  const off = skills.length - on.length;
-  return `${plural(skills.length, "skill")}, ${auto} auto, ${on.length - auto} on call${off ? `, ${off} off` : ""}`;
+  const auto = skills.filter((s) => skillLoad(s) === "auto").length;
+  return `${plural(skills.length, "skill")}, ${auto} auto, ${skills.length - auto} on call`;
 }
 
 function card(props, title, ...rest) {
@@ -74,7 +70,7 @@ function showJsonFile(title, file, extra) {
 }
 
 function overview(model) {
-  const { roles, tools, stack, docs, styles } = model;
+  const { roles, tools, docs, styles } = model;
   return [
     el("h1", {}, "Stack"),
     el("p", { className: "muted" }, "Roles, tools, skills, and agent config. Click one for detail."),
@@ -102,7 +98,6 @@ function overview(model) {
       : el("p", { className: "muted" }, "The stack has no tools."),
     el("h2", {}, "Agent config"),
     el("div", { className: "grid" },
-      stack ? card({ href: "#/stack/agents" }, "Agent stack", el("p", { className: "clamp" }, "Skills off for each connected agent, and the plugins and hooks for Claude and Codex. whystack link copies them."), meta(`${stack.generic.length} shared sections, ${stack.harness.length} harness sections`)) : null,
       ...docs.map((doc) => card({ onclick: () => showDoc(doc.path, doc.text) }, doc.path.replace(/^agents\//, ""), meta(plural(lineCount(doc.text), "line"))))),
     el("h2", {}, "Styles"),
     el("div", { className: "grid" }, ...styles.map((style) =>
@@ -122,15 +117,14 @@ function skillSections(owner) {
   return KINDS.flatMap(([kind, title, line]) => {
     const skills = owner.skills.filter((s) => s.kind === kind);
     if (!skills.length) return [];
-    const loadOf = (s) => (offSkills.includes(s.name) ? "off" : skillLoad(s));
-    const loads = skills.map(loadOf);
+    const loads = skills.map(skillLoad);
     const usual = skills.length > 2 ? [...new Set(loads)].sort((a, b) => loads.filter((l) => l === b).length - loads.filter((l) => l === a).length)[0] : null;
     const usualText = { auto: "Each loads by itself unless marked.", call: "Each is on call unless marked." }[usual];
     return [
       el("h2", {}, title),
       el("p", { className: "muted small-text" }, usualText ? `${line} ${usualText}` : line),
       el("div", { className: "chips" }, ...skills.map((skill) =>
-        el("button", { type: "button", className: "chip", onclick: () => showSkill(skill) }, skill.name, loadOf(skill) === usual ? null : loadBadge(loadOf(skill))))),
+        el("button", { type: "button", className: "chip", onclick: () => showSkill(skill) }, skill.name, skillLoad(skill) === usual ? null : loadBadge(skillLoad(skill))))),
     ];
   });
 }
@@ -167,42 +161,7 @@ function rolePage(role) {
   ];
 }
 
-const HARNESS_NAMES = { claude: "Claude", codex: "Codex" };
-
-function targetBadges(targets) {
-  const names = Object.keys(targets);
-  const badges = names.length ? names.map((h) => badge(HARNESS_NAMES[h])) : [badge("not unpacked", "warning")];
-  return el("span", { className: "badges inline-badges" }, ...badges);
-}
-
-function showStackKey(section, key) {
-  openInspector(
-    `${section}.${key.name}`,
-    pre(key.value),
-    el("h4", {}, "whystack link sets"),
-    ...Object.keys(HARNESS_NAMES).map((h) => field(HARNESS_NAMES[h], key.targets[h] ?? "nothing")),
-  );
-}
-
-function agentStackPage(stack) {
-  return [
-    el("h1", {}, "Agent stack"),
-    el("p", { className: "muted" }, `${stack.path}: whystack link copies only the skills that are off, the plugins, and the hooks into ~/.claude/settings.json and ~/.codex/config.toml. Each other connected agent gets the skills that are off. You manage the other settings in each agent.`),
-    ...stack.generic.flatMap((section) => [
-      el("h2", {}, section.name),
-      el("div", { className: "rows" }, ...section.keys.map((key) =>
-        el("button", { type: "button", className: "row stack-row", onclick: () => showStackKey(section.name, key) },
-          el("span", {}, key.name), el("span", { className: "muted" }, key.value), targetBadges(key.targets)))),
-    ]),
-    el("h2", {}, "Keys of one harness"),
-    el("p", { className: "muted small-text" }, "whystack link copies only the plugins, the marketplaces, and the hooks of these tables."),
-    el("div", { className: "grid small" }, ...stack.harness.map((section) =>
-      card({ onclick: () => openInspector(`[${section.name}]`, pre(section.text)) }, HARNESS_NAMES[section.name] ?? section.name, meta(plural(lineCount(section.text), "line"))))),
-  ];
-}
-
 export function stackRoute(parts, model) {
-  offSkills = offLists(model).skills;
   const base = [{ label: "Welcome", href: "#/" }, { label: "Stack", href: "#/stack" }];
   const [, page, name] = parts;
   if (!page) return { crumbs: base, nodes: overview(model) };
@@ -214,6 +173,5 @@ export function stackRoute(parts, model) {
     const tool = model.tools.find((t) => t.name === decodeURIComponent(name ?? ""));
     if (tool) return { crumbs: [...base, { label: tool.name, href: `#/stack/tool/${name}` }], nodes: toolPage(tool) };
   }
-  if (page === "agents" && model.stack) return { crumbs: [...base, { label: "Agent stack", href: "#/stack/agents" }], nodes: agentStackPage(model.stack) };
   return { crumbs: base, nodes: [el("h1", {}, "Not in the stack"), el("p", { className: "muted" }, "The stack has no such item."), el("a", { href: "#/stack" }, "Back to Stack")] };
 }

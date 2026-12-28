@@ -2,8 +2,8 @@ import { el, icon } from "./dom.js";
 import { openCheck } from "./check.js";
 
 let localParts = null;
-const loadLocal = () => (localParts ??= Promise.all([import("./manage.js"), import("./usagemodal.js")])
-  .then(([manage, usage]) => ({ ...manage, ...usage })));
+const loadLocal = () => (localParts ??= Promise.all([import("./usage.js"), import("./usagemodal.js")])
+  .then(([limits, usage]) => ({ ...limits, ...usage })));
 
 const EXPLORE = [
   { icon: "stack", title: "Browse the stack", href: "#/stack" },
@@ -22,7 +22,7 @@ const FLOW = [
 
 function glance(model) {
   if (!model) return [el("p", { className: "muted" }, "Reading the repo.")];
-  const skills = model.shelf ? [...model.shelfSkills, ...model.tools.flatMap((t) => t.skills)] : [...model.roles, ...model.tools].flatMap((r) => r.skills);
+  const skills = [...model.shelfSkills, ...model.tools.flatMap((t) => t.skills)];
   const auto = skills.filter((s) => s.claude === "auto" && s.codex === "auto").length;
   const stats = [
     [model.roles.length, "roles"],

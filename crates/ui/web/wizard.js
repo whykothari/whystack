@@ -1,5 +1,5 @@
 import { el, icon, keepFocus } from "./dom.js";
-import { readUsage } from "./manage.js";
+import { readUsage } from "./usage.js";
 import { readPlugins } from "./toolswitch.js";
 import { shelfSkills, costs, readSizes, tokenChip, subRolesOf } from "./modes.js";
 import { MAX_DESCRIPTION, STEPS, fresh, nameCheck, nameStep } from "./wizardparts.js";

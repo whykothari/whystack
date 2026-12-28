@@ -2,7 +2,7 @@ import { el, icon, badge, foldToggle, getJson, toast, keepFocus } from "./dom.js
 import { findAll } from "./search.js";
 import { sortHeads, sortBy } from "./sortcol.js";
 import { withMark } from "./marks.js";
-import { hookDetail, toggleHook, warnSign, THROUGH } from "./hookdetail.js";
+import { hookDetail, runs, toggleHook, warnSign, THROUGH } from "./hookdetail.js";
 
 const state = { query: "", rail: "", folded: false };
 const sort = { key: "name", dir: 1 };
@@ -14,14 +14,17 @@ const columns = [
 const href = (id) => `#/hooks/${id}`;
 const label = () => [icon("plus"), "New hook"];
 const add = (className, ...parts) => el("a", { className, href: href("new") }, ...parts);
-const fields = (h) => ({ name: h.name, text: [h.source, h.from, h.file, h.plugin, ...h.entries.flatMap((e) => [e.event, e.matcher, e.command])].join(" ") });
+const fields = (h) => ({ name: h.name, text: [h.source, h.from, h.file, h.plugin, ...h.entries.flatMap((e) => [e.event, e.matcher, runs(e)])].join(" ") });
 
 const COMMAND_MAX = 24;
 
-function shortCommand(text) {
+const shorten = (text) => text.length > COMMAND_MAX ? text.slice(0, COMMAND_MAX - 1).trimEnd() + "…" : text;
+
+function shortCommand(h) {
+  const text = h.command;
+  if (!h.entries.some((e) => e.command)) return shorten(text);
   const script = text.match(/[^\s"']*\/[^\s"']+/g)?.filter((path) => !/^(\/bin|\/usr\/bin|\d?>?\/dev)\//.test(path)).at(-1);
-  const short = script ? script.split("/").at(-1) : text.replace(/^\/bin\/\w+ -c ["']/, "");
-  return short.length > COMMAND_MAX ? short.slice(0, COMMAND_MAX - 1).trimEnd() + "…" : short;
+  return shorten(script ? script.split("/").at(-1) : text.replace(/^\/bin\/\w+ -c ["']/, ""));
 }
 
 function prepare(h, agents) {
@@ -33,7 +36,7 @@ function prepare(h, agents) {
   const need = failures[0]?.text
     ?? (h.twice.length ? `Same script as ${h.copyOf.name}, so it runs twice in ${h.twice.join(" and ")}` : null)
     ?? (waits.length ? `Trust this hook in ${waits.map((a) => a.name).join(" and ")}` : null);
-  return { ...h, need, folder, about: events, command: [...new Set(h.entries.map((e) => e.command ?? `${e.raw.server}: ${e.raw.tool}`))].join(" · "), state: has.every(({ id }) => h.agents[id] === "off") ? "off" : "on", on: has.map((a) => a.name).join(", ") };
+  return { ...h, need, folder, about: events, command: [...new Set(h.entries.map(runs))].join(" · "), state: has.every(({ id }) => h.agents[id] === "off") ? "off" : "on", on: has.map((a) => a.name).join(", ") };
 }
 
 export function prepareAll({ hooks, agents }) {
@@ -63,7 +66,7 @@ function list(items, context) {
       if (!e.target.closest("a, button")) location.hash = link.hash;
     } }, withMark(el("span", { className: "role-name" },
       el("span", { className: "role-line" }, link, h.need ? warnSign(h.need) : null, h.twin ? el("span", { className: "hook-twin" }, h.twin) : null),
-      el("span", { className: "role-about" }, h.about + " · ", el("code", { className: "hook-command", title: h.command }, shortCommand(h.command)))), h.name, null, 28),
+      el("span", { className: "role-about" }, h.about + " · ", el("code", { className: "hook-command", title: h.command }, shortCommand(h)))), h.name, null, 28),
     el("span", { className: "hook-source" }, badge(h.from, "type")), onOff(h));
   }
   function fill() {

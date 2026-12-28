@@ -8,14 +8,8 @@ export function usedText(skill) {
   return [...new Set(skill.usedBy.map((u) => (u.role === "core" ? "core, every mode" : u.mode)))].join(", ");
 }
 export function allSkills(model) {
-  if (model.shelf) {
-    return [
-      ...model.shelfSkills.map((s) => ({ ...s, owner: SHELF, ownerName: usedText(s) })),
-      ...model.tools.flatMap((tool) => tool.skills.map((s) => ({ ...s, owner: `plugins/${tool.name}`, ownerName: tool.name }))),
-    ];
-  }
   return [
-    ...model.roles.flatMap((role) => role.skills.map((s) => ({ ...s, owner: `roles/${role.name}`, ownerName: role.name }))),
+    ...model.shelfSkills.map((s) => ({ ...s, owner: SHELF, ownerName: usedText(s) })),
     ...model.tools.flatMap((tool) => tool.skills.map((s) => ({ ...s, owner: `plugins/${tool.name}`, ownerName: tool.name }))),
   ];
 }

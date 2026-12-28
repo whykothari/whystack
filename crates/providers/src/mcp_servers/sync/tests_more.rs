@@ -102,13 +102,13 @@ pub fn refuses_what_cannot_copy() {
     let app = server(json!({ "type": "stdio", "command": "x", "cwd": "." }));
     assert!(to_claude(&app).is_err());
     let vars = server(json!({ "type": "stdio", "command": "x", "envVars": ["HOME"] }));
-    assert!(to_codex("x", &vars).is_err());
+    assert!(codex_table("x", &vars).is_err());
     let header = server(json!({ "type": "http", "url": "https://a.example", "headers": { "X-Key": "1" } }));
-    assert!(to_codex("x", &header).is_err());
+    assert!(codex_table("x", &header).is_err());
     let sse = server(json!({ "type": "sse", "url": "https://a.example" }));
-    assert!(to_codex("x", &sse).is_err());
+    assert!(codex_table("x", &sse).is_err());
     let expand = server(json!({ "type": "stdio", "command": "x", "env": { "K": "${K}" } }));
-    assert!(to_codex("x", &expand).is_err());
+    assert!(codex_table("x", &expand).is_err());
     let input = server(json!({ "type": "stdio", "command": "x", "env": { "K": "${input:key}" } }));
     assert!(to_claude(&input).is_err());
 }

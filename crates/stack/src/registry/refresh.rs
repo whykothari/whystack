@@ -2,7 +2,7 @@ use super::{SKILLS, mode_listed, on, safe};
 use crate::Stack;
 use crate::find_stack::stack;
 use crate::roles::mode_names;
-use crate::stack_files::{check_name, names_in, parse, stack_lock};
+use crate::stack_files::{check_name, names_in, no_links_in, parse, stack_lock};
 use serde_json::{Value, json};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -41,18 +41,6 @@ fn copy_tree(from: &Path, to: &Path) -> Result<(), String> {
     Ok(())
 }
 
-fn no_links(stack: &Stack, path: &Path) -> Result<(), String> {
-    let rest = path.strip_prefix(&stack.root).map_err(|_| "the path is not in the stack".to_string())?;
-    let mut at = stack.root.clone();
-    for part in rest.components() {
-        at.push(part);
-        if fs::symlink_metadata(&at).is_ok_and(|m| m.file_type().is_symlink()) {
-            return Err(format!("{} is a link, so whystack does not change what is in it", stack.short(&at)));
-        }
-    }
-    Ok(())
-}
-
 fn mode_config(stack: &Stack, mode: &str) -> Result<PathBuf, String> {
     stack.config_of(mode).ok_or_else(|| format!("no mode named {mode}"))
 }
@@ -69,7 +57,7 @@ pub fn copy_mode_skills(stack: &Stack, mode: &str) -> Result<(), String> {
             return Err(format!("mode {mode} lists the skill {name}, which is not in {SKILLS}/"));
         }
     }
-    no_links(stack, &dir)?;
+    no_links_in(&stack.root, &dir)?;
     if dir.exists() {
         fs::remove_dir_all(&dir).map_err(|e| format!("cannot write {}: {e}", stack.short(&dir)))?;
     }

@@ -37,33 +37,9 @@ current() {
 	done
 }
 
-if [ "${1:-}" = "--update" ]; then
-	current >"$baseline"
-	echo "comments: baseline updated, $(awk '{ s += $1 } END { print s + 0 }' "$baseline") comment lines left"
-	exit 0
-fi
-
-[ -f "$baseline" ] || : >"$baseline"
-now="$(current)"
-fail=0
-while IFS= read -r row; do
-	[ -n "$row" ] || continue
-	n="${row%% *}"
-	f="${row#* }"
-	allowed="$(awk -v f="$f" '$2 == f { print $1 }' "$baseline")"
-	allowed="${allowed:-0}"
-	if [ "$n" -gt "$allowed" ]; then
-		echo "comments: $f has $n comment lines, the limit is $allowed. Delete the new comments." >&2
-		fail=1
-	fi
-done <<EOF
-$now
-EOF
-if [ "$fail" = 0 ] && [ "$now" != "$(cat "$baseline")" ]; then
-	echo "comments: fewer comments than the baseline. Run tests/comments.sh --update and commit the new baseline." >&2
-	fail=1
-fi
-if [ "$fail" = 0 ]; then
-	echo "comments: $(printf '%s\n' "$now" | awk 'NF { s += $1 } END { print s + 0 }') comment lines, none above the baseline"
-fi
+total() { awk '{ s += $1 } END { print s + 0, "comment lines left" }' "$baseline"; }
+over() { echo "comments: $1 has $2 comment lines, the limit is $3. Delete the new comments."; }
+. tests/ratchet.sh
+ratchet comments 0 "fewer comments than the baseline" "${1:-}"
+[ "$fail" = 0 ] && echo "comments: $(awk '{ s += $1 } END { print s + 0 }' "$baseline") comment lines, none above the baseline"
 exit "$fail"

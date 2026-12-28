@@ -1,78 +1,11 @@
 use super::*;
 
-pub fn load_seen() -> Seen {
-    let Some(saved) = seen_file().ok().and_then(|f| load(&f)).filter(|v| v["version"] == READ_VERSION) else {
-        return HashMap::new();
-    };
-    saved["files"]
-        .as_object()
-        .into_iter()
-        .flatten()
-        .filter_map(|(path, e)| {
-            let recs = e["recs"].as_array()?.iter().filter_map(rec_of).collect();
-            let entry =
-                Entry { size: e["size"].as_u64()?, time: e["time"].as_u64()?, offset: e["offset"].as_u64()?, recs };
-            Some((PathBuf::from(path), entry))
-        })
-        .collect()
-}
-
-pub fn store_seen(seen: &Seen) -> Result<(), String> {
-    let files: Map<String, Value> = seen
-        .iter()
-        .map(|(path, e)| {
-            let recs: Vec<Value> = e.recs.iter().map(rec_json).collect();
-            let value = json!({ "size": e.size, "time": e.time, "offset": e.offset, "recs": recs });
-            (path.to_string_lossy().into_owned(), value)
-        })
-        .collect();
-    save(&seen_file()?, &json!({ "version": READ_VERSION, "files": files }).to_string())
-}
-
-pub fn plan(seen: &Seen, (path, source, size, time): &LogFile) -> Option<(u64, Vec<Rec>)> {
-    let kind = SOURCES[*source].kind;
-    match seen.get(path) {
-        Some(e) if e.size == *size && e.time == *time => None,
-        Some(e) if kind == Kind::Claude && *size >= e.size && e.offset <= *size => Some((e.offset, e.recs.clone())),
-        _ => Some((0, Vec::new())),
-    }
-}
-
-pub fn read_all(files: &[LogFile]) -> Vec<(usize, Vec<Rec>)> {
-    let mut lock = SEEN.lock().unwrap_or_else(|p| p.into_inner());
-    let seen = lock.get_or_insert_with(load_seen);
-    let todo: Vec<(usize, u64, Vec<Rec>)> =
-        files.iter().enumerate().filter_map(|(i, f)| plan(seen, f).map(|(from, before)| (i, from, before))).collect();
-    let workers = thread::available_parallelism().map_or(4, |n| n.get());
-    let chunk = todo.len().div_ceil(workers).max(1);
-    let read: Vec<(usize, Entry)> = thread::scope(|scope| {
-        let handles: Vec<_> = todo
-            .chunks(chunk)
-            .map(|part| {
-                scope.spawn(move || {
-                    part.iter()
-                        .filter_map(|(i, from, before)| {
-                            let (path, source, size, time) = &files[*i];
-                            let (offset, text) = agent_tokens::read_log(path, *from)?;
-                            let mut recs = before.clone();
-                            recs.extend(agent_tokens::read(SOURCES[*source].kind, &text));
-                            Some((*i, Entry { size: *size, time: *time, offset, recs }))
-                        })
-                        .collect::<Vec<_>>()
-                })
-            })
-            .collect();
-        handles.into_iter().flat_map(|h| h.join().unwrap_or_default()).collect()
-    });
-    let changed = !read.is_empty() || seen.len() != files.len();
-    for (i, entry) in read {
-        seen.insert(files[i].0.clone(), entry);
-    }
-    seen.retain(|path, _| files.iter().any(|f| &f.0 == path));
-    if changed {
-        let _ = store_seen(seen);
-    }
-    files.iter().enumerate().map(|(i, f)| (i, seen.get(&f.0).map(|e| e.recs.clone()).unwrap_or_default())).collect()
+pub fn read_all(files: &[LogFile]) -> Vec<Vec<Rec>> {
+    SEEN.read(
+        files,
+        |_, (_, source, ..)| SOURCES[*source].kind == Kind::Claude,
+        |recs, (_, source, ..), text| recs.extend(agent_tokens::read(SOURCES[*source].kind, text)),
+    )
 }
 
 #[derive(Default)]
@@ -154,7 +87,7 @@ pub fn count_tokens(fresh_prices: bool) -> Result<Value, String> {
     let read = read_all(&files);
     let (table, prices_at, price_error) = model_prices::table(fresh_prices);
 
-    let recs = read.into_iter().map(|(i, recs)| {
+    let recs = read.into_iter().enumerate().map(|(i, recs)| {
         let recs = recs.into_iter().filter(|r| r.hour >= first_hour).collect();
         (i, SOURCES[files[i].1].id, recs)
     });

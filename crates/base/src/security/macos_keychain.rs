@@ -54,10 +54,6 @@ fn set_line(service: &str, account: &str, secret: &str) -> Result<String, SetErr
     Ok(line)
 }
 
-pub fn check_size(service: &str, account: &str, secret: &str) -> Result<(), SetError> {
-    set_line(service, account, secret).map(|_| ())
-}
-
 pub fn set(service: &str, account: &str, secret: &str) -> Result<(), SetError> {
     let line = set_line(service, account, secret)?;
     #[cfg(any(test, feature = "testing"))]

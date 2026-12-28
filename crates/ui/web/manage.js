@@ -1,9 +1,5 @@
 import { el, badge, getJson, postJson } from "./dom.js";
 import { saveWorkspaces, folderPicker } from "./projects.js";
-export { readUpdates, updatesArea } from "./updatesarea.js";
-export { providersArea } from "./providers.js";
-export { lastToolCheck, mcpSection } from "./mcpsection.js";
-export { limitList, limitsSection, prefetchUsage, readUsage, readUsageAgain, resetText, skillsUsage, TOOLS_KEY } from "./usage.js";
 
 const KINDS = [
   { id: "default", label: "Yes, use the default stack", line: "The app installs core and the starter roles from the whystack registry in ~/.whystack/stack. It includes the skills and plugins they use." },

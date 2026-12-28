@@ -1,11 +1,11 @@
-import { el, icon, keepFocus, plural, postJson } from "./dom.js";
-import { readUsage } from "./manage.js";
+import { el, icon, keepFocus, plural } from "./dom.js";
+import { readUsage } from "./usage.js";
 import { toolServers } from "./model.js";
 import { shelfSkills, costs, readSizes, modesOf } from "./modes.js";
 import { addServers } from "./serveradd.js";
 import { journeyBar } from "./wizard.js";
 import { MAX_DESCRIPTION, nameCheck, nameStep, pickRow, sw } from "./wizardparts.js";
-import { drawDiffs, skillsStep, tokenFields } from "./wizardsteps.js";
+import { previewFrame, skillsStep, tokenFields } from "./wizardsteps.js";
 
 const STEPS = ["Name", "MCP servers", "Skills", "Preview"];
 let state = null;
@@ -77,58 +77,23 @@ function body(dry) {
 }
 
 function previewStep(w) {
-  const { refresh, go } = w;
-  const line = (n, label, text) => el("div", { className: "preview-line" },
-    el("span", { className: "preview-label" }, label), el("span", { className: "preview-text" }, text),
-    el("button", { type: "button", className: "link-button", onclick: () => go(n) }, "Edit", el("span", { className: "visually-hidden" }, ` ${label}`)));
-  const list = (names) => (names.length ? names.join(", ") : "none");
-  const holder = el("div", { className: "preview-files" }, el("p", { className: "muted", role: "status" }, "Reading what Make the plugin writes."));
-  const sums = el("span", { className: "diff-sums" });
-  const status = el("p", { className: "small-text", role: "status" });
-  const make = el("button", { type: "button", className: "primary" }, "Make the plugin");
-  const missing = state.servers.flatMap((s) => (s.inputs ?? []).filter((i) => i.secret && !s.secrets?.[i.name]).map((i) => `${s.name} ${i.name}`));
-  const fail = (message) => {
-    holder.replaceChildren(el("p", { className: "warn" }, message));
-    make.disabled = true;
-  };
-  if (state.preview?.files) drawDiffs(holder, sums, state.preview.files, "Make the plugin");
-  else if (state.preview?.error) fail(state.preview.error);
-  else {
-    postJson("api/stack/plugin", body(true)).then((data) => {
-      state.preview = { files: data.files };
-      if (state.step === 3) drawDiffs(holder, sums, data.files, "Make the plugin");
-    }).catch((error) => {
-      state.preview = { error: error.message };
-      if (state.step === 3) fail(error.message);
-    });
-  }
-  make.onclick = async () => {
-    if (make.ariaDisabled === "true") return;
-    make.ariaDisabled = "true";
-    status.className = "small-text muted";
-    status.textContent = "Writing the files.";
-    try {
-      const result = await postJson("api/stack/plugin", body(false));
-      const name = state.name;
-      state = null;
-      location.hash = `#/plugins/${encodeURIComponent(name)}`;
-      await refresh([`Made ${name}. Add it to a role, then run whystack link.`, ...(result.warnings ?? [])].join(" "));
-    } catch (error) {
-      status.className = "small-text warn";
-      status.textContent = error.message;
-      make.ariaDisabled = null;
-    }
-  };
-  return el("div", {},
-    el("div", { className: "preview-lines" },
+  return previewFrame(w, {
+    url: "api/stack/plugin",
+    body,
+    button: "Make the plugin",
+    writing: "Writing the files.",
+    lines: (line, list) => [
       line(0, "Name", `${state.name} · tool · ${state.description.trim()}`),
       line(1, "MCP servers", list([...state.copied.keys(), ...state.servers.map((s) => s.name)])),
-      line(2, "Skills", list([state.name, ...state.skills]))),
-    missing.length ? el("p", { className: "small-text warn" }, `No token typed for ${missing.join(", ")}. The server cannot sign in until you add it.`) : null,
-    el("div", { className: "preview-head" }, el("h3", {}, "Full diff"), sums),
-    holder,
-    el("div", { className: "journey-foot" }, el("button", { type: "button", onclick: () => go(2) }, "Back"), make),
-    status);
+      line(2, "Skills", list([state.name, ...state.skills])),
+    ],
+    done: async (result) => {
+      const { name } = state;
+      state = null;
+      location.hash = `#/plugins/${encodeURIComponent(name)}`;
+      await w.refresh([`Made ${name}. Add it to a role, then run whystack link.`, ...(result.warnings ?? [])].join(" "));
+    },
+  });
 }
 
 export function pluginWizard(model, refresh) {

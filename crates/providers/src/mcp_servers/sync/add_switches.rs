@@ -131,7 +131,7 @@ pub fn source_for(
 pub fn can_add(agent: &str, name: &str, server: &Server) -> Result<(), String> {
     match agent {
         "claude" => to_claude(server).map(|_| ()),
-        "codex" => to_codex(name, server).map(|_| ()),
+        "codex" => codex_table(name, server).map(|_| ()),
         _ => adapters::to_file(agent, server).map(|_| ()),
     }?;
     if lost_secrets(server) {

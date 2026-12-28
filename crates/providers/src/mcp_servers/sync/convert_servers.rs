@@ -169,54 +169,6 @@ pub fn to_claude(server: &Server) -> Result<Value, String> {
     Ok(Value::Object(out))
 }
 
-pub fn to_codex(name: &str, server: &Server) -> Result<Vec<String>, String> {
-    if let Some(why) = codex_only(server) {
-        return Err(format!("the page cannot copy it: {why}"));
-    }
-    let mut args = vec!["mcp".to_string(), "add".to_string(), name.to_string()];
-    match server.get("type").and_then(Value::as_str) {
-        Some("stdio") => {
-            let command = server.get("command").and_then(Value::as_str).ok_or("it has no command")?;
-            if let Some(env) = server.get("env").and_then(Value::as_object) {
-                for (key, value) in env {
-                    let value = value.as_str().ok_or("an env value is not text")?;
-                    if value.contains("${") {
-                        return Err(format!("Codex cannot read the variable in env {key}"));
-                    }
-                    args.push("--env".into());
-                    args.push(format!("{key}={value}"));
-                }
-            }
-            args.push("--".into());
-            args.push(command.to_string());
-            for arg in server.get("args").and_then(Value::as_array).into_iter().flatten() {
-                args.push(arg.as_str().ok_or("an argument is not text")?.to_string());
-            }
-        }
-        Some("http") => {
-            let url = server.get("url").and_then(Value::as_str).ok_or("it has no URL")?;
-            args.push("--url".into());
-            args.push(url.to_string());
-            let headers = server.get("headers").and_then(Value::as_object).cloned().unwrap_or_default();
-            let mut token = server.get("bearerTokenEnvVar").and_then(Value::as_str).map(str::to_string);
-            for (key, value) in &headers {
-                let var = value.as_str().and_then(|v| v.strip_prefix("Bearer ${")).and_then(|v| v.strip_suffix('}'));
-                match var {
-                    Some(var) if key.eq_ignore_ascii_case("authorization") => token = Some(var.to_string()),
-                    _ => return Err(format!("codex mcp add cannot set the header {key}")),
-                }
-            }
-            if let Some(var) = token {
-                args.push("--bearer-token-env-var".into());
-                args.push(var);
-            }
-        }
-        Some("sse") => return Err("Codex has no SSE servers".into()),
-        _ => return Err("the page does not know this kind of server".into()),
-    }
-    Ok(args)
-}
-
 pub fn own(agent: &str, home: &Path) -> Map<String, Value> {
     let mut out = Map::new();
     match agent {

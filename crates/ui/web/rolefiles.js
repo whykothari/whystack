@@ -33,7 +33,7 @@ const openFile = new Map();
 
 export function filesTab(model, mode, refresh) {
   const base = `roles/${mode.role.name}/${mode.name}/`;
-  return fileBox(model, base, mode.name, refresh, { start: mode.config?.path.slice(base.length), shelf: model.shelf, empty: "This role has no file." });
+  return fileBox(model, base, mode.name, refresh, { start: mode.config?.path.slice(base.length), shelf: true, empty: "This role has no file." });
 }
 
 export function fileBox(model, base, name, refresh, { start = null, shelf = false, empty = "No file.", root = base.slice(0, -1), more = [], view = null } = {}) {

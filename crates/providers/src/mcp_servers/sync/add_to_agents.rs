@@ -112,34 +112,51 @@ pub fn codex_table(name: &str, server: &Server) -> Result<String, String> {
     if name.contains(['"', '\\', '\n']) {
         return Err(format!("the page cannot write the name {name}"));
     }
-    let args = to_codex(name, server)?;
+    if let Some(why) = codex_only(server) {
+        return Err(format!("the page cannot copy it: {why}"));
+    }
     let text = |s: &str| Value::String(s.to_string()).to_string();
     let mut lines = vec![format!("[mcp_servers.\"{name}\"]")];
-    let mut env = Vec::new();
-    let mut rest = args.iter().skip(3);
-    while let Some(arg) = rest.next() {
-        match arg.as_str() {
-            "--env" => {
-                let pair = rest.next().ok_or("an env value is missing")?;
-                let (key, value) = pair.split_once('=').ok_or("an env value has no =")?;
+    match server.get("type").and_then(Value::as_str) {
+        Some("stdio") => {
+            let command = server.get("command").and_then(Value::as_str).ok_or("it has no command")?;
+            lines.push(format!("command = {}", text(command)));
+            let mut args = Vec::new();
+            for arg in server.get("args").and_then(Value::as_array).into_iter().flatten() {
+                args.push(text(arg.as_str().ok_or("an argument is not text")?));
+            }
+            if !args.is_empty() {
+                lines.push(format!("args = [{}]", args.join(", ")));
+            }
+            let mut env = Vec::new();
+            for (key, value) in server.get("env").and_then(Value::as_object).into_iter().flatten() {
+                let value = value.as_str().ok_or("an env value is not text")?;
+                if value.contains("${") {
+                    return Err(format!("Codex cannot read the variable in env {key}"));
+                }
                 env.push(format!("{} = {}", text(key), text(value)));
             }
-            "--url" => lines.push(format!("url = {}", text(rest.next().ok_or("the URL is missing")?))),
-            "--bearer-token-env-var" => {
-                lines.push(format!("bearer_token_env_var = {}", text(rest.next().ok_or("the variable is missing")?)))
+            if !env.is_empty() {
+                lines.push(format!("env = {{ {} }}", env.join(", ")));
             }
-            "--" => {
-                lines.push(format!("command = {}", text(rest.next().ok_or("the command is missing")?)));
-                let list: Vec<String> = rest.by_ref().map(|a| text(a)).collect();
-                if !list.is_empty() {
-                    lines.push(format!("args = [{}]", list.join(", ")));
+        }
+        Some("http") => {
+            let url = server.get("url").and_then(Value::as_str).ok_or("it has no URL")?;
+            lines.push(format!("url = {}", text(url)));
+            let mut token = server.get("bearerTokenEnvVar").and_then(Value::as_str);
+            for (key, value) in server.get("headers").and_then(Value::as_object).into_iter().flatten() {
+                let var = value.as_str().and_then(|v| v.strip_prefix("Bearer ${")).and_then(|v| v.strip_suffix('}'));
+                match var {
+                    Some(var) if key.eq_ignore_ascii_case("authorization") => token = Some(var),
+                    _ => return Err(format!("the page cannot copy the header {key} to Codex")),
                 }
             }
-            other => return Err(format!("the page cannot write the option {other}")),
+            if let Some(var) = token {
+                lines.push(format!("bearer_token_env_var = {}", text(var)));
+            }
         }
-    }
-    if !env.is_empty() {
-        lines.push(format!("env = {{ {} }}", env.join(", ")));
+        Some("sse") => return Err("Codex has no SSE servers".into()),
+        _ => return Err("the page does not know this kind of server".into()),
     }
     Ok(lines.join("\n") + "\n")
 }

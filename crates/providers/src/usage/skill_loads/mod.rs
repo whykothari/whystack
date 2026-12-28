@@ -1,12 +1,12 @@
-use crate::agents::{AGENTS, cached_result, load, save};
+use crate::agents::{AGENTS, cached_result, load};
 use crate::plugins::dirs;
+use crate::usage::log_cache::LogCache;
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs::{self, File};
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use whystack_base::shell_text::shell_commands;
 use whystack_base::whystack_folders::state_dir;

@@ -4,14 +4,19 @@ pub fn server(value: Value) -> Server {
     value.as_object().cloned().unwrap()
 }
 
+fn codex_entry(name: &str, server: &Server) -> Value {
+    let table: toml::Table = toml::from_str(&codex_table(name, server).unwrap()).unwrap();
+    serde_json::to_value(&table["mcp_servers"][name]).unwrap()
+}
+
 #[test]
 pub fn copies_stdio_both_ways() {
     let claude =
         from_claude(&json!({ "command": "npx", "args": ["-y", "@shopify/dev-mcp@latest"], "env": { "A": "1" } }))
             .unwrap();
     assert_eq!(
-        to_codex("shop", &claude).unwrap(),
-        ["mcp", "add", "shop", "--env", "A=1", "--", "npx", "-y", "@shopify/dev-mcp@latest"]
+        codex_entry("shop", &claude),
+        json!({ "command": "npx", "args": ["-y", "@shopify/dev-mcp@latest"], "env": { "A": "1" } })
     );
     let codex = from_codex(&json!({ "transport": { "type": "stdio", "command": "uvx", "args": ["blender-mcp"], "env": null, "env_vars": [], "cwd": null } })).unwrap();
     assert_eq!(to_claude(&codex).unwrap(), json!({ "type": "stdio", "command": "uvx", "args": ["blender-mcp"] }));
@@ -23,10 +28,7 @@ pub fn copies_http_with_a_token_variable() {
     let claude = to_claude(&codex).unwrap();
     assert_eq!(claude["headers"]["Authorization"], "Bearer ${TOKEN}");
     let back = from_claude(&claude).unwrap();
-    assert_eq!(
-        to_codex("a", &back).unwrap(),
-        ["mcp", "add", "a", "--url", "https://a.example/mcp", "--bearer-token-env-var", "TOKEN"]
-    );
+    assert_eq!(codex_entry("a", &back), json!({ "url": "https://a.example/mcp", "bearer_token_env_var": "TOKEN" }));
     let stacked = from_stack(&json!({ "type": "streamable-http", "url": "https://b.example/mcp" })).unwrap();
     assert_eq!(to_claude(&stacked).unwrap(), json!({ "type": "http", "url": "https://b.example/mcp" }));
 }

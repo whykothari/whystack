@@ -46,7 +46,6 @@ write 8 crates/stack/src/plugins/mod.rs
 write 5 crates/stack/src/registry/refresh.rs
 write 1 crates/stack/src/repo/write_lock.rs
 write 1 crates/stack/src/roles/dependencies.rs
-write 1 crates/stack/src/roles/mode_lists.rs
 write 3 crates/stack/src/roles/new_mode.rs
 write 12 crates/stack/src/skills/add_from_url.rs
 write 18 crates/stack/src/skills/deleted_skills.rs

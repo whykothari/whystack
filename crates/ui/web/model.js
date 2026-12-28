@@ -1,11 +1,17 @@
 export function frontmatter(text) {
   const out = {};
-  if (!text || !text.startsWith("---\n")) return out;
-  const end = text.indexOf("\n---", 3);
-  const lines = text.slice(4, end < 0 ? undefined : end).split("\n");
+  const clean = (text ?? "").replace(/\r\n/g, "\n");
+  if (!clean.startsWith("---\n")) return out;
+  const end = clean.indexOf("\n---", 3);
+  const lines = clean.slice(4, end < 0 ? undefined : end).split("\n");
+  let parent = null;
   lines.forEach((line, i) => {
-    const match = /^([A-Za-z0-9_-]+):\s*(.*)$/.exec(line);
-    if (!match || match[2] === "") return;
+    const nested = parent && /^\s+([\w-]+):\s*(\S.*)$/.exec(line);
+    if (nested) return (out[`${parent}.${nested[1]}`] = unquote(nested[2]));
+    const match = /^([\w-]+):\s*(.*)$/.exec(line);
+    if (!match) return;
+    parent = match[2] ? null : match[1];
+    if (parent) return;
     const block = /^([>|])[-+]?$/.exec(match[2]);
     if (!block) return (out[match[1]] = unquote(match[2]));
     const body = [];
@@ -52,61 +58,7 @@ function parseJson(text) {
   }
 }
 
-export function tomlSections(text) {
-  const sections = [];
-  let table = null;
-  let last = null;
-  for (const line of (text || "").split("\n")) {
-    const trimmed = line.trim();
-    if (trimmed.startsWith("[")) {
-      const name = trimmed.replace(/^\[+|\]+$/g, "").split(".")[0].replace(/"/g, "");
-      if (!table || table.name !== name) {
-        table = { name, kind: "table", lines: [] };
-        sections.push(table);
-      }
-      table.lines.push(line);
-    } else if (table) {
-      table.lines.push(line);
-    } else if (/^[A-Za-z0-9_."-]+\s*=/.test(trimmed)) {
-      last = { name: trimmed.split("=")[0].trim(), kind: "key", lines: [line] };
-      sections.push(last);
-    } else if (last && trimmed) {
-      last.lines.push(line);
-    }
-  }
-  return sections.map(({ name, kind, lines }) => ({ name, kind, text: lines.join("\n").trimEnd() }));
-}
-
-const STACK_TARGETS = {
-  "skills.off": { claude: "skillOverrides", codex: "skills.config" },
-};
-
-const HARNESSES = ["claude", "codex"];
-
-function tomlKeys(text) {
-  const keys = [];
-  for (const line of text.split("\n").slice(1)) {
-    const match = /^([A-Za-z0-9_-]+)\s*=\s*(.*)$/.exec(line);
-    if (match) keys.push({ name: match[1], lines: [match[2]] });
-    else if (keys.length && line.trim() && !line.trim().startsWith("#")) keys.at(-1).lines.push(line.trim());
-  }
-  return keys.map(({ name, lines }) => ({ name, value: lines.join(" ").replace(/\s+#.*$/, "") }));
-}
-
-function buildStack(path, text) {
-  const sections = tomlSections(text).filter((s) => s.kind === "table");
-  return {
-    path,
-    text,
-    generic: sections
-      .filter((s) => !HARNESSES.includes(s.name))
-      .map((s) => ({
-        name: s.name,
-        keys: tomlKeys(s.text).map((key) => ({ ...key, targets: STACK_TARGETS[`${s.name}.${key.name}`] ?? {} })),
-      })),
-    harness: sections.filter((s) => HARNESSES.includes(s.name)),
-  };
-}
+const STACK_FILE = "agents/stack.toml";
 
 export function skillLoad(skill) {
   return skill.claude === skill.codex ? skill.claude : "mixed";
@@ -207,9 +159,7 @@ export function buildModel(files) {
     })
     .sort((a, b) => (b.name === "core") - (a.name === "core") || (a.configs.length > 0) - (b.configs.length > 0) || a.name.localeCompare(b.name));
 
-  const shelf = paths.some((path) => path.startsWith("skills/"));
-  const shelfSkills = shelf ? buildShelf(paths, text, roles) : [];
-  const stackPath = "agents/stack.toml";
+  const shelfSkills = buildShelf(paths, text, roles);
   const styles = paths
     .filter((path) => /^output-styles\/[^/]+\.md$/.test(path))
     .map((path) => {
@@ -217,21 +167,17 @@ export function buildModel(files) {
       return { path, name: meta.name ?? path, description: meta.description ?? "", text: text.get(path) ?? "" };
     });
   const docs = paths
-    .filter((path) => (path.startsWith("agents/") && path !== stackPath) || ["mods/statusline/statusline.sh", "hooks/privacy-guard/privacy-guard.py"].includes(path))
+    .filter((path) => (path.startsWith("agents/") && path !== STACK_FILE) || ["mods/statusline/statusline.sh", "hooks/privacy-guard/privacy-guard.py"].includes(path))
     .map((path) => ({ path, text: text.get(path) ?? "" }));
 
   return {
     text,
     roles,
     tools,
-    stack: text.has(stackPath) ? buildStack(stackPath, text.get(stackPath) ?? "") : null,
     docs,
     styles,
-    shelf,
     shelfSkills,
-    skillCount: shelf
-      ? shelfSkills.length + tools.reduce((sum, tool) => sum + tool.skills.length, 0)
-      : [...roles, ...tools].reduce((sum, owner) => sum + owner.skills.length, 0),
+    skillCount: shelfSkills.length + tools.reduce((sum, tool) => sum + tool.skills.length, 0),
   };
 }
 
@@ -245,7 +191,7 @@ export function offLists(model) {
   const lists = Object.fromEntries(OFF_TABLES.map(([table]) => [table, []]));
   let table = null;
   let inList = false;
-  for (const line of (model.stack?.text ?? "").split("\n")) {
+  for (const line of (model.text.get(STACK_FILE) ?? "").split("\n")) {
     const head = /^\s*\[([^\][]+)\]\s*$/.exec(line);
     if (head) {
       table = head[1].trim();

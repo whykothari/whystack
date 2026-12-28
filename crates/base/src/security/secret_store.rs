@@ -1,9 +1,14 @@
-pub use crate::macos_keychain::SetError;
 #[cfg(any(test, feature = "testing"))]
 use crate::macos_keychain::test_store;
 
 #[cfg(any(test, feature = "testing"))]
+pub const REFUSED: &str = "refused-in-tests";
+
+#[cfg(any(test, feature = "testing"))]
 fn put(service: &str, account: &str, secret: &str) -> Result<(), String> {
+    if account == REFUSED {
+        return Err("the store refuses this account".into());
+    }
     test_store(|s| s.insert((format!("db:{service}"), account.into()), secret.into()));
     Ok(())
 }
@@ -61,9 +66,8 @@ fn drop_row(service: &str, account: &str) {
     }
 }
 
-pub fn set(service: &str, account: &str, secret: &str) -> Result<(), SetError> {
-    crate::macos_keychain::check_size(service, account, secret)?;
-    put(service, account, secret).map_err(SetError::Failed)?;
+pub fn set(service: &str, account: &str, secret: &str) -> Result<(), String> {
+    put(service, account, secret)?;
     crate::macos_keychain::delete(service, account);
     Ok(())
 }
@@ -102,8 +106,9 @@ mod tests {
     }
 
     #[test]
-    fn keeps_the_size_limit() {
+    fn keeps_a_long_secret() {
         let long = "x".repeat(5000);
-        assert_eq!(set("size-test", "a", &long), Err(SetError::TooLong));
+        set("size-test", "a", &long).unwrap();
+        assert_eq!(get("size-test", "a").unwrap(), Some(long));
     }
 }

@@ -110,7 +110,7 @@ export function modePanel(model, modes, mode, tab, refresh, { href = (id) => mod
   const title = el("h2", { tabIndex: -1 }, mode.name);
   title.dataset.key = "role-title";
   const stale = el("span");
-  if (model.shelf && !core) {
+  if (!core) {
     staleRoles().then((list) => {
       if (list.includes(mode.name)) stale.replaceWith(badge("needs Sync", "warning"));
     });
@@ -125,7 +125,7 @@ export function modePanel(model, modes, mode, tab, refresh, { href = (id) => mod
     el("div", { className: "detail-top" }, el("div", { className: "mode-head" },
       el("div", { className: "mode-head-text" },
         el("div", { className: "mode-title" }, mark(mode.name, null, 40), title, kind, stale, roleTokens(model, modes, mode),
-          model.shelf && !core ? syncButton(modes, mode, refresh) : null, core || !use ? null : useOnProject(model, mode)),
+          core ? null : syncButton(modes, mode, refresh), core || !use ? null : useOnProject(model, mode)),
         el("p", { className: "muted" }, mode.description || "No description."))),
     el("nav", { className: "tabs", ariaLabel: `Parts of ${mode.name}` }, ...tabs.map(([id, label]) => el("a", {
       className: `tab${id === open ? " active" : ""}`, href: href(id === tabs[0][0] ? null : id), ariaCurrent: id === open ? "page" : null, dataset: { label },

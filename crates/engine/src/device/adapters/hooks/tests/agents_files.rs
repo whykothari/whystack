@@ -26,7 +26,7 @@ fn scan<'a>(home: &'a Path, stack: &'a Path) -> Page<'a> {
 
 fn run(home: &Path, stack: &Path, path: &str, body: &Value) -> Result<(), String> {
     let (changes, ..) = scan(home, stack).plan(path, body)?;
-    changes.apply(home, Some(stack), false).map(|_| ())
+    changes.apply(home, Some(stack)).map(|_| ())
 }
 
 fn hook(home: &Path, stack: &Path, name: &str) -> Value {
@@ -37,7 +37,7 @@ fn hook(home: &Path, stack: &Path, name: &str) -> Value {
 
 fn create(home: &Path, stack: &Path, agents: &[&str]) {
     let text = r#"{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"bash ${CLAUDE_PLUGIN_ROOT}/run.sh","timeout":5}]}]}}"#;
-    run(home, stack, SAVE, &json!({"new":true,"name":"demo","agents":agents,"json":text})).unwrap();
+    run(home, stack, SAVE, &json!({"name":"demo","agents":agents,"json":text})).unwrap();
     put(stack, "hooks/demo/run.sh", "exit 2\n");
 }
 

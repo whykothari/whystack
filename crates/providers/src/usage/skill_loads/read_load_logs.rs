@@ -108,17 +108,15 @@ pub fn date_day(text: &str) -> Option<u64> {
 
 pub type LogFile = (PathBuf, usize, u64, u64);
 
-#[derive(Clone)]
-pub struct Entry {
-    pub size: u64,
-    pub time: u64,
-    pub offset: u64,
-    pub counts: Counts,
-}
-
-pub type Seen = HashMap<PathBuf, Entry>;
-
-pub static SEEN: Mutex<Option<Seen>> = Mutex::new(None);
+pub static SEEN: LogCache<Counts> = LogCache {
+    file: "usage-counts.json",
+    version: COUNT_VERSION,
+    key: "days",
+    to_json: days_json,
+    from_json: days_of,
+    read_log: read_lines,
+    seen: Mutex::new(None),
+};
 
 pub fn nanos(time: SystemTime) -> u64 {
     time.duration_since(UNIX_EPOCH).map_or(0, |d| u64::try_from(d.as_nanos()).unwrap_or(u64::MAX))
@@ -128,56 +126,16 @@ pub fn loads_of(value: &Value) -> Loads {
     value.as_object().into_iter().flatten().filter_map(|(k, v)| Some((k.clone(), v.as_u64()?))).collect()
 }
 
-pub fn counts_file() -> Result<PathBuf, String> {
-    Ok(state_dir()?.join("usage-counts.json"))
+pub fn days_json(counts: &Counts) -> Value {
+    let days = counts.days.iter().map(|(day, c)| (day.to_string(), json!({ "skills": c.skills, "mcp": c.mcp })));
+    Value::Object(days.collect())
 }
 
-pub fn load_seen() -> Seen {
-    let Some(saved) = counts_file().ok().and_then(|f| load(&f)).filter(|v| v["version"] == COUNT_VERSION) else {
-        return HashMap::new();
+pub fn days_of(value: &Value) -> Option<Counts> {
+    let day = |(day, c): (&String, &Value)| {
+        Some((day.parse().ok()?, DayCounts { skills: loads_of(&c["skills"]), mcp: loads_of(&c["mcp"]) }))
     };
-    saved["files"]
-        .as_object()
-        .into_iter()
-        .flatten()
-        .filter_map(|(path, e)| {
-            let days = e["days"]
-                .as_object()?
-                .iter()
-                .filter_map(|(day, c)| {
-                    let counts = DayCounts { skills: loads_of(&c["skills"]), mcp: loads_of(&c["mcp"]) };
-                    Some((day.parse().ok()?, counts))
-                })
-                .collect();
-            let entry = Entry {
-                size: e["size"].as_u64()?,
-                time: e["time"].as_u64()?,
-                offset: e["offset"].as_u64()?,
-                counts: Counts { days },
-            };
-            Some((PathBuf::from(path), entry))
-        })
-        .collect()
-}
-
-pub fn store_seen(seen: &Seen) -> Result<(), String> {
-    let files: Map<String, Value> = seen
-        .iter()
-        .map(|(path, e)| {
-            let days: Map<String, Value> = e
-                .counts
-                .days
-                .iter()
-                .map(|(day, c)| {
-                    let value = json!({ "skills": c.skills, "mcp": c.mcp });
-                    (day.to_string(), value)
-                })
-                .collect();
-            let value = json!({ "size": e.size, "time": e.time, "offset": e.offset, "days": days });
-            (path.to_string_lossy().into_owned(), value)
-        })
-        .collect();
-    save(&counts_file()?, &json!({ "version": COUNT_VERSION, "files": files }).to_string())
+    Some(Counts { days: value.as_object()?.iter().filter_map(day).collect() })
 }
 
 pub fn logs(dir: &Path, since: SystemTime, source: usize, out: &mut Vec<LogFile>) {
@@ -316,20 +274,4 @@ pub fn count_record(text: &str, kind: Kind, cwd: Option<&Path>) -> DayCounts {
         }
     }
     counts
-}
-
-pub fn plan(seen: &Seen, (path, source, size, time): &LogFile) -> Option<(u64, Counts)> {
-    match seen.get(path) {
-        Some(e) if e.size == *size && e.time == *time => None,
-        Some(e)
-            if *size >= e.size
-                && *time >= e.time
-                && e.offset <= *size
-                && !is_zst(path)
-                && SOURCES[*source].kind != Kind::Grok =>
-        {
-            Some((e.offset, e.counts.clone()))
-        }
-        _ => Some((0, Counts::default())),
-    }
 }
