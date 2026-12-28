@@ -1,5 +1,7 @@
 use super::*;
 
+mod agents;
+
 fn priced(rates: Value) -> Row {
     let table = model_prices::parse(&json!({ "m": rates }));
     let mut row = Row::default();
