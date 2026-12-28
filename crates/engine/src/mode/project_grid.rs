@@ -6,11 +6,16 @@ use whystack_providers::agents::{AGENTS, Agent, connected_agents};
 use whystack_stack::repo;
 
 fn differs(row: &ProjectMode) -> bool {
+    if adapters::project_skills::links(&row.dir, row)
+        .any(|(path, target, _)| fs::read_link(path).ok().as_deref() != Some(target))
+    {
+        return true;
+    }
     stop_mode::owned_files(row).into_iter().any(|(file, old)| {
         let entries = old.as_array().into_iter().flatten();
         let mut recorded = entries
             .filter_map(|entry| {
-                let wrote = entry.get("wrote")?;
+                let wrote = entry.get("wrote").or_else(|| entry.get("added"))?;
                 (!encryption::is_sealed(wrote)).then_some((entry, wrote))
             })
             .peekable();
@@ -21,7 +26,13 @@ fn differs(row: &ProjectMode) -> bool {
         let Some(now) = fs::read_to_string(&path).ok().and_then(|text| config_text::parse(&path, &text)) else {
             return true;
         };
-        recorded.any(|(entry, wrote)| json_paths::get(&now, &json_paths::path_of(entry)) != Some(wrote))
+        recorded.any(|(entry, wrote)| {
+            let current = json_paths::get(&now, &json_paths::path_of(entry));
+            if let Some(added) = entry.get("added").and_then(Value::as_array) {
+                return !current.and_then(Value::as_array).is_some_and(|list| added.iter().all(|v| list.contains(v)));
+            }
+            current != Some(wrote)
+        })
     })
 }
 
@@ -76,10 +87,23 @@ pub fn grid_json() -> Result<String, String> {
 }
 
 fn agent_row(dir: &Path, agent: &Agent, mode: Option<&ProjectMode>) -> Value {
-    let files: Vec<_> =
-        agent.project_files.iter().map(|path| json!({"path": path, "exists": dir.join(path).exists()})).collect();
+    let mut paths = agent.project_files.to_vec();
+    let owner = adapters::project_skills::owner(agent.id);
+    paths.extend(adapters::project_skills::folder(agent.id));
+    let mut extra = false;
+    for (id, path) in adapters::project_lists::EXTRA {
+        if id.split_once('.').is_some_and(|(prefix, _)| prefix == agent.id) {
+            extra |= mode.is_some_and(|m| m.old(id).is_some());
+            if !paths.contains(&path) {
+                paths.push(path);
+            }
+        }
+    }
+    let files: Vec<_> = paths.iter().map(|path| json!({"path": path, "exists": dir.join(path).exists()})).collect();
     let adapter = adapters::all().iter().find(|w| w.id() == agent.id || w.project_ids().contains(&agent.id));
-    let wrote = mode.filter(|m| m.has_mode()).is_some_and(|m| adapter.is_some_and(|w| w.old(m).is_some()));
+    let wrote = mode
+        .filter(|m| m.has_mode())
+        .is_some_and(|m| extra || !m.list(owner, "skills").is_empty() || adapter.is_some_and(|w| w.old(m).is_some()));
     let state = if wrote {
         "set"
     } else if files.iter().any(|file| file["exists"] == true) {
@@ -90,6 +114,12 @@ fn agent_row(dir: &Path, agent: &Agent, mode: Option<&ProjectMode>) -> Value {
     let writer = adapter.is_some_and(|w| w.settings().is_some());
     let mut row = json!({"id": agent.id, "name": agent.name, "state": state, "writer": writer, "files": files});
     if let Some(w) = adapter.filter(|w| !w.project_ids().is_empty()) {
+        row["skills"] = json!(mode.map(|m| m.list(owner, "skills")).unwrap_or_default());
+        if let Some(m) = mode {
+            row["note"] = m.agent(agent.id)["note"].clone();
+            row["off"] = json!(adapters::minus(&m.list(agent.id, "off"), &m.list(agent.id, "skippedOff")));
+            row["skippedOff"] = json!(m.list(agent.id, "skippedOff"));
+        }
         row["servers"] = mode.and_then(|m| m.agent(w.id()).get("servers")).cloned().unwrap_or(json!([]));
     }
     row

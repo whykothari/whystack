@@ -105,9 +105,14 @@ export function agentPage(project, id, base, refresh) {
         : existing ? "Kept the existing project server." : references;
       return el("div", { className: "row" }, el("code", {}, name), note(detail));
     });
+    const { skills = [], off = [], skippedOff = [], note: warning } = agent;
+    rows.push(...off.map((key) => el("div", { className: "row" }, el("code", {}, key), note("Turned off by the mode."))),
+      ...skippedOff.map((key) => el("div", { className: "row" }, el("code", {}, key), note(`Still on. ${name} cannot turn it off for one project.`))));
     return [el("div", { className: "agent-setup" }, title,
       modeBox,
+      warning ? el("p", { className: "warn" }, `${warning}.`) : null,
       box("Instructions", note(agents_md ? "AGENTS.md exists." : "AGENTS.md is missing.")),
+      box("Skills", skills.length ? el("div", { className: "rows" }, ...skills.map((skill) => el("div", { className: "row" }, el("code", {}, skill)))) : note("No mode skills recorded for this agent.")),
       box("MCP servers", rows.length ? el("div", { className: "rows" }, ...rows) : note("No mode servers recorded for this agent.")),
       box("Apply", note("This list is read-only. Apply the mode in Overview."),
         el("div", { className: "button-row" }, back, el("button", { type: "button", disabled: true }, "Apply"))))];

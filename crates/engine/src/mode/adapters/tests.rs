@@ -35,7 +35,7 @@ fn round_trip(ids: &[&str], rel: &str, before: &str, expected: &str) {
     let text = ctx.view.read(&file).unwrap().unwrap();
     assert_eq!(text, expected);
     assert!(!row.to_json().to_string().contains("fixture-credential-483"));
-    assert_eq!(stop_mode::owned_files(&row).len(), 1);
+    assert_eq!(stop_mode::owned_files(&row).len(), 1 + usize::from(ids.contains(&"copilot")));
     let setup = project_grid::setup(&dir, Some(&row), &state);
     for agent in setup["agents"].as_array().unwrap() {
         assert_eq!(agent["writer"], true);
@@ -54,11 +54,15 @@ fn round_trip(ids: &[&str], rel: &str, before: &str, expected: &str) {
 
 fn shared(ids: &[&str], token: &str, key: &str, auth: &str) {
     let prior = json!({"mcpServers":{"mine":{"command":"keep"}}});
-    let expected = json!({"mcpServers":{
+    let mut expected = json!({"mcpServers":{
         "mine":{"command":"keep"},
         "local":{"command":"run","args":["demo"],"env":{"TOKEN":token,"LANG":"en"}},
         "web":{"url":"https://example.org/mcp","headers":{"X-Key":key,"Authorization":auth},"type":"http"}
     }});
+    if ids == ["copilot"] {
+        expected["mcpServers"]["local"]["type"] = json!("local");
+        expected["mcpServers"]["local"]["tools"] = json!(["*"]);
+    }
     round_trip(ids, ".mcp.json", &json_paths::pretty(&prior), &json_paths::pretty(&expected));
 }
 
@@ -106,7 +110,8 @@ fn opencode() {
         "{}\n",
         &json_paths::pretty(&json!({"mcp":{"servers":{
             "local":{"type":"local","command":["run","demo"],"environment":{"TOKEN":"{env:TOKEN}","LANG":"en"}},
-            "web":{"url":"https://example.org/mcp","headers":{"X-Key":"{env:X_KEY}","Authorization":"Bearer {env:ACCESS}"},"type":"remote"}
+            "web":{"url":"https://example.org/mcp","headers":{"X-Key":"{env:X_KEY}","Authorization":"Bearer {env:ACCESS}"},"type":"remote"},
+            "off":{"disabled":true}
         }}})),
     );
 }
@@ -132,6 +137,10 @@ url = "https://example.org/mcp"
 [mcp_servers.web.headers]
 X-Key = "${X_KEY}"
 Authorization = "Bearer ${ACCESS}"
+
+[mcp_servers.off]
+enabled = false
+command = "disabled"
 "#,
     );
 }
@@ -143,7 +152,8 @@ fn antigravity_skips_secrets() {
         "{}\n",
         &json_paths::pretty(&json!({"mcpServers":{
             "public":{"serverUrl":"https://example.org/mcp"},
-            "plain":{"command":"run","env":{"LANG":"en"}}
+            "plain":{"command":"run","env":{"LANG":"en"}},
+            "off":{"disabled":true}
         }})),
     );
 }
