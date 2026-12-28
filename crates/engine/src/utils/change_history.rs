@@ -10,6 +10,8 @@ pub const DONE: &str = "done";
 pub const UNDONE: &str = "undone";
 pub const ROLLED_BACK: &str = "rolled back";
 
+const CRASHED: &str = "a crash left it pending";
+
 pub struct Entry {
     pub path: PathBuf,
     pub kind: String,
@@ -163,6 +165,21 @@ pub fn finish(db: &Connection, id: i64, state: &str, note: Option<&str>) -> Resu
     )
     .map_err(database::err)?;
     Ok(())
+}
+
+pub fn finish_crashed(db: &Connection, id: i64, left: Option<&str>) -> Result<(), String> {
+    let note = left.map_or(CRASHED.to_string(), |left| format!("{CRASHED}, {left}"));
+    finish(db, id, ROLLED_BACK, Some(&note))
+}
+
+pub fn crash_left_files(db: &Connection, table: &str, kind: &str) -> Result<bool, String> {
+    let note: Option<Option<String>> = db
+        .query_row(&format!("SELECT note FROM {table} WHERE kind = ?1 ORDER BY id DESC LIMIT 1"), params![kind], |r| {
+            r.get(0)
+        })
+        .optional()
+        .map_err(database::err)?;
+    Ok(note.flatten().is_some_and(|note| note.starts_with(CRASHED) && note != CRASHED))
 }
 
 fn row(r: &rusqlite::Row, table: &str) -> rusqlite::Result<Row> {

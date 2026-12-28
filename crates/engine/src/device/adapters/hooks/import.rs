@@ -33,6 +33,17 @@ fn hook_files(home: &Path, agents: &[String]) -> Vec<PathBuf> {
     files
 }
 
+fn files_of(item: &Value, home: &Path) -> Vec<String> {
+    let files = item["_sources"].as_array().into_iter().flatten().filter_map(|s| s["file"].as_str());
+    let mut files: Vec<String> = files.map(|f| f.replace(&*home.to_string_lossy(), "~")).collect();
+    files.dedup();
+    files
+}
+
+fn safe_name(name: &str, from: &[String], secret: fn(&str) -> bool) -> String {
+    if secret(name) { format!("a hook in {}", from.join(", ")) } else { name.to_owned() }
+}
+
 pub(crate) fn move_all(
     home: &Path,
     scratch: &Path,
@@ -64,12 +75,9 @@ pub(crate) fn move_all(
         let Some(item) = next else { break };
         let (id, name) = (text_of(item, "id")?.to_owned(), text_of(item, "name")?.to_owned());
         seen.insert(id.clone());
-        let from = item["_sources"].as_array().into_iter().flatten().filter_map(|s| s["file"].as_str());
-        let mut from: Vec<String> = from.map(|f| f.replace(&*scratch.to_string_lossy(), "~")).collect();
-        from.dedup();
+        let from = files_of(item, scratch);
         if secret(&item["entries"].to_string()) {
-            let name = if secret(&name) { format!("a hook in {}", from.join(", ")) } else { name };
-            out.left.push((name, "It holds a secret, so its file keeps it.".into()));
+            out.left.push((safe_name(&name, &from, secret), "It holds a secret, so its file keeps it.".into()));
             continue;
         }
         let on = edit::enabled(item);
@@ -131,7 +139,7 @@ pub(crate) fn add_off(home: &Path, stack: &Path, name: &str, text: &str) -> Resu
     changes.apply(home, Some(stack)).map(drop)
 }
 
-pub(crate) fn names(home: &Path, agents: &[String]) -> Vec<String> {
+pub(crate) fn names(home: &Path, agents: &[String], secret: fn(&str) -> bool) -> Vec<String> {
     let mut page = Page::new(home, None, vec![], Errors::default());
     if agents.iter().any(|a| a == "claude") {
         let file = Claude.settings(home);
@@ -146,5 +154,6 @@ pub(crate) fn names(home: &Path, agents: &[String]) -> Vec<String> {
         let doc = page.errors.read(&file);
         page.files("codex", &file, doc.get("hooks").unwrap_or(&doc), "outside", None);
     }
-    page.items.values().filter_map(|item| Some(item["name"].as_str()?.to_owned())).collect()
+    let one = |item: &Value| Some(safe_name(item["name"].as_str()?, &files_of(item, home), secret));
+    page.items.values().filter_map(one).collect()
 }

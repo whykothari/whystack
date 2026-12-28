@@ -346,6 +346,18 @@ pub fn run_text(program: &str, args: &[&str]) -> String {
     run_program::run(Spec::new(program).args(args)).ok().filter(|o| o.ok).map(|o| o.stdout).unwrap_or_default()
 }
 
+pub fn agent_list<X: Default>(ctx: &mut Ctx<X>, program: &str, args: &[&str]) -> Option<String> {
+    let text = run_program::run(Spec::new(program).args(args)).ok().filter(|o| o.ok).map(|o| o.stdout);
+    let text = text.filter(|text| !args.contains(&"--json") || serde_json::from_str::<Value>(text).is_ok());
+    if text.is_none() {
+        ctx.say(format!(
+            "{program} {} failed, so whystack installs no plugins of the marketplace in it. Run whystack link again later",
+            args.join(" ")
+        ));
+    }
+    text
+}
+
 pub fn listed(text: String) -> Value {
     serde_json::from_str(&text).unwrap_or(json!([]))
 }

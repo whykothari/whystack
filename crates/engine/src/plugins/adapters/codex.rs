@@ -1,7 +1,7 @@
 use super::super::register_plugins::act;
 use super::super::switch_plugins::edit_toml;
 use super::*;
-use crate::utils::run_acts::run_text;
+use crate::utils::run_acts::agent_list;
 use whystack_providers::agents::adapters::codex::codex_config;
 use whystack_providers::plugins::{codex_trusted, read_codex, run, same_dir};
 
@@ -67,7 +67,8 @@ impl PluginAdapter for Codex {
             ctx.say(format!("the Codex marketplace of the stack has another name than the Claude one, {market}, so whystack installs no plugins in Codex. Give both one name"));
             skip = true;
         }
-        let source = run_text("codex", &["plugin", "marketplace", "list"])
+        let Some(markets) = agent_list(ctx, "codex", &["plugin", "marketplace", "list"]) else { return Ok(true) };
+        let source = markets
             .lines()
             .find_map(|l| {
                 let mut parts = l.splitn(2, [' ', '\t']);

@@ -190,5 +190,16 @@ fn manifest_and_default_file_share_one_plugin() {
     fs::remove_dir_all(dir).unwrap();
 }
 
+#[test]
+fn a_hook_name_shows_no_secret() {
+    let dir = fixture("names");
+    let hooks = r#"{"hooks":{"Stop":[{"hooks":[{"command":"DB_PASSWORD=hunter2 true"},{"type":"http","url":"https://me:pass@example.com?token=x"}]}]}}"#;
+    put(&dir, ".claude/settings.json", hooks);
+    let mut names = import::names(&dir, &["claude".into()], |text| text.contains("hunter2"));
+    names.sort();
+    assert_eq!(names, ["a hook in ~/.claude/settings.json", "example.com"]);
+    fs::remove_dir_all(dir).unwrap();
+}
+
 mod agents_files;
 mod writes;

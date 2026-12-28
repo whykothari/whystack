@@ -1,5 +1,6 @@
+use crate::device::HISTORY;
 use crate::device::adapters::links;
-use crate::utils::{change_lock, undo_files::rollback_stale};
+use crate::utils::{change_history, change_lock, undo_files::rollback_stale};
 use std::fs::{self, File};
 use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
@@ -10,6 +11,7 @@ use whystack_providers::agents::{AGENTS, acts};
 use whystack_stack::find_stack::{self, short};
 
 pub const ROOM: &str = ".whystack-import.";
+pub const KIND: &str = "import";
 const MARK: &str = ".git/whystack-import";
 
 pub struct Room {
@@ -88,12 +90,15 @@ pub fn clear(home: &Path, stack: &Path) -> Result<(), String> {
     find_stack::load();
     let state = state_dir()?;
     let _lock = change_lock::lock(&state)?;
+    let mut in_part = false;
     if state.join(database::FILE).is_file() {
-        rollback_stale(&database::open_in(&state)?, &state)?;
+        let db = database::open_in(&state)?;
+        rollback_stale(&db, &state)?;
+        in_part = change_history::crash_left_files(&db, HISTORY, KIND)?;
     }
-    if linked(home, stack) {
+    if in_part || linked(home, stack) {
         return Err(format!(
-            "a setup stopped half way, and your files still link to {}. Run whystack link to finish it",
+            "a setup stopped half way, and your files can still use {}. Run whystack link to finish it",
             short(stack)
         ));
     }

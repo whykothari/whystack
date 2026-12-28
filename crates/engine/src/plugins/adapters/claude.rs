@@ -1,7 +1,7 @@
 use super::super::register_plugins::act;
 use super::*;
 use crate::staged_files::{self, Edit};
-use crate::utils::run_acts::{listed, run_text};
+use crate::utils::run_acts::{agent_list, listed};
 use serde_json::Map;
 use whystack_providers::plugins::{read_claude, read_config, read_json, run, same_dir};
 use whystack_stack::find_stack::short;
@@ -99,8 +99,11 @@ impl PluginAdapter for Claude {
     fn register<X: Default>(&self, ctx: &mut Ctx<X>, job: &Register) -> Result<bool, String> {
         let (market, repo) = (job.market, job.repo);
         let repo_text = repo.display().to_string();
-        let markets = listed(run_text("claude", &["plugin", "marketplace", "list", "--json"]));
-        let source = markets
+        let Some(markets) = agent_list(ctx, "claude", &["plugin", "marketplace", "list", "--json"]) else {
+            return Ok(true);
+        };
+        let Some(have) = agent_list(ctx, "claude", &["plugin", "list", "--json"]) else { return Ok(true) };
+        let source = listed(markets)
             .as_array()
             .into_iter()
             .flatten()
@@ -116,7 +119,7 @@ impl PluginAdapter for Claude {
         } else {
             act(ctx, "claude", &["plugin", "marketplace", "update", market]);
         }
-        let have = listed(run_text("claude", &["plugin", "list", "--json"]));
+        let have = listed(have);
         let have: Vec<String> =
             have.as_array().into_iter().flatten().filter_map(|p| p["id"].as_str().map(str::to_string)).collect();
         for name in job.names.iter().filter(|_| !skip) {

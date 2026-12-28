@@ -107,7 +107,7 @@ pub fn build(room: &Path, want: &Want) -> Result<Built, String> {
     built.left.extend(hooks.left.iter().map(|(name, why)| Left::new(name, "hook", why)));
     let waiting: Vec<String> = want.agents.iter().filter(|a| !runs(a)).cloned().collect();
     built.left.extend(
-        import::names(&want.home, &waiting).iter().map(|name| {
+        import::names(&want.home, &waiting, secrets::holds_secret).iter().map(|name| {
             Left::new(name, "hook", "The command of its agent is not installed, so a plugin cannot run it.")
         }),
     );
