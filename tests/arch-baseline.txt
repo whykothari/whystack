@@ -1,4 +1,3 @@
-agent-name 4 crates/engine/src/device/link_stack.rs
 agent-name 1 crates/engine/src/device/own_plugin.rs
 agent-name 10 crates/engine/src/mode/mode_diff/seen.rs
 agent-name 4 crates/engine/src/mode/mode_diff/unified.rs
@@ -18,7 +17,6 @@ agent-name 1 crates/projects/src/files/can_write.rs
 agent-name 1 crates/projects/src/files/file_tree.rs
 agent-name 1 crates/projects/src/project/mod.rs
 agent-name 10 crates/projects/src/project/refuse_links.rs
-agent-name 5 crates/projects/src/this_computer.rs
 agent-name 7 crates/stack/src/agent_settings.rs
 agent-name 3 crates/stack/src/hooks/mod.rs
 agent-name 7 crates/stack/src/plugins/check_marketplaces.rs

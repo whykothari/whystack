@@ -1,6 +1,11 @@
 pub mod claude;
 pub mod codex;
 pub mod hooks;
+pub(super) mod links;
+mod list_text;
+pub(crate) mod skill_lists;
+#[cfg(test)]
+mod tests;
 
 use super::*;
 

@@ -90,7 +90,7 @@ The outside plugins that the role file lists and a sub-role leaves out are off i
 
 whystack brings skills, plugins, MCP servers, and hooks. It does not manage agent settings, such as the theme, the model, the sandbox, or the domains that agent shell commands can reach. You set them in each agent.
 
-`agents/stack.toml` of the stack holds the skills that are off, the plugins, the plugin marketplaces, and the hooks. `whystack link` copies only these into `~/.claude/settings.json` and `~/.codex/config.toml`, and leaves every other key as it is. A role or a mode sets only skills, plugins, and MCP servers, so `whystack check` fails on a `[network]`, `[claude]`, or `[codex]` table in a role config.
+`agents/stack.toml` of the stack holds the skills that are off, the plugins, the plugin marketplaces, and the hooks. `whystack link` copies only these into `~/.claude/settings.json` and `~/.codex/config.toml`, and leaves every other key as it is. It adds the skills that are off to the settings of Copilot, Antigravity, Grok Build, OpenCode, and Pi, and links `agents/AGENTS.md` as the rules file of each connected agent. Cursor has no file for either. A role or a mode sets only skills, plugins, and MCP servers, so `whystack check` fails on a `[network]`, `[claude]`, or `[codex]` table in a role config.
 
 ## Commands
 
