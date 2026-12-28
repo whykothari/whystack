@@ -33,6 +33,9 @@ fn check_link(link: &Path, dest: &Path) -> io::Result<()> {
             {
                 return Ok(());
             }
+            if !link.exists() && link.read_link()?.starts_with(dest) {
+                return Ok(());
+            }
         }
         _ => {}
     }

@@ -117,9 +117,17 @@ fn fetch() -> Result<Vec<Value>, String> {
 
 const FORMAT: u64 = 2;
 
+fn file() -> Result<PathBuf, String> {
+    Ok(state_dir()?.join("acp-registry.json"))
+}
+
+fn saved() -> Option<Value> {
+    load(&file().ok()?).filter(|v| v["format"] == FORMAT && v["agents"].is_array() && v["platform"] == PLATFORM)
+}
+
 fn registry(max_age: Option<u64>) -> Result<Value, String> {
-    let file = state_dir()?.join("acp-registry.json");
-    let saved = load(&file).filter(|v| v["format"] == FORMAT && v["agents"].is_array() && v["platform"] == PLATFORM);
+    let file = file()?;
+    let saved = saved();
     if let Some(data) = &saved {
         let age = seconds_now().saturating_sub(data["fetchedAt"].as_u64().unwrap_or(0));
         if max_age.is_none_or(|limit| age < limit) {

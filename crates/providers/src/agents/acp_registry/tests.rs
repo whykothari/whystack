@@ -153,6 +153,14 @@ fn installs_archive_and_preserves_the_old_install() {
     assert!(install(&bare, b"bad").is_err());
     assert_eq!(fs::read_to_string(home.join(ROOT).join("demo/tool")).unwrap(), "new");
     assert_eq!(fs::read_dir(home.join(ROOT)).unwrap().count(), 1);
+    fs::remove_dir_all(home.join(ROOT).join("demo")).unwrap();
+    fs::remove_file(&link).unwrap();
+    symlink(home.join("gone/tool"), &link).unwrap();
+    assert!(install(&bare, b"bad").is_err());
+    fs::remove_file(&link).unwrap();
+    symlink(home.join(ROOT).join("demo/tool"), &link).unwrap();
+    install(&bare, b"again").unwrap();
+    assert_eq!(fs::read_to_string(&link).unwrap(), "again");
 }
 
 #[cfg(target_os = "macos")]

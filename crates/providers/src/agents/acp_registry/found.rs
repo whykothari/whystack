@@ -108,7 +108,10 @@ impl Scan {
 }
 
 pub(crate) fn found_rows() -> Vec<Value> {
-    let Ok(saved) = registry(None) else { return Vec::new() };
+    let Some(saved) = saved() else {
+        std::thread::spawn(|| registry(None));
+        return Vec::new();
+    };
     let Some(agents) = saved["agents"].as_array() else { return Vec::new() };
     Scan::new().map(|scan| scan.rows(agents)).unwrap_or_default()
 }

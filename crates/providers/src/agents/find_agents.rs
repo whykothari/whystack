@@ -120,7 +120,9 @@ fn provider_row(agent: &Agent, mut row: Value) -> Value {
     if let Some(path) = row["app"].as_str()
         && CHAT_APPS.iter().any(|app| Path::new(path).ends_with(app.file))
     {
-        row["app"] = Value::Null;
+        let own: Vec<&str> =
+            agent.apps.iter().copied().filter(|name| !CHAT_APPS.iter().any(|app| app.file == *name)).collect();
+        row["app"] = json!(app_path(&own).as_deref().map(short));
     }
     let (state, message) = status(agent, &row);
     row["status"] = json!(state);
@@ -193,11 +195,11 @@ mod tests {
 
     #[test]
     fn chat_apps_do_not_supply_an_agent() {
-        for (agent, app) in [(&AGENTS[0], "Claude.app"), (&AGENTS[1], "ChatGPT.app")] {
-            let row = provider_row(agent, json!({"app": format!("~/Applications/{app}")}));
-            assert!(row["app"].is_null());
-            assert_eq!(row["status"], "missing");
-        }
+        let row = provider_row(&AGENTS[0], json!({"app": "~/Applications/Claude.app"}));
+        assert!(row["app"].is_null());
+        assert_eq!(row["status"], "missing");
+        let row = provider_row(&AGENTS[1], json!({"app": "~/Applications/ChatGPT.app"}));
+        assert!(!row["app"].as_str().is_some_and(|path| path.ends_with("ChatGPT.app")));
         let row = provider_row(&AGENTS[1], json!({"app": "/Applications/Codex.app"}));
         assert_eq!(row["status"], "ready");
     }
