@@ -9,7 +9,7 @@ pub const AGENT: Agent = Agent {
     bins: &["opencode"],
     apps: &[],
     config: ".config/opencode",
-    mcp: false,
+    mcp: true,
     acp: "opencode",
     install: Install::Formula("opencode"),
     site: "https://opencode.ai",

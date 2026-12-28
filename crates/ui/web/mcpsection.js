@@ -27,7 +27,8 @@ function serverName(name) {
   if (plugin) return [el("span", { className: "prefix" }, `plugin ${plugin[1] === plugin[2] ? "" : `${plugin[1]} `}`), plugin[2]];
   return [name];
 }
-const SIGN_IN_ELSEWHERE = { claude: "Sign in with /mcp in Claude.", codex: "Run codex mcp login.", opencode: "Run opencode mcp auth." };
+const SIGN_IN_ELSEWHERE = { claude: "Sign in with /mcp in Claude.", codex: "Run codex mcp login.", pi: "Run /login in Pi." };
+const NO_LOGOUT = ["grok"];
 const MCP_RANK = { needs_login: 0, failed: 0, pending: 1 };
 const mcpRank = (server, agents) => Math.min(...agents.map((a) => MCP_RANK[server[a]?.state] ?? 2));
 const mcpLast = new Map();
@@ -112,11 +113,11 @@ export function mcpSection(project, line, only = null, options = {}) {
   };
 
   const switchFor = (agent, name, on) => {
-    const button = el("button", { type: "button", className: "switch", role: "switch", ariaChecked: String(on), ariaLabel: `${name} in ${AGENT_NAMES[agent]}`, title: on ? `Remove from ${AGENT_NAMES[agent]}` : `Add to ${AGENT_NAMES[agent]}` });
+    const button = el("button", { type: "button", className: "switch", role: "switch", ariaChecked: String(on), ariaLabel: `${name} in ${AGENT_NAMES[agent]}`, title: on ? `Turn off in ${AGENT_NAMES[agent]}` : `Turn on in ${AGENT_NAMES[agent]}` });
     button.onclick = async () => {
       if (button.ariaDisabled === "true") return;
       button.ariaDisabled = "true";
-      status.textContent = `${on ? "Removing" : "Adding"} ${name} ${on ? "from" : "to"} ${AGENT_NAMES[agent]}.`;
+      status.textContent = `Turning ${name} ${on ? "off" : "on"} in ${AGENT_NAMES[agent]}.`;
       try {
         await postJson("api/mcp/toggle", { dir: project.dir, agent, name, on: !on });
       } catch (error) {
@@ -124,10 +125,10 @@ export function mcpSection(project, line, only = null, options = {}) {
         openInspector(on ? "Turn off" : "Turn on", el("p", { className: "warn" }, error.message));
         return;
       }
-      const done = `${on ? "Removed" : "Added"} ${name} ${on ? "from" : "to"} ${AGENT_NAMES[agent]}.`;
+      const done = `${name} is ${on ? "off" : "on"} in ${AGENT_NAMES[agent]}.`;
       on = !on;
       button.ariaChecked = String(on);
-      button.title = on ? `Remove from ${AGENT_NAMES[agent]}` : `Add to ${AGENT_NAMES[agent]}`;
+      button.title = on ? `Turn off in ${AGENT_NAMES[agent]}` : `Turn on in ${AGENT_NAMES[agent]}`;
       button.ariaDisabled = null;
       status.textContent = done;
       const failed = await load();
@@ -170,7 +171,7 @@ export function mcpSection(project, line, only = null, options = {}) {
     if (!info) return el("span", { className: "mcp-cell" }, el("span", { className: "muted" }, error ? "cannot read" : "not set up"));
     if (collect) {
       let saved = !["disabled", "off"].includes(info.state);
-      const input = el("input", { type: "checkbox", checked: saved, ariaLabel: `${server.name} in ${AGENT_NAMES[agent]}` });
+      const input = el("input", { type: "checkbox", checked: saved, disabled: info.switch === false, title: info.why ?? "", ariaLabel: `${server.name} in ${AGENT_NAMES[agent]}` });
       const plugin = server.name.match(/^plugin:([^:]+):/)?.[1] ?? (info.plugin ? server.stack.split("/").at(-1) : null);
       input.onchange = async () => {
         const on = input.checked;
@@ -198,12 +199,12 @@ export function mcpSection(project, line, only = null, options = {}) {
     else if (info.plugin) parts.push(pluginSwitch(agent, server));
     parts.push(badge(text, tone));
     if (info.plugin) parts.push(el("span", { className: "muted small-text mcp-detail" }, "from the plugin"));
-    if (info.why) parts.push(el("span", { className: "muted small-text mcp-detail" }, `Cannot turn on: ${info.why}`));
+    if (info.why) parts.push(el("span", { className: "muted small-text mcp-detail" }, `Cannot turn ${["off", "disabled"].includes(info.state) ? "on" : "off"}: ${info.why}`));
     if (info.detail && !job) parts.push(el("span", { className: "muted small-text mcp-detail" }, info.detail));
     const waiting = job?.state === "waiting";
-    if (info.remote && !waiting && info.state === "needs_login") {
+    if (info.remote && !info.providerLogin && !waiting && info.state === "needs_login") {
       parts.push(el("button", { type: "button", className: "small", ariaLabel: `Sign in to ${server.name} in ${AGENT_NAMES[agent]}`, onclick: () => act("login", agent, server.name) }, "Sign in"));
-    } else if (info.remote && !job && info.state === "ok" && info.auth !== "token" && info.auth !== "none") {
+    } else if (info.remote && !NO_LOGOUT.includes(agent) && !job && info.state === "ok" && info.auth !== "token" && info.auth !== "none") {
       parts.push(el("button", { type: "button", className: "small quiet", ariaLabel: `Log out of ${server.name} in ${AGENT_NAMES[agent]}`, onclick: () => askLogout(agent, server.name) }, "Log out"));
     } else if (!waiting && info.state === "needs_login") {
       parts.push(el("span", { className: "muted small-text" }, SIGN_IN_ELSEWHERE[agent] ?? `Sign in from ${AGENT_NAMES[agent] ?? agent}.`));
@@ -229,6 +230,13 @@ export function mcpSection(project, line, only = null, options = {}) {
     return fold;
   });
 
+  const flatRows = (data) => {
+    const [agent] = data.agents;
+    const rows = data.servers.filter((server) => server[agent]?.copy !== false);
+    return rows.length ? [el("div", { className: "rows", role: "list", ariaLabel: "MCP servers" }, ...rows.map((server) =>
+      el("div", { className: "row agent-row", role: "listitem", style: "grid-template-columns: minmax(120px, 1fr) minmax(0, 2fr)" }, withMark(el("span", {}, ...serverName(server.name)), server.name, null, 24), cell(agent, server, data.jobs, data.errors?.[agent]))))] : [];
+  };
+
   const show = (all, at) => {
     drawn = true;
     onData?.(all, at);
@@ -237,7 +245,7 @@ export function mcpSection(project, line, only = null, options = {}) {
     const data = { ...all, agents, servers: pick ? listed.filter(pick) : listed };
     const errors = Object.entries(data.errors ?? {}).filter(([agent]) => agents.includes(agent)).map(([agent, e]) => el("p", { className: "warn" }, `${AGENT_NAMES[agent] ?? agent}: ${e}`));
     const focused = holder.contains(document.activeElement);
-    const blocks = collect ? [] : agentRows(data);
+    const blocks = collect ? [] : data.agents.length === 1 && only ? flatRows(data) : agentRows(data);
     keepFocus(holder, () => holder.replaceChildren(
       ...errors,
       !collect
