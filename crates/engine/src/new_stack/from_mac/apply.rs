@@ -32,7 +32,7 @@ impl Job for Import {
     type State = DeviceState;
 
     fn kind(&self) -> &'static str {
-        "import"
+        leftover::KIND
     }
 
     fn history(&self) -> &'static str {
@@ -102,7 +102,7 @@ fn run(job: &Import, state: &State) -> Result<Vec<String>, Failed> {
     outcome_result(outcome).map(|()| said).map_err(|why| Failed { why, in_part })
 }
 
-fn take_back(home: &Path, dir: &Path, failed: Failed) -> String {
+fn take_back(home: &Path, dir: &Path, failed: Failed, agents_back: impl FnOnce()) -> String {
     if failed.in_part || leftover::linked(home, dir) {
         leftover::unmark(dir);
         return format!(
@@ -111,6 +111,7 @@ fn take_back(home: &Path, dir: &Path, failed: Failed) -> String {
             short(dir)
         );
     }
+    agents_back();
     let _ = fs::remove_dir_all(dir);
     find_stack::load();
     failed.why
@@ -143,13 +144,13 @@ pub fn apply(want: &Want, sum: Option<&str>) -> Result<Vec<String>, String> {
     let file = whystack_folders::home_dir_of("state")?.join(connected_agents::FILE);
     let old = fs::read_to_string(&file).ok();
     let job = Import { moves: built.moves, rules: built.rules, edits: built.edits };
-    let mut said = run(&job, &state).map_err(|failed| {
+    let agents_back = || {
         let _ = match &old {
             Some(text) => write_text(&file, text, None),
             None => fs::remove_file(&file).map_err(|e| e.to_string()),
         };
-        take_back(&want.home, &dir, failed)
-    })?;
+    };
+    let mut said = run(&job, &state).map_err(|failed| take_back(&want.home, &dir, failed, agents_back))?;
     leftover::unmark(&dir);
     said.push(format!("put your stack in {}. To put your files back, run whystack undo --computer", short(&dir)));
     Ok(said)

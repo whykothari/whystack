@@ -46,7 +46,7 @@ fn made_up(name: &str) -> PathBuf {
         put(
             &home,
             &format!("bin/{tool}"),
-            "#!/bin/sh\necho \"${0##*/} $*\" >> \"$HOME/tmp/log\"\ncase \"$*\" in\n*--json*) echo '[]' ;;\n\"plugin add echo\"*) [ ! -f \"$HOME/tmp/stop\" ] || . \"$HOME/tmp/stop\" ;;\nesac\n",
+            "#!/bin/sh\necho \"${0##*/} $*\" >> \"$HOME/tmp/log\"\ncase \"$*\" in\n*\"plugin marketplace list\"*) [ ! -f \"$HOME/tmp/deaf\" ] || exit 1; echo '[]' ;;\n*--json*) echo '[]' ;;\n\"plugin add echo\"*) [ ! -f \"$HOME/tmp/stop\" ] || . \"$HOME/tmp/stop\" ;;\nesac\n",
         );
         fs::set_permissions(home.join("bin").join(tool), fs::Permissions::from_mode(0o755)).unwrap();
     }
@@ -212,6 +212,13 @@ fn failed() {
     let (home, want) = here();
     fill(&home);
     let before = state_of(&home);
+    put(&home, "tmp/deaf", "");
+    let why = apply(&want, None).unwrap_err();
+    assert!(why.contains("plugin marketplace list"), "{why}");
+    assert_eq!(state_of(&home), before);
+    assert!(!fs::read_to_string(home.join("tmp/log")).unwrap().contains("marketplace add"));
+    fs::remove_file(home.join("tmp/deaf")).unwrap();
+
     put(&home, "tmp/stop", "exit 1");
     let why = apply(&want, None).unwrap_err();
     assert!(why.contains("codex plugin failed") && !why.contains("stays in"), "{why}");
@@ -229,6 +236,7 @@ fn failed() {
     assert!(why.contains("Your stack stays in ~/.whystack/stack"), "{why}");
     assert!(home.join(".whystack/stack/skills/draw/SKILL.md").is_file());
     assert_eq!(fs::read_to_string(link).unwrap(), "mine\n");
+    assert_eq!(whystack_providers::agents::connected_agents::load().unwrap().connected, want.agents);
 }
 
 #[test]
@@ -370,3 +378,5 @@ fn workspace() {
     let again: Value = serde_json::from_str(&project_items::add_json(&body).unwrap()).unwrap();
     assert_eq!(again["copied"], json!([]));
 }
+
+mod crash;
