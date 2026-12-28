@@ -1,15 +1,7 @@
 use super::*;
 
 fn page<'a>(home: &'a Path, stack: Option<&'a Path>) -> Page<'a> {
-    Page {
-        home,
-        stack,
-        connected: vec!["claude".into(), "codex".into(), "other".into()],
-        settings: Value::Null,
-        config: Value::Null,
-        items: BTreeMap::new(),
-        errors: Errors::default(),
-    }
+    Page::new(home, stack, vec!["claude".into(), "codex".into(), "other".into()], Errors::default())
 }
 
 fn fixture(name: &str) -> PathBuf {

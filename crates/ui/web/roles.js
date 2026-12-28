@@ -1,10 +1,9 @@
-import { el, icon, badge, postJson } from "./dom.js";
+import { el, icon, badge, foldToggle, plural, postJson } from "./dom.js";
 import { mark, withMark } from "./marks.js";
 import { staleRoles, whileBusy, askModal } from "./edit.js";
 import { openPickMode } from "./pickmode.js";
 import { modesOf, subRolesOf, modeHref, takeMade, costs, readSizes, tokenTotals } from "./modes.js";
 import { wizardPanel } from "./wizard.js";
-import { plural } from "./wizardparts.js";
 import { filesTab, projectsTab } from "./rolefiles.js";
 import { modeLists, without, withAll } from "./rolelists.js";
 import { listPage } from "./roletable.js";
@@ -134,7 +133,7 @@ export function modePanel(model, modes, mode, tab, refresh, { href = (id) => mod
     ...body.filter(Boolean));
 }
 
-let railFolded = false;
+const railFold = { folded: false };
 
 function page(modes, selected, panel) {
   const list = rail(modes, selected);
@@ -144,17 +143,7 @@ function page(modes, selected, panel) {
   const split = el("div", { className: "split roles-split" },
     el("div", { className: "rail-col" }, el("div", { className: "rail-head" }, el("span", {}, "Roles"), fold), list),
     panel);
-  const setFold = () => {
-    split.classList.toggle("folded", railFolded);
-    fold.ariaExpanded = String(!railFolded);
-    fold.ariaLabel = railFolded ? "Show the role list" : "Hide the role list";
-    fold.title = fold.ariaLabel;
-  };
-  fold.onclick = () => {
-    railFolded = !railFolded;
-    setFold();
-  };
-  setFold();
+  foldToggle(fold, split, "the role list", railFold);
   return [
     el("h1", { className: "visually-hidden" }, "Roles"),
     split,

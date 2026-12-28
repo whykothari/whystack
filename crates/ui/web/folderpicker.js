@@ -1,4 +1,4 @@
-import { el, icon, badge, getJson, postJson } from "./dom.js";
+import { el, icon, badge, getJson, plural, postJson } from "./dom.js";
 
 function folderNode(label, dir, badges, children, kind = "folder") {
   const head = [icon(kind), el("span", { className: "picked-name", title: dir }, label), ...badges];
@@ -28,9 +28,6 @@ function folderCounts(tree) {
   const subs = tree.projects.reduce((n, p) => n + p.subs.length, 0);
   const worktrees = tree.projects.reduce((n, p) => n + p.worktrees.length + p.subs.reduce((m, s) => m + s.worktrees.length, 0), 0);
   return [plural(tree.projects.length, "project"), subs ? plural(subs, "sub-project") : "", worktrees ? plural(worktrees, "worktree") : ""].filter(Boolean).join(" · ");
-}
-function plural(n, word) {
-  return `${n} ${word}${n === 1 ? "" : "s"}`;
 }
 export function folderPicker() {
   const paths = [];

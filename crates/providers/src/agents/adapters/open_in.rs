@@ -40,16 +40,7 @@ pub fn list_json(dir: &str) -> Result<String, String> {
 }
 
 fn folder_url(dir: &str) -> String {
-    use std::fmt::Write;
-    let mut url = String::from("claude://code/new?folder=");
-    for byte in dir.bytes() {
-        if byte.is_ascii_alphanumeric() || b"-._~".contains(&byte) {
-            url.push(byte as char);
-        } else {
-            write!(url, "%{byte:02X}").unwrap();
-        }
-    }
-    url
+    format!("claude://code/new?folder={}", whystack_base::web_request::query_part(dir))
 }
 
 fn command(entry: &Entry, dir: &str) -> Result<Spec, String> {

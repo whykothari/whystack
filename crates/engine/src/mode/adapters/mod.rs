@@ -24,10 +24,8 @@ impl OwnedFile {
     fn checked_path(&self, dir: &Path) -> Result<PathBuf, String> {
         let path = dir.join(self.rel);
         whystack_projects::files::no_links_between(dir, &path)?;
-        for file in [&path, &dir.join(format!("{}.new", self.rel))] {
-            if file.is_symlink() {
-                return Err(format!("{} is a symbolic link. Nothing changed", short(file)));
-            }
+        if path.is_symlink() {
+            return Err(format!("{} is a symbolic link. Nothing changed", short(&path)));
         }
         Ok(path)
     }

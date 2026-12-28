@@ -104,6 +104,22 @@ export async function getJson(url, options) {
   return body;
 }
 
+export function readStored(key) {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+export function store(key, text) {
+  try {
+    localStorage.setItem(key, text);
+  } catch {}
+}
+
+export const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+export const changeCounts = (added, removed) => [el("span", { className: "token-add" }, `+${added}`), " ", el("span", { className: "token-del" }, `\u2212${removed}`)];
 export const shortVersion = (v) => (v ? String(v).replace(/-[0-9a-f]{7,}$/, "") : v);
 export const versionText = (v) => el("span", { title: v && shortVersion(v) !== v ? v : "" }, shortVersion(v));
 
@@ -293,6 +309,51 @@ export function inspectorOpen() {
   return !inspector().hidden;
 }
 
+export function closeOnBackdrop(dialog) {
+  let downOnBackdrop = false;
+  dialog.addEventListener("pointerdown", (event) => (downOnBackdrop = event.target === dialog));
+  dialog.addEventListener("click", (event) => {
+    if (downOnBackdrop && event.target === dialog) dialog.close();
+    downOnBackdrop = false;
+  });
+}
+
+export function foldToggle(button, root, noun, state) {
+  const draw = () => {
+    root.classList.toggle("folded", state.folded);
+    button.ariaExpanded = String(!state.folded);
+    button.ariaLabel = button.title = `${state.folded ? "Show" : "Hide"} ${noun}`;
+  };
+  button.onclick = () => {
+    state.folded = !state.folded;
+    draw();
+  };
+  draw();
+}
+
+export function placeMenu(menu, box, below, width) {
+  if (box.bottom < 0 || box.top > innerHeight) return menu.hidePopover();
+  menu.style.setProperty("top", below ? `${Math.round(box.bottom + 4)}px` : "auto");
+  menu.style.setProperty("bottom", below ? "auto" : `${Math.round(innerHeight - box.top + 4)}px`);
+  menu.style.setProperty("left", `${Math.round(Math.max(8, Math.min(box.left, innerWidth - width - 8)))}px`);
+}
+
+export function menuKeys(menu, opener, itemsOf) {
+  menu.addEventListener("keydown", (event) => {
+    const items = itemsOf();
+    const at = items.indexOf(document.activeElement);
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      items[(at + (event.key === "ArrowDown" ? 1 : items.length - 1)) % items.length]?.focus();
+    } else if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      menu.hidePopover();
+      opener.focus();
+    }
+  });
+}
+
 export function roleMenu(opener, menu, width = 180) {
   menu.style.width = `${width}px`;
   menu.addEventListener("beforetoggle", (event) => {
@@ -307,19 +368,7 @@ export function roleMenu(opener, menu, width = 180) {
     if (event.newState === "open") menu.querySelector(".role-menu-item")?.focus();
   });
   menu.addEventListener("click", (event) => event.target.closest("a") && menu.hidePopover());
-  menu.addEventListener("keydown", (event) => {
-    const items = [...menu.querySelectorAll(".role-menu-item")];
-    const at = items.indexOf(document.activeElement);
-    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-      event.preventDefault();
-      items[(at + (event.key === "ArrowDown" ? 1 : items.length - 1)) % items.length]?.focus();
-    } else if (event.key === "Escape") {
-      event.preventDefault();
-      event.stopPropagation();
-      menu.hidePopover();
-      opener.focus();
-    }
-  });
+  menuKeys(menu, opener, () => [...menu.querySelectorAll(".role-menu-item")]);
   opener.popoverTargetElement = menu;
   return [opener, menu];
 }

@@ -94,10 +94,6 @@ pub fn path_in(dir: &Path) -> PathBuf {
     dir.join(FILE)
 }
 
-const OLD_TABLES: &str = "DROP TABLE IF EXISTS record_files;
-    DROP TABLE IF EXISTS records;
-    DROP TABLE IF EXISTS projects;";
-
 pub fn open_in(dir: &Path) -> Result<Connection, String> {
     std::fs::create_dir_all(dir).map_err(|e| format!("cannot make the state folder: {e}"))?;
     #[cfg(unix)]
@@ -105,12 +101,8 @@ pub fn open_in(dir: &Path) -> Result<Connection, String> {
         use std::os::unix::fs::PermissionsExt;
         let _ = std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700));
     }
-    let held = std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(dir.join("store.lock"))
-        .and_then(|f| f.lock().map(|_| f))
-        .map_err(|e| format!("cannot take the store lock: {e}"))?;
+    let held =
+        crate::run_lock::wait(&dir.join("store.lock")).map_err(|e| format!("cannot take the store lock: {e}"))?;
     let db = Connection::open(path_in(dir)).map_err(|e| format!("cannot open the store: {e}"))?;
     setup(&db)?;
     drop(held);
@@ -139,17 +131,9 @@ fn setup(db: &Connection) -> Result<(), String> {
     }
     let tx = rusqlite::Transaction::new_unchecked(db, rusqlite::TransactionBehavior::Immediate)
         .map_err(|e| format!("cannot update the store: {e}"))?;
-    let mut version: i64 = tx.pragma_query_value(None, "user_version", |r| r.get(0)).map_err(|e| e.to_string())?;
-    let modes: i64 = tx
-        .query_row("SELECT count(*) FROM sqlite_master WHERE name = 'project_modes'", [], |r| r.get(0))
-        .map_err(|e| e.to_string())?;
-    if version > 0 && modes == 0 {
-        tx.execute_batch(OLD_TABLES).map_err(|e| format!("cannot update the store: {e}"))?;
-        version = 0;
-    }
+    let version: i64 = tx.pragma_query_value(None, "user_version", |r| r.get(0)).map_err(|e| e.to_string())?;
     for (at, step) in SCHEMA.iter().enumerate().skip(version.max(0) as usize) {
         tx.execute_batch(step)
-            .or_else(|e| if e.to_string().contains("duplicate column name") { Ok(()) } else { Err(e) })
             .and_then(|_| tx.pragma_update(None, "user_version", at as i64 + 1))
             .map_err(|e| format!("cannot update the store: {e}"))?;
     }
@@ -169,22 +153,6 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("whystack-store-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         dir
-    }
-
-    #[test]
-    fn an_older_store_starts_the_tables_again() {
-        let dir = scratch("older");
-        let db = open_in(&dir).unwrap();
-        db.execute_batch("DROP TABLE project_modes; DROP TABLE mode_history; DROP TABLE device_history; DROP TABLE plugin_history; DROP TABLE server_history; CREATE TABLE records (id INTEGER); INSERT INTO secrets VALUES ('s', 'a', x'00', x'00');")
-            .unwrap();
-        drop(db);
-        let db = open_in(&dir).unwrap();
-        let count = |sql: &str| db.query_row(sql, [], |r| r.get::<_, i64>(0)).unwrap();
-        assert_eq!(count("SELECT count(*) FROM sqlite_master WHERE name = 'project_modes'"), 1);
-        assert_eq!(count("SELECT count(*) FROM sqlite_master WHERE name = 'records'"), 0);
-        assert_eq!(count("SELECT count(*) FROM secrets"), 1);
-        drop(db);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

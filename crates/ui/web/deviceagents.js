@@ -1,8 +1,7 @@
-import { el, icon, keepFocus } from "./dom.js";
+import { el, icon, keepFocus, plural } from "./dom.js";
 import { mark, withMark } from "./marks.js";
 import { warnSign } from "./hookdetail.js";
 import { sortHeads, sortBy } from "./sortcol.js";
-import { plural } from "./wizardparts.js";
 import { ON, deviceNeeds, needRow, note } from "./deviceneeds.js";
 import { deviceSplit } from "./devicesplit.js";
 

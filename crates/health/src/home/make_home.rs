@@ -73,12 +73,9 @@ fn put(kind: Kind, home: &Path, dir: &Path) -> Result<(), String> {
 }
 
 fn link_to(from: &str, dir: &Path) -> Result<String, String> {
-    let from = match (from.strip_prefix('~'), find_stack::home()) {
-        (Some(rest), Some(home)) => format!("{}{rest}", home.display()),
-        _ => from.to_string(),
-    };
-    if !Path::new(&from).join("roles").is_dir() {
-        return Err(format!("{from} has no roles/ folder, so it is not a stack"));
+    let from = find_stack::expand(from).ok_or("cannot find your home folder")?;
+    if !from.join("roles").is_dir() {
+        return Err(format!("{} has no roles/ folder, so it is not a stack", from.display()));
     }
     let from = fs::canonicalize(&from).map_err(|e| e.to_string())?;
     clear(dir);

@@ -21,10 +21,6 @@ fn files(dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), String> {
     Ok(())
 }
 
-fn tool_of(id: &str) -> &str {
-    id.split('@').next().unwrap_or(id)
-}
-
 impl CopyFolder {
     fn root(&self, home: &Path) -> Result<PathBuf, String> {
         local_plugins(self.0, home).ok_or_else(|| format!("{} has no plugin folder", name_of(self.0)))
@@ -74,9 +70,5 @@ impl PluginAdapter for CopyFolder {
 
     fn set_every(&self, _home: &Path, _id: &str, on: bool) -> Result<(), String> {
         if on { Ok(()) } else { Err(format!("{} has no per-project plugins", name_of(self.0))) }
-    }
-
-    fn has_project(&self) -> bool {
-        false
     }
 }

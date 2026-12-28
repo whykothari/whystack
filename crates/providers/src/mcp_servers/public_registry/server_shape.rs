@@ -39,7 +39,7 @@ fn short_name(id: &str, title: &str) -> String {
     if name.is_empty() { "server".to_string() } else { name }
 }
 
-fn env_name(text: &str) -> String {
+pub fn env_name(text: &str) -> String {
     let name: String =
         text.chars().map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_uppercase() } else { '_' }).collect();
     if name.starts_with(|c: char| c.is_ascii_digit()) { format!("_{name}") } else { name }
@@ -65,13 +65,9 @@ fn fill_refs(value: &str, inputs: &mut Vec<Value>, secret: bool, about: &str) ->
 }
 
 fn remote(remotes: &[Value]) -> Option<(Value, Vec<Value>)> {
-    let pick = remotes
-        .iter()
-        .filter(|r| https(&r["url"]).is_some_and(|u| !u.contains('{')))
-        .find(|r| r["type"] == "streamable-http")
-        .or_else(|| {
-            remotes.iter().find(|r| r["type"] == "sse" && https(&r["url"]).is_some_and(|u| !u.contains('{')))
-        })?;
+    let find =
+        |kind: &str| remotes.iter().find(|r| r["type"] == kind && https(&r["url"]).is_some_and(|u| !u.contains('{')));
+    let pick = find("streamable-http").or_else(|| find("sse"))?;
     let mut inputs = Vec::new();
     let mut headers = Map::new();
     for header in pick["headers"].as_array().into_iter().flatten() {

@@ -106,10 +106,6 @@ pub fn nanos(time: SystemTime) -> u64 {
     time.duration_since(UNIX_EPOCH).map_or(0, |d| u64::try_from(d.as_nanos()).unwrap_or(u64::MAX))
 }
 
-pub fn loads_json(loads: &Loads) -> Value {
-    Value::Object(loads.iter().map(|(k, v)| (k.clone(), json!(v))).collect())
-}
-
 pub fn loads_of(value: &Value) -> Loads {
     value.as_object().into_iter().flatten().filter_map(|(k, v)| Some((k.clone(), v.as_u64()?))).collect()
 }
@@ -119,12 +115,7 @@ pub fn counts_file() -> Result<PathBuf, String> {
 }
 
 pub fn load_seen() -> Seen {
-    let Some(saved) = counts_file()
-        .ok()
-        .and_then(|f| fs::read_to_string(f).ok())
-        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
-        .filter(|v| v["version"] == COUNT_VERSION)
-    else {
+    let Some(saved) = counts_file().ok().and_then(|f| load(&f)).filter(|v| v["version"] == COUNT_VERSION) else {
         return HashMap::new();
     };
     saved["files"]
@@ -160,7 +151,7 @@ pub fn store_seen(seen: &Seen) -> Result<(), String> {
                 .days
                 .iter()
                 .map(|(day, c)| {
-                    let value = json!({ "skills": loads_json(&c.skills), "mcp": loads_json(&c.mcp) });
+                    let value = json!({ "skills": c.skills, "mcp": c.mcp });
                     (day.to_string(), value)
                 })
                 .collect();

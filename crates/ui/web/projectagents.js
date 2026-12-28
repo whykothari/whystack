@@ -1,5 +1,5 @@
-import { el, icon, keepFocus, getJson, postJson } from "./dom.js";
-import { COST_LABEL, plural } from "./forms.js";
+import { el, icon, keepFocus, getJson, plural, postJson } from "./dom.js";
+import { COST_LABEL } from "./forms.js";
 import { warnSign } from "./hookdetail.js";
 import { mark, withMark } from "./marks.js";
 import { AGENTS, askTrust, costCell, costOf, flip, logosOf, note, pluginEntries, prepare, problem, readServers, readTools, seen, servers, start, tools, viewOf } from "./projectskills.js";

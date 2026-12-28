@@ -22,6 +22,7 @@ use std::{
     path::{Path, PathBuf},
 };
 use whystack_base::{config_text, database, file_hash::sha256, whystack_folders};
+use whystack_projects::project::file_name;
 use whystack_providers::agents::connected_agents;
 use whystack_stack::find_stack;
 
@@ -119,7 +120,12 @@ struct Page<'a> {
     errors: Errors,
 }
 
-impl Page<'_> {
+impl<'a> Page<'a> {
+    fn new(home: &'a Path, stack: Option<&'a Path>, connected: Vec<String>, errors: Errors) -> Page<'a> {
+        let (settings, config) = (Value::Null, Value::Null);
+        Page { home, stack, connected, settings, config, items: BTreeMap::new(), errors }
+    }
+
     fn files(&mut self, agent: &str, file: &Path, hooks: &Value, source: &str, project: Option<&Path>) {
         for entry in self.errors.entries(file, hooks) {
             let mut key = entry.key(source, project);
@@ -130,14 +136,10 @@ impl Page<'_> {
                 }
             }
             let item = self.items.entry(key.clone()).or_insert_with(|| {
-                let mut item = new_item(&key, &checks::name(entry.command()), source, file);
+                let mut item = entry_item(&key, &entry, source, file, project);
                 if source == "stack" {
                     item["kind"] = json!("block");
                 }
-                if let Some(dir) = project {
-                    item["project"] = json!(dir);
-                }
-                item["entries"] = json!([entry.data]);
                 item
             });
             let mut location = json!({"agent":agent,"file":file,"source":source,"group":entry.group,"index":entry.index,"data":entry.data});
@@ -217,6 +219,15 @@ fn new_item(key: &str, name: &str, source: &str, file: &Path) -> Value {
     json!({"id":sha256(key.as_bytes()),"name":name,"source":source,"file":file,"where":find_stack::short(file),"agents":{},"entries":[],"problems":[],"scripts":[],"_sources":[]})
 }
 
+fn entry_item(key: &str, entry: &Entry, source: &str, file: &Path, project: Option<&Path>) -> Value {
+    let mut item = new_item(key, &checks::name(entry.command()), source, file);
+    if let Some(dir) = project {
+        item["project"] = json!(dir);
+    }
+    item["entries"] = json!([entry.data]);
+    item
+}
+
 fn project_dirs(state: &Path) -> Result<Vec<PathBuf>, String> {
     let file = database::path_in(state);
     if !file.try_exists().map_err(|e| e.to_string())? {
@@ -236,15 +247,7 @@ pub fn hooks_json() -> Result<String, String> {
         errors.0.push(e);
         vec![]
     });
-    let mut page = Page {
-        home: &home,
-        stack: stack.as_deref(),
-        connected,
-        settings: Value::Null,
-        config: Value::Null,
-        items: BTreeMap::new(),
-        errors,
-    };
+    let mut page = Page::new(&home, stack.as_deref(), connected, errors);
     page.scan(&projects);
     Ok(page.finish().to_string())
 }

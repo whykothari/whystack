@@ -251,7 +251,6 @@ function render() {
   navigated = false;
   if (location.hash === "#/mac") history.replaceState(null, "", "#/devices");
   const parts = usageRoute(location.hash.replace(/^#\/?/, "").split("/").filter(Boolean));
-  if (parts[0] === "tools") return location.replace(parts[1] ? `#/plugins/${parts[1]}` : "#/plugins/type/tool");
   const pageKey = parts.join("/");
   if (moved && pageKey === shownPage) return;
   const sameArea = shownPage !== null && shownPage.split("/")[0] === parts[0] && parts.length > 1;

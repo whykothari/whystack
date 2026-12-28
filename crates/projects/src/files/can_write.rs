@@ -40,15 +40,12 @@ pub fn no_links_between(root: &Path, full: &Path) -> Result<(), String> {
     Ok(())
 }
 
-pub fn inside(root: &Path, full: &Path) -> Result<(), String> {
-    let real_root = fs::canonicalize(root).map_err(|e| e.to_string())?;
-    let parent = full.parent().ok_or("the file has no folder")?;
-    let real = fs::canonicalize(parent).map_err(|e| e.to_string())?;
-    if real.starts_with(&real_root) {
-        Ok(())
-    } else {
-        Err("a folder on its path is a link that leaves the project, so the page does not read it".into())
+pub fn no_link_at(root: &Path, full: &Path) -> Result<(), String> {
+    no_links_between(root, full)?;
+    if full.is_symlink() {
+        return Err(format!("{} is a link, so the page does not write through it", short(full)));
     }
+    Ok(())
 }
 
 pub fn git_ignored(root: &Path, path: &str) -> bool {
@@ -75,7 +72,11 @@ pub fn read_file(root: &Path, path: &str) -> Result<Value, String> {
         return Err(format!("{path} can hold a secret, so the page does not read it"));
     }
     let full = root.join(path);
-    inside(root, &full).map_err(|e| format!("{path}: {e}"))?;
+    if !inside(root, &full) {
+        return Err(format!(
+            "{path}: a folder on its path is a link that leaves the project, so the page does not read it"
+        ));
+    }
     let link = fs::read_link(&full).ok();
     let mut file = json!({
         "path": path,

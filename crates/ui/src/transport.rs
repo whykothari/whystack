@@ -5,11 +5,15 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::thread;
 use std::time::Duration;
+use whystack_base::web_request::percent_decode;
 
 pub const LOOPBACK: &str = "127.0.0.1";
 pub const PAGE_NAME: &str = "whystack.localhost";
 pub const TEXT: &str = "text/plain; charset=utf-8";
 pub const JSON: &str = "application/json; charset=utf-8";
+const NO_STORE: &str = "Cache-Control: no-store";
+const ICON_HEADERS: &str = "Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; sandbox\r\n\
+     Cache-Control: max-age=86400";
 
 pub fn serve(listener: TcpListener) {
     for stream in listener.incoming().flatten() {
@@ -86,16 +90,15 @@ fn handle(stream: TcpStream) -> std::io::Result<()> {
         .then(|| {
             whystack_providers::mcp_servers::public_registry::icon(path)
                 .or_else(|| whystack_engine::registries::icon(path))
+                .or_else(|| whystack_stack::plugins::picture(path))
         })
         .flatten()
     {
-        return send_icon(&stream, kind, &bytes);
-    } else if let Some((kind, bytes)) = (method == "GET").then(|| whystack_stack::plugins::picture(path)).flatten() {
-        return send_icon(&stream, kind, &bytes);
+        return send(&stream, "200 OK", kind, ICON_HEADERS, &bytes);
     } else if let Some((_, source, built_in)) = FILES.iter().find(|(p, _, _)| method == "GET" && *p == path) {
         return match file_bytes(source, built_in) {
-            Ok(bytes) => send(&stream, "200 OK", content_type(source), &bytes),
-            Err(e) => send(&stream, "500 Internal Server Error", TEXT, e.as_bytes()),
+            Ok(bytes) => send(&stream, "200 OK", content_type(source), NO_STORE, &bytes),
+            Err(e) => send(&stream, "500 Internal Server Error", TEXT, NO_STORE, e.as_bytes()),
         };
     } else if method != "GET" {
         ("405 Method Not Allowed", TEXT, "Only GET and POST work here.\n".to_string())
@@ -103,59 +106,24 @@ fn handle(stream: TcpStream) -> std::io::Result<()> {
         route(path, query)
     };
 
-    send(&stream, status, content_type, body.as_bytes())
+    send(&stream, status, content_type, NO_STORE, body.as_bytes())
 }
 
-fn send(stream: &TcpStream, status: &str, content_type: &str, body: &[u8]) -> std::io::Result<()> {
+fn send(stream: &TcpStream, status: &str, content_type: &str, headers: &str, body: &[u8]) -> std::io::Result<()> {
     let mut out = stream;
     write!(
         out,
         "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\n\
-         Referrer-Policy: no-referrer\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n",
-        body.len()
-    )?;
-    out.write_all(body)
-}
-
-fn send_icon(stream: &TcpStream, content_type: &str, body: &[u8]) -> std::io::Result<()> {
-    let mut out = stream;
-    write!(
-        out,
-        "HTTP/1.1 200 OK\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\n\
-         Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; sandbox\r\n\
-         Referrer-Policy: no-referrer\r\nCache-Control: max-age=86400\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n",
+         Referrer-Policy: no-referrer\r\n{headers}\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n",
         body.len()
     )?;
     out.write_all(body)
 }
 
 pub fn param(query: &str, key: &str) -> Option<String> {
-    query.split('&').filter_map(|pair| pair.split_once('=')).find(|(k, _)| *k == key).map(|(_, v)| percent_decode(v))
-}
-
-pub fn percent_decode(s: &str) -> String {
-    let bytes = s.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        let hex = bytes
-            .get(i + 1..i + 3)
-            .and_then(|h| std::str::from_utf8(h).ok())
-            .and_then(|h| u8::from_str_radix(h, 16).ok());
-        match (bytes[i], hex) {
-            (b'%', Some(b)) => {
-                out.push(b);
-                i += 3;
-            }
-            (b'+', _) => {
-                out.push(b' ');
-                i += 1;
-            }
-            (b, _) => {
-                out.push(b);
-                i += 1;
-            }
-        }
-    }
-    String::from_utf8_lossy(&out).into_owned()
+    query
+        .split('&')
+        .filter_map(|pair| pair.split_once('='))
+        .find(|(k, _)| *k == key)
+        .map(|(_, v)| percent_decode(&v.replace('+', " ")))
 }

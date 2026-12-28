@@ -1,9 +1,10 @@
 use crate::plugins::PLUGIN_SCHEMA;
-use crate::registry::{SKILLS, mode_path};
+use crate::registry::{SKILLS, add_names, mode_path};
 use crate::stack_files::yaml_quote;
 use crate::text_checks::toml_array;
 use serde_json::{Value, json};
 use std::path::Path;
+use whystack_base::json_paths::pretty;
 
 #[derive(Default)]
 pub struct Lists {
@@ -23,12 +24,8 @@ pub fn names(value: &Value, key: &str) -> Result<Vec<String>, String> {
         }
         _ => return Err(bad()),
     };
-    let mut out: Vec<String> = Vec::new();
-    for name in list {
-        if !out.contains(&name) {
-            out.push(name);
-        }
-    }
+    let mut out = Vec::new();
+    add_names(&mut out, list);
     Ok(out)
 }
 
@@ -79,6 +76,25 @@ pub fn sub_role_config(role: &str, name: &str, lists: &Lists) -> String {
     )
 }
 
+pub(super) fn manifest(name: &str, description: &str, kind: &str) -> String {
+    pretty(&json!({
+        "$schema": PLUGIN_SCHEMA,
+        "name": name, "version": "0.1.0", "description": description,
+        "extensions": { "com.whykothari.whystack": { "plugin-type": kind } },
+    }))
+}
+
+pub(super) fn call_only_skill(base: &str, name: &str, description: &str, body: &str) -> Files {
+    let skill = format!(
+        "---\nname: {name}\ndescription: {}\ndisable-model-invocation: true\n---\n\n# {name}\n\n{body}\n",
+        yaml_quote(description)
+    );
+    vec![
+        (format!("{base}/SKILL.md"), skill),
+        (format!("{base}/agents/openai.yaml"), "policy:\n  allow_implicit_invocation: false\n".to_string()),
+    ]
+}
+
 fn skill_files(stack: &Path, role: &str, name: &str, description: &str) -> Files {
     if role == name {
         return vec![(
@@ -92,28 +108,16 @@ fn skill_files(stack: &Path, role: &str, name: &str, description: &str) -> Files
     if stack.join(SKILLS).join(name).join("SKILL.md").is_file() {
         return Vec::new();
     }
-    vec![
-        (
-            format!("{SKILLS}/{name}/SKILL.md"),
-            format!(
-                "---\nname: {name}\ndescription: {}\ndisable-model-invocation: true\n---\n\n# {name}\n\nWrite what this sub-role does that the {role} role does not.\n",
-                yaml_quote(description)
-            ),
-        ),
-        (format!("{SKILLS}/{name}/agents/openai.yaml"), "policy:\n  allow_implicit_invocation: false\n".to_string()),
-    ]
+    let body = format!("Write what this sub-role does that the {role} role does not.");
+    call_only_skill(&format!("{SKILLS}/{name}"), name, description, &body)
 }
 
 pub fn role_files(stack: &Path, role: &str, name: &str, description: &str, lists: &Lists) -> Files {
-    let pretty = |v: &Value| serde_json::to_string_pretty(v).unwrap_or_default() + "\n";
-    let plugin = json!({
-        "$schema": PLUGIN_SCHEMA,
-        "name": name, "version": "0.1.0", "description": description,
-        "extensions": { "com.whykothari.whystack": { "plugin-type": "role" } },
-    });
     let config = if role == name { mode_config(name, lists) } else { sub_role_config(role, name, lists) };
-    let mut files =
-        vec![(format!("roles/{role}/{name}/plugin.json"), pretty(&plugin)), (mode_path(role, name), config)];
+    let mut files = vec![
+        (format!("roles/{role}/{name}/plugin.json"), manifest(name, description, "role")),
+        (mode_path(role, name), config),
+    ];
     files.extend(skill_files(stack, role, name, description));
     files
 }

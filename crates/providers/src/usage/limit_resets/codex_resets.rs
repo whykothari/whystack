@@ -18,13 +18,10 @@ pub fn codex_credits(result: &Value) -> Value {
 }
 
 pub fn uuid() -> Result<String, String> {
-    let mut b = [0u8; 16];
-    File::open("/dev/urandom")
-        .and_then(|mut f| f.read_exact(&mut b))
-        .map_err(|e| format!("cannot make a request id: {e}"))?;
+    let mut b = random(16).map_err(|e| format!("cannot make a request id: {e}"))?;
     b[6] = (b[6] & 0x0f) | 0x40;
     b[8] = (b[8] & 0x3f) | 0x80;
-    let hex: String = b.iter().map(|x| format!("{x:02x}")).collect();
+    let hex = hex(&b);
     Ok(format!("{}-{}-{}-{}-{}", &hex[0..8], &hex[8..12], &hex[12..16], &hex[16..20], &hex[20..32]))
 }
 
@@ -33,19 +30,8 @@ pub static PENDING: Mutex<Option<String>> = Mutex::new(None);
 pub fn codex_reset(request: &str) -> Result<&'static str, String> {
     let failed = || "Codex could not redeem the reset credit.".to_string();
     let bin = find_bin("codex").ok_or_else(failed)?;
-    let reply = ask(
-        &bin,
-        &["app-server"],
-        &[
-            json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize",
-                    "params": { "clientInfo": { "name": "whystack-ui", "version": env!("CARGO_PKG_VERSION") } } }),
-            json!({ "jsonrpc": "2.0", "method": "initialized" }),
-            json!({ "jsonrpc": "2.0", "id": 2, "method": "account/rateLimitResetCredit/consume",
-                    "params": { "idempotencyKey": request } }),
-        ],
-        |v| v["id"] == 2,
-    )
-    .map_err(|_| failed())?;
+    let reply = codex_ask(None, &bin, "account/rateLimitResetCredit/consume", json!({ "idempotencyKey": request }))
+        .map_err(|_| failed())?;
     match reply["result"]["outcome"].as_str() {
         Some("reset") => Ok("reset"),
         Some("nothingToReset") => Ok("nothingToReset"),

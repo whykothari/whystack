@@ -1,5 +1,5 @@
 use crate::find_stack::stack;
-use crate::registry::{HOOKS, PLUGINS};
+use crate::registry::{HOOKS, PLUGINS, safe};
 use crate::stack_files::no_links;
 use std::fs;
 
@@ -27,12 +27,7 @@ fn looks_like(ext: &str, bytes: &[u8]) -> bool {
 
 pub fn picture_path_ok(path: &str) -> Option<&'static str> {
     let parts: Vec<&str> = path.split('/').collect();
-    let safe = |part: &&str| {
-        !part.is_empty()
-            && !part.starts_with('.')
-            && part.chars().all(|c| c.is_ascii_alphanumeric() || "._-".contains(c))
-    };
-    if parts.len() < 3 || !parts.iter().all(safe) || !["mods", PLUGINS, HOOKS].contains(&parts[0]) {
+    if parts.len() < 3 || !parts.iter().all(|part| safe(part)) || !["mods", PLUGINS, HOOKS].contains(&parts[0]) {
         return None;
     }
     let ext = parts.last()?.rsplit_once('.')?.1.to_ascii_lowercase();

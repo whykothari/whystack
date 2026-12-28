@@ -24,8 +24,11 @@ fn saved_jobs_survive_a_restart() {
         job("d", "queued", ""),
         job("e", "cancelled", CANCELLED),
     ];
-    let text = json!({ "jobs": jobs_value(&list) }).to_string();
-    let back = read_jobs(&text);
+    let dir = std::env::temp_dir().join(format!("whystack-update-jobs-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    write(&whystack_base::database::open_in(&dir).unwrap(), &list).unwrap();
+    let back = read(&whystack_base::database::open_in(&dir).unwrap());
+    let _ = fs::remove_dir_all(&dir);
     let seen: Vec<(&str, &str, &str, &str)> =
         back.iter().map(|j| (j.id.as_str(), j.name.as_str(), j.state, j.output.as_str())).collect();
     assert_eq!(
@@ -40,7 +43,6 @@ fn saved_jobs_survive_a_restart() {
     );
     assert!(back.iter().all(|j| j.lane == "brew"));
     assert_eq!(back.iter().map(|j| j.confirm).collect::<Vec<_>>(), [false, false, true, false, false]);
-    assert!(read_jobs("not json").is_empty());
 }
 
 #[test]

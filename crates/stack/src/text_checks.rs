@@ -42,16 +42,11 @@ pub fn md_links(text: &str) -> Vec<String> {
     out
 }
 
-fn octet(text: &str) -> bool {
-    let ok = !text.is_empty() && text.len() <= 3 && text.bytes().all(|c| c.is_ascii_digit());
-    ok && (text.len() == 1 || !text.starts_with('0')) && text.parse::<u16>().is_ok_and(|n| n <= 255)
-}
-
 pub fn is_host(host: &str) -> bool {
-    let parts: Vec<&str> = host.split('.').collect();
-    if parts.len() == 4 && parts.iter().all(|p| octet(p)) {
+    if host.parse::<std::net::Ipv4Addr>().is_ok() {
         return true;
     }
+    let parts: Vec<&str> = host.split('.').collect();
     let Some((last, rest)) = parts.split_last() else {
         return false;
     };
@@ -145,33 +140,6 @@ pub fn matching(text: &str, open: usize) -> Option<usize> {
             quote = Some(b);
         } else if b == b'#' && opener == b'[' {
             comment = true;
-        } else if b == opener {
-            depth += 1;
-        } else if b == closer {
-            depth -= 1;
-            if depth == 0 {
-                return Some(i);
-            }
-        }
-        i += 1;
-    }
-    None
-}
-
-pub fn json_match(text: &str, open: usize) -> Option<usize> {
-    let bytes = text.as_bytes();
-    let (opener, closer) = if bytes[open] == b'[' { (b'[', b']') } else { (b'{', b'}') };
-    let (mut depth, mut in_string, mut i) = (0, false, open);
-    while i < bytes.len() {
-        let b = bytes[i];
-        if in_string {
-            if b == b'\\' {
-                i += 1;
-            } else if b == b'"' {
-                in_string = false;
-            }
-        } else if b == b'"' {
-            in_string = true;
         } else if b == opener {
             depth += 1;
         } else if b == closer {

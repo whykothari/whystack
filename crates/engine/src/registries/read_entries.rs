@@ -216,7 +216,7 @@ pub fn entries(root: &Path) -> Vec<Entry> {
     let mut out = Vec::new();
     plugin_entries(root, &mut out);
     for folder in skill_folders(root) {
-        let Some(text) = text_in(root, &format!("{folder}/SKILL.md").trim_start_matches('/')) else { continue };
+        let Some(text) = text_in(root, format!("{folder}/SKILL.md").trim_start_matches('/')) else { continue };
         let named = frontmatter(&text, "name");
         let name = folder.rsplit('/').next().filter(|n| !n.is_empty()).unwrap_or(named.trim()).to_string();
         if check_name(&name).is_err() || out.iter().any(|e: &Entry| e.kind == Kind::Skill && e.name == name) {

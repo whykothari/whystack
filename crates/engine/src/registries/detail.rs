@@ -1,7 +1,7 @@
 use super::adapters::marketplaces::MANIFESTS;
-use super::copy_entry::page;
+use super::copy_entry::{page, plugin};
 use super::git_copy::{copy_of, record_of};
-use super::read_entries::{Entry, Kind, entries, json_in, local_path, logo_of, market, skill_folders_in};
+use super::read_entries::{Entry, Kind, entries, json_in, local_path, logo_of, skill_folders_in};
 use serde_json::{Value, json};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -38,7 +38,7 @@ fn text_of(root: &Path, path: &str) -> String {
 
 fn skills_in(root: &Path, folder: &str) -> Vec<Value> {
     let mut found = Vec::new();
-    skill_folders_in(root, &format!("{folder}/skills").trim_start_matches('/'), 2, &mut found);
+    skill_folders_in(root, format!("{folder}/skills").trim_start_matches('/'), 2, &mut found);
     found
         .iter()
         .map(|f| {
@@ -59,12 +59,11 @@ pub fn entry_json(registry: &str, kind: &str, name: &str) -> Result<String, Stri
         "icon": entry.icon.is_some(), "page": link, "servers": servers,
     });
     if kind == Kind::Skill {
-        answer["text"] = json!(text_of(&copy, &format!("{folder}/SKILL.md").trim_start_matches('/')));
+        answer["text"] = json!(text_of(&copy, format!("{folder}/SKILL.md").trim_start_matches('/')));
         return Ok(answer.to_string());
     }
-    let plugin = market(&copy)["plugins"].as_array().into_iter().flatten().find(|p| p["name"] == name).cloned();
-    let plugin = plugin.unwrap_or_default();
-    let file = |p: &str| json_in(&copy, &format!("{folder}/{p}").trim_start_matches('/'));
+    let plugin = plugin(&copy, name);
+    let file = |p: &str| json_in(&copy, format!("{folder}/{p}").trim_start_matches('/'));
     let manifest = MANIFESTS.iter().map(|p| file(p)).find(Value::is_object).unwrap_or_default();
     let face = &manifest["interface"];
     let pick =

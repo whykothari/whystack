@@ -1,4 +1,4 @@
-import { el, icon, badge, getJson, toast, keepFocus } from "./dom.js";
+import { el, icon, badge, foldToggle, getJson, toast, keepFocus } from "./dom.js";
 import { findAll } from "./search.js";
 import { sortHeads, sortBy } from "./sortcol.js";
 import { withMark } from "./marks.js";
@@ -98,16 +98,7 @@ function split(items, selected, panel) {
     el("div", { className: "rail-col" }, el("div", { className: "rail-head" },
       el("span", {}, el("a", { href: "#/hooks" }, "Hooks")), fold),
     el("div", { className: "plugin-rail-body", id: "hook-rail" }, searchBox("rail", fill), rows)), panel);
-  function draw() {
-    root.classList.toggle("folded", state.folded);
-    fold.ariaExpanded = String(!state.folded);
-    fold.ariaLabel = fold.title = state.folded ? "Show hooks" : "Hide hooks";
-  }
-  fold.onclick = () => {
-    state.folded = !state.folded;
-    draw();
-  };
-  draw();
+  foldToggle(fold, root, "hooks", state);
   return root;
 }
 

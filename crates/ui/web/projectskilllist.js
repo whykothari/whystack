@@ -1,6 +1,6 @@
-import { badge, el, getJson, icon, keepFocus, postJson } from "./dom.js";
-import { COST_LABEL, plural, SHELF } from "./forms.js";
-import { buildSkill } from "./model.js";
+import { badge, el, getJson, icon, keepFocus, plural, postJson } from "./dom.js";
+import { COST_LABEL, SHELF } from "./forms.js";
+import { buildSkill, HARNESSES } from "./model.js";
 import { skillAdder } from "./projectadd.js";
 import { agentText, costCell, finder, isOff, manageOf, note, pluginOff, prepare, problem, read, readTools, seen, setPlugin, setSkills, SINGLE, start, STILL, viewOf } from "./projectskills.js";
 import { mark } from "./marks.js";
@@ -10,7 +10,6 @@ import { sortBy, sortHeads } from "./sortcol.js";
 import { usage } from "./sources.js";
 import { firstSentence, sw } from "./wizardparts.js";
 
-const AGENT_IDS = ["claude", "codex"];
 const contents = new Map();
 const here = new Map();
 let loads = null;
@@ -68,7 +67,7 @@ export const locked = (text) => el("span", { className: "reason-tip" },
   el("span", { className: "role-lock", role: "img", tabIndex: 0, ariaLabel: text }, icon("lock")),
   el("span", { className: "reason-tip-text", role: "tooltip" }, text));
 
-const loadsTwice = (copies, counts) => AGENT_IDS.some((id) => copies.filter(({ skill }) => counts(skill, id)).length > 1);
+const loadsTwice = (copies, counts) => HARNESSES.some((id) => copies.filter(({ skill }) => counts(skill, id)).length > 1);
 const listsIt = (skill, id) => skill.agents.includes(id);
 const loadsIt = (skill, id) => listsIt(skill, id) && !skill.off.includes(id);
 

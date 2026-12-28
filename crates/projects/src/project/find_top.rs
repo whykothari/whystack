@@ -7,28 +7,6 @@ pub fn canon(path: &Path) -> Option<PathBuf> {
     fs::canonicalize(path).ok()
 }
 
-pub fn list_paths(file: &Path) -> Vec<PathBuf> {
-    let Ok(text) = fs::read_to_string(file) else {
-        return Vec::new();
-    };
-    let home = home().unwrap_or_default();
-    text.lines()
-        .filter_map(|line| {
-            let line = line.trim();
-            let path = if line == "~" {
-                home.clone()
-            } else if let Some(rest) = line.strip_prefix("~/") {
-                home.join(rest)
-            } else if line.starts_with('/') {
-                PathBuf::from(line)
-            } else {
-                return None;
-            };
-            canon(&path)
-        })
-        .collect()
-}
-
 fn text(path: &Path) -> String {
     path.display().to_string()
 }

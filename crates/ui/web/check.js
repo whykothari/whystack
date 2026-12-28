@@ -1,4 +1,4 @@
-import { el, icon, openInspector, inspectorOpen } from "./dom.js";
+import { announce, el, icon, postJson, openInspector, inspectorOpen } from "./dom.js";
 
 let pending = null;
 let last = null;
@@ -7,15 +7,6 @@ const status = () => document.getElementById("check");
 
 function problems(output) {
   return output.split("\n").filter(Boolean).map((line) => line.replace(/^whystack: /, ""));
-}
-
-function announce(text) {
-  let live = document.getElementById("check-live");
-  if (!live) {
-    live = el("p", { id: "check-live", className: "visually-hidden", role: "status" });
-    document.body.append(live);
-  }
-  live.textContent = text;
 }
 
 function setStatus(iconName, text, tone = "") {
@@ -34,11 +25,7 @@ function showStatus(result) {
 export function runCheck() {
   if (pending) return pending;
   setStatus("sync", "Checking", "busy");
-  pending = fetch("api/check", { method: "POST" })
-    .then(async (response) => {
-      const body = await response.json().catch(() => ({ error: response.statusText }));
-      return response.ok ? body : { error: body.error ?? response.statusText };
-    })
+  pending = postJson("api/check")
     .catch((error) => ({ error: error.message }))
     .then((result) => {
       last = result;
@@ -77,6 +64,5 @@ export async function openCheck(fresh = false) {
 export function setupCheck() {
   status().hidden = false;
   status().addEventListener("click", () => openCheck());
-  announce("");
   runCheck();
 }

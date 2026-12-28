@@ -4,16 +4,13 @@ use std::path::Path;
 use whystack_base::run_program::{self, Spec};
 use whystack_stack::find_stack::short;
 
-pub const LINK_CHECKS: [&str; 10] = [
+pub const LINK_CHECKS: [&str; 7] = [
     ".whystack",
     ".whystack/config.toml",
-    ".whystack/config.toml.new",
     ".claude",
     ".claude/settings.local.json",
-    ".claude/settings.local.json.new",
     ".codex",
     ".codex/config.toml",
-    ".codex/config.toml.new",
     ".git/info/exclude",
 ];
 

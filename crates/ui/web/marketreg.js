@@ -1,6 +1,6 @@
-import { el, icon, badge, getJson, postJson } from "./dom.js";
+import { el, icon, badge, getJson, plural, postJson } from "./dom.js";
 import { askModal, outsideServers } from "./edit.js";
-import { firstSentence, plural } from "./wizardparts.js";
+import { firstSentence } from "./wizardparts.js";
 import { mark } from "./marks.js";
 
 const TAG_TIPS = {
@@ -18,18 +18,9 @@ function tagBadge(t) {
 const tagsOf = (s) => [s.inputs.some((i) => i.secret) ? "token" : null, s.remote ? "hosted" : "runs on Mac"].filter(Boolean);
 const slug = (name) => name.toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "");
 
-function serverMark(s) {
-  const box = mark(s.title ?? s.name);
-  if (s.icon) {
-    const img = el("img", { src: s.icon, alt: "", loading: "lazy", onerror: () => img.remove() });
-    box.append(img);
-  }
-  return box;
-}
-
 function serverRow(s, sub, tags, onAdd) {
   const title = s.title ?? s.name;
-  return el("div", { className: "market-row" }, serverMark(s),
+  return el("div", { className: "market-row" }, mark(title, s.icon),
     el("span", { className: "market-main" },
       el("strong", {}, title),
       sub ? el("span", { className: "muted small-text market-about" }, sub) : null,

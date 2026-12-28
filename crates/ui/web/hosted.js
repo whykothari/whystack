@@ -2,14 +2,25 @@ import { el, icon, badge, getJson } from "./dom.js";
 
 const REPO = "https://github.com/whykothari/whystack";
 
-function copyBlock(command) {
-  const copy = el("button", { type: "button", className: "icon-button", title: "Copy", ariaLabel: `Copy ${command}` }, icon("copy"));
-  copy.onclick = () => navigator.clipboard.writeText(command).then(() => {
-    copy.replaceChildren(icon("check"));
-    copy.ariaLabel = "Copied";
-    copy.title = "Copied";
-  });
-  return el("div", { className: "command" }, el("code", {}, command), copy);
+export function commandRow(command, className = "journey-command") {
+  const say = el("span", { className: "visually-hidden", ariaLive: "polite" });
+  const copy = el("button", { type: "button", className: "icon-button", ariaLabel: `Copy ${command}`, title: "Copy" }, icon("copy"));
+  const back = (ms) => setTimeout(() => {
+    copy.replaceChildren(icon("copy"));
+    say.textContent = "";
+  }, ms);
+  const code = el("code", {}, command);
+  const select = () => {
+    const range = document.createRange();
+    range.selectNodeContents(code);
+    getSelection().removeAllRanges();
+    getSelection().addRange(range);
+    say.textContent = "The command is selected. Copy it with the keyboard.";
+    back(4000);
+  };
+  copy.onclick = () => (navigator.clipboard ? navigator.clipboard.writeText(command) : Promise.reject(new Error("no clipboard"))).then(
+    () => { copy.replaceChildren(icon("check")); say.textContent = "Copied"; back(2000); }, select);
+  return el("div", { className }, code, copy, say);
 }
 
 const INSTALLERS = [
@@ -32,9 +43,9 @@ export function installArea() {
       el("li", {},
         el("h3", {}, title),
         el("p", { className: "muted" }, line),
-        i === 0 ? el("div", { className: "installers" }, ...INSTALLERS.map(([name, command]) => el("div", {}, el("h4", {}, name), copyBlock(command)))) : null,
-        i === 1 ? copyBlock("whystack ui") : null,
-        i === 3 ? copyBlock("whystack link && whystack mode engineering ~/my-project") : null))),
+        i === 0 ? el("div", { className: "installers" }, ...INSTALLERS.map(([name, command]) => el("div", {}, el("h4", {}, name), commandRow(command, "command")))) : null,
+        i === 1 ? commandRow("whystack ui", "command") : null,
+        i === 3 ? commandRow("whystack link && whystack mode engineering ~/my-project", "command") : null))),
   ];
 }
 

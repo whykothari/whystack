@@ -1,4 +1,4 @@
-import { el, icon, getJson, postJson, openInspector } from "./dom.js";
+import { el, icon, getJson, postJson, openInspector, roleMenu } from "./dom.js";
 
 const NAMES = { claude: "Claude", codex: "Codex" };
 const AGENTS = ["claude", "codex"];
@@ -98,7 +98,7 @@ export function pluginSwitches(tool, onChange = null) {
   const setAll = (row, usable) => {
     const button = el("button", { type: "button", className: "small set-all", ariaHasPopup: "menu", ariaExpanded: "false" }, "Set all", icon("chevron"));
     button.dataset.focusKey = "all";
-    const menu = el("div", { className: "role-menu set-all-menu", popover: "auto", role: "menu", ariaLabel: `Set ${tool} in every agent` },
+    const menu = el("div", { className: "role-menu", popover: "auto", role: "menu", ariaLabel: `Set ${tool} in every agent` },
       ...STATES.map(([value, text]) => {
         const item = el("button", { type: "button", className: "role-menu-item", role: "menuitem" }, text);
         item.onclick = () => {
@@ -107,25 +107,7 @@ export function pluginSwitches(tool, onChange = null) {
         };
         return item;
       }));
-    button.popoverTargetElement = menu;
-    menu.addEventListener("beforetoggle", (event) => {
-      if (event.newState !== "open") return;
-      const box = button.getBoundingClientRect();
-      menu.style.setProperty("top", `${Math.round(box.bottom + 4)}px`);
-      menu.style.setProperty("left", `${Math.round(Math.max(8, box.right - 160))}px`);
-    });
-    menu.addEventListener("toggle", (event) => {
-      button.ariaExpanded = String(event.newState === "open");
-      if (event.newState === "open") menu.querySelector(".role-menu-item")?.focus();
-    });
-    menu.addEventListener("keydown", (event) => {
-      if (event.key !== "Escape") return;
-      event.preventDefault();
-      event.stopPropagation();
-      menu.hidePopover();
-      button.focus();
-    });
-    return [button, menu];
+    return roleMenu(button, menu, 160);
   };
 
   const draw = () => {

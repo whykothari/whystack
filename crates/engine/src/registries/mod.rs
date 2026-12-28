@@ -11,7 +11,7 @@ pub(crate) use adapters::marketplaces::MARKETPLACES;
 pub(crate) use copy_entry::install_starter;
 pub use detail::{entry_json, icon};
 pub(crate) use git_copy::stage;
-pub use git_copy::{STAGING, cache_dir, refresh_old};
+pub use git_copy::{STAGING, cache_dir, refresh_in_background};
 pub use items::{item_undo, item_undo_json, item_update, item_update_json};
 pub use read_entries::{Entry, Kind, entries};
 pub use skills_sh::{
@@ -189,7 +189,7 @@ pub fn list_json() -> Result<String, String> {
 }
 
 pub fn page_json() -> Result<String, String> {
-    git_copy::refresh_in_background();
+    refresh_in_background();
     list_json()
 }
 

@@ -321,3 +321,7 @@ pub fn place_now(src: &Path, dst: &Path, state: &Path, say: &mut Vec<Line>) -> R
 pub fn run_text(program: &str, args: &[&str]) -> String {
     run_program::run(Spec::new(program).args(args)).ok().filter(|o| o.ok).map(|o| o.stdout).unwrap_or_default()
 }
+
+pub fn listed(text: String) -> Value {
+    serde_json::from_str(&text).unwrap_or(json!([]))
+}

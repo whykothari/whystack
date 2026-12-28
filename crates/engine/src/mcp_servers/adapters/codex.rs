@@ -47,10 +47,7 @@ impl ServerAdapter for Codex {
             return Err("Trust this project in Codex first.".into());
         }
         let path = dir.join(".codex/config.toml");
-        whystack_projects::files::no_links_between(dir, &path)?;
-        if path.is_symlink() {
-            return Err("The project config is a link.".into());
-        }
+        whystack_projects::files::no_link_at(dir, &path)?;
         let _lock = config_lock();
         staged_files::set_toml_key(HISTORY, Some(dir), &path, ["mcp_servers", name, "enabled"], Some(json!(on)))
     }

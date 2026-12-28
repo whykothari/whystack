@@ -101,10 +101,6 @@ fn place(ctx: &mut Ctx, want: &mut Vec<PathBuf>, src: PathBuf, dst: PathBuf) -> 
 fn link_roots(ctx: &Ctx) -> Vec<String> {
     let repo = ctx.env.repo().display().to_string();
     let mut roots = vec![format!("{repo}/")];
-    let saved = fs::read_to_string(ctx.env.home.join(".config/whystack/repo"))
-        .ok()
-        .and_then(|t| t.lines().next().map(str::to_string))
-        .unwrap_or_default();
     let clone = ctx
         .env
         .bin
@@ -114,11 +110,7 @@ fn link_roots(ctx: &Ctx) -> Vec<String> {
         .map(|p| p.display().to_string())
         .unwrap_or_default();
     let home_dir = whystack_stack::find_stack::whystack_home().map(|p| p.display().to_string()).unwrap_or_default();
-    for root in [saved, clone, home_dir] {
-        let root = match root.strip_prefix('~') {
-            Some(rest) => format!("{}{rest}", ctx.env.home.display()),
-            None => root,
-        };
+    for root in [clone, home_dir] {
         if root.is_empty() || !Path::new(&root).is_dir() {
             continue;
         }
@@ -153,22 +145,10 @@ fn stale_links(ctx: &mut Ctx, want: &[PathBuf], off: &[PathBuf]) -> Result<usize
                 continue;
             }
             let t = target.display().to_string();
-            let root = [
-                "/stack/",
-                "/roles/",
-                "/plugins/",
-                "/skills/",
-                "/hooks/",
-                "/mods/",
-                "/output-styles/",
-                "/plugin-registry/",
-                "/skill-registry/",
-                "/tools/",
-                "/skills-registry/",
-            ]
-            .iter()
-            .find_map(|cut| t.find(cut).map(|i| t[..i].to_string()))
-            .unwrap_or_default();
+            let root = ["/stack/", "/roles/", "/plugins/", "/skills/", "/hooks/", "/mods/", "/output-styles/"]
+                .iter()
+                .find_map(|cut| t.find(cut).map(|i| t[..i].to_string()))
+                .unwrap_or_default();
             if (!root.is_empty() && roots.contains(&format!("{root}/"))) || t.starts_with(&repo) {
                 gone.push(entry);
             }

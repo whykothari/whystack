@@ -1,15 +1,10 @@
-import { el, icon, badge, getJson, postJson, toast, keepFocus } from "./dom.js";
-import { again, asyncArea, freshAfterSaved, plural, stat, usage } from "./sources.js";
+import { el, icon, badge, getJson, plural, postJson, toast, keepFocus } from "./dom.js";
+import { again, asyncArea, freshAfterSaved, stat, usage } from "./sources.js";
+import { KIND_TONES } from "./usagedata.js";
 
 export const TOOLS_KEY = "~|tools";
-const TONES = [
-  "var(--text)",
-  "repeating-linear-gradient(135deg, var(--text) 0 2px, transparent 2px 4px)",
-  "radial-gradient(circle, var(--muted) 1px, transparent 1.3px) 0 0 / 3px 3px",
-  "repeating-linear-gradient(90deg, var(--muted) 0 2px, transparent 2px 4px)",
-];
 function readers(data) {
-  return data.providers.filter((p) => p.logs).map((p, i) => ({ ...p, tone: TONES[i % TONES.length] }));
+  return data.providers.filter((p) => p.logs).map((p, i) => ({ ...p, tone: KIND_TONES[i % KIND_TONES.length] }));
 }
 function bar(by, from, provider, max) {
   const shown = provider ? from.filter((p) => p.id === provider) : from;
@@ -133,8 +128,8 @@ export function ago(seconds) {
   return new Date(seconds * 1000).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" });
 }
 export function resetText(at) {
-  const when = typeof at === "number" ? new Date(at * 1000) : at ? new Date(at) : null;
-  return when && !Number.isNaN(when.getTime()) ? `resets ${when.toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" })}` : "";
+  const when = timeOf(at);
+  return when ? `resets ${when.toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" })}` : "";
 }
 function limitBar(w) {
   const percent = Math.max(0, Math.min(100, w.percent));

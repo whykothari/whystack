@@ -21,11 +21,7 @@ pub const LOG_AGE: Duration = Duration::from_secs(60 * 60);
 pub const LOG_TAIL: u64 = 1024 * 1024;
 pub static SAVED: Mutex<()> = Mutex::new(());
 
-pub fn ask(bin: &Path, args: &[&str], requests: &[Value], wanted: impl Fn(&Value) -> bool) -> Result<Value, String> {
-    ask_in(None, bin, args, requests, wanted)
-}
-
-pub fn ask_in(
+pub fn ask(
     dir: Option<&Path>,
     bin: &Path,
     args: &[&str],
@@ -70,6 +66,25 @@ pub fn ask_in(
     let _ = child.kill();
     let _ = child.wait();
     result
+}
+
+pub fn codex_ask(dir: Option<&Path>, bin: &Path, method: &str, params: Value) -> Result<Value, String> {
+    let reply = ask(
+        dir,
+        bin,
+        &["app-server"],
+        &[
+            json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize",
+                    "params": { "clientInfo": { "name": "whystack-ui", "version": env!("CARGO_PKG_VERSION") } } }),
+            json!({ "jsonrpc": "2.0", "method": "initialized" }),
+            json!({ "jsonrpc": "2.0", "id": 2, "method": method, "params": params }),
+        ],
+        |v| v["id"] == 2,
+    )?;
+    match reply["error"]["message"].as_str() {
+        Some(error) => Err(error.to_string()),
+        None => Ok(reply),
+    }
 }
 
 pub fn scoped(model: &str, label: &str) -> String {
@@ -122,6 +137,7 @@ pub fn claude() -> Result<Value, String> {
     let bin = find_bin("claude").ok_or("no claude CLI on this computer")?;
     let request = |id: &str, subtype: &str| json!({ "type": "control_request", "request_id": id, "request": { "subtype": subtype } });
     let reply = ask(
+        None,
         &bin,
         &["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"],
         &[request("init", "initialize"), request("usage", "get_usage")],
@@ -165,20 +181,7 @@ pub fn codex_windows(result: &Value) -> Value {
 
 pub fn codex() -> Result<Value, String> {
     let bin = find_bin("codex").ok_or("no codex CLI on this computer")?;
-    let reply = ask(
-        &bin,
-        &["app-server"],
-        &[
-            json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize",
-                    "params": { "clientInfo": { "name": "whystack-ui", "version": env!("CARGO_PKG_VERSION") } } }),
-            json!({ "jsonrpc": "2.0", "method": "initialized" }),
-            json!({ "jsonrpc": "2.0", "id": 2, "method": "account/rateLimits/read", "params": null }),
-        ],
-        |v| v["id"] == 2,
-    )?;
-    if let Some(error) = reply["error"]["message"].as_str() {
-        return Err(error.to_string());
-    }
+    let reply = codex_ask(None, &bin, "account/rateLimits/read", Value::Null)?;
     let mut result = codex_windows(&reply["result"]);
     result["source"] = json!("app-server");
     result["resets"] = crate::usage::limit_resets::codex_credits(&reply["result"]);

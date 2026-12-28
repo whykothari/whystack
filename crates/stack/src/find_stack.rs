@@ -8,13 +8,13 @@ pub const CLI_LIMIT: std::time::Duration = std::time::Duration::from_secs(600);
 pub use whystack_base::whystack_folders::{home, in_home, whystack_home};
 use whystack_base::whystack_folders::{home_stack, is_stack};
 
-fn expand(text: &str) -> Option<PathBuf> {
+pub fn expand(text: &str) -> Option<PathBuf> {
     let text = text.trim();
     if text == "~" {
         return home();
     }
     match text.strip_prefix("~/") {
-        Some(rest) => home().map(|h| h.join(rest)),
+        Some(rest) => home().map(|h| h.join(rest.trim_start_matches('/'))),
         None => Some(PathBuf::from(text)),
     }
 }

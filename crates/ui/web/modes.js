@@ -1,20 +1,12 @@
 import { el, getJson } from "./dom.js";
-import { frontmatter, listIn } from "./model.js";
+import { listIn } from "./model.js";
 import { serverKey } from "./pickfolds.js";
 
 export function shelfSkills(model) {
   return model.shelfSkills.map((s) => ({ name: s.name, description: s.description, auto: s.claude === "auto" }));
 }
 
-function skillAbout(model, name) {
-  const meta = frontmatter(model.text.get(`skills/${name}/SKILL.md`) ?? "");
-  if (meta.description) return meta.description;
-  for (const role of model.roles) {
-    const skill = role.skills.find((s) => s.name === name);
-    if (skill) return skill.description;
-  }
-  return "";
-}
+const skillAbout = (model, name) => [...model.shelfSkills, ...model.roles.flatMap((role) => role.skills)].find((s) => s.name === name && s.description)?.description ?? "";
 
 export function modesOf(model) {
   const toolNames = new Set(model.tools.map((t) => t.name));
@@ -89,7 +81,8 @@ export function costs(model, sizeMap) {
 }
 
 const tokens = (bytes) => Math.round(bytes / 4);
-const fmt = (n) => (Math.round(n / 10) * 10).toLocaleString();
+export const fmt = (n) => (Math.round(n / 10) * 10).toLocaleString();
+export const signed = (added, removed) => [added ? `+${fmt(added)}` : "", removed ? `−${fmt(removed)}` : ""].filter(Boolean).join(" ");
 
 function sumOf(parts) {
   return Object.values(parts).reduce((t, p) => ({ start: t.start + p.start, lazy: t.lazy + p.lazy }), { start: 0, lazy: 0 });
@@ -116,37 +109,43 @@ export function costText(part) {
   return [start ? `+${fmt(start)}` : null, lazy ? `+${fmt(lazy)} lazy` : null].filter(Boolean).join(" · ");
 }
 
-export function tokenChip(id) {
+export function diffChip(id) {
   const numbers = el("span", { className: "token-numbers" });
   const squares = el("span", { className: "token-squares", ariaHidden: "true" });
   const button = el("button", { type: "button", className: "token-diff" }, numbers, squares);
-  const tip = el("span", { className: "reason-tip-text token-tip", role: "tooltip", id: `token-chip-${id}` });
-  button.setAttribute("aria-describedby", tip.id);
-  const node = el("span", { className: "reason-tip token-diff-tip token-chip" }, button, tip);
+  const tip = el("span", { className: "reason-tip-text token-tip", role: "tooltip", id });
+  button.setAttribute("aria-describedby", id);
+  const setBar = (added, removed, ...extra) => {
+    numbers.replaceChildren(...[
+      added ? el("span", { className: "token-add" }, `+${fmt(added)}`) : null,
+      removed ? el("span", { className: "token-del" }, `−${fmt(removed)}`) : null,
+      added || removed ? null : el("span", { className: "muted" }, "±0"),
+      ...extra,
+    ].filter(Boolean));
+    const green = added + removed ? Math.round((5 * added) / (added + removed)) : 0;
+    const red = added + removed ? 5 - green : 0;
+    squares.replaceChildren(...Array.from({ length: 5 }, (_, n) => el("span", { className: n < green ? "add" : n < green + red ? "del" : "" })));
+  };
+  return { node: el("span", { className: "reason-tip token-diff-tip" }, button, tip), button, tip, setBar };
+}
+
+export function tokenChip(id) {
+  const { node, button, tip, setBar } = diffChip(`token-chip-${id}`);
+  node.classList.add("token-chip");
   node.fill = (was, now) => {
     const { add, del } = diff(was, now);
     const a = tokens(add.start);
     const d = tokens(del.start);
     const la = tokens(add.lazy);
     const ld = tokens(del.lazy);
-    const sign = (plus, minus) => [plus ? `+${fmt(plus)}` : "", minus ? `−${fmt(minus)}` : ""].filter(Boolean).join(" ");
-    numbers.replaceChildren(...[
-      a ? el("span", { className: "token-add" }, `+${fmt(a)}`) : null,
-      d ? el("span", { className: "token-del" }, `−${fmt(d)}`) : null,
-      a || d ? null : el("span", { className: "muted" }, "±0"),
-      la || ld ? el("span", { className: "muted" }, "·") : null,
-      la || ld ? el("span", { className: la ? "token-add" : "token-del" }, `${sign(la, ld)} lazy`) : null,
-    ].filter(Boolean));
-    const green = a + d ? Math.round((5 * a) / (a + d)) : 0;
-    const red = a + d ? 5 - green : 0;
-    squares.replaceChildren(...Array.from({ length: 5 }, (_, n) => el("span", { className: n < green ? "add" : n < green + red ? "del" : "" })));
+    setBar(a, d, ...(la || ld ? [el("span", { className: "muted" }, "·"), el("span", { className: la ? "token-add" : "token-del" }, `${signed(la, ld)} lazy`)] : []));
     const w = sumOf(was);
     const n = sumOf(now);
     const missing = Object.values(now).filter((p) => p.missing).length;
     button.ariaLabel = `Tokens at start: about ${fmt(tokens(n.start))}. Lazy: about ${fmt(tokens(n.lazy))}.`;
     tip.replaceChildren(...[
-      el("span", {}, `Start ${fmt(tokens(w.start))} → ${fmt(tokens(n.start))} ${sign(a, d) || "±0"}`),
-      el("span", {}, `Lazy ${fmt(tokens(w.lazy))} → ${fmt(tokens(n.lazy))} ${sign(la, ld) || "±0"}`),
+      el("span", {}, `Start ${fmt(tokens(w.start))} → ${fmt(tokens(n.start))} ${signed(a, d) || "±0"}`),
+      el("span", {}, `Lazy ${fmt(tokens(w.lazy))} → ${fmt(tokens(n.lazy))} ${signed(la, ld) || "±0"}`),
       missing ? el("span", { className: "muted" }, `${missing === 1 ? "1 server is" : `${missing} servers are`} not counted yet. A status check with Codex counts them.`) : null,
       el("span", { className: "muted" }, "This is an estimate based on bytes ÷ 4. Real token use varies by model."),
     ].filter(Boolean));

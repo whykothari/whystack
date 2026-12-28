@@ -3,9 +3,9 @@ use change_history::Entry;
 use whystack_base::config_text::{parse, render};
 use whystack_base::file_hash::hash_of;
 
-fn write_text(path: &Path, text: &str, mode: Option<u32>) -> Result<(), String> {
+pub(super) fn write_text(path: &Path, text: &str, mode: Option<u32>) -> Result<(), String> {
     if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        fs::create_dir_all(parent).map_err(|e| format!("cannot make {}: {e}", short(parent)))?;
     }
     let mode = mode.filter(|_| !path.exists());
     whystack_base::safe_write::write(path, text, mode).map_err(|e| format!("cannot write {}: {e}", short(path)))

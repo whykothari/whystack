@@ -1,4 +1,4 @@
-import { el, icon, returnTo } from "./dom.js";
+import { closeOnBackdrop, el, icon, returnTo } from "./dom.js";
 import { addRow, BAR_FILL, buckets, costOf, costText, data, emptyTotals, KIND_TONES, noPrice, percent, PROVIDERS, SERIES_FILL, SERIES_ORDER, tokensOf, tokensText, usd, whole } from "./usagedata.js";
 
 export function summary(prefs) {
@@ -191,11 +191,12 @@ export function totals(sum) {
     el("div", { className: "shares" },
       shareBar("Tokens by type", kindParts(t, false)),
       costOf(t) ? shareBar(t.unpriced ? "Known cost by type" : "Cost by type", kindParts(t, true)) : null,
-      t.fastCost ? shareBar(t.unpriced ? "Known cost by speed" : "Cost by speed", [
-        { label: "Standard", value: costOf(t) - t.fastCost, text: usd(costOf(t) - t.fastCost), tone: KIND_TONES[0] },
-        { label: "Fast", value: t.fastCost, text: usd(t.fastCost), tone: KIND_TONES[1] },
-      ]) : null));
+      speedBar(t)));
 }
+const speedBar = (t) => (t.fastCost ? shareBar(t.unpriced ? "Known cost by speed" : "Cost by speed", [
+  { label: "Standard", value: costOf(t) - t.fastCost, text: usd(costOf(t) - t.fastCost), tone: KIND_TONES[0] },
+  { label: "Fast", value: t.fastCost, text: usd(t.fastCost), tone: KIND_TONES[1] },
+]) : null);
 function kindParts(t, cost) {
   const names = ["Uncached input", "Cached input", "Cache writes", "Output"];
   const values = cost ? t.cost : [t.uncached, t.cached, t.write, t.output];
@@ -270,10 +271,7 @@ function modelDialog(m, sum) {
       el("div", { className: "shares" },
         unknown ? null : shareBar(t.unpriced ? "Known cost by type" : "Cost by type", kindParts(t, true)),
         shareBar("Tokens by type", kindParts(t, false)),
-        t.fastCost ? shareBar(t.unpriced ? "Known cost by speed" : "Cost by speed", [
-          { label: "Standard", value: cost - t.fastCost, text: usd(cost - t.fastCost), tone: KIND_TONES[0] },
-          { label: "Fast", value: t.fastCost, text: usd(t.fastCost), tone: KIND_TONES[1] },
-        ]) : null),
+        speedBar(t)),
       t.unpriced ? el("p", { className: "muted fine" }, `${whole.format(t.unpriced)} tokens have no known price in the LiteLLM price list.`) : null));
   close.onclick = () => dialog.close();
   dialog.addEventListener("keydown", (event) => event.key === "Escape" && event.stopPropagation());
@@ -288,12 +286,4 @@ function modelDialog(m, sum) {
   closeOnBackdrop(dialog);
   document.body.append(dialog);
   dialog.showModal();
-}
-export function closeOnBackdrop(dialog) {
-  let downOnBackdrop = false;
-  dialog.addEventListener("pointerdown", (event) => (downOnBackdrop = event.target === dialog));
-  dialog.addEventListener("click", (event) => {
-    if (downOnBackdrop && event.target === dialog) dialog.close();
-    downOnBackdrop = false;
-  });
 }

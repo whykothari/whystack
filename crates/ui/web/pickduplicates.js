@@ -1,6 +1,5 @@
-import { badge, el, keepFocus, postJson } from "./dom.js";
+import { badge, el, keepFocus, plural, postJson } from "./dom.js";
 import { COST_LABEL } from "./forms.js";
-import { plural } from "./pickparts.js";
 import { pluginList, typeTag } from "./plugins.js";
 import { locked } from "./projectskilllist.js";
 import { agentText, costCell, manageOf, note } from "./projectskills.js";

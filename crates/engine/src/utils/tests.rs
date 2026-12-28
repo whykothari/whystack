@@ -12,6 +12,13 @@ pub(super) fn scratch(name: &str) -> PathBuf {
     dir
 }
 
+fn store(name: &str) -> (PathBuf, PathBuf, Connection) {
+    let dir = scratch(name);
+    let state = dir.join("state");
+    let db = whystack_base::database::open_in(&state).unwrap();
+    (dir, state, db)
+}
+
 fn change(path: &Path, orig: Option<&str>, new: Option<&str>) -> staged_files::Change {
     staged_files::Change {
         real: path.to_path_buf(),
@@ -23,17 +30,29 @@ fn change(path: &Path, orig: Option<&str>, new: Option<&str>) -> staged_files::C
 }
 
 fn applied(db: &Connection, state: &Path, changes: &[staged_files::Change], status: &str) -> i64 {
+    applied_with(db, change_history::key(state).as_ref(), changes, status)
+}
+
+fn applied_with(db: &Connection, key: Option<&[u8; 32]>, changes: &[staged_files::Change], status: &str) -> i64 {
     let id = change_history::begin(db, "mode_history", "/p", "mode", Some("engineering"), &[], None).unwrap();
-    let key = change_history::key(state);
     for c in changes {
         let w = to_write(c).unwrap();
-        change_history::add(db, id, &w.entry, key.as_ref()).unwrap();
+        change_history::add(db, id, &w.entry, key).unwrap();
         put(&w).unwrap();
     }
     if status != change_history::PENDING {
         change_history::finish(db, id, status, None).unwrap();
     }
     id
+}
+
+fn plain_and_secret(dir: &Path, db: &Connection, status: &str) -> PathBuf {
+    let (plain, secret) = (dir.join("plain.txt"), dir.join("secret.txt"));
+    fs::write(&plain, "old").unwrap();
+    fs::write(&secret, "password=old").unwrap();
+    let changes = [change(&plain, Some("old"), Some("new")), change(&secret, Some("password=old"), Some("new"))];
+    applied_with(db, None, &changes, status);
+    plain
 }
 
 fn read(path: &Path) -> Value {
@@ -53,9 +72,7 @@ fn a_write_keeps_a_key_that_changed_after_the_plan() {
 
 #[test]
 fn undo_puts_back_keys_and_removes_made_files() {
-    let dir = scratch("undo");
-    let state = dir.join("state");
-    let db = whystack_base::database::open_in(&state).unwrap();
+    let (dir, state, db) = store("undo");
     let file = dir.join("settings.json");
     let made = dir.join("new.json");
     let list = dir.join("mcp-disabled.json");
@@ -83,9 +100,7 @@ fn undo_puts_back_keys_and_removes_made_files() {
 
 #[test]
 fn undo_skips_a_key_that_changed_after_the_apply() {
-    let dir = scratch("skip");
-    let state = dir.join("state");
-    let db = whystack_base::database::open_in(&state).unwrap();
+    let (dir, state, db) = store("skip");
     let file = dir.join("settings.json");
     fs::write(&file, "{\"a\": 1}").unwrap();
     let id = applied(&db, &state, &[change(&file, Some("{\"a\": 1}"), Some("{\"a\": 2}"))], change_history::DONE);
@@ -98,9 +113,7 @@ fn undo_skips_a_key_that_changed_after_the_apply() {
 
 #[test]
 fn a_stale_pending_record_rolls_back() {
-    let dir = scratch("rollback");
-    let state = dir.join("state");
-    let db = whystack_base::database::open_in(&state).unwrap();
+    let (dir, state, db) = store("rollback");
     let file = dir.join("whole.txt");
     fs::write(&file, "old").unwrap();
     applied(&db, &state, &[change(&file, Some("old"), Some("new"))], change_history::PENDING);
@@ -115,9 +128,7 @@ fn a_stale_pending_record_rolls_back() {
 
 #[test]
 fn older_records_lose_their_copies() {
-    let dir = scratch("copies");
-    let state = dir.join("state");
-    let db = whystack_base::database::open_in(&state).unwrap();
+    let (dir, state, db) = store("copies");
     let file = dir.join("a.txt");
     fs::write(&file, "one").unwrap();
     let first = applied(&db, &state, &[change(&file, Some("one"), Some("two"))], change_history::DONE);
@@ -131,9 +142,7 @@ fn older_records_lose_their_copies() {
 
 #[test]
 fn undo_keeps_keys_that_an_agent_added_inside_a_new_object() {
-    let dir = scratch("inner");
-    let state = dir.join("state");
-    let db = whystack_base::database::open_in(&state).unwrap();
+    let (dir, state, db) = store("inner");
     let file = dir.join("claude.json");
     fs::write(&file, "{\"projects\": {}}").unwrap();
     let id = applied(
@@ -151,9 +160,7 @@ fn undo_keeps_keys_that_an_agent_added_inside_a_new_object() {
 
 #[test]
 fn undo_puts_back_a_null_value() {
-    let dir = scratch("null");
-    let state = dir.join("state");
-    let db = whystack_base::database::open_in(&state).unwrap();
+    let (dir, state, db) = store("null");
     let file = dir.join("settings.json");
     fs::write(&file, "{\"a\": null}").unwrap();
     let id = applied(&db, &state, &[change(&file, Some("{\"a\": null}"), Some("{\"a\": 2}"))], change_history::DONE);
@@ -164,9 +171,7 @@ fn undo_puts_back_a_null_value() {
 
 #[test]
 fn undo_stops_when_it_cannot_read_a_copy() {
-    let dir = scratch("nokey");
-    let state = dir.join("state");
-    let db = whystack_base::database::open_in(&state).unwrap();
+    let (dir, state, db) = store("nokey");
     let file = dir.join("whole.txt");
     fs::write(&file, "password=old").unwrap();
     let id = applied(&db, &state, &[change(&file, Some("password=old"), Some("new"))], change_history::DONE);
@@ -180,16 +185,10 @@ fn undo_stops_when_it_cannot_read_a_copy() {
 
 #[test]
 fn a_plain_copy_needs_no_key() {
-    let dir = scratch("plain");
-    let state = dir.join("state");
-    let db = whystack_base::database::open_in(&state).unwrap();
+    let (dir, state, db) = store("plain");
     let file = dir.join("whole.txt");
     fs::write(&file, "old").unwrap();
-    let id = change_history::begin(&db, "mode_history", "/p", "mode", Some("engineering"), &[], None).unwrap();
-    let w = to_write(&change(&file, Some("old"), Some("new"))).unwrap();
-    change_history::add(&db, id, &w.entry, None).unwrap();
-    put(&w).unwrap();
-    change_history::finish(&db, id, change_history::DONE, None).unwrap();
+    let id = applied_with(&db, None, &[change(&file, Some("old"), Some("new"))], change_history::DONE);
     assert!(undo_files::can_undo(&db, "/p").is_some());
     let found = change_history::entries(&db, id, None).unwrap();
     assert!(!found[0].lost && found[0].data == Some(json!({ "old": "old" })));
@@ -200,39 +199,16 @@ fn a_plain_copy_needs_no_key() {
 
 #[test]
 fn a_secret_copy_with_no_key_blocks_the_whole_undo() {
-    let dir = scratch("halfkey");
-    let state = dir.join("state");
-    let db = whystack_base::database::open_in(&state).unwrap();
-    let plain = dir.join("plain.txt");
-    let secret = dir.join("secret.txt");
-    fs::write(&plain, "old").unwrap();
-    fs::write(&secret, "password=old").unwrap();
-    let id = change_history::begin(&db, "mode_history", "/p", "mode", Some("engineering"), &[], None).unwrap();
-    for (file, old) in [(&plain, "old"), (&secret, "password=old")] {
-        let w = to_write(&change(file, Some(old), Some("new"))).unwrap();
-        change_history::add(&db, id, &w.entry, None).unwrap();
-        put(&w).unwrap();
-    }
-    change_history::finish(&db, id, change_history::DONE, None).unwrap();
+    let (dir, _, db) = store("halfkey");
+    plain_and_secret(&dir, &db, change_history::DONE);
     assert!(undo_files::can_undo(&db, "/p").is_none());
     let _ = fs::remove_dir_all(&dir);
 }
 
 #[test]
 fn a_crash_with_a_missing_copy_changes_no_file() {
-    let dir = scratch("crashkey");
-    let state = dir.join("state");
-    let db = whystack_base::database::open_in(&state).unwrap();
-    let plain = dir.join("plain.txt");
-    let secret = dir.join("secret.txt");
-    fs::write(&plain, "old").unwrap();
-    fs::write(&secret, "password=old").unwrap();
-    let id = change_history::begin(&db, "mode_history", "/p", "mode", Some("engineering"), &[], None).unwrap();
-    for (file, old) in [(&plain, "old"), (&secret, "password=old")] {
-        let w = to_write(&change(file, Some(old), Some("new"))).unwrap();
-        change_history::add(&db, id, &w.entry, None).unwrap();
-        put(&w).unwrap();
-    }
+    let (dir, state, db) = store("crashkey");
+    let plain = plain_and_secret(&dir, &db, change_history::PENDING);
     let said = undo_files::rollback_stale(&db, &state).unwrap();
     assert!(said[0].contains("changed no file"));
     assert_eq!(fs::read_to_string(&plain).unwrap(), "new");
@@ -243,9 +219,7 @@ fn a_crash_with_a_missing_copy_changes_no_file() {
 #[test]
 fn undo_makes_a_removed_file_again_with_its_mode() {
     use std::os::unix::fs::PermissionsExt;
-    let dir = scratch("mode");
-    let state = dir.join("state");
-    let db = whystack_base::database::open_in(&state).unwrap();
+    let (dir, state, db) = store("mode");
     let file = dir.join("secret.json");
     fs::write(&file, "{}").unwrap();
     let mut gone = change(&file, Some("{}"), None);
@@ -285,9 +259,7 @@ fn a_file_that_appeared_after_the_plan_is_merged() {
 
 #[test]
 fn undo_of_a_made_file_keeps_what_the_user_added() {
-    let dir = scratch("madekeys");
-    let state = dir.join("state");
-    let db = whystack_base::database::open_in(&state).unwrap();
+    let (dir, state, db) = store("madekeys");
     let made = dir.join("settings.local.json");
     let id = applied(
         &db,
@@ -309,9 +281,7 @@ fn undo_of_a_made_file_keeps_what_the_user_added() {
 
 #[test]
 fn undo_puts_back_the_value_from_before_an_act() {
-    let dir = scratch("beforeact");
-    let state = dir.join("state");
-    let db = whystack_base::database::open_in(&state).unwrap();
+    let (dir, state, db) = store("beforeact");
     let file = dir.join("settings.json");
     fs::write(&file, "{\"model\": \"x\"}").unwrap();
     let before = fs::read_to_string(&file).ok();
@@ -330,9 +300,7 @@ fn undo_puts_back_the_value_from_before_an_act() {
 
 #[test]
 fn undo_leaves_a_made_file_that_the_user_emptied_or_removed() {
-    let dir = scratch("emptied");
-    let state = dir.join("state");
-    let db = whystack_base::database::open_in(&state).unwrap();
+    let (dir, state, db) = store("emptied");
     let made = dir.join("config.toml");
     let id = applied(&db, &state, &[change(&made, None, Some("[a]\nb = 1\n"))], change_history::DONE);
     fs::write(&made, "# mine\n").unwrap();
@@ -347,9 +315,7 @@ fn undo_leaves_a_made_file_that_the_user_emptied_or_removed() {
 
 #[test]
 fn undo_of_a_kept_key_under_a_new_object_reports_nothing() {
-    let dir = scratch("keptnew");
-    let state = dir.join("state");
-    let db = whystack_base::database::open_in(&state).unwrap();
+    let (dir, state, db) = store("keptnew");
     let file = dir.join("settings.json");
     fs::write(&file, "{\"model\": \"x\"}").unwrap();
     let mut c =
@@ -398,9 +364,7 @@ fn the_sum_changes_when_a_replaced_key_changes_but_not_for_other_keys() {
 
 #[test]
 fn undo_keeps_a_server_field_that_changed_during_the_apply() {
-    let dir = scratch("serverfield");
-    let state = dir.join("state");
-    let db = whystack_base::database::open_in(&state).unwrap();
+    let (dir, state, db) = store("serverfield");
     let file = dir.join("settings.json");
     let plan = "{\"mcpServers\": {\"x\": {\"command\": \"a\", \"enabled\": true}}}";
     fs::write(&file, "{\"mcpServers\": {\"x\": {\"command\": \"b\", \"enabled\": true}}}").unwrap();

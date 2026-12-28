@@ -1,11 +1,11 @@
-use super::{forget, own_stack};
-use crate::terminal::{confirm, done, fail, folder, print, say};
+use super::forget;
+use crate::terminal::{confirm, done, fail, folder, planned, print, say};
 use serde_json::Value;
 use std::io::IsTerminal;
 use std::process::ExitCode;
 use whystack_engine::mode::ModeAsk;
 use whystack_engine::{self as engine, Plan};
-use whystack_stack::find_stack::short;
+use whystack_stack::find_stack::{load, short};
 
 fn parse(args: &[String]) -> Result<(ModeAsk, bool), (String, u8)> {
     let mut ask = ModeAsk::default();
@@ -131,16 +131,7 @@ pub fn run(args: &[String]) -> ExitCode {
         forget(false);
     }
     if ask.name.is_none() || ask.check {
-        return match engine::plan(&ask, false) {
-            Ok(plan) => {
-                print(&plan.out);
-                match &plan.error {
-                    Some(e) => fail(e, 1),
-                    None => ExitCode::SUCCESS,
-                }
-            }
-            Err(e) => fail(&e, 1),
-        };
+        return planned(engine::plan(&ask, false));
     }
     if std::io::stdin().is_terminal() && !ask.yes {
         return interactive(ask);
@@ -149,7 +140,7 @@ pub fn run(args: &[String]) -> ExitCode {
 }
 
 pub fn applied(dir: Option<&str>) -> ExitCode {
-    own_stack();
+    load();
     if let Some((top, name)) = engine::mode::project_modes::applied(std::path::Path::new(dir.unwrap_or("."))) {
         println!("{name}\t{}", top.display());
     }

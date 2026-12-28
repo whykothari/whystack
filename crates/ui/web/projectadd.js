@@ -1,4 +1,5 @@
 import { el, icon, postJson } from "./dom.js";
+import { HARNESSES } from "./model.js";
 import { modesOf } from "./modes.js";
 import { copyEntry, registryChoices } from "./registries.js";
 import { addMenu } from "./rolelists.js";
@@ -8,7 +9,6 @@ import { askModal } from "./skillrows.js";
 import { readPlugins } from "./toolswitch.js";
 import { firstSentence, takenNames } from "./wizardparts.js";
 
-const AGENT_IDS = ["claude", "codex"];
 const PROJECT = "project";
 const MODE = "mode";
 
@@ -78,11 +78,10 @@ export function skillAdder(project, model, refreshModel, { turnOn, failed }) {
   return { nodes, setOff };
 }
 
-async function addPlugin(project, model, name, added) {
-  const mode = modeOf(model, project);
+async function addPlugin(project, mode, name, added) {
   const place = await askPlace(name, project, mode);
   if (!place) return null;
-  for (const agent of AGENT_IDS.filter((id) => project.agents.some((a) => a.id === id) && !added.includes(id))) {
+  for (const agent of HARNESSES.filter((id) => project.agents.some((a) => a.id === id) && !added.includes(id))) {
     await postJson("api/plugins/set", { agent, what: "mac", tool: name, on: true });
   }
   if (place === MODE) {
@@ -103,8 +102,8 @@ export function pluginAdder(project, model, refreshModel, { turnOn, added, faile
     const plugin = entry?.from ?? name;
     try {
       if (entry?.registry && !await copyEntry({ ...entry, kind: entry.from ? "plugin" : entry.kind, name: plugin })) return;
-      const place = await addPlugin(project, model, plugin, entry?.added ?? []);
-      if (place === PROJECT) await added(`${plugin}@${stack?.marketplace ?? "whystack"}`, AGENT_IDS.filter((id) => project.agents.some((a) => a.id === id)));
+      const place = await addPlugin(project, mode, plugin, entry?.added ?? []);
+      if (place === PROJECT) await added(`${plugin}@${stack?.marketplace ?? "whystack"}`, HARNESSES.filter((id) => project.agents.some((a) => a.id === id)));
       if (place && (place === MODE || entry?.registry)) await refreshModel(`Added ${plugin} to ${place === MODE ? `the ${mode.name} mode` : project.name}.`);
     } catch (error) {
       failed(error);
@@ -134,7 +133,7 @@ export function pluginAdder(project, model, refreshModel, { turnOn, added, faile
     known = new Set(entries.map((entry) => entry.name));
     const aboutOf = (name) => firstSentence(model.tools.find((tool) => tool.name === name)?.description);
     const more = (data?.tools ?? []).filter((tool) => isNew(tool.name))
-      .map((tool) => ({ name: tool.name, about: aboutOf(tool.name), added: AGENT_IDS.filter((id) => tool[id]?.added) }));
+      .map((tool) => ({ name: tool.name, about: aboutOf(tool.name), added: HARNESSES.filter((id) => tool[id]?.added) }));
     options.splice(0, options.length, ...[...entries.filter((entry) => entry.off).map((entry) => ({ name: entry.name, about: aboutOf(entry.name) || entry.about, off: entry })), ...more]
       .sort((a, b) => a.name.localeCompare(b.name)));
   };

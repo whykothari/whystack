@@ -1,4 +1,4 @@
-use crate::terminal::{fail, say};
+use crate::terminal::{fail, told};
 use std::process::ExitCode;
 use whystack_stack::find_stack;
 
@@ -11,11 +11,5 @@ pub fn run() -> ExitCode {
         Ok(lock) => lock,
         Err(e) => return fail(&e, 1),
     };
-    match whystack_stack::roles::write_deps(&root) {
-        Ok(done) => {
-            say(&done);
-            ExitCode::SUCCESS
-        }
-        Err(e) => fail(&e, 1),
-    }
+    told(whystack_stack::roles::write_deps(&root).map(|done| vec![done]))
 }

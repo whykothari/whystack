@@ -45,37 +45,8 @@ pub fn count_all(files: &[LogFile], first_day: u64) -> Vec<Counts> {
 
 pub type ByProvider = BTreeMap<&'static str, u64>;
 
-pub fn by_json(by: &ByProvider) -> Value {
-    let map: Map<String, Value> = by.iter().map(|(id, n)| (id.to_string(), json!(n))).collect();
-    Value::Object(map)
-}
-
 pub fn sum(by: &ByProvider) -> u64 {
     by.values().sum()
-}
-
-pub fn skill_names(owner: &Path) -> Vec<String> {
-    let mut names: Vec<String> = fs::read_dir(owner.join("skills"))
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter(|f| f.path().join("SKILL.md").is_file())
-        .map(|f| f.file_name().to_string_lossy().into_owned())
-        .collect();
-    names.sort();
-    names
-}
-
-pub fn owners(dir: &Path) -> Vec<(String, PathBuf)> {
-    let mut list: Vec<(String, PathBuf)> = fs::read_dir(dir)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter(|e| e.path().is_dir())
-        .map(|e| (e.file_name().to_string_lossy().into_owned(), e.path()))
-        .collect();
-    list.sort();
-    list
 }
 
 pub struct StackSkill {
@@ -132,20 +103,7 @@ pub fn result_file() -> Result<PathBuf, String> {
 }
 
 pub fn usage_json(fresh: bool) -> Result<String, String> {
-    let file = result_file()?;
-    if !fresh
-        && let Some(mut saved) = fs::read_to_string(&file).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok())
-    {
-        saved["cached"] = json!(true);
-        return Ok(saved.to_string());
-    }
-    let mut result = count_usage()?;
-    result["readAt"] = json!(seconds_now());
-    if let Err(e) = save(&file, &result.to_string()) {
-        result["saveError"] = json!(e);
-    }
-    result["cached"] = json!(false);
-    Ok(result.to_string())
+    cached_result(&result_file()?, fresh, count_usage)
 }
 
 pub fn log_files(home: &Path) -> (Vec<LogFile>, u64) {
@@ -180,12 +138,9 @@ pub fn count_usage() -> Result<Value, String> {
         }
     }
 
-    let roles = owners(&root.join("roles"));
-    let tools = owners(&root.join(whystack_stack::registry::PLUGINS));
-    let market: Value = fs::read_to_string(root.join(".claude-plugin/marketplace.json"))
-        .ok()
-        .and_then(|t| serde_json::from_str(&t).ok())
-        .unwrap_or(Value::Null);
+    let roles = dirs(&root.join("roles"));
+    let tools = dirs(&root.join(whystack_stack::registry::PLUGINS));
+    let market = load(&root.join(".claude-plugin/marketplace.json")).unwrap_or(Value::Null);
     let market_name = market["name"].as_str().unwrap_or_default().to_string();
     let loads_of = |s: &StackSkill| {
         let mut by: ByProvider = BTreeMap::new();
@@ -208,7 +163,7 @@ pub fn count_usage() -> Result<Value, String> {
                     .map(|d| (d.file_name().unwrap_or_default().to_string_lossy().into_owned(), d))
                     .collect()
             } else {
-                skill_names(dir).into_iter().map(|n| (n.clone(), dir.join("skills").join(n))).collect()
+                skills_in(&dir.join("skills")).into_iter().map(|n| (n.clone(), dir.join("skills").join(n))).collect()
             };
             for (name, skill_dir) in found {
                 let skill = StackSkill {
@@ -218,8 +173,7 @@ pub fn count_usage() -> Result<Value, String> {
                     name: name.clone(),
                 };
                 let by = loads_of(&skill);
-                skills
-                    .push(json!({ "name": name, "owner": owner, "kind": kind, "by": by_json(&by), "total": sum(&by) }));
+                skills.push(json!({ "name": name, "owner": owner, "kind": kind, "by": by, "total": sum(&by) }));
             }
         }
     }
@@ -228,7 +182,7 @@ pub fn count_usage() -> Result<Value, String> {
     let mut server_tool: HashMap<String, String> = HashMap::new();
     let mut tool_rows = Vec::new();
     for (name, dir) in &tools {
-        let names = skill_names(dir);
+        let names = skills_in(&dir.join("skills"));
         let servers = tool_servers(dir);
         let plugin = plugin_of(&market, "tool", name);
         let mut by: ByProvider = BTreeMap::new();
@@ -247,14 +201,13 @@ pub fn count_usage() -> Result<Value, String> {
                 }
             }
         }
-        tool_rows
-            .push(json!({ "name": name, "skills": names, "servers": servers, "by": by_json(&by), "total": sum(&by) }));
+        tool_rows.push(json!({ "name": name, "skills": names, "servers": servers, "by": by, "total": sum(&by) }));
     }
     sort_rows(&mut tool_rows, "name");
 
     let mut servers: Vec<Value> = mcp_calls
         .iter()
-        .map(|(server, by)| json!({ "server": server, "tool": server_tool.get(server), "by": by_json(by), "total": sum(by) }))
+        .map(|(server, by)| json!({ "server": server, "tool": server_tool.get(server), "by": by, "total": sum(by) }))
         .collect();
     sort_rows(&mut servers, "server");
 
@@ -272,10 +225,9 @@ pub fn count_usage() -> Result<Value, String> {
         })
         .collect();
 
-    let loads: Map<String, Value> = skill_loads.iter().map(|(key, by)| (key.clone(), by_json(by))).collect();
     Ok(json!({
         "days": DAYS,
-        "loads": loads,
+        "loads": skill_loads,
         "providers": providers,
         "skills": skills,
         "tools": tool_rows,

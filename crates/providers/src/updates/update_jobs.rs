@@ -135,38 +135,6 @@ pub fn npm_lane(prefix: Option<PathBuf>) -> String {
         .map_or_else(|| "npm".to_string(), |p| format!("npm:{}", p.display()))
 }
 
-pub fn read_jobs(text: &str) -> Vec<Job> {
-    let value: Value = serde_json::from_str(text).unwrap_or(Value::Null);
-    value["jobs"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|j| {
-            let output = j["output"].as_str().unwrap_or("").to_string();
-            let (state, output) = match j["state"].as_str()? {
-                "done" => ("done", output),
-                "failed" => ("failed", output),
-                "cancelled" => ("cancelled", output),
-                "queued" => ("failed", NOT_STARTED.to_string()),
-                _ => ("failed", CUT_SHORT.to_string()),
-            };
-            let confirm = output == CUT_SHORT;
-            Some(Job {
-                id: j["id"].as_str()?.to_string(),
-                name: j["name"].as_str().unwrap_or("").to_string(),
-                lane: j["lane"].as_str().unwrap_or("").to_string(),
-                state,
-                output,
-                started: j["started"].as_u64().unwrap_or(0),
-                pgid: None,
-                spawned: None,
-                confirm,
-                orphan: false,
-            })
-        })
-        .collect()
-}
-
 pub fn job_list() -> MutexGuard<'static, Vec<Job>> {
     LOADED.call_once(|| {
         let saved = load_saved();

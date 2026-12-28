@@ -1,7 +1,6 @@
-use crate::agents::{save, seconds_now};
+use crate::agents::{load, save, seconds_now};
 use serde_json::{Map, Value, json};
 use std::collections::HashMap;
-use std::fs;
 use std::time::Duration;
 use whystack_base::whystack_folders::state_dir;
 
@@ -224,8 +223,7 @@ pub fn table(fresh: bool) -> (Table, Option<u64>, Option<String>) {
     let Ok(file) = state_dir().map(|d| d.join("prices.json")) else {
         return (Table::new(), None, Some("cannot find the state folder".into()));
     };
-    let saved: Option<Value> = fs::read_to_string(&file).ok().and_then(|t| serde_json::from_str(&t).ok());
-    let saved = saved.filter(|s| s["format"] == FORMAT);
+    let saved = load(&file).filter(|s| s["format"] == FORMAT);
     let at = saved.as_ref().and_then(|s| s["fetchedAt"].as_u64());
     if let (Some(saved), Some(at)) = (&saved, at)
         && !fresh

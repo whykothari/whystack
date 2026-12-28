@@ -1,17 +1,16 @@
 use super::mode_name_free;
-use super::new_mode::{keep_secrets, undo, write_files};
-use super::new_mode_files::{Files, names};
+use super::new_mode::{description_of, dry_files, keep_secrets, write_or_undo};
+use super::new_mode_files::{Files, call_only_skill, manifest, names};
 use super::new_servers::{CopyServer, put_servers};
 use crate::find_stack::stack;
 use crate::mcp_servers::MCP_SCHEMA;
-use crate::plugins::{PLUGIN_SCHEMA, market_entry, market_files, plugin_name_free, source_of};
+use crate::plugins::{market_entry, market_files, plugin_name_free, source_of};
 use crate::registry::{PLUGINS, SKILLS};
-use crate::stack_files::{check_name, parse, stack_lock, text_of, yaml_quote};
+use crate::stack_files::{check_name, parse, stack_lock, text_of};
 use serde_json::{Value, json};
 use std::fs;
 use std::path::Path;
-
-const MAX_DESCRIPTION: usize = 120;
+use whystack_base::json_paths::pretty;
 
 fn skill_files(stack: &Path, skill: &str, to: &str, out: &mut Files) -> Result<(), String> {
     let root = stack.join(SKILLS).join(skill);
@@ -39,41 +38,20 @@ fn skill_files(stack: &Path, skill: &str, to: &str, out: &mut Files) -> Result<(
 pub fn plugin_files(stack: &Path, value: &Value, copy: CopyServer) -> Result<(Files, Files), String> {
     let name = text_of(value, "name")?.trim();
     check_name(name)?;
-    let description = text_of(value, "description")?.trim();
-    if description.is_empty() || description.contains('\n') {
-        return Err("give a description of one line".to_string());
-    }
-    if description.chars().count() > MAX_DESCRIPTION {
-        return Err(format!("keep the description to {MAX_DESCRIPTION} characters"));
-    }
+    let description = description_of(value)?;
     if stack.join(PLUGINS).join(name).exists() {
         return Err(format!("{PLUGINS}/ already has a plugin named {name}"));
     }
-    let pretty = |v: &Value| serde_json::to_string_pretty(v).unwrap_or_default() + "\n";
     let base = format!("{PLUGINS}/{name}");
-    let plugin = json!({
-        "$schema": PLUGIN_SCHEMA,
-        "name": name, "version": "0.1.0", "description": description,
-        "extensions": { "com.whykothari.whystack": { "plugin-type": "tool" } },
-    });
     let mut mcp = json!({ "$schema": MCP_SCHEMA, "mcpServers": {} });
     let mut secrets = Files::new();
     put_servers(&mut mcp, name, value, copy, &mut secrets)?;
     let mut files = vec![
-        (format!("{base}/plugin.json"), pretty(&plugin)),
+        (format!("{base}/plugin.json"), manifest(name, description, "tool")),
         (format!("{base}/mcp.json"), pretty(&mcp)),
-        (
-            format!("{base}/skills/{name}/SKILL.md"),
-            format!(
-                "---\nname: {name}\ndescription: {}\ndisable-model-invocation: true\n---\n\n# {name}\n\nSay how agents use {name}.\n",
-                yaml_quote(description)
-            ),
-        ),
-        (
-            format!("{base}/skills/{name}/agents/openai.yaml"),
-            "policy:\n  allow_implicit_invocation: false\n".to_string(),
-        ),
     ];
+    let body = format!("Say how agents use {name}.");
+    files.extend(call_only_skill(&format!("{base}/skills/{name}"), name, description, &body));
     for skill in names(value, "skills")? {
         if skill == name {
             return Err(format!("{name} gets a skill of its own name already"));
@@ -95,20 +73,9 @@ pub fn plugin_json(body: &str, copy: CopyServer) -> Result<String, String> {
     plugin_name_free(name)?;
     let (files, secrets) = plugin_files(&stack, &value, copy)?;
     if value["dry"] == true {
-        let files: Vec<Value> = files
-            .iter()
-            .map(|(path, text)| {
-                let before = fs::read_to_string(stack.join(path)).ok();
-                json!({ "path": path, "new": before.is_none(), "before": before.unwrap_or_default(), "after": text })
-            })
-            .collect();
-        return Ok(json!({ "files": files }).to_string());
+        return Ok(json!({ "files": dry_files(&stack, &files) }).to_string());
     }
-    let (written, result) = write_files(&stack, &files);
-    if let Err(e) = result {
-        undo(written, &[stack.join(PLUGINS).join(name)]);
-        return Err(format!("{e}. The page put the stack back as it was"));
-    }
+    write_or_undo(&stack, &files, &[stack.join(PLUGINS).join(name)], false)?;
     drop(lock);
     Ok(json!({ "ok": true, "name": name, "warnings": keep_secrets(&secrets) }).to_string())
 }

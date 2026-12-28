@@ -34,11 +34,6 @@ has "$stack/agents/stack.toml" "[registries.demo]" && fail "the registry is gone
 [ ! -e "$HOME/.whystack/cache/registries/demo" ] && pass "its copy is gone" || fail "its copy is gone"
 refuse "the built-in registry stays" "$whystack" registry remove whystack
 refuse "an official marketplace stays" "$whystack" registry remove openai-curated
-mkdir "$stack/tools"
-expect "check ignores an empty tools folder" "$whystack" check
-mkdir "$stack/tools/old"
-refuse "check names an old folder name" "$whystack" check
-has "$work/out" "rename tools/ to plugins/" && pass "check gives the new name" || fail "check gives the new name"
 fresh linked
 expect "init --from a folder links the stack" "$whystack" init --from "$repo/registry"
 [ -L "$HOME/.whystack/stack" ] && pass "the stack is a link to the folder" || fail "the stack is a link to the folder"

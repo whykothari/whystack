@@ -1,29 +1,21 @@
 pub use crate::macos_keychain::SetError;
-
 #[cfg(any(test, feature = "testing"))]
-static TEST: std::sync::Mutex<Option<std::collections::HashMap<(String, String), String>>> =
-    std::sync::Mutex::new(None);
-
-#[cfg(any(test, feature = "testing"))]
-fn test<T>(f: impl FnOnce(&mut std::collections::HashMap<(String, String), String>) -> T) -> T {
-    let mut held = TEST.lock().unwrap_or_else(|p| p.into_inner());
-    f(held.get_or_insert_with(Default::default))
-}
+use crate::macos_keychain::test_store;
 
 #[cfg(any(test, feature = "testing"))]
 fn put(service: &str, account: &str, secret: &str) -> Result<(), String> {
-    test(|s| s.insert((service.into(), account.into()), secret.into()));
+    test_store(|s| s.insert((format!("db:{service}"), account.into()), secret.into()));
     Ok(())
 }
 
 #[cfg(any(test, feature = "testing"))]
 fn take(service: &str, account: &str) -> Option<String> {
-    test(|s| s.get(&(service.into(), account.into())).cloned())
+    test_store(|s| s.get(&(format!("db:{service}"), account.into())).cloned())
 }
 
 #[cfg(any(test, feature = "testing"))]
 fn drop_row(service: &str, account: &str) {
-    test(|s| s.remove(&(service.into(), account.into())));
+    test_store(|s| s.remove(&(format!("db:{service}"), account.into())));
 }
 
 #[cfg(not(any(test, feature = "testing")))]

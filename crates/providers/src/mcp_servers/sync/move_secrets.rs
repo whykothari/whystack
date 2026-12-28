@@ -51,52 +51,24 @@ pub fn take_secrets(server: &mut Server) -> Map<String, Value> {
     found
 }
 
+pub fn plain_name(name: &str) -> bool {
+    name.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
+        && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
 pub fn only_reference(text: &str) -> bool {
     let inner = text.strip_prefix("Bearer ").unwrap_or(text).strip_prefix("${").and_then(|rest| rest.strip_suffix('}'));
-    let plain = |name: &str| {
-        name.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
-            && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
-    };
     inner.is_some_and(|name| match name.strip_prefix("input:") {
         Some(id) => !id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric() || "_.-".contains(c)),
-        None => plain(name),
+        None => plain_name(name),
     })
 }
 
 pub fn redact(agent: &str, name: &str, mut server: Server, before: Option<&Value>) -> Server {
-    let original = server.clone();
-    let mut found = take_secrets(&mut server);
+    let found = take_secrets(&mut server);
     let account = format!("{agent}/{name}");
-    let old_marks = server.get("secrets").cloned();
-    if let Some(marks) = old_marks.as_ref().filter(|_| !found.is_empty()) {
-        if server.get("kept") != Some(&json!(true)) || keychain_save_failed() {
-            return original;
-        }
-        let cached = STORED.lock().unwrap_or_else(|p| p.into_inner()).as_ref().and_then(|s| s.get(&account).cloned());
-        let Some(old) = cached
-            .or_else(|| whystack_base::secret_store::get(SECRETS, &account))
-            .and_then(|text| serde_json::from_str::<Map<String, Value>>(&text).ok())
-        else {
-            return original;
-        };
-        let new_marks = marks_of(&found);
-        let merged = join_secrets(old, std::mem::take(&mut found));
-        let text = Value::Object(merged).to_string();
-        if let Err(e) = whystack_base::secret_store::set(SECRETS, &account, &text) {
-            if e == whystack_base::secret_store::SetError::Failed {
-                set_keychain_save_failed(true);
-            }
-            return original;
-        }
-        let mut all = marks.as_object().cloned().unwrap_or_default();
-        merge_marks(&mut all, &new_marks);
-        STORED.lock().unwrap_or_else(|p| p.into_inner()).get_or_insert_with(HashMap::new).insert(account, text);
-        server.insert("secrets".into(), Value::Object(all));
-        server.insert("kept".into(), json!(true));
-        return server;
-    }
     if found.is_empty() {
-        if !server.contains_key("secrets") && before.is_some_and(|b| b.get("kept") == Some(&json!(true))) {
+        if before.is_some_and(|b| b.get("kept") == Some(&json!(true))) {
             whystack_base::secret_store::delete(SECRETS, &account);
             if let Some(stored) = STORED.lock().unwrap_or_else(|p| p.into_inner()).as_mut() {
                 stored.remove(&account);
@@ -104,12 +76,7 @@ pub fn redact(agent: &str, name: &str, mut server: Server, before: Option<&Value
         }
         return server;
     }
-    let mut names = marks_of(&found);
-    if let Some(marks) = old_marks.as_ref().and_then(Value::as_object) {
-        let mut all = marks.clone();
-        merge_marks(&mut all, &names);
-        names = all;
-    }
+    let names = marks_of(&found);
     let secret = Value::Object(found).to_string();
     let mut stored = STORED.lock().unwrap_or_else(|p| p.into_inner());
     let stored = stored.get_or_insert_with(HashMap::new);
@@ -138,32 +105,6 @@ pub fn redact(agent: &str, name: &str, mut server: Server, before: Option<&Value
     server
 }
 
-pub fn redact_stored(agent: &str, name: &str, copy: Server) -> Server {
-    let out = redact(agent, name, copy.clone(), None);
-    if out.get("kept") == Some(&json!(false)) && !copy.contains_key("secrets") {
-        return copy;
-    }
-    out
-}
-
-pub fn moved_file() -> Result<PathBuf, String> {
-    Ok(state_dir()?.join("mcp-secrets-moved"))
-}
-
-pub fn move_stored_secrets(all: &mut Map<String, Value>) -> bool {
-    let mut left = false;
-    for (agent, copies) in all.iter_mut() {
-        for (name, server) in copies.as_object_mut().into_iter().flatten() {
-            if let Some(copy) = server.as_object().cloned() {
-                let mut out = redact_stored(agent, name, copy);
-                *server = Value::Object(out.clone());
-                left |= !take_secrets(&mut out).is_empty();
-            }
-        }
-    }
-    !left
-}
-
 pub fn join_secrets(mut old: Map<String, Value>, found: Map<String, Value>) -> Map<String, Value> {
     for (field, value) in found {
         match (old.get_mut(&field).and_then(Value::as_object_mut), value) {
@@ -184,21 +125,6 @@ pub fn marks_of(found: &Map<String, Value>) -> Map<String, Value> {
             None => (field.clone(), json!(true)),
         })
         .collect()
-}
-
-pub fn merge_marks(all: &mut Map<String, Value>, new: &Map<String, Value>) {
-    for (field, mark) in new {
-        let joined = match (all.get(field), mark) {
-            (Some(Value::Bool(true)), _) | (_, Value::Bool(true)) => json!(true),
-            (Some(Value::Array(a)), Value::Array(b)) => {
-                let mut keys = a.clone();
-                keys.extend(b.iter().filter(|k| !a.contains(k)).cloned());
-                Value::Array(keys)
-            }
-            _ => mark.clone(),
-        };
-        all.insert(field.clone(), joined);
-    }
 }
 
 pub fn restore(from: &str, name: &str, mut server: Server) -> Result<Server, String> {

@@ -1,4 +1,4 @@
-import { el, icon, badge, getJson, postJson, toast } from "./dom.js";
+import { el, icon, badge, getJson, plural, postJson, toast } from "./dom.js";
 import { allHooks } from "./sources.js";
 import { withMark } from "./marks.js";
 import { findAll } from "./search.js";
@@ -11,7 +11,7 @@ import { modesOf } from "./modes.js";
 import { ROUGH, tokenText } from "./skillsarea.js";
 import { coloredText } from "./highlight.js";
 import { at, isOn, withTwins } from "./deviceitems.js";
-import { firstSentence, plural } from "./wizardparts.js";
+import { firstSentence } from "./wizardparts.js";
 
 const ACTIVE = ["runs", "not trusted"];
 const HOOK_SOURCES = { stack: "stack", plugin: "plugin", outside: "computer" };
