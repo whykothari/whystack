@@ -14,27 +14,18 @@ fn sources(item: &Value) -> impl DoubleEndedIterator<Item = &Value> {
     item["_sources"].as_array().into_iter().flatten()
 }
 
-fn remove(c: &mut Changes, s: &Value) -> Result<(), String> {
+pub(super) fn remove(c: &mut Changes, s: &Value) -> Result<(), String> {
     let path = Path::new(text_of(s, "file")?);
     let event = text_of(&s["data"], "event")?;
     c.edit(path, |doc| {
+        if let Some(format) = agents::get(text_of(s, "agent")?) {
+            return format.remove(doc, s);
+        }
         let doc = if s["source"] == "stack" { &mut doc[text_of(s, "agent")?] } else { doc };
         let hooks = if doc.get("hooks").is_some() { &mut doc["hooks"] } else { doc };
         let groups = hooks.get_mut(event).and_then(Value::as_array_mut).ok_or("event changed")?;
         let g = s["group"].as_u64().ok_or("missing group")? as usize;
-        let i = s["index"].as_u64().ok_or("missing handler")? as usize;
-        let group = groups.get_mut(g).ok_or("group changed")?;
-        if group["matcher"] != s["data"]["matcher"] {
-            return Err("matcher changed".into());
-        }
-        let entries = group["hooks"].as_array_mut().ok_or("handlers changed")?;
-        if entries.get(i) != Some(&s["data"]["raw"]) {
-            return Err("hook changed, reload hooks".into());
-        }
-        entries.remove(i);
-        if entries.is_empty() {
-            groups.remove(g);
-        }
+        remove_handler(groups, g, s)?;
         if groups.is_empty() {
             hooks.as_object_mut().unwrap().remove(event);
         }
@@ -42,9 +33,29 @@ fn remove(c: &mut Changes, s: &Value) -> Result<(), String> {
     })
 }
 
-fn insert(c: &mut Changes, agent: &str, file: &Path, data: &Value, place: &Value) -> Result<(), String> {
+pub(super) fn remove_handler(groups: &mut Vec<Value>, g: usize, s: &Value) -> Result<(), String> {
+    let i = s["index"].as_u64().ok_or("missing handler")? as usize;
+    let group = groups.get_mut(g).ok_or("group changed")?;
+    if group["matcher"] != s["data"]["matcher"] {
+        return Err("matcher changed".into());
+    }
+    let entries = group["hooks"].as_array_mut().ok_or("handlers changed")?;
+    if entries.get(i) != Some(&s["data"]["raw"]) {
+        return Err("hook changed, reload hooks".into());
+    }
+    entries.remove(i);
+    if entries.is_empty() {
+        groups.remove(g);
+    }
+    Ok(())
+}
+
+pub(super) fn insert(c: &mut Changes, agent: &str, file: &Path, data: &Value, place: &Value) -> Result<(), String> {
     let event = text_of(data, "event")?;
     c.edit(file, |doc| {
+        if let Some(format) = agents::get(agent) {
+            return format.insert(doc, data, place);
+        }
         let empty = doc.as_object().is_some_and(serde_json::Map::is_empty);
         let hooks = if doc.get("hooks").is_some() || agent == "claude" || empty { &mut doc["hooks"] } else { doc };
         if hooks.is_null() {
@@ -57,23 +68,27 @@ fn insert(c: &mut Changes, agent: &str, file: &Path, data: &Value, place: &Value
             .or_insert(json!([]))
             .as_array_mut()
             .ok_or("invalid event")?;
-        let mut group = json!({"hooks":[data["raw"]]});
-        if !data["matcher"].is_null() {
-            group["matcher"] = data["matcher"].clone();
-        }
+        let group = json!({"hooks":[data["raw"]]});
         let at = place["group"].as_u64().map_or(groups.len(), |n| n as usize).min(groups.len());
-        if place["shared"] == true
-            && let Some(prior) = groups.get_mut(at)
-            && prior["matcher"] == data["matcher"]
-            && let Some(list) = prior.get_mut("hooks").and_then(Value::as_array_mut)
-        {
-            let i = place["index"].as_u64().map_or(list.len(), |n| n as usize);
-            list.insert(i.min(list.len()), data["raw"].clone());
-        } else {
-            groups.insert(at, group);
-        }
+        insert_group(groups, group, data, place, at);
         Ok(())
     })
+}
+
+pub(super) fn insert_group(groups: &mut Vec<Value>, mut group: Value, data: &Value, place: &Value, at: usize) {
+    if !data["matcher"].is_null() {
+        group["matcher"] = data["matcher"].clone();
+    }
+    if place["shared"] == true
+        && let Some(prior) = groups.get_mut(at)
+        && prior["matcher"] == data["matcher"]
+        && let Some(list) = prior.get_mut("hooks").and_then(Value::as_array_mut)
+    {
+        let i = place["index"].as_u64().map_or(list.len(), |n| n as usize);
+        list.insert(i.min(list.len()), data["raw"].clone());
+    } else {
+        groups.insert(at, group);
+    }
 }
 
 fn saved_list(
@@ -129,7 +144,7 @@ pub(super) fn switch(
         let data = &s["data"];
         let file = Path::new(text_of(s, "file")?);
         if on {
-            insert(c, text_of(s, "agent")?, file, data, &s["saved"])?;
+            insert(c, text_of(s, "agent")?, file, data, s)?;
             forget(c, &config, s)?;
         } else {
             remove(c, s)?;
@@ -137,6 +152,10 @@ pub(super) fn switch(
                 let mut saved = json!({"file":file,"event":data["event"],"raw":data["raw"],"group":s["group"],"index":s["index"],"shared":s["shared"]});
                 if !data["matcher"].is_null() {
                     saved["matcher"] = data["matcher"].clone();
+                }
+                if s["native"].is_object() {
+                    saved.as_object_mut().unwrap().shift_remove("raw");
+                    saved["encoded"] = json!(json!({"raw":data["raw"],"native":s["native"]}).to_string());
                 }
                 list.push(saved);
                 Ok(())
@@ -153,7 +172,10 @@ pub(super) fn switch(
     Ok(())
 }
 
-fn device_file(home: &Path, agent: &str) -> PathBuf {
+pub(super) fn device_file(home: &Path, agent: &str) -> PathBuf {
+    if let Some(format) = agents::get(agent) {
+        return home.join(format.home);
+    }
     if agent == "claude" { Claude.settings(home) } else { Codex.settings(home).with_file_name("hooks.json") }
 }
 
@@ -192,7 +214,7 @@ pub(super) fn text(c: &mut Changes, item: &Value, text: &str) -> Result<String, 
             text_of(s, "agent")?,
             Path::new(text_of(s, "file")?),
             &entry.data,
-            if same { &place } else { &Value::Null },
+            if same || s["native"].is_object() { &place } else { &Value::Null },
         )?;
     }
     let project = item["project"].as_str().map(Path::new);

@@ -30,6 +30,7 @@ function confirmChange(context, title, text, send) {
 
 const has = (context, h, states) => context.agents.filter((a) => states.includes(h.agents[a.id]));
 const ON = ["runs", "not trusted"];
+export const THROUGH = ["runs through Claude", "runs through Cursor"];
 const hrefOf = (context, id, tab) => `${context.base ?? "#/hooks/"}${id}${tab ? `/${tab}` : ""}`;
 
 const canTurnOn = (context, h) => context.agents.filter((a) => h.agents[a.id] === "off" || h.agents[a.id] === "not set" && h.setup[a.id]?.can);
@@ -100,7 +101,11 @@ export function warnSign(text, onclick) {
   return el("span", { className: "reason-tip" }, sign, el("span", { className: "reason-tip-text", role: "tooltip" }, text));
 }
 
-const STATES = { runs: "On", "not trusted": "Needs trust", off: "Off", "not supported yet": "Not supported yet" };
+const STATES = { runs: "On", "not trusted": "Needs trust", off: "Off",
+  "runs through Claude": "Runs through Claude", "runs through Cursor": "Runs through Cursor" };
+
+const sentences = (list) => [...new Set(list.filter(Boolean))].map((text) => el("p", { className: "muted" }, `${text}.`));
+const notesOf = (h, a) => [h.reasons?.[a.id], ...(h.events[a.id]?.length && h.notes?.[a.id] || [])];
 
 const eventRows = (entries) => el("div", { className: "hook-events" }, ...entries.flatMap((e) =>
   [el("span", {}, e.event), el("span", { className: "meta" }, matcherText(e)?.split("|").join(", ") ?? ""), el("span", { className: "meta" }, timeLimit(e.timeout))]));
@@ -165,6 +170,7 @@ function review(h, agents) {
     chips(agents),
     ...(same ? [part("Runs on", eventRows(h.events[agents[0].id]))] : agents.map((a) => part(`Runs on, in ${a.name}`, eventRows(h.events[a.id])))),
     commands(h),
+    ...sentences(agents.flatMap((a) => notesOf(h, a))),
   ];
 }
 
@@ -173,7 +179,13 @@ const scope = (h) => h.project ? h.folder : "all projects on this device";
 function changes(h, agents) {
   const files = new Map();
   const add = (file, text) => files.set(file, [...(files.get(file) ?? []), text.trimEnd()]);
-  for (const a of agents) {
+  const own = agents.filter((a) => a.file);
+  for (const a of own.filter((a, i) => own.findIndex((b) => b.file === a.file) === i)) {
+    const file = h.agents[a.id] === "off" && !h.plugin ? h.where : a.file;
+    add(file, h.events[a.id].map((e) => `${e.event}${e.matcher ? ` (${e.matcher})` : ""}: ${runs(e)}`).join("\n"));
+  }
+  if (h.plugin && own.length) add("~/.whystack/stack/agents/stack.toml", [...new Set(own.map((a) => a.store))].map((id) => `[${id}.stackHooks]\n"${h.plugin}" = ["…"]`).join("\n"));
+  for (const a of agents.filter((a) => !a.file)) {
     const codex = a.id === "codex";
     const off = h.agents[a.id] === "off";
     if (!h.plugin) {
@@ -256,8 +268,8 @@ function flip(on, label, onclick) {
 function turn(context, h, agents, on) {
   if (h.kind === "block") return moveHook(context, h);
   if (!agents.length) return toast(`${h.name} does not work in a connected agent.`);
-  if (on) return setupWindow(context, h, agents);
-  return offWindow(context, h, agents);
+  const all = context.agents.filter((a) => agents.some((b) => b.id === a.id || b.file && b.file === a.file));
+  return on ? setupWindow(context, h, all) : offWindow(context, h, all);
 }
 
 const pluginLink = (h, ...text) => el("a", { className: "button", href: "#/plugins/" + encodeURIComponent(h.name) }, icon("link"), ...text);
@@ -270,7 +282,10 @@ function topButtons(context, h) {
 }
 
 function agentSwitch(context, h, a, state) {
-  if (state === "not supported yet" || state === "not set" && !h.setup[a.id]?.can) return null;
+  if (state === "not supported" || state === "not set" && !h.setup[a.id]?.can) return null;
+  if (THROUGH.includes(state)) {
+    return el("button", { type: "button", className: "switch", role: "switch", ariaChecked: "true", disabled: true, title: STATES[state], ariaLabel: `${h.name} in ${a.name}` });
+  }
   const on = ON.includes(state);
   return flip(on, `${h.name} in ${a.name}`, () => turn(context, h, [a], !on));
 }
@@ -278,6 +293,7 @@ function agentSwitch(context, h, a, state) {
 function whyNot(context, h, a) {
   const other = h.setup[a.id]?.other;
   if (other) return el("p", {}, `${a.name} already has this hook, as `, el("a", { href: hrefOf(context, other.id, "status") }, other.name), ".");
+  if (!h.setup[a.id]?.can && h.reasons?.[a.id]) return null;
   if (!h.setup[a.id]?.can) return el("p", {}, h.source === "plugin" ? `This plugin does not work in ${a.name}.` : `This hook is not set up in ${a.name}.`);
   return el("p", {}, `This hook is not in ${a.name}. Use the switch to turn it on.`);
 }
@@ -286,8 +302,9 @@ function status(context, h) {
   const act = (text, onclick) => el("button", { type: "button", onclick }, text);
   return [el("div", { className: "hook-status" }, ...context.agents.map((a) => {
     const state = h.agents[a.id];
-    const set = ["runs", "not trusted", "off"].includes(state);
-    const text = STATES[state] ?? (h.setup[a.id]?.other ? "Set up separately" : "Not set up");
+    const through = THROUGH.includes(state);
+    const set = through || [...ON, "off"].includes(state);
+    const text = state === "not supported" ? h.reasons[a.id] : STATES[state] ?? (h.setup[a.id]?.other ? "Set up separately" : "Not set up");
     const line = [icon("chevron"), mark(a.name, null, 24), el("span", { className: "mcp-fold-name" }, a.name),
       state === "not trusted"
         ? el("span", { className: "hook-agent-state" }, warnSign("Trust this hook in Codex", (event) => {
@@ -296,10 +313,13 @@ function status(context, h) {
         }))
         : el("span", { className: "hook-agent-state " + (set ? "" : "meta") }, text),
       agentSwitch(context, h, a, state)].filter(Boolean);
-    if (state === "not supported yet") return el("div", { className: "mcp-fold hook-agent-none" }, ...line);
+    if (state === "not supported") return el("div", { className: "mcp-fold hook-agent-none" }, ...line);
+    const from = through ? `This hook ${state.replace("runs", `runs in ${a.name}`)}. whystack does not write a second copy, so change it in ${state.split(" ").at(-1)}` : null;
+    const notes = sentences([from, ...notesOf(h, a)]);
     const key = h.id + a.id;
     const box = el("details", { className: "mcp-fold", open: opened.has(key) }, el("summary", {}, ...line),
-      set ? eventRows(h.events[a.id]) : el("div", { className: "hook-setup" }, whyNot(context, h, a)));
+      set ? eventRows(h.events[a.id]) : null,
+      !set || notes.length ? el("div", { className: "hook-setup" }, set ? null : whyNot(context, h, a), ...notes) : null);
     box.ontoggle = () => { if (box.isConnected) opened[box.open ? "add" : "delete"](key); };
     return box;
   })), h.source === "outside" || h.kind === "block" ? el("div", { className: "button-row hook-actions" },

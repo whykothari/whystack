@@ -4,7 +4,10 @@ use whystack_providers::plugins::{read_json, read_toml};
 const NAMES: [(&str, &str); 2] = [("claude", "Claude Code"), ("codex", "Codex")];
 
 pub(super) fn is_set(item: &Value, agent: &str) -> bool {
-    matches!(item["agents"][agent].as_str(), Some("runs" | "not trusted" | "off"))
+    matches!(
+        item["agents"][agent].as_str(),
+        Some("runs" | "not trusted" | "off" | "runs through Claude" | "runs through Cursor")
+    )
 }
 
 pub(super) fn known_market(home: &Path, agent: &str, market: &str) -> Option<String> {
@@ -145,9 +148,9 @@ impl Page<'_> {
             let twin = twin(i).map(|n| &hooks[n]);
             let mut setup = json!({});
             let mut events = json!({});
-            for (agent, _) in NAMES {
+            for agent in self.connected.iter().map(String::as_str) {
                 events[agent] = checks::supported(&h["entries"], agent);
-                if is_set(h, agent) || !self.connected.iter().any(|id| id == agent) {
+                if is_set(h, agent) || h["agents"][agent] == "not supported" {
                     continue;
                 }
                 let other = hooks.iter().enumerate().find(|(n, x)| {
@@ -160,10 +163,11 @@ impl Page<'_> {
                     self.can_set_up(h, agent, &events[agent])
                 };
             }
-            let twice: Vec<_> = NAMES
+            let twice: Vec<_> = self
+                .connected
                 .iter()
-                .filter(|(id, _)| twin.is_some_and(|t| t["agents"][*id] == "runs") && h["agents"][*id] == "runs")
-                .map(|(_, name)| *name)
+                .filter(|id| twin.is_some_and(|t| t["agents"][*id] == "runs") && h["agents"][*id] == "runs")
+                .map(|id| connected_agents::name_of(id))
                 .collect();
             let copy = twin.map(|t| json!({"id":t["id"],"name":t["name"]}));
             found.push(json!({"setup":setup,"events":events,"twice":twice,"copyOf":copy}));
@@ -177,6 +181,9 @@ impl Page<'_> {
 
     fn can_set_up(&self, h: &Value, agent: &str, events: &Value) -> Value {
         let runs = events.as_array().is_some_and(|list| !list.is_empty());
+        if agents::get(agent).is_some() {
+            return json!({"can":runs && (h["kind"]=="plugin" || h["source"]=="outside")});
+        }
         if h["source"] == "outside" {
             return json!({"can":runs});
         }
