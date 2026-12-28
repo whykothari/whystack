@@ -77,7 +77,7 @@ export function skillAdder(project, model, refreshModel, { turnOn, failed }) {
   return { nodes, setOff };
 }
 
-const connected = (project, data) => Object.keys(data.agents).filter((id) => data.agents[id].found && project.agents.some((a) => a.id === id));
+export const connected = (project, data) => Object.keys(data.agents).filter((id) => data.agents[id].found && project.agents.some((a) => a.id === id));
 
 async function addPlugin(project, mode, name) {
   const place = await askPlace(name, project, mode);

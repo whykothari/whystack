@@ -1,8 +1,9 @@
 import { badge, el, keepFocus } from "./dom.js";
 import { COST_LABEL } from "./forms.js";
+import { warnSign } from "./hookdetail.js";
 import { COLUMNS, hrefOf, listRow, pluginList, typeTag } from "./plugins.js";
 import { pluginAdder } from "./projectadd.js";
-import { agentText, costCell, costOf, entryAgents, entryLock, finder, note, pluginEntries, problem, readServers, readTools, seen, servers, setEntry, setPlugin, start, tools, viewOf } from "./projectskills.js";
+import { agentText, costCell, costOf, entryAgents, entryLock, finder, note, pluginEntries, problem, readServers, readTools, seen, servers, setEntry, setPlugin, skippedPlugins, skippedText, start, tools, viewOf } from "./projectskills.js";
 import { sortBy, sortHeads } from "./sortcol.js";
 import { locked } from "./projectskilllist.js";
 import { firstSentence, sw } from "./wizardparts.js";
@@ -49,7 +50,7 @@ export function projectPlugins(project, model, refreshModel) {
     const back = entry.off && entry.id && (model.roles ?? []).some((role) => role.name === project.mode && role.tools?.includes(name));
     const lock = entryLock(dir, entry);
     const on = entryAgents(dir, entry, entry.on).length > 0;
-    const left = !on && !lock && !entry.off;
+    const left = !on && !lock && !entry.off && !entry.skipped;
     const text = left ? `Still on in ${agentText(entry.on)}.` : entry.off ? `Removed from this project.${back ? ` It comes back if you apply the ${project.mode} mode again.` : ""}` : about;
     const toggle = () => {
       if (!on) return turnOn(entry);
@@ -58,8 +59,10 @@ export function projectPlugins(project, model, refreshModel) {
     };
     const row = listRow(name, text, plugin ? hrefOf(plugin) : null, plugin ? typeTag(plugin) : badge("outside", "type"),
       { skills, mcp: mcp.length, hooks: plugin || !entry.id ? hooks.length : null }, plugin?.logo,
-      [costCell(cost), lock ? locked(lock) : sw(`${name} in this project`, on, toggle)]);
+      [costCell(cost), entry.skipped ? el("span") : lock ? locked(lock) : sw(`${name} in this project`, on, toggle)]);
     row.classList.toggle("is-off", entry.off);
+    const skipped = skippedText(project, name);
+    if (skipped) row.querySelector(".role-line").append(warnSign(skipped));
     return row;
   };
 
@@ -70,7 +73,10 @@ export function projectPlugins(project, model, refreshModel) {
     const gone = [...kept.values()].filter((old) => !found.some((entry) => entry.key === old.key)).map((old) => ({ ...old, on: [], off: true }));
     const entries = [...found, ...gone];
     adder.setOff(entries, tools.get(dir));
-    const here = entries.filter((entry) => !entry.off || kept.has(entry.key)).map(rowOf)
+    const shown = entries.filter((entry) => !entry.off || kept.has(entry.key));
+    const skipped = skippedPlugins(project).filter((name) => !shown.some((entry) => entry.name === name))
+      .map((name) => ({ key: name, name, count: 0, skills: [], agents: [], on: [], skipped: true }));
+    const here = [...shown, ...skipped].map(rowOf)
       .filter((row) => `${row.name} ${row.about}`.toLowerCase().includes(query));
     keepFocus(rows, () => rows.replaceChildren(...[
       servers.has(dir) ? null : note("Reading the MCP servers."),
