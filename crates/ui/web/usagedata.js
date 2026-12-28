@@ -11,6 +11,7 @@ export const KIND_TONES = [
   "radial-gradient(circle, var(--muted) 1px, transparent 1.3px) 0 0 / 3px 3px",
   "var(--muted)",
 ];
+export const AGENT_TONES = [...KIND_TONES.slice(0, 3), "repeating-linear-gradient(90deg, var(--muted) 0 2px, transparent 2px 4px)"];
 export const METRICS = [["tokens", "Tokens"], ["cost", "Cost"], ["limits", "Limits"], ["skills", "Skills and tools"]];
 export const PERIODS = [[1, "24h"], [7, "7d"], [30, "30d"]];
 const PREFS_KEY = "whystack-ui.usage";

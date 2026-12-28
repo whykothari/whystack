@@ -132,6 +132,12 @@ fn setup(db: &Connection) -> Result<(), String> {
     let tx = rusqlite::Transaction::new_unchecked(db, rusqlite::TransactionBehavior::Immediate)
         .map_err(|e| format!("cannot update the store: {e}"))?;
     let version: i64 = tx.pragma_query_value(None, "user_version", |r| r.get(0)).map_err(|e| e.to_string())?;
+    if version > 0 && !tx.table_exists(None, "project_modes").map_err(|e| e.to_string())? {
+        return Err(format!(
+            "{} is from an old whystack version that this version cannot read. Move the file to another folder, then try again. Do not delete it, because it can hold saved secrets.",
+            db.path().unwrap_or(FILE)
+        ));
+    }
     for (at, step) in SCHEMA.iter().enumerate().skip(version.max(0) as usize) {
         tx.execute_batch(step)
             .and_then(|_| tx.pragma_update(None, "user_version", at as i64 + 1))
@@ -165,6 +171,20 @@ mod tests {
         let db = open_in(&dir).unwrap();
         let version: i64 = db.pragma_query_value(None, "user_version", |r| r.get(0)).unwrap();
         assert_eq!(version, SCHEMA.len() as i64);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_store_from_an_old_version_says_what_to_do() {
+        let dir = scratch("old");
+        open_in(&dir).unwrap().execute_batch("DROP TABLE project_modes;").unwrap();
+        let said = open_in(&dir).unwrap_err();
+        assert!(
+            said.contains(FILE) && said.contains("old whystack version") && said.contains("Move the file"),
+            "{said}"
+        );
+        std::fs::rename(path_in(&dir), dir.join("moved.db")).unwrap();
+        assert!(open_in(&dir).is_ok());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

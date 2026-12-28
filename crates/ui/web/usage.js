@@ -1,10 +1,10 @@
 import { el, icon, badge, getJson, plural, postJson, toast, keepFocus } from "./dom.js";
 import { again, asyncArea, freshAfterSaved, stat, usage } from "./sources.js";
-import { KIND_TONES } from "./usagedata.js";
+import { AGENT_TONES } from "./usagedata.js";
 
 export const TOOLS_KEY = "~|tools";
 function readers(data) {
-  return data.providers.filter((p) => p.logs).map((p, i) => ({ ...p, tone: KIND_TONES[i % KIND_TONES.length] }));
+  return data.providers.filter((p) => p.logs).map((p, i) => ({ ...p, tone: AGENT_TONES[i % AGENT_TONES.length] }));
 }
 function bar(by, from, provider, max) {
   const shown = provider ? from.filter((p) => p.id === provider) : from;
