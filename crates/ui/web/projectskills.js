@@ -6,6 +6,7 @@ import { projectHref } from "./workspaces.js";
 
 export const seen = new Map();
 export const servers = new Map();
+const latestRead = new Map();
 export const tools = new Map();
 const views = new Map();
 const TITLES = { core: "Core", project: "This project", computer: "This computer", account: "claude.ai account", "built-in": "Built in" };
@@ -54,7 +55,10 @@ export async function readTools(dir) {
 }
 
 export async function readServers(dir, fresh = false) {
-  servers.set(dir, await getJson(`api/mcp?dir=${encodeURIComponent(dir)}${fresh ? "&fresh=1" : ""}`));
+  const read = Symbol(dir);
+  latestRead.set(dir, read);
+  const data = await getJson(`api/mcp?dir=${encodeURIComponent(dir)}${fresh ? "&fresh=1" : ""}`);
+  if (latestRead.get(dir) === read || !servers.has(dir)) servers.set(dir, data);
 }
 
 const SKIP = "skip";
