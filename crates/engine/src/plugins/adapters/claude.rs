@@ -1,9 +1,9 @@
-use super::super::register_plugins::{act, same_dir};
+use super::super::register_plugins::act;
 use super::*;
 use crate::staged_files::{self, Edit};
-use crate::utils::run_acts::run_text;
+use crate::utils::run_acts::{listed, run_text};
 use serde_json::Map;
-use whystack_providers::plugins::{read_claude, read_json, run};
+use whystack_providers::plugins::{read_claude, read_json, run, same_dir};
 use whystack_stack::find_stack::short;
 
 pub struct Claude;
@@ -39,10 +39,6 @@ fn switch_skills(skills: &mut Map<String, Value>, shared: &Value, names: &[&str]
             skills.shift_remove(*name);
         }
     }
-}
-
-fn listed(text: String) -> Value {
-    serde_json::from_str(&text).unwrap_or(json!([]))
 }
 
 impl PluginAdapter for Claude {

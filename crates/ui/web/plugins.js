@@ -1,4 +1,4 @@
-import { el, icon, badge } from "./dom.js";
+import { el, icon, badge, foldToggle, placeMenu } from "./dom.js";
 import { toolParts, outsideDetail, outsideServers } from "./edit.js";
 import { pluginWizard } from "./pluginwizard.js";
 import { fileBox } from "./rolefiles.js";
@@ -207,11 +207,7 @@ function newPlugin(refresh, typeNow) {
   let from = null;
   const place = () => {
     const box = from.getBoundingClientRect();
-    if (box.bottom < 0 || box.top > innerHeight) return menu.hidePopover();
-    const below = innerHeight - box.bottom > 100;
-    menu.style.setProperty("top", below ? `${Math.round(box.bottom + 4)}px` : "auto");
-    menu.style.setProperty("bottom", below ? "auto" : `${Math.round(innerHeight - box.top + 4)}px`);
-    menu.style.setProperty("left", `${Math.round(Math.max(8, Math.min(box.left, innerWidth - 188)))}px`);
+    placeMenu(menu, box, innerHeight - box.bottom > 100, 180);
   };
   menu.addEventListener("beforetoggle", (event) => event.newState === "open" && from && place());
   menu.addEventListener("toggle", (event) => {
@@ -280,17 +276,7 @@ function detailPage(model, refresh, list, name, tab) {
   const split = el("div", { className: "split roles-split" },
     el("div", { className: "rail-col" }, el("div", { className: "rail-head" }, el("span", {}, "Plugins"), el("div", { className: "rail-tools" }, fold)), pluginRail(list, name, [add.opener("row new-row", el("span", {}, icon("plus"), "New plugin")), add.menu])),
     panel);
-  const setFold = () => {
-    split.classList.toggle("folded", rail.folded);
-    fold.ariaExpanded = String(!rail.folded);
-    fold.ariaLabel = rail.folded ? "Show the plugin list" : "Hide the plugin list";
-    fold.title = fold.ariaLabel;
-  };
-  fold.onclick = () => {
-    rail.folded = !rail.folded;
-    setFold();
-  };
-  setFold();
+  foldToggle(fold, split, "the plugin list", rail);
   return [el("h1", { className: "visually-hidden" }, "Plugins"), add.opener("small crumb-tail", icon("plus"), "New plugin"), split];
 }
 

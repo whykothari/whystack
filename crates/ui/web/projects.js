@@ -6,7 +6,7 @@ import { projectFacts } from "./projectfacts.js";
 import { projectMode } from "./projectmode.js";
 import { projectAgents } from "./projectagents.js";
 import { projectPlugins } from "./projectplugins.js";
-import { projectHref, projectModeHref, workspacesSection } from "./workspaces.js";
+import { projectHref, workspacesSection } from "./workspaces.js";
 import { explorer } from "./explorer.js";
 export { projectHref, saveWorkspaces, workspaceAdder } from "./workspaces.js";
 export { folderPicker } from "./folderpicker.js";
@@ -185,12 +185,11 @@ function agentRow(agent, base) {
 
 function tabBody(project, base, tab, detail, { model, refreshModel, refresh, showMode }) {
   const { dir, worktrees, instructions } = project;
-  const note = (text) => el("p", { className: "muted small-text" }, text);
   switch (tab) {
     case "worktrees":
       return [el("div", { className: "rows" }, ...worktrees.map((tree) =>
           el("a", { className: "row", href: `${base}/worktrees/${encodeURIComponent(tree.name)}` },
-            el("div", { className: "role-name" }, tree.name, note(tree.dir)))))];
+            el("div", { className: "role-name" }, tree.name, el("p", { className: "muted small-text" }, tree.dir)))))];
     case "plugins":
       return [projectPlugins(project, model, refreshModel)];
     case "skills":
@@ -225,12 +224,6 @@ function projectPage(project, base, parent, tab, [detail, part], ctx) {
 
 export function projectRoute(parts, trail, model, refreshModel) {
   if (!parts[1]) return { crumbs: trail, nodes: workspacesSection() };
-  if (["at", "mode"].includes(parts[1]) && parts[2]) {
-    const dir = decodeURIComponent(parts[2]);
-    const suffix = { changes: "/files", preview: "/files/preview" }[parts[3]];
-    location.replace(suffix ? projectHref(dir) + suffix : projectModeHref(dir));
-    return { crumbs: trail, nodes: [] };
-  }
   const dir = decodeURIComponent(parts[1]);
   const root = projectHref(dir);
   const name = dir.split("/").filter(Boolean).at(-1) ?? dir;

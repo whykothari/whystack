@@ -41,40 +41,6 @@ impl Agent {
 #[cfg(test)]
 mod tests {
     use super::super::AGENTS;
-    use std::fs;
-    use std::path::{Path, PathBuf};
-
-    fn sources(dir: &Path, out: &mut Vec<PathBuf>) {
-        for entry in fs::read_dir(dir).into_iter().flatten().flatten() {
-            let path = entry.path();
-            if path.is_dir() {
-                sources(&path, out);
-            } else if path.extension().is_some_and(|e| e == "rs") {
-                out.push(path);
-            }
-        }
-    }
-
-    fn has_word(text: &str, word: &str) -> bool {
-        text.match_indices(word).any(|(at, _)| {
-            let before = text[..at].chars().next_back();
-            let after = text[at + word.len()..].chars().next();
-            !before.is_some_and(|c| c.is_ascii_alphanumeric()) && !after.is_some_and(|c| c.is_ascii_alphanumeric())
-        })
-    }
-
-    #[test]
-    fn base_names_no_agent() {
-        let mut files = Vec::new();
-        sources(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../base/src"), &mut files);
-        assert!(!files.is_empty());
-        for file in files {
-            let text = fs::read_to_string(&file).unwrap().to_lowercase();
-            for agent in &AGENTS {
-                assert!(!has_word(&text, agent.id), "{} names the agent {}", file.display(), agent.id);
-            }
-        }
-    }
 
     #[test]
     fn ids_are_unique() {

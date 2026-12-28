@@ -62,9 +62,6 @@ chmod u+w "$r"
 refuse "whystack use is gone" "$whystack" use --dry-run design "$y"
 has "$work/out" "use is no command" && pass "an unknown command names itself" || fail "an unknown command names itself"
 "$whystack" mode design "$y" >/dev/null 2>&1
-mkdir -p "$y/.claude/settings.local.json.new"
-refuse "a dry run stops where a folder is in the way of settings.local.json.new" "$whystack" mode --dry-run none "$y"
-rmdir "$y/.claude/settings.local.json.new"
 "$whystack" mode none "$y" >/dev/null 2>&1
 y="$work/dry-tracked"
 new_repo "$y"

@@ -1,4 +1,5 @@
 use crate::agents::{AGENTS, Install, load, save, seconds_now};
+use crate::mcp_servers::public_registry::text;
 use plan::{Binary, PLATFORM, ROOT, Way, https, package, steps, way};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
@@ -62,10 +63,6 @@ fn company(authors: &[String], fallback: &str) -> String {
         return fallback.to_string();
     }
     AGENTS.iter().find(|a| a.company.eq_ignore_ascii_case(name)).map_or(name, |a| a.company).to_string()
-}
-
-fn text(value: &Value, limit: usize) -> String {
-    value.as_str().unwrap_or("").trim().chars().take(limit).collect()
 }
 
 fn slim(registry: &Value) -> Vec<Value> {

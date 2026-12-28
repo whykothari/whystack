@@ -1,5 +1,3 @@
-use std::io::Read;
-use std::process::Stdio;
 use std::sync::Mutex;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -124,31 +122,10 @@ function run(argv) {
 }"#;
 
 fn dialog(code: &str) -> bool {
-    let Ok(mut child) = run_program::spawn(
-        Spec::new(OSASCRIPT).args(["-l", "JavaScript", "-e", DIALOG, code]),
-        Stdio::piped(),
-        Stdio::null(),
-    ) else {
-        return false;
-    };
-    let until = Instant::now() + Duration::from_secs(ANSWER_SECONDS);
-    loop {
-        match child.try_wait() {
-            Ok(Some(status)) => {
-                let mut out = String::new();
-                if let Some(mut stdout) = child.stdout.take() {
-                    let _ = stdout.read_to_string(&mut out);
-                }
-                return status.success() && out.trim() == "allow";
-            }
-            Ok(None) if Instant::now() < until => thread::sleep(Duration::from_millis(200)),
-            _ => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return false;
-            }
-        }
-    }
+    run_program::run(
+        Spec::new(OSASCRIPT).args(["-l", "JavaScript", "-e", DIALOG, code]).limit(Duration::from_secs(ANSWER_SECONDS)),
+    )
+    .is_ok_and(|out| out.ok && out.stdout.trim() == "allow")
 }
 
 #[cfg(test)]

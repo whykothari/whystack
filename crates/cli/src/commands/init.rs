@@ -1,4 +1,4 @@
-use crate::terminal::{fail, say};
+use crate::terminal::{fail, told};
 use std::io::IsTerminal;
 use std::process::ExitCode;
 use whystack_health::home::make_home::Kind;
@@ -35,11 +35,5 @@ pub fn run(args: &[String]) -> ExitCode {
         Ok(None) => return fail("pick a stack: --default, --empty, or --from <git URL or folder>", 2),
         Err(e) => return fail(&e, 2),
     };
-    match whystack_health::home::make_home::init(kind) {
-        Ok(said) => {
-            said.iter().for_each(|line| say(line));
-            ExitCode::SUCCESS
-        }
-        Err(e) => fail(&e, 1),
-    }
+    told(whystack_health::home::make_home::init(kind))
 }

@@ -1,4 +1,4 @@
-import { el, icon, returnTo, shortVersion } from "./dom.js";
+import { closeOnBackdrop, el, icon, returnTo, shortVersion } from "./dom.js";
 import { run, onRun, versions, ACTIVE, ENDED, LOST, checkAgain, loadSaved, updatedCount, enqueue, retryItem, dismissRun, claimCheck, releaseCheck } from "./updaterun.js";
 import { everyItem, setEveryItem, label, sentence, ago, hint, plural, kindWords, sort, queuedButton, clock, tickElapsed, stableHtml, versionTable, placeholder, spoken, next, ignoreHeldKey } from "./updaterows.js";
 export function openUpdates(known, check, onDone, knownAt = null) {
@@ -61,6 +61,9 @@ export function openUpdates(known, check, onDone, knownAt = null) {
     note.textContent = text;
     note.hidden = !text;
   };
+  const changedText = () => (sort(data).ready.length ? "List changed. Review it, then press Update." : "List changed. Nothing to update.");
+  const sayNote = () => { said.textContent = ""; requestAnimationFrame(() => { said.textContent = note.textContent; }); };
+  const notePress = (text) => { pressNote = text; setNote(text); sayNote(); };
   const noteNow = (ready, checking) => (pressNote && !checking ? `${pressNote}${at ? ` Checked ${ago(at)}.` : ""}` : noteText(ready, checking));
   let afterPress = false;
   const readySig = () => sort(data).ready.map((i) => `${i.id}:${i.path ?? ""}:${i.installed}:${i.latest}:${i.command}`).join();
@@ -73,7 +76,7 @@ export function openUpdates(known, check, onDone, knownAt = null) {
   function noteText(ready, checking) {
     return phase === "failed" ? (data ? hint(failure) : "")
       : checking ? (data && ready.length ? (pressed ? "Checking first. Then press Update again." : "Update waits for this check.") : data ? "" : "Checking. You can close this.")
-        : [afterPress && !changed ? (ready.length ? "Check complete. Press Update to install." : (sort(data).byHand.length ? "Nothing for whystack to install. Update the rest by hand." : "Check complete. No updates to install.")) : "", changed ? (ready.length ? "List changed. Review it, then press Update." : "List changed. Nothing to update.") : "", at ? `Checked ${ago(at)}.` : ""].filter(Boolean).join(" ");
+        : [afterPress && !changed ? (ready.length ? "Check complete. Press Update to install." : (sort(data).byHand.length ? "Nothing for whystack to install. Update the rest by hand." : "Check complete. No updates to install.")) : "", changed ? changedText() : "", at ? `Checked ${ago(at)}.` : ""].filter(Boolean).join(" ");
   }
 
   function fill(speak = true) {
@@ -165,23 +168,17 @@ export function openUpdates(known, check, onDone, knownAt = null) {
       pressOff = null;
       pressSig = null;
       if (began && confirm.getAttribute("aria-disabled") !== "true") {
-        pressNote = changed ? (sort(data).ready.length ? "List changed. Review it, then press Update." : "List changed. Nothing to update.") : "Check complete. Press Update to install.";
-        setNote(pressNote);
-        said.textContent = "";
-        requestAnimationFrame(() => { said.textContent = note.textContent; });
+        notePress(changed ? changedText() : "Check complete. Press Update to install.");
         return;
       }
       if (saw && saw !== readySig()) {
         changed = true;
-        pressNote = sort(data).ready.length ? "List changed. Review it, then press Update." : "List changed. Nothing to update.";
-        setNote(pressNote);
-        said.textContent = "";
-        requestAnimationFrame(() => { said.textContent = note.textContent; });
+        notePress(changedText());
         return;
       }
       if (confirm.getAttribute("aria-disabled") === "true") {
-        if (phase === "checking" && staleCheck && !pressed) { pressed = true; setNote(noteText(ready, true)); said.textContent = ""; requestAnimationFrame(() => { said.textContent = note.textContent; }); }
-        else { said.textContent = ""; requestAnimationFrame(() => { said.textContent = note.textContent; }); }
+        if (phase === "checking" && staleCheck && !pressed) { pressed = true; setNote(noteText(ready, true)); }
+        sayNote();
         return;
       }
       if (stale()) { pressed = true; staleCheck = true; recheck(); return; }
@@ -211,9 +208,7 @@ export function openUpdates(known, check, onDone, knownAt = null) {
       fill(false);
     }).then(
       (fresh) => {
-        const same = (i) => `${i.id}\n${i.path ?? ""}`;
-        const known = new Map((data?.items ?? []).map((i) => [same(i), i.installed ?? i.lastKnown]));
-        data = { ...fresh, items: fresh.items.map((i) => (!i.installed && known.get(same(i)) ? { ...i, lastKnown: known.get(same(i)) } : i)) };
+        data = fresh;
         at = Date.now();
         phase = "ready";
       },
@@ -241,7 +236,7 @@ export function openUpdates(known, check, onDone, knownAt = null) {
       const moved = phase === "ready" ? (data?.items ?? []).filter((i) => i.outdated && i.latest && targets.has(i.id) && targets.get(i.id) !== i.latest) : [];
       if ((changed || !readyWas) && phase === "ready" && !body.contains(document.activeElement)) content.querySelector(".update-line.act")?.scrollIntoView({ block: "nearest" });
       if (afterPress) said.textContent = spoke ? `${said.textContent} ${note.textContent}` : note.textContent;
-      if (moved.length || (changed && !afterPress)) said.textContent = `${said.textContent} ${changed && !afterPress ? (sort(data).ready.length ? "List changed. Review it, then press Update." : "List changed. Nothing to update.") : ""} ${moved.map((i) => `${i.name} ${shortVersion(i.latest)} is out.`).join(" ")}`.replace(/\s+/g, " ").trim();
+      if (moved.length || (changed && !afterPress)) said.textContent = `${said.textContent} ${changed && !afterPress ? changedText() : ""} ${moved.map((i) => `${i.name} ${shortVersion(i.latest)} is out.`).join(" ")}`.replace(/\s+/g, " ").trim();
     });
   }
 
@@ -265,9 +260,7 @@ export function openUpdates(known, check, onDone, knownAt = null) {
     recheck();
   };
   dialog.addEventListener("keydown", (event) => event.key === "Escape" && event.stopPropagation());
-  let downOnBackdrop = false;
-  dialog.addEventListener("pointerdown", (event) => { downOnBackdrop = event.target === dialog; });
-  dialog.addEventListener("click", (event) => event.target === dialog && downOnBackdrop && dialog.close());
+  closeOnBackdrop(dialog);
   const back = returnTo(document.activeElement);
   const tick = setInterval(() => {
     if (!open) return;

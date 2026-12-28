@@ -130,7 +130,6 @@ export function editor(path, text, refresh, label = path, close = () => {}, writ
   };
   return el("div", { className: "editor" }, el("div", { className: "editor-head" }, el("code", { title: path }, label), el("div", { className: "button-row" }, save, discard)), codeArea(area, path), status);
 }
-export const plural = (n, one) => `${n} ${n === 1 ? one : `${one}s`}`;
 export const staleRoles = () => getJson("api/stack/refresh").then((data) => data.stale ?? []).catch(() => []);
 export function section(title, ...nodes) {
   return [el("h2", {}, title), ...nodes];

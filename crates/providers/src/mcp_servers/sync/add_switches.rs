@@ -20,13 +20,7 @@ pub fn is_local_host(host: &str) -> bool {
 }
 
 pub fn save_catalog(all: &Map<String, Value>) -> bool {
-    let Ok(file) = catalog_file() else {
-        return false;
-    };
-    if let Some(dir) = file.parent() {
-        let _ = fs::create_dir_all(dir);
-    }
-    whystack_base::safe_write::write(&file, Value::Object(all.clone()).to_string(), Some(0o600)).is_ok()
+    catalog_file().and_then(|file| save_with(&file, &Value::Object(all.clone()).to_string(), Some(0o600))).is_ok()
 }
 
 pub fn off_blocker(agent: &str, name: &str, live: &Server, copy: Option<&Value>) -> Option<String> {
@@ -192,12 +186,7 @@ pub fn add_switches(servers: &mut Vec<(String, Map<String, Value>)>, present: &[
             .collect();
         all.insert(agent.to_string(), Value::Object(copies));
     }
-    let moved = moved_file().ok().filter(|f| !f.exists());
-    let all_moved = moved.is_some() && move_stored_secrets(&mut all);
     let saved = save_catalog(&all);
-    if let Some(file) = moved.filter(|_| saved && all_moved) {
-        let _ = fs::write(file, "");
-    }
     drop(lock);
     let mut names: Vec<String> = servers.iter().map(|(n, _)| n.clone()).collect();
     for agent in AGENTS.iter().chain(&READ_ONLY) {

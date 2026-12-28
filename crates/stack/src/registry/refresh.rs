@@ -2,7 +2,7 @@ use super::{SKILLS, mode_listed, on, safe};
 use crate::Stack;
 use crate::find_stack::stack;
 use crate::roles::mode_names;
-use crate::stack_files::{check_name, parse, stack_lock, text_of};
+use crate::stack_files::{check_name, names_in, parse, stack_lock};
 use serde_json::{Value, json};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -92,16 +92,8 @@ pub fn mode_stale(stack: &Stack, mode: &str) -> bool {
             return true;
         }
     }
-    let mut have: Vec<String> = fs::read_dir(&dir)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .map(|e| e.file_name().to_string_lossy().into_owned())
-        .filter(|n| !n.starts_with('.'))
-        .collect();
     want.sort();
-    have.sort();
-    want != have
+    want != names_in(&dir)
 }
 
 pub fn stale_modes(stack: &Stack) -> Vec<String> {
@@ -138,10 +130,13 @@ pub fn refresh_status_json() -> Result<String, String> {
 
 pub fn refresh_json(body: &str) -> Result<String, String> {
     let value = parse(body)?;
-    let modes: Vec<String> = match value["modes"].as_array() {
-        Some(list) => list.iter().filter_map(Value::as_str).map(str::to_string).collect(),
-        None => vec![text_of(&value, "role")?.to_string()],
-    };
+    let modes: Vec<String> = value["modes"]
+        .as_array()
+        .ok_or("modes is missing")?
+        .iter()
+        .filter_map(Value::as_str)
+        .map(str::to_string)
+        .collect();
     if modes.is_empty() {
         return Err("modes is empty".to_string());
     }

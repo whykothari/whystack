@@ -163,17 +163,8 @@ pub fn wanted(path: &str) -> bool {
 }
 
 pub fn files_json(reference: &str) -> Result<String, String> {
-    let scope = [
-        "roles",
-        PLUGINS,
-        HOOKS,
-        STYLES,
-        "agents",
-        "mods",
-        SKILLS,
-        ".claude-plugin/marketplace.json",
-        ".agents/plugins/marketplace.json",
-    ];
+    let mut scope = STACK_FOLDERS.to_vec();
+    scope.extend([crate::plugins::CLAUDE_MARKETPLACE, crate::plugins::CODEX_MARKETPLACE]);
     let all = paths(reference, &scope)?;
     let read: Vec<&String> = all.iter().filter(|path| wanted(path) && !path.contains('\n')).collect();
     let mut found = texts(reference, &read)?.into_iter();
@@ -257,23 +248,10 @@ pub fn changes_json(reference: &str) -> Result<String, String> {
     if !is_git() {
         return Ok(json!({ "ref": reference, "commits": [] }).to_string());
     }
-    let out = git(&[
-        "log",
-        reference,
-        "-n",
-        MAX_COMMITS,
-        "--no-merges",
-        "--format=%x1e%h%x1f%as%x1f%s",
-        "--name-only",
-        "--",
-        "roles",
-        "agents",
-        PLUGINS,
-        HOOKS,
-        STYLES,
-        "mods",
-        SKILLS,
-    ])?;
+    let mut args =
+        vec!["log", reference, "-n", MAX_COMMITS, "--no-merges", "--format=%x1e%h%x1f%as%x1f%s", "--name-only", "--"];
+    args.extend(STACK_FOLDERS);
+    let out = git(&args)?;
     let text = String::from_utf8_lossy(&out);
     let commits: Vec<Value> = text
         .split('\x1e')

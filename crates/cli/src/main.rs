@@ -41,7 +41,7 @@ fn main() -> ExitCode {
         args.first().map(String::as_str),
         None | Some("init" | "ui" | "purge" | "version" | "--version" | "help" | "-h" | "--help")
     ) {
-        commands::own_stack();
+        find_stack::load();
         if let Err(e) = whystack_base::purge_lock::gate() {
             return fail(&e, 1);
         }
@@ -61,9 +61,8 @@ fn main() -> ExitCode {
         _ => {}
     }
     version::warn_on_mismatch();
-    match find_stack::cli_root() {
-        Ok(root) => find_stack::set_root(&root),
-        Err(e) => return fail(&e, 1),
+    if let Err(e) = find_stack::cli_root() {
+        return fail(&e, 1);
     }
     let writes = match args.first().map(String::as_str) {
         Some("mode") => {

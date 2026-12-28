@@ -21,6 +21,11 @@ fn fail(message: &str) -> ! {
     std::process::exit(2);
 }
 
+fn stop(message: &str) -> ! {
+    eprintln!("whystack-ui: {message}");
+    std::process::exit(1);
+}
+
 fn main() {
     if whystack_base::refuse_test_build("whystack-ui") {
         std::process::exit(1);
@@ -47,10 +52,7 @@ fn main() {
             }
             "--export" => {
                 let dir = args.next().unwrap_or_else(|| fail("--export needs a folder"));
-                if let Err(e) = export(Path::new(&dir)) {
-                    eprintln!("whystack-ui: {e}");
-                    std::process::exit(1);
-                }
+                export(Path::new(&dir)).unwrap_or_else(|e| stop(&e));
                 return;
             }
             other => fail(&format!("unknown option {other}")),
@@ -78,14 +80,10 @@ fn main() {
         run_program::set_log(|line| eprintln!("whystack-ui: {line}"));
     }
     let kept = if watch && !new_secret { saved_token() } else { None };
-    let token = kept.map_or_else(new_token, Ok).unwrap_or_else(|e| {
-        eprintln!("whystack-ui: {e}");
-        std::process::exit(1);
-    });
+    let token = kept.map_or_else(new_token, Ok).unwrap_or_else(|e| stop(&e));
     TOKEN.set(token).expect("the token is set once");
     let ipv4 = TcpListener::bind((LOOPBACK, port)).unwrap_or_else(|e| {
-        eprintln!("whystack-ui: cannot listen on {LOOPBACK}:{port}: {e}. Stop the other copy, or use --port.");
-        std::process::exit(1);
+        stop(&format!("cannot listen on {LOOPBACK}:{port}: {e}. Stop the other copy, or use --port."))
     });
     let ipv6 = TcpListener::bind(("::1", port)).ok();
     IPV6.set(ipv6.is_some()).expect("ipv6 is set once");
@@ -93,13 +91,10 @@ fn main() {
         thread::spawn(move || serve(ipv6));
     }
     if find_stack::root().is_ok() {
-        thread::spawn(whystack_engine::registries::refresh_old);
+        thread::spawn(whystack_engine::registries::refresh_in_background);
         thread::spawn(whystack_projects::project::folder_facts::read_missing);
     }
-    let opener_file = save_token().unwrap_or_else(|e| {
-        eprintln!("whystack-ui: {e}");
-        std::process::exit(1);
-    });
+    let opener_file = save_token().unwrap_or_else(|e| stop(&e));
     let url = format!("http://{}:{port}/", page_host());
     let watching = if watch { ", watching ui/web: pages reload when it changes" } else { "" };
     println!("whystack-ui: {url}{watching} (Ctrl-C stops it)");

@@ -1,4 +1,4 @@
-import { el, icon, getJson, postJson, keepFocus, toast } from "./dom.js";
+import { el, icon, getJson, postJson, keepFocus, plural, toast } from "./dom.js";
 import { modal } from "./serveradd.js";
 import { findAll } from "./search.js";
 import { withMark } from "./marks.js";
@@ -125,8 +125,7 @@ export function addProvider(missing, refresh) {
     const results = more.length || reload.ariaDisabled !== "true" ? section(more) : el("div", {});
     keepFocus(list, () => list.replaceChildren(el("h3", {}, "Agents that whystack knows"), section(known),
       heading, message, results));
-    const total = known.length + more.length;
-    count.textContent = `${total} ${total === 1 ? "result" : "results"}`;
+    count.textContent = plural(known.length + more.length, "result");
   }
   async function read(fresh) {
     if (reload.ariaDisabled === "true") return;

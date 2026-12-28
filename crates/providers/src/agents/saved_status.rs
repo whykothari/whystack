@@ -39,6 +39,23 @@ pub fn load(path: &Path) -> Option<Value> {
 }
 
 pub fn saved() -> Option<Value> {
-    let text = fs::read_to_string(cache_file().ok()?).ok()?;
-    serde_json::from_str(&text).ok()
+    load(&cache_file().ok()?)
+}
+
+pub fn cached_result(
+    file: &Path,
+    fresh: bool,
+    count: impl FnOnce() -> Result<Value, String>,
+) -> Result<String, String> {
+    if !fresh && let Some(mut saved) = load(file) {
+        saved["cached"] = json!(true);
+        return Ok(saved.to_string());
+    }
+    let mut result = count()?;
+    result["readAt"] = json!(seconds_now());
+    if let Err(e) = save(file, &result.to_string()) {
+        result["saveError"] = json!(e);
+    }
+    result["cached"] = json!(false);
+    Ok(result.to_string())
 }

@@ -3,7 +3,7 @@ use super::skip_loaded::{Bundle, Text};
 use super::*;
 use crate::utils::plan_outcome::Job;
 use std::collections::{BTreeMap, BTreeSet};
-use whystack_providers::plugins::weigh;
+use whystack_providers::plugins::{real, weigh};
 
 pub struct Found<'a> {
     pub writer: &'a dyn adapters::ModeAdapter,
@@ -26,7 +26,7 @@ struct Copy<'a> {
 }
 
 fn place(folder: &Path, skill: &Text, dir: &Path, home: &Path, core: &BTreeSet<PathBuf>) -> String {
-    let real = skill.dir.canonicalize().unwrap_or_else(|_| skill.dir.clone());
+    let real = real(&skill.dir);
     if core.contains(&real) {
         "Core".into()
     } else if folder.starts_with(dir) {

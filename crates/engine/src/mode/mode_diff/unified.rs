@@ -87,13 +87,12 @@ pub fn record(
     }
     if !found.is_empty() {
         let key = short(project);
-        let at = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
         let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
         last.retain(|(k, _)| *k != key);
         if last.len() >= MAX_PROJECTS {
             last.remove(0);
         }
-        last.push((key, json!({ "at": at, "changes": found })));
+        last.push((key, json!({ "at": seconds_now(), "changes": found })));
     }
     Ok(value.to_string())
 }
@@ -176,13 +175,6 @@ pub fn files_json(dir: &str) -> Result<String, String> {
         files.push(json!({ "path": "~/.codex/config.toml", "exists": codex.is_some_and(|f| f.is_file()) }));
     }
     files.push(json!({ "path": "~/.claude.json", "exists": claude_file().is_some_and(|f| f.is_file()), "mcp": true }));
-    let off: Vec<String> = fs::read_to_string(root.join(".whystack/config.toml"))
-        .ok()
-        .and_then(|t| toml::from_str::<toml::Table>(&t).ok())
-        .and_then(|t| t.get("mcp_off").and_then(toml::Value::as_array).cloned())
-        .unwrap_or_default()
-        .iter()
-        .filter_map(|v| v.as_str().map(str::to_string))
-        .collect();
+    let off = strings(&toml_json(&root.join(".whystack/config.toml")).unwrap_or_default()["mcp_off"]);
     Ok(json!({ "files": files, "mcpOff": off }).to_string())
 }

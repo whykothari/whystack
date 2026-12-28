@@ -1,4 +1,4 @@
-import { el, icon, badge, loadBadge, pre, field, openInspector } from "./dom.js";
+import { el, icon, badge, loadBadge, plural, pre, field, openInspector } from "./dom.js";
 import { headings, lineCount, skillLoad, offLists } from "./model.js";
 
 const KINDS = [
@@ -7,10 +7,6 @@ const KINDS = [
   ["task", "Task skills", "One job each."],
   ["tool", "Tool skills", "How to use one outside program or service."],
 ];
-
-function plural(n, word) {
-  return `${n} ${word}${n === 1 ? "" : "s"}`;
-}
 
 let offSkills = [];
 

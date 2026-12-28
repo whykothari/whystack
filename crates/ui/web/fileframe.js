@@ -1,8 +1,8 @@
-import { el, icon } from "./dom.js";
+import { el, foldToggle, icon } from "./dom.js";
 import { treeKeys } from "./explorer.js";
 import { markdown, withoutFrontmatter } from "./md.js";
 
-let treeFolded = false;
+const treeFold = { folded: false };
 
 export function addPreview(row, shown, text) {
   const page = el("div", { className: "md editor-preview", hidden: true });
@@ -44,16 +44,6 @@ export function fileFrame(name, root, actions = []) {
     event.preventDefault();
     setPicking(false, true);
   });
-  const setFold = () => {
-    explorer.classList.toggle("folded", treeFolded);
-    fold.ariaExpanded = String(!treeFolded);
-    fold.ariaLabel = treeFolded ? "Show the file list" : "Hide the file list";
-    fold.title = fold.ariaLabel;
-  };
-  fold.onclick = () => {
-    treeFolded = !treeFolded;
-    setFold();
-  };
   const viewer = el("section", { className: "explorer-view", ariaLabel: "File", tabIndex: 0 });
   const rove = treeKeys(tree);
   const pickFile = (rel) => {
@@ -69,6 +59,6 @@ export function fileFrame(name, root, actions = []) {
     viewer.scrollTop = 0;
   };
   explorer.append(el("div", { className: "explorer-bar" }, fold, el("span", { className: "explorer-root" }, root), pick, ...actions), tree, viewer);
-  setFold();
+  foldToggle(fold, explorer, "the file list", treeFold);
   return { box: el("div", { className: "role-files-box" }, explorer), tree, viewer, pickFile };
 }

@@ -1,7 +1,8 @@
 use super::*;
-use crate::files::{git_ignored, inside, looks_secret, read_file, setup_files, shown_files, writable};
+use crate::files::{git_ignored, looks_secret, read_file, setup_files, shown_files, writable};
 use crate::project::markers;
 use whystack_base::run_program::{self, Spec};
+use whystack_stack::repo::inside;
 
 #[test]
 fn a_worktree_is_no_project_of_its_own() {
@@ -220,9 +221,9 @@ fn does_not_read_through_a_link_out_of_the_project() {
     fs::create_dir_all(&out).unwrap();
     std::os::unix::fs::symlink(&out, root.join(".claude")).unwrap();
     std::os::unix::fs::symlink(root.join("docs"), root.join(".codex")).unwrap();
-    assert!(inside(&root, &root.join(".claude/settings.json")).is_err());
-    assert!(inside(&root, &root.join(".codex/config.toml")).is_ok());
-    assert!(inside(&root, &root.join("CLAUDE.md")).is_ok());
+    assert!(!inside(&root, &root.join(".claude/settings.json")));
+    assert!(inside(&root, &root.join(".codex/config.toml")));
+    assert!(inside(&root, &root.join("CLAUDE.md")));
     for name in ["auth.json", ".env", ".env.local", "my-credentials.json"] {
         assert!(looks_secret(name), "{name}");
     }

@@ -12,13 +12,6 @@ pub(crate) fn check_configs(r: &mut Report) {
     let roles = r.stack.roles();
     for role in &roles {
         let dir = r.stack.root.join("roles").join(role);
-        if dir.join("config").is_dir() {
-            r.fail(
-                &dir.join("config"),
-                "this is the old layout. Give each mode its own folder: move config/<mode>.toml to <mode>/<mode>.toml, and put the plugin.json of the role in <role>/",
-            );
-            continue;
-        }
         let own = dir.join(role).join(format!("{role}.toml"));
         if !own.is_file() {
             r.fail(&own, format!("role {role} has no {role}/{role}.toml"));
@@ -60,7 +53,7 @@ pub fn is_plugin_ref(text: &str) -> bool {
     text.split_once('@').is_some_and(|(a, b)| ok(a) && ok(b))
 }
 
-fn skills_in(dir: &Path) -> Vec<String> {
+pub fn skills_in(dir: &Path) -> Vec<String> {
     names_in(dir).into_iter().filter(|n| dir.join(n).join("SKILL.md").is_file()).collect()
 }
 

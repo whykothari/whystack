@@ -151,7 +151,7 @@ fn agent_values(
     let copies = folders.iter().flat_map(|(_, skills)| skills).filter(|(name, _)| twice.contains(*name));
     let off: BTreeSet<PathBuf> =
         copies.map(|(_, skill)| skill.dir.clone()).filter(|skill| writer.can_turn_off(skill, dir)).collect();
-    let skills_off = writer.skills_off(&off);
+    let skills_off = if off.is_empty() { json!({}) } else { writer.skills_off(&off) };
     let again: Vec<String> = on.iter().filter(|id| choices.add.get(*id) == Some(&true)).cloned().collect();
     let found = Found {
         writer,
@@ -183,7 +183,7 @@ fn agent_values(
     let mut pick = pick.clone();
     pick["plugins"] = json!(new);
     pick["offPlugins"] = json!([strings(&pick["offPlugins"]), plugins_off].concat());
-    if skills_off != json!({}) {
+    if !off.is_empty() {
         let names: BTreeSet<&str> = off.iter().filter_map(|skill| skill.file_name()?.to_str()).collect();
         let names: Vec<String> = names.into_iter().map(str::to_string).collect();
         ctx.say(format!(

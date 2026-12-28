@@ -1,6 +1,5 @@
 use super::*;
 use changes::Changes;
-use edit::{remove, sources};
 use live::Live;
 use whystack_stack::stack_files::{parse, stack_lock, text_of};
 
@@ -14,15 +13,7 @@ pub fn post(path: &str, body: &str) -> Result<String, String> {
     let (mut out, jobs) = {
         let _config = whystack_providers::plugins::config_lock();
         let projects = if path == "/api/hooks/save" { vec![] } else { project_dirs(&whystack_folders::state_dir()?)? };
-        let mut page = Page {
-            home: &home,
-            stack: stack.as_deref(),
-            connected: vec![],
-            settings: Value::Null,
-            config: Value::Null,
-            items: BTreeMap::new(),
-            errors: Errors::default(),
-        };
+        let mut page = Page::new(&home, stack.as_deref(), vec![], Errors::default());
         if path != "/api/hooks/save" {
             page.scan(&projects);
         }
@@ -73,14 +64,8 @@ impl Page<'_> {
             let group = json!({"matcher":saved["matcher"],"hooks":[saved["raw"]]});
             for entry in self.errors.entries(&file, &json!({event:[group]})) {
                 let key = entry.key(source, project);
-                let item = self.items.entry(key.clone()).or_insert_with(|| {
-                    let mut item = new_item(&key, &checks::name(entry.command()), source, &path);
-                    if let Some(dir) = project {
-                        item["project"] = json!(dir);
-                    }
-                    item["entries"] = json!([entry.data]);
-                    item
-                });
+                let item =
+                    self.items.entry(key.clone()).or_insert_with(|| entry_item(&key, &entry, source, &path, project));
                 checks::record(item, agent, &entry, "off");
                 checks::script(item, &entry, self.home, self.stack, project, None);
                 item["_sources"]
@@ -180,13 +165,7 @@ fn promote(c: &mut Changes, stack: &Path, home: &Path, item: &Value, agents: &[&
         name = format!("{base}-{n}");
     }
     let data = &item["entries"][0];
-    if item["kind"] == "block" {
-        for s in sources(item).rev() {
-            remove(c, s)?;
-        }
-    } else {
-        edit::delete(c, home, item)?;
-    }
+    edit::delete(c, home, item)?;
     let mut group = json!({"hooks":[data["raw"]]});
     if !data["matcher"].is_null() {
         group["matcher"] = data["matcher"].clone();

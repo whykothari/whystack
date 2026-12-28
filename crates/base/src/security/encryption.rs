@@ -18,7 +18,7 @@ pub fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-fn unhex(text: &str) -> Option<Vec<u8>> {
+pub(super) fn unhex(text: &str) -> Option<Vec<u8>> {
     let text = text.trim();
     (0..text.len()).step_by(2).map(|i| u8::from_str_radix(text.get(i..i + 2)?, 16).ok()).collect()
 }
@@ -52,23 +52,7 @@ fn os_store() -> bool {
     crate::run_program::find("secret-tool").is_some()
 }
 
-#[cfg(any(test, feature = "testing"))]
-fn os_get(account: &str) -> Result<Option<String>, String> {
-    Ok(TEST_KEY.lock().unwrap().get(account).cloned())
-}
-
-#[cfg(any(test, feature = "testing"))]
-fn os_set(account: &str, text: &str) -> Result<(), String> {
-    TEST_KEY.lock().unwrap().insert(account.to_string(), text.to_string());
-    Ok(())
-}
-
-#[cfg(any(test, feature = "testing"))]
-fn os_forget(account: &str) {
-    TEST_KEY.lock().unwrap().remove(account);
-}
-
-#[cfg(all(not(any(test, feature = "testing")), target_os = "macos"))]
+#[cfg(any(test, feature = "testing", target_os = "macos"))]
 fn os_forget(account: &str) {
     crate::macos_keychain::delete(SERVICE, account);
 }
@@ -82,15 +66,12 @@ fn os_forget(account: &str) {
     }
 }
 
-#[cfg(any(test, feature = "testing"))]
-static TEST_KEY: Mutex<std::collections::BTreeMap<String, String>> = Mutex::new(std::collections::BTreeMap::new());
-
-#[cfg(all(not(any(test, feature = "testing")), target_os = "macos"))]
+#[cfg(any(test, feature = "testing", target_os = "macos"))]
 fn os_get(account: &str) -> Result<Option<String>, String> {
     crate::macos_keychain::lookup(SERVICE, account)
 }
 
-#[cfg(all(not(any(test, feature = "testing")), target_os = "macos"))]
+#[cfg(any(test, feature = "testing", target_os = "macos"))]
 fn os_set(account: &str, text: &str) -> Result<(), String> {
     crate::macos_keychain::set(SERVICE, account, text)
         .map_err(|_| "the Keychain did not save the vault key".to_string())
@@ -113,12 +94,7 @@ fn os_get(account: &str) -> Result<Option<String>, String> {
 #[cfg(not(any(test, feature = "testing")))]
 fn creation_lock(state: &Path) -> Result<std::fs::File, String> {
     std::fs::create_dir_all(state).map_err(|e| format!("cannot make the state folder: {e}"))?;
-    std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(state.join("vault.lock"))
-        .and_then(|f| f.lock().map(|_| f))
-        .map_err(|e| format!("cannot take the vault lock: {e}"))
+    crate::run_lock::wait(&state.join("vault.lock")).map_err(|e| format!("cannot take the vault lock: {e}"))
 }
 
 #[cfg(any(test, feature = "testing"))]

@@ -1,11 +1,10 @@
-import { el, icon, badge } from "./dom.js";
+import { el, icon, badge, plural } from "./dom.js";
 import { costText } from "./modes.js";
 
 export const STEPS = ["Name", "Plugins", "Skills", "Preview"];
 export const MAX_DESCRIPTION = 120;
 export const SUGGEST = 6;
 const STOP = new Set(["the", "and", "for", "with", "that", "this", "from", "into", "your", "you", "are", "its", "role", "mode", "work", "what", "when", "how", "use", "uses", "who", "all", "can", "does", "each", "one"]);
-export const plural = (n, one) => `${n} ${n === 1 ? one : `${one}s`}`;
 export const firstSentence = (text) => (text ?? "").trim().split(/(?<=\.)\s/)[0];
 export const words = (text) => new Set((text ?? "").toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 2 && !STOP.has(w)));
 export const overlap = (a, text) => [...words(text)].filter((w) => a.has(w)).length;

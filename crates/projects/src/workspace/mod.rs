@@ -4,9 +4,8 @@ mod page_lists;
 pub use add_remove::*;
 pub use page_lists::*;
 
-use crate::folder_picker::pick_folder;
 use crate::git_worktrees::{worktree_paths, worktree_refusal};
-use crate::project::{is_sub_project, markers, project_dir, project_node, subdirs, with_sub_projects};
+use crate::project::{canon, is_sub_project, markers, project_dir, project_node, subdirs, with_sub_projects};
 use serde_json::{Value, json};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -27,10 +26,7 @@ pub fn list_file(name: &str) -> Result<PathBuf, String> {
 
 pub fn expand(path: &str) -> Result<PathBuf, String> {
     let path = path.trim();
-    let full = match path.strip_prefix('~') {
-        Some(rest) => home().ok_or("cannot find your home folder")?.join(rest.trim_start_matches('/')),
-        None => PathBuf::from(path),
-    };
+    let full = whystack_stack::find_stack::expand(path).ok_or("cannot find your home folder")?;
     if !full.is_absolute() {
         return Err(format!("{path} is not a full path; start it with / or ~"));
     }
@@ -66,6 +62,10 @@ pub fn added() -> Result<Vec<PathBuf>, String> {
 
 pub fn hidden() -> Result<Vec<PathBuf>, String> {
     Ok(parse(&list_text(HIDDEN)?).0)
+}
+
+pub fn real_paths(name: &str) -> Vec<PathBuf> {
+    parse(&list_text(name).unwrap_or_default()).0.iter().filter_map(|p| canon(p)).collect()
 }
 
 pub fn joined(list: &[PathBuf], kept: &[String]) -> String {

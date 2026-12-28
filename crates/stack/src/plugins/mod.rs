@@ -9,7 +9,7 @@ pub use pictures::{PICTURE_PATH, picture};
 use crate::find_stack::stack;
 use crate::registry::{HOOKS, PLUGINS};
 use crate::stack_files::{read_json, save, top_file};
-use crate::text_checks::json_match;
+use crate::text_checks::matching;
 use serde_json::Value;
 use std::path::Path;
 
@@ -80,12 +80,12 @@ pub fn plugin_names(path: &str) -> Result<Vec<String>, String> {
 pub fn plugin_spans(text: &str) -> Result<(Vec<(usize, usize)>, usize), String> {
     let key = text.find("\"plugins\"").ok_or("the marketplace has no plugins")?;
     let open = key + text[key..].find('[').ok_or("plugins is not a list")?;
-    let close = json_match(text, open).ok_or("the plugins list has no end")?;
+    let close = matching(text, open).ok_or("the plugins list has no end")?;
     let mut spans = Vec::new();
     let mut i = open + 1;
     while i < close {
         if text.as_bytes()[i] == b'{' {
-            let end = json_match(text, i).ok_or("a plugin has no end")?;
+            let end = matching(text, i).ok_or("a plugin has no end")?;
             spans.push((i, end + 1));
             i = end;
         }

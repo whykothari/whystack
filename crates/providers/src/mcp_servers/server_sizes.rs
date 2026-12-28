@@ -1,5 +1,4 @@
 use super::*;
-use std::fs;
 
 pub fn tool_sizes(status: &[Value]) -> serde_json::Map<String, Value> {
     status
@@ -69,18 +68,6 @@ pub fn keep_sizes(status: &[Value], list: &[Value]) {
     let _ = save_with(&path, &saved.to_string(), None);
 }
 
-pub fn stack_prints(root: &Path) -> HashMap<String, String> {
-    let mut out = HashMap::new();
-    for tool in fs::read_dir(root.join(whystack_stack::registry::PLUGINS)).into_iter().flatten().flatten() {
-        let text = fs::read_to_string(tool.path().join("mcp.json")).unwrap_or_default();
-        let parsed: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
-        for (name, server) in parsed["mcpServers"].as_object().into_iter().flatten() {
-            out.insert(name.clone(), fingerprint(server));
-        }
-    }
-    out
-}
-
 pub fn pick_sizes(all: &Sizes, want: &HashMap<String, String>) -> Sizes {
     all.iter()
         .filter_map(|(name, prints)| {
@@ -98,6 +85,9 @@ pub fn pick_sizes(all: &Sizes, want: &HashMap<String, String>) -> Sizes {
 
 pub fn sizes_json() -> Result<String, String> {
     let all = current_sizes(load(&state_dir()?.join(SIZES)));
-    let want = whystack_stack::find_stack::stack().map(|root| stack_prints(&root)).unwrap_or_default();
+    let want = sync::stack_servers()
+        .into_iter()
+        .map(|(name, server, _)| (name, fingerprint(&Value::Object(server))))
+        .collect();
     Ok(Value::Object(pick_sizes(&all, &want)).to_string())
 }

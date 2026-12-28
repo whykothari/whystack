@@ -2,7 +2,6 @@ use super::*;
 
 pub const LIST_LIMIT: Duration = Duration::from_secs(60);
 pub const LOGOUT_LIMIT: Duration = Duration::from_secs(20);
-pub const LOGIN_LIMIT: Duration = Duration::from_secs(300);
 
 pub static KNOWN: Mutex<Option<HashMap<String, Vec<String>>>> = Mutex::new(None);
 
@@ -245,21 +244,7 @@ pub fn codex_rows(config: &[CodexServer], status: Result<&[Value], &str>) -> Row
 }
 
 pub fn codex_status(bin: &Path, dir: &Path) -> Result<Vec<Value>, String> {
-    let reply = ask_in(
-        Some(dir),
-        bin,
-        &["app-server"],
-        &[
-            json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize",
-                    "params": { "clientInfo": { "name": "whystack-ui", "version": env!("CARGO_PKG_VERSION") } } }),
-            json!({ "jsonrpc": "2.0", "method": "initialized" }),
-            json!({ "jsonrpc": "2.0", "id": 2, "method": "mcpServerStatus/list",
-                    "params": { "detail": "toolsAndAuthOnly", "limit": 200 } }),
-        ],
-        |v| v["id"] == 2,
-    )?;
-    if let Some(error) = reply["error"]["message"].as_str() {
-        return Err(error.to_string());
-    }
+    let reply =
+        codex_ask(Some(dir), bin, "mcpServerStatus/list", json!({ "detail": "toolsAndAuthOnly", "limit": 200 }))?;
     reply["result"]["data"].as_array().cloned().ok_or_else(|| "the app-server gave no server list".to_string())
 }

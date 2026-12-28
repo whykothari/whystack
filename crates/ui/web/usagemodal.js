@@ -1,7 +1,7 @@
-import { el, icon, keepFocus } from "./dom.js";
+import { closeOnBackdrop, el, icon, keepFocus } from "./dom.js";
 import { limitsSection, skillsUsage } from "./manage.js";
 import { costOf, data, load, METRICS, PERIODS, PROVIDERS, readError, reading, readPrefs, savePrefs, SERIES_ORDER, tokensOf } from "./usagedata.js";
-import { breakdown, closeOnBackdrop, overview, summary, toggleGroup, totals } from "./usagechart.js";
+import { breakdown, overview, summary, toggleGroup, totals } from "./usagechart.js";
 export { costAmount, costValue, noPrice, PROVIDERS, tokensOf, tokensText } from "./usagedata.js";
 
 export let modal = null;

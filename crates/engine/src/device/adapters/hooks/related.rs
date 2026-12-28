@@ -90,10 +90,9 @@ impl Page<'_> {
             } else {
                 "Claude Code"
             });
-            let name = project.and_then(|dir| file.strip_prefix(dir).ok()).map_or_else(
-                || file.file_name().unwrap_or_default().to_string_lossy().into_owned(),
-                |rest| rest.display().to_string(),
-            );
+            let name = project
+                .and_then(|dir| file.strip_prefix(dir).ok())
+                .map_or_else(|| file_name(file), |rest| rest.display().to_string());
             list.add(place, &name, file, None, json!({"main":true}));
             if codex && project.is_none() {
                 list.part(place, "config.toml", config, toml_lines(config_text, &[format!("\"{}:", file.display())]));

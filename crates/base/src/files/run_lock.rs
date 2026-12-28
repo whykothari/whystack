@@ -17,6 +17,12 @@ pub fn hold(path: &Path) -> Result<File, String> {
     Ok(file)
 }
 
+pub fn wait(path: &Path) -> std::io::Result<File> {
+    let file = fs::OpenOptions::new().create(true).append(true).open(path)?;
+    file.lock()?;
+    Ok(file)
+}
+
 pub fn owner_alive(path: &Path) -> Option<bool> {
     let file = match fs::OpenOptions::new().read(true).open(path) {
         Ok(file) => file,

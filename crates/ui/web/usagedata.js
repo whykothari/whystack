@@ -1,4 +1,4 @@
-import { getJson } from "./dom.js";
+import { getJson, store } from "./dom.js";
 import { modal } from "./usagemodal.js";
 
 export const PROVIDERS = { claude: "Claude Code", codex: "Codex" };
@@ -21,12 +21,7 @@ export function readPrefs() {
     return { metric: "tokens", days: 7, breakdown: "model", provider: "all" };
   }
 }
-export function savePrefs(prefs) {
-  try {
-    localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
-  } catch {
-  }
-}
+export const savePrefs = (prefs) => store(PREFS_KEY, JSON.stringify(prefs));
 const compact = new Intl.NumberFormat(undefined, { notation: "compact", minimumSignificantDigits: 3, maximumSignificantDigits: 3 });
 export const whole = new Intl.NumberFormat();
 export const tokensText = (n) => (Math.abs(n) < 1000 ? whole.format(Math.round(n)) : compact.format(n));

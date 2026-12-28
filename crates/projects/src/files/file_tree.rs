@@ -110,12 +110,12 @@ pub fn shown_files(root: &Path) -> Vec<String> {
 fn files_down_to(root: &Path, deepest: usize) -> Vec<String> {
     let mut out: Vec<String> = TOP_FILES
         .iter()
-        .filter(|f| root.join(f).is_file() && inside(root, &root.join(f)).is_ok())
+        .filter(|f| root.join(f).is_file() && inside(root, &root.join(f)))
         .map(|f| f.to_string())
         .collect();
     for dir in SETUP_DIRS {
         let full = root.join(dir);
-        if inside(root, &full.join("x")).is_err() {
+        if !inside(root, &full.join("x")) {
             continue;
         }
         if full.is_symlink() {

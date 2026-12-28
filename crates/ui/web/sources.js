@@ -1,42 +1,29 @@
 import { el, icon, getJson, focusLost, toast, keepFocus, announce } from "./dom.js";
 
-export function plural(n, word) {
-  return `${n} ${word}${n === 1 ? "" : "s"}`;
-}
 export function stat(value, label) {
   const text = typeof value === "number" ? value.toLocaleString() : String(value);
   return el("div", { className: "stat" }, el("b", {}, text), el("span", { className: "muted" }, label));
 }
-export function cached(url) {
+export function cached(url, again = url) {
   let promise = null;
+  let next = url;
   return {
-    get: () => (promise ??= getJson(url)),
-    forget: () => (promise = null),
-    refresh: () => keepOnFail(getJson(url), (next) => (promise = next)),
-  };
-}
-function keepOnFail(next, keep) {
-  return next.then((data) => {
-    keep(next);
-    return data;
-  });
-}
-export function savedFirst(url) {
-  const freshUrl = `${url}${url.includes("?") ? "&" : "?"}fresh=1`;
-  let promise = null;
-  let fresh = false;
-  return {
-    get: () => (promise ??= getJson(fresh ? freshUrl : url)),
+    get: () => (promise ??= getJson(next)),
     forget: () => {
       promise = null;
-      fresh = true;
+      next = again;
     },
     refresh: () => {
-      fresh = true;
-      return keepOnFail(getJson(freshUrl), (next) => (promise = next));
+      next = again;
+      const read = getJson(again);
+      return read.then((data) => {
+        promise = read;
+        return data;
+      });
     },
   };
 }
+export const savedFirst = (url) => cached(url, `${url}${url.includes("?") ? "&" : "?"}fresh=1`);
 export function freshAfterSaved(data, source, rerender) {
   if (!data.cached) return;
   const read = (tries) => source.refresh().then(rerender, (error) => {

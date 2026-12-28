@@ -10,11 +10,11 @@ pub(super) fn off_file(home: &Path, project: Option<&Path>) -> PathBuf {
     project.map_or_else(|| home.join(OFF_FILE), |dir| dir.join(".whystack/config.toml"))
 }
 
-pub(super) fn sources(item: &Value) -> impl DoubleEndedIterator<Item = &Value> {
+fn sources(item: &Value) -> impl DoubleEndedIterator<Item = &Value> {
     item["_sources"].as_array().into_iter().flatten()
 }
 
-pub(super) fn remove(c: &mut Changes, s: &Value) -> Result<(), String> {
+fn remove(c: &mut Changes, s: &Value) -> Result<(), String> {
     let path = Path::new(text_of(s, "file")?);
     let event = text_of(&s["data"], "event")?;
     c.edit(path, |doc| {

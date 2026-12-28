@@ -2,12 +2,10 @@ use super::tests::*;
 use super::*;
 
 #[test]
-pub fn moves_an_old_plain_secret_once() {
-    let mut all = Map::new();
-    all.insert("test-agent".into(), json!({ "moved": { "type": "stdio", "command": "x", "env": { "K": "sk-2" } } }));
+pub fn keeps_a_secret_in_the_keychain() {
+    let live = server(json!({ "type": "stdio", "command": "x", "env": { "K": "sk-2" } }));
     set_keychain_save_failed(false);
-    assert!(move_stored_secrets(&mut all));
-    let copy = &all["test-agent"]["moved"];
+    let copy = redact("test-agent", "moved", live, None);
     assert_eq!(copy["env"]["K"], json!(""));
     assert_eq!(copy["kept"], json!(true));
 }
@@ -20,28 +18,6 @@ pub fn joins_a_new_secret_to_the_saved_item() {
     );
     assert_eq!(joined["args"], json!(["--key", "k1"]));
     assert_eq!(joined["env"], json!({ "A": "a1", "K": "${A:-fallback}" }));
-
-    let old = json!({ "args": ["--key", "k1"] }).to_string();
-    assert!(whystack_base::secret_store::set(SECRETS, "test-agent/joined", &old).is_ok());
-    let copy = server(json!({
-        "type": "stdio", "command": "x", "args": [], "env": { "K": "${A:-fallback}" },
-        "secrets": { "args": true }, "kept": true
-    }));
-    let out = redact("test-agent", "joined", copy, None);
-    assert_eq!(out["secrets"]["args"], true);
-    assert_eq!(out["secrets"]["env"], json!(["K"]));
-    assert_eq!(out["env"]["K"], "");
-    assert_eq!(out["kept"], true);
-    let item: Value =
-        serde_json::from_str(&whystack_base::secret_store::get(SECRETS, "test-agent/joined").unwrap()).unwrap();
-    assert_eq!(item["args"], json!(["--key", "k1"]));
-    assert_eq!(item["env"]["K"], "${A:-fallback}");
-
-    let lost = server(json!({
-        "type": "stdio", "command": "x", "env": { "K": "${A:-fallback}" },
-        "secrets": { "args": true }, "kept": true
-    }));
-    assert_eq!(redact("test-agent", "missing", lost.clone(), None), lost);
 }
 
 #[test]

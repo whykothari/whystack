@@ -24,10 +24,6 @@ pub trait PluginAdapter: Sync {
 
     fn set_every(&self, home: &Path, id: &str, on: bool) -> Result<(), String>;
 
-    fn has_project(&self) -> bool {
-        true
-    }
-
     fn project_file(&self, dir: &Path) -> PathBuf {
         dir.to_path_buf()
     }
@@ -57,6 +53,10 @@ pub trait PluginAdapter: Sync {
     {
         Ok(true)
     }
+}
+
+fn tool_of(id: &str) -> &str {
+    id.split('@').next().unwrap_or(id)
 }
 
 pub type Registrar<X> = fn(&mut Ctx<X>, &Register) -> Result<bool, String>;

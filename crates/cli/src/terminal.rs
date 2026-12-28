@@ -1,7 +1,7 @@
 use std::io::IsTerminal;
 use std::path::PathBuf;
 use std::process::ExitCode;
-use whystack_engine::{Line, Outcome};
+use whystack_engine::{Line, Outcome, Plan};
 
 pub fn say(text: &str) {
     println!("whystack: {text}");
@@ -27,6 +27,16 @@ pub fn done(outcome: Outcome) -> ExitCode {
         return fail("the files changed after the plan, so nothing changed. Run again", 1);
     }
     if outcome.ok { ExitCode::SUCCESS } else { ExitCode::from(1) }
+}
+
+pub fn planned(plan: Result<Plan, String>) -> ExitCode {
+    match plan {
+        Ok(plan) => {
+            print(&plan.out);
+            plan.error.map_or(ExitCode::SUCCESS, |e| fail(&e, 1))
+        }
+        Err(e) => fail(&e, 1),
+    }
 }
 
 pub fn told(result: Result<Vec<String>, String>) -> ExitCode {

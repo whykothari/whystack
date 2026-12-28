@@ -1,4 +1,5 @@
 use crate::find_stack::{root, stack};
+use crate::text_checks::simple_name;
 use serde_json::{Value, json};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -57,12 +58,7 @@ pub fn stack_path(path: &str) -> Result<PathBuf, String> {
 fn stack_path_in(stack: &Path, path: &str) -> Result<PathBuf, String> {
     let path = &crate::registry::real_path(stack, path);
     let parts: Vec<&str> = path.split('/').collect();
-    let safe = |part: &&str| {
-        !part.is_empty()
-            && *part != "."
-            && *part != ".."
-            && part.chars().all(|c| c.is_ascii_alphanumeric() || "._-".contains(c))
-    };
+    let safe = |part: &&str| *part != "." && *part != ".." && simple_name(part, "._-");
     let tops = crate::repo::STACK_FOLDERS;
     if parts.len() < 2 || !parts.iter().all(safe) || !tops.contains(&parts[0]) {
         return Err(format!("{path} is not a stack path"));

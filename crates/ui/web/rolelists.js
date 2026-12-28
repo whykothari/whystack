@@ -1,8 +1,8 @@
-import { badge, el, icon, postJson } from "./dom.js";
+import { badge, el, icon, menuKeys, placeMenu, plural, postJson } from "./dom.js";
 import { message, say, askModal } from "./edit.js";
 import { subRolesOf } from "./modes.js";
 import { addServers } from "./serveradd.js";
-import { firstSentence, plural, takenNames } from "./wizardparts.js";
+import { firstSentence, takenNames } from "./wizardparts.js";
 import { registryChoices, copyEntry } from "./registries.js";
 import { findAll } from "./search.js";
 import { askPluginOff } from "./skillrows.js";
@@ -70,13 +70,7 @@ export function addMenu(label, options, onPick, create = null, more = null, anch
   let outside = [];
   let note = "";
   let below = true;
-  const place = () => {
-    const box = (anchor ?? opener).getBoundingClientRect();
-    if (box.bottom < 0 || box.top > window.innerHeight) return menu.hidePopover();
-    menu.style.setProperty("top", below ? `${Math.round(box.bottom + 4)}px` : "auto");
-    menu.style.setProperty("bottom", below ? "auto" : `${Math.round(window.innerHeight - box.top + 4)}px`);
-    menu.style.setProperty("left", `${Math.round(Math.max(8, Math.min(box.left, window.innerWidth - 288)))}px`);
-  };
+  const place = () => placeMenu(menu, (anchor ?? opener).getBoundingClientRect(), below, 280);
   const draw = () => {
     const q = search.value.trim().toLowerCase();
     const known = [...options, ...outside];
@@ -108,19 +102,7 @@ export function addMenu(label, options, onPick, create = null, more = null, anch
     document[open ? "addEventListener" : "removeEventListener"]("scroll", place, true);
     if (open) search.focus();
   });
-  menu.addEventListener("keydown", (event) => {
-    const items = [search, ...menu.querySelectorAll(".add-item")];
-    const at = items.indexOf(document.activeElement);
-    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-      event.preventDefault();
-      items[(at + (event.key === "ArrowDown" ? 1 : items.length - 1)) % items.length]?.focus();
-    } else if (event.key === "Escape") {
-      event.preventDefault();
-      event.stopPropagation();
-      menu.hidePopover();
-      opener.focus();
-    }
-  });
+  menuKeys(menu, opener, () => [search, ...menu.querySelectorAll(".add-item")]);
   opener.popoverTargetElement = menu;
   return [opener, menu];
 }
@@ -223,9 +205,8 @@ export function modeLists(model, modes, mode, refresh, title) {
   const item = (name, about, href, pick = false, source = mode.name) => el("div", { className: "row role-item", role: "listitem" },
     pick === true ? el("label", { className: "role-pick-hit" }, el("input", { type: "checkbox", className: "role-pick", value: name, ariaLabel: `Select ${name}` }))
       : pick ? lockTip(name, pick) : null,
-    href
-      ? el("a", { className: "role-item-main", href }, el("span", { className: "role-item-name" }, name), about ? el("span", { className: "role-item-about" }, about) : null)
-      : el("span", { className: "role-item-main" }, el("span", { className: "role-item-name" }, name), about ? el("span", { className: "role-item-about" }, about) : null),
+    el(href ? "a" : "span", { className: "role-item-main", ...(href ? { href } : {}) },
+      el("span", { className: "role-item-name" }, name), about ? el("span", { className: "role-item-about" }, about) : null),
     el("span", { className: "role-item-source" }, el("span", { className: "visually-hidden" }, "Source: "), source),
     href ? el("span", { className: "role-item-go" }, icon("chevron")) : null);
   const rank = (row) => (row.dataset.self ? 0 : row.querySelector(".role-lock") ? 2 : 1);

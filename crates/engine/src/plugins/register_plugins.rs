@@ -46,10 +46,6 @@ pub(in crate::plugins) fn act<X: Default>(ctx: &mut Ctx<X>, program: &str, args:
     })
 }
 
-pub(in crate::plugins) fn same_dir(a: &str, b: &Path) -> bool {
-    fs::canonicalize(a).is_ok_and(|p| p == b)
-}
-
 pub fn register<X: Default>(ctx: &mut Ctx<X>, only: Option<&[String]>) -> Result<(), String> {
     let market = ctx.env.market();
     let repo = ctx.env.repo().to_path_buf();

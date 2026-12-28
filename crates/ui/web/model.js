@@ -42,6 +42,8 @@ export function headings(text) {
   return out;
 }
 
+export const toolServers = (tool) => Object.entries(tool.mcp?.value?.mcpServers ?? {});
+
 function parseJson(text) {
   try {
     return { value: JSON.parse(text) };

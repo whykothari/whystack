@@ -41,13 +41,6 @@ pub fn preview_json(body: &str) -> Result<String, String> {
     Ok(folder_tree(&folder).to_string())
 }
 
-pub fn pick_json() -> Result<String, String> {
-    match pick_folder()? {
-        Some(path) => preview_json(&json!({ "path": path }).to_string()),
-        None => Ok(json!({ "cancelled": true }).to_string()),
-    }
-}
-
 pub fn folder_tree(folder: &Path) -> Value {
     json!({
         "path": short(folder),

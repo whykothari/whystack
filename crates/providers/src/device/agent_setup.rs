@@ -59,7 +59,7 @@ fn agent_plugins(agent: &str, home: &Path) -> Option<Vec<(String, bool)>> {
 
 pub fn plugins(agents: &[&str], home: &Path, stack: Option<&Path>) -> Items {
     let market = stack
-        .map(|s| read_json(&s.join(crate::plugins::MARKETPLACE))["name"].clone())
+        .map(|s| read_json(&s.join(whystack_stack::plugins::CLAUDE_MARKETPLACE))["name"].clone())
         .and_then(|name| name.as_str().map(str::to_string));
     let found: Vec<_> = thread::scope(|scope| {
         let reads: Vec<_> = agents.iter().map(|agent| (*agent, scope.spawn(|| agent_plugins(agent, home)))).collect();

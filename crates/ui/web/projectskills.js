@@ -1,5 +1,4 @@
-import { el, getJson, postJson } from "./dom.js";
-import { plural } from "./forms.js";
+import { el, getJson, plural, postJson } from "./dom.js";
 import { hrefOf, pluginList } from "./plugins.js";
 import { askModal } from "./skillrows.js";
 import { ROUGH, tokenText } from "./skillsarea.js";

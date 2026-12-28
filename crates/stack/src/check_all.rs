@@ -59,14 +59,6 @@ impl Stack {
             Err(e) => return vec![e],
         };
         let mut report = Report { stack: self, installed, lines: Vec::new() };
-        let renames = crate::registry::old_names(&self.root);
-        if !renames.is_empty() {
-            report.lines.push(format!(
-                "this stack has the old folder names: {}. Change the same names in both marketplaces, then run whystack link",
-                renames.join(", ")
-            ));
-            return report.lines;
-        }
         if !crate::registry::on(&self.root) {
             report.lines.push(crate::roles::OLD_LAYOUT.to_string());
             return report.lines;

@@ -24,11 +24,17 @@ fn stack(root: &Path) -> Stack {
     Stack::load(&root.join("stack")).unwrap()
 }
 
-fn picked(root: &Path, plugins: &[&str]) -> (Value, String) {
+fn run(root: &Path, plugins: &[&str], choices: Value, writer: &dyn ModeAdapter) -> (Value, Ctx) {
     let stack = stack(root);
     let mut ctx = Ctx::new(env(root), "mode", false).unwrap();
     let pick = json!({"plugins": plugins, "offPlugins": []});
-    let claude = agent_values(&mut ctx, &stack, &root.join("p"), &pick, &Choices::default(), &adapters::claude::Claude);
+    let choices = Choices::from_json(&choices).unwrap();
+    let values = agent_values(&mut ctx, &stack, &root.join("p"), &pick, &choices, writer);
+    (values, ctx)
+}
+
+fn picked(root: &Path, plugins: &[&str]) -> (Value, String) {
+    let (claude, ctx) = run(root, plugins, json!({}), &adapters::claude::Claude);
     (claude, format!("{:?}", ctx.out))
 }
 
@@ -84,23 +90,16 @@ fn a_skill_that_is_off_does_not_count_as_loaded() {
 #[test]
 fn reads_the_plugins_and_skills_of_codex() {
     let root = scratch("skip-codex");
-    let stack = stack(&root);
     write(&root.join("home/.codex/config.toml"), "[plugins.\"tool@s\"]\nenabled = true\n");
     skill(&root.join("home/.agents/skills"), "a", "a");
     skill(&root.join("home/.agents/skills"), "b", "b");
-    let mut ctx = Ctx::new(env(&root), "mode", false).unwrap();
-    let pick = json!({"plugins": ["big@s", "small@s", "tool@s"], "offPlugins": []});
-    let values = agent_values(&mut ctx, &stack, &root.join("p"), &pick, &Choices::default(), &adapters::codex::Codex);
+    let (values, _) = run(&root, &["big@s", "small@s", "tool@s"], json!({}), &adapters::codex::Codex);
     assert_eq!(values["plugins"], json!({"big@s":{"enabled":true}}));
     fs::remove_dir_all(root).unwrap();
 }
 
 fn chosen(root: &Path, plugins: &[&str], choices: Value) -> (Value, Value) {
-    let stack = stack(root);
-    let mut ctx = Ctx::new(env(root), "mode", false).unwrap();
-    let pick = json!({"plugins": plugins, "offPlugins": []});
-    let choices = Choices::from_json(&choices).unwrap();
-    let values = agent_values(&mut ctx, &stack, &root.join("p"), &pick, &choices, &adapters::claude::Claude);
+    let (values, mut ctx) = run(root, plugins, choices, &adapters::claude::Claude);
     (values, ctx.domain.duplicates.remove(0))
 }
 
@@ -154,11 +153,7 @@ fn the_same_mode_keeps_the_choices_of_the_last_time() {
 }
 
 fn codex(root: &Path) -> (Value, Value) {
-    let stack = stack(root);
-    let mut ctx = Ctx::new(env(root), "mode", false).unwrap();
-    let pick = json!({"plugins": ["big@s"], "offPlugins": []});
-    let dir = root.join("p");
-    let values = agent_values(&mut ctx, &stack, &dir, &pick, &Choices::default(), &adapters::codex::Codex);
+    let (values, mut ctx) = run(root, &["big@s"], json!({}), &adapters::codex::Codex);
     (values["skillsOff"].clone(), ctx.domain.duplicates.remove(0)["skills"].clone())
 }
 

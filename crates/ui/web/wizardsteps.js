@@ -1,7 +1,7 @@
-import { el, icon, postJson, toast } from "./dom.js";
+import { changeCounts, el, icon, plural, postJson, toast } from "./dom.js";
 import { costText, lineDiff, modeHref, showMade } from "./modes.js";
 import { addServers } from "./serveradd.js";
-import { SUGGEST, firstSentence, group, lock, overlap, pickRow, plural, sw, takenNames, toolsStep, words } from "./wizardparts.js";
+import { SUGGEST, firstSentence, group, lock, overlap, pickRow, sw, takenNames, toolsStep, words } from "./wizardparts.js";
 
 const serverKey = (name, def) => def?.url ?? def?.httpUrl ?? (def?.command ? [def.command, ...(def.args ?? [])].join(" ") : `name:${name}`);
 const defOf = (tool, name) => tool?.mcp?.value?.mcpServers?.[name];
@@ -89,26 +89,30 @@ export function pluginsStep(w) {
   return toolsStep(w, newServers(w));
 }
 
+export function tokenFields(server, hint) {
+  const fields = (server.inputs ?? []).map((input) => {
+    const field = el("input", { type: input.secret ? "password" : "text", autocomplete: "off", spellcheck: false, value: server.secrets?.[input.name] ?? "", placeholder: input.name, ariaLabel: `${input.name} for ${server.name}` });
+    field.dataset.focusKey = `input:${server.name}:${input.name}`;
+    field.oninput = () => {
+      server.secrets = { ...(server.secrets ?? {}), [input.name]: field.value };
+    };
+    return el("label", { className: "token-field" }, el("span", { className: "muted small-text" }, input.name, input.secret ? hint : ""), field);
+  });
+  return fields.length ? el("span", { className: "token-fields" }, ...fields) : null;
+}
+
 function newServers(w) {
   const { state, model, modes, parent, cost, draw } = w;
   const p = parent();
   const c = cost();
   const seen = new Set([...(p?.tools ?? []), ...state.tools].flatMap((t) => model.tools.find((x) => x.name === t)?.mcpServers ?? []));
   const newRows = state.servers.map((s) => {
-    const fields = (s.inputs ?? []).map((input) => {
-      const field = el("input", { type: input.secret ? "password" : "text", autocomplete: "off", spellcheck: false, value: s.secrets?.[input.name] ?? "", placeholder: input.name, ariaLabel: `${input.name} for ${s.name}` });
-      field.dataset.focusKey = `input:${s.name}:${input.name}`;
-      field.oninput = () => {
-        s.secrets = { ...(s.secrets ?? {}), [input.name]: field.value };
-      };
-      return el("label", { className: "token-field" }, el("span", { className: "muted small-text" }, input.name, input.secret ? " · goes to the Keychain at Apply" : ""), field);
-    });
     const remove = sw(s.name, true, () => {
       state.servers = state.servers.filter((x) => x !== s);
       draw();
     });
     return pickRow(s.name, `New plugin · ${s.source === "mac" ? "from this Mac" : s.source === "registry" ? "from the registry" : "custom"}`, costText(c.server(s.name)), remove,
-      fields.length ? el("span", { className: "token-fields" }, ...fields) : null);
+      tokenFields(s, " · goes to the Keychain at Apply"));
   });
   const names = takenNames(model, modes);
   const taken = (n) => n === state.name || names.has(n) || state.servers.some((s) => s.name === n) || seen.has(n);
@@ -198,8 +202,6 @@ function body(w, dry) {
     servers: state.servers.map((s) => ({ name: s.name, installed: s.source === "mac", definition: s.definition ?? null, secrets: dry ? {} : s.secrets ?? {} })),
   };
 }
-
-const changeCounts = (added, removed) => [el("span", { className: "token-add" }, `+${added}`), " ", el("span", { className: "token-del" }, `\u2212${removed}`)];
 
 function tokenLine(chip) {
   return el("div", { className: "preview-line" }, el("span", { className: "preview-label" }, "Tokens"), chip);

@@ -25,15 +25,12 @@ impl Env {
     pub fn load() -> Result<Env, String> {
         let root = whystack_stack::find_stack::root()?;
         let home = whystack_stack::find_stack::home().ok_or("cannot find your home folder")?;
-        let list = |name: &str| {
-            whystack_projects::workspace::list_file(name).map(|f| project::list_paths(&f)).unwrap_or_default()
-        };
         Ok(Env {
             home,
             stack: Stack::load(&root)?,
             state: whystack_base::whystack_folders::state_dir()?,
-            workspaces: list(whystack_projects::workspace::WORKSPACES),
-            added: list(whystack_projects::workspace::ADDED),
+            workspaces: whystack_projects::workspace::real_paths(whystack_projects::workspace::WORKSPACES),
+            added: whystack_projects::workspace::real_paths(whystack_projects::workspace::ADDED),
             bin: whystack_stack::find_stack::starter(),
         })
     }

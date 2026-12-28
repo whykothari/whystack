@@ -49,15 +49,6 @@ fn files_ready(ctx: &mut Ctx, dir: &Path, owned: &ProjectMode) -> Result<(), Str
         }
     }
     for f in &files {
-        let new = PathBuf::from(format!("{}.new", f.display()));
-        if new.exists() && !new.is_file() {
-            return Err(format!(
-                "{} is in the way, so whystack cannot undo the mode. Remove it, then run again",
-                short(&new)
-            ));
-        }
-    }
-    for f in &files {
         if !adapters::valid(ctx, f) {
             return Err(format!(
                 "{} is not valid {}, so whystack cannot undo the mode. Fix the file, then run again",

@@ -140,15 +140,7 @@ pub fn providers_json(fresh: bool) -> Result<String, String> {
         saved["jobs"] = json!(login_jobs());
         return Ok(saved.to_string());
     }
-    let last: Vec<Value> = saved
-        .as_ref()
-        .and_then(|s| s["companies"].as_array())
-        .into_iter()
-        .flatten()
-        .filter_map(|c| c["products"].as_array())
-        .flatten()
-        .cloned()
-        .collect();
+    let last: Vec<Value> = saved.iter().flat_map(crate::agents::connected_agents::products).cloned().collect();
     let home = home().ok_or("cannot find your home folder")?;
     let rows: Vec<Value> = thread::scope(|scope| {
         let registry = scope.spawn(acp_registry::found_rows);

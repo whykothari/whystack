@@ -6,14 +6,14 @@ import { editor } from "./edit.js";
 import { fileBox } from "./rolefiles.js";
 import { newHook, entryJson } from "./hookedit.js";
 
-function confirmChange(context, title, text, parts, send) {
+function confirmChange(context, title, text, send) {
   const status = el("p", { className: "warn", role: "alert" });
   const confirm = el("button", { type: "button", className: "primary" }, title);
   const cancel = el("button", { type: "button", onclick: () => dialog.close() }, "Cancel");
   const dialog = modal(title, "custom-modal hook-modal",
-    el("div", { className: "modal-body" }, el("p", {}, text), ...parts, status),
+    el("div", { className: "modal-body" }, el("p", {}, text), status),
     el("footer", { className: "modal-foot" }, cancel, confirm));
-  (dialog.querySelector("input") || cancel).focus();
+  cancel.focus();
   confirm.onclick = async () => {
     confirm.disabled = true;
     try {
@@ -40,11 +40,11 @@ export function toggleHook(context, h) {
 }
 
 const removeHook = (context, h) => confirmChange(context, "Remove",
-  `whystack removes ${h.name} from ${h.where}. A backup goes to ~/.whystack/trash.${h.copyOf ? ` ${h.copyOf.name} stays.` : ""}`, [],
+  `whystack removes ${h.name} from ${h.where}. A backup goes to ~/.whystack/trash.${h.copyOf ? ` ${h.copyOf.name} stays.` : ""}`,
   () => postJson("api/hooks/remove", { id: h.id }));
 
 const moveHook = (context, h) => confirmChange(context, "Move to whystack",
-  `whystack makes a hook plugin in the stack and removes the entry from ${h.where}. A backup goes to ~/.whystack/trash. The hook stays on.`, [],
+  `whystack makes a hook plugin in the stack and removes the entry from ${h.where}. A backup goes to ~/.whystack/trash. The hook stays on.`,
   () => postJson("api/hooks/move", { id: h.id }));
 
 const TOOL_EVENTS = ["PreToolUse", "PostToolUse", "PostToolUseFailure", "PermissionRequest", "PermissionDenied"];
@@ -69,8 +69,9 @@ function timeLimit(seconds) {
 
 const webLink = (url, hide) => /^https:\/\//.test(url ?? "") ? el("a", { href: url, target: "_blank", rel: "noreferrer" }, url.replace(hide, "")) : null;
 
+const runs = (e) => e.raw?.tool ? `${e.raw.tool}, from ${e.raw.server}` : e.command ?? e.type;
+
 function overview(h) {
-  const runs = (e) => e.raw?.tool ? `${e.raw.tool}, from ${e.raw.server}` : e.command ?? e.type;
   const box = (e) => e.raw?.tool ? row(runs(e)) : copyBox(runs(e));
   const same = new Set(h.entries.map(runs)).size === 1;
   const facts = [
@@ -154,7 +155,7 @@ function wizard(context, h, title, pages) {
 }
 
 const part = (title, ...nodes) => el("section", {}, el("h3", { className: "fact-title" }, title), ...nodes);
-const commands = (h) => part("Command", ...[...new Set(h.entries.map((e) => e.command ?? `${e.raw.tool}, from ${e.raw.server}`))].map(copyBox));
+const commands = (h) => part("Command", ...[...new Set(h.entries.map(runs))].map(copyBox));
 const chips = (agents, state) => el("div", { className: "agent-chips" }, ...agents.map((a) => el("span", { className: "agent-chip" }, mark(a.name, null, 20), a.name, state ? el("span", { className: "agent-chip-state" }, icon("check"), state) : null)));
 
 function review(h, agents) {

@@ -6,6 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use whystack_base::run_program::{self, Spec};
 use whystack_base::{run_lock, safe_write};
+use whystack_providers::agents::seconds_now;
 use whystack_stack::registry::Added;
 
 pub fn hold_cache() -> std::sync::MutexGuard<'static, ()> {
@@ -30,10 +31,6 @@ pub struct Staged {
     top: PathBuf,
     pub commit: String,
     _lock: File,
-}
-
-fn now() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
 }
 
 pub fn cache_dir() -> Result<PathBuf, String> {
@@ -159,7 +156,8 @@ impl Staged {
             let _ = fs::rename(&old, &place);
             return Err(format!("cannot put the new copy in {}: {e}", place.display()));
         }
-        let record = Record { commit: Some(self.commit.clone()), at: Some(now()), tried: Some(now()), error: None };
+        let at = Some(seconds_now());
+        let record = Record { commit: Some(self.commit.clone()), at, tried: at, error: None };
         write_record(row, &record)?;
         Ok(record)
     }
@@ -173,7 +171,7 @@ impl Drop for Staged {
 
 pub fn fetch(row: &Added) -> Result<Record, String> {
     stage(&row.url, row.git_ref.as_deref()).and_then(|new| new.keep(row)).or_else(|e| {
-        write_record(row, &Record { tried: Some(now()), error: Some(e.clone()), ..record_of(row) })?;
+        write_record(row, &Record { tried: Some(seconds_now()), error: Some(e.clone()), ..record_of(row) })?;
         Err(e)
     })
 }
@@ -199,15 +197,7 @@ pub fn refreshing() -> bool {
 }
 
 fn old_rows() -> Vec<Added> {
-    super::all().unwrap_or_default().into_iter().filter(|r| is_old(&record_of(r), now())).collect()
-}
-
-pub fn refresh_old() {
-    let old = old_rows();
-    if old.is_empty() || REFRESHING.swap(true, Ordering::SeqCst) {
-        return;
-    }
-    fetch_rows(&old);
+    super::all().unwrap_or_default().into_iter().filter(|r| is_old(&record_of(r), seconds_now())).collect()
 }
 
 fn fetch_rows(rows: &[Added]) {

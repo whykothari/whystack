@@ -16,18 +16,6 @@ pub fn db() -> Option<Connection> {
     None
 }
 
-#[cfg(not(test))]
-pub fn old_file() -> Option<PathBuf> {
-    whystack_base::whystack_folders::state_dir()
-        .ok()
-        .map(|d| d.join(format!("update-jobs-{}.json", whystack_base::page_settings::port())))
-}
-
-#[cfg(test)]
-pub fn old_file() -> Option<PathBuf> {
-    None
-}
-
 pub const START_SLACK: u64 = 5;
 
 pub fn elapsed_secs(etime: &str) -> Option<u64> {
@@ -153,12 +141,6 @@ pub fn load_saved() -> Vec<Job> {
     let Some(db) = db() else {
         return Vec::new();
     };
-    if let Some(file) = old_file().filter(|f| fs::symlink_metadata(f).is_ok_and(|m| m.is_file())) {
-        let old = fs::read_to_string(&file).map(|t| read_jobs(&t)).unwrap_or_default();
-        if write(&db, &old).is_ok() {
-            let _ = fs::remove_file(&file);
-        }
-    }
     read(&db)
 }
 

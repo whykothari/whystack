@@ -1,6 +1,7 @@
-use crate::registry::SKILLS;
+use crate::registry::{SKILLS, add_names, safe};
 use crate::roles::add_to_list;
 use crate::stack_files::{check_name, make_dir, no_links, parse, stack_lock, text_of};
+use crate::text_checks::simple_name;
 use serde_json::{Value, json};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -25,13 +26,7 @@ fn front_name(text: &str) -> Option<String> {
 
 fn safe_path(path: &str) -> Result<(), String> {
     let parts: Vec<&str> = path.split('/').collect();
-    let ok = parts.len() <= 8
-        && parts.iter().all(|part| {
-            !part.is_empty()
-                && *part != "."
-                && *part != ".."
-                && part.chars().all(|c| c.is_ascii_alphanumeric() || "._- ".contains(c))
-        });
+    let ok = parts.len() <= 8 && parts.iter().all(|part| *part != "." && *part != ".." && simple_name(part, "._- "));
     if ok { Ok(()) } else { Err(format!("{path} is not a safe file name")) }
 }
 
@@ -59,7 +54,7 @@ fn check_size(files: &Files) -> Result<(), String> {
     Ok(())
 }
 
-fn place(owner: &str, name: &str, files: &Files) -> Result<String, String> {
+pub(super) fn place(owner: &str, name: &str, files: &Files) -> Result<String, String> {
     check_name(name)?;
     check_size(files)?;
     if !files.iter().any(|(path, _)| path == "SKILL.md") {
@@ -124,12 +119,7 @@ fn source_url(source: &str) -> Result<(String, Option<String>), String> {
         return Err(format!("{repo} is not owner/repo or a github.com link"));
     };
     let name = name.trim_end_matches(".git");
-    let ok = |part: &str| {
-        !part.is_empty()
-            && !part.starts_with('.')
-            && part.chars().all(|c| c.is_ascii_alphanumeric() || "._-".contains(c))
-    };
-    if !ok(owner) || !ok(name) || (repo.contains("://") && !repo.starts_with("https://github.com/")) {
+    if !safe(owner) || !safe(name) || (repo.contains("://") && !repo.starts_with("https://github.com/")) {
         return Err(format!("{repo} is not owner/repo or a github.com link"));
     }
     Ok((format!("https://github.com/{owner}/{name}.git"), skill))
@@ -211,12 +201,8 @@ fn from_git(owner: &str, source: &str, picked: Option<&str>) -> Result<String, S
             if let Some(w) = want {
                 return Err(format!("{url} has no skill named {w}"));
             }
-            let mut names: Vec<&String> = Vec::new();
-            for (name, _) in &found {
-                if !names.contains(&name) {
-                    names.push(name);
-                }
-            }
+            let mut names = Vec::new();
+            add_names(&mut names, found.into_iter().map(|(name, _)| name).collect());
             return Ok(json!({ "choices": names }).to_string());
         };
         place(owner, name, &read_tree(dir)?)

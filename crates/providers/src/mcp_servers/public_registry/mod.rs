@@ -2,7 +2,9 @@ mod server_shape;
 
 use crate::agents::{save, seconds_now};
 use serde_json::{Map, Value, json};
+pub use server_shape::env_name;
 use server_shape::slim;
+pub(crate) use server_shape::text;
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -143,7 +145,6 @@ pub fn search_json(q: &str, cursor: &str, fresh: bool) -> Result<String, String>
     let age = saved.as_ref().and_then(|s| s["at"].as_u64()).map(|at| seconds_now().saturating_sub(at));
     if let Some(saved) = &saved
         && !fresh
-        && saved.get("next").is_some()
         && age.is_some_and(|a| a < MAX_AGE)
     {
         let mut servers = saved["servers"].as_array().cloned().unwrap_or_default();

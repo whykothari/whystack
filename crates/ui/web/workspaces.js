@@ -1,4 +1,4 @@
-import { el, icon, getJson, keepFocus, postJson, toast } from "./dom.js";
+import { el, icon, getJson, keepFocus, plural, postJson, toast } from "./dom.js";
 import { askModal } from "./edit.js";
 import { keepFacts, projectList, readFacts, withHolders } from "./projectlist.js";
 
@@ -12,15 +12,11 @@ export function forgetWorkspaces() {
 export function projectHref(dir) {
   return `#/projects/${encodeURIComponent(dir)}`;
 }
-export function projectModeHref(dir) {
-  return `${projectHref(dir)}/setup`;
-}
 export function workspaceAdder({ picker, hint, onAdded }) {
   const status = el("p", { className: "small-text", role: "status" });
   const fail = (error) => { status.className = "small-text warn"; status.textContent = error.message; };
   if (picker) {
-    const ready = () => postJson("api/workspaces/ready").catch(() => {});
-    ready();
+    readyPicker();
     const button = el("button", { type: "button" }, "Choose folder");
     button.onclick = async () => {
       status.className = "small-text";
@@ -37,7 +33,7 @@ export function workspaceAdder({ picker, hint, onAdded }) {
         fail(error);
       } finally {
         button.disabled = false;
-        ready();
+        readyPicker();
       }
     };
     return el("div", { className: "form workspace-adder" }, el("span", { className: "muted small-text" }, hint), button, status);
@@ -62,17 +58,16 @@ export function workspaceAdder({ picker, hint, onAdded }) {
 const picked = new Set();
 function removeButton(chosen, report, onRemoved) {
   const button = el("button", { type: "button", className: "icon-button danger-icon", disabled: true }, icon("trash"));
-  const count = (n) => (n === 1 ? "1 project" : `${n} projects`);
   const draw = () => {
     const n = chosen().length;
     button.disabled = !n;
-    button.title = n ? `Remove ${count(n)} from this page` : "Pick projects to remove";
+    button.title = n ? `Remove ${plural(n, "project")} from this page` : "Pick projects to remove";
     button.ariaLabel = button.title;
   };
   button.onclick = async () => {
     const shown = chosen();
     const remove = new Set(shown);
-    const titleOf = () => (remove.size === 1 ? [...remove][0].name : count(remove.size));
+    const titleOf = () => (remove.size === 1 ? [...remove][0].name : plural(remove.size, "project"));
     const list = el("ul", { className: "ask-list" }, ...shown.map((p) => {
       const box = el("input", { type: "checkbox", checked: true, ariaLabel: `Remove ${p.name}` });
       box.onchange = () => {
@@ -121,7 +116,7 @@ function folderButton(picker, report, onAdded) {
       report("");
       if (found.cancelled) return;
       toast(found.known ? `${found.path} is already on this page.`
-        : found.workspace ? `Added ${found.path} with ${found.projects} ${found.projects === 1 ? "project" : "projects"}.` : `Added the project ${found.path}.`);
+        : found.workspace ? `Added ${found.path} with ${plural(found.projects, "project")}.` : `Added the project ${found.path}.`);
       if (!found.known) onAdded();
     } catch (error) {
       report(error.message);
