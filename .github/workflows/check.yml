@@ -34,6 +34,7 @@ jobs:
       - run: bash tests/arch.sh
       - run: bash tests/public.sh
       - run: bash tests/docs.sh
+      - run: bash tests/pages.sh
       - run: bash tests/dependencies.sh
   # release.yml runs the Rust tests again before a release, on each target that its runner can run.
   test:
