@@ -104,11 +104,11 @@ function askLimit(id, fresh) {
       document.dispatchEvent(new Event("whystack-limits"));
     });
 }
-function askLimits(fresh) {
-  if (limitEntries.size) return limitEntries.forEach((_, id) => askLimit(id, fresh));
+function askLimits() {
+  if (limitEntries.size) return limitEntries.forEach((_, id) => askLimit(id, false));
   getJson("api/limits").then((data) => {
     for (const p of data.providers) if (!limitEntries.has(p.id)) limitEntries.set(p.id, p);
-    data.providers.forEach((p) => askLimit(p.id, fresh));
+    data.providers.forEach((p) => askLimit(p.id, false));
   }, (error) => {
     limitHolder?.replaceChildren(el("p", { className: "warn" }, error.message));
     sayLimits(`Could not read the plan limits: ${error.message}`);
@@ -119,7 +119,7 @@ export const readUsage = () => usage.get();
 export const readUsageAgain = () => usage.refresh();
 export function prefetchUsage() {
   usage.get().catch(() => {});
-  askLimits(false);
+  askLimits();
 }
 export function ago(seconds) {
   const minutes = Math.round((Date.now() / 1000 - seconds) / 60);
@@ -249,8 +249,9 @@ const planName = (id) => PLAN_NAMES[id] ?? id.charAt(0).toUpperCase() + id.slice
 const LIMIT_SOURCE = { log: "from the newest Codex log", "app-server": "from Codex" };
 function limitCard(p, asking) {
   const read = p.readAt ? `Read ${ago(p.readAt)}${LIMIT_SOURCE[p.source] ? ` ${LIMIT_SOURCE[p.source]}` : ""}.` : "";
+  const refresh = el("button", { type: "button", className: asking ? "icon-button spinning" : "icon-button", ariaBusy: String(asking), ariaLabel: `Refresh ${p.name} limits`, title: `Refresh ${p.name} limits`, onclick: () => askLimit(p.id, true) }, icon("sync"));
   const card = el("div", { className: "card limit-card" },
-    el("div", { className: "product-head" }, el("h3", {}, p.name), p.plan ? badge(planName(p.plan)) : null),
+    el("div", { className: "product-head" }, el("h3", {}, p.name), p.plan ? badge(planName(p.plan)) : null, refresh),
     ...(p.pending || (!p.windows && !p.error)
       ? [el("p", { className: "muted" }, "Asking for the plan limits.")]
       : p.error
@@ -270,9 +271,7 @@ export function limitsSection() {
   limitHolder = el("div", { className: "grid pair" });
   limitStatus = el("p", { className: "visually-hidden", role: "status" });
   drawLimits();
-  askLimits(false);
-  const button = el("button", { type: "button" }, icon("sync"), "Refresh limits");
-  button.onclick = () => askLimits(true);
-  return [el("div", { className: "section-head" }, el("h2", {}, "Plan limits"), button), limitStatus, limitHolder,
+  askLimits();
+  return [el("div", { className: "section-head" }, el("h2", {}, "Plan limits")), limitStatus, limitHolder,
     el("p", { className: "meta" }, "GitHub Copilot, Cursor, Grok Build, OpenCode, Pi and VS Code give no plan limits that whystack can read.")];
 }

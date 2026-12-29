@@ -4,6 +4,7 @@ import { sortHeads, sortBy } from "./sortcol.js";
 
 const facts = new Map();
 const reading = new Map();
+export const updatedAt = (dir) => facts.get(dir)?.updated;
 const order = { key: "name", dir: 1 };
 const READERS = 2;
 

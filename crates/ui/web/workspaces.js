@@ -107,9 +107,8 @@ function removeButton(chosen, report, onRemoved) {
   draw();
   return { button, draw };
 }
-const readyPicker = () => postJson("api/workspaces/ready").catch(() => {});
-function folderButton(picker, report, onAdded) {
-  const button = el("button", { type: "button", className: "icon-button", ariaLabel: "Add folder", title: "Add folder" }, icon("plus"));
+export const readyPicker = () => postJson("api/workspaces/ready").catch(() => {});
+export function folderButton(button, picker, report, onAdded) {
   const ask = async () => {
     if (picker()) {
       report("Pick a folder in the dialog on your Mac.", "muted");
@@ -183,7 +182,8 @@ function buildSection() {
     return refresh();
   };
   const remove = removeButton(() => all.filter((p) => picked.has(p.dir)), report, changed);
-  const actions = el("div", { className: "button-row projects-find" }, search, remove.button, folderButton(() => picker, report, changed));
+  const plus = el("button", { type: "button", className: "icon-button", ariaLabel: "Add folder", title: "Add folder" }, icon("plus"));
+  const actions = el("div", { className: "button-row projects-find" }, search, remove.button, folderButton(plus, () => picker, report, changed));
   search.oninput = draw;
   return { refresh, nodes: [el("div", { className: "skill-head" }, el("h1", {}, "Projects"), actions), status, holder] };
 }

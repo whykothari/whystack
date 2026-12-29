@@ -42,6 +42,7 @@
 .mode-rail .row.sub.last::before { display: none; }
 .mode-rail .row.sub::after { top: -2px; height: calc(50% + 2px); width: 8px; border-bottom: 1px solid var(--strong-border); border-bottom-left-radius: 6px; }
 .mode-rail .row span:first-child { max-width: none; font: 13px/1.4 var(--mono); }
+.mode-rail .row .with-mark > span { max-width: none; color: inherit; }
 .mode-rail .row.new-row span { font-family: var(--sans); }
 .mode-rail .new-row span { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); }
 .mode-rail .new-row.active span { color: var(--text); }
@@ -276,8 +277,7 @@ a.role-item-main:focus-visible::after { outline: 2px solid var(--focus); outline
 .market-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 32px; }
 .market-row, .market-shop { display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--border); }
 .market-shop { grid-template-columns: minmax(0, 1fr) auto; }
-.market-mark { position: relative; display: grid; place-items: center; width: 36px; height: 36px; overflow: hidden; border-radius: 10px; background: linear-gradient(140deg, hsl(var(--hue) 90% 90%), hsl(calc(var(--hue) + 40) 85% 80%)); box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.6), inset 0 0 0 1px hsl(var(--hue) 60% 50% / 0.15); color: hsl(var(--hue) 55% 30%); font: 700 13px/1 ui-rounded, var(--sans); letter-spacing: 0.02em; flex: none; }
-@media (prefers-color-scheme: dark) { .market-mark { background: linear-gradient(140deg, hsl(var(--hue) 45% 30%), hsl(calc(var(--hue) + 40) 45% 22%)); color: hsl(var(--hue) 90% 85%); box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.08); } }
+.market-mark { position: relative; display: grid; place-items: center; width: 36px; height: 36px; overflow: hidden; border-radius: 10px; background: linear-gradient(140deg, hsl(var(--hue) 45% 30%), hsl(calc(var(--hue) + 40) 45% 22%)); box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.08); color: hsl(var(--hue) 90% 85%); font: 700 13px/1 ui-rounded, var(--sans); letter-spacing: 0.02em; flex: none; }
 .market-mark.mark-20 { width: 20px; height: 20px; border-radius: 6px; font-size: 9px; }
 .market-mark.mark-24 { width: 24px; height: 24px; border-radius: 7px; font-size: 10px; }
 .market-mark.mark-28 { width: 28px; height: 28px; border-radius: 8px; font-size: 11px; }

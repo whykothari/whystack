@@ -8,11 +8,14 @@ import { welcome } from "./welcome.js";
 import { setupPalette } from "./palette.js";
 import { setupTips } from "./tips.js";
 import { navOrder, dragToReorder, ordered } from "./navorder.js";
+import { setScene } from "./sky.js";
+import { setLogo } from "./logo.js";
+import { device, providers as agents } from "./sources.js";
 import { installArea, changesArea as historyArea, feedbackArea } from "./hosted.js";
 
-const [edit, plugins, projects, setupWindow, providers, updatesPage, limits, sidefoot, usage, notices, roles, registries, marketitem, marketplace, hooks, devices] = local
-  ? await Promise.all([import("./edit.js"), import("./plugins.js"), import("./projects.js"), import("./setupwindow.js"), import("./providers.js"), import("./updatesarea.js"), import("./usage.js"), import("./sidefoot.js"), import("./usagemodal.js"), import("./notices.js"), import("./roles.js"), import("./registries.js"), import("./marketitem.js"), import("./marketplace.js"), import("./hooks.js"), import("./devices.js")])
-  : Array(16).fill({});
+const [edit, plugins, projects, setupWindow, providers, updatesPage, limits, sidefoot, usage, notices, roles, registries, marketitem, marketplace, hooks, devices, homePage] = local
+  ? await Promise.all([import("./edit.js"), import("./plugins.js"), import("./projects.js"), import("./setupwindow.js"), import("./providers.js"), import("./updatesarea.js"), import("./usage.js"), import("./sidefoot.js"), import("./usagemodal.js"), import("./notices.js"), import("./roles.js"), import("./registries.js"), import("./marketitem.js"), import("./marketplace.js"), import("./hooks.js"), import("./devices.js"), import("./home.js")])
+  : Array(17).fill({});
 const { rolesArea } = roles;
 const { updatesBox } = registries;
 const { marketplaceArea } = marketplace;
@@ -28,7 +31,7 @@ const { setupFooter } = sidefoot;
 const { openUsage, closeUsage, prefetchTokens } = usage;
 
 const AREAS = {
-  welcome: { name: "Welcome", icon: "home" },
+  welcome: { name: "Home", icon: "home" },
   stack: { name: "Stack", icon: "stack" },
   roles: { name: "Roles", icon: "stack" },
   skills: { name: "Skills", icon: "bolt" },
@@ -101,7 +104,7 @@ function route(parts, area) {
   }
   switch (area) {
     case "welcome":
-      return page(welcome(state.model, state.view));
+      return page(local ? homePage.homeArea() : welcome(state.model));
     case "devices":
       if (parts[2] === "at" && parts[3]) return page(devices.devicesArea(render, state.model, refreshModel, parts[1], null, decodeURIComponent(parts[3]), parts[4]));
       return page(devices.devicesArea(render, state.model, refreshModel, parts[1], parts[2]));
@@ -262,6 +265,10 @@ function render() {
   const { crumbs: trail, nodes } = route(parts, area);
   state.crumbs = trail;
   closeInspector();
+  const atHome = local && area === "welcome";
+  document.documentElement.classList.toggle("at-home", atHome);
+  setScene(atHome);
+  setLogo(atHome);
   renderNav(area);
   keepFocus(view, () => view.replaceChildren(...nodes.filter(Boolean)));
   const areaAt = area === home() || !areasOf().includes(area) ? 0 : 1;
@@ -271,7 +278,7 @@ function render() {
   if (tail) crumbs.append(tail);
   crumbs.hidden = shown.length === 0;
   const title = trail.at(-1)?.label ?? AREAS[area]?.name ?? "";
-  document.title = title && title !== "Welcome" ? `${title} · whystack` : "whystack";
+  document.title = title && title !== "Home" ? `${title} · whystack` : "whystack";
   if (moved) {
     view.style.minHeight = "";
     if (sameArea && (parts[0] === "providers" || parts[0] === "plugins" || parts[0] === "hooks" || (parts[0] === "devices" && parts[2]))) focusDetail();
@@ -365,6 +372,8 @@ document.addEventListener("pointerdown", (event) => {
   if (navToggle.ariaExpanded === "true" && !event.target.closest(".sidebar")) setNavOpen(false);
 });
 dragToReorder(nav, { move: () => navMove });
+const EARLY = local && hasRepo ? { "#/devices": device, "#/providers": agents } : {};
+nav.addEventListener("pointerover", (event) => EARLY[event.target.closest("a")?.hash]?.get().catch(() => {}));
 setupPalette(paletteEntries);
 window.addEventListener("beforeunload", (event) => {
   if (hasDrafts?.()) event.preventDefault();

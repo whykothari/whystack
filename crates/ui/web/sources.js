@@ -33,6 +33,11 @@ export function freshAfterSaved(data, source, rerender) {
   read(2);
 }
 const RETRY_WAIT = 3000;
+const NEW_FOR = 5 * 60;
+const AFTER_START = 3000;
+export const soonIfOld = (seconds, read) => {
+  if (!(Date.now() / 1000 - seconds < NEW_FOR)) setTimeout(read, AFTER_START);
+};
 export const sentence = (text) => `${text}`.replace(/\.?$/, ".");
 export const device = cached("api/device");
 export const allHooks = cached("api/hooks");

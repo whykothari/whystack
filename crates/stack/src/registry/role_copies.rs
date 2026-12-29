@@ -2,8 +2,8 @@ use super::{SKILLS, add_names, names_in};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
-fn path_of(file: &Value) -> String {
-    file["path"].as_str().unwrap_or_default().to_string()
+fn path_of(file: &Value) -> &str {
+    file["path"].as_str().unwrap_or_default()
 }
 
 pub fn with_role_copies(files: Vec<Value>) -> Vec<Value> {
@@ -36,7 +36,7 @@ pub fn with_role_copies(files: Vec<Value>) -> Vec<Value> {
             let from = format!("{SKILLS}/{name}/");
             for file in &files {
                 if let Some(rest) = path_of(file).strip_prefix(&from) {
-                    out.push(json!({ "path": format!("roles/{mode}/skills/{name}/{rest}"), "text": file["text"] }));
+                    out.push(json!({ "path": format!("roles/{mode}/skills/{name}/{rest}"), "same": path_of(file) }));
                 }
             }
         }
@@ -66,5 +66,7 @@ mod tests {
         assert!(!paths.contains(&"roles/r/r/skills/c/SKILL.md"));
         assert!(!paths.contains(&"roles/r/r/skills/old/SKILL.md"));
         assert!(paths.contains(&"skills/c/SKILL.md"));
+        let copy = out.iter().find(|f| f["path"] == "roles/r/r/skills/a/SKILL.md").unwrap();
+        assert_eq!(copy["same"], "skills/a/SKILL.md");
     }
 }

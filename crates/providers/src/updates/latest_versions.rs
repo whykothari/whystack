@@ -278,13 +278,15 @@ pub fn newer(latest: &str, installed: &str) -> bool {
     parts(latest) > parts(installed)
 }
 
-pub fn updates_json() -> Result<String, String> {
-    within(CHECK_LIMIT, check_json)
+pub fn updates_json(fresh: bool) -> Result<String, String> {
+    let file = state_dir()?.join("updates.json");
+    cached_result(&file, fresh, || within(CHECK_LIMIT, check))
 }
 
-pub fn within<F>(limit: Duration, work: F) -> Result<String, String>
+pub fn within<T, F>(limit: Duration, work: F) -> Result<T, String>
 where
-    F: FnOnce() -> Result<String, String> + Send + 'static,
+    T: Send + 'static,
+    F: FnOnce() -> Result<T, String> + Send + 'static,
 {
     let (send, take) = mpsc::channel();
     thread::spawn(move || {

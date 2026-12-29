@@ -1,4 +1,5 @@
 import { el, icon, getJson, postJson, toast, announce } from "./dom.js";
+import { soonIfOld } from "./sources.js";
 
 const LEVEL = {
   fix: { rank: 1, icon: "warn" },
@@ -188,7 +189,7 @@ async function read(fresh) {
 
 export function setupNotices(node) {
   root = node;
-  read(false).then(() => read(true));
+  read(false).then(() => soonIfOld(data?.checkedAt, () => read(true)));
   setInterval(() => read(true), READ_EVERY);
   window.addEventListener("whystack:providers", () => read(false));
 }

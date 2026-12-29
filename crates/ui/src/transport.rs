@@ -1,7 +1,7 @@
 use crate::page_token::{IPV6, port, same_secret, token};
 use crate::routes::{body_limit, error_json, post, route};
-use crate::web_files::{FILES, content_type, file_bytes};
-use std::io::{BufRead, BufReader, Read, Write};
+use crate::web_files::served;
+use std::io::{BufRead, BufReader, Read, Take, Write};
 use std::net::{TcpListener, TcpStream};
 use std::thread;
 use std::time::Duration;
@@ -12,6 +12,10 @@ pub const PAGE_NAME: &str = "whystack.localhost";
 pub const TEXT: &str = "text/plain; charset=utf-8";
 pub const JSON: &str = "application/json; charset=utf-8";
 const NO_STORE: &str = "Cache-Control: no-store";
+const KEEP: &str = "Cache-Control: max-age=31536000, immutable";
+const MAX_HEAD: u64 = 16 * 1024;
+const IDLE: Duration = Duration::from_secs(60);
+const READING: Duration = Duration::from_secs(5);
 const ICON_HEADERS: &str = "Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; sandbox\r\n\
      Cache-Control: max-age=86400";
 
@@ -26,30 +30,49 @@ pub fn serve(listener: TcpListener) {
 }
 
 fn handle(stream: TcpStream) -> std::io::Result<()> {
-    stream.set_read_timeout(Some(Duration::from_secs(5)))?;
-    let mut reader = BufReader::new((&stream).take(16 * 1024));
+    stream.set_nodelay(true)?;
+    let mut reader = BufReader::new((&stream).take(0));
+    while answer(&stream, &mut reader)? {}
+    Ok(())
+}
+
+fn answer(stream: &TcpStream, reader: &mut BufReader<Take<&TcpStream>>) -> std::io::Result<bool> {
     let mut request_line = String::new();
-    if reader.read_line(&mut request_line)? == 0 {
-        return Ok(());
+    reader.get_mut().set_limit(MAX_HEAD);
+    stream.set_read_timeout(Some(IDLE))?;
+    if !reader.read_line(&mut request_line).is_ok_and(|read| read > 0) {
+        return Ok(false);
     }
+    stream.set_read_timeout(Some(READING))?;
     let mut host = String::new();
     let mut origin = String::new();
     let mut given = String::new();
     let mut length = 0;
+    let mut open = request_line.trim_end().ends_with("HTTP/1.1");
     loop {
         let mut line = String::new();
-        if reader.read_line(&mut line)? == 0 || line.trim().is_empty() {
+        if reader.read_line(&mut line)? == 0 {
+            open = false;
+            break;
+        }
+        if line.trim().is_empty() {
             break;
         }
         if let Some((name, value)) = line.split_once(':') {
+            let value = value.trim();
             if name.eq_ignore_ascii_case("host") {
-                host = value.trim().to_string();
+                host = value.to_string();
             } else if name.eq_ignore_ascii_case("origin") {
-                origin = value.trim().to_string();
+                origin = value.to_string();
             } else if name.eq_ignore_ascii_case("x-whystack-token") {
-                given = value.trim().to_string();
+                given = value.to_string();
             } else if name.eq_ignore_ascii_case("content-length") {
-                length = value.trim().parse().unwrap_or(usize::MAX);
+                length = value.parse().unwrap_or(usize::MAX);
+            } else if name.eq_ignore_ascii_case("transfer-encoding")
+                || (name.eq_ignore_ascii_case("connection")
+                    && value.split(',').any(|part| part.trim().eq_ignore_ascii_case("close")))
+            {
+                open = false;
             }
         }
     }
@@ -67,6 +90,8 @@ fn handle(stream: TcpStream) -> std::io::Result<()> {
         .any(|name| host == format!("{name}:{port}"));
     let token = token();
     let signed_in = !token.is_empty() && same_secret(&given, token);
+    let mut unread = length > 0;
+    open &= matches!(method, "GET" | "POST");
     let (status, content_type, body) = if !own_host {
         ("403 Forbidden", TEXT, "This page answers only on localhost.\n".to_string())
     } else if path.starts_with("/api/") && !signed_in {
@@ -84,40 +109,49 @@ fn handle(stream: TcpStream) -> std::io::Result<()> {
             let mut body = vec![0; length];
             reader.get_mut().set_limit(length as u64);
             reader.read_exact(&mut body)?;
+            unread = false;
             post(path, &String::from_utf8_lossy(&body))
         }
-    } else if let Some((kind, bytes)) = (method == "GET")
-        .then(|| {
-            whystack_providers::mcp_servers::public_registry::icon(path)
-                .or_else(|| whystack_engine::registries::icon(path))
-                .or_else(|| whystack_stack::plugins::picture(path))
-        })
-        .flatten()
-    {
-        return send(&stream, "200 OK", kind, ICON_HEADERS, &bytes);
-    } else if let Some((_, source, built_in)) = FILES.iter().find(|(p, _, _)| method == "GET" && *p == path) {
-        return match file_bytes(source, built_in) {
-            Ok(bytes) => send(&stream, "200 OK", content_type(source), NO_STORE, &bytes),
-            Err(e) => send(&stream, "500 Internal Server Error", TEXT, NO_STORE, e.as_bytes()),
-        };
     } else if method != "GET" {
         ("405 Method Not Allowed", TEXT, "Only GET and POST work here.\n".to_string())
+    } else if let Some((kind, bytes)) = whystack_providers::mcp_servers::public_registry::icon(path)
+        .or_else(|| whystack_engine::registries::icon(path))
+        .or_else(|| whystack_stack::plugins::picture(path))
+    {
+        return send(stream, "200 OK", kind, ICON_HEADERS, &bytes, open && !unread);
+    } else if let Some(file) = served(path) {
+        return match file {
+            Ok(file) => {
+                let headers = if file.keep { KEEP } else { NO_STORE };
+                send(stream, "200 OK", file.kind, headers, &file.bytes, open && !unread)
+            }
+            Err(e) => send(stream, "500 Internal Server Error", TEXT, NO_STORE, e.as_bytes(), open && !unread),
+        };
     } else {
         route(path, query)
     };
 
-    send(&stream, status, content_type, NO_STORE, body.as_bytes())
+    send(stream, status, content_type, NO_STORE, body.as_bytes(), open && !unread)
 }
 
-fn send(stream: &TcpStream, status: &str, content_type: &str, headers: &str, body: &[u8]) -> std::io::Result<()> {
-    let mut out = stream;
-    write!(
-        out,
+fn send(
+    mut stream: &TcpStream,
+    status: &str,
+    content_type: &str,
+    headers: &str,
+    body: &[u8],
+    open: bool,
+) -> std::io::Result<bool> {
+    let connection = if open { "keep-alive" } else { "close" };
+    let mut out = format!(
         "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\n\
-         Referrer-Policy: no-referrer\r\n{headers}\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n",
+         Referrer-Policy: no-referrer\r\n{headers}\r\nX-Content-Type-Options: nosniff\r\nConnection: {connection}\r\n\r\n",
         body.len()
-    )?;
-    out.write_all(body)
+    )
+    .into_bytes();
+    out.extend_from_slice(body);
+    stream.write_all(&out)?;
+    Ok(open)
 }
 
 pub fn param(query: &str, key: &str) -> Option<String> {

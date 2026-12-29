@@ -145,6 +145,7 @@ function buildPlugin(base, name, paths, text) {
 
 export function buildModel(files) {
   const text = new Map(files.map((file) => [file.path, file.text]));
+  for (const { path, same } of files) if (same) text.set(path, text.get(same));
   const paths = files.map((file) => file.path);
   const folders = (base) => [...new Set(paths.filter((p) => p.startsWith(`${base}/`) && p.split("/").length > 2).map((p) => p.split("/")[1]))];
   const marketplacePath = ".claude-plugin/marketplace.json";

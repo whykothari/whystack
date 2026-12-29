@@ -1,6 +1,6 @@
 use super::*;
 
-pub fn check_json() -> Result<String, String> {
+pub fn check() -> Result<Value, String> {
     let home = home().ok_or("cannot find your home folder")?;
     let info = brew_info(&home).unwrap_or(Value::Null);
     let list = items(&home, &cask_apps(&info));
@@ -60,12 +60,7 @@ pub fn check_json() -> Result<String, String> {
             .collect();
         handles.into_iter().map(|h| h.join().unwrap_or(Value::Null)).collect()
     });
-    Ok(json!({
-        "items": rows,
-        "jobs": jobs(),
-        "whystack": env!("CARGO_PKG_VERSION"),
-    })
-    .to_string())
+    Ok(json!({ "items": rows, "whystack": env!("CARGO_PKG_VERSION") }))
 }
 
 pub struct Job {

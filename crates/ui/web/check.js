@@ -54,7 +54,7 @@ function showResult(result) {
   );
 }
 
-export async function openCheck(fresh = false) {
+async function openCheck(fresh = false) {
   const title = "whystack check";
   openInspector(title, el("p", { className: "muted" }, "Checking skills, links, configs, MCP files, and marketplaces."));
   const result = fresh || !last ? await runCheck() : last;

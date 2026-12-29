@@ -41,7 +41,6 @@ export function costText(t) {
   if (noPrice(t)) return "Unpriced";
   return t.unpriced ? `${usd(costOf(t))} known` : usd(costOf(t));
 }
-export const costAmount = (t) => usd(costOf(t));
 export function noPrice(t) {
   return t.unpriced > 0 && t.unpriced >= tokensOf(t);
 }
@@ -107,7 +106,6 @@ export function buckets(days) {
 export const emptyTotals = () => ({ uncached: 0, cached: 0, write: 0, output: 0, reasoning: 0, cost: [0, 0, 0, 0], fastCost: 0, savings: 0, unpriced: 0, unpricedCached: 0 });
 export const tokensOf = (t) => t.uncached + t.cached + t.write + t.output;
 export const costOf = (t) => t.cost[0] + t.cost[1] + t.cost[2] + t.cost[3];
-export const costValue = (t) => costOf(t);
 export function addRow(t, r) {
   const [, , , fast, uncached, cached, write, output, reasoning, cost, savings] = r;
   t.uncached += uncached;

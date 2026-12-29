@@ -1,5 +1,6 @@
 use crate::find_stack::root;
 use serde_json::{Value, json};
+use std::collections::HashMap;
 use std::fs;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
