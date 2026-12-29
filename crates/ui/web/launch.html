@@ -1,0 +1,240 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'">
+<title>whystack: one stack for every coding agent</title>
+<meta name="description" content="Keep your skills, plugins, and rules in one stack. Claude Code, Codex, Cursor, and six more coding agents read from it. Free, open source, and on your own computer.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="whystack: one stack for every coding agent">
+<meta property="og:description" content="Keep your skills, plugins, and rules in one stack. Nine coding agents read from it.">
+<meta property="og:url" content="https://tools.whykothari.com/whystack/">
+<meta property="og:image" content="https://tools.whykothari.com/whystack/link-card.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="The whystack mark and name">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="favicon.ico" sizes="any">
+<link rel="icon" href="icons/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png" sizes="180x180">
+<link rel="mask-icon" href="icons/safari-pinned-tab.svg" color="#81AD9D">
+<link rel="manifest" href="site.webmanifest">
+<meta name="theme-color" content="#0b1218">
+<link rel="stylesheet" href="launch.css">
+<script type="module" src="launch.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to the page</a>
+<div class="film" aria-hidden="true"><img src="icons/mark-dark.svg" alt="" width="640" height="640"><canvas id="film"></canvas></div>
+<div class="shutter top" aria-hidden="true"></div>
+<div class="shutter bottom" aria-hidden="true"></div>
+<header>
+  <a class="logo" href="./"><img src="icons/lockup-light.svg" alt="whystack" width="2000" height="500"></a>
+  <nav aria-label="Site">
+    <a class="extra" href="#how">How it works</a>
+    <a class="extra" href="browse.html">Browse the stack</a>
+    <a class="pill" href="https://github.com/whykothari/whystack">GitHub</a>
+    <button type="button" id="sound" aria-pressed="false" hidden>Sound</button>
+  </nav>
+</header>
+<main id="main" tabindex="-1">
+  <section class="scene hero">
+    <div class="text">
+      <h1>One stack for every coding agent</h1>
+      <p class="lead">Stop copying the same setup into every agent. Your skills, plugins, and rules live in one stack, and nine agents read it.</p>
+      <p class="count"><b>400+</b> skills, plugins, MCP servers, and hooks from the marketplaces, ready to add.</p>
+      <div class="install"><code tabindex="0">curl -fsSL https://tools.whykothari.com/<wbr>whystack/install.sh | bash</code><button type="button" data-copy>Copy</button></div>
+      <ul class="reads" aria-label="Agents that read the stack"><li>Claude Code</li><li>Codex</li><li class="extra">Antigravity</li><li>GitHub Copilot</li><li class="extra">Grok Build</li><li class="extra">Cursor</li><li class="extra">VS Code</li><li class="extra">Pi</li><li class="extra">OpenCode</li><li class="more">+6 more</li></ul>
+    </div>
+  </section>
+  <section class="scene right">
+    <div class="text fade">
+      <h2>Right now, your setup is in pieces</h2>
+      <p class="lead">Each agent has its own folder, its own settings file, and its own copy of your rules.</p>
+      <p class="files"><code>~/.claude</code><code>~/.codex</code><code>~/.cursor</code></p>
+    </div>
+  </section>
+  <section class="scene">
+    <div class="text fade">
+      <h2><em class="sky">Skills</em> are what your agents know</h2>
+      <p class="lead">How you review code, write a spec, or plan a launch. Each one is a file that an agent opens when the job comes up.</p>
+      <p class="files"><code>skills/pr</code><code>skills/tdd</code><code>skills/eval</code></p>
+    </div>
+  </section>
+  <section class="scene right">
+    <div class="text fade">
+      <h2><em class="mineral">Plugins</em> are what they can reach</h2>
+      <p class="lead">Figma, Slack, your calendar, and the hooks that stop a bad command before it runs.</p>
+      <p class="files"><code>plugins/figma</code><code>hooks/privacy-guard</code></p>
+    </div>
+  </section>
+  <section class="scene">
+    <div class="text fade">
+      <h2><em class="graphite">Rules</em> are how they behave</h2>
+      <p class="lead">Write them down one time. Every agent that reads a rules file gets the same one.</p>
+      <p class="files"><code>AGENTS.md</code><code>CLAUDE.md</code></p>
+    </div>
+  </section>
+  <section class="scene center high">
+    <div class="text fade">
+      <h2>Three parts, one stack</h2>
+      <p class="lead">whystack finds the pieces you already have and fits them together on your computer.</p>
+    </div>
+  </section>
+  <section class="scene low" id="agents">
+    <div class="wide fade">
+      <h2>Nine agents, one source</h2>
+      <ul class="pane agents">
+        <li><b>Claude Code</b><span>Skills, rules, plugins, hooks</span></li>
+        <li><b>Codex</b><span>Skills, rules, plugins, hooks</span></li>
+        <li><b>Antigravity</b><span>Skills, rules, plugins, hooks</span></li>
+        <li><b>GitHub Copilot</b><span>Skills, rules, plugins, hooks</span></li>
+        <li><b>Grok Build</b><span>Skills, rules, plugins, hooks</span></li>
+        <li><b>Cursor</b><span>Skills, plugins, hooks</span></li>
+        <li><b>VS Code</b><span>Skills and rules, plugins with Copilot</span></li>
+        <li><b>OpenCode</b><span>Skills, rules, MCP servers</span></li>
+        <li><b>Pi</b><span>Skills, rules, MCP servers</span></li>
+      </ul>
+    </div>
+  </section>
+  <section class="scene right roles-scene">
+    <div class="text fade">
+      <h2>Give each project a role</h2>
+      <div class="pane role">
+      <div class="roles" role="group" aria-label="Role">
+        <button type="button" aria-pressed="true" data-skills="{engineering.skills}" data-plugins="{engineering.plugins}" data-top="tdd, research, pr | Figma, Slack, Shopify" data-line="Build, review, and test software.">engineering</button>
+        <button type="button" aria-pressed="false" data-skills="{design.skills}" data-plugins="{design.plugins}" data-top="ui-ux, extract-style, unslop-ui | Figma, Canva, Blender" data-line="Design screens and check them.">design</button>
+        <button type="button" aria-pressed="false" data-skills="{marketing.skills}" data-plugins="{marketing.plugins}" data-top="copywriter, seo-analyst, logo | Canva, DataForSEO, Slack" data-line="Copy, search, and campaigns.">marketing</button>
+      </div>
+      <div id="role" aria-live="polite">
+        <p class="counts"><b data-count="skills">{engineering.skills}</b> skills</p>
+        <ul class="top"><li>tdd</li><li>research</li><li>pr</li></ul>
+        <p class="counts"><b data-count="plugins">{engineering.plugins}</b> plugins</p>
+        <ul class="top"><li>Figma</li><li>Slack</li><li>Shopify</li></ul>
+        <p class="lead" data-line>Build, review, and test software.</p>
+      </div>
+      <p class="note">Starter roles. Change them or make your own.</p>
+      </div>
+    </div>
+  </section>
+  <section class="scene low">
+    <div class="wide split fade">
+      <div>
+        <h2>See each change before it happens</h2>
+        <p class="lead">whystack shows the exact lines first. One command puts your files back.</p>
+      </div>
+      <div class="pane diff">
+        <pre id="before" tabindex="0"><span class="path">~/.claude/settings.json</span>
+<span class="old">- "hooks": { "PreToolUse": [ ... ] }</span>
+<span class="new">+ "enabledPlugins": {</span>
+<span class="new">+   "privacy-guard@whystack-home": true</span>
+<span class="new">+ }</span></pre>
+        <pre id="after" tabindex="0" hidden><span class="path">~/.claude/settings.json</span>
+  "enabledPlugins": {
+    "privacy-guard@whystack-home": true
+  }</pre>
+        <div class="diff-foot"><button type="button" class="button" id="apply">Apply this change</button><span id="applied" role="status">Try it. This is only an example.</span></div>
+      </div>
+    </div>
+  </section>
+  <section class="scene low">
+    <div class="wide fade">
+      <h2>Watch it all from one app</h2>
+      <div class="pane app" role="img" aria-label="The whystack app with sample data: tokens for each agent, cost, plan limits, and three projects with their roles">
+        <div class="side"><span>Home</span><span>Projects</span><span>Roles</span><span>Skills</span><span>Plugins</span><span>Hooks</span></div>
+        <div class="body">
+          <div class="figures"><div><b>4.2M</b><span>tokens a week</span></div><div><b>$38</b><span>cost</span></div><div><b>18 of 46</b><span>skills used</span></div></div>
+          <div class="usage">
+            <div><svg class="bars" viewBox="6 0 268 100" preserveAspectRatio="none"><path class="claude" d="M6 56h28v22h-28zM46 40h28v32h-28zM86 48h28v30h-28zM126 30h28v34h-28zM166 24h28v38h-28zM206 66h28v18h-28zM246 4h28v50h-28z"/><path class="codex" d="M6 78h28v16h-28zM46 72h28v20h-28zM86 78h28v22h-28zM126 64h28v24h-28zM166 62h28v30h-28zM206 84h28v12h-28zM246 54h28v34h-28z"/><path class="copilot" d="M6 94h28v6h-28zM46 92h28v8h-28zM126 88h28v12h-28zM166 92h28v8h-28zM206 96h28v4h-28zM246 88h28v12h-28z"/></svg><p class="days"><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span><span>Sun</span></p></div>
+            <ul class="limits">
+              <li class="claude"><b>Claude Code</b><span>61% of plan</span><svg viewBox="0 0 100 4" preserveAspectRatio="none"><path class="track" d="M0 0h100v4H0z"/><path d="M0 0h61v4H0z"/></svg></li>
+              <li class="codex"><b>Codex</b><span>34% of plan</span><svg viewBox="0 0 100 4" preserveAspectRatio="none"><path class="track" d="M0 0h100v4H0z"/><path d="M0 0h34v4H0z"/></svg></li>
+              <li class="copilot"><b>GitHub Copilot</b><span>12% of plan</span><svg viewBox="0 0 100 4" preserveAspectRatio="none"><path class="track" d="M0 0h100v4H0z"/><path d="M0 0h12v4H0z"/></svg></li>
+            </ul>
+          </div>
+          <div class="project"><b>storefront</b><span>design</span></div>
+          <div class="project"><b>api</b><span>engineering</span></div>
+          <div class="project"><b>newsletter</b><span>marketing</span></div>
+        </div>
+      </div>
+      <p class="note">Sample projects and numbers. The app runs on your computer.</p>
+    </div>
+  </section>
+  <section class="scene low" id="how">
+    <div class="wide fade">
+      <h2>Three commands to start</h2>
+      <ol class="pane steps">
+        <li><code>whystack ui</code><h3>Open the app</h3><p>Install whystack, then open it. The page runs on your own computer.</p></li>
+        <li><code>whystack init --this-mac</code><h3>Bring what you have</h3><p>whystack lists your skills, plugins, and hooks. You approve the move into one stack.</p></li>
+        <li><code>whystack mode design ~/storefront</code><h3>Pick a role</h3><p>The project gets the tools for that job and leaves out the rest.</p></li>
+      </ol>
+    </div>
+  </section>
+  <section class="scene journeys" id="journeys" aria-labelledby="journeys-title">
+    <h2 id="journeys-title">What you can do with one stack</h2>
+    <ul class="row" tabindex="0" aria-label="Five things to do with whystack">
+      <li data-name="Rules"><article>
+        <div>
+          <p class="mess">The same rule, pasted into every agent.</p>
+          <h3>Change a rule once</h3>
+          <ol class="beats"><li>Open your one rules file.</li><li>Edit the line.</li><li>Your agents read it in the next session.</li></ol>
+          <p class="result">No copies to keep the same.</p>
+        </div>
+        <div class="proof"><div data-at="0"><code>stack/agents/AGENTS.md</code></div><div data-at="1"><code class="new">+ Run the tests before you push</code></div><div data-at="2"><b>Claude Code</b><span class="ok">reads it</span></div><div data-at="2"><b>Codex</b><span class="ok">reads it</span></div><p>Example data</p></div>
+      </article></li>
+      <li data-name="Tools"><article>
+        <div>
+          <p class="mess">Every tool is on, in every project.</p>
+          <h3>Give each project its own tools</h3>
+          <ol class="beats"><li>Pick a role for the folder.</li><li>The tools for that job turn on.</li><li>The rest stay off.</li></ol>
+          <p class="result">Your agent sees only what it needs.</p>
+        </div>
+        <div class="proof"><div data-at="0"><b>storefront</b><span>design role</span></div><div data-at="1"><b>Figma</b><span class="ok">on</span></div><div data-at="1"><b>Canva</b><span class="ok">on</span></div><div data-at="2"><b>DataForSEO</b><span class="off">off</span></div><p>Example data</p></div>
+      </article></li>
+      <li data-name="Skills"><article>
+        <div>
+          <p class="mess">Skills everywhere. Which ones are safe?</p>
+          <h3>Find it, check it, keep it tidy</h3>
+          <ol class="beats"><li>Search, and read the security checks.</li><li>Install it once.</li><li>Turn off or update from one list.</li></ol>
+          <p class="result">One clean, safe list for all your agents.</p>
+        </div>
+        <div class="proof"><div data-at="0"><b>Security checks</b><span class="ok">3 passed</span></div><div data-at="1"><b>accessibility review</b><span class="ok">in your stack</span></div><div data-at="2"><b>figma</b><span class="wait">update ready</span></div><div data-at="2"><b>privacy-guard</b><span class="off">off</span></div><p>Example data</p></div>
+      </article></li>
+      <li data-name="Agent"><article>
+        <div>
+          <p class="mess">A new agent starts with nothing.</p>
+          <h3>Bring your stack to a new agent</h3>
+          <ol class="beats"><li>Add the agent from the app.</li><li>Link your stack.</li><li>Open it and work.</li></ol>
+          <p class="result">It knows your way of work on day one.</p>
+        </div>
+        <div class="proof"><div data-at="0"><b>Grok Build</b><span class="wait">new</span></div><div data-at="1"><code>whystack link</code><span class="ok">done</span></div><div data-at="2"><b>Your skills</b><span class="ok">there</span></div><div data-at="2"><b>Your rules</b><span class="ok">there</span></div><p>Example data</p></div>
+      </article></li>
+      <li data-name="Ask"><article>
+        <div>
+          <p class="mess">You stop your work to change settings files.</p>
+          <h3>Ask your agent to do it</h3>
+          <ol class="beats"><li>Say which role the project needs.</li><li>Read the plan.</li><li>Say yes.</li></ol>
+          <p class="result">Nothing changes before your yes.</p>
+        </div>
+        <div class="proof"><div data-at="0"><b>You</b><span>Use the design role here.</span></div><div data-at="1"><b>Plan</b><span class="wait">2 files change</span></div><div data-at="2"><b>You</b><span>Yes.</span></div><div data-at="2"><b>Done</b><span class="ok">design role is on</span></div><p>Example data</p></div>
+      </article></li>
+    </ul>
+    <div class="controls" hidden>
+      <button type="button" class="arrow" data-by="-1" aria-label="Previous card">←</button>
+      <div class="names"><button type="button" data-to="0">Rules</button><button type="button" data-to="1">Tools</button><button type="button" data-to="2">Skills</button><button type="button" data-to="3">Agent</button><button type="button" data-to="4">Ask</button></div>
+      <button type="button" class="arrow" data-by="1" aria-label="Next card">→</button>
+    </div>
+  </section>
+</main>
+<footer class="scene center end">
+  <div class="text fade">
+    <h2><img src="icons/wordmark-light.svg" alt="whystack" width="1440" height="360"></h2>
+    <p class="lead">Put your pieces together. Free and open source, for macOS and Linux.</p>
+    <div class="install"><code tabindex="0">curl -fsSL https://tools.whykothari.com/<wbr>whystack/install.sh | bash</code><button type="button" data-copy>Copy</button></div>
+    <nav class="links" aria-label="More"><a href="browse.html#/install">Install steps</a><a href="browse.html">Browse the stack</a><a href="browse.html#/changes">What changed</a><a href="browse.html#/feedback">Report a problem</a></nav>
+  </div>
+</footer>
+<p class="toast" id="toast" role="status"></p>
+</body>
+</html>
