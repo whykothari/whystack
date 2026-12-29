@@ -132,6 +132,7 @@ export async function setLogo(on) {
   }
   if (running || !gl) return;
   last = 0;
+  running = moving;
   if (moving) requestAnimationFrame(frame);
   else requestAnimationFrame(() => paint(...REST));
 }
