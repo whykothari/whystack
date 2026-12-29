@@ -25,11 +25,10 @@ export function commandRow(command, className = "journey-command") {
 
 const INSTALLERS = [
   ["curl", "curl -fsSL https://tools.whykothari.com/whystack/install.sh | bash"],
-  ["npm", "npm install --global whystack"],
 ];
 
 const STEPS = [
-  ["Install the app", "Pick one. curl adds the whystack-ui and whystack commands. It works on macOS and Linux, on Arm and Intel chips. To use a stack of your own, add -s -- --stack <git URL> after bash."],
+  ["Install the app", "This adds the whystack-ui and whystack commands. It works on macOS and Linux, on Arm and Intel chips. To use a stack of your own, add -s -- --stack <git URL> after bash."],
   ["Open the local app", "Run whystack ui. It opens a page on this computer, at 127.0.0.1:4747."],
   ["Pick a stack", "The app asks \"Use the default stack?\" Choose \"Yes, use the default stack\" to clone it from GitHub into ~/.whystack/stack. You can also choose \"No, start empty\" or \"No, use my own stack\"."],
   ["Pick a mode per project", "Run whystack link once to give this computer the core skills. Then pick a mode in each project: whystack mode engineering ~/my-project."],

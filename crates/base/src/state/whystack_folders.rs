@@ -7,7 +7,8 @@ pub const OSASCRIPT: &str = "/usr/bin/osascript";
 static STACK_ROOT: RwLock<Option<PathBuf>> = RwLock::new(None);
 
 pub fn home() -> Option<PathBuf> {
-    std::env::var_os("HOME").map(PathBuf::from)
+    let home = std::env::var_os("HOME").map(PathBuf::from)?;
+    Some(fs::canonicalize(&home).unwrap_or(home))
 }
 
 pub fn whystack_home() -> Option<PathBuf> {

@@ -1,7 +1,7 @@
 use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
-use whystack_stack::repo;
+use whystack_stack::{repo, roles::key_list};
 
 pub static WATCH: OnceLock<bool> = OnceLock::new();
 const HOSTED_BRANCH: &str = "main";
@@ -145,6 +145,18 @@ pub const FILES: [(&str, &str, &[u8]); 24] = [
     file!("/vendor/ace/mode-toml.js", "web/vendor/ace/mode-toml.js"),
     file!("/vendor/ace/mode-yaml.js", "web/vendor/ace/mode-yaml.js"),
 ];
+const LAUNCH: [(&str, &str); 9] = [
+    ("index.html", include_str!("../web/launch.html")),
+    ("launch.css", include_str!("../web/launch.css")),
+    ("launch.js", include_str!("../web/launch.js")),
+    ("launchfilm.js", include_str!("../web/launchfilm.js")),
+    ("launchjourneys.js", include_str!("../web/launchjourneys.js")),
+    ("launchshader.js", include_str!("../web/launchshader.js")),
+    ("launchsound.js", include_str!("../web/launchsound.js")),
+    ("icons/lockup-light.svg", include_str!("../../../assets/brand/lockups/whystack-horizontal-flat-light.svg")),
+    ("icons/wordmark-light.svg", include_str!("../../../assets/brand/wordmark/whystack-wordmark-light.svg")),
+];
+const BROWSE_PAGE: &str = "browse.html";
 const LINK_CARD: &str = "../../assets/brand/repository/open-graph-light-1200x630.png";
 const FONT_LICENSE: &str = include_str!("../web/fonts/Inter-LICENSE.txt");
 const ACE_LICENSE: &str = include_str!("../web/vendor/ace/LICENSE");
@@ -154,11 +166,16 @@ pub fn watch() -> bool {
 }
 
 pub fn export(dir: &Path) -> Result<(), String> {
+    let registry = crate_dir().join("../../registry");
+    if !registry.join("roles").is_dir() {
+        return Err("--export needs a clone of whystack-registry in registry/".to_string());
+    }
+    whystack_stack::find_stack::set_root(&registry);
     std::fs::create_dir_all(dir).map_err(|e| format!("cannot make {}: {e}", dir.display()))?;
     let write =
         |name: &str, text: &str| std::fs::write(dir.join(name), text).map_err(|e| format!("cannot write {name}: {e}"));
     for (_, file, built_in) in PAGES {
-        write(file, built_in)?;
+        write(if file == "index.html" { BROWSE_PAGE } else { file }, built_in)?;
     }
     for (path, _, built_in) in FILES {
         let file = dir.join(&path[1..]);
@@ -166,6 +183,9 @@ pub fn export(dir: &Path) -> Result<(), String> {
             std::fs::create_dir_all(parent).map_err(|e| format!("cannot make {}: {e}", parent.display()))?;
         }
         std::fs::write(&file, built_in).map_err(|e| format!("cannot write {path}: {e}"))?;
+    }
+    for (file, built_in) in LAUNCH {
+        write(file, &with_role_counts(built_in, &registry)?)?;
     }
     let card = crate_dir().join(LINK_CARD);
     std::fs::copy(&card, dir.join("link-card.png")).map_err(|e| format!("cannot copy {}: {e}", card.display()))?;
@@ -176,6 +196,24 @@ pub fn export(dir: &Path) -> Result<(), String> {
     write("changes.json", &repo::changes_json(HOSTED_BRANCH)?)?;
     println!("whystack-ui: wrote the hosted page of {HOSTED_BRANCH} to {}", dir.display());
     Ok(())
+}
+
+fn with_role_counts(page: &str, registry: &Path) -> Result<String, String> {
+    let count = |role: &str, keys: &[&str]| -> Result<usize, String> {
+        let path = registry.join(format!("roles/{role}/{role}/{role}.toml"));
+        let text = std::fs::read_to_string(&path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+        keys.iter().map(|key| Ok(key_list(&text, key)?.0.len())).sum()
+    };
+    let mut page = page.to_string();
+    for role in ["engineering", "design", "marketing"] {
+        for (name, keys) in [("skills", &["skills"][..]), ("plugins", &["inherit", "plugins"])] {
+            let slot = format!("{{{role}.{name}}}");
+            if page.contains(&slot) {
+                page = page.replace(&slot, &(count("core", keys)? + count(role, keys)?).to_string());
+            }
+        }
+    }
+    Ok(page)
 }
 
 pub fn file_bytes(source: &str, built_in: &'static [u8]) -> Result<Cow<'static, [u8]>, String> {

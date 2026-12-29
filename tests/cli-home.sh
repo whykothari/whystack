@@ -278,3 +278,14 @@ has "$work/out" "a hook in ~/.claude/settings.json" && pass "the import names th
 ! grep -rq hunter2 "$HOME/.whystack/stack" && pass "no password is in the stack" || fail "no password is in the stack"
 [ -f "$HOME/.whystack/stack/skills/my-skill/SKILL.md" ] && [ ! -e "$HOME/.claude/skills/My_Skill" ] && pass "a renamed skill moves" || fail "a renamed skill moves"
 refuse "init with the same option twice" "$whystack" init --this-mac --this-mac
+
+mkdir -p "$work/real home/.claude"
+ln -s "$work/real home" "$work/linked home"
+fresh "linked home"
+echo '{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"echo once"}]}]}}' >"$HOME/.claude/settings.json"
+expect "init from this Mac with a link in the home path" "$whystack" init --this-mac --yes
+grep -rq "echo once" "$HOME/.whystack/stack/hooks" && ! has "$HOME/.claude/settings.json" "echo once" && pass "a moved hook leaves the settings file" || fail "a moved hook leaves the settings file"
+
+fresh "no stack"
+expect "the public page needs no stack" "$work/bin/page-server" --export "$work/site"
+has "$work/site/files.json" roles/core/core/core.toml && pass "the public page shows the registry" || fail "the public page shows the registry"
