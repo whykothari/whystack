@@ -1,5 +1,6 @@
 import { el, icon, announce, readStored, shortVersion, store } from "./dom.js";
-import { readUpdates } from "./updatesarea.js";
+import { readUpdates, refreshUpdates } from "./updatesarea.js";
+import { soonIfOld } from "./sources.js";
 import { currentRun, onRun, onCheckVersions, resumeRun, updatedSoFar } from "./updaterun.js";
 import { stableHtml, tickElapsed } from "./updaterows.js";
 import { openUpdates, runLabel, runList } from "./updatepane.js";
@@ -129,7 +130,11 @@ export function setupFooter({ onUsage }) {
   }
 
   function check(fresh) {
-    if (pending && (pendingFresh || !fresh)) return pending;
+    if (pending && (pendingFresh || !fresh)) {
+      if (fresh === true) checking = true;
+      draw();
+      return pending;
+    }
     const job = (pending ?? Promise.resolve()).then(() => checkNow(fresh));
     pending = job;
     pendingFresh = fresh;
@@ -138,7 +143,8 @@ export function setupFooter({ onUsage }) {
   }
 
   async function checkNow(fresh) {
-    checking = true;
+    const loud = fresh === true;
+    checking = loud || !data;
     failed = null;
     draw();
     try {
@@ -149,12 +155,12 @@ export function setupFooter({ onUsage }) {
       const same = (i) => `${i.id}\n${i.path ?? ""}`;
       const before = new Map((data?.items ?? []).map((i) => [same(i), i.installed ?? i.lastKnown]));
       data = { ...read, items: read.items.map((i) => (!i.installed && before.get(same(i)) ? { ...i, lastKnown: before.get(same(i)) } : i)) };
-      if (fresh || !checkedAt) checkedAt = Date.now();
-      justChecked = fresh && outdated().length === 0;
-      if (fresh && !document.querySelector(".update-modal[open]")) announce(outdated().length ? `${outdated().length} provider updates are out.` : "No provider updates are out.");
+      checkedAt = read.readAt * 1000;
+      justChecked = loud && outdated().length === 0;
+      if (loud && !document.querySelector(".update-modal[open]")) announce(outdated().length ? `${outdated().length} provider updates are out.` : "No provider updates are out.");
     } catch (error) {
-      failed = error.message;
-      if (fresh && !document.querySelector(".update-modal[open]")) announce(`Cannot check for updates: ${error.message}`);
+      if (checking) failed = error.message;
+      if (loud && !document.querySelector(".update-modal[open]")) announce(`Cannot check for updates: ${error.message}`);
     }
     checking = false;
     draw();
@@ -188,6 +194,6 @@ export function setupFooter({ onUsage }) {
   usageButton.onclick = onUsage;
   usageButton.replaceChildren(icon("chart"), el("span", { className: "foot-label", ariaHidden: "true" }, "Usage"));
   foot.hidden = false;
-  check(false);
+  check(false).then(() => data?.cached && soonIfOld(data.readAt, () => check("quiet").then(refreshUpdates)));
   resumeRun(() => check(true));
 }

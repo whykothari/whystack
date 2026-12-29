@@ -1,18 +1,9 @@
 :root {
-  --hl-blue: #1f55b5;
-  --hl-green: #11612a;
-  --hl-purple: #7a3e9d;
-  --hl-brown: #8a5a00;
-  --hl-red: #a1231d;
-}
-@media (prefers-color-scheme: dark) {
-  :root {
-    --hl-blue: #9cc2ff;
-    --hl-green: #7fd89a;
-    --hl-purple: #d0a8f5;
-    --hl-brown: #e8b85c;
-    --hl-red: #ff9c94;
-  }
+  --hl-blue: #9cc2ff;
+  --hl-green: #7fd89a;
+  --hl-purple: #d0a8f5;
+  --hl-brown: #e8b85c;
+  --hl-red: #ff9c94;
 }
 
 .explorer-path > span:first-child { flex: 1 1 0; }

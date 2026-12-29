@@ -1,9 +1,9 @@
 import { el, icon, badge, openInspector, closeInspector, toast, shortVersion } from "./dom.js";
 import { enqueue, resumeRun, onRun, afterCheck, updatedSoFar } from "./updaterun.js";
 import { updateControl, via, commandTip, chip, change, kind, changelogLink, sort, fullName, unreadVersion } from "./updaterows.js";
-import { again, asyncArea, cached } from "./sources.js";
+import { again, asyncArea, savedFirst } from "./sources.js";
 
-export const updates = cached("api/updates");
+export const updates = savedFirst("api/updates");
 export function askUpdate(item, onDone) {
   const yes = el("button", { type: "button", className: "primary" }, icon("download"), `Update ${item.name}`);
   yes.onclick = () => {
@@ -20,7 +20,7 @@ export function askUpdate(item, onDone) {
 }
 let pageRerender = null;
 let refreshTimer = null;
-const refreshUpdates = () => {
+export const refreshUpdates = () => {
   clearTimeout(refreshTimer);
   refreshTimer = setTimeout(() => {
     if (location.hash.startsWith("#/updates")) pageRerender?.();
@@ -59,6 +59,7 @@ export function updatesArea(rerender) {
   }, rerender);
 }
 export function readUpdates(fresh = false) {
+  if (fresh === "quiet") return updates.refresh();
   if (fresh) updates.forget();
   return updates.get();
 }

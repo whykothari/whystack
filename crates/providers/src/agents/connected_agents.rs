@@ -251,6 +251,7 @@ pub fn status_json(fresh: bool) -> Result<String, String> {
         "found": state.seen,
         "events": events,
         "moved": moved,
+        "checkedAt": read.map(|r| &r["checkedAt"]),
     })
     .to_string())
 }

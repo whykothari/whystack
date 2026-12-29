@@ -1,7 +1,6 @@
 use crate::pairing;
 use crate::transport::{JSON, TEXT, param};
-use crate::web_files::{PAGES, content_type, watch, web_dir};
-use std::time::UNIX_EPOCH;
+use crate::web_files::{stamp, watch};
 use whystack_engine::{self as engine, mode::mode_diff, new_stack::project_items};
 use whystack_projects::{self as projects, files, folder_picker, workspace};
 use whystack_providers::{
@@ -14,13 +13,6 @@ use whystack_stack::{find_stack, registry, repo, roles, skills, stack_files};
 const MAX_BODY: usize = 4 * 1024;
 
 pub fn route(path: &str, query: &str) -> (&'static str, &'static str, String) {
-    if let Some((_, file, built_in)) = PAGES.iter().find(|(p, _, _)| *p == path) {
-        let body = if watch() { std::fs::read_to_string(web_dir().join(file)) } else { Ok(built_in.to_string()) };
-        return match body {
-            Ok(body) => ("200 OK", content_type(file), body),
-            Err(e) => ("500 Internal Server Error", TEXT, format!("cannot read {file}: {e}\n")),
-        };
-    }
     if let Err(e) = whystack_base::purge_lock::gate() {
         return closed(&e);
     }
@@ -74,7 +66,7 @@ pub fn route(path: &str, query: &str) -> (&'static str, &'static str, String) {
         "/api/plugins" => agent_plugins::status_json(&get("dir").unwrap_or_default()),
         "/api/providers/jobs" => agents::login_jobs_json(),
         "/api/acp" => acp_registry::registry_json(get("fresh").is_some()),
-        "/api/updates" => updates::updates_json(),
+        "/api/updates" => updates::updates_json(get("fresh").is_some()),
         "/api/limits" => {
             let id = get("id");
             if let Some(id) = id.as_deref() {
@@ -185,14 +177,7 @@ pub fn json_result(result: Result<String, String>) -> (&'static str, &'static st
 pub fn mode_json() -> String {
     let mut answer = serde_json::json!({ "mode": "local", "repo": find_stack::root().is_ok() });
     if watch() {
-        let stamp = PAGES
-            .iter()
-            .filter_map(|(_, file, _)| std::fs::metadata(web_dir().join(file)).ok()?.modified().ok())
-            .filter_map(|time| time.duration_since(UNIX_EPOCH).ok())
-            .map(|age| age.as_nanos())
-            .max()
-            .unwrap_or(0);
-        answer["watch"] = stamp.to_string().into();
+        answer["watch"] = stamp().into();
     }
     answer.to_string()
 }

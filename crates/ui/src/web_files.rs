@@ -1,6 +1,8 @@
 use std::borrow::Cow;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
+use std::time::UNIX_EPOCH;
 use whystack_stack::{repo, roles::key_list};
 
 pub static WATCH: OnceLock<bool> = OnceLock::new();
@@ -12,7 +14,7 @@ macro_rules! page {
     };
 }
 
-pub const PAGES: [(&str, &str, &str); 98] = [
+pub const PAGES: [(&str, &str, &str); 103] = [
     page!("/", "index.html"),
     page!("/agentsetup.js", "agentsetup.js"),
     page!("/openin.js", "openin.js"),
@@ -38,6 +40,9 @@ pub const PAGES: [(&str, &str, &str); 98] = [
     page!("/folderpicker.js", "folderpicker.js"),
     page!("/forms.js", "forms.js"),
     page!("/highlight.js", "highlight.js"),
+    page!("/home.css", "home.css"),
+    page!("/home.js", "home.js"),
+    page!("/homeweek.js", "homeweek.js"),
     page!("/hosted.js", "hosted.js"),
     page!("/mcpsection.js", "mcpsection.js"),
     page!("/md.js", "md.js"),
@@ -70,6 +75,7 @@ pub const PAGES: [(&str, &str, &str); 98] = [
     page!("/providerdetail.js", "providerdetail.js"),
     page!("/providerfeatures.js", "providerfeatures.js"),
     page!("/provideradd.js", "provideradd.js"),
+    page!("/logo.js", "logo.js"),
     page!("/marketitem.js", "marketitem.js"),
     page!("/marks.js", "marks.js"),
     page!("/marketplace.js", "marketplace.js"),
@@ -89,6 +95,7 @@ pub const PAGES: [(&str, &str, &str); 98] = [
     page!("/setupwindow.js", "setupwindow.js"),
     page!("/sidefoot.js", "sidefoot.js"),
     page!("/skillpage.js", "skillpage.js"),
+    page!("/sky.js", "sky.js"),
     page!("/skillrows.js", "skillrows.js"),
     page!("/skillsarea.js", "skillsarea.js"),
     page!("/sources.js", "sources.js"),
@@ -126,10 +133,10 @@ pub const FILES: [(&str, &str, &[u8]); 24] = [
     file!("/icons/mark.svg", "web/icons/mark.svg"),
     file!("/icons/mark-dark.svg", "web/icons/mark-dark.svg"),
     file!("/icons/safari-pinned-tab.svg", "web/icons/safari-pinned-tab.svg"),
-    file!("/favicon.ico", "../../assets/brand/web/favicon.ico"),
-    file!("/icons/favicon-16.png", "../../assets/brand/web/favicon-16.png"),
-    file!("/icons/favicon-32.png", "../../assets/brand/web/favicon-32.png"),
-    file!("/icons/favicon-48.png", "../../assets/brand/web/favicon-48.png"),
+    file!("/favicon.ico", "web/icons/favicon.ico"),
+    file!("/icons/favicon-16.png", "web/icons/favicon-16.png"),
+    file!("/icons/favicon-32.png", "web/icons/favicon-32.png"),
+    file!("/icons/favicon-48.png", "web/icons/favicon-48.png"),
     file!("/icons/apple-touch-icon.png", "../../assets/brand/web/apple-touch-icon.png"),
     file!("/icons/icon-192.png", "../../assets/brand/web/icon-192.png"),
     file!("/icons/icon-512.png", "../../assets/brand/web/icon-512.png"),
@@ -216,7 +223,70 @@ fn with_role_counts(page: &str, registry: &Path) -> Result<String, String> {
     Ok(page)
 }
 
-pub fn file_bytes(source: &str, built_in: &'static [u8]) -> Result<Cow<'static, [u8]>, String> {
+pub fn stamp() -> String {
+    static BUILT: OnceLock<String> = OnceLock::new();
+    if watch() {
+        let pages = PAGES.iter().map(|(_, file, _)| web_dir().join(file));
+        let newest = pages
+            .chain(FILES.iter().map(|(_, file, _)| crate_dir().join(file)))
+            .filter_map(|file| std::fs::metadata(file).ok()?.modified().ok())
+            .filter_map(|time| time.duration_since(UNIX_EPOCH).ok())
+            .map(|age| age.as_nanos())
+            .max();
+        return newest.unwrap_or(0).to_string();
+    }
+    BUILT
+        .get_or_init(|| {
+            let mut hash = DefaultHasher::new();
+            PAGES.hash(&mut hash);
+            FILES.hash(&mut hash);
+            format!("{:016x}", hash.finish())
+        })
+        .clone()
+}
+
+pub struct Served {
+    pub kind: &'static str,
+    pub bytes: Cow<'static, [u8]>,
+    pub keep: bool,
+}
+
+pub fn served(path: &str) -> Option<Result<Served, String>> {
+    let (path, asked) = match path.strip_prefix("/v/").and_then(|rest| rest.split_once('/')) {
+        Some((asked, _)) => (&path["/v/".len() + asked.len()..], Some(asked)),
+        None => (path, None),
+    };
+    let keep = asked.is_some_and(|asked| asked == stamp());
+    let page = PAGES.iter().find(|(at, _, _)| *at == path).map(|(_, file, text)| (*file, text.as_bytes(), true));
+    let (source, built_in, in_web) =
+        page.or_else(|| FILES.iter().find(|(at, _, _)| *at == path).map(|(_, file, bytes)| (*file, *bytes, false)))?;
+    let source = if in_web { Cow::Owned(format!("web/{source}")) } else { Cow::Borrowed(source) };
+    Some(file_bytes(&source, built_in).map(|bytes| {
+        let bytes = if path == "/" {
+            Cow::Owned(with_kept_files(&String::from_utf8_lossy(&bytes)).into_bytes())
+        } else {
+            bytes
+        };
+        Served { kind: content_type(&source), bytes, keep }
+    }))
+}
+
+fn with_kept_files(page: &str) -> String {
+    let base = format!("/v/{}/", stamp());
+    let modules = PAGES
+        .iter()
+        .filter(|(_, file, _)| file.ends_with(".js") && !["auth.js", "app.js"].contains(file))
+        .map(|(_, file, _)| format!("<link rel=\"modulepreload\" href=\"{base}{file}\">\n"));
+    let font = format!(
+        "<link rel=\"preload\" as=\"font\" type=\"font/woff2\" href=\"{base}fonts/inter-latin-wght.woff2\" crossorigin>\n"
+    );
+    page.replace("<link rel=\"stylesheet\" href=\"", &format!("<link rel=\"stylesheet\" href=\"{base}"))
+        .replace("<script src=\"", &format!("<script src=\"{base}"))
+        .replace("<script type=\"module\" src=\"", &format!("<script type=\"module\" src=\"{base}"))
+        .replace("</head>", &format!("{font}{}</head>", modules.collect::<String>()))
+}
+
+fn file_bytes(source: &str, built_in: &'static [u8]) -> Result<Cow<'static, [u8]>, String> {
     if watch() {
         std::fs::read(crate_dir().join(source)).map(Cow::Owned).map_err(|e| format!("cannot read {source}: {e}\n"))
     } else {
@@ -256,6 +326,19 @@ mod tests {
             assert_ne!(content_type(source), "application/octet-stream", "{path}");
             assert!(!built_in.is_empty(), "{path}");
         }
+    }
+
+    #[test]
+    fn the_page_asks_for_files_that_the_browser_can_keep() {
+        let page = served("/").unwrap().unwrap();
+        assert!(!page.keep);
+        let page = String::from_utf8(page.bytes.into_owned()).unwrap();
+        let script = format!("/v/{}/app.js", stamp());
+        assert!(page.contains(&format!("<script type=\"module\" src=\"{script}\"")));
+        assert!(served(&script).unwrap().unwrap().keep);
+        assert!(!served("/v/old/app.js").unwrap().unwrap().keep);
+        assert!(!served("/app.js").unwrap().unwrap().keep);
+        assert!(served("/v/old/api/files").is_none());
     }
 
     #[test]

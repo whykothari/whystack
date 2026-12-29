@@ -1,8 +1,7 @@
 import { closeOnBackdrop, el, icon, keepFocus } from "./dom.js";
 import { limitsSection, skillsUsage } from "./usage.js";
-import { costOf, data, load, METRICS, PERIODS, PROVIDERS, readError, reading, readPrefs, savePrefs, SERIES_ORDER, tokensOf } from "./usagedata.js";
+import { data, load, METRICS, PERIODS, PROVIDERS, readError, reading, readPrefs, savePrefs, SERIES_ORDER, tokensOf } from "./usagedata.js";
 import { breakdown, overview, summary, toggleGroup, totals } from "./usagechart.js";
-export { costAmount, costValue, noPrice, PROVIDERS, tokensOf, tokensText } from "./usagedata.js";
 
 export let modal = null;
 export function openUsage({ tab, provider, onClose }) {
@@ -141,28 +140,4 @@ export function closeUsage() {
 }
 export function prefetchTokens() {
   load(false);
-}
-export function weekUsage() {
-  if (!data) return null;
-  const all = summary({ days: 7, provider: "all" });
-  const scopes = new Map([["all", all]]);
-  for (const [id, t] of all.byProvider) if (tokensOf(t) > 0) scopes.set(id, summary({ days: 7, provider: id }));
-  return new Map([...scopes].map(([id, sum]) => [id, {
-    total: sum.total,
-    models: [...sum.byModel.reduce((m, x) => m.set(x.model, (m.get(x.model) ?? 0) + tokensOf(x.totals)), new Map())]
-      .map(([model, tokens]) => ({ model, tokens })).filter((m) => m.tokens > 0).sort((a, b) => b.tokens - a.tokens),
-    days: sum.byBucket.map((b, i) => ({ at: sum.period.list[i].at, tokens: tokensOf(b.totals), cost: costOf(b.totals) })),
-    before: weekAverage(id),
-  }]));
-}
-function weekAverage(provider) {
-  const days = summary({ days: 28, provider }).byBucket.slice(0, 21);
-  const weeks = [0, 7, 14].map((i) => days.slice(i, i + 7)).map((w) => ({
-    tokens: w.reduce((n, b) => n + tokensOf(b.totals), 0),
-    cost: w.reduce((n, b) => n + costOf(b.totals), 0),
-  }));
-  const used = weeks.slice(Math.max(0, weeks.findIndex((w) => w.tokens > 0)));
-  if (!used.some((w) => w.tokens > 0)) return { tokens: 0, cost: 0, weeks: 0 };
-  const avg = (key) => used.reduce((n, w) => n + w[key], 0) / used.length;
-  return { tokens: avg("tokens"), cost: avg("cost"), weeks: used.length };
 }

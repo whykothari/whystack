@@ -101,7 +101,7 @@ fn replies_at_the_limit_when_a_child_is_killed() {
 
 #[test]
 fn replies_when_the_check_panics() {
-    let reply = within(Duration::from_secs(5), || panic!("a test panic"));
+    let reply = within::<String, _>(Duration::from_secs(5), || panic!("a test panic"));
     assert!(reply.unwrap_err().contains("internal error"));
 }
 

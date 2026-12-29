@@ -58,6 +58,16 @@ pub fn is_plain_file(root: &Path, path: &Path) -> bool {
     fs::symlink_metadata(path).is_ok_and(|m| m.is_file()) && inside(root, path)
 }
 
+fn plain_file_test(root: &Path) -> impl FnMut(&str) -> bool {
+    let mut folders: HashMap<PathBuf, bool> = HashMap::new();
+    move |path| {
+        let full = root.join(path);
+        let Some(folder) = full.parent() else { return false };
+        let kept = *folders.entry(folder.to_path_buf()).or_insert_with(|| inside(root, &full));
+        kept && fs::symlink_metadata(&full).is_ok_and(|m| m.is_file())
+    }
+}
+
 pub fn inside(root: &Path, path: &Path) -> bool {
     let (Ok(root), Some(Ok(parent))) = (fs::canonicalize(root), path.parent().map(fs::canonicalize)) else {
         return false;
@@ -77,7 +87,8 @@ pub fn paths(reference: &str, scope: &[&str]) -> Result<Vec<String>, String> {
         let mut args = vec!["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--"];
         args.extend(scope);
         let root = root()?;
-        split_z(&git(&args)?).into_iter().filter(|path| is_plain_file(&root, &root.join(path))).collect()
+        let mut plain = plain_file_test(&root);
+        split_z(&git(&args)?).into_iter().filter(|path| plain(path)).collect()
     } else {
         let mut args = vec!["ls-tree", "-r", "-z", "--name-only", reference, "--"];
         args.extend(scope);
@@ -122,15 +133,10 @@ pub fn to_text(bytes: Vec<u8>) -> Option<String> {
 pub fn texts(reference: &str, paths: &[&String]) -> Result<Vec<Option<String>>, String> {
     if reference == WORKTREE {
         let root = root()?;
+        let mut plain = plain_file_test(&root);
         return Ok(paths
             .iter()
-            .map(|path| {
-                let full = root.join(path);
-                if !is_plain_file(&root, &full) {
-                    return None;
-                }
-                fs::read(full).ok().and_then(to_text)
-            })
+            .map(|path| if plain(path) { fs::read(root.join(path)).ok().and_then(to_text) } else { None })
             .collect());
     }
     cat_files(reference, paths)
@@ -165,27 +171,51 @@ pub fn wanted(path: &str) -> bool {
 pub fn files_json(reference: &str) -> Result<String, String> {
     let mut scope = STACK_FOLDERS.to_vec();
     scope.extend([crate::plugins::CLAUDE_MARKETPLACE, crate::plugins::CODEX_MARKETPLACE]);
-    let all = paths(reference, &scope)?;
-    let read: Vec<&String> = all.iter().filter(|path| wanted(path) && !path.contains('\n')).collect();
-    let mut found = texts(reference, &read)?.into_iter();
-    let files: Vec<Value> = all
-        .iter()
-        .map(|path| {
-            let text = if read.contains(&path) { found.next().flatten() } else { None };
-            json!({ "path": path, "text": text })
-        })
-        .collect();
-    let files = crate::registry::with_role_copies(files);
-    Ok(json!({ "ref": reference, "files": files, "times": file_times(reference) }).to_string())
+    let (files, times) = thread::scope(|threads| {
+        let times = threads.spawn(|| file_times(reference));
+        let files = files_of(reference, &scope);
+        (files, times.join().unwrap_or_default())
+    });
+    let files = crate::registry::with_role_copies(files?);
+    Ok(json!({ "ref": reference, "files": files, "times": times }).to_string())
 }
 
-fn file_times(reference: &str) -> serde_json::Map<String, Value> {
+fn files_of(reference: &str, scope: &[&str]) -> Result<Vec<Value>, String> {
+    let all = paths(reference, scope)?;
+    let readable = |path: &String| wanted(path) && !path.contains('\n');
+    let read: Vec<&String> = all.iter().filter(|path| readable(path)).collect();
+    let mut found = texts(reference, &read)?.into_iter();
+    Ok(all
+        .iter()
+        .map(|path| {
+            let text = if readable(path) { found.next().flatten() } else { None };
+            json!({ "path": path, "text": text })
+        })
+        .collect())
+}
+
+type Times = serde_json::Map<String, Value>;
+
+fn file_times(reference: &str) -> Times {
+    static LAST: Mutex<Option<(PathBuf, String, Times)>> = Mutex::new(None);
     if reference == WORKTREE && !is_git() {
-        return serde_json::Map::new();
+        return Times::new();
     }
     let rev = if reference == WORKTREE { "HEAD" } else { reference };
-    let log = git(&["log", "--format=@%ct", "--name-only", rev, "--", "roles", PLUGINS, HOOKS, SKILLS, STYLES, "mods"]);
-    parse_times(&String::from_utf8_lossy(&log.unwrap_or_default()))
+    let commit = git(&["rev-parse", rev]).ok().and_then(|out| lines(&out).pop());
+    let (Ok(root), Some(commit)) = (root(), commit) else { return Times::new() };
+    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((of, at, times)) = last.as_ref()
+        && (of, at) == (&root, &commit)
+    {
+        return times.clone();
+    }
+    let log =
+        git(&["log", "--format=@%ct", "--name-only", &commit, "--", "roles", PLUGINS, HOOKS, SKILLS, STYLES, "mods"]);
+    let Ok(log) = log else { return Times::new() };
+    let times = parse_times(&String::from_utf8_lossy(&log));
+    *last = Some((root, commit, times.clone()));
+    times
 }
 
 pub fn parse_times(log: &str) -> serde_json::Map<String, Value> {
