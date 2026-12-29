@@ -130,8 +130,8 @@ export function setupFooter({ onUsage }) {
   }
 
   function check(fresh) {
-    if (pending && (pendingFresh || !fresh)) {
-      if (fresh === true) checking = true;
+    if (pending && fresh === true) checking = true;
+    if (pending && (!fresh || pendingFresh === true || pendingFresh === fresh)) {
       draw();
       return pending;
     }

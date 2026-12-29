@@ -69,7 +69,8 @@ fn answer(stream: &TcpStream, reader: &mut BufReader<Take<&TcpStream>>) -> std::
             } else if name.eq_ignore_ascii_case("content-length") {
                 length = value.parse().unwrap_or(usize::MAX);
             } else if name.eq_ignore_ascii_case("transfer-encoding")
-                || (name.eq_ignore_ascii_case("connection") && value.eq_ignore_ascii_case("close"))
+                || (name.eq_ignore_ascii_case("connection")
+                    && value.split(',').any(|part| part.trim().eq_ignore_ascii_case("close")))
             {
                 open = false;
             }
@@ -90,6 +91,7 @@ fn answer(stream: &TcpStream, reader: &mut BufReader<Take<&TcpStream>>) -> std::
     let token = token();
     let signed_in = !token.is_empty() && same_secret(&given, token);
     let mut unread = length > 0;
+    open &= matches!(method, "GET" | "POST");
     let (status, content_type, body) = if !own_host {
         ("403 Forbidden", TEXT, "This page answers only on localhost.\n".to_string())
     } else if path.starts_with("/api/") && !signed_in {

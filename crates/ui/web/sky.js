@@ -183,6 +183,7 @@ export function thumb(place) {
 }
 
 function draw(ms) {
+  if (!gl) return;
   const ratio = Math.min(devicePixelRatio || 1, 1.25) * sharp;
   const width = Math.round(canvas.clientWidth * ratio);
   const height = Math.round(canvas.clientHeight * ratio);

@@ -113,7 +113,7 @@ function paint(yaw, pitch) {
 
 function frame(ms) {
   running = moving && Boolean(gl);
-  if (!running) return;
+  if (!running) return gl && paint(...REST);
   requestAnimationFrame(frame);
   if (last && (!awake() || ms - last < FRAME)) return;
   last = ms;
