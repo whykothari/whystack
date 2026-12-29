@@ -5,10 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'">
 <title>whystack: one stack for every coding agent</title>
-<meta name="description" content="Keep your skills, plugins, and rules in one stack. Claude Code, Codex, Cursor, and six more coding agents read from it. Free, open source, and on your own computer.">
+<meta name="description" content="Keep your skills, plugins, and rules in one stack. Claude Code, Codex, Grok Build, and Antigravity read from it. Free, open source, and on your own computer.">
 <meta property="og:type" content="website">
 <meta property="og:title" content="whystack: one stack for every coding agent">
-<meta property="og:description" content="Keep your skills, plugins, and rules in one stack. Nine coding agents read from it.">
+<meta property="og:description" content="Keep your skills, plugins, and rules in one stack. Claude Code, Codex, Grok Build, and Antigravity read from it.">
 <meta property="og:url" content="https://tools.whykothari.com/whystack/">
 <meta property="og:image" content="https://tools.whykothari.com/whystack/link-card.png">
 <meta property="og:image:width" content="1200">
@@ -42,17 +42,17 @@
   <section class="scene hero">
     <div class="text">
       <h1>One stack for every coding agent</h1>
-      <p class="lead">Stop copying the same setup into every agent. Your skills, plugins, and rules live in one stack, and nine agents read it.</p>
+      <p class="lead">Stop copying the same setup into every agent. Your skills, plugins, and rules live in one stack, and your agents read it.</p>
       <p class="count"><b>400+</b> skills, plugins, MCP servers, and hooks from the marketplaces, ready to add.</p>
       <div class="install"><code tabindex="0">curl -fsSL https://tools.whykothari.com/<wbr>whystack/install.sh | bash</code><button type="button" data-copy>Copy</button></div>
-      <ul class="reads" aria-label="Agents that read the stack"><li>Claude Code</li><li>Codex</li><li class="extra">Antigravity</li><li>GitHub Copilot</li><li class="extra">Grok Build</li><li class="extra">Cursor</li><li class="extra">VS Code</li><li class="extra">Pi</li><li class="extra">OpenCode</li><li class="more">+6 more</li></ul>
+      <ul class="reads" aria-label="Agents that read the stack"><li>Claude Code</li><li>Codex</li><li>Grok Build</li><li>Antigravity</li></ul>
     </div>
   </section>
   <section class="scene right">
     <div class="text fade">
       <h2>Right now, your setup is in pieces</h2>
       <p class="lead">Each agent has its own folder, its own settings file, and its own copy of your rules.</p>
-      <p class="files"><code>~/.claude</code><code>~/.codex</code><code>~/.cursor</code></p>
+      <p class="files"><code>~/.claude</code><code>~/.codex</code><code>~/.grok</code></p>
     </div>
   </section>
   <section class="scene">
@@ -82,20 +82,16 @@
       <p class="lead">whystack finds the pieces you already have and fits them together on your computer.</p>
     </div>
   </section>
-  <section class="scene low" id="agents">
+  <section class="scene low">
     <div class="wide fade">
-      <h2>Nine agents, one source</h2>
+      <h2>All your agents, one source</h2>
       <ul class="pane agents">
-        <li><b>Claude Code</b><span>Skills, rules, plugins, hooks</span></li>
-        <li><b>Codex</b><span>Skills, rules, plugins, hooks</span></li>
-        <li><b>Antigravity</b><span>Skills, rules, plugins, hooks</span></li>
-        <li><b>GitHub Copilot</b><span>Skills, rules, plugins, hooks</span></li>
-        <li><b>Grok Build</b><span>Skills, rules, plugins, hooks</span></li>
-        <li><b>Cursor</b><span>Skills, plugins, hooks</span></li>
-        <li><b>VS Code</b><span>Skills and rules, plugins with Copilot</span></li>
-        <li><b>OpenCode</b><span>Skills, rules, MCP servers</span></li>
-        <li><b>Pi</b><span>Skills, rules, MCP servers</span></li>
+        <li><b>Claude Code</b><span>Skills, rules, plugins, MCP servers, hooks</span></li>
+        <li><b>Codex</b><span>Skills, rules, plugins, MCP servers, hooks</span></li>
+        <li><b>Grok Build</b><span>Skills, rules, plugins, MCP servers, hooks</span></li>
+        <li><b>Antigravity</b><span>Skills, rules, plugins, MCP servers, hooks</span></li>
       </ul>
+      <p class="note">GitHub Copilot, VS Code, OpenCode, and Pi can read the stack too.</p>
     </div>
   </section>
   <section class="scene right roles-scene">
@@ -146,11 +142,11 @@
         <div class="body">
           <div class="figures"><div><b>4.2M</b><span>tokens a week</span></div><div><b>$38</b><span>cost</span></div><div><b>18 of 46</b><span>skills used</span></div></div>
           <div class="usage">
-            <div><svg class="bars" viewBox="6 0 268 100" preserveAspectRatio="none"><path class="claude" d="M6 56h28v22h-28zM46 40h28v32h-28zM86 48h28v30h-28zM126 30h28v34h-28zM166 24h28v38h-28zM206 66h28v18h-28zM246 4h28v50h-28z"/><path class="codex" d="M6 78h28v16h-28zM46 72h28v20h-28zM86 78h28v22h-28zM126 64h28v24h-28zM166 62h28v30h-28zM206 84h28v12h-28zM246 54h28v34h-28z"/><path class="copilot" d="M6 94h28v6h-28zM46 92h28v8h-28zM126 88h28v12h-28zM166 92h28v8h-28zM206 96h28v4h-28zM246 88h28v12h-28z"/></svg><p class="days"><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span><span>Sun</span></p></div>
+            <div><svg class="bars" viewBox="6 0 268 100" preserveAspectRatio="none"><path class="claude" d="M6 56h28v22h-28zM46 40h28v32h-28zM86 48h28v30h-28zM126 30h28v34h-28zM166 24h28v38h-28zM206 66h28v18h-28zM246 4h28v50h-28z"/><path class="codex" d="M6 78h28v16h-28zM46 72h28v20h-28zM86 78h28v22h-28zM126 64h28v24h-28zM166 62h28v30h-28zM206 84h28v12h-28zM246 54h28v34h-28z"/><path class="antigravity" d="M6 94h28v6h-28zM46 92h28v8h-28zM126 88h28v12h-28zM166 92h28v8h-28zM206 96h28v4h-28zM246 88h28v12h-28z"/></svg><p class="days"><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span><span>Sun</span></p></div>
             <ul class="limits">
               <li class="claude"><b>Claude Code</b><span>61% of plan</span><svg viewBox="0 0 100 4" preserveAspectRatio="none"><path class="track" d="M0 0h100v4H0z"/><path d="M0 0h61v4H0z"/></svg></li>
               <li class="codex"><b>Codex</b><span>34% of plan</span><svg viewBox="0 0 100 4" preserveAspectRatio="none"><path class="track" d="M0 0h100v4H0z"/><path d="M0 0h34v4H0z"/></svg></li>
-              <li class="copilot"><b>GitHub Copilot</b><span>12% of plan</span><svg viewBox="0 0 100 4" preserveAspectRatio="none"><path class="track" d="M0 0h100v4H0z"/><path d="M0 0h12v4H0z"/></svg></li>
+              <li class="antigravity"><b>Antigravity</b><span>12% of plan</span><svg viewBox="0 0 100 4" preserveAspectRatio="none"><path class="track" d="M0 0h100v4H0z"/><path d="M0 0h12v4H0z"/></svg></li>
             </ul>
           </div>
           <div class="project"><b>storefront</b><span>design</span></div>
@@ -165,9 +161,9 @@
     <div class="wide fade">
       <h2>Three commands to start</h2>
       <ol class="pane steps">
-        <li><code>whystack ui</code><h3>Open the app</h3><p>Install whystack, then open it. The page runs on your own computer.</p></li>
-        <li><code>whystack init --this-mac</code><h3>Bring what you have</h3><p>whystack lists your skills, plugins, and hooks. You approve the move into one stack.</p></li>
+        <li><code>whystack init --default</code><h3>Get the starter roles</h3><p>Install whystack, then start with engineering, design, and marketing.</p></li>
         <li><code>whystack mode design ~/storefront</code><h3>Pick a role</h3><p>The project gets the tools for that job and leaves out the rest.</p></li>
+        <li><code>whystack ui</code><h3>Open the app</h3><p>See and change it all on a page that runs on your own computer.</p></li>
       </ol>
     </div>
   </section>

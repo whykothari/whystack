@@ -38,6 +38,7 @@ export function soundButton(button) {
   if (!window.AudioContext) return;
   let audio;
   let stop = null;
+  let waiting = true;
   function set(on) {
     audio ??= new AudioContext();
     audio.resume();
@@ -46,9 +47,17 @@ export function soundButton(button) {
     button.setAttribute("aria-pressed", String(on));
     button.textContent = on ? "Sound on" : "Sound off";
   }
-  function wake(event) {
+  function settle() {
+    waiting = false;
     for (const name of WAKE) removeEventListener(name, wake);
-    if (!button.contains(event.target)) set(true);
+  }
+  async function wake(event) {
+    if (button.contains(event.target)) return settle();
+    audio ??= new AudioContext();
+    await audio.resume();
+    if (!waiting) return;
+    settle();
+    set(true);
   }
   button.hidden = false;
   button.addEventListener("click", () => {

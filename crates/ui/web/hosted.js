@@ -30,7 +30,7 @@ const INSTALLERS = [
 const STEPS = [
   ["Install the app", "This adds the whystack-ui and whystack commands. It works on macOS and Linux, on Arm and Intel chips. To use a stack of your own, add -s -- --stack <git URL> after bash."],
   ["Open the local app", "Run whystack ui. It opens a page on this computer, at 127.0.0.1:4747."],
-  ["Pick a stack", "The app asks \"Use the default stack?\" Choose \"Yes, use the default stack\" to clone it from GitHub into ~/.whystack/stack. You can also choose \"No, start empty\" or \"No, use my own stack\"."],
+  ["Pick a stack", "The app asks \"How should your stack start?\" Choose \"whystack starter roles\" to get engineering, design, and marketing. \"This Mac\" moves in the setup you have now, with no roles yet. \"My own stack\" uses your git repo."],
   ["Pick a mode per project", "Run whystack link once to give this computer the core skills. Then pick a mode in each project: whystack mode engineering ~/my-project."],
 ];
 
@@ -55,7 +55,7 @@ export function changesArea() {
       el("h1", {}, "What changed"),
       el("p", { className: "muted" }, "The latest changes to roles, skills, and agent config on main."),
       el("div", { className: "rows" }, ...commits.map((c) =>
-        el("a", { className: "row change-row", href: `${REPO}/commit/${c.hash}`, target: "_blank", rel: "noopener" },
+        el("a", { className: "row change-row", href: `${REPO}-registry/commit/${c.hash}`, target: "_blank", rel: "noopener" },
           el("span", { className: "muted" }, c.date),
           el("span", {}, c.subject, el("span", { className: "chips inline" }, ...c.parts.slice(0, 4).map((p) => badge(p)), c.parts.length > 4 ? badge(`+${c.parts.length - 4}`) : null))))),
     ))
