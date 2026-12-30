@@ -95,6 +95,23 @@ main, footer { position: relative; }
 .agents b { display: block; font-weight: 600; }
 .agents span { color: var(--soft); font-size: 15px; }
 
+.look { min-height: 125svh; padding: 110px var(--side); display: flex; align-items: center; }
+.look .wide { position: relative; isolation: isolate; }
+.look .wide::before { content: ""; position: absolute; z-index: -1; inset: -40px calc(var(--side) * -1); background: rgb(12 23 31 / 0.5); filter: blur(48px); }
+.look .lead { max-width: 60ch; }
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(350px, 100%), 1fr)); gap: 16px; margin-top: 32px; }
+.cards > li { padding: 22px 24px 16px; background: var(--glass); border: 1px solid var(--line); border-radius: 20px; box-shadow: 0 30px 80px rgb(0 0 0 / 0.45); }
+.cards h3 { font-size: 18px; letter-spacing: -0.01em; }
+.cards p { margin-top: 14px; color: var(--soft); font-size: 15px; }
+.cards b { display: block; margin-bottom: 6px; color: var(--paper); font-size: 50px; font-weight: 600; line-height: 1; letter-spacing: -0.045em; font-variant-numeric: tabular-nums; }
+.cards svg { display: block; width: 100%; height: 12px; margin: 14px 0 12px; border-radius: 6px; }
+.cards .used { fill: #8dbca9; }
+.cards .unused { fill: #f3b183; }
+.cards ul li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 12px; padding: 8px 0; border-top: 1px solid var(--line); font-size: 15px; white-space: nowrap; }
+.cards .idle { color: #f3b183; }
+.cards .two { color: #8fc0de; }
+.cards .rest { color: var(--soft); }
+
 .role { padding: 24px; text-shadow: none; }
 .roles { display: flex; flex-wrap: wrap; gap: 6px; }
 .roles button { min-height: 44px; padding: 0 18px; border: 1px solid rgb(255 255 255 / 0.3); border-radius: 99px; background: rgb(13 22 29 / 0.6); font-weight: 500; }
@@ -204,7 +221,7 @@ main, footer { position: relative; }
 .toast.on { opacity: 1; }
 
 @media (min-width: 761px) {
-  main > .scene:nth-child(-n + 5):not(.hero) { padding-bottom: 270px; }
+  main > .scene:nth-child(-n + 6):not(.hero) { padding-bottom: 270px; }
   .scene.hero { padding-top: 142px; }
   .hero .text::before { filter: blur(80px); }
   .end .lead { max-width: none; font-size: 20px; }
@@ -220,6 +237,10 @@ main, footer { position: relative; }
 @media (max-width: 760px) {
   .row article > div:first-child { justify-content: flex-start; }
   .role .note { font-size: 14px; }
+  .look { padding-block: 90px; }
+  .cards { gap: 12px; margin-top: 24px; }
+  .cards > li { padding: 16px 18px 10px; }
+  .cards b { font-size: 40px; }
   .text::before { background: rgb(15 28 38 / 0.5); }
   .scene { padding-block: 90px 110px; align-items: flex-start; }
   .scene:not(.hero, .end, .low) { padding-top: 27svh; }
