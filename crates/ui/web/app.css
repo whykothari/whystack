@@ -234,10 +234,6 @@ body > .signin { margin: 12px; }
   .signin .spin { animation: spin 1s linear infinite; }
 }
 
-.welcome { margin: 24px 0 0; }
-.hero { font-size: 40px; font-weight: 600; letter-spacing: -0.03em; margin: 0; }
-.lead { font-size: 16px; margin: 6px 0 40px; max-width: 560px; }
-
 .journey { container-type: inline-size; display: grid; grid-template-columns: minmax(0, 1fr); gap: 22px; }
 .journey-step { display: grid; gap: 10px; }
 .journey-step:not([hidden]) ~ .journey-step:not([hidden]) { padding-top: 18px; border-top: 1px solid var(--border); }
@@ -794,7 +790,6 @@ dialog > .toast:empty { height: 0; margin: 0; padding: 0; overflow: hidden; }
   .search { min-width: 0; flex: 1; }
   .goto { justify-content: center; width: 34px; flex: none; padding: 4px 0; }
   .goto-label, .goto kbd { display: none; }
-  .hero { font-size: 30px; }
   .stats { grid-template-columns: minmax(0, 1fr); }
   .stats.wide { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }

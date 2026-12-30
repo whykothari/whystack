@@ -1,6 +1,7 @@
 import { el, icon, closeOnBackdrop, keepFocus, plural, postJson } from "./dom.js";
 import { folderPicker } from "./projects.js";
 import { journeyBar } from "./wizard.js";
+import { agentLook } from "./agentlook.js";
 import { agentStep, stackStep, reviewStep, doneStep } from "./setupsteps.js";
 
 const STEPS = ["Agents", "Stack", "Folders", "Review", "Done"];
@@ -156,12 +157,5 @@ export function openSetup() {
 }
 
 export function setupPage() {
-  if (!setup) queueMicrotask(openSetup);
-  return [
-    el("div", { className: "welcome" },
-      el("h1", { className: "hero" }, "whystack is not set up yet"),
-      el("p", { className: "lead muted" }, "Pick your agents, choose how your stack starts, and add your project folders. Your answers stay here until you finish or reload the page."),
-      el("button", { type: "button", id: "setup-continue", className: "primary", onclick: openSetup }, "Continue setup"),
-      el("p", { className: "meta" }, "You can also run whystack init in a terminal.")),
-  ];
+  return [agentLook(el("button", { type: "button", id: "setup-continue", className: "primary", onclick: openSetup }, "Set up whystack"))];
 }

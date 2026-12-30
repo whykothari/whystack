@@ -77,10 +77,14 @@ pub fn usage_json(fresh: bool) -> Result<String, String> {
 }
 
 pub fn log_files(home: &Path) -> (Vec<LogFile>, u64) {
+    log_files_of(home, &crate::usage::enabled)
+}
+
+fn log_files_of(home: &Path, read: &dyn Fn(&str) -> bool) -> (Vec<LogFile>, u64) {
     let since = SystemTime::now() - Duration::from_secs(DAYS * 24 * 60 * 60);
     let mut files = Vec::new();
     for (i, source) in SOURCES.iter().enumerate() {
-        if crate::usage::enabled(source.id) {
+        if read(source.id) {
             logs(&home.join(source.dir), since, i, &mut files);
         }
     }
@@ -91,7 +95,38 @@ pub(super) fn opencode_sessions(home: &Path, first_day: u64) -> Vec<crate::usage
     if !crate::usage::enabled("opencode") {
         return Vec::new();
     }
+    all_opencode_sessions(home, first_day)
+}
+
+fn all_opencode_sessions(home: &Path, first_day: u64) -> Vec<crate::usage::opencode::Session> {
     crate::usage::opencode::sessions(home, first_day * DAY_NANOS / 1_000_000)
+}
+
+#[derive(Default)]
+pub struct AgentLoads {
+    pub sessions: usize,
+    pub skills: Loads,
+}
+
+pub fn loads_by_agent(home: &Path, agents: &[&str]) -> BTreeMap<&'static str, AgentLoads> {
+    let (files, first_day) = log_files_of(home, &|id| agents.contains(&id));
+    let mut out: BTreeMap<&'static str, AgentLoads> = BTreeMap::new();
+    let mut add = |id: &'static str, counts: DayCounts| {
+        let agent = out.entry(id).or_default();
+        agent.sessions += 1;
+        for (name, n) in counts.skills {
+            *agent.skills.entry(name).or_default() += n;
+        }
+    };
+    for (counts, file) in count_all(&files, first_day).iter().zip(&files) {
+        add(SOURCES[file.1].id, counts.since(first_day));
+    }
+    if agents.contains(&"opencode") {
+        for session in all_opencode_sessions(home, first_day) {
+            add("opencode", session.counts.since(first_day));
+        }
+    }
+    out
 }
 
 pub fn count_usage() -> Result<Value, String> {

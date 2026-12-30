@@ -14,10 +14,12 @@ macro_rules! page {
     };
 }
 
-pub const PAGES: [(&str, &str, &str); 105] = [
+pub const PAGES: [(&str, &str, &str); 107] = [
     page!("/", "index.html"),
     page!("/agentsetup.js", "agentsetup.js"),
     page!("/openin.js", "openin.js"),
+    page!("/agentlook.css", "agentlook.css"),
+    page!("/agentlook.js", "agentlook.js"),
     page!("/app.css", "app.css"),
     page!("/app.js", "app.js"),
     page!("/auth.js", "auth.js"),

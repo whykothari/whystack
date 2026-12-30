@@ -28,6 +28,7 @@ pub fn route(path: &str, query: &str) -> (&'static str, &'static str, String) {
             engine::mode::mode_page::forget_gone_worktrees();
             engine::mode::project_list::projects_json()
         }
+        "/api/look" => engine::new_stack::agent_look::look_json(get("uses").is_some()),
         "/api/usage" => skill_loads::usage_json(get("fresh").is_some()),
         "/api/tokens" => tokens::tokens_json(get("fresh").is_some()),
         "/api/providers" => agents::providers_json(get("fresh").is_some()),
