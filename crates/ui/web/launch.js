@@ -76,5 +76,9 @@ one("#apply").addEventListener("click", () => {
 
 if (!still) reveal();
 journeys(one("#journeys"), { still });
-startFilm(one("#film"), { place, still }).catch((error) => console.error(error));
+const flat = () => (one(".film img").hidden = false);
+startFilm(one("#film"), { place, still, flat }).catch((error) => {
+  console.error(error);
+  flat();
+});
 soundButton(one("#sound"));
