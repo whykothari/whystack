@@ -130,10 +130,10 @@ export function setupFooter({ onUsage }) {
   }
 
   function check(fresh) {
-    if (pending && fresh === true) checking = true;
-    if (pending && (!fresh || pendingFresh === true || pendingFresh === fresh)) {
+    if (pending) {
+      checking ||= fresh === true;
       draw();
-      return pending;
+      if (!fresh || pendingFresh === true || pendingFresh === fresh) return pending;
     }
     const job = (pending ?? Promise.resolve()).then(() => checkNow(fresh));
     pending = job;
@@ -144,7 +144,7 @@ export function setupFooter({ onUsage }) {
 
   async function checkNow(fresh) {
     const loud = fresh === true;
-    checking = loud || !data;
+    checking = pendingFresh === true || !data;
     failed = null;
     draw();
     try {
@@ -159,10 +159,10 @@ export function setupFooter({ onUsage }) {
       justChecked = loud && outdated().length === 0;
       if (loud && !document.querySelector(".update-modal[open]")) announce(outdated().length ? `${outdated().length} provider updates are out.` : "No provider updates are out.");
     } catch (error) {
-      if (checking) failed = error.message;
+      if (loud || !data) failed = error.message;
       if (loud && !document.querySelector(".update-modal[open]")) announce(`Cannot check for updates: ${error.message}`);
     }
-    checking = false;
+    checking = !loud && pendingFresh === true;
     draw();
     if (justChecked) {
       setTimeout(() => {

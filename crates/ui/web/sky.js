@@ -198,7 +198,7 @@ function draw(ms) {
 
 function frame(ms) {
   running = moving && Boolean(gl);
-  if (!running) return;
+  if (!running) return draw(ms);
   requestAnimationFrame(frame);
   if (last && (!awake() || ms - last < FRAME)) return;
   last = ms;
@@ -244,6 +244,7 @@ export async function setScene(on) {
   moving = on;
   if (!canvas) await start();
   if (running || !gl) return;
+  running = moving;
   if (moving) requestAnimationFrame(frame);
   else redraw();
 }
