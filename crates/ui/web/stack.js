@@ -162,7 +162,7 @@ function rolePage(role) {
 }
 
 export function stackRoute(parts, model) {
-  const base = [{ label: "Welcome", href: "#/" }, { label: "Stack", href: "#/stack" }];
+  const base = [{ label: "Stack", href: "#/stack" }];
   const [, page, name] = parts;
   if (!page) return { crumbs: base, nodes: overview(model) };
   if (page === "role") {

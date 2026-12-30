@@ -4,7 +4,6 @@ import { setupResize, stepPanel } from "./resize.js";
 import { setupCheck } from "./check.js";
 import { local, hasRepo, watchStamp } from "./mode.js";
 import { stackRoute } from "./stack.js";
-import { welcome } from "./welcome.js";
 import { setupPalette } from "./palette.js";
 import { setupTips } from "./tips.js";
 import { navOrder, dragToReorder, ordered } from "./navorder.js";
@@ -49,7 +48,7 @@ const AREAS = {
 };
 
 const VIEWS = {
-  hosted: { name: "Hosted", areas: ["welcome", "stack", "install", "changes", "feedback"] },
+  hosted: { name: "Hosted", areas: ["stack", "install", "changes", "feedback"] },
   manage: { name: "Manage", areas: ["welcome", "devices", "projects", "roles", "plugins", "skills", "hooks", "marketplace", "providers"] },
   setup: { name: "Setup", areas: ["setup"] },
 };
@@ -104,7 +103,7 @@ function route(parts, area) {
   }
   switch (area) {
     case "welcome":
-      return page(local ? homePage.homeArea() : welcome(state.model));
+      return page(homePage.homeArea());
     case "devices":
       if (parts[2] === "at" && parts[3]) return page(devices.devicesArea(render, state.model, refreshModel, parts[1], null, decodeURIComponent(parts[3]), parts[4]));
       return page(devices.devicesArea(render, state.model, refreshModel, parts[1], parts[2]));
@@ -217,7 +216,7 @@ function renderNav(active, focusKey) {
   });
   navMove = order.move;
   navToggle.textContent = `Pages: ${AREAS[active]?.name ?? "whystack"}`;
-  keepFocus(nav, () => nav.replaceChildren(...order.build()));
+  keepFocus(nav, () => nav.replaceChildren(...(local ? [] : [el("a", { href: "./", className: "nav-item" }, icon("home"), "Home")]), ...order.build()));
   if (focusKey) nav.querySelector(`[data-key="${CSS.escape(focusKey)}"]`)?.focus();
 }
 
