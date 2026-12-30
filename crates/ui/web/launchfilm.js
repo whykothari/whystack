@@ -24,6 +24,7 @@ const SHOTS = [
   { join: 1, sun: 0.55, far: 15.9, turn: -0.25, high: 1.5, at: [0, 1.7, 0], x: 0.76, y: 0.735, tall: [19.6, 0.07, 0.725], low: [25, 0.1, 0.81], spots: APART, lamps: 0.8, glow: 0.7, ring: 1 },
   { join: 1, sun: 0.7, far: 10, turn: -0.1, high: 1.2, at: [0, 1.7, 0], x: -0.72, y: 0.56, tall: [18.5, -0.12, 0.74], low: [29, -0.16, 0.85], spots: APART, lamps: 0.8, glow: 0.8, ring: 1 },
   { join: 1, sun: 0.85, far: 18, turn: -0.05, high: 2.4, at: [0, 1.7, 0], x: 1, y: 0.58, tall: [38, 0.285, 0.755], low: [38, 0.36, 0.87], spots: APART, lamps: 0, glow: 1.5, ring: 1 },
+  { join: 1, sun: 0.93, far: 18, turn: 0.1, high: 2.4, at: [0, 1.7, 0], x: 1, y: 0.62, tall: [38, 0, 0.2], spots: APART, lamps: 0.3, glow: 1.3, ring: 1 },
   { join: 1, sun: 1, far: 10.5, turn: 0, high: 1, at: [0, 1.7, 0], x: 0, y: 0.61, tall: [13, 0, 0.55], spots: APART, lamps: 0.6, glow: 1, ring: 1 },
 ].map((shot) => ({ low: shot.tall, ...shot }));
 

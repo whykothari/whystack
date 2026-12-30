@@ -151,10 +151,12 @@ pub const FILES: [(&str, &str, &[u8]); 24] = [
     file!("/vendor/ace/mode-toml.js", "web/vendor/ace/mode-toml.js"),
     file!("/vendor/ace/mode-yaml.js", "web/vendor/ace/mode-yaml.js"),
 ];
-const LAUNCH: [(&str, &str); 9] = [
+const LAUNCH: [(&str, &str); 11] = [
     ("index.html", include_str!("../web/launch.html")),
     ("launch.css", include_str!("../web/launch.css")),
     ("launch.js", include_str!("../web/launch.js")),
+    ("launchdeck.css", include_str!("../web/launchdeck.css")),
+    ("launchdeck.js", include_str!("../web/launchdeck.js")),
     ("launchfilm.js", include_str!("../web/launchfilm.js")),
     ("launchjourneys.js", include_str!("../web/launchjourneys.js")),
     ("launchshader.js", include_str!("../web/launchshader.js")),
@@ -163,7 +165,10 @@ const LAUNCH: [(&str, &str); 9] = [
     ("icons/wordmark-light.svg", include_str!("../../../assets/brand/wordmark/whystack-wordmark-light.svg")),
 ];
 const BROWSE_PAGE: &str = "browse.html";
-const LINK_CARD: &str = "../../assets/brand/repository/open-graph-light-1200x630.png";
+const PICTURES: [(&str, &str); 2] = [
+    ("link-card.png", "../../assets/brand/repository/open-graph-light-1200x630.png"),
+    ("launchphoto.jpg", "web/launchphoto.jpg"),
+];
 const FONT_LICENSE: &str = include_str!("../web/fonts/Inter-LICENSE.txt");
 const ACE_LICENSE: &str = include_str!("../web/vendor/ace/LICENSE");
 
@@ -193,8 +198,10 @@ pub fn export(dir: &Path) -> Result<(), String> {
     for (file, built_in) in LAUNCH {
         write(file, &with_role_counts(built_in, &registry)?)?;
     }
-    let card = crate_dir().join(LINK_CARD);
-    std::fs::copy(&card, dir.join("link-card.png")).map_err(|e| format!("cannot copy {}: {e}", card.display()))?;
+    for (name, source) in PICTURES {
+        let from = crate_dir().join(source);
+        std::fs::copy(&from, dir.join(name)).map_err(|e| format!("cannot copy {}: {e}", from.display()))?;
+    }
     write("fonts/Inter-LICENSE.txt", FONT_LICENSE)?;
     write("vendor/ace/LICENSE", ACE_LICENSE)?;
     write("install.sh", include_str!("../web/install.sh"))?;
@@ -204,13 +211,19 @@ pub fn export(dir: &Path) -> Result<(), String> {
     Ok(())
 }
 
+fn count_skills(registry: &Path) -> Result<usize, String> {
+    let dir = registry.join("skills");
+    let entries = std::fs::read_dir(&dir).map_err(|e| format!("cannot read {}: {e}", dir.display()))?;
+    Ok(entries.filter_map(Result::ok).filter(|entry| entry.path().join("SKILL.md").is_file()).count())
+}
+
 fn with_role_counts(page: &str, registry: &Path) -> Result<String, String> {
     let count = |role: &str, keys: &[&str]| -> Result<usize, String> {
         let path = registry.join(format!("roles/{role}/{role}/{role}.toml"));
         let text = std::fs::read_to_string(&path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
         keys.iter().map(|key| Ok(key_list(&text, key)?.0.len())).sum()
     };
-    let mut page = page.to_string();
+    let mut page = page.replace("{skills.all}", &count_skills(registry)?.to_string());
     for role in ["engineering", "design", "marketing"] {
         for (name, keys) in [("skills", &["skills"][..]), ("plugins", &["inherit", "plugins"])] {
             let slot = format!("{{{role}.{name}}}");
@@ -341,7 +354,7 @@ mod tests {
     }
 
     #[test]
-    fn the_link_card_is_in_the_kit() {
-        assert!(crate_dir().join(LINK_CARD).is_file());
+    fn each_picture_is_in_the_kit() {
+        assert!(PICTURES.iter().all(|(_, source)| crate_dir().join(source).is_file()));
     }
 }
