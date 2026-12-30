@@ -66,7 +66,9 @@ fn puts_plugins_back(entry: &Entry) -> bool {
     exact(entry) && keys.into_iter().any(|k| k["path"][0] == "enabledPlugins")
 }
 
-pub fn revert(entry: &Entry, skipped: &mut Vec<String>) -> Result<(), String> {
+const PLUGIN_KEYS: [&str; 2] = ["enabledPlugins", "plugins"];
+
+pub fn revert(entry: &Entry, installed: bool, skipped: &mut Vec<String>) -> Result<(), String> {
     let path = &entry.path;
     if same_hash(path, &entry.old_hash) {
         return Ok(());
@@ -99,6 +101,11 @@ pub fn revert(entry: &Entry, skipped: &mut Vec<String>) -> Result<(), String> {
                 let wrote = key["new_had"].as_bool().unwrap_or(false).then(|| key["new"].clone());
                 let old = (key["had"] == Value::Bool(true)).then(|| key["old"].clone());
                 let mut left = Vec::new();
+                let wrote = if installed && at.first().is_some_and(|k| PLUGIN_KEYS.contains(&k.as_str())) {
+                    now.clone()
+                } else {
+                    wrote
+                };
                 match put_back(now.as_ref(), wrote.as_ref(), old.as_ref(), &at, &mut left) {
                     Some(Some(back)) => json_paths::set(&mut value, &at, back),
                     Some(None) => json_paths::del(&mut value, &at),
@@ -156,8 +163,9 @@ pub fn revert_all(db: &Connection, state: &Path, id: i64, failed_run: bool) -> R
     }));
     let entries = change_history::entries(db, id, key.as_ref())?;
     let plugins_back = entries.iter().any(puts_plugins_back);
+    let installed = undos.iter().any(|u| matches!(u, run_acts::Undo::Act(Act::Try { .. })));
     for entry in entries.iter().rev() {
-        revert(entry, &mut skipped)?;
+        revert(entry, installed, &mut skipped)?;
     }
     for undo in undos.iter().filter(|_| !failed_run && !plugins_back) {
         if let run_acts::Undo::Plugin { id, scope, reinstall: false } = undo
@@ -221,9 +229,18 @@ pub fn undo(env: Env, project: &Path, restore: Restore, owner: Owner) -> Result<
             short(project)
         ));
     }
+    let vault_key = change_history::found_key(&env.state);
+    let (entries, undos) =
+        (change_history::entries(&db, row.id, vault_key.as_ref())?, change_history::undos(&db, row.id)?);
+    let since = row.before.as_ref().and_then(|b| b["since"].as_i64());
+    let restored = row.table == device::HISTORY && row.before.as_ref().is_some_and(|b| b["modes"].is_array());
+    let day_one = day_one::Watch::undo(&env, &db, vault_key, &entries, &undos, restored)?;
     let skipped = revert_all(&db, &env.state, row.id, false)?;
     let tx = db.unchecked_transaction().map_err(whystack_base::database::err)?;
-    restore(&tx, &row, project, change_history::found_key(&env.state).as_ref())?;
+    if row.table != crate::mode::HISTORY {
+        day_one.save(&tx, vault_key.as_ref(), &undos, since.unwrap_or(change_history::now()))?;
+    }
+    restore(&tx, &row, project, vault_key.as_ref())?;
     change_history::finish(&tx, row.id, change_history::UNDONE, None)?;
     change_history::drop_copies(&tx, &key, None)?;
     tx.commit().map_err(whystack_base::database::err)?;

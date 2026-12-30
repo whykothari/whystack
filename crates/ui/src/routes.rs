@@ -21,6 +21,7 @@ pub fn route(path: &str, query: &str) -> (&'static str, &'static str, String) {
         "/api/mode" => Ok(mode_json()),
         "/api/files" => repo::files_json(repo::WORKTREE),
         "/api/device" => device::device_json(),
+        "/api/restore" => engine::device::restore::status_json(),
         "/api/device/file" => device::file_json(&get("path").unwrap_or_default()),
         "/api/device/skill" => device::skill_json(&get("path").unwrap_or_default()),
         "/api/projects" => {
@@ -105,6 +106,8 @@ pub fn post(path: &str, body: &str) -> (&'static str, &'static str, String) {
         "/api/mcp/logout" => mcp_servers::logout_json(body),
         "/api/mcp/toggle" => engine::mcp_servers::switch_servers::toggle_json(body),
         "/api/project/switch" => engine::plugins::switch_plugins::project_switch_json(body),
+        "/api/restore" => engine::device::restore::restore_json(),
+        "/api/restore/back" => engine::device::restore::back_json(),
         "/api/device/plugin" => engine::device::computer_setup::plugin_json(body),
         "/api/device/skill/remove" => engine::device::computer_setup::remove_skill_json(body),
         "/api/device/write" => engine::device::computer_setup::write_file_json(body),

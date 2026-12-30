@@ -98,7 +98,7 @@ function macReview({ data, error }, retry) {
     itemList(data.items),
     ...(data.left.length ? [el("h4", {}, "Stays where it is"), el("ul", { className: "setup-left" }, ...data.left.map((item) => el("li", {}, el("b", {}, item.name), `: ${item.why}`)))] : []),
     ...(data.files.length ? [el("h4", {}, `${plural(data.files.length, "file")} will change`),
-      note("whystack keeps a backup. whystack undo --computer puts your files back."),
+      note("whystack saves a copy first. Restore, in the sidebar, puts your files back with one click."),
       el("div", { className: "setup-files" }, ...data.files.map((file, i) => fileNode(file, i, data.files.length <= 3)))] : []),
   ];
 }

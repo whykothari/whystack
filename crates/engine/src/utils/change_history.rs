@@ -28,7 +28,7 @@ pub struct Row {
     pub before: Option<Value>,
 }
 
-fn now() -> i64 {
+pub fn now() -> i64 {
     seconds_now() as i64
 }
 
@@ -129,13 +129,26 @@ pub fn set_undo(db: &Connection, id: i64, n: usize, undo: &run_acts::Undo) -> Re
     Ok(())
 }
 
-pub fn undos(db: &Connection, id: i64) -> Result<Vec<run_acts::Undo>, String> {
+pub fn started(db: &Connection, id: i64) -> Result<i64, String> {
+    let table = table_of(db, id)?;
+    db.query_row(&format!("SELECT started FROM {table} WHERE id = ?1"), params![id], |r| r.get(0))
+        .map_err(database::err)
+}
+
+fn act_rows(db: &Connection, id: i64) -> Result<Vec<Value>, String> {
     let table = table_of(db, id)?;
     let text: String = db
         .query_row(&format!("SELECT json(acts) FROM {table} WHERE id = ?1"), params![id], |r| r.get(0))
         .map_err(database::err)?;
-    let acts = serde_json::from_str::<Vec<Value>>(&text).unwrap_or_default();
-    Ok(acts.iter().filter_map(|a| run_acts::Undo::from_json(&a["undo"])).collect())
+    Ok(serde_json::from_str(&text).unwrap_or_default())
+}
+
+pub fn undos(db: &Connection, id: i64) -> Result<Vec<run_acts::Undo>, String> {
+    Ok(act_rows(db, id)?.iter().filter_map(|a| run_acts::Undo::from_json(&a["undo"])).collect())
+}
+
+pub fn acts(db: &Connection, id: i64) -> Result<Vec<Act>, String> {
+    Ok(act_rows(db, id)?.iter().filter_map(Act::from_json).collect())
 }
 
 pub fn add(db: &Connection, id: i64, entry: &Entry, key: Option<&[u8; 32]>) -> Result<(), String> {

@@ -21,7 +21,11 @@ pub fn run(args: &[String]) -> ExitCode {
         Ok(t) => t,
         Err(e) => return fail(&e, 1),
     };
-    match engine::undo(env, &target) {
+    let done = match target.as_os_str().is_empty() {
+        true => engine::device::restore::undo_computer(env),
+        false => engine::undo(env, &target),
+    };
+    match done {
         Ok(out) => {
             print(&out);
             ExitCode::SUCCESS

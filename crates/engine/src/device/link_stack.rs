@@ -226,19 +226,15 @@ pub fn run(ctx: &mut Ctx, dry: bool) -> Result<bool, String> {
     Ok(plugins_ok)
 }
 
-pub fn unlink(ctx: &mut Ctx) -> Result<bool, String> {
-    skill_lists::sync(ctx, None, false)?;
-    let mut seen = Vec::new();
+pub(super) fn unlink(ctx: &mut Ctx, done: &[PathBuf]) -> Result<(), String> {
+    let mut seen = done.to_vec();
     for (src, dst) in places(ctx)? {
         if fs::read_link(&dst).is_ok_and(|t| t == src) && !seen.contains(&dst) {
             ctx.act(Act::Unlink { path: dst.clone() });
             seen.push(dst);
         }
     }
-    let removed = seen.len() + stale_links(ctx, &seen, &[])?;
-    ctx.say(format!("removed {removed} links from the agent folders to the stack"));
-    ctx.domain.links = Some(BTreeMap::new());
-    Ok(true)
+    stale_links(ctx, &seen, &[]).map(drop)
 }
 
 #[derive(Clone, Debug)]
@@ -267,24 +263,5 @@ impl Job for Link {
             whystack_stack::registry::refresh(&ctx.env.stack, &[])?;
         }
         run(ctx, self.dry).map(|ok| (ok, Vec::new()))
-    }
-}
-
-#[derive(Clone, Debug)]
-pub struct Unlink;
-
-impl Job for Unlink {
-    type State = DeviceState;
-
-    fn kind(&self) -> &'static str {
-        "unlink"
-    }
-
-    fn history(&self) -> &'static str {
-        HISTORY
-    }
-
-    fn run(&self, ctx: &mut Ctx, _applying: bool) -> Result<(bool, Vec<String>), String> {
-        unlink(ctx).map(|ok| (ok, Vec::new()))
     }
 }

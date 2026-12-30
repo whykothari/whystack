@@ -30,7 +30,7 @@ p="$work/purge-project"
 new_repo "$p"
 expect "link before purge" "$whystack" link
 expect "mode before purge" "$whystack" mode engineering "$p"
-mkdir -p "$HOME/.whystack/state/backup/kept"
+mkdir -p "$HOME/.whystack/state/backup/kept" && touch "$HOME/.whystack/state/backup/kept/file"
 expect "purge lists its steps" "$whystack" purge
 has "$work/out" "would take the mode out of" && pass "purge names the project" || fail "purge names the project"
 has_row "$p" && pass "purge with no --yes keeps the record" || fail "purge with no --yes keeps the record"

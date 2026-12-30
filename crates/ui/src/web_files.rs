@@ -14,7 +14,7 @@ macro_rules! page {
     };
 }
 
-pub const PAGES: [(&str, &str, &str); 102] = [
+pub const PAGES: [(&str, &str, &str); 105] = [
     page!("/", "index.html"),
     page!("/agentsetup.js", "agentsetup.js"),
     page!("/openin.js", "openin.js"),
@@ -38,6 +38,7 @@ pub const PAGES: [(&str, &str, &str); 102] = [
     page!("/explorer.js", "explorer.js"),
     page!("/fileframe.js", "fileframe.js"),
     page!("/folderpicker.js", "folderpicker.js"),
+    page!("/footpop.js", "footpop.js"),
     page!("/forms.js", "forms.js"),
     page!("/highlight.js", "highlight.js"),
     page!("/home.css", "home.css"),
@@ -82,6 +83,7 @@ pub const PAGES: [(&str, &str, &str); 102] = [
     page!("/marketreg.js", "marketreg.js"),
     page!("/registries.js", "registries.js"),
     page!("/resize.js", "resize.js"),
+    page!("/restore.js", "restore.js"),
     page!("/rolefiles.js", "rolefiles.js"),
     page!("/rolelists.js", "rolelists.js"),
     page!("/roles.css", "roles.css"),
@@ -93,6 +95,7 @@ pub const PAGES: [(&str, &str, &str); 102] = [
     page!("/setup.css", "setup.css"),
     page!("/setupsteps.js", "setupsteps.js"),
     page!("/setupwindow.js", "setupwindow.js"),
+    page!("/sidefoot.css", "sidefoot.css"),
     page!("/sidefoot.js", "sidefoot.js"),
     page!("/skillpage.js", "skillpage.js"),
     page!("/sky.js", "sky.js"),

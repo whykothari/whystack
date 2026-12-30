@@ -315,6 +315,7 @@ fn apply_inner<J: Job>(env: Env, job: &J, want: Option<&str>, out: &mut Vec<Line
         tx.commit().map_err(whystack_base::database::err)?;
         Some(id)
     };
+    let day_one = day_one::watch(&ctx, job.history(), &plan)?;
     let mut said = Vec::new();
     for (n, act) in plan.acts.iter().enumerate() {
         match run_acts::run_act(act, &state, &mut said) {
@@ -367,6 +368,14 @@ fn apply_inner<J: Job>(env: Env, job: &J, want: Option<&str>, out: &mut Vec<Line
     if let Some(id) = id {
         change_history::finish(&tx, id, change_history::DONE, None)?;
         change_history::drop_copies(&tx, &project, Some(id))?;
+        if let Some(day_one) = day_one {
+            day_one.save(
+                &tx,
+                vault_key.as_ref(),
+                &change_history::undos(&tx, id)?,
+                change_history::started(&tx, id)?,
+            )?;
+        }
     }
     J::State::save(&ctx, &tx, vault_key.as_ref())?;
     tx.commit().map_err(whystack_base::database::err)?;

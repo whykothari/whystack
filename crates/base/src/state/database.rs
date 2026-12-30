@@ -88,6 +88,13 @@ const SCHEMA: &[&str] = &[
         path TEXT PRIMARY KEY,
         target TEXT NOT NULL
     );",
+    "CREATE TABLE day_one (
+        path TEXT PRIMARY KEY,
+        base BLOB NOT NULL,
+        last BLOB NOT NULL,
+        folders BLOB NOT NULL,
+        made INTEGER NOT NULL
+    );",
 ];
 
 pub fn path_in(dir: &Path) -> PathBuf {

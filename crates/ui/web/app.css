@@ -775,7 +775,6 @@ dialog > .toast:empty { height: 0; margin: 0; padding: 0; overflow: hidden; }
   .app::after { background: linear-gradient(#0a1620b8, #0a162059 260px, #0a162073); }
   .sidebar { width: auto; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px; margin: var(--frame) var(--frame) 0; }
   .nav-toggle { display: inline-block; margin-left: auto; flex: 1 1 0; min-width: 3rem; max-width: max-content; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-  .sidebar > .side-foot { flex: 0 0 auto; }
   .sidebar:not(.open) .nav { display: none; }
   .sidebar.open .nav { flex-basis: 100%; max-height: 60vh; overflow-y: auto; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px 8px; }
   .nav-grip { display: none; }
@@ -850,13 +849,6 @@ dialog > .toast:empty { height: 0; margin: 0; padding: 0; overflow: hidden; }
 .plugin-detail .meta a { display: inline-block; min-height: 24px; line-height: 24px; text-decoration-color: var(--control-border); text-underline-offset: 3px; }
 .plugin-detail .meta a:hover { text-decoration-color: currentColor; }
 
-.side-foot { margin-top: auto; display: grid; gap: 6px; }
-.side-foot-row { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
-.side-foot-row .icon-button { width: auto; gap: 6px; padding: 0 8px; grid-auto-flow: column; font-size: 12px; }
-.foot-label { white-space: nowrap; }
-.update-button { border-radius: 999px; position: relative; }
-.update-button.has-update { color: var(--text); }
-.update-button.has-update::after { content: ""; position: absolute; top: 4px; right: 4px; width: 6px; height: 6px; border-radius: 50%; background: var(--text); box-shadow: 0 0 0 2px var(--side); }
 @media (prefers-reduced-motion: no-preference) { .spinning .icon { animation: spin 1s linear infinite; } }
 .update-pill { display: flex; align-items: center; min-height: 28px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); font-size: 12px; }
 .pill-main { flex: 1; min-width: 0; min-height: 0; display: flex; align-items: center; gap: 6px; padding: 6px 8px; border: 0; background: none; color: inherit; font-size: 12px; font-weight: 500; text-align: left; border-radius: 7px 0 0 7px; }
@@ -1016,8 +1008,6 @@ dialog > .toast:empty { height: 0; margin: 0; padding: 0; overflow: hidden; }
 }
 .modal-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; padding: 12px 20px; border-top: 1px solid var(--border); }
 .modal-foot > p { margin: 0 auto 0 0; }
-.update-pop { inset: auto auto 52px 12px; width: min(20rem, calc(100vw - 24px)); max-height: calc(100dvh - 64px); overflow-y: auto; margin: 0; padding: 10px 12px; color: inherit; background: var(--bg); border: 1px solid var(--strong-border); border-radius: 12px; box-shadow: 0 12px 32px rgb(0 0 0 / 0.25); font-size: 12px; }
-.update-pop .pop-title { margin: 0 0 6px; font-weight: 500; }
 .run-item { display: grid; gap: 1px; padding: 5px 0; border-top: 1px solid var(--border); }
 .run-line { display: flex; justify-content: space-between; gap: 12px; }
 .run-line > :last-child { font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -1034,21 +1024,6 @@ dialog > .toast:empty { height: 0; margin: 0; padding: 0; overflow: hidden; }
 .row.update-row .badges { align-items: center; }
 .update-control { display: inline-flex; align-items: center; gap: 8px; flex-shrink: 0; max-width: 20rem; }
 .update-control button { white-space: nowrap; }
-@media (pointer: coarse) {
-  .update-pop button { min-height: 44px; }
-  .update-button::after { content: ""; position: absolute; inset: -8px -4px; }
-}
-.run-compact { display: none; font-size: 11px; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.run-item:focus-visible, .update-pop .pop-title:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 4px; }
-.side-foot-row > .update-button { min-width: 0; }
-.side-foot-row:has(.update-button.running) #usage-open .foot-label { display: none; }
-.side-foot-row > .update-button.running { flex: 1 1 auto; justify-content: start; }
-.update-button.running { grid-template-columns: auto minmax(0, 1fr); }
-.update-button.running .foot-label { justify-self: stretch; text-align: left; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.run-bar { position: absolute; left: 10px; right: 10px; bottom: 2px; width: auto; height: 2px; appearance: none; border: 0; background: var(--strong-border); border-radius: 2px; overflow: hidden; }
-.run-bar::-webkit-progress-bar { background: var(--strong-border); }
-.run-bar::-webkit-progress-value { background: var(--text); }
-.run-bar::-moz-progress-bar { background: var(--text); }
 .modal-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 12px 10px 20px; border-bottom: 1px solid var(--border); }
 .modal-head h2 { margin: 0; font-size: 15px; }
 .modal-head > .icon-button { order: 1; }
@@ -1111,8 +1086,6 @@ dialog > .toast:empty { height: 0; margin: 0; padding: 0; overflow: hidden; }
 .link-button:hover { text-decoration-color: currentColor; }
 @media (max-width: 900px) { .usage-overview { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 720px) {
-  .side-foot { margin: 0; display: flex; align-items: center; gap: 4px; }
-  .side-foot .update-pill { display: none; }
   .app-modal { width: 100vw; height: 100dvh; border: 0; border-radius: 0; }
   .modal-head h2 { flex: 1; }
   .modal-head > .icon-button { order: 0; }
@@ -1121,12 +1094,6 @@ dialog > .toast:empty { height: 0; margin: 0; padding: 0; overflow: hidden; }
   .modal-tools > .seg:first-child button { flex: 1 0 auto; }
   .modal-filters { margin-left: 0; }
   .modal-filters.idle { display: none; }
-  .side-foot-row .foot-label { display: none; }
-  .side-foot-row .icon-button { width: 28px; padding: 0; }
-  .side-foot-row .update-button:has(.run-compact) { width: auto; min-width: 5.5rem; padding: 0 6px; gap: 4px; justify-content: flex-start; }
-  .side-foot-row .run-compact { display: inline; }
-  .run-bar { left: 4px; right: 4px; }
-  .update-pop { inset: calc(52px + env(safe-area-inset-top, 0px)) 12px auto auto; max-height: calc(100dvh - 64px - env(safe-area-inset-top, 0px)); }
   .modal-body { padding: 16px; }
   .usage-table .wide-only { display: none; }
   .usage-table th, .usage-table td { padding-left: 12px; }

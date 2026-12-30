@@ -1,5 +1,5 @@
 use super::*;
-use crate::device::{Link, Unlink};
+use crate::device::{Link, Restore};
 
 const RULES: &str = "agents/AGENTS.md";
 const OFF: &str = "[skills]\noff = [\"noisy\"]\n";
@@ -121,7 +121,7 @@ fn links_the_rules_only_for_connected_agents_and_keeps_old_links() {
     home.connect(&[]);
     home.link();
     assert!(all.iter().all(|(_, file)| home.linked(file)));
-    home.job(&Unlink);
+    home.job(&Restore::default());
     assert!(all.iter().all(|(_, file)| fs::symlink_metadata(home.at(file)).is_err()));
 }
 
@@ -143,7 +143,7 @@ fn one_link_serves_two_agents_that_share_a_file() {
     home.link();
     assert!(home.linked(rules));
     assert_eq!(home.list(settings, "/disabledSkills"), ["a"]);
-    home.job(&Unlink);
+    home.job(&Restore::default());
     assert!(!home.at(settings).exists());
 }
 
@@ -183,7 +183,7 @@ fn adds_to_each_list_and_takes_out_only_its_own_entries() {
             home.undo();
             assert_eq!(once, LISTS.map(|l| home.text(l.1)));
         }
-        home.job(&Unlink);
+        home.job(&Restore::default());
         for (id, file, text, _) in LISTS {
             assert_eq!(home.text(file), text, "{id}");
         }
@@ -209,7 +209,7 @@ fn makes_a_missing_list_and_takes_it_away_again() {
             home.undo();
             assert_eq!(fs::read_to_string(home.at(file)).ok().as_deref(), text, "{id} undo");
             home.link();
-            home.job(&Unlink);
+            home.job(&Restore::default());
             assert_eq!(fs::read_to_string(home.at(file)).ok().as_deref(), text, "{id} unlink");
         }
     }

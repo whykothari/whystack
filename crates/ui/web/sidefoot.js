@@ -4,6 +4,8 @@ import { soonIfOld } from "./sources.js";
 import { currentRun, onRun, onCheckVersions, resumeRun, updatedSoFar } from "./updaterun.js";
 import { stableHtml, tickElapsed } from "./updaterows.js";
 import { openUpdates, runLabel, runList } from "./updatepane.js";
+import { footPop } from "./footpop.js";
+import { setupRestore } from "./restore.js";
 
 const DISMISS_KEY = "whystack-ui.updates-dismissed";
 
@@ -33,8 +35,6 @@ export function setupFooter({ onUsage }) {
   });
   const open = () => openUpdates(data, fresh, () => check(true), checkedAt);
   onCheckVersions(() => check(true));
-  const pop = el("div", { className: "update-pop", id: "update-pop", popover: "auto", role: "dialog", ariaLabel: "Updates" });
-  document.body.append(pop);
   const drawPop = () => {
     const key = pop.contains(document.activeElement) ? document.activeElement.dataset.focusKey : null;
     const next = el("div", {}, el("p", { className: "pop-title", tabIndex: -1, dataset: { focusKey: "title" } }, "Updates"), ...runList(() => check(true)));
@@ -44,29 +44,7 @@ export function setupFooter({ onUsage }) {
     const find = (k) => pop.querySelector(`[data-focus-key="${CSS.escape(k)}"]`);
     (find(key) || find(key.replace(/^(retry|copy):/, "row:")) || find("title"))?.focus();
   };
-  const place = () => {
-    if (!matchMedia("(max-width: 720px)").matches) {
-      pop.style.removeProperty("top");
-      pop.style.removeProperty("max-height");
-      return;
-    }
-    const below = Math.round(button.getBoundingClientRect().bottom + 8);
-    pop.style.setProperty("top", `${below}px`);
-    pop.style.setProperty("max-height", `calc(100dvh - ${below + 12}px)`);
-  };
-  pop.addEventListener("beforetoggle", (event) => {
-    if (event.newState !== "open") return;
-    drawPop();
-    place();
-  });
-  pop.addEventListener("toggle", (event) => event.newState === "open" && pop.querySelector(".pop-title")?.focus());
-  addEventListener("resize", () => pop.matches(":popover-open") && place());
-  addEventListener("keydown", (event) => {
-    if (event.key !== "Escape" || !pop.matches(":popover-open")) return;
-    event.preventDefault();
-    pop.hidePopover();
-    button.focus();
-  }, true);
+  const pop = footPop({ id: "update-pop", label: "Updates", button, draw: drawPop });
   let saidKey = "";
 
   function drawRun(state) {
@@ -78,8 +56,7 @@ export function setupFooter({ onUsage }) {
     button.classList.toggle("spinning", state.busy);
     const bar = state.busy ? el("progress", { className: "run-bar", max: state.total, value: state.done, ariaHidden: "true" }) : null;
     button.classList.toggle("running", state.busy);
-    const compact = state.compact ? el("span", { className: "run-compact", ariaHidden: "true" }, state.compact) : null;
-    button.replaceChildren(...[icon(state.icon), el("span", { className: "foot-label", ariaHidden: "true" }, state.short), compact, bar].filter(Boolean));
+    button.replaceChildren(...[icon(state.icon), el("span", { className: "foot-label run-label", ariaHidden: "true" }, state.short), bar].filter(Boolean));
     if (state.sayKey && state.sayKey !== saidKey) {
       saidKey = state.sayKey;
       announce(state.say);
@@ -110,7 +87,7 @@ export function setupFooter({ onUsage }) {
     button.ariaBusy = String(checking);
     button.classList.toggle("has-update", out.length > 0 && !checking);
     button.classList.toggle("spinning", checking);
-    const short = checking ? "Checking" : failed ? "Not checked" : out.length ? `${out.length} ${out.length === 1 ? "update" : "updates"}` : justChecked ? "Up to date" : "Updates";
+    const short = checking ? "Checking" : failed ? "Try again" : out.length ? `${out.length} ${out.length === 1 ? "update" : "updates"}` : justChecked ? "Up to date" : "Updates";
     button.replaceChildren(icon(checking ? "sync" : failed ? "warn" : out.length ? "download" : justChecked ? "check" : "sync"), el("span", { className: "foot-label", ariaHidden: "true" }, short));
     const key = keyOf(out);
     if (!out.length || checking || readStored(DISMISS_KEY) === key) {
@@ -193,6 +170,7 @@ export function setupFooter({ onUsage }) {
   };
   usageButton.onclick = onUsage;
   usageButton.replaceChildren(icon("chart"), el("span", { className: "foot-label", ariaHidden: "true" }, "Usage"));
+  setupRestore(document.getElementById("restore-open"));
   foot.hidden = false;
   check(false).then(() => data?.cached && soonIfOld(data.readAt, () => check("quiet").then(refreshUpdates)));
   resumeRun(() => check(true));

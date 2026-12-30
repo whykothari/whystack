@@ -1,4 +1,5 @@
 use super::*;
+use crate::utils::day_one;
 use changes::Changes;
 use live::Live;
 use whystack_stack::stack_files::{parse, stack_lock, text_of};
@@ -17,7 +18,8 @@ pub fn post(path: &str, body: &str) -> Result<String, String> {
         page.scan(&projects);
         let (changes, more, jobs) = page.plan(path, &request)?;
         jobs.iter().try_for_each(Live::ready)?;
-        let mut out = changes.apply(&home, stack.as_deref())?;
+        let files = changes.files();
+        let mut out = day_one::around(&files, || changes.apply(&home, stack.as_deref()))?;
         out.as_object_mut().unwrap().extend(more);
         (out, jobs)
     };

@@ -213,7 +213,11 @@ pub fn to_write_from(c: &staged_files::Change, before: Option<Option<String>>) -
             let text = match &cur {
                 Some(cur) if now != orig => {
                     let merged = json_paths::merge_ops(cur, &ops);
-                    if merged == *cur { now.clone().unwrap_or_default() } else { render(&path, &merged) }
+                    match () {
+                        () if merged == *cur => now.clone().unwrap_or_default(),
+                        () if merged == new_v => new.clone(),
+                        () => render(&path, &merged),
+                    }
                 }
                 _ => new.clone(),
             };

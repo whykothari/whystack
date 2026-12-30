@@ -68,14 +68,14 @@ impl PluginAdapter for OtherCli {
 
     fn add(&self, home: &Path, id: &str) -> Result<(), String> {
         if self.from_market {
-            run(self.id, home, &["plugin", "install", id])?;
+            run_noted(self.id, home, &["plugin", "install", id])?;
             return self.set_every(home, id, false);
         }
-        run(self.id, home, &["plugin", "install", &source_of(tool_of(id))?.to_string_lossy()])
+        run_noted(self.id, home, &["plugin", "install", &source_of(tool_of(id))?.to_string_lossy()])
     }
 
     fn remove(&self, home: &Path, id: &str) -> Result<(), String> {
-        run(self.id, home, &["plugin", "uninstall", self.name(id)])
+        run_noted(self.id, home, &["plugin", "uninstall", self.name(id)])
     }
 
     fn set_every(&self, home: &Path, id: &str, on: bool) -> Result<(), String> {

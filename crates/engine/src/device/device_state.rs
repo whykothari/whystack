@@ -5,6 +5,7 @@ pub struct DeviceState {
     pub(super) lists: BTreeMap<PathBuf, Value>,
     pub links: Option<BTreeMap<PathBuf, PathBuf>>,
     pub exact: bool,
+    pub restored: Option<Value>,
 }
 
 pub fn owned_links(db: &Connection) -> Result<Vec<(PathBuf, PathBuf)>, String> {
@@ -28,10 +29,17 @@ impl DomainState for DeviceState {
     }
 
     fn before(ctx: &Ctx) -> Option<Value> {
-        Some(json!({"links": owned_links(&ctx.db).ok()?}))
+        let mut before = json!({"links": owned_links(&ctx.db).ok()?});
+        for (key, value) in ctx.domain.restored.as_ref().and_then(Value::as_object).into_iter().flatten() {
+            before[key] = value.clone();
+        }
+        Some(before)
     }
 
     fn save(ctx: &Ctx, tx: &Connection, _vault_key: Option<&[u8; 32]>) -> Result<(), String> {
+        if ctx.domain.restored.is_some() {
+            tx.execute("DELETE FROM day_one", []).map_err(whystack_base::database::err)?;
+        }
         let Some(links) = &ctx.domain.links else {
             return Ok(());
         };

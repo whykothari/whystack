@@ -340,10 +340,10 @@ export function runLabel() {
   if (run.finished) {
     const failed = items.filter((i) => i.status === "failed").length;
     const done = items.length - failed;
-    if (items.some((i) => i.lost)) return { short: "No reply", long: `${LOST} Show the list`, icon: "warn", busy: false, compact: "No reply" };
-    if (failed) return { short: `${failed} failed`, long: `${failed} of ${items.length} updates failed. Show why`, icon: "warn", busy: false, compact: `${failed} failed` };
-    if (!done) return { short: "All cancelled", long: "You cancelled all updates. Show the update list.", icon: "check", busy: false, compact: "Done" };
-    return { short: `Updated ${done}`, long: `Updated ${done} of ${items.length}. Show the list`, icon: "check", busy: false, compact: "Done" };
+    if (items.some((i) => i.lost)) return { short: "No reply", long: `${LOST} Show the list`, icon: "warn", busy: false };
+    if (failed) return { short: `${failed} failed`, long: `${failed} of ${items.length} updates failed. Show why`, icon: "warn", busy: false };
+    if (!done) return { short: "Done", long: "You cancelled all updates. Show the update list.", icon: "check", busy: false };
+    return { short: "Done", long: `Updated ${done} of ${items.length}. Show the list`, icon: "check", busy: false };
   }
   const total = items.length;
   const ended = items.filter((i) => ENDED.has(i.status)).length;
@@ -351,9 +351,9 @@ export function runLabel() {
   const at = Math.min(ended + 1, total);
   const running = items.filter((i) => i.status === "running").length;
   return {
-    short: running > 1 ? `${ended}/${total} done` : now ? `${at}/${total} ${now.name}` : `Updating ${at} of ${total}`,
+    short: `${at}/${total}`,
     long: running > 1 ? `Updating ${total}, ${ended} done. Show each update` : `Updating ${at} of ${total}${now ? `: ${now.name}` : ""}. Show each update`,
-    icon: "sync", busy: true, done: ended, total, compact: `${at}/${total}`,
+    icon: "sync", busy: true, done: ended, total,
     say: now ? `Updating ${now.name}, ${at} of ${total}.` : "", sayKey: now?.id ?? "",
   };
 }

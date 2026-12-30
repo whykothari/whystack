@@ -5,7 +5,8 @@ pub enum Act {
     Run { program: String, args: Vec<String>, dir: Option<PathBuf>, stdin: Option<String> },
     Link { src: PathBuf, dst: PathBuf },
     Unlink { path: PathBuf },
-    Try { program: String, args: Vec<String> },
+    Try { program: String, args: Vec<String>, back: Option<Vec<String>> },
+    Back { from: PathBuf, to: PathBuf },
 }
 
 impl Act {
@@ -18,7 +19,11 @@ impl Act {
                 json!({ "link": dst.display().to_string(), "to": src.display().to_string() })
             }
             Act::Unlink { path } => json!({ "unlink": path.display().to_string() }),
-            Act::Try { program, args } => json!({ "try": program, "args": args }),
+            Act::Try { program, args, back: None } => json!({ "try": program, "args": args }),
+            Act::Try { program, args, back } => json!({ "try": program, "args": args, "back": back }),
+            Act::Back { from, to } => {
+                json!({ "back_from": from.display().to_string(), "to": to.display().to_string() })
+            }
         }
     }
 
@@ -27,7 +32,8 @@ impl Act {
             Act::Run { program, args, .. } => format!("run {program} {}", args.join(" ")),
             Act::Link { src, dst } => format!("link {} -> {}", short(dst), short(src)),
             Act::Unlink { path } => format!("remove the link {}", short(path)),
-            Act::Try { program, args } => format!("run {program} {}", args.join(" ")),
+            Act::Try { program, args, .. } => format!("run {program} {}", args.join(" ")),
+            Act::Back { from, to } => format!("move {} back to {}", short(from), short(to)),
         }
     }
 }
@@ -41,6 +47,7 @@ pub enum Undo {
     IfLink { path: PathBuf, now: Option<PathBuf>, then: Box<Undo> },
     IfServer { dir: PathBuf, name: String, sum: String, then: Box<Undo> },
     Plugin { id: String, scope: String, reinstall: bool },
+    Hide { path: PathBuf, backup: PathBuf, src: Option<PathBuf> },
 }
 
 impl Undo {
@@ -56,6 +63,8 @@ impl Undo {
                 json!({ "if_server": name, "dir": dir.display().to_string(), "sum": sum, "then": then.to_json() })
             }
             Undo::Plugin { id, scope, reinstall } => json!({ "plugin": id, "scope": scope, "reinstall": reinstall }),
+            Undo::Hide { path, backup, src } => json!({ "hide": path.display().to_string(),
+                "backup": backup.display().to_string(), "src": src.as_ref().map(|s| s.display().to_string()) }),
         }
     }
 
@@ -78,6 +87,9 @@ impl Undo {
             let reinstall = v["reinstall"] == true;
             return Some(Undo::Plugin { id: id.to_string(), scope: scope.to_string(), reinstall });
         }
+        if let (Some(at), Some(backup)) = (path("hide"), path("backup")) {
+            return Some(Undo::Hide { path: at, backup, src: path("src") });
+        }
         if let (Some(from), Some(to)) = (path("put"), path("to")) {
             return Some(Undo::Put { from, to });
         }
@@ -94,6 +106,10 @@ impl Undo {
             Undo::Plugin { id, reinstall: false, .. } => {
                 format!("remove the plugin {id} after a failed run, else turn it off")
             }
+            Undo::Hide { path, src, .. } => match src {
+                Some(src) => format!("link {} -> {}", short(path), short(src)),
+                None => format!("move {} to the backup", short(path)),
+            },
             Undo::Plugin { id, reinstall: true, .. } => format!("turn the plugin {id} off after a failed run"),
         }
     }
@@ -112,7 +128,10 @@ impl Act {
         if let Some(path) = text("unlink") {
             return Some(Act::Unlink { path: PathBuf::from(path) });
         }
-        Some(Act::Try { program: text("try")?, args: list("args")? })
+        if let (Some(from), Some(to)) = (text("back_from"), text("to")) {
+            return Some(Act::Back { from: PathBuf::from(from), to: PathBuf::from(to) });
+        }
+        Some(Act::Try { program: text("try")?, args: list("args")?, back: list("back") })
     }
 }
 
@@ -199,7 +218,8 @@ pub fn run_act(act: &Act, state: &Path, out: &mut Vec<Line>) -> Result<Undo, Str
                 Ok(t) => Undo::Act(Act::Link { src: t, dst: dst.clone() }),
                 Err(_) => Undo::Act(Act::Unlink { path: dst.clone() }),
             };
-            let undo = place_now(src, dst, state, out)?.map_or(undo, |from| Undo::Put { from, to: dst.clone() });
+            let undo =
+                placed_files::place_now(src, dst, state, out)?.map_or(undo, |from| Undo::Put { from, to: dst.clone() });
             Ok(match undo {
                 Undo::Keep(_) => undo,
                 undo => Undo::IfLink { path: dst.clone(), now: Some(src.clone()), then: Box::new(undo) },
@@ -216,10 +236,23 @@ pub fn run_act(act: &Act, state: &Path, out: &mut Vec<Line>) -> Result<Undo, Str
             let relink = Undo::Act(Act::Link { src: target, dst: path.clone() });
             Ok(Undo::IfLink { path: path.clone(), now: None, then: Box::new(relink) })
         }
-        Act::Try { program, args } => {
+        Act::Back { from, to } => placed_files::put_back(from, to),
+        Act::Try { program, args, back } => {
             let mut spec = Spec::new(program);
             spec.args(args).limit(whystack_stack::find_stack::CLI_LIMIT);
-            if !run_program::run(&spec).is_ok_and(|o| o.ok) {
+            let ok = run_program::run(&spec).is_ok_and(|o| o.ok);
+            if let Some(back) = back {
+                if !ok {
+                    out.push(Line::Say(format!("{program} {} failed, so run it by hand", args.join(" "))));
+                }
+                let act = Act::Try { program: program.clone(), args: back.clone(), back: Some(args.clone()) };
+                return Ok(if ok {
+                    Undo::Act(act)
+                } else {
+                    Undo::Keep("the command failed, so nothing changed".into())
+                });
+            }
+            if !ok {
                 out.push(Line::Say(format!(
                     "{program} {} failed, so the whystack plugin is not installed there. Run whystack link again later",
                     args.join(" ")
@@ -242,24 +275,9 @@ pub fn plugin_run(verb: &str, id: &str, scope: &str) -> Act {
 pub fn run_undo(undo: &Undo, state: &Path, out: &mut Vec<Line>) -> Result<(), String> {
     match undo {
         Undo::Act(act) | Undo::AfterFail(act) => run_act(act, state, out).map(drop),
-        Undo::Put { from, to } => {
-            match fs::symlink_metadata(to) {
-                Ok(m) if m.file_type().is_symlink() => {
-                    fs::remove_file(to).map_err(|e| format!("cannot remove {}: {e}", short(to)))?;
-                }
-                Ok(_) => {
-                    out.push(Line::Say(format!(
-                        "{} is no link now, so it stays. The old copy is in {}",
-                        short(to),
-                        short(from)
-                    )));
-                    return Ok(());
-                }
-                Err(_) => {}
-            }
-            fs::rename(from, to).map_err(|e| format!("cannot move {} back: {e}", short(from)))
-        }
+        Undo::Put { from, to } => placed_files::undo_place(from, to, out),
         Undo::Keep(_) => Ok(()),
+        Undo::Hide { path, backup, src } => placed_files::hide(path, backup, src.as_deref()),
         Undo::Plugin { id, scope, reinstall } => {
             let verb = if *reinstall { "disable" } else { "uninstall" };
             run_act(&plugin_run(verb, id, scope), state, out).map(drop)
@@ -313,33 +331,6 @@ fn guard_server(undo: Undo, args: &[String], dir: &Option<PathBuf>) -> Undo {
         Some(sum) => Undo::IfServer { dir: dir.clone(), name: name.to_string(), sum, then: Box::new(undo) },
         None => Undo::Keep("whystack cannot read the server it added, so undo keeps it".into()),
     }
-}
-
-pub fn place_now(src: &Path, dst: &Path, state: &Path, say: &mut Vec<Line>) -> Result<Option<PathBuf>, String> {
-    if fs::read_link(dst).is_ok_and(|t| t == src) {
-        return Ok(None);
-    }
-    if let Some(parent) = dst.parent() {
-        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-    }
-    let meta = fs::symlink_metadata(dst);
-    let mut moved = None;
-    if meta.as_ref().is_ok_and(|m| m.file_type().is_symlink()) {
-        fs::remove_file(dst).map_err(|e| e.to_string())?;
-    } else if meta.is_ok() {
-        let home = whystack_stack::find_stack::home().unwrap_or_default();
-        let rel = dst.strip_prefix(&home).or_else(|_| dst.strip_prefix("/")).unwrap_or(dst);
-        let stamp = run_program::run_ok(Spec::new("date").arg("+%Y%m%d-%H%M%S")).unwrap_or_default();
-        let backup = state.join("backup").join(stamp.trim()).join(rel);
-        if let Some(parent) = backup.parent() {
-            fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-        }
-        fs::rename(dst, &backup).map_err(|e| e.to_string())?;
-        say.push(Line::Say(format!("moved {} to {}", dst.display(), backup.display())));
-        moved = Some(backup);
-    }
-    std::os::unix::fs::symlink(src, dst).map_err(|e| format!("cannot link {}: {e}", dst.display()))?;
-    Ok(moved)
 }
 
 pub fn run_text(program: &str, args: &[&str]) -> String {
