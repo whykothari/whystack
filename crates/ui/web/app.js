@@ -266,8 +266,9 @@ function render() {
   closeInspector();
   const atHome = local && area === "welcome";
   document.documentElement.classList.toggle("at-home", atHome);
-  setScene(atHome);
-  setLogo(atHome);
+  const sky = atHome || area === "setup";
+  setScene(sky);
+  setLogo(sky);
   renderNav(area);
   keepFocus(view, () => view.replaceChildren(...nodes.filter(Boolean)));
   const areaAt = area === home() || !areasOf().includes(area) ? 0 : 1;

@@ -1,0 +1,34 @@
+.first-run .stage { margin: 0; border-radius: 0; }
+.first-run .stage::before { content: none; }
+.first-run .look { --muted: #dbe5eb; }
+.first-run #view:has(.look) { max-width: 1080px; }
+.look { padding: 24px 0 32px; }
+.look h1 { margin: 0 0 8px; font-size: clamp(34px, 5vw, 52px); font-weight: 650; line-height: 1.05; letter-spacing: -0.03em; }
+.look-lead { margin: 0 0 26px; font-size: 17px; color: var(--text); }
+.look-body { min-height: 260px; }
+.look-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); gap: 16px; align-items: start; }
+.look-card { padding: 22px; background: color-mix(in srgb, var(--bg) 86%, transparent); border: 1px solid var(--border); border-radius: 20px; }
+.look-card > * { margin: 0; }
+.look-card h2 { margin-bottom: 14px; font-size: 18px; font-weight: 600; }
+.look-count { font-size: 46px; font-weight: 650; line-height: 1; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+.look-card > .look-text { margin: 6px 0 14px; }
+.look-text, .look-plugins, .look-empty, .look-said { color: var(--muted); }
+.look-bar { display: block; width: 100%; height: 12px; margin-bottom: 14px; appearance: none; border: 0; border-radius: 6px; overflow: hidden; background: #f3b183; }
+.look-bar::-webkit-progress-bar { background: #f3b183; }
+.look-bar::-webkit-progress-value { background: #8dbca9; border-right: 3px solid var(--bg); }
+.look-bar.whole::-webkit-progress-value { border: 0; }
+.look-bar::-moz-progress-bar { background: #8dbca9; }
+.look-card ul { padding: 0; list-style: none; }
+.look-row { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid var(--border); }
+.look-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.look-name small { margin-left: 8px; font-size: 12px; color: var(--muted); }
+.look-mark { flex: none; }
+.look-row.idle .look-mark { color: #f3b183; }
+.look-row.copy .look-mark { color: #8fc0de; }
+.look-more { width: 100%; margin-top: 8px; min-height: 34px; justify-content: center; }
+.look-clean { display: flex; align-items: center; gap: 8px; padding-top: 10px; border-top: 1px solid var(--border); }
+.look-plugins { padding-top: 12px; font-size: 12.5px; }
+.look-empty { margin: 16px 0 0; }
+.look-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; margin-top: 22px; }
+.look-foot button { min-height: 42px; padding: 0 20px; font-size: 15px; border-radius: 11px; }
+.look-said { margin: 0; }
