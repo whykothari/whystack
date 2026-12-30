@@ -113,6 +113,10 @@ impl Changes {
         Ok(())
     }
 
+    pub fn files(&self) -> Vec<PathBuf> {
+        self.0.iter().filter(|(_, (old, new))| old.as_ref() != Some(new)).map(|(path, _)| path.clone()).collect()
+    }
+
     pub fn apply(mut self, home: &Path, stack: Option<&Path>) -> Result<Value, String> {
         self.0.retain(|_, (old, new)| old.as_ref() != Some(new));
         for (path, (_, after)) in &self.0 {

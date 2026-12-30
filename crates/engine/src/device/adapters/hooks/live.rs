@@ -1,6 +1,7 @@
 use super::*;
 use crate::plugins::{
     adapters::{self, PluginAdapter},
+    run_noted,
     switch_plugins::edit_toml,
 };
 use whystack_providers::plugins::{read_json, read_toml, run};
@@ -33,7 +34,7 @@ fn installed(home: &Path, agent: &str, id: &str) -> Installed {
 fn install(home: &Path, stack: Option<&Path>, adapter: &dyn PluginAdapter, id: &str) -> Result<(), String> {
     let agent = adapter.id();
     match facts::market_to_add(home, stack, agent, id)? {
-        Some(source) => run(agent, home, &["plugin", "marketplace", "add", &source])?,
+        Some(source) => run_noted(agent, home, &["plugin", "marketplace", "add", &source])?,
         None if agent == "claude" => {
             let market = id.split_once('@').map_or(id, |(_, market)| market);
             run(agent, home, &["plugin", "marketplace", "update", market])?;

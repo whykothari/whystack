@@ -120,8 +120,8 @@ const USAGE: &str = r#"Usage: whystack <command>
   cleanup [--dry-run]  Remove what a stopped run left: plan folders, installer scripts, and stack clones older than
                  1 day.
   self-update    Get the newest whystack-cli, whystack-ui, and whystack-mcp together. In a clone, use git pull.
-  purge [--yes]  Take whystack off this computer: mode none in each project, the links to the stack, the records,
-                 and the vault key. It keeps the stack and the programs. With no --yes it only lists the steps.
+  purge [--yes]  Take whystack off this computer: put your files back as they were before whystack, then remove the
+                 records and the vault key. It keeps the stack and the programs. With no --yes it only lists the steps.
   version        Print the version. --version does the same.
   init [--default | --empty | --this-mac [--yes] | --from <git URL or folder>]
                  Put a stack in ~/.whystack/stack. --default installs core, starter roles and their dependencies

@@ -3,7 +3,7 @@ use super::super::switch_plugins::edit_toml;
 use super::*;
 use crate::utils::run_acts::agent_list;
 use whystack_providers::agents::adapters::codex::codex_config;
-use whystack_providers::plugins::{codex_trusted, read_codex, run, same_dir};
+use whystack_providers::plugins::{codex_trusted, read_codex, same_dir};
 
 pub struct Codex;
 
@@ -17,12 +17,12 @@ impl PluginAdapter for Codex {
     }
 
     fn add(&self, home: &Path, id: &str) -> Result<(), String> {
-        run("codex", home, &["plugin", "add", id])?;
+        run_noted("codex", home, &["plugin", "add", id])?;
         edit_toml(None, &codex_config(home), ["plugins", id, "enabled"], Some(json!(false)))
     }
 
     fn remove(&self, home: &Path, id: &str) -> Result<(), String> {
-        run("codex", home, &["plugin", "remove", id])
+        run_noted("codex", home, &["plugin", "remove", id])
     }
 
     fn set_every(&self, home: &Path, id: &str, on: bool) -> Result<(), String> {

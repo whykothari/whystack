@@ -115,7 +115,7 @@ whystack brings skills, plugins, MCP servers, and hooks. It does not manage agen
 | `whystack check` | Check every skill, config, link, and marketplace. |
 | `whystack status`, `whystack log` | Count local changes. Show the changelog of this computer. |
 | `whystack deps` | Write the dependencies of each role in `.claude-plugin/marketplace.json` from `inherit` in its config. |
-| `whystack undo [folder \| --computer]` | Undo the last change that whystack made in a project, or with `--computer` on this computer. |
+| `whystack undo [folder \| --computer]` | Undo the last change that whystack made in a project, or with `--computer` on this computer. After a Restore, `--computer` brings whystack back. |
 | `whystack stats` | Count how often each connected agent loaded each skill in the last 30 days. |
 | `whystack init [--default \| --empty \| --this-mac \| --from <git URL or folder>]` | Put a stack in `~/.whystack/stack`. See [A stack of your own](#a-stack-of-your-own). |
 | `whystack registry list \| add \| remove \| update` | Manage the registries that the Add menus read. See [Registries](#registries). |
@@ -123,7 +123,7 @@ whystack brings skills, plugins, MCP servers, and hooks. It does not manage agen
 | `whystack doctor` | Check the home, the stack, the state folder, the records, the vault key, git, and the versions of whystack-cli and whystack-ui. It changes nothing. |
 | `whystack cleanup [--dry-run]` | Remove what a stopped run left. |
 | `whystack self-update` | Get the newest whystack-cli, whystack-ui, and whystack-mcp together. In a clone, use `git pull`. |
-| `whystack purge [--yes]` | Take whystack off this computer: the mode of each project, the links to the stack, the records, and the vault key. It keeps the stack and the programs. With no `--yes` it only lists the steps. |
+| `whystack purge [--yes]` | Take whystack off this computer. It puts your files back as they were before whystack, then removes the records and the vault key. It keeps the stack and the programs. With no `--yes` it only lists the steps. |
 | `whystack version` | Print the version. |
 
 `whystack link` puts the command in `~/.local/bin/whystack`. The installer puts it there too, in `~/.local/share/whystack`. The command is a small bash starter for whystack-cli, which the installer puts next to it. In a clone, the starter builds whystack-cli and whystack-mcp with cargo, and `whystack link` also links `~/.local/bin/whystack-mcp`. The command needs git.
@@ -136,7 +136,7 @@ Run `whystack init` to set up `~/.whystack/stack`. The first page of whystack-ui
 | --- | --- | --- |
 | Starter roles | `whystack init --default` | Core and the roles in the registry's `starter.toml`, with their sub-roles, inherited roles, skills, and plugins. |
 | Empty | `whystack init --empty` | Core with empty lists and an empty `whystack.lock`. This works offline. |
-| This Mac | `whystack init --this-mac` | Core with the skills, plugins, hooks, and MCP servers that your agents have now. It shows each change first. `whystack undo --computer` puts your files back. |
+| This Mac | `whystack init --this-mac` | Core with the skills, plugins, hooks, and MCP servers that your agents have now. It shows each change first. The Restore button in whystack-ui puts your files back. |
 | Your stack | `whystack init --from <git URL or folder>` | A clone that keeps its `origin`, or a link to an existing local folder. |
 
 Starter roles and Empty each create a new git repo with one commit and no `origin`.

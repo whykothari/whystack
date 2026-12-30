@@ -23,7 +23,15 @@ pub use utils::plan_outcome::*;
 use utils::run_acts::Act;
 pub use utils::run_context::*;
 use utils::staged_files::View;
-use utils::{change_history, staged_files, undo_files};
+use utils::{change_history, day_one, staged_files, undo_files};
+
+pub fn texts(out: &[Line]) -> Vec<String> {
+    out.iter()
+        .map(|line| match line {
+            Line::Say(text) | Line::Raw(text) => text.clone(),
+        })
+        .collect()
+}
 
 pub fn undo(env: Env, project: &Path) -> Result<Vec<Line>, String> {
     undo_files::undo(

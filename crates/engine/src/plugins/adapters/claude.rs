@@ -56,12 +56,12 @@ impl PluginAdapter for Claude {
     }
 
     fn add(&self, home: &Path, id: &str) -> Result<(), String> {
-        run("claude", home, &["plugin", "install", id, "--scope", "user"])?;
+        run_noted("claude", home, &["plugin", "install", id, "--scope", "user"])?;
         run("claude", home, &["plugin", "disable", id, "--scope", "user"])
     }
 
     fn remove(&self, home: &Path, id: &str) -> Result<(), String> {
-        run("claude", home, &["plugin", "uninstall", id, "--scope", "user"])
+        run_noted("claude", home, &["plugin", "uninstall", id, "--scope", "user"])
     }
 
     fn set_every(&self, home: &Path, id: &str, on: bool) -> Result<(), String> {

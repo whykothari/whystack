@@ -71,7 +71,7 @@ fn inner(home: &Path, name: &str) -> (bool, String) {
 }
 
 fn child(name: &str) {
-    let home = made_up(name);
+    let home = made_up(&name.replace("::", "-"));
     let (ok, text) = inner(&home, name);
     assert!(ok, "{text}");
     fs::remove_dir_all(home).unwrap();
@@ -380,3 +380,4 @@ fn workspace() {
 }
 
 mod crash;
+mod restore;

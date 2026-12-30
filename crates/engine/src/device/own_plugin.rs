@@ -18,7 +18,7 @@ pub(super) fn version(top: &str, file: &str) -> Option<String> {
 }
 
 pub(super) fn try_run(ctx: &mut Ctx, program: &str, args: &[&str]) {
-    ctx.act(Act::Try { program: program.into(), args: args.iter().map(|a| a.to_string()).collect() });
+    ctx.act(Act::Try { program: program.into(), args: args.iter().map(|a| a.to_string()).collect(), back: None });
 }
 
 pub fn install(ctx: &mut Ctx) -> Result<(), String> {
