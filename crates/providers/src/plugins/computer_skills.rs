@@ -55,7 +55,7 @@ fn codex_plugins(home: &Path) -> Vec<Plugin> {
     let plugins = config["plugins"].as_object().into_iter().flatten();
     plugins
         .filter_map(|(id, table)| {
-            Some(Plugin { id: id.clone(), path: codex_plugin_folder(home, id)?, on: table["enabled"] == true })
+            Some(Plugin { id: id.clone(), path: codex_plugin_folder(home, id)?, on: table["enabled"] != false })
         })
         .collect()
 }
