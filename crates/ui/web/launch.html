@@ -21,14 +21,18 @@
 <link rel="mask-icon" href="icons/safari-pinned-tab.svg" color="#81AD9D">
 <link rel="manifest" href="site.webmanifest">
 <meta name="theme-color" content="#0b1218">
+<link rel="preload" href="fonts/inter-latin-wght.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="icons/mark-dark.svg" as="fetch" crossorigin>
 <link rel="stylesheet" href="launch.css">
+<link rel="modulepreload" href="launchfilm.js">
+<link rel="modulepreload" href="launchshader.js">
+<link rel="modulepreload" href="launchjourneys.js">
+<link rel="modulepreload" href="launchsound.js">
 <script type="module" src="launch.js"></script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to the page</a>
-<div class="film" aria-hidden="true"><img src="icons/mark-dark.svg" alt="" width="640" height="640"><canvas id="film"></canvas></div>
-<div class="shutter top" aria-hidden="true"></div>
-<div class="shutter bottom" aria-hidden="true"></div>
+<div class="film" aria-hidden="true"><img src="icons/mark-dark.svg" alt="" width="640" height="640" loading="lazy" hidden><canvas id="film"></canvas></div>
 <header>
   <a class="logo" href="./"><img src="icons/lockup-light.svg" alt="whystack" width="2000" height="500"></a>
   <nav aria-label="Site">

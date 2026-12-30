@@ -1,7 +1,9 @@
 import { VERTEX, FRAGMENT } from "./launchshader.js";
 
 const GRID = 192;
+const BLOCK = 8;
 const LINES = 360;
+const AT_ONCE = 120;
 const TALL = 3.5;
 const FLOAT_ABOVE = 0.14;
 const LAMPS = 9;
@@ -30,6 +32,7 @@ const smooth = (x) => clamp(x) ** 2 * (3 - 2 * clamp(x));
 const mix = (a, b, t) => a + (b - a) * t;
 
 const nextFrame = () => new Promise((done) => requestAnimationFrame(done));
+const nextTask = () => new Promise((done) => setTimeout(done));
 
 function shotAt(place) {
   const from = SHOTS[Math.min(SHOTS.length - 1, Math.floor(place))];
@@ -39,27 +42,58 @@ function shotAt(place) {
     [key, Array.isArray(value) ? value.map((v, i) => mix(v, to[key][i], t)) : mix(value, to[key], t)]));
 }
 
-function outline(path) {
+async function outline(path) {
   const line = document.createElementNS("http://www.w3.org/2000/svg", "path");
   line.setAttribute("d", path);
   const length = line.getTotalLength();
-  return Array.from({ length: LINES }, (_, i) => {
+  const points = [];
+  for (let i = 0; i < LINES; i++) {
+    if (i % AT_ONCE === 0) await nextTask();
     const { x, y } = line.getPointAtLength((i / LINES) * length);
-    return { x, y };
+    points.push({ x, y });
+  }
+  return points;
+}
+
+function edgesOf(points) {
+  return points.map((a, i) => {
+    const b = points[(i + 1) % points.length];
+    const [dx, dy] = [b.x - a.x, b.y - a.y];
+    return { x: a.x, y: a.y, dx, dy, size: dx * dx + dy * dy || 1 };
   });
 }
 
-function distanceTo(points, x, y) {
-  let best = Infinity;
-  for (let i = 0; i < points.length; i++) {
-    const a = points[i];
-    const b = points[(i + 1) % points.length];
-    const dx = b.x - a.x;
-    const dy = b.y - a.y;
-    const t = clamp(((x - a.x) * dx + (y - a.y) * dy) / (dx * dx + dy * dy || 1));
-    best = Math.min(best, (x - a.x - dx * t) ** 2 + (y - a.y - dy * t) ** 2);
+function toEdge(e, x, y) {
+  const t = clamp(((x - e.x) * e.dx + (y - e.y) * e.dy) / e.size);
+  return (x - e.x - e.dx * t) ** 2 + (y - e.y - e.dy * t) ** 2;
+}
+
+function nearEdges(edges, x, y, reach) {
+  const all = edges.map((e) => Math.sqrt(toEdge(e, x, y)));
+  const limit = Math.min(...all) + 2 * reach;
+  return edges.filter((_, i) => all[i] <= limit);
+}
+
+function distances(edges, inside, start, step) {
+  const out = new Float32Array(GRID * GRID);
+  for (let top = 0; top < GRID; top += BLOCK) {
+    for (let left = 0; left < GRID; left += BLOCK) {
+      const near = nearEdges(edges, start.x + (left + BLOCK / 2) * step, start.y + (top + BLOCK / 2) * step, BLOCK * step * Math.SQRT1_2);
+      for (let row = top; row < top + BLOCK; row++) {
+        for (let col = left; col < left + BLOCK; col++) {
+          const x = start.x + (col + 0.5) * step;
+          const y = start.y + (row + 0.5) * step;
+          let best = Infinity;
+          for (const edge of near) best = Math.min(best, toEdge(edge, x, y));
+          best = Math.sqrt(best);
+          const same = col > 0 && best > step * 2;
+          const minus = same ? out[row * GRID + col - 1] < 0 : inside(x, y);
+          out[row * GRID + col] = minus ? -best : best;
+        }
+      }
+    }
   }
-  return Math.sqrt(best);
+  return out;
 }
 
 function soften(grid) {
@@ -74,7 +108,8 @@ function soften(grid) {
 async function markShape() {
   const text = await fetch("icons/mark-dark.svg").then((response) => response.text());
   const paths = [...new DOMParser().parseFromString(text, "image/svg+xml").querySelectorAll("path")].map((path) => path.getAttribute("d"));
-  const outlines = paths.map(outline);
+  const outlines = [];
+  for (const path of paths) outlines.push(await outline(path));
   const all = outlines.flat();
   const [left, right] = [Math.min(...all.map((p) => p.x)), Math.max(...all.map((p) => p.x))];
   const [top, bottom] = [Math.min(...all.map((p) => p.y)), Math.max(...all.map((p) => p.y))];
@@ -86,11 +121,8 @@ async function markShape() {
   const grid = new Float32Array(GRID * GRID * 4);
   paths.forEach((path, piece) => {
     const area = new Path2D(path);
-    for (let i = 0; i < GRID * GRID; i++) {
-      const x = start.x + ((i % GRID) + 0.5) / GRID * wide;
-      const y = start.y + (Math.floor(i / GRID) + 0.5) / GRID * wide;
-      grid[i * 4 + piece] = distanceTo(outlines[piece], x, y) * scale * (pen.isPointInPath(area, x, y) ? -1 : 1);
-    }
+    const far = distances(edgesOf(outlines[piece]), (x, y) => pen.isPointInPath(area, x, y), start, wide / GRID);
+    far.forEach((v, i) => (grid[i * 4 + piece] = v * scale));
   });
   for (let pass = 0; pass < 16; pass++) soften(grid);
   return { grid, field: [(-wide / 2) * scale, FLOAT_ABOVE + (bottom - start.y) * scale, wide * scale] };
@@ -140,9 +172,9 @@ function lampsAt(ring, time, narrow, spread) {
   }).flat();
 }
 
-export async function startFilm(canvas, { place, still }) {
+export async function startFilm(canvas, { place, still, flat }) {
   const gl = canvas.getContext("webgl2", { antialias: false, powerPreference: "high-performance" });
-  if (!gl) return false;
+  if (!gl) return flat();
   await nextFrame();
   await nextFrame();
   const { grid, field } = await markShape();
@@ -162,8 +194,6 @@ export async function startFilm(canvas, { place, still }) {
   let limit = sharp;
   let shown = place();
   let view = innerHeight;
-  let opened = still ? 1 : 0;
-  let began = 0;
   let last = 0;
   let spent = 0;
   let frames = 0;
@@ -213,14 +243,14 @@ export async function startFilm(canvas, { place, still }) {
     const narrow = ratio < 0.9;
     const spread = clamp(ratio * 1.15, 0.5, 1);
     const shot = shotAt(shown);
-    const join = Math.min(shot.join, opened);
+    const join = shot.join;
     const seen = view / canvas.clientHeight;
     const short = clamp((844 - view) / 180, 0, 1);
     const [far, x, y] = narrow
       ? [mix(shot.tall[0], shot.low[0], short) / seen, mix(shot.tall[1], shot.low[1], short) * seen, 1 - (1 - mix(shot.tall[2], shot.low[2], short)) * seen]
       : [shot.far, shot.x * Math.min(1, ratio / 1.6), shot.y];
     const turn = shot.turn + pointer.x * 0.16;
-    const flash = Math.exp(-(((join - 0.97) / 0.05) ** 2)) * (opened < 1 || shot.join < 1 ? 1 : 0);
+    const flash = Math.exp(-(((join - 0.97) / 0.05) ** 2)) * (join < 1 ? 1 : 0);
     gl.uniform2f(slots.size, canvas.width, canvas.height);
     gl.uniform2f(slots.shift, x, y);
     gl.uniform1f(slots.time, time);
@@ -236,7 +266,10 @@ export async function startFilm(canvas, { place, still }) {
   }
 
   function frame(now) {
-    if (gl.isContextLost()) return canvas.classList.remove("on");
+    if (gl.isContextLost()) {
+      canvas.classList.remove("on");
+      return flat();
+    }
     requestAnimationFrame(frame);
     const passed = Math.min(500, now - last);
     last = now;
@@ -251,8 +284,6 @@ export async function startFilm(canvas, { place, still }) {
       return draw(8);
     }
     fit(passed);
-    began ||= now;
-    opened = Math.min(1, (now - began) / 3400);
     shown = mix(shown, goal, 1 - Math.exp(-passed / 260));
     view = mix(view, innerHeight, 1 - Math.exp(-passed / 260));
     pointer.x = mix(pointer.x, pointer.toX, 0.05);
@@ -261,5 +292,4 @@ export async function startFilm(canvas, { place, still }) {
   }
   requestAnimationFrame(frame);
   canvas.classList.add("on");
-  return true;
 }
