@@ -22,8 +22,13 @@ pub fn plugin_of(program: &str, args: &[String]) -> Option<(Plugin, bool)> {
     };
     match words.as_slice() {
         ["plugin", "marketplace", "add", from] => {
-            let file = Path::new(from).join(".claude-plugin/marketplace.json");
-            let name = whystack_stack::stack_files::read_json(&file).ok()?["name"].as_str()?.to_string();
+            let file = Path::new(from).join(crate::registries::MARKETPLACES[0]);
+            let listed = whystack_stack::stack_files::read_json(&file).ok();
+            let name = match listed.as_ref().and_then(|v| v["name"].as_str()) {
+                Some(name) => name.to_string(),
+                None if Path::new(from).is_absolute() => return None,
+                None => from.split_once('/').filter(|(_, repo)| !repo.contains(['/', ':']))?.1.to_string(),
+            };
             made(format!("marketplace {name}"), own(&["plugin", "marketplace", "remove", &name]), true)
         }
         ["plugin", "marketplace", "remove", name] => made(format!("marketplace {name}"), Vec::new(), false),
@@ -159,6 +164,8 @@ impl Watch {
                 was = Was::Moved(backup);
             }
             let (base, folders) = match self.rows.iter().find(|r| r.path == seen.path) {
+                Some(_) if now == Was::Lost => continue,
+                Some(row) if was == Was::Lost => (row.base.clone(), row.folders.clone()),
                 Some(row) => (row.back(&was), row.folders.clone()),
                 None if !self.creates || was == now => continue,
                 None => (was, seen.folders.clone()),
@@ -175,13 +182,20 @@ impl Watch {
         self.save_plugins(db, made)
     }
 
+    fn own_market(&self, have: &[Plugin], plugin: &str) -> bool {
+        let Some((agent, id)) = plugin.split_once(" plugin ") else { return false };
+        let Some((_, market)) = id.split_once('@') else { return false };
+        let name = format!("{agent} marketplace {market}");
+        have.iter().any(|p| p.name == name) || self.plugins.iter().any(|(p, adds)| *adds && p.name == name)
+    }
+
     fn save_plugins(&self, db: &Connection, made: i64) -> Result<(), String> {
         let have = plugins(db)?;
         let mut taken_out = Vec::new();
         for (plugin, adds) in &self.plugins {
             let known = have.iter().any(|p| p.name == plugin.name);
             if !adds {
-                if !known {
+                if !known && !self.own_market(&have, &plugin.name) {
                     taken_out.push(&plugin.name);
                 }
                 db.execute("DELETE FROM day_one WHERE path = ?1", params![plugin.name]).map_err(database::err)?;

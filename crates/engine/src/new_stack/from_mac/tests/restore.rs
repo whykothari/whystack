@@ -1,5 +1,7 @@
 use super::*;
 use crate::device::{Link, restore};
+use crate::mode::ModeAsk;
+use crate::utils::{day_one, first_state};
 
 fn status() -> Value {
     serde_json::from_str(&restore::status_json().unwrap()).unwrap()
@@ -13,6 +15,12 @@ fn put_back() -> Vec<String> {
 
 fn link() {
     let done = crate::apply(&Link { dry: false }, None);
+    assert!(done.ok, "{}", crate::lines(&done.out));
+}
+
+fn mode(dir: &Path, name: &str) {
+    let ask = ModeAsk { name: Some(name.to_string()), dir: dir.to_path_buf(), yes: true, ..Default::default() };
+    let done = crate::apply(&ask, None);
     assert!(done.ok, "{}", crate::lines(&done.out));
 }
 
@@ -109,4 +117,94 @@ fn old_setup() {
     let settings = [".claude/settings.json", ".claude.json", ".codex/config.toml", ".codex/hooks.json"];
     let left: Vec<_> = before.keys().chain(now.keys()).filter(|k| before.get(*k) != now.get(*k)).collect();
     assert!(left.iter().all(|path| settings.iter().any(|s| path.ends_with(s))), "{left:?}");
+}
+
+#[test]
+fn bring_back_keeps_a_role_picked_after_the_restore() {
+    child("restore::picked");
+}
+
+#[test]
+#[ignore = "runs in its own process with a made-up home"]
+fn picked() {
+    let (home, want) = here();
+    fill(&home);
+    apply(&want, None).unwrap();
+    let dirs = ["same", "other"].map(|name| home.join("work").join(name));
+    for dir in &dirs {
+        fs::create_dir_all(dir.join(".git")).unwrap();
+        mode(dir, "core");
+    }
+    let had = state_of(&dirs[0]);
+    assert!(!had.is_empty());
+    put_back();
+    assert!(state_of(&dirs[0]).is_empty(), "{:?}", state_of(&dirs[0]));
+    mode(&dirs[1], "core");
+    mode(&dirs[1], "none");
+
+    let back: Value = serde_json::from_str(&restore::back_json().unwrap()).unwrap();
+    assert_eq!(state_of(&dirs[0]), had);
+    assert!(state_of(&dirs[1]).is_empty());
+    assert!(back["stays"].to_string().contains("other changed after the restore"), "{back}");
+}
+
+#[test]
+fn restore_waits_for_a_file_that_cannot_be_read() {
+    child("restore::locked");
+}
+
+#[test]
+#[ignore = "runs in its own process with a made-up home"]
+fn locked() {
+    let (home, want) = here();
+    fill(&home);
+    let before = state_of(&home);
+    apply(&want, None).unwrap();
+    let settings = home.join(".claude/settings.json");
+    let open = |mode| fs::set_permissions(&settings, fs::Permissions::from_mode(mode)).unwrap();
+    open(0o000);
+    let linked = state_of(&home.join(".codex"));
+    let done = restore::everything().unwrap();
+    assert!(done.error.is_some());
+    assert!(crate::lines(&done.said).contains("cannot read ~/.claude/settings.json"));
+    assert_eq!(state_of(&home.join(".codex")), linked);
+    open(0o600);
+    put_back();
+    assert_eq!(state_of(&home), before);
+}
+
+#[test]
+fn restore_says_when_the_stack_folder_is_gone() {
+    child("restore::no_stack");
+}
+
+#[test]
+#[ignore = "runs in its own process with a made-up home"]
+fn no_stack() {
+    let (home, want) = here();
+    fill(&home);
+    apply(&want, None).unwrap();
+    fs::rename(home.join(".whystack/stack"), home.join("moved")).unwrap();
+    assert!(restore::status_json().unwrap_err().contains("cannot find your stack folder"));
+    assert!(restore::everything().err().unwrap().contains("cannot find your stack folder"));
+}
+
+#[test]
+fn a_file_that_cannot_be_read_now_stays_as_it_is() {
+    let text = |t: &str| first_state::Was::Text(t.into(), 0o600);
+    let row = first_state::Row { path: "/a".into(), base: text("one"), last: text("two"), folders: Vec::new() };
+    assert_eq!(row.back(&first_state::Was::Lost), first_state::Was::Lost);
+    assert_eq!(row.back(&text("two")), text("one"));
+}
+
+#[test]
+fn a_market_from_a_repository_has_a_name_to_remove_it_by() {
+    let named = |from: &str| {
+        let args = ["plugin", "marketplace", "add", from].map(String::from);
+        day_one::plugin_of("claude", &args).map(|(plugin, _)| (plugin.name, plugin.off.join(" ")))
+    };
+    let want = ("claude marketplace shop".to_string(), "plugin marketplace remove shop".to_string());
+    assert_eq!(named("owner/shop"), Some(want));
+    assert_eq!(named("/no/such/folder"), None);
+    assert_eq!(named("https://example.com/shop.git"), None);
 }

@@ -89,7 +89,7 @@ impl Row {
         fn text(was: &Was) -> Option<&str> {
             if let Was::Text(text, _) = was { Some(text) } else { None }
         }
-        if self.base == Was::Lost || self.last == Was::Lost {
+        if [&self.base, &self.last, now].contains(&&Was::Lost) {
             return Was::Lost;
         }
         if *now == self.last || *now == self.base {

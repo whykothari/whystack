@@ -3,14 +3,14 @@ use super::*;
 use crate::mode::{ModeAsk, forget_worktrees::Forget, project_modes};
 use crate::utils::first_state::{Row, Was};
 use rusqlite::OptionalExtension;
-use whystack_base::database;
+use whystack_base::{database, whystack_folders};
 
 pub const KIND: &str = "restore";
 const DONE: &str = "put this computer back as it was before whystack. Your stack stays, so you can come back";
 
 #[derive(Clone, Debug, Default)]
 pub struct Restore {
-    pub modes: Vec<PathBuf>,
+    pub modes: Modes,
 }
 
 impl Job for Restore {
@@ -27,7 +27,7 @@ impl Job for Restore {
     fn run(&self, ctx: &mut Ctx, _applying: bool) -> Result<(bool, Vec<String>), String> {
         ctx.domain.exact = true;
         ctx.domain.restored = Some(
-            json!({ "since": day_one::since(&ctx.db)?, "late": !day_one::old_changes(&ctx.db)?.is_empty(), "modes": self.modes.iter().map(|d| d.display().to_string()).collect::<Vec<_>>() }),
+            json!({ "since": day_one::since(&ctx.db)?, "late": !day_one::old_changes(&ctx.db)?.is_empty(), "modes": self.modes.iter().map(|(dir, id)| json!({ "dir": dir.display().to_string(), "id": id })).collect::<Vec<_>>() }),
         );
         for plugin in day_one::plugins(&ctx.db)? {
             ctx.act(Act::Try { program: plugin.program, args: plugin.off, back: Some(plugin.on) });
@@ -45,7 +45,7 @@ impl Job for Restore {
         for folder in &folders {
             ctx.view.rmdir(folder);
         }
-        for dir in &self.modes {
+        for (dir, _) in &self.modes {
             for file in crate::mode::adapters::all().iter().filter_map(|w| w.settings()) {
                 if let Some(folder) = Path::new(file.rel).parent().filter(|p| !p.as_os_str().is_empty()) {
                     ctx.view.rmdir(&dir.join(folder));
@@ -63,6 +63,9 @@ fn put_row_back(ctx: &mut Ctx, row: Row) -> Result<(), String> {
     let back = row.back(&now);
     let path = row.path;
     match (&now, back) {
+        (Was::Lost, _) => {
+            return Err(format!("whystack cannot read {}. Make the file readable, then restore again", short(&path)));
+        }
         (_, Was::Lost) => ctx.say(format!("{} has no old copy that whystack can read, so it stays", short(&path))),
         (now, back) if *now == back => {
             if *now != row.last && *now != row.base {
@@ -100,32 +103,55 @@ pub fn mode_folders(db: &Connection) -> Result<(Vec<PathBuf>, Vec<PathBuf>), Str
     Ok(rows.into_iter().map(|row| row.dir).partition(|dir| dir.is_dir()))
 }
 
-pub fn everything() -> Result<Restored, String> {
-    let state = whystack_base::whystack_folders::state_dir()?;
-    let (projects, gone) = mode_folders(&database::open_in(&state)?)?;
-    let mut done = Restored { said: Vec::new(), stays: Vec::new(), error: None };
+fn store() -> Result<PathBuf, String> {
+    let kept = whystack_folders::home_dir_of("state")?;
+    if whystack_folders::home_stack().is_none() && kept.join(database::FILE).is_file() {
+        let stack = kept.with_file_name("stack");
+        return Err(format!("cannot find your stack folder {}. Put it back, then try again", short(&stack)));
+    }
+    whystack_folders::state_dir()
+}
+
+fn last_change(state: &Path, dir: &Path) -> Result<Option<i64>, String> {
+    Ok(undo_files::can_undo(&database::open_in(state)?, &dir.display().to_string()).map(|row| row.id))
+}
+
+type Modes = Vec<(PathBuf, Option<i64>)>;
+
+fn put_all_back(state: &Path, done: &mut Restored, modes: &mut Modes) -> Result<(), String> {
     let mut run = |outcome: Outcome, why: String| {
         done.said.extend(outcome.out);
-        (!outcome.ok).then_some(why)
+        if outcome.ok { Ok(()) } else { Err(why) }
     };
-    let mut error = None;
-    for dir in &projects {
+    let (projects, gone) = mode_folders(&database::open_in(state)?)?;
+    for dir in projects {
         let ask = ModeAsk { name: Some("none".to_string()), dir: dir.clone(), ..Default::default() };
-        error = run(apply(&ask, None), format!("cannot take the mode out of {}", short(dir)));
-        if error.is_some() {
-            break;
-        }
+        let before = last_change(state, &dir)?;
+        run(apply(&ask, None), format!("cannot take the mode out of {}", short(&dir)))?;
+        let after = last_change(state, &dir)?;
+        modes.push((dir, after.filter(|_| after != before)));
     }
-    if error.is_none() && !gone.is_empty() {
+    if !gone.is_empty() {
         let forget = Forget { quiet: false, strict: true };
-        error = run(apply(&forget, None), "cannot remove the agent entries of the gone worktrees".to_string());
+        run(apply(&forget, None), "cannot remove the agent entries of the gone worktrees".to_string())?;
     }
-    if error.is_none() {
-        let outcome = apply(&Restore { modes: projects }, None);
-        done.stays = texts(&outcome.out).into_iter().filter(|line| line != DONE).collect();
-        error = run(outcome, "cannot put the files of this computer back".to_string());
+    let outcome = apply(&Restore { modes: modes.clone() }, None);
+    let stays = texts(&outcome.out).into_iter().filter(|line| line != DONE).collect();
+    run(outcome, "cannot put the files of this computer back".to_string())?;
+    done.stays = stays;
+    Ok(())
+}
+
+pub fn everything() -> Result<Restored, String> {
+    let state = store()?;
+    let mut done = Restored { said: Vec::new(), stays: Vec::new(), error: None };
+    let mut modes = Vec::new();
+    if let Err(error) = put_all_back(&state, &mut done, &mut modes) {
+        for (dir, _) in modes.iter().rev().filter(|(_, id)| id.is_some()) {
+            done.said.extend(Env::load().and_then(|env| undo(env, dir)).unwrap_or_else(|e| vec![Line::Say(e)]));
+        }
+        done.error = Some(error);
     }
-    done.error = error;
     Ok(done)
 }
 
@@ -144,8 +170,13 @@ fn bring_back() -> Result<Restored, String> {
         return Err("whystack is on now, or something changed after the restore. Run whystack link".into());
     };
     let mut done = Restored { said: undo(env, Path::new(""))?, stays: Vec::new(), error: None };
-    for dir in before["modes"].as_array().into_iter().flatten().rev().filter_map(Value::as_str) {
-        match undo(Env::load()?, Path::new(dir)) {
+    for mode in before["modes"].as_array().into_iter().flatten().rev() {
+        let (Some(dir), Some(id)) = (mode["dir"].as_str().map(Path::new), mode["id"].as_i64()) else { continue };
+        if last_change(&Env::load()?.state, dir)? != Some(id) {
+            done.stays.push(format!("{} changed after the restore, so it keeps its new role", short(dir)));
+            continue;
+        }
+        match undo(Env::load()?, dir) {
             Ok(lines) => done.said.extend(lines),
             Err(e) => done.stays.push(e),
         }
@@ -163,7 +194,7 @@ pub fn undo_computer(env: Env) -> Result<Vec<Line>, String> {
 }
 
 pub fn status_json() -> Result<String, String> {
-    let state = whystack_base::whystack_folders::state_dir()?;
+    let state = store()?;
     let Some(db) = database::open_to_read(&state)? else { return Ok(json!({ "state": "none" }).to_string()) };
     if db.pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0)).map_err(database::err)? < 4 {
         return Ok(json!({ "state": "none" }).to_string());

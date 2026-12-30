@@ -51,12 +51,13 @@ export function setupRestore(button) {
   }
 
   function ready(data) {
-    const rows = COUNTS.filter(([key]) => data[key] && !(data.late && key === "settings"));
+    const rows = COUNTS.filter(([key]) => data[key]);
+    const old = data.settings ? `Your settings files go back to ${day(data.since)}. An older whystack kept no earlier copy.` : "Your settings files stay as they are. An older whystack changed them and kept no copy.";
     return [
       title("Before whystack"),
-      line(data.since ? `whystack saved this copy on ${day(data.since)}, before its first change. This goes back:` : "This goes back:"),
+      line(data.since && !data.late ? `whystack saved this copy on ${day(data.since)}, before its first change. This goes back:` : "This goes back:"),
       el("dl", { className: "restore-counts" }, ...rows.map(([key, label]) => el("div", {}, el("dt", {}, label), el("dd", {}, String(data[key]))))),
-      data.late ? line("Your settings files stay as they are. An older whystack changed them and kept no copy.") : null,
+      data.late ? line(old) : null,
       staysList(),
       act("Put my Mac back", "Working…", "api/restore", true),
       small("Your stack stays, so you can come back."),
@@ -66,7 +67,7 @@ export function setupRestore(button) {
   function restored(data) {
     return [
       title(data.late ? "Your files are back" : "Your Mac is back as it was"),
-      line(data.late ? "Your settings files stayed as they are. Restart your agents, so they read your files again." : "Your own later edits are still there. Restart your agents, so they read your files again."),
+      line(data.late ? "An older whystack kept no first copy of your settings files. Restart your agents, so they read your files again." : "Your own later edits are still there. Restart your agents, so they read your files again."),
       staysList(),
       act("Bring whystack back", "Working…", "api/restore/back", false),
       small("Your stack is still in your whystack folder."),
