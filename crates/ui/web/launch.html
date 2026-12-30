@@ -24,9 +24,11 @@
 <link rel="preload" href="fonts/inter-latin-wght.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="icons/mark-dark.svg" as="fetch" crossorigin>
 <link rel="stylesheet" href="launch.css">
+<link rel="stylesheet" href="launchdeck.css">
 <link rel="modulepreload" href="launchfilm.js">
 <link rel="modulepreload" href="launchshader.js">
 <link rel="modulepreload" href="launchjourneys.js">
+<link rel="modulepreload" href="launchdeck.js">
 <link rel="modulepreload" href="launchsound.js">
 <script type="module" src="launch.js"></script>
 </head>
@@ -37,6 +39,7 @@
   <a class="logo" href="./"><img src="icons/lockup-light.svg" alt="whystack" width="2000" height="500"></a>
   <nav aria-label="Site">
     <a class="extra" href="#how">How it works</a>
+    <a class="extra" href="#skills">Skills</a>
     <a class="extra" href="browse.html">Browse the stack</a>
     <a class="pill" href="https://github.com/whykothari/whystack">GitHub</a>
     <button type="button" id="sound" aria-pressed="false" hidden>Sound</button>
@@ -225,6 +228,67 @@
       <div class="names"><button type="button" data-to="0">Rules</button><button type="button" data-to="1">Tools</button><button type="button" data-to="2">Skills</button><button type="button" data-to="3">Agent</button><button type="button" data-to="4">Ask</button></div>
       <button type="button" class="arrow" data-by="1" aria-label="Next card">→</button>
     </div>
+  </section>
+  <section class="scene deck" id="skills" aria-labelledby="skills-title">
+    <div class="deck-head fade">
+      <h2 id="skills-title">Take a skill home</h2>
+      <p class="lead">See what each one does. Copy one command, and your coding agent can do it too.</p>
+    </div>
+    <ul class="table" tabindex="0" aria-label="Six skills">
+      <li class="photo">
+        <div class="demo" aria-hidden="true">
+          <img src="launchphoto.jpg" alt="" width="815" height="900" loading="lazy" draggable="false"><span class="scan"></span>
+          <div class="tints"><i data-in="2"></i><i data-in="2"></i><i data-in="2"></i><i data-in="2"></i><i data-in="2"></i></div>
+          <div class="face" data-in="3"><b>Aa</b><span>Inter, semibold<br>Tight letters, round corners</span></div>
+        </div>
+        <div class="card-foot"><div><h3>Turn any picture into a style you can build with</h3><p><code>extract-style</code> by Julien Thibeaut</p></div><button type="button" class="copy" data-copy="npx skills add whykothari/whystack-registry --skill extract-style" aria-label="Copy the command for extract-style">Copy</button></div>
+      </li>
+      <li class="unslop">
+        <div class="demo" aria-hidden="true">
+          <p class="draft">We're <s>thrilled to announce</s> a <s>robust, seamless</s> checkout experience that <s>empowers</s> customers to pay with just one tap.</p>
+          <p class="clean" data-in="3">You can now pay with one tap.</p>
+        </div>
+        <div class="card-foot"><div><h3>Cut the AI out of your writing</h3><p><code>unslop</code> by Lauren Tan</p></div><button type="button" class="copy" data-copy="npx skills add whykothari/whystack-registry --skill unslop" aria-label="Copy the command for unslop">Copy</button></div>
+      </li>
+      <li class="git">
+        <div class="demo" aria-hidden="true">
+          <code>$ <span class="typed">git reset --hard</span></code>
+          <div class="stop" data-in="2"><b>BLOCKED</b><code>The user has prevented you from doing this.</code></div>
+          <p class="safe" data-in="3">Your changes are still here.</p>
+        </div>
+        <div class="card-foot"><div><h3>Your agent can't erase your work</h3><p><code>git-guardrails-claude-code</code> by Matt Pocock</p></div><button type="button" class="copy" data-copy="npx skills add whykothari/whystack-registry --skill git-guardrails-claude-code" aria-label="Copy the command for git-guardrails-claude-code">Copy</button></div>
+      </li>
+      <li class="grill">
+        <div class="demo" aria-hidden="true">
+          <p class="say me">I want to add a login page.</p>
+          <p class="say" data-in="1">What breaks without it?</p>
+          <p class="say me" data-in="2">Nothing. I only share one draft.</p>
+          <p class="plan" data-in="3">✓ New plan: just a private link</p>
+        </div>
+        <div class="card-foot"><div><h3>Find the holes before you build</h3><p><code>grilling</code> by Matt Pocock</p></div><button type="button" class="copy" data-copy="npx skills add whykothari/whystack-registry --skill grilling" aria-label="Copy the command for grilling">Copy</button></div>
+      </li>
+      <li class="tdd">
+        <div class="demo" aria-hidden="true">
+          <code>Cart of $100, 10% off</code>
+          <div class="price"><span class="sum"><b class="wrong">$80</b><b class="right">$90</b></span><span class="lamp"></span></div>
+          <code class="fix" data-in="2">+ use each coupon once</code>
+        </div>
+        <div class="card-foot"><div><h3>Prove that the bug is gone</h3><p><code>tdd</code> by Lauren Tan</p></div><button type="button" class="copy" data-copy="npx skills add whykothari/whystack-registry --skill tdd" aria-label="Copy the command for tdd">Copy</button></div>
+      </li>
+      <li class="catch">
+        <div class="demo" aria-hidden="true">
+          <div class="chat"><span></span></div>
+          <dl class="facts"><div data-in="1"><dt>The work</dt><dd>Fix the checkout total</dd></div><div data-in="2"><dt>Where it stands</dt><dd>Fixed, and the tests pass</dd></div><div data-in="3"><dt>Your move</dt><dd>Approve the merge</dd></div></dl>
+        </div>
+        <div class="card-foot"><div><h3>Come back to a long chat and know your next move</h3><p><code>catch-up</code> by Lauren Tan</p></div><button type="button" class="copy" data-copy="npx skills add whykothari/whystack-registry --skill catch-up" aria-label="Copy the command for catch-up">Copy</button></div>
+      </li>
+    </ul>
+    <div class="controls" hidden>
+      <button type="button" class="arrow" data-by="-1" aria-label="Previous skill">←</button>
+      <div class="names"><button type="button" data-to="0">Style</button><button type="button" data-to="1">Writing</button><button type="button" data-to="2">Git</button><button type="button" data-to="3">Plans</button><button type="button" data-to="4">Bugs</button><button type="button" data-to="5">Recap</button></div>
+      <button type="button" class="arrow" data-by="1" aria-label="Next skill">→</button>
+    </div>
+    <p class="more">No whystack needed. <a href="https://github.com/whykothari/whystack-registry/tree/main/skills">See all {skills.all} skills</a></p>
   </section>
 </main>
 <footer class="scene center end">

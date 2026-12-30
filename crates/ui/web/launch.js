@@ -1,3 +1,4 @@
+import { deck } from "./launchdeck.js";
 import { startFilm } from "./launchfilm.js";
 import { journeys } from "./launchjourneys.js";
 import { soundButton } from "./launchsound.js";
@@ -46,9 +47,10 @@ for (const button of every("[data-copy]")) {
   const code = button.previousElementSibling;
   button.addEventListener("click", async () => {
     try {
-      await navigator.clipboard.writeText(code.textContent);
-      toast("Copied");
+      await navigator.clipboard.writeText(button.dataset.copy || code.textContent);
+      toast("Copied. Paste it in your terminal.");
     } catch {
+      if (button.dataset.copy) return toast(button.dataset.copy);
       selectText(code);
       toast("Selected. Copy it with the keyboard.");
     }
@@ -76,6 +78,7 @@ one("#apply").addEventListener("click", () => {
 
 if (!still) reveal();
 journeys(one("#journeys"), { still });
+deck(one("#skills"), { still });
 const flat = () => (one(".film img").hidden = false);
 startFilm(one("#film"), { place, still, flat }).catch((error) => {
   console.error(error);
